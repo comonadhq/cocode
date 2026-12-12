@@ -3134,6 +3134,34 @@
     {
       "path": "apps/web/src/sidebarProjectGrouping.ts",
       "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingInheritance.test.ts",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingInheritance.tsx",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/SourceControlWritingSettings.tsx",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/scopedSettings.test.ts",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/scopedSettings.ts",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsLayout.tsx",
+      "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "apps/web/src/components/settings/useScopedSettings.ts",
+      "obligation": "SYNC-WRITING"
     }
   ],
   "domain": {
@@ -3217,7 +3245,8 @@
         "SYNC-SETUP",
         "SYNC-WELCOME",
         "SYNC-ANSWER",
-        "SYNC-DROP"
+        "SYNC-DROP",
+        "SYNC-WRITING"
       ]
     }
   },

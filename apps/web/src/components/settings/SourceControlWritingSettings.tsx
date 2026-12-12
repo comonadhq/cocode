@@ -198,6 +198,7 @@ export function SourceControlWritingSettingsSection() {
       <SettingsRow
         serverScoped
         settingKeys={["sourceControlWritingStyle"]}
+        writingSection="instructions"
         mixed={writingStyleMixed}
         {...searchableSetting("source-control-writing-style")}
         description={MODE_OPTIONS[style.mode].description}
@@ -484,6 +485,7 @@ export function SourceControlWritingSettingsSection() {
         <SettingsRow
           serverScoped
           settingKeys={["sourceControlWritingStyle"]}
+          writingSection="templates"
           mixed={templatesMixed}
           {...searchableSetting("follow-change-request-templates")}
           description="Use the repository's pull request template when it has one."

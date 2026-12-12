@@ -19,7 +19,13 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import type { ProjectOverrideEntry, ScopedSettingsTarget } from "./scopedSettings";
-import { isProjectScopedSettingKey } from "./scopedSettings";
+import {
+  isProjectScopedSettingKey,
+  settingRowValue,
+  writingSectionValue,
+  settingRowSource,
+  type WritingSection,
+} from "./scopedSettings";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -110,15 +116,19 @@ function formatValue(
 }
 
 /** Matches resolveProjectSettings order. */
-function settingInheritanceLayers(
+export function settingInheritanceLayers(
   target: ScopedSettingsTarget,
   environmentSettings: ServerSettings,
   key: keyof ServerSettings,
   formatSettingValue?: SettingValueFormatter,
+  writingSection?: WritingSection,
 ): readonly InheritanceLayer[] {
-  const environmentValue = environmentSettings[key];
-  const source = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
-  const environmentSet = !Equal.equals(environmentValue, DEFAULT_SERVER_SETTINGS[key]);
+  const environmentValue = settingRowValue(environmentSettings, key, writingSection);
+  const defaultValue = settingRowValue(DEFAULT_SERVER_SETTINGS, key, writingSection);
+  const source = isProjectScopedSettingKey(key)
+    ? settingRowSource(target, environmentSettings, key, writingSection)
+    : "environment";
+  const environmentSet = !Equal.equals(environmentValue, defaultValue);
   const fileBacked = isProjectFileBackedSettingKey(key);
   const layers: InheritanceLayer[] = [];
   if (target.projectId !== null && isProjectScopedSettingKey(key)) {
@@ -127,7 +137,11 @@ function settingInheritanceLayers(
       label: "Project",
       value:
         source === "project"
-          ? formatValue(key, target.settings[key], formatSettingValue)
+          ? formatValue(
+              key,
+              settingRowValue(target.settings, key, writingSection),
+              formatSettingValue,
+            )
           : "Inherits",
       effective: source === "project",
       set: source === "project",
@@ -146,16 +160,18 @@ function settingInheritanceLayers(
       label: "cocode.json",
       value:
         source === "cocode.json"
-          ? formatValue(key, target.settings[key], formatSettingValue)
+          ? formatValue(
+              key,
+              settingRowValue(target.settings, key, writingSection),
+              formatSettingValue,
+            )
           : "Inherits",
       effective: source === "cocode.json",
       set: source === "cocode.json",
     });
   }
   // File-backed defaults come from the resolver, not the schema's decoded null.
-  const builtIn = fileBacked
-    ? PROJECT_FILE_BACKED_SETTINGS[key].builtIn
-    : DEFAULT_SERVER_SETTINGS[key];
+  const builtIn = fileBacked ? PROJECT_FILE_BACKED_SETTINGS[key].builtIn : defaultValue;
   layers.push({
     key: "built-in",
     label: "Default",
@@ -193,6 +209,7 @@ export function SettingInheritance({
   overridingProjects = [],
   onClearOverrides,
   formatSettingValue,
+  writingSection,
 }: {
   state: SettingInheritanceState;
   summary: string;
@@ -205,6 +222,7 @@ export function SettingInheritance({
   overridingProjects?: readonly SettingOverridingProject[];
   onClearOverrides?: (entries: readonly ProjectOverrideEntry[]) => void;
   formatSettingValue?: SettingValueFormatter;
+  writingSection?: WritingSection | undefined;
 }) {
   const scopeContext = useOptionalSettingsScope();
   const key = keys[0];
@@ -231,6 +249,7 @@ export function SettingInheritance({
       environment.serverConfig.settings,
       key,
       formatSettingValue,
+      writingSection,
     );
     const winningLayer = layers.find((layer) => layer.effective);
     return [
@@ -412,6 +431,17 @@ export function SettingInheritance({
                     members.some((member) => member.target.environmentId === project.environmentId),
                   );
                   if (overriding.length === 0) return null;
+                  const overrideValue = (project: SettingOverridingProject) => {
+                    if (!isProjectScopedSettingKey(key)) return undefined;
+                    const entry = members.find(
+                      (member) => member.target.environmentId === project.environmentId,
+                    )?.overrides[project.projectId];
+                    return writingSection &&
+                      key === "sourceControlWritingStyle" &&
+                      entry?.sourceControlWritingStyle
+                      ? writingSectionValue(entry.sourceControlWritingStyle, writingSection)
+                      : entry?.[key];
+                  };
                   const foldOverrides = hasMultipleEnvironments && overriding.length > 3;
                   const header = (
                     <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
@@ -458,14 +488,7 @@ export function SettingInheritance({
                           </span>
                           <span className="max-w-32 truncate text-muted-foreground tabular-nums">
                             {isProjectScopedSettingKey(key)
-                              ? formatValue(
-                                  key,
-                                  members.find(
-                                    (member) =>
-                                      member.target.environmentId === project.environmentId,
-                                  )?.overrides[project.projectId]?.[key],
-                                  formatSettingValue,
-                                )
+                              ? formatValue(key, overrideValue(project), formatSettingValue)
                               : null}
                           </span>
                         </li>

@@ -219,12 +219,20 @@ export function scopedIdleCompaction(targets: readonly Pick<ScopedSettingsTarget
 export type ScopedSettingSource = ProjectSettingSource | "mixed";
 
 export function scopedSettingsSource(
-  targets: readonly Pick<ScopedSettingsTarget, "sources">[],
+  targets: readonly ScopedSettingsTarget[],
   keys: readonly (keyof ServerSettings)[],
+  inherited?: ReadonlyMap<EnvironmentId, ServerSettings>,
+  section?: WritingSection,
 ): ScopedSettingSource {
   const scoped = keys.filter(isProjectScopedSettingKey);
   if (scoped.length === 0 || targets.length === 0) return "environment";
-  const sources = new Set(targets.flatMap((target) => scoped.map((key) => target.sources[key])));
+  const sources = new Set(
+    targets.flatMap((target) =>
+      scoped.map((key) =>
+        settingRowSource(target, inherited?.get(target.environmentId), key, section),
+      ),
+    ),
+  );
   return sources.size > 1
     ? "mixed"
     : sources.has("project")
@@ -407,15 +415,73 @@ export function planScopedSettingsPatch(
   return { clientPatch, hasClientWrite, serverWrites, unavailableReason };
 }
 
+export type WritingSection = "templates" | "instructions";
+
+export function writingSectionValue(
+  style: ServerSettings["sourceControlWritingStyle"],
+  section: WritingSection,
+) {
+  return section === "templates"
+    ? style.followChangeRequestTemplates
+    : { mode: style.mode, customInstructions: style.customInstructions };
+}
+
+export function settingRowValue(
+  settings: ServerSettings,
+  key: keyof ServerSettings,
+  section: WritingSection | undefined,
+) {
+  return key === "sourceControlWritingStyle" && section
+    ? writingSectionValue(settings.sourceControlWritingStyle, section)
+    : settings[key];
+}
+
+export function settingRowSource(
+  target: ScopedSettingsTarget,
+  inherited: ServerSettings | undefined,
+  key: ProjectScopedServerSettingKey,
+  section: WritingSection | undefined,
+) {
+  const source = target.sources[key];
+  if (source !== "project" || !section || !inherited || key !== "sourceControlWritingStyle")
+    return source;
+  return Equal.equals(
+    settingRowValue(target.settings, key, section),
+    settingRowValue(inherited, key, section),
+  )
+    ? "environment"
+    : source;
+}
+
+function clearSettingRow(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  keys: readonly ProjectScopedServerSettingKey[],
+  section: WritingSection | undefined,
+): ProjectSettingsOverrides | null {
+  const remaining = clearProjectSettingsOverrides(settings, projectId, keys);
+  const current = settings.projectSettingsOverrides[projectId]?.sourceControlWritingStyle;
+  if (!section || !current || !keys.includes("sourceControlWritingStyle")) return remaining;
+  const inherited = settings.sourceControlWritingStyle;
+  const sourceControlWritingStyle =
+    section === "templates"
+      ? { ...current, followChangeRequestTemplates: inherited.followChangeRequestTemplates }
+      : { ...inherited, followChangeRequestTemplates: current.followChangeRequestTemplates };
+  return Equal.equals(sourceControlWritingStyle, inherited)
+    ? remaining
+    : { ...remaining, sourceControlWritingStyle };
+}
+
 export function planScopedSettingsClear(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   keys: readonly ProjectScopedServerSettingKey[],
+  section?: WritingSection,
 ) {
   const serverWrites =
     scope.kind === "project" || scope.kind === "checkout"
       ? projectOverrideWrites(scope, environments, (_current, settings, projectId) =>
-          clearProjectSettingsOverrides(settings, projectId, keys),
+          clearSettingRow(settings, projectId, keys, section),
         )
       : [];
   return {
@@ -437,14 +503,25 @@ export interface ProjectOverrideEntry {
 export function listProjectOverrides(
   environments: readonly ScopedSettingsEnvironment[],
   keys: readonly (keyof ServerSettings)[],
+  section?: WritingSection,
 ): readonly ProjectOverrideEntry[] {
   const scoped = keys.filter(isProjectScopedSettingKey);
   if (scoped.length === 0) return [];
   return environments.flatMap((environment) => {
-    const overrides = environment.serverConfig?.settings.projectSettingsOverrides;
-    if (!overrides) return [];
-    return Object.entries(overrides).flatMap(([projectId, entry]) =>
-      scoped.some((key) => Object.hasOwn(entry, key))
+    const settings = environment.serverConfig?.settings;
+    if (!settings) return [];
+    return Object.entries(settings.projectSettingsOverrides).flatMap(([projectId, entry]) =>
+      scoped.some((key) => {
+        if (!Object.hasOwn(entry, key)) return false;
+        if (key !== "sourceControlWritingStyle" || !section) return true;
+        return (
+          entry.sourceControlWritingStyle !== undefined &&
+          !Equal.equals(
+            writingSectionValue(entry.sourceControlWritingStyle, section),
+            writingSectionValue(settings.sourceControlWritingStyle, section),
+          )
+        );
+      })
         ? [{ environmentId: environment.environmentId, projectId: projectId as ProjectId }]
         : [],
     );
@@ -455,6 +532,7 @@ export function planProjectOverridesClear(
   environments: readonly ScopedSettingsEnvironment[],
   entries: readonly ProjectOverrideEntry[],
   keys: readonly ProjectScopedServerSettingKey[],
+  section?: WritingSection,
 ) {
   const byId = new Map(environments.map((environment) => [environment.environmentId, environment]));
   const writes = new Map<EnvironmentId, ScopedServerWrite>();
@@ -470,7 +548,7 @@ export function planProjectOverridesClear(
       patch: {
         projectSettingsOverrides: {
           ...existing?.patch.projectSettingsOverrides,
-          [projectId]: clearProjectSettingsOverrides(settings, projectId, keys),
+          [projectId]: clearSettingRow(settings, projectId, keys, section),
         },
       },
     });

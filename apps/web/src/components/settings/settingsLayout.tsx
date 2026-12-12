@@ -24,6 +24,8 @@ import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import {
   isProjectScopedSettingKey,
   listProjectOverrides,
+  type WritingSection,
+  settingRowValue,
   type ProjectOverrideEntry,
   scopedSettingsAreMixed,
   scopedSettingsSource,
@@ -290,27 +292,30 @@ export function SettingsUnavailableGroup({
 function projectOverrides(
   context: ReturnType<typeof useOptionalSettingsScope>,
   scopedKeys: ReadonlyArray<keyof ServerSettings>,
+  writingSection: WritingSection | undefined,
 ): SettingOverridingProject[] {
   if (context === null || scopedKeys.length === 0) return [];
-  return listProjectOverrides(context.connectedEnvironments, scopedKeys).flatMap((entry) => {
-    const group = context.groups.find((candidate) =>
-      candidate.memberProjects.some(
-        (member) => member.environmentId === entry.environmentId && member.id === entry.projectId,
-      ),
-    );
-    if (!group) return [];
-    return [
-      {
-        ...entry,
-        label: group.displayName,
-        open: () =>
-          context.selectScope({
-            project: group.projectKey,
-            ...(context.search.machine ? { machine: context.search.machine } : {}),
-          }),
-      },
-    ];
-  });
+  return listProjectOverrides(context.connectedEnvironments, scopedKeys, writingSection).flatMap(
+    (entry) => {
+      const group = context.groups.find((candidate) =>
+        candidate.memberProjects.some(
+          (member) => member.environmentId === entry.environmentId && member.id === entry.projectId,
+        ),
+      );
+      if (!group) return [];
+      return [
+        {
+          ...entry,
+          label: group.displayName,
+          open: () =>
+            context.selectScope({
+              project: group.projectKey,
+              ...(context.search.machine ? { machine: context.search.machine } : {}),
+            }),
+        },
+      ];
+    },
+  );
 }
 
 export function SettingsRow({
@@ -323,6 +328,7 @@ export function SettingsRow({
   serverScoped = false,
   devicePreference = false,
   settingKeys = EMPTY_SETTING_KEYS,
+  writingSection,
   managedPaths = EMPTY_MANAGED_PATHS,
   mixed: mixedOverride,
   managed,
@@ -340,6 +346,7 @@ export function SettingsRow({
   serverScoped?: boolean;
   devicePreference?: boolean;
   settingKeys?: readonly (keyof ServerSettings)[];
+  writingSection?: WritingSection;
   managedPaths?: readonly string[];
   mixed?: boolean;
   managed?: string | undefined;
@@ -379,8 +386,17 @@ export function SettingsRow({
   const deviceReadOnly = isProjectScope && devicePreference;
   const mixed =
     mixedOverride ?? (context !== null && scopedSettingsAreMixed(context.targets, settingKeys));
+  const environmentSettingsById = new Map(
+    (context?.connectedEnvironments ?? []).flatMap((environment) =>
+      environment.serverConfig
+        ? [[environment.environmentId, environment.serverConfig.settings] as const]
+        : [],
+    ),
+  );
   const source =
-    context && isProjectScope ? scopedSettingsSource(context.targets, scopedKeys) : null;
+    context && isProjectScope
+      ? scopedSettingsSource(context.targets, scopedKeys, environmentSettingsById, writingSection)
+      : null;
   const unavailable =
     serverScoped &&
     (!canWriteSettings ||
@@ -391,14 +407,9 @@ export function SettingsRow({
           (environment) => environment.environmentId === context.scope.environmentIds[0],
         )?.label ?? "environment")
       : "environment";
-  const environmentSettingsById = new Map(
-    (context?.connectedEnvironments ?? []).flatMap((environment) =>
-      environment.serverConfig
-        ? [[environment.environmentId, environment.serverConfig.settings] as const]
-        : [],
-    ),
-  );
-  const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
+  const overridingProjects = isProjectScope
+    ? []
+    : projectOverrides(context, scopedKeys, writingSection);
   const renderedReset =
     unavailable || deviceReadOnly || lockedReason !== undefined ? null : isProjectScope &&
       scopedKeys.length > 0 ? (
@@ -406,7 +417,9 @@ export function SettingsRow({
         <SettingResetButton
           label={typeof title === "string" ? title : "override"}
           tooltip="Reset to inherited value"
-          onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
+          onClick={() =>
+            onResetOverride ? onResetOverride() : clearOverrides(scopedKeys, writingSection)
+          }
         />
       ) : null
     ) : (
@@ -460,7 +473,10 @@ export function SettingsRow({
         const environmentSettings = environmentSettingsById.get(candidate.environmentId);
         return (
           environmentSettings !== undefined &&
-          !Equal.equals(environmentSettings[key], DEFAULT_SERVER_SETTINGS[key])
+          !Equal.equals(
+            settingRowValue(environmentSettings, key, writingSection),
+            settingRowValue(DEFAULT_SERVER_SETTINGS, key, writingSection),
+          )
         );
       }),
     );
@@ -483,12 +499,13 @@ export function SettingsRow({
         targets={context.targets}
         environments={context.connectedEnvironments}
         keys={settingKeys}
+        writingSection={writingSection}
         overridingProjects={overridingProjects}
         {...(formatSettingValue ? { formatSettingValue } : {})}
         {...(canWriteSettings
           ? {
               onClearOverrides: (entries: readonly ProjectOverrideEntry[]) =>
-                clearProjectOverrides(entries, scopedKeys),
+                clearProjectOverrides(entries, scopedKeys, writingSection),
             }
           : {})}
       />

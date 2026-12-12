@@ -17,6 +17,8 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
   applyPendingScopedWrites,
   createScopedSettingsWriter,
+  listProjectOverrides,
+  planProjectOverridesClear,
   persistScopedSettingsPatch,
   planScopedSettingsClear,
   planScopedSettingsPatch,
@@ -448,6 +450,53 @@ describe("scoped settings writes", () => {
         ["defaultAutoPull", "enableAgentBrowserAccess"],
       ).serverWrites[0]?.patch,
     ).toEqual({ projectSettingsOverrides: { [projectId]: null } });
+  });
+
+  it("[control:sync-writing-52401] resets templates and writing instructions independently in the project and environment views", () => {
+    const defaults = DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle;
+    const custom = {
+      mode: "custom",
+      customInstructions: "Keep it short.",
+      followChangeRequestTemplates: false,
+    } satisfies ServerSettings["sourceControlWritingStyle"];
+    const withStyle = (sourceControlWritingStyle: ServerSettings["sourceControlWritingStyle"]) =>
+      environment("Server", {
+        settings: { projectSettingsOverrides: { [projectId]: { sourceControlWritingStyle } } },
+      });
+    const customized = withStyle(custom);
+    const keys = ["sourceControlWritingStyle"] as const;
+    const entries = [{ environmentId: server.environmentId, projectId }];
+    for (const [section, retained] of [
+      ["templates", { ...custom, followChangeRequestTemplates: true }],
+      ["instructions", { ...defaults, followChangeRequestTemplates: false }],
+    ] as const) {
+      const expected = {
+        projectSettingsOverrides: { [projectId]: { sourceControlWritingStyle: retained } },
+      };
+      expect(
+        planScopedSettingsClear(checkout, [customized], keys, section).serverWrites[0]?.patch,
+      ).toEqual(expected);
+      expect(
+        planProjectOverridesClear([customized], entries, keys, section).serverWrites[0]?.patch,
+      ).toEqual(expected);
+      expect(listProjectOverrides([customized], keys, section)).toEqual(entries);
+      expect(listProjectOverrides([withStyle(retained)], keys, section)).toEqual([]);
+    }
+    expect(
+      planScopedSettingsClear(
+        checkout,
+        [
+          withStyle({
+            ...defaults,
+            followChangeRequestTemplates: false,
+          }),
+        ],
+        keys,
+        "templates",
+      ).serverWrites[0]?.patch,
+    ).toEqual({
+      projectSettingsOverrides: { [projectId]: null },
+    });
   });
 
   it("never substitutes an environment-default write for an invalid scope", () => {

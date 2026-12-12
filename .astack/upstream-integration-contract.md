@@ -74,3 +74,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ANSWER] Preserve the response and its known author when a provider resolves a live question. Do not invent a sender.
 
 [criterion:SYNC-DROP] Confirm dropped folders before adding projects. Preserve thread titles on a drag.
+
+[criterion:SYNC-WRITING] Each writing preference shows its own value. A reset preserves the other preference on each project.
