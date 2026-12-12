@@ -39,7 +39,7 @@ import {
   type VcsRef,
 } from "@cocode/contracts";
 import { createLegacyTextEncodingDetector } from "@cocode/shared/filePreview";
-import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
+import { graphemePrefix } from "@cocode/shared/String";
 import { dedupeRemoteBranchesWithLocalMatches } from "@cocode/shared/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
@@ -111,12 +111,8 @@ const GIT_IDENT_KEYWORD = /\$Id:[^$\n]*\$/g;
 const REVIEW_BRANCH_COMMIT_LIMIT = 100;
 const REVIEW_BRANCH_SUBJECT_LIMIT = 300;
 const truncateReviewSubject = (subject: string) =>
-  subject.slice(
-    0,
-    splitsSurrogatePair(subject, REVIEW_BRANCH_SUBJECT_LIMIT)
-      ? REVIEW_BRANCH_SUBJECT_LIMIT - 1
-      : REVIEW_BRANCH_SUBJECT_LIMIT,
-  );
+  graphemePrefix(subject, REVIEW_BRANCH_SUBJECT_LIMIT);
+
 const REVIEW_BRANCH_COMMIT_MAX_OUTPUT_BYTES = 128 * 1024;
 // Client patch parsers require a/ and b/ prefixes; override user diff prefix settings.
 export const PATCH_RENDER_PREFIX_ARGS = ["--src-prefix=a/", "--dst-prefix=b/"] as const;
