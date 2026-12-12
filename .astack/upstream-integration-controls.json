@@ -258,7 +258,8 @@
     "apps/web/src/components/guest/guestStream.logic.test.ts",
     "apps/server/src/serverSettings.test.ts",
     "packages/shared/src/markdownPipeline.test.ts",
-    "packages/shared/src/codexMarkdownDirectives.test.ts"
+    "packages/shared/src/codexMarkdownDirectives.test.ts",
+    "packages/provider-core/src/server/usageLimits.test.ts"
   ],
   "links": [
     {
@@ -1248,6 +1249,10 @@
     {
       "criterion": "SYNC-USAGE-PROFILE",
       "controls": ["sync-agy-key-limits"]
+    },
+    {
+      "criterion": "SYNC-USAGE-REVOKE",
+      "controls": ["sync-usage-revoked"]
     }
   ]
 }

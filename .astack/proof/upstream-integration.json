@@ -4790,6 +4790,14 @@
     {
       "path": "packages/shared/src/codexMarkdownDirectives.ts",
       "obligation": "SYNC-FIND-53478"
+    },
+    {
+      "path": "packages/provider-core/src/server/usageLimits.test.ts",
+      "obligation": "SYNC-USAGE-REVOKE"
+    },
+    {
+      "path": "packages/provider-core/src/server/usageLimits.ts",
+      "obligation": "SYNC-USAGE-REVOKE"
     }
   ],
   "domain": {
@@ -4981,7 +4989,8 @@
         "SYNC-FIND-51740",
         "SYNC-FIND-51477",
         "SYNC-FIND-53478",
-        "SYNC-USAGE-PROFILE"
+        "SYNC-USAGE-PROFILE",
+        "SYNC-USAGE-REVOKE"
       ]
     }
   },

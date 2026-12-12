@@ -344,10 +344,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       if (probed.needsUsageAccess === true && published?.needsUsageAccess === true) {
         return [false, state] as const;
       }
-      const usageLimits =
-        probed.needsUsageAccess === true
-          ? probed
-          : resolveUsageLimitsAfterProbe({ published, probed });
+      const usageLimits = resolveUsageLimitsAfterProbe({ published, probed });
       return [true, { ...state, draft: { ...state.draft, usageLimits } }] as const;
     });
   const readUsage = Effect.fn("AntigravityProvider.readUsage")(function* (
