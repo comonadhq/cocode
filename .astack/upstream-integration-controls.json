@@ -120,7 +120,8 @@
     "apps/server/src/socketHeartbeat.test.ts",
     "apps/server/src/workflows/Workflows.test.ts",
     "apps/server/src/orchestration-v2/ThreadStream.test.ts",
-    "apps/server/src/binMain.test.ts"
+    "apps/server/src/binMain.test.ts",
+    "apps/web/src/composerDraftStore.test.ts"
   ],
   "links": [
     {
@@ -493,7 +494,9 @@
         "sync-cost-48440-070486",
         "sync-cost-49953-93d527",
         "sync-cost-48441-f98c02",
-        "sync-cost-49989-2154cb"
+        "sync-cost-49989-2154cb",
+        "sync-cost-52901-2543d9",
+        "compat-started-model"
       ]
     }
   ]

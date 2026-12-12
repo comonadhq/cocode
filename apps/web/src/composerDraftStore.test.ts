@@ -1287,6 +1287,30 @@ describe("composerDraftStore modelSelection", () => {
     },
   );
 
+  it("[control:sync-cost-52901-2543d9] keeps empty collections when clearing a prompt with a saved runtime mode", () => {
+    const store = useComposerDraftStore.getState();
+    store.setRuntimeMode(threadRef, "approval-required");
+    store.setPrompt(threadRef, "unsent");
+    const before = store.getComposerDraft(threadRef);
+    store.clearComposerContent(threadRef);
+    const after = store.getComposerDraft(threadRef);
+    expect(before?.prompt).toBe("unsent");
+    expect(after).toMatchObject({ prompt: "", runtimeMode: "approval-required" });
+    if (!before || !after) throw new Error("Expected a draft with a saved runtime mode");
+    const fields = [
+      "images",
+      "files",
+      "nonPersistedImageIds",
+      "persistedAttachments",
+      "terminalContexts",
+      "previewAnnotations",
+      "reviewComments",
+      "threadContexts",
+      "environmentContexts",
+    ] as const;
+    expect(fields.filter((field) => before[field] !== after[field])).toEqual([]);
+  });
+
   it("releases an inactive thread pick only after its queued model becomes durable", () => {
     const store = useComposerDraftStore.getState();
     const pick = modelSelection(CODEX_DRIVER, "gpt-5.5", { fastMode: false });
