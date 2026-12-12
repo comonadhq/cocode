@@ -4570,6 +4570,14 @@
     {
       "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
       "obligation": "SYNC-SETTINGS-SEARCH"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
+      "obligation": "SYNC-VIEWPORT-EDIT"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserDeviceToolbar.tsx",
+      "obligation": "SYNC-VIEWPORT-EDIT"
     }
   ],
   "domain": {
@@ -4726,7 +4734,8 @@
         "SYNC-INBOX-URL",
         "SYNC-ARGUMENT-ROW",
         "SYNC-VIDEO-CLOSE",
-        "SYNC-SETTINGS-SEARCH"
+        "SYNC-SETTINGS-SEARCH",
+        "SYNC-VIEWPORT-EDIT"
       ]
     }
   },

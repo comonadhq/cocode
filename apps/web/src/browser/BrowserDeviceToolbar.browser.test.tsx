@@ -1,6 +1,6 @@
 import type { PreviewViewportSetting } from "@cocode/contracts";
 import { useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
@@ -45,3 +45,32 @@ it.each([{ width: 1920, height: 1080, axis: "width", typed: "2560", expected: "2
       .toHaveTextContent(testCase.expected);
   },
 );
+
+it("[control:sync-viewport-edit-51332] keeps another client's resize when an untouched field loses focus", async () => {
+  const onChange = vi.fn(async () => {});
+  const toolbar = (width: number, height: number) => (
+    <>
+      <BrowserDeviceToolbar
+        setting={{ _tag: "freeform", width, height }}
+        width={800}
+        aspectRatio={null}
+        onAspectRatioChange={() => {}}
+        onChange={onChange}
+      />
+      <button type="button">Leave toolbar</button>
+    </>
+  );
+  await using screen = await render(toolbar(1280, 720));
+  const input = screen.getByRole("spinbutton", { name: "Viewport width" });
+  const field = input.element();
+  if (!(field instanceof HTMLInputElement)) throw new Error("Missing viewport field");
+  field.focus();
+  await expect.element(input).toHaveFocus();
+  await screen.rerender(toolbar(1024, 768));
+  await expect.element(input).toHaveValue(1024);
+  const outside = screen.getByRole("button", { name: "Leave toolbar" }).element();
+  if (!(outside instanceof HTMLButtonElement)) throw new Error("Missing focus target");
+  outside.focus();
+  await expect.element(input).toHaveValue(1024);
+  expect(onChange).not.toHaveBeenCalled();
+});
