@@ -22,9 +22,13 @@ export function ProviderSubagentBar(props: {
   readonly inspect: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
 }) {
   const [inspecting, setInspecting] = useState(false);
-  const live = props.status !== null && isOrchestrationV2WorkActive(props.status.status);
+  const { status } = props;
+  const live = status !== null && isOrchestrationV2WorkActive(status.status);
   const nowMs = useVisibleSecondClock(live);
-  const statusLabel = formatProviderSubagentStatus(props.status, nowMs);
+  const visibleStatus = formatProviderSubagentStatus(status, nowMs);
+  const statusLabel = live
+    ? formatProviderSubagentStatus({ ...status, startedAt: null }, nowMs)
+    : visibleStatus;
   const modelDescription =
     props.effortLabel === null ? props.modelLabel : `${props.modelLabel}, ${props.effortLabel}`;
 
@@ -63,7 +67,7 @@ export function ProviderSubagentBar(props: {
           className="font-sans text-xs text-foreground-secondary"
           style={{ fontVariant: ["tabular-nums"] }}
         >
-          {statusLabel} · Runs on its own
+          {visibleStatus} · Runs on its own
         </Text>
       </View>
       {props.inspect ? (

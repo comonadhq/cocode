@@ -2194,6 +2194,18 @@
     {
       "path": "apps/mobile/src/lib/threadActivity.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ProviderSubagentBar.test.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ProviderSubagentBar.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {
