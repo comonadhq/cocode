@@ -13,7 +13,11 @@ import {
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { resolveSubagentRowPresentation, workflowRail } from "./threadAgentsPresentation";
+import {
+  nestAgentRows,
+  resolveSubagentRowPresentation,
+  workflowRail,
+} from "./threadAgentsPresentation";
 
 const base = {
   title: null,
@@ -187,4 +191,23 @@ describe("resolveSubagentStopTarget", () => {
       }),
     ).toBeNull();
   });
+});
+
+it("[control:sync-panel-tree] connects descendants to their nearest parent without joining separate agent branches", () => {
+  const parent = { key: "parent", depth: 1 };
+  const child = { key: "child", depth: 2 };
+  const leaf = { key: "leaf", depth: 3 };
+  const sibling = { key: "sibling", depth: 2 };
+  const other = { key: "other", depth: 1 };
+
+  expect(nestAgentRows([parent, child, leaf, sibling, other])).toEqual([
+    {
+      row: parent,
+      children: [
+        { row: child, children: [{ row: leaf, children: [] }] },
+        { row: sibling, children: [] },
+      ],
+    },
+    { row: other, children: [] },
+  ]);
 });

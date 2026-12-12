@@ -2370,6 +2370,26 @@
     {
       "path": "packages/client-runtime/src/state/subagentDisplay.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/TreeRow.shared.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/TreeRow.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/TreeRow.types.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/SubagentStatusDot.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useSubagentStop.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {

@@ -178,3 +178,24 @@ export function workflowMemberDetail(
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
 }
+
+export interface AgentNode<Row> {
+  readonly row: Row;
+  readonly children: AgentNode<Row>[];
+}
+
+export function nestAgentRows<Row extends { readonly depth: number }>(rows: ReadonlyArray<Row>) {
+  const roots: AgentNode<Row>[] = [];
+  const path: AgentNode<Row>[] = [];
+  for (const row of rows) {
+    const node: AgentNode<Row> = { row, children: [] };
+    let parent = path.at(-1);
+    while (parent && parent.row.depth >= row.depth) {
+      path.pop();
+      parent = path.at(-1);
+    }
+    (parent?.children ?? roots).push(node);
+    path.push(node);
+  }
+  return roots;
+}

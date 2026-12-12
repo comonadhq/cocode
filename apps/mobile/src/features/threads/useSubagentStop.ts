@@ -11,26 +11,23 @@ import {
   type ThreadId,
 } from "@cocode/contracts";
 import { useState } from "react";
-import { View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { IconButton } from "../../components/ui/IconButton";
+import type { TreeRowStop } from "../../components/ui/TreeRow.types";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 
-export function SubagentStopButton(props: {
+export function useSubagentStop(props: {
   readonly environmentId: EnvironmentId;
   readonly subagent: OrchestrationV2Subagent | null;
   readonly childThreadId?: ThreadId | null;
   readonly childShell?: OrchestrationV2ThreadShell | null;
   readonly active?: boolean;
   readonly stopTarget?: OverviewSubagentStopTarget | null;
-  readonly label?: string;
-  readonly className?: string;
-}) {
+}): TreeRowStop | null {
   const target =
     props.stopTarget !== undefined
       ? props.stopTarget
@@ -54,7 +51,6 @@ export function SubagentStopButton(props: {
   const busy = phase !== "idle";
   const stopping = phase === "stopping";
   const label =
-    props.label ??
     props.subagent?.workflow?.name ??
     (props.subagent !== null
       ? resolveSubagentRowPresentation(props.subagent).title
@@ -71,34 +67,26 @@ export function SubagentStopButton(props: {
     }
   };
 
-  return (
-    <View className={props.className}>
-      <IconButton
-        icon="stop.fill"
-        variant="danger"
-        accessibilityLabel={
-          workflow
-            ? stopping
-              ? `Stopping workflow ${label}`
-              : `Stop workflow ${label}`
-            : stopping
-              ? `Stopping agent ${label}`
-              : `Stop agent ${label}`
-        }
-        disabled={busy}
-        onPress={() => {
-          if (busy) return;
-          setPhase("confirming");
-          Dialog.confirm({
-            title: workflow ? "Stop workflow?" : "Stop agent?",
-            message: workflow ? `Every running agent in ${label} stops.` : `Stop ${label}?`,
-            confirmText: "Stop",
-            destructive: true,
-            onCancel: () => setPhase("idle"),
-            onConfirm: () => void stop(),
-          });
-        }}
-      />
-    </View>
-  );
+  return {
+    accessibilityLabel: workflow
+      ? stopping
+        ? `Stopping workflow ${label}`
+        : `Stop workflow ${label}`
+      : stopping
+        ? `Stopping agent ${label}`
+        : `Stop agent ${label}`,
+    disabled: busy,
+    onPress: () => {
+      if (busy) return;
+      setPhase("confirming");
+      Dialog.confirm({
+        title: workflow ? "Stop workflow?" : "Stop agent?",
+        message: workflow ? `Every running agent in ${label} stops.` : `Stop ${label}?`,
+        confirmText: "Stop",
+        destructive: true,
+        onCancel: () => setPhase("idle"),
+        onConfirm: () => void stop(),
+      });
+    },
+  };
 }

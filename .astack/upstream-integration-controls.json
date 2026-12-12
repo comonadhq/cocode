@@ -60,7 +60,8 @@
     "apps/web/src/components/ChatView.logic.test.ts",
     "apps/web/src/lib/sideChatPane.test.ts",
     "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
-    "packages/client-runtime/src/state/subagentDisplay.test.ts"
+    "packages/client-runtime/src/state/subagentDisplay.test.ts",
+    "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts"
   ],
   "links": [
     {
@@ -270,7 +271,8 @@
         "sync-panel-follow",
         "sync-panel-routing",
         "sync-panel-ios",
-        "sync-panel-markdown"
+        "sync-panel-markdown",
+        "sync-panel-tree"
       ]
     }
   ]
