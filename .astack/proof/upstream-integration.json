@@ -4110,6 +4110,14 @@
     {
       "path": "packages/provider-core/src/server/failure.ts",
       "obligation": "SYNC-POLICY-ERROR"
+    },
+    {
+      "path": "apps/web/src/composer-list-continuation.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/composer-list-continuation.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

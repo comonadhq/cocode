@@ -179,7 +179,8 @@
     "apps/web/src/browser/browserTargetResolver.test.ts",
     "packages/client-runtime/src/work-log/commandLabel.test.ts",
     "packages/shared/src/markdownLinks.test.ts",
-    "packages/provider-core/src/server/failure.test.ts"
+    "packages/provider-core/src/server/failure.test.ts",
+    "apps/web/src/composer-list-continuation.test.ts"
   ],
   "links": [
     {
@@ -640,7 +641,8 @@
         "sync-text-53304",
         "sync-text-51029",
         "sync-text-50376",
-        "sync-text-50468"
+        "sync-text-50468",
+        "sync-text-50428"
       ]
     },
     {
