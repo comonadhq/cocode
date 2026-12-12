@@ -1,3 +1,4 @@
+import * as NodeVM from "node:vm";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   chromium,
@@ -828,4 +829,64 @@ describe("server browser wait", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("[control:sync-clip-52993-ca0db8] glides a recorded cursor from its current position and rings only on arrival", async () => {
+  let now = 0;
+  const positions: number[] = [];
+  const rings: number[] = [];
+  const context = {
+    drawImage() {},
+    save() {},
+    restore() {},
+    scale() {},
+    fill() {},
+    stroke() {},
+    beginPath() {},
+    translate: (x: number) => positions.push(x + 2),
+    arc: (x: number) => rings.push(x),
+  };
+  class Recorder {
+    static isTypeSupported = () => true;
+    onstart = () => {};
+    start() {
+      this.onstart();
+    }
+  }
+  const window: {
+    __cocodeRecorder?: {
+      frame(data: string, width: number): Promise<boolean>;
+      cursor(x: number, y: number, click: boolean): void;
+    };
+  } = {};
+  NodeVM.runInNewContext(ServerBrowserPage.recordingEncoderScript(30), {
+    window,
+    Blob,
+    Path2D: function Path2D() {},
+    MediaRecorder: Recorder,
+    performance: { now: () => now },
+    setInterval: () => 0,
+    clearInterval() {},
+    createImageBitmap: async () => ({ width: 100, height: 100, close() {} }),
+    document: { createElement: () => ({ getContext: () => context, captureStream: () => ({}) }) },
+  });
+  const recorder = requirePresent(window.__cocodeRecorder);
+  await recorder.frame("", 100);
+  recorder.cursor(0, 0, false);
+  recorder.cursor(80, 0, false);
+  now = 150;
+  recorder.cursor(80, 0, true);
+  expect(positions).toEqual([0, 0, 70]);
+  expect(rings).toEqual([]);
+  now = 300;
+  await recorder.frame("", 100);
+  expect(positions.at(-1)).toBe(80);
+  expect(rings).toEqual([80]);
+  recorder.cursor(0, 0, false);
+  now = 450;
+  recorder.cursor(90, 0, false);
+  expect(positions.at(-1)).toBe(10);
+  now = 600;
+  await recorder.frame("", 100);
+  expect(positions.at(-1)).toBe(80);
 });

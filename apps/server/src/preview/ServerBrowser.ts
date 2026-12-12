@@ -2857,7 +2857,7 @@ const make = Effect.gen(function* () {
               { phase: next, x, y },
             ),
           );
-        void encoder
+        return encoder
           ?.evaluate(([px, py, click]) => __cocodeRecorder?.cursor(px, py, click), [
             x,
             y,
@@ -2865,10 +2865,12 @@ const make = Effect.gen(function* () {
           ] as const)
           .catch(constVoid);
       };
-      show("move");
-      await sleepUntil(Date.now() + AGENT_CURSOR_MOVE_MS);
+      const move = show("move");
+      const glideMs = move ? ServerBrowserPage.RECORDING_CURSOR_GLIDE_MS : AGENT_CURSOR_MOVE_MS;
+      if (move) await Promise.race([move, sleepUntil(Date.now() + glideMs)]);
+      await sleepUntil(Date.now() + glideMs);
       if (phase !== "click") return;
-      show("click");
+      void show("click");
       await sleepUntil(Date.now() + AGENT_CURSOR_CLICK_LEAD_MS);
     };
 

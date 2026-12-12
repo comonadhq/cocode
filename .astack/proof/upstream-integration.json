@@ -3386,6 +3386,14 @@
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
       "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserPage.test.ts",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserPage.ts",
+      "obligation": "SYNC-CLIP"
     }
   ],
   "domain": {

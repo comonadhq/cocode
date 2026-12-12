@@ -232,7 +232,7 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
     once: (name: string, callback: (...args: unknown[]) => void) => events.once(name, callback),
     off: (name: string, callback: (...args: unknown[]) => void) => events.off(name, callback),
     emit: (name: string, ...args: unknown[]) => events.emit(name, ...args),
-    mouse: { move: async () => {} },
+    mouse: { move: async () => {}, click: vi.fn(async () => {}) },
     nativeFileChooser,
     setChooserFiles,
     openFileChooser: () => {
@@ -373,6 +373,8 @@ function makeEncoderPage() {
       restore() {},
       fill() {},
       stroke() {},
+      beginPath() {},
+      arc() {},
       scale() {},
       translate(x: number, y: number) {
         pointers.set(paintedFrame, [x, y]);
@@ -1129,6 +1131,49 @@ it.effect.each([{ truncated: false }, { truncated: true }])(
         expect(yield* fs.exists(stagedPath!)).toBe(false);
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { stalled: false, waitMs: 80 },
+  { stalled: true, waitMs: 300 },
+])(
+  "waits for the recorded glide and bounds the encoder delay (stalled: $stalled)",
+  ({ stalled, waitMs }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { broker, tabId } = yield* ready;
+        const { page } = requirePresent(contexts[0]);
+        const encoder = makeEncoderPage();
+        encoderPageOverride = encoder;
+        yield* broker.invoke({ scope, tabId, operation: "recordingStart", input: {} });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const evaluate = requirePresent(encoder.evaluate.getMockImplementation());
+        encoder.evaluate.mockImplementationOnce(async (script, arg) => {
+          started.resolve();
+          await release.promise;
+          return evaluate(script, arg);
+        });
+        const clicked = yield* broker
+          .invoke({
+            scope,
+            tabId,
+            operation: "click",
+            input: { x: 50, y: 10 },
+          })
+          .pipe(Effect.forkScoped);
+        yield* Effect.promise(() => started.promise);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(waitMs));
+        if (!stalled) release.resolve();
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(339));
+        expect(page.mouse.click.mock.calls).toEqual([]);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
+        expect(page.mouse.click.mock.calls).toEqual([[50, 10, { button: "left", clickCount: 1 }]]);
+        yield* Fiber.join(clicked);
+        yield* broker.invoke({ scope, tabId, operation: "recordingStop", input: {} });
+      }),
+    ).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())), Effect.provide(layer)),
 );
 
 it.effect.each([

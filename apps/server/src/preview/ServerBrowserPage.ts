@@ -1267,6 +1267,8 @@ export const parseNetError = (errorText: string) => {
   return { description, code: NET_ERROR_CODES[description] ?? -2 };
 };
 
+export const RECORDING_CURSOR_GLIDE_MS = 300;
+
 export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => `(() => {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
@@ -1280,13 +1282,18 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
   let cursor = null;
   let ring = null;
   const AGENT_CURSOR_PATH = new Path2D("M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z");
-  let ringTimer = null;
   let idleTimer = null;
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
+  const cursorAt = (now) => {
+    const t = Math.min(1, Math.max(0, (now - cursor.at) / ${RECORDING_CURSOR_GLIDE_MS}));
+    const eased = 1 - (1 - t) ** 3;
+    return { x: cursor.fromX + (cursor.x - cursor.fromX) * eased, y: cursor.fromY + (cursor.y - cursor.fromY) * eased };
+  };
   const paint = () => {
     if (!frame) return;
+    const now = performance.now();
     const fit = Math.min(canvas.width / frame.width, canvas.height / frame.height);
     const width = frame.width * fit;
     const height = frame.height * fit;
@@ -1299,8 +1306,9 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     context.drawImage(frame, offsetX, offsetY, width, height);
     scale = (width / frame.width) * frame.cssScale;
     if (ring) {
-      const age = (performance.now() - ring.at) / 400;
-      if (age < 1) {
+      const age = (now - ring.at) / 400;
+      if (age >= 1) ring = null;
+      else if (age >= 0) {
         context.beginPath();
         context.arc(offsetX + ring.x * scale, offsetY + ring.y * scale, (8 + 18 * age) * scale, 0, Math.PI * 2);
         context.strokeStyle = "rgba(59,130,246," + (0.9 * (1 - age)) + ")";
@@ -1311,8 +1319,9 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     if (cursor) {
       // The agent cursor (lucide MousePointer2, as in the live panel), never the human arrow.
       const s = 20 / 24 * scale;
+      const point = cursorAt(now);
       context.save();
-      context.translate(offsetX + cursor.x * scale - 2 * scale, offsetY + cursor.y * scale - 2 * scale);
+      context.translate(offsetX + point.x * scale - 2 * scale, offsetY + point.y * scale - 2 * scale);
       context.scale(s, s);
       context.lineWidth = 2;
       context.lineJoin = "round";
@@ -1351,7 +1360,6 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
           if (sizeBytes > ${PROVIDER_SEND_TURN_MAX_FILE_BYTES}) {
             tooLarge = true;
             chunks.length = 0;
-            clearInterval(ringTimer);
             clearInterval(idleTimer);
             frame?.close();
             frame = null;
@@ -1375,14 +1383,13 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     },
     cursor(x, y, click) {
       if (tooLarge) return;
-      cursor = { x, y };
+      const now = performance.now();
+      if (!cursor || cursor.x !== x || cursor.y !== y) {
+        const from = cursor ? cursorAt(now) : { x, y };
+        cursor = { fromX: from.x, fromY: from.y, x, y, at: now };
+      }
       if (click) {
-        ring = { x, y, at: performance.now() };
-        clearInterval(ringTimer);
-        ringTimer = setInterval(() => {
-          paint();
-          if (performance.now() - ring.at > 400) { ring = null; clearInterval(ringTimer); paint(); }
-        }, 33);
+        ring = { x, y, at: Math.max(now, cursor.at + ${RECORDING_CURSOR_GLIDE_MS}) };
       }
       paint();
     },
