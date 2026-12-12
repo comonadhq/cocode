@@ -2988,6 +2988,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canRename: !fromSearch,
               canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
               isPoppedOut: wasPoppedOut,
+              shortcutLabel:
+                threadKey === routeThreadKey
+                  ? (command) => shortcutLabelForCommand(keybindings, command)
+                  : undefined,
               supports: {
                 settlement: configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,

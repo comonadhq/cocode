@@ -87,7 +87,8 @@
     "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
     "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
     "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
-    "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx"
+    "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+    "apps/web/src/components/threadActionMenu.logic.test.ts"
   ],
   "links": [
     {
@@ -329,7 +330,7 @@
     },
     {
       "criterion": "SYNC-SHORTCUT",
-      "controls": ["sync-shortcut-50351"]
+      "controls": ["sync-shortcut-50351", "sync-shortcut-53166"]
     },
     {
       "criterion": "SYNC-PINS",

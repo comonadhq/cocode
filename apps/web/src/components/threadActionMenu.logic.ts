@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ThreadGroup } from "@cocode/contracts";
+import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@cocode/contracts";
 import type { SnoozePreset } from "@cocode/client-runtime/state/thread-settled";
 
 export type ThreadActionMenuId =
@@ -75,6 +75,7 @@ export function buildDraftActionMenuItems(options: {
 
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
+  readonly shortcutLabel?: ((command: KeybindingCommand) => string | null) | undefined;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
@@ -193,11 +194,19 @@ export function buildGroupMenuItems(state: {
       : []),
   ];
 }
+export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+  popout: "thread.popout",
+  settle: "thread.settle",
+  unsettle: "thread.settle",
+  pin: "thread.pin",
+  unpin: "thread.pin",
+  "regenerate-title": "thread.regenerateTitle",
+};
 
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+  const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canPopout && state.isPoppedOut
       ? [
           {
@@ -383,6 +392,14 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const { shortcutLabel } = state;
+  const items = shortcutLabel
+    ? menuItems.map((item) => {
+        const command = THREAD_ACTION_SHORTCUTS[item.id];
+        const label = command ? shortcutLabel(command) : null;
+        return label ? { ...item, detail: label } : item;
+      })
+    : menuItems;
   return state.canOperate
     ? items
     : items.map((item) =>

@@ -89,6 +89,50 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("[control:sync-shortcut-53166] keeps custom shortcuts on the open thread and preserves snooze times", () => {
+    const details = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).flatMap((item) =>
+        item.detail ? [[item.id, item.detail]] : [],
+      );
+    const open: ThreadActionMenuState = {
+      ...baseState,
+      shortcutLabel: (command) => {
+        if (command === "thread.popout") return "Alt+W";
+        if (command === "thread.pin") return "Ctrl+P";
+        if (command === "thread.settle") return "Ctrl+S";
+        if (command === "thread.regenerateTitle") return "Alt+R";
+        return null;
+      },
+    };
+    expect(details(open)).toEqual([
+      ["pin", "Ctrl+P"],
+      ["settle", "Ctrl+S"],
+      ["regenerate-title", "Alt+R"],
+    ]);
+    expect(
+      details({
+        ...open,
+        isPinned: true,
+        isSettled: true,
+        supports: { ...open.supports, titleRegeneration: false },
+      }),
+    ).toEqual([
+      ["unpin", "Ctrl+P"],
+      ["unsettle", "Ctrl+S"],
+    ]);
+    for (const isPoppedOut of [false, true]) {
+      expect(details({ ...open, canPopout: true, isPoppedOut })).toContainEqual([
+        "popout",
+        "Alt+W",
+      ]);
+    }
+    expect(details(baseState)).toEqual([]);
+    expect(details({ ...open, shortcutLabel: () => null })).toEqual([]);
+    expect(
+      buildThreadActionMenuItems(open).find((item) => item.id === "snooze")?.children?.[0]?.detail,
+    ).toBe("3:00 PM");
+  });
+
   it("disables archive and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
