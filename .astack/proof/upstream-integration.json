@@ -3722,6 +3722,14 @@
     {
       "path": "apps/web/src/components/files/DocumentPages.tsx",
       "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/mobile/src/lib/reserved-regions.test.ts",
+      "obligation": "SYNC-LAYOUT"
+    },
+    {
+      "path": "apps/mobile/src/lib/reserved-regions.ts",
+      "obligation": "SYNC-LAYOUT"
     }
   ],
   "domain": {
@@ -3818,7 +3826,8 @@
         "SYNC-COST",
         "SYNC-TEXT",
         "SYNC-RUNTIME",
-        "SYNC-PREVIEW"
+        "SYNC-PREVIEW",
+        "SYNC-LAYOUT"
       ]
     }
   },

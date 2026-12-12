@@ -131,7 +131,8 @@
     "apps/server/src/process/agentScope.test.ts",
     "apps/web/src/components/files/pdfLayout.test.ts",
     "apps/web/src/components/files/FilePreviewPanel.test.ts",
-    "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx"
+    "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
+    "apps/mobile/src/lib/reserved-regions.test.ts"
   ],
   "links": [
     {
@@ -527,6 +528,10 @@
     {
       "criterion": "SYNC-PREVIEW",
       "controls": ["sync-preview-51863", "sync-preview-50399", "sync-preview-50437"]
+    },
+    {
+      "criterion": "SYNC-LAYOUT",
+      "controls": ["sync-layout-50910"]
     }
   ]
 }

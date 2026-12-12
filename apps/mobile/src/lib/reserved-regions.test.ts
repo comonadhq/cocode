@@ -45,11 +45,12 @@ describe("content side insets around reserved regions", () => {
   });
 });
 
-describe("a bar sharing the top band with the system status", () => {
+describe("[control:sync-layout-50910] a bar sharing the top band with the system status", () => {
   // The folded Duo with horizontal bars: its status block sits at the right of a tall top band.
   const foldedDuo: NativeLayoutMetrics = {
     width: 466,
     height: 678,
+    hasHinge: true,
     horizontalSizeClass: "compact",
     verticalBarEdge: "none",
     safeArea: { top: 82, bottom: 34, left: 0, right: 0 },
@@ -62,6 +63,7 @@ describe("a bar sharing the top band with the system status", () => {
   it.each([
     ["status block on the right", foldedDuo, { height: 82, left: 0, right: 200 }],
     ["no status block (a notch or island)", { ...foldedDuo, reservedRegions: [] }, null],
+    ["the same status block on a device without a hinge", { ...foldedDuo, hasHinge: false }, null],
   ])("%s", (_, metrics, expected) => {
     expect(deriveSharedTopBand(metrics)).toEqual(expected);
   });

@@ -100,3 +100,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-RUNTIME] Keep agent launch noninteractive. Describe the actual storage retention period.
 
 [criterion:SYNC-PREVIEW] Keep valid page positions and list order as documents load. Retain content filters.
+
+[criterion:SYNC-LAYOUT] Keep system controls outside the app bar on single screen devices.
