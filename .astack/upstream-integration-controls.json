@@ -198,7 +198,8 @@
     "apps/web/src/fileContextMenu.test.ts",
     "apps/web/src/components/preview/agentOpenedPreviews.test.ts",
     "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
-    "apps/server/src/workspace/WorkspaceFolders.test.ts"
+    "apps/server/src/workspace/WorkspaceFolders.test.ts",
+    "packages/shared/src/schemaJson.test.ts"
   ],
   "links": [
     {
@@ -798,6 +799,10 @@
     {
       "criterion": "SYNC-CHECK-STATUS",
       "controls": ["sync-check-status-51043"]
+    },
+    {
+      "criterion": "SYNC-STRUCTURED",
+      "controls": ["sync-structured-51937"]
     }
   ]
 }

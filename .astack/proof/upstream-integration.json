@@ -4258,6 +4258,14 @@
     {
       "path": "apps/server/src/workspace/WorkspaceFolders.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/schemaJson.test.ts",
+      "obligation": "SYNC-STRUCTURED"
+    },
+    {
+      "path": "packages/shared/src/schemaJson.ts",
+      "obligation": "SYNC-STRUCTURED"
     }
   ],
   "domain": {
@@ -4378,7 +4386,8 @@
         "SYNC-PROMPT",
         "SYNC-FILE-POSITION",
         "SYNC-REVEAL",
-        "SYNC-CHECK-STATUS"
+        "SYNC-CHECK-STATUS",
+        "SYNC-STRUCTURED"
       ]
     }
   },
