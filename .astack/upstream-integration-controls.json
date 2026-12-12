@@ -144,7 +144,9 @@
     "apps/server/src/storageCleanup.test.ts",
     "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx",
     "apps/web/src/components/chat/McpAppFrame.browser.test.tsx",
-    "apps/web/src/components/DialogWindow.browser.test.tsx"
+    "apps/web/src/components/DialogWindow.browser.test.tsx",
+    "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -479,7 +481,11 @@
         "sync-quote-50398",
         "sync-quote-52099",
         "s5-ios-review-range-bar",
-        "sync-quote-legacy"
+        "sync-quote-legacy",
+        "sync-quote-readonly",
+        "quality-preview-selection",
+        "viewer-typing",
+        "sync-quote-editor"
       ]
     },
     {

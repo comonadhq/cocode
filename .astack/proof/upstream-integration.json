@@ -3818,6 +3818,14 @@
     {
       "path": "apps/web/src/components/DialogWindow.browser.test.tsx",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {

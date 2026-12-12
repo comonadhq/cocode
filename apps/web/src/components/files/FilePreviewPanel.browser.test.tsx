@@ -7,6 +7,7 @@ import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import appCss from "~/index.css?inline";
 import { isMacPlatform } from "~/lib/utils";
 import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -958,3 +959,126 @@ function sized(children: ReactNode) {
     </div>
   );
 }
+
+describe("source file quotes", () => {
+  async function openSelection() {
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await using resources = new AsyncDisposableStack();
+    resources.use(setup());
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    resources.defer(() => style.remove());
+    const thread = { environmentId, threadId: ThreadId.make("quote-selection") };
+    resources.defer(() => useComposerDraftStore.getState().clearComposerContent(thread));
+    const preview = (contents: string) => {
+      state.file = {
+        relativePath: "src/sample.ts",
+        contents,
+        byteLength: contents.length,
+        truncated: false,
+      };
+      return (
+        <div className="flex h-[500px] w-[800px] flex-col">
+          {filePreview("src/sample.ts", null, null, thread)}
+        </div>
+      );
+    };
+    const screen = resources.use(
+      await render(
+        preview("const alpha = 1;\nconst beta = 2;\nconst gamma = 3;\nconst delta = 4;"),
+      ),
+    );
+    const select = async (keys: string) => {
+      const root = await vi.waitFor(() => {
+        const shadow = requirePresent(
+          screen.container.querySelector("diffs-container")?.shadowRoot,
+        );
+        expect(shadow.querySelector("[data-content]")).not.toBeNull();
+        return shadow;
+      });
+      await userEvent.click(requirePresent(root.querySelector<HTMLElement>('[data-line="1"]')));
+      await vi.waitFor(() => {
+        expect(deepActiveElement()?.matches("[data-content]")).toBe(true);
+        expect(root.querySelector("[data-caret]")).not.toBeNull();
+      });
+      await userEvent.keyboard(keys);
+      return vi.waitFor(() =>
+        requirePresent(document.querySelector("[data-file-selection-toolbar]")),
+      );
+    };
+    const mounted = resources.move();
+    return {
+      screen,
+      select,
+      reload: () => screen.rerender(preview("const one = 10;\nconst two = 20;\n")),
+      comments: () =>
+        useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments ?? [],
+      [Symbol.asyncDispose]: () => mounted.disposeAsync(),
+    };
+  }
+
+  it("[control:sync-quote-editor] adds the exact lines to the draft from the toolbar and the comment form", async () => {
+    await using file = await openSelection();
+    const toolbar = await file.select("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
+    await userEvent.click(
+      requirePresent(
+        toolbar.querySelector<HTMLButtonElement>(
+          'button[aria-label="Quote selection in composer"]',
+        ),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(file.comments()).toHaveLength(1);
+      expect(file.comments()[0]).toMatchObject({
+        filePath: "src/sample.ts",
+        sectionId: "file:src/sample.ts",
+        sectionTitle: "File excerpt",
+        rangeLabel: "L1 to L3",
+        text: "",
+        fenceLanguage: "ts",
+        diff: "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;",
+      });
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull();
+    });
+    const next = await file.select("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+    await userEvent.click(
+      requirePresent(
+        next.querySelector<HTMLButtonElement>('button[aria-label="Comment on selection"]'),
+      ),
+    );
+    const quote = await vi.waitFor(() =>
+      requirePresent(
+        Array.from(
+          file.screen.container.querySelectorAll("[data-diff-comment-annotation] button"),
+        ).find((candidate) => candidate.textContent?.trim() === "Quote"),
+      ),
+    );
+    await userEvent.click(quote);
+    await vi.waitFor(() => {
+      expect(file.comments()).toHaveLength(2);
+      expect(file.comments()[1]).toMatchObject({
+        rangeLabel: "L1 to L2",
+        sectionTitle: "File excerpt",
+        text: "",
+      });
+      expect(file.screen.container.querySelector("[data-diff-comment-annotation]")).toBeNull();
+    });
+  });
+
+  it("dismisses the selection on Escape and on file reload without changing the draft", async () => {
+    await using file = await openSelection();
+    const keys = "{Shift>}{ArrowDown}{ArrowRight}{/Shift}";
+    await file.select(keys);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+    );
+    await file.select(keys);
+    await file.reload();
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+    );
+    expect(file.comments()).toEqual([]);
+  });
+});
