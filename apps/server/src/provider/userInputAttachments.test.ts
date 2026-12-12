@@ -160,8 +160,8 @@ describe("question answer paths", () => {
     ],
     [
       "text symbols",
-      String.raw`{\rtf1\ansi Pages 1\endash 5\emdash\lquote left\rquote\ldblquote right\rdblquote\bullet\b End\b0 , two\zwbo words\unknown{\*\secret\bullet hidden}}`,
-      "Pages 1–5—‘left’“right”•End, two\u200bwords",
+      String.raw`{\rtf1\ansi Pages 1\endash 5\emdash\lquote left\rquote\ldblquote right\rdblquote\bullet\b End\b0 , two\zwbo words, kit 42-\zwnbo A\unknown{\*\secret\bullet hidden}}`,
+      "Pages 1–5—‘left’“right”•End, two\u200bwords, kit 42-\u2060A",
     ],
     [
       "space and hyphen symbols",
@@ -358,15 +358,17 @@ describe("question answer paths", () => {
     ["large fallback", String.raw`{\rtf1\ansi\uc20\u945????????????????????Z}`, "αZ"],
     ["no fallback", String.raw`{\rtf1\ansi\uc0\u945Z}`, "αZ"],
     ["scoped count", String.raw`{\rtf1\ansi{\uc2\u945??}\u946?Z}`, "αβZ"],
-  ] as const)("[control:sync-text-51583] extracts RTF text: %s", ([name, source, expected]) =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const path = NodePath.join(config.attachmentsDir, `${name}.rtf`);
-      NodeFS.writeFileSync(path, source);
-      expect(yield* Effect.promise(() => extractDocumentText(path, ".rtf"))).toBe(expected);
-      expect(yield* (yield* DocumentText.DocumentText).ensure(path)).toBe(path + ".txt");
-      expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(expected);
-    }).pipe(Effect.provide(layer)),
+  ] as const)(
+    "[control:sync-text-51583] [control:sync-text-51620] extracts RTF text: %s",
+    ([name, source, expected]) =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const path = NodePath.join(config.attachmentsDir, `${name}.rtf`);
+        NodeFS.writeFileSync(path, source);
+        expect(yield* Effect.promise(() => extractDocumentText(path, ".rtf"))).toBe(expected);
+        expect(yield* (yield* DocumentText.DocumentText).ensure(path)).toBe(path + ".txt");
+        expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(expected);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each([false, true])("limits the child heap for standalone=%s", (standalone) =>

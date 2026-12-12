@@ -1668,6 +1668,7 @@ function* rtfParts(
     ["rdblquote", "”"],
     ["bullet", "•"],
     ["zwbo", "\u200b"],
+    ["zwnbo", "\u2060"],
     ["zwj", "\u200d"],
     ["zwnj", "\u200c"],
     ["ltrmark", "\u200e"],
