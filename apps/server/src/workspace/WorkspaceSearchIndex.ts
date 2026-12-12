@@ -306,6 +306,18 @@ function foldAsciiAndCapitals(query: string): string {
 
 const ASCII_WORD = /^\w+$/;
 const BARE_WORD = /^[\p{Letter}\p{Mark}\p{Number}_]+$/u;
+const REGEX_ASSERTIONS_ONLY = /^(?:[$^]|\\[AbBz])*$/;
+const REGEX_WORD_BRANCH = /^(?:[\p{Letter}\p{Mark}\p{Number}_]\+?)+$/u;
+
+function simplifyWholeWordRegex(query: string): string | undefined {
+  const branches = query.split("|").filter((branch) => !REGEX_ASSERTIONS_ONLY.test(branch));
+  if (branches.length > 1 && branches.every((branch) => BARE_WORD.test(branch))) {
+    return branches.sort((left, right) => right.length - left.length).join("|");
+  }
+  return branches.every((branch) => REGEX_WORD_BRANCH.test(branch))
+    ? branches.join("|")
+    : undefined;
+}
 
 // fff's regexes search bytes and have no lookaround, so the edges of a non-ASCII word are spelled
 // out: the line's edge, a character that is not a word character, or bytes that are not UTF-8.
@@ -378,7 +390,8 @@ function buildWholeWordPrefilter(
   return { pattern, word: new RegExp(word, "gu"), exact: pattern };
 }
 
-function buildWholeWordRegex(searchQuery: string): string {
+function buildWholeWordRegex(searchQuery: string, wordOnly: boolean): string {
+  if (wordOnly) return `${WORD_START}(?:${searchQuery})${WORD_END}`;
   return `(?:(?u:\\b)|${WORD_START})(?:${searchQuery})(?:(?u:\\b)|${WORD_END})`;
 }
 
@@ -1773,6 +1786,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   const searchContents: WorkspaceSearchIndex["Service"]["searchContents"] = Effect.fn(
     "WorkspaceSearchIndex.searchContents",
   )(function* (input) {
+    const wordRegex =
+      input.wholeWord && input.useRegex ? simplifyWholeWordRegex(input.query) : undefined;
+    if (wordRegex === "") return { matches: [], truncated: false };
     // Path reads subscribe through the symlink scan; content reads never reach it.
     yield* ensureWatching();
     yield* reloadIgnoredPaths(true);
@@ -1797,7 +1813,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const wholeWordPrefilter = buildWholeWordPrefilter(input);
     let { searchQuery, regexMode } = wholeWordPrefilter
       ? { searchQuery: wholeWordPrefilter.pattern, regexMode: true }
-      : buildContentSearchQuery(input);
+      : buildContentSearchQuery(wordRegex === undefined ? input : { ...input, query: wordRegex });
     const deadline = performance.now() + CONTENT_SEARCH_TIME_BUDGET_MS;
     let wordQuery =
       regexMode && input.wholeWord && !wholeWordPrefilter
@@ -1908,6 +1924,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
             regexMode
               ? searchQuery
               : `(?${input.caseSensitive ? "" : "i"}:${escapeRegExp(input.query)})`,
+            wordRegex !== undefined,
           );
         const confirmation =
           confirmationQuery === searchQuery
@@ -1933,7 +1950,8 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         if (
           input.wholeWord &&
           matchRanges.length === 0 &&
-          !confirmedLines.has(`${match.relativePath}\0${match.lineNumber}`)
+          (!confirmedLines.has(`${match.relativePath}\0${match.lineNumber}`) ||
+            (wordRegex === undefined && !mayHaveMoreLineContent(match.lineContent)))
         ) {
           continue;
         }
