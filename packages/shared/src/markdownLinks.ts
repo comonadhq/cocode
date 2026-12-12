@@ -1094,7 +1094,7 @@ export function scriptPunctuationAfterAscii(text: string): number {
   return index > 0 && SCRIPT_PUNCTUATION.test(text.charAt(index)) ? index : -1;
 }
 
-const TYPOGRAPHIC_QUOTES = `“”‘’«»„‟‹›`;
+const TYPOGRAPHIC_QUOTES = `“”‘’‚‛«»„‟‹›`;
 const PROSE_PATH_SEPARATOR = `[,;]|${SCRIPT_PUNCTUATION.source}`;
 const BARE_ABSOLUTE_PATH = new RegExp(
   `(^|[\\s(["'${TYPOGRAPHIC_QUOTES}]|${PROSE_PATH_SEPARATOR})(\\/(?:(?!(?:${PROSE_PATH_SEPARATOR})\\/)[^\\s<>"'${TYPOGRAPHIC_QUOTES}\`])+)`,

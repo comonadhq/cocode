@@ -24,8 +24,15 @@ describe("isMarkdownFileLinkLabel", () => {
 });
 
 describe("absoluteFilePathMatches", () => {
-  it.each(["“/tmp/file.ts”", "‘/tmp/file.ts’", "«/tmp/file.ts»", "„/tmp/file.ts”"])(
-    "[control:sync-fix-52561] excludes typographic quotes from %s",
+  it.each([
+    "“/tmp/file.ts”",
+    "‘/tmp/file.ts’",
+    "«/tmp/file.ts»",
+    "„/tmp/file.ts”",
+    "‚/tmp/file.ts‘",
+    "‛/tmp/file.ts’",
+  ])(
+    "[control:sync-fix-52561] [control:sync-fix-52809] excludes typographic quotes from %s",
     (quoted) => {
       expect(absoluteFilePathMatches(`see ${quoted} now`)).toEqual([
         { index: 5, path: "/tmp/file.ts" },
