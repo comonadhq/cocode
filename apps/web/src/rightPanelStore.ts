@@ -876,12 +876,14 @@ function subagentsKeyIds(key: string | undefined): string[] {
 function subagentsKeyAlreadySeen(seenKey: string | undefined, nextKey: string): boolean {
   const nextIds = subagentsKeyIds(nextKey);
   if (nextIds.length === 0) return true;
-  const seenIds = new Set(subagentsKeyIds(seenKey));
-  return nextIds.every((id) => seenIds.has(id));
+  const seenIds = new Set(subagentsKeyIds(seenKey).flatMap((entry) => entry.split("|")));
+  return nextIds.every((entry) => entry.split("|").some((id) => seenIds.has(id)));
 }
 
 function mergeSubagentsKeys(seenKey: string | undefined, nextKey: string): string {
-  const merged = new Set([...subagentsKeyIds(seenKey), ...subagentsKeyIds(nextKey)]);
+  const merged = new Set(
+    [...subagentsKeyIds(seenKey), ...subagentsKeyIds(nextKey)].flatMap((entry) => entry.split("|")),
+  );
   return [...merged].sort().join(",");
 }
 
@@ -935,7 +937,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           }
           if (request.kind === "subagents") {
             const current = selectThreadRightPanelState(state.byThreadKey, ref);
-            if (subagentsKeyAlreadySeen(current.proactiveSubagentsKey, request.key)) return state;
+            if (subagentsKeyAlreadySeen(current.proactiveSubagentsKey, request.key)) {
+              const merged = mergeSubagentsKeys(current.proactiveSubagentsKey, request.key);
+              if (merged === current.proactiveSubagentsKey) return state;
+              return automaticUpdate(state, threadKey, (thread) => ({
+                ...thread,
+                proactiveSubagentsKey: merged,
+              }));
+            }
             const alreadyInSurfaces =
               !activateExisting &&
               current.isOpen &&

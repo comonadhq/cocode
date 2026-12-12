@@ -259,7 +259,13 @@
     },
     {
       "criterion": "SYNC-PANEL",
-      "controls": ["sync-panel-wait", "sync-panel-voice", "sync-panel-core", "sync-panel-web"]
+      "controls": [
+        "sync-panel-wait",
+        "sync-panel-voice",
+        "sync-panel-core",
+        "sync-panel-web",
+        "sync-panel-follow"
+      ]
     }
   ]
 }

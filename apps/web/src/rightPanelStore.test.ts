@@ -356,6 +356,13 @@ describe("rightPanelStore", () => {
     store.closeSurface(refA, "subagents");
     expect(store.openProactive(refA, { kind: "subagents", key: "c1,c2" }, rev())).toBe(false);
     expect(activePanel()).toBeNull();
+    expect(
+      store.openProactive(refA, { kind: "subagents", key: "c1|c4|thread:k1,c2,c3" }, rev()),
+    ).toBe(false);
+    expect(store.openProactive(refA, { kind: "subagents", key: "c4|thread:k1" }, rev())).toBe(
+      false,
+    );
+    expect(activePanel()).toBeNull();
   });
 
   it("closes an open thread details popover when opening a thread tab while the panel is open", () => {
