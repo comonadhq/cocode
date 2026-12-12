@@ -102,6 +102,16 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
+  it("[control:sync-text-50314] keeps a file link chip when sentence punctuation follows it", () => {
+    expect(collectComposerInlineTokens("Check [a.md](a.md). Thanks")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 6, end: 18 },
+    ]);
+    expect(collectComposerInlineTokens("(see [a.md](a.md)), next")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 5, end: 17 },
+    ]);
+    expect(collectComposerInlineTokens("Check [a.md](a.md).x next")).toEqual([]);
+  });
+
   it("leaves a context reference link alone", () => {
     expect(
       collectComposerInlineTokens("see [checkout.png](cocode-context://v1/image/ctx_abc) ok"),

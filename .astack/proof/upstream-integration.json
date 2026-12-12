@@ -3898,6 +3898,14 @@
     {
       "path": "packages/shared/src/threadFindText.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerInlineTokens.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerInlineTokens.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
