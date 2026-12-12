@@ -84,7 +84,7 @@ type HookInput = {
   readonly disabled?: boolean | undefined;
 
   readonly offerSetup?: boolean | undefined;
-  readonly readsActivity?: boolean | undefined;
+  readonly activity?: "level" | "preview";
 
   readonly cleanup?: boolean | undefined;
   readonly readDraft: () => DraftInput;
@@ -200,7 +200,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const activity = useVoiceInputSessionActivity(
-    input.presented === false || input.readsActivity === false ? null : session,
+    input.presented === false || input.activity === undefined ? null : session,
     input.ownerKey,
   );
   const state = owns ? snapshot.state : IDLE_VOICE_STATE;
@@ -303,7 +303,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
-        partialText: current.input.readsActivity !== false,
+        partialText: current.input.activity === "preview",
       };
     };
     const startContext = readContext();
@@ -546,7 +546,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     preview:
       state.phase === "recording" || state.phase === "transcribing" ? activity.preview : null,
     level: activity.level,
-    recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
+    draftHadText: owns && snapshot.draftHadText,
+    busyElsewhere,
     preparing: state.phase === "preparing",
     blocksSubmission: voiceInputBlocksSubmission(state),
     freezesEditor: voiceInputBlocksSubmission(state),

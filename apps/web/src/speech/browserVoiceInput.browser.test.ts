@@ -237,20 +237,26 @@ it("streams the opening audio in order when the destination becomes ready during
 });
 
 it.each([
+  { native: true, enabled: true, buffered: true, live: true, pcm16: true },
   { native: true, enabled: true, buffered: true, live: true },
   { native: true, enabled: false, buffered: true, live: false },
   { native: false, enabled: false, buffered: true, live: true },
   { native: false, enabled: false, buffered: false, live: false },
 ])(
   "selects the destination model's processing path: %j",
-  async ({ native, enabled, buffered, live }) => {
+  async ({ native, enabled, buffered, live, pcm16 }) => {
     const sockets: string[] = [];
+    const starts: unknown[] = [];
     using _socket = stubGlobal(
       "WebSocket",
       class extends EventTarget {
         constructor(url: string) {
           super();
           sockets.push(url);
+          queueMicrotask(() => this.dispatchEvent(new Event("open")));
+        }
+        send(data: string) {
+          starts.push(JSON.parse(data));
         }
         close() {}
       },
@@ -260,6 +266,7 @@ it.each([
       if (request.url.endsWith("/api/voice/status"))
         return Response.json({
           ...status,
+          supportsStreamPcm16: pcm16,
           supportsStreaming: native,
           supportsBufferedStreaming: buffered,
         });
@@ -269,15 +276,17 @@ it.each([
     });
     const abort = new AbortController();
     using _abort = { [Symbol.dispose]: () => abort.abort() };
+    const options = {
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechTranslateToEnglish: true,
+      speechLanguage: "fr",
+    };
     const platform = createBrowserVoiceInputPlatform({
       prepared,
       hasAudioConsent: () => true,
       getStreamingEnabled: () => enabled,
-      getTranscriptionOptions: () => ({
-        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-        speechTranslateToEnglish: true,
-        speechLanguage: "fr",
-      }),
+      getPartialText: () => false,
+      getTranscriptionOptions: () => options,
       getMicrophoneId: () => "",
       onLevel() {},
       onText() {},
@@ -286,6 +295,17 @@ it.each([
     const transcription = await platform.transcriber.prepare({ signal: abort.signal });
     await vi.waitFor(() => expect(transcription.locale).toBe(native && enabled ? "fr" : "en"));
     expect(Boolean(transcription.streaming)).toBe(live);
+    expect(starts).toEqual(
+      live
+        ? [
+            {
+              type: "start",
+              options,
+              ...(pcm16 ? { audioEncoding: "pcm16", partialText: false } : {}),
+            },
+          ]
+        : [],
+    );
     expect(sockets).toEqual(
       live ? ["wss://transcription.example.test/ws/voice?wsTicket=stream-ticket"] : [],
     );

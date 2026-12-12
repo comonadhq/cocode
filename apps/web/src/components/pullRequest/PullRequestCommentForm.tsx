@@ -4,7 +4,11 @@ import type { EnvironmentId, PullRequestDetailView, PullRequestRef } from "@coco
 import { SendIcon } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 
 import { Button } from "../ui/button";
@@ -110,31 +114,33 @@ export function PullRequestCommentForm({
 
   return (
     <div className="space-y-2">
-      <PullRequestMarkdownTextarea
-        ref={textareaRef}
-        completionScope={pullRequestCompletionScope(detail, environmentId, reference)}
-        // Lock while posting because success clears the draft.
-        disabled={locked}
-        readOnly={speech.freezesEditor}
-        value={body}
-        rows={3}
-        placeholder="Leave a comment"
-        aria-label={`Comment on this ${sourceControlClients.get(detail.provider).changeRequest.singular}`}
-        onValueChange={setBody}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (
-            event.key === "Enter" &&
-            (event.metaKey || event.ctrlKey) &&
-            !event.shiftKey &&
-            !event.altKey
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!event.repeat) submitAfterDictation("comment");
-          }
-        }}
-      />
+      <TextFieldDictationCover speech={speech}>
+        <PullRequestMarkdownTextarea
+          ref={textareaRef}
+          completionScope={pullRequestCompletionScope(detail, environmentId, reference)}
+          // Lock while posting because success clears the draft.
+          disabled={locked}
+          readOnly={speech.freezesEditor}
+          value={body}
+          rows={3}
+          placeholder="Leave a comment"
+          aria-label={`Comment on this ${sourceControlClients.get(detail.provider).changeRequest.singular}`}
+          onValueChange={setBody}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) submitAfterDictation("comment");
+            }
+          }}
+        />
+      </TextFieldDictationCover>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <TextFieldSpeechControls speech={speech} disabled={locked} />
         {followUpAction === null ? null : (

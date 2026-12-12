@@ -424,11 +424,12 @@ it("finishes a retained recording from another view with its original cleanup en
   );
   await using screen = await render(renderViews(false));
   await act(() => mocks.voice.start());
+  expect(mocks.voice.draftHadText).toBe(true);
   await expect.element(page.getByRole("button", { name: "First thread" })).not.toBeInTheDocument();
 
   await screen.rerender(renderViews(true));
   await expect.element(page.getByRole("button", { name: "First thread" })).toBeVisible();
-  await page.getByRole("button", { name: "Finish voice input" }).click();
+  await page.getByRole("button", { name: "Stop voice input" }).click();
 
   await vi.waitFor(() =>
     expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
@@ -455,7 +456,7 @@ it("[control:voice-draft-owner] drops background audio when its draft is discard
   await screen.rerender(renderViews(false));
 
   draft = null;
-  const finish = page.getByRole("button", { name: "Finish voice input" });
+  const finish = page.getByRole("button", { name: "Stop voice input" });
   await finish.click();
   await expect.element(finish).not.toBeInTheDocument();
   expect(mocks.microphoneRequests).toEqual(["env-a"]);
@@ -506,7 +507,7 @@ it("keeps recording with Apple Speech into a retained draft when another editor 
   expect(mocks.voice.state.phase).toBe("recording");
   await screen.rerender(renderViews("thread-b"));
   expect(mocks.voice.available).toBe(false);
-  await page.getByRole("button", { name: "Finish voice input" }).click();
+  await page.getByRole("button", { name: "Stop voice input" }).click();
   await vi.waitFor(() =>
     expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
       "Earlier text dictated",

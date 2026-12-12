@@ -1,7 +1,12 @@
 import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@cocode/contracts";
 import { use, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import { ComposerDictationLevel } from "./ComposerSpeechButton";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
 import { textDirection } from "~/textDirection";
 
 import { ComposerContextActionsContext } from "../composerContextActions";
@@ -85,34 +90,36 @@ export function AssistantCitationCommentEditor({
         }
       }}
     >
-      <textarea
-        ref={textareaRef}
-        readOnly={speech.freezesEditor}
-        aria-label="Comment on selected text"
-        aria-description="Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."
-        aria-invalid={commentTooLong || undefined}
-        placeholder="Add an optional comment..."
-        rows={2}
-        dir={textDirection(comment)}
-        className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
-        value={comment}
-        onChange={(event) => updateComment(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing &&
-            event.keyCode !== 229
-          ) {
-            event.preventDefault();
-            if (event.metaKey || event.ctrlKey) {
-              submitAndSend();
-            } else {
-              submit();
+      <TextFieldDictationCover speech={speech} inset="flush">
+        <textarea
+          ref={textareaRef}
+          readOnly={speech.freezesEditor}
+          aria-label="Comment on selected text"
+          aria-description="Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."
+          aria-invalid={commentTooLong || undefined}
+          placeholder="Add an optional comment..."
+          rows={2}
+          dir={textDirection(comment)}
+          className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          value={comment}
+          onChange={(event) => updateComment(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              event.keyCode !== 229
+            ) {
+              event.preventDefault();
+              if (event.metaKey || event.ctrlKey) {
+                submitAndSend();
+              } else {
+                submit();
+              }
             }
-          }
-        }}
-      />
+          }}
+        />
+      </TextFieldDictationCover>
       {commentTooLong ? (
         <p role="status" className="pt-1 text-xs text-destructive">
           Comments can contain up to {ASSISTANT_CITATION_MAX_COMMENT_LENGTH.toLocaleString()}{" "}
@@ -120,8 +127,15 @@ export function AssistantCitationCommentEditor({
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        {speech.draftHadText &&
+        (speech.state.phase === "recording" || speech.state.phase === "transcribing") ? (
+          <ComposerDictationLevel
+            ownerKey={speech.ownerKey}
+            live={speech.state.phase === "recording"}
+            size="compact"
+          />
+        ) : null}
         <TextFieldSpeechControls speech={speech} />
-        {/* Wrap as a pair so the recording pill never pushes Save alone onto a new row under Cancel. */}
         <div className="flex gap-2">
           <Button
             variant="outline"

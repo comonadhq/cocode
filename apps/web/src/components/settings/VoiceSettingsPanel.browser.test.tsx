@@ -180,8 +180,8 @@ it.each([{ cpu: null, accelerated: 2.1 }, { cpu: 5, accelerated: null }, { accel
           </SettingsScopeProvider>
         );
         await using screen = await render(panel());
-        await expect.element(screen.getByText(cpuBenchmark)).toBeVisible();
         await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
+        await expect.element(screen.getByText(cpuBenchmark)).toBeVisible();
         const streaming = screen.getByRole("switch", { name: "Streaming transcription" });
         await expect.element(streaming).toBeEnabled();
         await expect.element(streaming).toBeChecked();
@@ -201,7 +201,6 @@ it.each([{ cpu: null, accelerated: 2.1 }, { cpu: 5, accelerated: null }, { accel
           }),
         );
         await expect.element(screen.getByText(gpuBenchmark)).toBeVisible();
-        await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
         await expect.element(streaming).toBeDisabled();
         await expect.element(streaming).not.toBeChecked();
         await expect
@@ -210,7 +209,6 @@ it.each([{ cpu: null, accelerated: 2.1 }, { cpu: 5, accelerated: null }, { accel
         prepared = local;
         await screen.rerender(panel());
         await expect.element(screen.getByText(cpuBenchmark)).toBeVisible();
-        await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
         await expect.element(screen.getByText(gpuBenchmark)).not.toBeInTheDocument();
         await expect.element(streaming).toBeEnabled();
         await expect.element(streaming).not.toBeChecked();
@@ -326,7 +324,6 @@ it("tests the selected model after download and preserves its transcript across 
           },
           state: { phase: "idle", error: null, errorAction: null },
           preview: null,
-          recordingStartedAt: null,
           level: 0,
           preparing: false,
           blocksSubmission: false,
@@ -335,6 +332,8 @@ it("tests the selected model after download and preserves its transcript across 
             input.commitDraft(transcript, { start: transcript.length, end: transcript.length });
           },
           submitAfterDictation: () => {},
+          draftHadText: false,
+          busyElsewhere: false,
           bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
           stop: async () => {},
           cancel: () => {},
@@ -349,13 +348,20 @@ it("tests the selected model after download and preserves its transcript across 
           const testModel = screen.getByRole("button", { name: "Test model", exact: true });
           const download = screen.getByRole("button", { name: "Download", exact: true });
           await expect.element(download).toBeVisible();
-          expect(testModel.query()).toBeNull();
+          await expect.element(screen.getByText("Not downloaded", { exact: true })).toBeVisible();
           expect(screen.getByRole("button", { name: "Set up voice input" }).query()).toBeNull();
+          expect(installed).toBe(false);
           await userEvent.click(download);
+          await expect.element(screen.getByText("Ready", { exact: true })).toBeVisible();
+          await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
           await expect.element(testModel).toBeVisible();
           expect(screen.getByRole("button", { name: "Set up voice input" }).query()).toBeNull();
           await userEvent.click(testModel);
           const result = screen.getByRole("status", { name: "Test transcript" });
+          await expect.element(result).toHaveTextContent(transcript);
+          const advanced = screen.getByRole("button", { name: "Advanced", exact: true });
+          await userEvent.click(advanced);
+          await userEvent.click(advanced);
           await expect.element(result).toHaveTextContent(transcript);
 
           const search = screen.getByRole("searchbox", { name: "Search transcription models" });
@@ -465,6 +471,7 @@ it("loads the models of a relay-connected destination", async () => {
   await vi.waitFor(() => expect(authorizations.length + notify.mock.calls.length).not.toBe(0));
   expect(notify).not.toHaveBeenCalled();
   expect(authorizations).toEqual(["DPoP relay-access-token"]);
+  await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
   await expect.element(screen.getByText("Tiny", { exact: true })).toBeVisible();
 });
 
@@ -529,11 +536,14 @@ it("caps progress while downloading, recovers from a failed poll, and reports a 
         </SettingsScopeProvider>
       );
       await using screen = await render(panel("first"));
+      await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
       const progress = screen.getByRole("progressbar", { name: "Tiny download progress" });
       await expect.element(progress).toHaveAttribute("aria-valuenow", "99");
       expect(progress.element().querySelector("div")?.style.width).toBe("99%");
       installed.resolve(Response.json({ models: [{ ...model, state: "installed" }] }));
-      await expect.element(screen.getByRole("button", { name: "Use model" })).toBeVisible();
+      const list = screen.getByRole("region", { name: "Transcription models" });
+      await expect.element(list.getByRole("button", { name: "Use model" })).toBeVisible();
+      await expect.element(list.getByRole("button", { name: "Use model" })).toBeDisabled();
       expect(readModels.mock.calls.map(([withBenchmarks]) => withBenchmarks)).toEqual([
         true,
         false,
@@ -560,6 +570,7 @@ it("keeps punctuation in a saved dictionary term and its alias", async () => {
       <VoiceSettingsPanel />
     </SettingsScopeProvider>,
   );
+  await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
   await userEvent.type(
     screen.getByRole("textbox", { name: "Add a word or phrase to the dictionary" }),
     "O'Reilly{Enter}",
@@ -596,6 +607,7 @@ it("records from the first connected microphone in the saved order", async () =>
       <VoiceSettingsPanel />
     </SettingsScopeProvider>,
   );
+  await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
   const list = screen.getByRole("list", { name: "Microphones, preferred first" });
   await expect.poll(saved).toEqual(["Blue Yeti", "System default", "AirPods Pro"]);
   const row = (index: number) => list.getByRole("listitem").nth(index);

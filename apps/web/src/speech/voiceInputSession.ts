@@ -74,11 +74,12 @@ export type VoiceInputSessionSnapshot = {
   readonly state: VoiceInputState;
   readonly target: VoiceInputTarget | null;
 
-  readonly recordingStartedAt: number | null;
+  readonly draftHadText: boolean;
 };
 
 export type VoiceInputSessionActivity = {
   readonly level: number;
+  readonly levels: number;
   readonly preview: SpeechStreamText | null;
 };
 
@@ -90,7 +91,9 @@ type SessionKey = {
   readonly cloudModel: CloudSpeechModelId | undefined;
 };
 
-const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, preview: null };
+const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, levels: 0, preview: null };
+const VOICE_LEVEL_HISTORY = 512;
+export const SILENT_LEVEL_HISTORY: Float32Array = new Float32Array(VOICE_LEVEL_HISTORY);
 
 function cleanupContext({ text, selection }: DraftInput): DraftInput {
   const limit = 1_024;
@@ -117,9 +120,10 @@ export class VoiceInputSession {
   private snapshot: VoiceInputSessionSnapshot = {
     state: IDLE_VOICE_STATE,
     target: null,
-    recordingStartedAt: null,
+    draftHadText: false,
   };
   private activity = SILENT_ACTIVITY;
+  private readonly levelHistory = new Float32Array(VOICE_LEVEL_HISTORY);
   private readonly listeners = new Set<() => void>();
   private readonly activityListeners = new Set<() => void>();
   private disposed = false;
@@ -186,7 +190,11 @@ export class VoiceInputSession {
         };
       },
       getMicrophoneId: chooseRecordingMicrophone,
-      onLevel: (level: number) => this.publishActivity({ ...this.activity, level }),
+      onLevel: (level: number) => {
+        this.levelHistory.copyWithin(0, 1);
+        this.levelHistory[VOICE_LEVEL_HISTORY - 1] = level;
+        this.publishActivity({ ...this.activity, level, levels: this.activity.levels + 1 });
+      },
       onError: (message: string) => {
         if (!this.disposed) void this.controller.interruptRecording(message, null);
       },
@@ -267,10 +275,8 @@ export class VoiceInputSession {
       },
       onStateChange: (state) => {
         if (this.disposed) return;
-        const recordingStartedAt =
-          state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
         if (state.phase === "idle") this.target = null;
-        this.publish({ state, target: this.target, recordingStartedAt });
+        this.publish({ ...this.snapshot, state, target: this.target });
         if (state.phase !== "recording" && state.phase !== "transcribing")
           this.publishActivity(SILENT_ACTIVITY);
         if (state.phase === "error") {
@@ -308,6 +314,8 @@ export class VoiceInputSession {
 
   readonly getActivity = (): VoiceInputSessionActivity => this.activity;
 
+  readonly getLevelHistory = (): Float32Array => this.levelHistory;
+
   /** Starts recording into `target`, or does nothing while another draft holds the microphone. */
   start(
     target: VoiceInputTarget,
@@ -326,8 +334,10 @@ export class VoiceInputSession {
       return Promise.resolve();
     }
     this.onSpeechStatus = onSpeechStatus;
+    this.levelHistory.fill(0);
     this.publishActivity(SILENT_ACTIVITY);
-    this.publish({ ...this.snapshot, target });
+    const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
+    this.publish({ ...this.snapshot, target, draftHadText });
     return this.controller.start();
   }
 
@@ -391,7 +401,11 @@ export class VoiceInputSession {
   }
 
   private publishActivity(activity: VoiceInputSessionActivity): void {
-    if (activity.level === this.activity.level && activity.preview === this.activity.preview)
+    if (
+      activity.level === this.activity.level &&
+      activity.levels === this.activity.levels &&
+      activity.preview === this.activity.preview
+    )
       return;
     this.activity = activity;
     for (const listener of this.activityListeners) listener();
@@ -462,7 +476,7 @@ export function useRetainedVoiceInputSession(input: {
 const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   state: IDLE_VOICE_STATE,
   target: null,
-  recordingStartedAt: null,
+  draftHadText: false,
 };
 const noSubscription = () => () => {};
 

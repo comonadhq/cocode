@@ -1,4 +1,4 @@
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   queue: vi.fn<(submit: (text: string) => void) => void>(),
 }));
 vi.mock("~/speech/useTextFieldSpeech", () => ({
+  TextFieldDictationCover: ({ children }: { children: ReactNode }) => children,
   TextFieldSpeechControls: () => null,
   useTextFieldSpeech: () => ({ blocksSubmission: true, submitAfterDictation: mocks.queue }),
 }));

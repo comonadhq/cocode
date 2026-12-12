@@ -3,10 +3,12 @@ import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import {
-  ComposerSpeechButton,
-  ComposerSpeechRecordingPill,
+  ComposerDictationLevel,
+  ComposerDictationLevelPill,
+  ComposerSpeechControls,
 } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
+import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
@@ -58,7 +60,7 @@ export function useTextFieldSpeech(input: {
     modelPickerOpen: false,
     targetRef: input.textareaRef,
   });
-  return { ...speech, shortcutLabel };
+  return { ...speech, ownerKey: input.ownerKey, shortcutLabel };
 }
 
 export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
@@ -72,35 +74,16 @@ export function TextFieldSpeechControls({
 }) {
   return (
     <>
-      {speech.preview ? (
-        <p
-          role="status"
-          className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
-        >
-          {speech.preview.committed}
-          <span className="text-muted-foreground">{speech.preview.tentative}</span>
-        </p>
-      ) : null}
-      <ComposerSpeechRecordingPill
-        size="compact"
-        state={speech.state}
-        progress={null}
-        level={speech.level}
-        finishShortcutLabel={speech.shortcutLabel}
-        cancelShortcutLabel="Esc"
-        disabled={disabled}
-        onStart={() => void speech.start()}
-        onStop={() => void speech.stop()}
-        onCancel={speech.cancel}
-        onSkipPostProcessing={speech.skipPostProcessing}
-      />
-      {speech.available ? (
-        <ComposerSpeechButton
-          state={speech.state}
+      {speech.available || speech.state.phase !== "idle" ? (
+        <ComposerSpeechControls
           size="compact"
+          state={speech.state}
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}
+          onStop={() => void speech.stop()}
+          onCancel={speech.cancel}
+          onSkipPostProcessing={speech.skipPostProcessing}
         />
       ) : null}
       <VoiceInputSetup
@@ -120,6 +103,49 @@ export function TextFieldSpeechControls({
         onStartRecording={() => void speech.setup.startRecording()}
       />
     </>
+  );
+}
+
+export function TextFieldDictationCover({
+  speech,
+  inset = "field",
+  children,
+}: {
+  speech: TextFieldSpeech | undefined;
+  inset?: "field" | "flush";
+  children: ReactNode;
+}) {
+  const phase = speech?.state.phase;
+  const hadText = speech?.draftHadText === true;
+  const covers =
+    !hadText && (phase === "recording" || phase === "transcribing" || phase === "post-processing");
+  const levelFloats =
+    inset === "field" && hadText && (phase === "recording" || phase === "transcribing");
+  return (
+    <div
+      className={cn(
+        "relative",
+        covers &&
+          "[&_textarea]:text-transparent [&_textarea]:caret-transparent [&_textarea]:placeholder:text-transparent",
+      )}
+    >
+      {children}
+      {speech && covers ? (
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 flex items-center",
+            inset === "field" ? "px-3" : "px-1",
+          )}
+        >
+          <ComposerDictationLevel ownerKey={speech.ownerKey} live={phase === "recording"} />
+        </div>
+      ) : null}
+      {speech && levelFloats ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-1 flex justify-center">
+          <ComposerDictationLevelPill ownerKey={speech.ownerKey} live={phase === "recording"} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
