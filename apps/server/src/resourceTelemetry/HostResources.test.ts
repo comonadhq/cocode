@@ -193,6 +193,36 @@ describe("HostResources.layer", () => {
     ),
   );
 
+  it.effect.each([
+    { slice: "/cocode-agents.slice", total: 4 * GiB, available: 2 * GiB },
+    { slice: "/cocode.slice/server.scope-alt", total: 4 * GiB, available: 2 * GiB },
+    { slice: "/cocode.slice/server.scope/agents.slice", total: GiB, available: GiB - 500 * MiB },
+  ])(
+    "[control:sync-fix-50839] reports the applicable memory limit for agents in $slice",
+    ({ slice, total, available }) =>
+      Effect.gen(function* () {
+        setup();
+        const snapshot = yield* read;
+
+        assert.strictEqual(snapshot.totalMemoryBytes, total);
+        assert.strictEqual(snapshot.availableMemoryBytes, available);
+      }).pipe(
+        Effect.provide(
+          linuxHost({
+            ...unlimitedCgroup,
+            [`${cgroup}/memory.max`]: [`${GiB}\n`],
+          }).pipe(
+            Layer.provide(
+              Layer.succeed(AgentScope.AgentScope, {
+                ...AgentScope.AgentScope.defaultValue(),
+                controlGroups: Effect.succeed({ slice, scopes: [] }),
+              }),
+            ),
+          ),
+        ),
+      ),
+  );
+
   it.effect("keeps host values when the cgroup has no limits", () =>
     Effect.gen(function* () {
       setup(0.25);

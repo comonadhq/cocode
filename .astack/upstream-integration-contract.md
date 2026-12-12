@@ -320,3 +320,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51840] Respect disabled Antigravity plugin manifests.
 
 [criterion:SYNC-FIX-52479] Preserve requests across stray output lines.
+
+[criterion:SYNC-FIX-50839] Report available memory for the agent process group.
