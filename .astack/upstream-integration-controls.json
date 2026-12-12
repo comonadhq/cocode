@@ -251,7 +251,8 @@
     "apps/server/src/project/ProjectCloneTracker.test.ts",
     "apps/web/src/state/server.test.ts",
     "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
-    "apps/server/src/project/ProjectFaviconResolver.test.ts"
+    "apps/server/src/project/ProjectFaviconResolver.test.ts",
+    "apps/server/src/project/AgentSessionScanner.test.ts"
   ],
   "links": [
     {
@@ -1179,6 +1180,10 @@
     {
       "criterion": "SYNC-PROJECT-ICON",
       "controls": ["sync-fix-52058"]
+    },
+    {
+      "criterion": "SYNC-SCRATCH-REMINDER",
+      "controls": ["sync-fix-50262"]
     }
   ]
 }

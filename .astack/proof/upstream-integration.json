@@ -4750,6 +4750,10 @@
     {
       "path": "apps/server/src/project/ProjectFaviconResolver.ts",
       "obligation": "SYNC-PROJECT-ICON"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.test.ts",
+      "obligation": "SYNC-SCRATCH-REMINDER"
     }
   ],
   "domain": {
@@ -4928,7 +4932,8 @@
         "SYNC-SHEET-ROWS",
         "SYNC-PR-TRIGGER",
         "SYNC-GENERATION-REASON",
-        "SYNC-PROJECT-ICON"
+        "SYNC-PROJECT-ICON",
+        "SYNC-SCRATCH-REMINDER"
       ]
     }
   },
