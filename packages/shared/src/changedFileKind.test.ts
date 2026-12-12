@@ -4,6 +4,11 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["Sources/Proto/user.pb.swift", "generated"],
+    ["Sources/Proto/user.grpc.swift", "generated"],
+    ["lib/src/user.pbgrpc.dart", "generated"],
+    ["api/user.pb.gw.go", "generated"],
+    ["Sources/App/GrpcClient.swift", "code"],
     ["lib/models/user.freezed.dart", "generated"],
     ["proto/user_pb2_grpc.pyi", "generated"],
     ["src/types.pyi", "code"],
