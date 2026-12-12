@@ -135,11 +135,15 @@ describe("extractMarkdownLinkHrefs", () => {
     ["[a [b](x) [c \\[d](y) [e\\]](z)", ["x", "y", "z"]],
     ["[literal](\n\n./old/a.ts)\n\n[actual](./new/a.ts)", ["./new/a.ts"]],
     ["[a]( \n \n<./old/a.ts>) [b](\n./new/a.ts)", ["./new/a.ts"]],
+    ["- run `vp\n- [shared.ts](./a/shared.ts) or `b`", ["./a/shared.ts"]],
     [`See ${serializeComposerFileLink("pages/posts/[id].tsx")} now`, ["pages/posts/%5Bid%5D.tsx"]],
     ["[a](</tmp/one/a.ts >) [b]( /tmp/two/b.ts )", ["/tmp/one/a.ts ", "/tmp/two/b.ts"]],
-  ])("extracts links from incomplete and nested text", (markdown, hrefs) => {
-    expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
-  });
+  ])(
+    "[control:sync-text-50468] extracts links from incomplete and nested text",
+    (markdown, hrefs) => {
+      expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
+    },
+  );
 
   it.each([
     ["```md\n- [Setup](./a/README.md)\n```\n\nSee [README.md](./b/README.md)", ["./b/README.md"]],

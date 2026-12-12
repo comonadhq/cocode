@@ -4094,6 +4094,14 @@
     {
       "path": "packages/client-runtime/src/work-log/commandLabel.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

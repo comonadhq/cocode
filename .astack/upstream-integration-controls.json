@@ -177,7 +177,8 @@
     "apps/web/src/workspaceBasenameLookup.test.ts",
     "apps/web/src/lib/assistantTextSelection.test.ts",
     "apps/web/src/browser/browserTargetResolver.test.ts",
-    "packages/client-runtime/src/work-log/commandLabel.test.ts"
+    "packages/client-runtime/src/work-log/commandLabel.test.ts",
+    "packages/shared/src/markdownLinks.test.ts"
   ],
   "links": [
     {
@@ -637,7 +638,8 @@
         "int-rule-blank-line",
         "sync-text-53304",
         "sync-text-51029",
-        "sync-text-50376"
+        "sync-text-50376",
+        "sync-text-50468"
       ]
     },
     {
