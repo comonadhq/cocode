@@ -58,11 +58,17 @@ function completedBeforeSuperseded(entry: MessageEntry) {
   );
 }
 
-function stepLabel(work: WorkLogEntry, workspaceRoot: string | undefined): string | null {
+function stepLabel(
+  work: WorkLogEntry,
+  workspaceRoot: string | undefined,
+  windowsHost: boolean,
+): string | null {
   if (work.itemType === "reasoning") return "Thinking";
   const status = work.toolLifecycleStatus;
   if (status === "failed" || status === "declined" || status === "stopped") return null;
-  const label = liveWorkEntryLabel(work, workspaceRoot, true).replace(/\s+/g, " ").trim();
+  const label = liveWorkEntryLabel(work, workspaceRoot, true, windowsHost)
+    .replace(/\s+/g, " ")
+    .trim();
   if (label === "") return null;
   const spoken = withVerb(work, label);
   const cut = cutText(spoken, ACTIVITY_MAX_LENGTH);
@@ -73,6 +79,7 @@ export function turnDetail(
   entries: ReadonlyArray<TimelineEntry>,
   workspaceRoot: string | undefined,
   knownTailId: string | null,
+  windowsHost = false,
 ): TurnDetail {
   const messages: TurnMessage[] = [];
   const continuedRunIds = new Set<RunId | null>();
@@ -98,7 +105,7 @@ export function turnDetail(
       if (work.tone !== "tool" && work.itemType !== "reasoning") continue;
       markContinued(entry, work.runId ?? null);
       if (work.itemType === "approval_request" || work.itemType === "user_input_request") continue;
-      if (activity === undefined) activity = stepLabel(work, workspaceRoot);
+      if (activity === undefined) activity = stepLabel(work, workspaceRoot, windowsHost);
       continue;
     }
     if (entry.kind === "message" && entry.message.role !== "assistant") continue;

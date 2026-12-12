@@ -4646,6 +4646,30 @@
     {
       "path": "packages/client-runtime/src/work-log/embeddedScripts.ts",
       "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadActivityAnnouncer.tsx",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineRowContext.ts",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/turnDetailAnnouncement.test.ts",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/chat/turnDetailAnnouncement.ts",
+      "obligation": "SYNC-COMMAND"
     }
   ],
   "domain": {

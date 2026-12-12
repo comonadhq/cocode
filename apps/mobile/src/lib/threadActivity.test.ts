@@ -425,3 +425,33 @@ it("[control:sync-panel-wait] keeps the wait status unless the last visible grou
   });
   expect(present(false).map((row) => row.type)).toEqual(["message", "activity-group", "run-fold"]);
 });
+
+it("[control:sync-command-ios] refreshes a cached command label when the host platform arrives", () => {
+  const startedAt = "2026-06-20T00:00:01.000Z";
+  const feed = buildThreadFeed([
+    projected(userMessage(), 0),
+    projected(
+      { ...command(), input: "my\\tool --version", status: "running", completedAt: null },
+      1,
+    ),
+  ]);
+  const cache = createThreadFeedCache();
+  const label = (windowsHost: boolean) => {
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      { runId, status: "running", startedAt, completedAt: null },
+      new Set(),
+      new Set(),
+      startedAt,
+      false,
+      cache,
+      { toolCallVisibility: "showAll", revealedMessageId: null, windowsHost },
+    );
+    return rows.flatMap((row) =>
+      row.type === "activity-group" ? row.activities.map((item) => item.groupStandIn?.label) : [],
+    );
+  };
+  expect(label(false)).toEqual(["Running mytool"]);
+  expect(label(true)).toEqual(["Running tool"]);
+  expect(label(false)).toEqual(["Running mytool"]);
+});

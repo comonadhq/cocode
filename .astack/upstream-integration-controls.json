@@ -241,7 +241,8 @@
     "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
     "packages/client-runtime/src/state/archivedThreads.test.ts",
     "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
-    "packages/client-runtime/src/work-log/embeddedScripts.test.ts"
+    "packages/client-runtime/src/work-log/embeddedScripts.test.ts",
+    "apps/web/src/components/chat/turnDetailAnnouncement.test.ts"
   ],
   "links": [
     {
@@ -1108,7 +1109,12 @@
     },
     {
       "criterion": "SYNC-COMMAND",
-      "controls": ["sync-command-50282", "sync-command-50338"]
+      "controls": [
+        "sync-command-50282",
+        "sync-command-50338",
+        "sync-command-web",
+        "sync-command-ios"
+      ]
     }
   ]
 }

@@ -293,3 +293,9 @@ describe("nextTurnDetailAnnouncement", () => {
     ).toEqual(["CoCode: second", "Reading a.ts"]);
   });
 });
+
+it("[control:sync-command-web] announces the executable on the destination host", () => {
+  const entries = [prompt, command("tool", { command: "my\\tool --version" })];
+  expect(turnDetail(entries, undefined, null, true).activity).toBe("Running tool");
+  expect(turnDetail(entries, undefined, null, false).activity).toBe("Running mytool");
+});

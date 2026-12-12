@@ -46,6 +46,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
   level,
   entries,
   workspaceRoot,
+  windowsHost = false,
 }: ThreadActivitySnapshot & {
   /** Null while the timeline shows another thread during a switch. */
   readonly threadKey: string | null;
@@ -54,6 +55,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
   readonly level: ScreenReaderAnnouncements;
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly workspaceRoot: string | undefined;
+  readonly windowsHost?: boolean;
 }) {
   const { regionRef, announce, clear } = useLiveRegion();
   const {
@@ -112,7 +114,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     const detail = nextTurnDetailAnnouncement(previousDetail, {
       ...(level === "status"
         ? NO_TURN_DETAIL
-        : turnDetail(entries, workspaceRoot, previousDetail?.tailId ?? null)),
+        : turnDetail(entries, workspaceRoot, previousDetail?.tailId ?? null, windowsHost)),
       level,
       status,
     });
@@ -161,6 +163,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     level,
     entries,
     workspaceRoot,
+    windowsHost,
     announce,
     clear,
     announceDetail,
