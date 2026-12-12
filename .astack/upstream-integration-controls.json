@@ -230,7 +230,8 @@
     "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
     "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
     "apps/web/src/components/workflows/workflowInbox.logic.test.ts",
-    "apps/web/src/components/settings/ProviderSettingsForm.test.ts"
+    "apps/web/src/components/settings/ProviderSettingsForm.test.ts",
+    "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx"
   ],
   "links": [
     {
@@ -1009,6 +1010,10 @@
     {
       "criterion": "SYNC-ARGUMENT-ROW",
       "controls": ["sync-argument-row-52435"]
+    },
+    {
+      "criterion": "SYNC-VIDEO-CLOSE",
+      "controls": ["sync-video-close-54191"]
     }
   ]
 }

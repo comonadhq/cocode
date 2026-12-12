@@ -4554,6 +4554,14 @@
     {
       "path": "apps/web/src/components/settings/ProviderSettingsForm.tsx",
       "obligation": "SYNC-ARGUMENT-ROW"
+    },
+    {
+      "path": "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx",
+      "obligation": "SYNC-VIDEO-CLOSE"
+    },
+    {
+      "path": "apps/web/src/components/media/MediaVideoPlayer.tsx",
+      "obligation": "SYNC-VIDEO-CLOSE"
     }
   ],
   "domain": {
@@ -4708,7 +4716,8 @@
         "SYNC-NESTED-COPY",
         "SYNC-INLINE-CODE",
         "SYNC-INBOX-URL",
-        "SYNC-ARGUMENT-ROW"
+        "SYNC-ARGUMENT-ROW",
+        "SYNC-VIDEO-CLOSE"
       ]
     }
   },
