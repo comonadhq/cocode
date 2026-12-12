@@ -3558,6 +3558,14 @@
     {
       "path": "apps/web/src/hooks/useThreadRouteTarget.ts",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
