@@ -4959,7 +4959,8 @@
         "SYNC-INLINE-IMAGE",
         "SYNC-GUEST-QUEUE",
         "SYNC-SETTINGS-RESTORE",
-        "SYNC-AGY-USAGE"
+        "SYNC-AGY-USAGE",
+        "SYNC-FIND-50187"
       ]
     }
   },

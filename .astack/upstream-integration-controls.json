@@ -1217,6 +1217,10 @@
     {
       "criterion": "SYNC-AGY-USAGE",
       "controls": ["sync-agy-usage", "sync-agy-usage-denied"]
+    },
+    {
+      "criterion": "SYNC-FIND-50187",
+      "controls": ["sync-find-50187"]
     }
   ]
 }

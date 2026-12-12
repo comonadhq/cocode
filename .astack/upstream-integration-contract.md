@@ -278,3 +278,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SETTINGS-RESTORE] Publish the first edit during replacement of the settings directory.
 
 [criterion:SYNC-AGY-USAGE] Prepare the isolated profile and subscribe before the first usage read.
+
+[criterion:SYNC-FIND-50187] Index skill names in Markdown tables.
