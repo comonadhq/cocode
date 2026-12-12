@@ -824,7 +824,7 @@ describe("pools", () => {
     ).toContainEqual(["pro@example.com", 95]);
   });
 
-  it("pools windows by id across accounts and orders resets by when they land", () => {
+  it("[control:sync-usage-53062-b909d9] pools windows by id across accounts and orders resets by when they land", () => {
     const input = new Map([
       [
         EnvironmentId.make("env-a"),
@@ -958,6 +958,8 @@ describe("pools", () => {
 
     // Changing reset order must preserve the rounded percentages for the same readings.
     for (const { readings, used, left } of [
+      { readings: [110, 102], used: 100, left: 0 },
+      { readings: [-5, 2], used: 0, left: 100 },
       { readings: [94, 94.3, 97.9, 99.8], used: 97, left: 4 },
       { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 49, left: 51 },
     ]) {
