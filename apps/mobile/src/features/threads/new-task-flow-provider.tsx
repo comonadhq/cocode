@@ -1,4 +1,5 @@
 import { ActiveNewTaskContext } from "../../state/active-new-task";
+import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
 import { useNowMinuteMs } from "../../lib/clock";
 import * as Dialog from "../../components/ui/Dialog";
@@ -174,6 +175,7 @@ type NewTaskFlowContextValue = {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly environmentLabel: string;
+    readonly isPinned: boolean;
   }>;
   readonly selectedProject: EnvironmentProject | null;
   /** The machines the selected project's environment links to, whose threads it can read. */
@@ -868,12 +870,17 @@ export function NewTaskFlowProvider(
       return scratchEnvironments.map((environment) => ({
         environmentId: environment.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: environment.isPinned,
       }));
     }
+    const pinnedById = new Map(
+      connectedEnvironments.map((environment) => [environment.environmentId, environment.isPinned]),
+    );
     const seen = new Set<EnvironmentId>();
     const result: Array<{
       readonly environmentId: EnvironmentId;
       readonly environmentLabel: string;
+      readonly isPinned: boolean;
     }> = [];
     const hostsSelectedRepository = (project: EnvironmentProject) => {
       if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
@@ -906,9 +913,10 @@ export function NewTaskFlowProvider(
       result.push({
         environmentId: project.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: pinnedById.get(project.environmentId) === true,
       });
     }
-    return result;
+    return orderPinnedEnvironmentsFirst(result, (environment) => environment.isPinned);
   })();
 
   const value = {

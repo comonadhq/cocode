@@ -2534,6 +2534,230 @@
     {
       "path": "apps/web/src/lib/contextWindow.test.ts",
       "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopConnectionCatalogStore.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/CloudEnvironmentRows.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionEnvironmentRow.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionsRouteScreen.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/LocalEnvironmentList.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/connectionCheck.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/environmentSections.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/useConnectionController.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/projects/AddProjectScreen.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestEnvironmentFallback.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/showcase/showcaseEnvironmentRows.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/NewTaskContextPickerScreens.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-flow-provider.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/state/environments.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/state/remote-runtime-types.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/state/use-remote-environment-registry.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/state/workspaceModel.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/AddProjectToMachineDialog.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbar.logic.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbar.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbarEnvironmentSelector.browser.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbarEnvironmentSelector.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.logic.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/ProjectPinButton.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/BrowserExtensionsSetting.browser.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/EnvironmentRoutesList.browser.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/EnvironmentRow.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeContext.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeSentence.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsagePage.tsx",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/connection/storage.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/hooks/useAddProjectTargets.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/hooks/useEnvironmentPin.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/hooks/useLogicalProjectEnvironments.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/state/environments.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/web/src/state/usage.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/onboarding.ssh.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/persistence.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/storageDocument.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/storageDocument.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/connections.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/presentation.test.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/presentation.ts",
+      "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads-atoms.test.ts",
+      "obligation": "SYNC-PINS"
     }
   ],
   "domain": {
@@ -2610,7 +2834,8 @@
         "SYNC-SENDER",
         "SYNC-LINK",
         "SYNC-QUEUE",
-        "SYNC-SHORTCUT"
+        "SYNC-SHORTCUT",
+        "SYNC-PINS"
       ]
     }
   },

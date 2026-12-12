@@ -14,15 +14,24 @@ it("[control:sync-ios-icon] keeps each machine icon with its environment when so
     displayUrl: "",
     isRelayManaged: false,
     isEnabled: true,
+    isPinned: false,
     connectionState: "connected",
     connectionError: null,
     connectionErrorTraceId: null,
   } as const;
-  const choices = homeListFilterEnvironments(
-    [environment, { ...environment, environmentId: older, environmentLabel: "Home" }],
-    new Map([[laptop, "laptop"]]),
-  );
-  expect(choices.map(({ environmentId, icon }) => [environmentId, icon])).toEqual([
+  const choices = (isPinned: boolean) =>
+    homeListFilterEnvironments(
+      [
+        { ...environment, isPinned },
+        { ...environment, environmentId: older, environmentLabel: "Home" },
+      ],
+      new Map([[laptop, "laptop"]]),
+    ).map(({ environmentId, icon }) => [environmentId, icon]);
+  expect(choices(true)).toEqual([
+    [laptop, "laptopcomputer"],
+    [older, "server.rack"],
+  ]);
+  expect(choices(false)).toEqual([
     [older, "server.rack"],
     [laptop, "laptopcomputer"],
   ]);

@@ -1,7 +1,7 @@
 import { SessionPermissions } from "./SessionPermissions";
-import { ChevronRightIcon, EllipsisIcon, PencilIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
@@ -21,6 +21,7 @@ import {
   managedCapabilityDenial,
   resolveEnvironmentMachineKind,
 } from "@cocode/contracts";
+import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -33,6 +34,7 @@ import {
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import * as Cause from "effect/Cause";
 
+import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
@@ -121,6 +123,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -268,6 +271,7 @@ function ConnectionsSettingsContent({
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
+  const handleSetEnvironmentPinned = useSetEnvironmentPinned();
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
   const [renameEnvironmentId, setRenameEnvironmentId] = useState<EnvironmentId | null>(null);
@@ -285,6 +289,7 @@ function ConnectionsSettingsContent({
   const listedEnvironments = savedEnvironments.filter(
     (environment) => !isDesktopLocalConnectionTarget(environment.entry.target),
   );
+  const hasPinnedListedEnvironments = listedEnvironments.some((environment) => environment.pinned);
   const savedUpdateStates = useAtomValue(
     environmentUpdateStatesAtom(
       environmentIdsKey(savedEnvironments.map(({ environmentId }) => environmentId)),
@@ -322,10 +327,13 @@ function ConnectionsSettingsContent({
       ];
     },
   );
-  const loadBalancingEnvironments = [
-    ...(primaryEnvironment ? [primaryEnvironment] : []),
-    ...savedEnvironments.filter((environment) => environment.entry.enabled),
-  ].filter((environment) => environment.connection.phase !== "unsupported");
+  const loadBalancingEnvironments = orderPinnedEnvironmentsFirst(
+    [
+      ...(primaryEnvironment ? [primaryEnvironment] : []),
+      ...savedEnvironments.filter((environment) => environment.entry.enabled),
+    ].filter((environment) => environment.connection.phase !== "unsupported"),
+    (environment) => environment.pinned,
+  );
   const [desktopServerExposureMutationError, setDesktopServerExposureMutationError] = useState<
     string | null
   >(null);
@@ -1285,6 +1293,19 @@ function ConnectionsSettingsContent({
                     <EllipsisIcon className="size-3.5" />
                   </MenuTrigger>
                   <MenuPopup align="end">
+                    {accessEnvironment ? (
+                      <MenuItem
+                        onClick={() =>
+                          handleSetEnvironmentPinned(
+                            accessEnvironment.environmentId,
+                            !accessEnvironment.pinned,
+                          )
+                        }
+                      >
+                        {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
+                        {accessEnvironment.pinned ? "Unpin" : "Pin"}
+                      </MenuItem>
+                    ) : null}
                     <EnvironmentIconMenu
                       environmentId={accessEnvironmentId}
                       serverConfig={accessServerConfig}
@@ -1809,6 +1830,7 @@ function ConnectionsSettingsContent({
                   initialRoutesOpen
                   removingEnvironmentId={removingSavedEnvironmentId}
                   onSetEnabled={handleSetSavedBackendEnabled}
+                  onSetPinned={handleSetEnvironmentPinned}
                   onRemove={handleRemoveSavedBackend}
                   onAddRoute={openAddRoute}
                 />
@@ -1824,16 +1846,34 @@ function ConnectionsSettingsContent({
           />
         ) : (
           <>
-            {listedEnvironments.map((environment) => (
-              <SavedBackendListRow
-                key={environment.environmentId}
-                environment={environment}
-                removingEnvironmentId={removingSavedEnvironmentId}
-                onSetEnabled={handleSetSavedBackendEnabled}
-                onRemove={handleRemoveSavedBackend}
-                onAddRoute={openAddRoute}
-              />
-            ))}
+            {listedEnvironments.map((environment, index) => {
+              const showPinnedHeading = hasPinnedListedEnvironments && index === 0;
+              const showOtherHeading =
+                hasPinnedListedEnvironments &&
+                isPinnedSectionBoundary(listedEnvironments, index, (candidate) => candidate.pinned);
+              return (
+                <Fragment key={environment.environmentId}>
+                  {showPinnedHeading ? (
+                    <div className="bg-muted/20 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:px-4">
+                      Pinned
+                    </div>
+                  ) : null}
+                  {showOtherHeading ? (
+                    <div className="bg-muted/20 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:px-4">
+                      Other environments
+                    </div>
+                  ) : null}
+                  <SavedBackendListRow
+                    environment={environment}
+                    removingEnvironmentId={removingSavedEnvironmentId}
+                    onSetEnabled={handleSetSavedBackendEnabled}
+                    onSetPinned={handleSetEnvironmentPinned}
+                    onRemove={handleRemoveSavedBackend}
+                    onAddRoute={openAddRoute}
+                  />
+                </Fragment>
+              );
+            })}
             <CloudRemoteEnvironmentRows
               primaryEnvironmentId={primaryEnvironmentId}
               savedEnvironments={savedEnvironments}

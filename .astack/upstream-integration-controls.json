@@ -312,6 +312,10 @@
     {
       "criterion": "SYNC-SHORTCUT",
       "controls": ["sync-shortcut-50351"]
+    },
+    {
+      "criterion": "SYNC-PINS",
+      "controls": ["sync-pins-49354"]
     }
   ]
 }

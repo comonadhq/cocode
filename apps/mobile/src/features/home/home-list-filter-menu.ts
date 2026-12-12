@@ -1,3 +1,4 @@
+import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
 import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
@@ -16,16 +17,20 @@ export function homeListFilterEnvironments(
   environments: ReadonlyArray<WorkspaceEnvironment>,
   machines: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>,
 ) {
-  return Arr.sort(
-    environments
-      .filter((environment) => environment.isEnabled)
-      .map((environment) => ({
-        environmentId: environment.environmentId,
-        label: environment.environmentLabel,
-        icon: ENVIRONMENT_MACHINE_SYMBOLS[machines.get(environment.environmentId) ?? "server"],
-        connectionState: environment.connectionState,
-      })),
-    Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+  return orderPinnedEnvironmentsFirst(
+    Arr.sort(
+      environments
+        .filter((environment) => environment.isEnabled)
+        .map((environment) => ({
+          environmentId: environment.environmentId,
+          label: environment.environmentLabel,
+          icon: ENVIRONMENT_MACHINE_SYMBOLS[machines.get(environment.environmentId) ?? "server"],
+          connectionState: environment.connectionState,
+          isPinned: environment.isPinned,
+        })),
+      Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+    ),
+    (environment) => environment.isPinned,
   );
 }
 

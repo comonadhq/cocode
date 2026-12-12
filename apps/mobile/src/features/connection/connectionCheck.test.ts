@@ -15,6 +15,7 @@ const environment = (overrides: Partial<ConnectedEnvironmentSummary> = {}) =>
     displayUrl: "",
     isRelayManaged: true,
     isEnabled: true,
+    isPinned: false,
     connectionState: "connected",
     connectionError: null,
     connectionErrorTraceId: null,
