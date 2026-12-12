@@ -246,6 +246,13 @@ describe("embeddedScripts", () => {
 
 describe("interpreter options before inline scripts", () => {
   it.each([
+    ["arch -arch x86_64 node -e 'console.log(1)'", "javascript", "console.log(1)"],
+    ["arch -d DEBUG -e FOO=1 -arm64 ruby -e 'puts 1'", "ruby", "puts 1"],
+  ])("[control:sync-fix-52727] finds the script after arch in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
+  });
+
+  it.each([
     ["zsh +bc 'echo hi'", [["shellscript", "echo hi", "echo hi"]]],
     ["zsh -b -c 'echo hi'", []],
     ["zsh +b -c 'echo hi'", []],
