@@ -185,6 +185,11 @@ function indexParts(parts) {
 }
 
 function checkDecision(choice) {
+  if (
+    choice.shippedIn !== undefined &&
+    (!selected.has(choice.kind) || !revision.test(choice.shippedIn))
+  )
+    throw new Error("invalid shipment " + choice.key);
   if (!["import", "adapt", "covered", "skip", "defer"].includes(choice.kind))
     throw new Error("unresolved " + choice.key);
   if (typeof choice.reason !== "string" || !choice.reason.trim() || !Array.isArray(choice.requires))
@@ -242,7 +247,7 @@ export function selectParts(parts, decisions) {
       if (existing && existing !== part.source)
         throw new Error("rename collision at " + part.target);
       targets.set(part.target, part.source);
-      result.push(part);
+      if (!choice.shippedIn) result.push(part);
     }
     visiting.delete(key);
     done.add(key);
@@ -255,11 +260,6 @@ export function remainingParts(record) {
   indexParts(record);
   return record.filter((choice) => {
     checkDecision(choice);
-    if (
-      choice.shippedIn !== undefined &&
-      (!selected.has(choice.kind) || !revision.test(choice.shippedIn))
-    )
-      throw new Error("invalid shipment " + choice.key);
     return choice.kind === "defer" || (selected.has(choice.kind) && !choice.shippedIn);
   });
 }

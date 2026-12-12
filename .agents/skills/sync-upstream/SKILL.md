@@ -49,6 +49,13 @@ Preserve fork tests and installed migrations. Allocate each accepted database op
 Use the named exports of [selection.mjs](scripts/selection.mjs) from a local Node module. See [the fixtures](scripts/selection.test.mjs).
 Keep the source split separate from the decisions.
 
+On the next sync, include the historical rows for unfinished parts, later exceptions and all their prerequisites.
+Keep each retained commit's complete split. Combine overlapping ranges by raw ID and part key. Reject inconsistent copies.
+Compare earlier shipments with their recorded releases before using them as prerequisites.
+Rebind the parts to the current fork. Recheck changed inputs against the current behavior.
+Mark verified equivalents as `covered` in the new review. Keep the original shipment and receipts in the previous record.
+With unchanged inputs, `selectParts` accepts shipped prerequisites and omits them from the import.
+
 - Call `bindParts(history, {fork, rules}, split)`. Use the fork base and the digest of the ordered rename input digests.
   Each split entry has `key` (full raw SHA, slash, stable part ID), zero-based `touch`, renamed `target` and prerequisite keys in `requires`.
   Include all operations. Use multiple entries for different behaviors on one path. Use touch zero for an empty commit.

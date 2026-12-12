@@ -388,5 +388,11 @@ TestRunner.test(
     NodeAssert.equal(saved[0].shippedIn, first);
     NodeAssert.equal(saved[1].shippedIn, undefined);
     NodeAssert.deepEqual(remainingParts(saved), []);
+    const next = [saved[0], saved[1], choices[2]];
+    NodeAssert.deepEqual(selectParts(parts, next), [later]);
+    NodeAssert.throws(
+      () => selectParts(parts, [{ ...saved[0], shippedIn: "unknown" }, ...saved.slice(1)]),
+      /invalid shipment/,
+    );
   },
 );
