@@ -261,6 +261,10 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
         current = stack.at(-1);
       }
     }
+    if (!inSvg && HEADING.test(tagName)) {
+      const current = stack.at(-1);
+      if (current?.type === "element" && HEADING.test(current.tagName)) stack.pop();
+    }
     if (!inSvg && CLOSES_PARAGRAPH.has(tagName)) {
       const paragraph = openParagraph(stack);
       if (paragraph > 0) stack.length = paragraph;
