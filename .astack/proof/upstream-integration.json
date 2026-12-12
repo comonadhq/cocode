@@ -3162,6 +3162,10 @@
     {
       "path": "apps/web/src/components/settings/useScopedSettings.ts",
       "obligation": "SYNC-WRITING"
+    },
+    {
+      "path": "packages/contracts/src/keybindings.test.ts",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {
@@ -3246,7 +3250,8 @@
         "SYNC-WELCOME",
         "SYNC-ANSWER",
         "SYNC-DROP",
-        "SYNC-WRITING"
+        "SYNC-WRITING",
+        "SYNC-CITE"
       ]
     }
   },

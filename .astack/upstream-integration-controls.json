@@ -90,7 +90,8 @@
     "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
     "apps/web/src/components/threadActionMenu.logic.test.ts",
     "apps/web/src/components/Sidebar.drag.browser.test.tsx",
-    "apps/web/src/components/settings/scopedSettings.test.ts"
+    "apps/web/src/components/settings/scopedSettings.test.ts",
+    "packages/contracts/src/keybindings.test.ts"
   ],
   "links": [
     {
@@ -380,6 +381,10 @@
     {
       "criterion": "SYNC-WRITING",
       "controls": ["sync-writing-52401"]
+    },
+    {
+      "criterion": "SYNC-CITE",
+      "controls": ["sync-cite-52017"]
     }
   ]
 }

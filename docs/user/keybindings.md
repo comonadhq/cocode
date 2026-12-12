@@ -81,6 +81,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Commands with special behavior
 
+- `chat.citeSelection` adds selected text from an assistant message to the composer. Assign a shortcut in Settings to use it.
 - `thread.popout` moves a thread between its [own desktop window](./thread-sidebar.md#open-a-thread-in-its-own-desktop-window) and the main window. Enable the option in Labs before you assign a shortcut.
 - `thread.stop` (`Escape`) interrupts the running turn outside text inputs or in an empty composer. Menus, dialogs, Find, dictation, the terminal, and the preview take priority.
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).

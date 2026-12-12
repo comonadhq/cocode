@@ -88,6 +88,27 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const terminalFocusOwner = getTerminalFocusOwner(view.document);
     if (event.defaultPrevented && terminalFocusOwner === null) return;
     const shortcutContext = input.getShortcutContext(event.target);
+    const command = resolveChatShortcutCommand(event, keybindings, input.scriptKeybindings, {
+      context: shortcutContext,
+    });
+    if (
+      command === "chat.citeSelection" &&
+      !shortcutContext.editableFocus &&
+      !shortcutContext.terminalFocus &&
+      !shortcutContext.modelPickerOpen &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      const cite = (event.view?.document ?? document).querySelector<HTMLButtonElement>(
+        "button[data-assistant-cite-action]:enabled",
+      );
+      if (cite) {
+        event.preventDefault();
+        event.stopPropagation();
+        cite.click();
+        return;
+      }
+    }
 
     if (
       !inSideChatPane &&
@@ -101,9 +122,6 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return;
     }
 
-    const command = resolveChatShortcutCommand(event, keybindings, input.scriptKeybindings, {
-      context: shortcutContext,
-    });
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
     if (command === "thread.stop" && event.key === "Escape") {
       if (
