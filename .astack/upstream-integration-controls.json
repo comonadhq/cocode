@@ -237,7 +237,8 @@
     "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
     "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
-    "apps/web/src/providerModels.test.ts"
+    "apps/web/src/providerModels.test.ts",
+    "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts"
   ],
   "links": [
     {
@@ -1048,6 +1049,10 @@
     {
       "criterion": "SYNC-AGENT-DEFAULT",
       "controls": ["sync-agent-default-51475"]
+    },
+    {
+      "criterion": "SYNC-PR-TAB",
+      "controls": ["sync-pr-tab-51593"]
     }
   ]
 }

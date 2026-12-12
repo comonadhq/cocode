@@ -232,3 +232,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-COMMENT-EDIT] Keep an unsaved comment when the timeline refreshes.
 
 [criterion:SYNC-AGENT-DEFAULT] Use only declared defaults after hiding the plan agent.
+
+[criterion:SYNC-PR-TAB] Seed pull request tabs from all visible groups.

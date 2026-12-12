@@ -4606,6 +4606,14 @@
     {
       "path": "apps/web/src/providerModels.ts",
       "obligation": "SYNC-AGENT-DEFAULT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
+      "obligation": "SYNC-PR-TAB"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestListGroups.logic.ts",
+      "obligation": "SYNC-PR-TAB"
     }
   ],
   "domain": {
@@ -4768,7 +4776,8 @@
         "SYNC-SCRIPT-EDIT",
         "SYNC-SCRIPT-RESET",
         "SYNC-COMMENT-EDIT",
-        "SYNC-AGENT-DEFAULT"
+        "SYNC-AGENT-DEFAULT",
+        "SYNC-PR-TAB"
       ]
     }
   },
