@@ -983,6 +983,22 @@ function transparentWrapperCommand(
     return target && !target.startsWith("-") ? targetIndex : null;
   }
 
+  if (wrapper === "nice") {
+    for (let i = index + 1; i < tokens.length; i += 1) {
+      const option = tokens[i];
+      if (!option) return null;
+      if (option === "--") return tokens[i + 1] ? i + 1 : null;
+      if (!option.startsWith("-")) return i;
+      if (option === "-n" || option === "--adjustment") {
+        if (!/^[+-]?\d+$/u.test(tokens[i + 1] ?? "")) return null;
+        i += 1;
+      } else if (!/^(?:(?:-n|--adjustment=)[+-]?|--?)\d+$/u.test(option)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   if (wrapper === "script") {
     let fileIndex: number | undefined;
     for (let i = index + 1; i < tokens.length; i += 1) {

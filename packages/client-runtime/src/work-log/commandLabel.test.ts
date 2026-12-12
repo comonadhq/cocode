@@ -140,6 +140,13 @@ describe("commandProgramName", () => {
 
   it.each([
     ["timeout 10s python3 script.py", "python3"],
+    ["nice make -j8", "make"],
+    ['nice -n -5 python3 -c "print(1)"', "python3"],
+    ["nice --adjustment=10 cargo test", "cargo"],
+    ["nice -10 cargo test", "cargo"],
+    ["nice -n 10 -- git status", "git"],
+    ["nice -n 10", "nice"],
+    ["nice -n invalid cargo", "nice"],
     ["arch -arch arm64 /opt/tools/check", "check"],
     ["timeout 60 script -q /dev/null env CI=1 node app.js", "node"],
     ['script -qec "cd /app && pytest -q" /dev/null', "pytest"],
