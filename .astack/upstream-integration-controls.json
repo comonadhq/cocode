@@ -389,7 +389,7 @@
     },
     {
       "criterion": "SYNC-SHORTCUT",
-      "controls": ["sync-shortcut-50351", "sync-shortcut-53166"]
+      "controls": ["sync-shortcut-50351", "sync-shortcut-53166", "sync-shortcut-51759"]
     },
     {
       "criterion": "SYNC-PINS",
