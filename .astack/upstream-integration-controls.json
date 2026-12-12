@@ -75,7 +75,8 @@
     "apps/server/src/resourceTelemetry/HostResources.test.ts",
     "apps/server/src/provider/AntigravityInstallation.test.ts",
     "apps/server/src/provider/CodexInstallation.test.ts",
-    "apps/server/src/provider/Drivers/AntigravityDriver.test.ts"
+    "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
+    "packages/provider-core/src/server/maintenanceResolver.test.ts"
   ],
   "links": [
     {
@@ -332,7 +333,13 @@
     },
     {
       "criterion": "SYNC-SETUP",
-      "controls": ["sync-setup-47244", "sync-setup-49920", "sync-setup-50130", "sync-setup-51147"]
+      "controls": [
+        "sync-setup-47244",
+        "sync-setup-49920",
+        "sync-setup-50130",
+        "sync-setup-51147",
+        "sync-setup-54049"
+      ]
     }
   ]
 }

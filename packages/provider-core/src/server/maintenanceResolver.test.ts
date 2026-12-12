@@ -919,7 +919,7 @@ it.layer(
   );
 
   it.effect.skipIf(windowsHost)(
-    "switches to bun updates when the resolved binary lives in bun's global bin",
+    "[control:sync-setup-54049] switches to bun updates when the resolved binary lives in bun's global bin",
     () =>
       Effect.gen(function* () {
         const tempDir = yield* makeTempDir("cocode-bun-capabilities");
@@ -940,6 +940,7 @@ it.layer(
         expect(capabilities.update).toMatchObject({
           command: "bun i -g @example/package-tool@latest",
           lockKey: "bun-global",
+          env: { PATH: bunBinDir, BUN_INSTALL: NodePath.join(tempDir, ".bun") },
         });
       }),
   );

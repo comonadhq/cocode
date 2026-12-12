@@ -2874,6 +2874,14 @@
     {
       "path": "apps/server/src/provider/CodexInstallation.test.ts",
       "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenanceResolver.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenanceResolver.ts",
+      "obligation": "SYNC-SETUP"
     }
   ],
   "domain": {
