@@ -227,7 +227,8 @@
     "apps/web/src/components/settings/deviceHostsSettings.logic.test.ts",
     "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
     "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
-    "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx"
+    "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
+    "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts"
   ],
   "links": [
     {
@@ -986,6 +987,10 @@
     {
       "criterion": "SYNC-STOP-CLICK",
       "controls": ["sync-stop-click-52218"]
+    },
+    {
+      "criterion": "SYNC-MINI-PLAYER",
+      "controls": ["sync-mini-player-52861"]
     }
   ]
 }

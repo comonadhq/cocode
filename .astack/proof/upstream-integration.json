@@ -4530,6 +4530,14 @@
     {
       "path": "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
       "obligation": "SYNC-STOP-CLICK"
+    },
+    {
+      "path": "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
+      "obligation": "SYNC-MINI-PLAYER"
+    },
+    {
+      "path": "apps/web/src/components/preview/previewMiniPlayerLayout.ts",
+      "obligation": "SYNC-MINI-PLAYER"
     }
   ],
   "domain": {
@@ -4679,7 +4687,8 @@
         "SYNC-RELAY-ERROR",
         "SYNC-MATCH-COUNT",
         "SYNC-THEME-JSONC",
-        "SYNC-STOP-CLICK"
+        "SYNC-STOP-CLICK",
+        "SYNC-MINI-PLAYER"
       ]
     }
   },
