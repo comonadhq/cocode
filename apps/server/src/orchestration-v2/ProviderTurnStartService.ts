@@ -57,6 +57,14 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as EventSink from "./EventSink.ts";
+import {
+  backgroundCompactionApplyReason,
+  backgroundCompactionMatches,
+  providerThreadUsageByRun,
+  type PreparedBackgroundCompaction,
+} from "./BackgroundCompaction.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
+
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import {
@@ -352,6 +360,7 @@ export class ProviderTurnStartServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
+  | BackgroundCompactionService.BackgroundCompactions
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
@@ -390,6 +399,8 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -528,7 +539,7 @@ export const layer: Layer.Layer<
       };
     };
 
-    const settleRunBeforeStart = Effect.fn("orchestrationV2.providerTurnStart.settleBeforeStart")(
+    const writeBeforeStart = Effect.fn("orchestrationV2.providerTurnStart.settleBeforeStart")(
       function* (input: {
         readonly run: OrchestrationV2Run;
         readonly attemptId: RunAttemptId;
@@ -536,7 +547,7 @@ export const layer: Layer.Layer<
         readonly attempt: OrchestrationV2RunAttempt | undefined;
         readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
         readonly signal: string;
-        readonly status: "completed" | "failed";
+        readonly status: "completed" | "failed" | "starting";
         readonly now: DateTime.Utc;
         readonly startedAt?: DateTime.Utc;
         readonly providerInstanceId: OrchestrationV2Run["providerInstanceId"];
@@ -552,6 +563,8 @@ export const layer: Layer.Layer<
               "type" | "title" | "input" | "output" | "exitCode"
             >;
         readonly providerThreadUpdate?: OrchestrationV2ProviderThread;
+        readonly beforeWrite?: Effect.Effect<boolean>;
+        readonly additionalEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
       }) {
         const { run, rootNode, attempt, turnItems, now, status } = input;
         const runId = run.id;
@@ -570,7 +583,7 @@ export const layer: Layer.Layer<
               (maximum, item) => (item.runId === runId ? Math.max(maximum, item.ordinal) : maximum),
               0,
             ) + 1,
-          status,
+          status: status === "starting" ? "completed" : status,
           startedAt: now,
           completedAt: now,
           updatedAt: now,
@@ -578,22 +591,29 @@ export const layer: Layer.Layer<
         };
         const eventPayloads = [
           { type: "turn-item.updated", payload: item },
-          { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
-          ...(attempt === undefined
+          ...(status === "starting"
             ? []
             : [
                 {
-                  type: "run-attempt.updated" as const,
-                  payload: { ...attempt, status, ...started, completedAt: now },
+                  type: "run.updated" as const,
+                  payload: { ...run, status, ...started, completedAt: now },
                 },
-              ]),
-          ...(rootNode === undefined
-            ? []
-            : [
-                {
-                  type: "node.updated" as const,
-                  payload: { ...rootNode, status, ...started, completedAt: now },
-                },
+                ...(attempt === undefined
+                  ? []
+                  : [
+                      {
+                        type: "run-attempt.updated" as const,
+                        payload: { ...attempt, status, ...started, completedAt: now },
+                      },
+                    ]),
+                ...(rootNode === undefined
+                  ? []
+                  : [
+                      {
+                        type: "node.updated" as const,
+                        payload: { ...rootNode, status, ...started, completedAt: now },
+                      },
+                    ]),
               ]),
           ...(input.providerThreadUpdate === undefined
             ? []
@@ -617,15 +637,208 @@ export const layer: Layer.Layer<
             } satisfies OrchestrationV2DomainEvent;
           }),
         );
-        yield* eventSink.writeIfRunCurrent({
+        if (input.beforeWrite !== undefined && !(yield* input.beforeWrite))
+          return "unused" as const;
+        const written = yield* eventSink.writeIfRunCurrent({
           threadId: run.threadId,
           runId,
           activeAttemptId: input.attemptId,
           expectedStatus: "starting",
-          events,
+          events: [...events, ...(input.additionalEvents ?? [])],
         });
+        if (!written.committed) return "stopped" as const;
+        return status === "starting" ? ("switched" as const) : ("settled" as const);
       },
     );
+
+    const applyPreparedCompaction = Effect.fn(
+      "orchestrationV2.providerTurnStart.applyPreparedCompaction",
+    )(function* (input: {
+      readonly compaction: PreparedBackgroundCompaction;
+      readonly sameSession: boolean;
+      readonly applyPreparedCompaction: NonNullable<
+        ProviderAdapter.ProviderAdapterV2SessionRuntime["applyPreparedCompaction"]
+      >;
+      readonly discard: ProviderAdapter.ProviderAdapterV2SessionRuntime["discardPreparedCompaction"];
+      readonly sessionThreshold: number | undefined;
+      readonly message: "compaction" | "other_slash" | "normal";
+      readonly run: OrchestrationV2Run;
+      readonly rootNode: OrchestrationV2ExecutionNode;
+      readonly attempt: OrchestrationV2RunAttempt;
+      readonly providerThread: OrchestrationV2ProviderThread;
+      readonly projection: Pick<
+        OrchestrationV2ThreadProjection,
+        "runs" | "attempts" | "providerTurns" | "turnItems" | "contextHandoffs"
+      >;
+      readonly driver: OrchestrationV2ProviderThread["driver"];
+    }) {
+      const { compaction, run, rootNode, attempt, providerThread } = input;
+      const logContext = {
+        threadId: run.threadId,
+        runId: run.id,
+        providerThreadId: providerThread.id,
+      };
+      const enabled = serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.backgroundCompactionEnabled),
+        Effect.orElseSucceed(() => false),
+      );
+      const sourceNativeId = providerThread.nativeThreadRef?.nativeId;
+      if (
+        input.projection.contextHandoffs.some(
+          (handoff) =>
+            handoff.toProviderThreadId === providerThread.id &&
+            handoff.delivery?.status === "pending" &&
+            handoff.delivery.nativeThreadId === sourceNativeId,
+        )
+      ) {
+        return "unused" as const;
+      }
+      const matches =
+        input.sameSession &&
+        backgroundCompactionMatches(compaction, { providerThread, run }) &&
+        (yield* enabled);
+      const compactions = matches
+        ? yield* projectionStore
+            .getThreadRecords(run.threadId, ["turnItems"], {
+              turnItemTypes: ["compaction"],
+              turnItemStatuses: ["completed"],
+            })
+            .pipe(
+              Effect.map((records) => records.turnItems),
+              Effect.orElseSucceed(() => undefined),
+            )
+        : [];
+      const reason =
+        matches && compactions !== undefined
+          ? backgroundCompactionApplyReason({
+              compaction,
+              message: input.message,
+              usageByRun: providerThreadUsageByRun(
+                { ...input.projection, turnItems: compactions },
+                providerThread.id,
+                run.ordinal,
+              ),
+              sessionThreshold: input.sessionThreshold,
+            })
+          : null;
+      if (reason === null && matches && input.message !== "compaction") return "unused" as const;
+      let committed = false;
+      const applyTaken = Effect.gen(function* () {
+        if (reason === null || reason === "does_not_fit") return "unused" as const;
+        const applied = yield* input
+          .applyPreparedCompaction({
+            providerThread,
+            prepared: compaction.prepared,
+            modelSelection: compaction.modelSelection,
+          })
+          .pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("background compaction could not be applied", {
+                  ...logContext,
+                  cause,
+                }).pipe(Effect.as(null)),
+            ),
+          );
+        if (applied?.nativeThreadRef?.nativeId == null) return "unused" as const;
+        const now = yield* DateTime.now;
+        const switched: OrchestrationV2ProviderThread = {
+          ...applied,
+          contextUsage: null,
+          updatedAt: now,
+        };
+        const item = {
+          type: "compaction" as const,
+          title: "Context compacted",
+          driver: input.driver,
+        };
+        const signal = "background-compaction";
+        const copyNativeThreadId = applied.nativeThreadRef.nativeId;
+        const carriedHandoffs = yield* Effect.forEach(
+          input.projection.contextHandoffs.flatMap((handoff) =>
+            handoff.toProviderThreadId === providerThread.id &&
+            handoff.delivery !== undefined &&
+            handoff.delivery.status !== "pending" &&
+            handoff.delivery.nativeThreadId === sourceNativeId
+              ? [{ ...handoff, delivery: handoff.delivery }]
+              : [],
+          ),
+          (handoff) =>
+            Effect.gen(function* () {
+              return {
+                id: yield* idAllocator.allocate.event({ threadId: run.threadId }),
+                type: "context-handoff.updated" as const,
+                threadId: run.threadId,
+                runId: run.id,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...handoff,
+                  delivery: { ...handoff.delivery, nativeThreadId: copyNativeThreadId },
+                  updatedAt: now,
+                },
+              } satisfies OrchestrationV2DomainEvent;
+            }),
+        );
+        const command = reason === "compaction_command";
+        return yield* writeBeforeStart({
+          run,
+          attemptId: attempt.id,
+          rootNode,
+          attempt,
+          turnItems: input.projection.turnItems,
+          signal,
+          status: command ? "completed" : "starting",
+          now,
+          startedAt: now,
+          providerInstanceId: run.providerInstanceId,
+          itemProviderThreadId: providerThread.id,
+          item,
+          providerThreadUpdate: command ? { ...switched, status: "idle" } : switched,
+          beforeWrite: enabled.pipe(
+            Effect.flatMap((on) =>
+              on ? backgroundCompactions.release(compaction) : Effect.succeed(false),
+            ),
+          ),
+          additionalEvents: carriedHandoffs,
+        }).pipe(
+          Effect.tap((outcome) =>
+            Effect.sync(() => {
+              committed = outcome === "switched" || outcome === "settled";
+            }),
+          ),
+          Effect.tap(() =>
+            committed && Option.isSome(sharedContext)
+              ? sharedContext.value
+                  .recordDelivery({ kind: "provider-reset", threadId: run.threadId })
+                  .pipe(
+                    Effect.catchCause(() =>
+                      Effect.logWarning(
+                        "Failed to record shared context reset after compaction",
+                        logContext,
+                      ),
+                    ),
+                  )
+              : Effect.void,
+          ),
+          Effect.uninterruptible,
+          Effect.tap((outcome) =>
+            Effect.logInfo("background compaction apply", { ...logContext, reason, outcome }),
+          ),
+        );
+      });
+      return yield* Effect.acquireUseRelease(
+        backgroundCompactions.take(compaction),
+        (taken) => (taken ? applyTaken : Effect.succeed("unused" as const)),
+        (taken) =>
+          !taken || committed
+            ? Effect.void
+            : backgroundCompactions
+                .release(compaction)
+                .pipe(Effect.andThen(input.discard?.(compaction.prepared) ?? Effect.void)),
+      );
+    });
 
     const failStartingRun = Effect.fn("ProviderTurnStartService.failStartingRun")(
       function* ({
@@ -649,7 +862,7 @@ export const layer: Layer.Layer<
             turnItemRunId: runId,
           },
         );
-        yield* settleRunBeforeStart({
+        yield* writeBeforeStart({
           run,
           attemptId: targetAttemptId,
           rootNode: projection.nodes.find((candidate) => candidate.id === run.rootNodeId),
@@ -831,7 +1044,7 @@ export const layer: Layer.Layer<
           readonly message?: string;
           readonly code?: string;
         }) {
-          yield* settleRunBeforeStart({
+          yield* writeBeforeStart({
             ...settlementState,
             signal: failed.signal,
             status: "failed",
@@ -861,7 +1074,7 @@ export const layer: Layer.Layer<
         expandAssistantCitationsForProvider(providerMessage.text).length >
         PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
-        yield* settleRunBeforeStart({
+        yield* writeBeforeStart({
           ...settlementState,
           signal: "expanded-input-too-long",
           status: "failed",
@@ -939,7 +1152,7 @@ export const layer: Layer.Layer<
                 })
               : undefined;
           const status = failure === undefined ? "completed" : "failed";
-          yield* settleRunBeforeStart({
+          yield* writeBeforeStart({
             ...settlementState,
             signal: isEmptyCompaction ? "empty-compaction" : "provider-sign-out",
             status,
@@ -1277,7 +1490,7 @@ export const layer: Layer.Layer<
         )
       ) {
         const now = yield* DateTime.now;
-        yield* settleRunBeforeStart({
+        yield* writeBeforeStart({
           run,
           attemptId: attempt.id,
           rootNode,
@@ -1376,6 +1589,54 @@ export const layer: Layer.Layer<
         // The restarted start captures the same baseline; never let the two write at once.
         yield* baseline;
         return CUT_TURN_SETTLED;
+      }
+      const preparedCompaction =
+        session.applyPreparedCompaction === undefined ||
+        cutTurn !== undefined ||
+        abandonedTurn !== undefined ||
+        nativeForkTransfer !== undefined ||
+        handoffs.length > 0 ||
+        sideChatHandoff !== undefined ||
+        manualResume ||
+        run.freshContext === true ||
+        run.restartContinuationOfRunId !== undefined ||
+        attempt.reason === "steering_restart" ||
+        providerThread.status === "error" ||
+        projection.runs.some(
+          (other) =>
+            other.id !== run.id &&
+            other.providerThreadId === providerThread.id &&
+            isActiveRun(other),
+        )
+          ? undefined
+          : yield* backgroundCompactions.ready(providerThread.id);
+      if (preparedCompaction !== undefined && session.applyPreparedCompaction !== undefined) {
+        const applied = yield* applyPreparedCompaction({
+          compaction: preparedCompaction,
+          sameSession: preparedCompaction.owner === session,
+          applyPreparedCompaction: session.applyPreparedCompaction,
+          discard: preparedCompaction.owner.discardPreparedCompaction,
+          sessionThreshold: yield* (
+            session.compactionThreshold?.(preparedCompaction.sourceNativeThreadId) ??
+            Effect.undefined
+          ),
+          message: isCompactionCommandMessage(providerMessage)
+            ? "compaction"
+            : isSlashCommandMessage(providerMessage)
+              ? "other_slash"
+              : "normal",
+          run,
+          rootNode,
+          attempt,
+          providerThread,
+          projection,
+          driver: session.driver,
+        });
+        if (applied === "settled" || applied === "stopped") return;
+        if (applied === "switched") {
+          yield* baseline;
+          return CUT_TURN_SETTLED;
+        }
       }
       const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
         load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>,
@@ -3094,8 +3355,11 @@ export const layer: Layer.Layer<
             ...input,
             ...(targetAttemptId === undefined ? {} : { targetAttemptId }),
           };
-          // Settling a turn a restart cut off changes what a start reads, so it starts once more.
           const startSettled = start(startInput).pipe(
+            Effect.filterOrElse(
+              (started) => started !== CUT_TURN_SETTLED,
+              () => start(startInput),
+            ),
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,
               () => start(startInput),

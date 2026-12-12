@@ -69,7 +69,7 @@ export function SettingsLabsRouteScreen() {
           icon="arrow.down.right.and.arrow.up.left"
           capability="backgroundCompaction"
           setting="backgroundCompactionEnabled"
-          description="Prepare a shorter context while Codex works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
+          description="Prepare a shorter context while Codex or Claude works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
         />
         <MachineBetaSection
           title="MCP gateway"

@@ -1,3 +1,4 @@
+import * as Context from "effect/Context";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -60,6 +61,7 @@ import {
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -118,8 +120,15 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
-  Layer.mergeAll(Path.layer, worktreeTestConfig(worktreesDir), ServerSettings.layerTest());
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  backgroundCompactionEnabled = false,
+) =>
+  Layer.mergeAll(
+    Path.layer,
+    worktreeTestConfig(worktreesDir),
+    ServerSettings.layerTest({ backgroundCompactionEnabled }),
+  );
 
 function startWithMissingWorktree(
   worktreePath: string,
@@ -187,6 +196,7 @@ function startWithMissingWorktree(
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        BackgroundCompactionService.layer,
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread: () => Effect.succeed({ status: "no-script" }),
         }),
@@ -521,6 +531,7 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly preparedCompaction?: "ready" | "disabled" | "interrupted";
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -1219,6 +1230,7 @@ function makeLocalCommandHarness(input: {
       : (resumeInput: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(resumeInput)),
   };
+  const discarded: string[] = [];
   const nativeResumeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
     instanceId: newInstanceId,
     driver: providerThread.driver,
@@ -1230,6 +1242,26 @@ function makeLocalCommandHarness(input: {
       input.resumeFailure === undefined
         ? Effect.succeed(requirePresent(projection.providerThreads[0]))
         : Effect.fail(input.resumeFailure),
+    ...(input.preparedCompaction === undefined
+      ? {}
+      : {
+          applyPreparedCompaction: ({ providerThread: original, prepared }) =>
+            Effect.sync(() => {
+              if (input.preparedCompaction === "interrupted") interruptRun();
+              return {
+                ...original,
+                nativeThreadRef: {
+                  driver: original.driver,
+                  nativeId: prepared.nativeThreadId,
+                  strength: "strong" as const,
+                },
+              };
+            }),
+          discardPreparedCompaction: (copy) =>
+            Effect.sync(() => {
+              discarded.push(copy.nativeThreadId);
+            }),
+        }),
     ...(input.nativeResume === "supported" ? { resumeTurn: () => Effect.void } : {}),
     startTurn,
     forkThread,
@@ -1410,6 +1442,35 @@ function makeLocalCommandHarness(input: {
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        BackgroundCompactionService.layer.pipe(
+          Layer.tap((context) =>
+            Effect.gen(function* () {
+              if (input.preparedCompaction === undefined) return;
+              const store = Context.get(context, BackgroundCompactionService.BackgroundCompactions);
+              const start = { appThreadId: threadId, providerThreadId };
+              const source = {
+                ...start,
+                providerSessionId,
+                providerInstanceId: newInstanceId,
+                sourceNativeThreadId: "existing-native-conversation",
+                modelSelection: run.modelSelection,
+                requiresUnpinnedHead: true,
+                usedTokensAtCut: 50000,
+              };
+              yield* store.reserve(start);
+              yield* store.begin(start, source);
+              yield* store.finish(
+                source,
+                {
+                  sourceNativeThreadId: source.sourceNativeThreadId,
+                  nativeThreadId: "compacted",
+                  cutPoint: "last",
+                },
+                nativeResumeSession,
+              );
+            }),
+          ),
+        ),
         input.sharedContext === undefined
           ? Layer.empty
           : Layer.mock(SharedContext.SharedContext)(input.sharedContext),
@@ -1445,7 +1506,10 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(
+          input.worktreesDir,
+          input.preparedCompaction !== undefined && input.preparedCompaction !== "disabled",
+        ),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1513,6 +1577,7 @@ function makeLocalCommandHarness(input: {
     ),
   );
   return {
+    discarded,
     getThreadRecords,
     getTurnStartContext,
     getInheritedBackgroundTurnItems,
@@ -3403,4 +3468,35 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect.each(["ready", "disabled", "interrupted"] as const)(
+  "settles a prepared /compact once when the copy is %s",
+  (preparedCompaction) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        preparedCompaction,
+        previousMessages: ["Earlier work"],
+        nativeResume: "supported",
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+      });
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      const before = harness.projection();
+      yield* harness.start;
+      const after = harness.projection();
+      expect(after.messages).toEqual(before.messages);
+      expect(after.checkpoints).toEqual(before.checkpoints);
+      expect(after.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(
+        preparedCompaction === "ready" ? "compacted" : "existing-native-conversation",
+      );
+      expect(harness.discarded).toEqual(preparedCompaction === "ready" ? [] : ["compacted"]);
+      expect(harness.startRootRun).toHaveBeenCalledTimes(preparedCompaction === "disabled" ? 1 : 0);
+      if (preparedCompaction === "ready") {
+        expect(after.runs.at(-1)?.status).toBe("completed");
+        expect(
+          after.turnItems.filter((item) => item.type === "compaction").map((item) => item.status),
+        ).toEqual(["completed"]);
+      }
+    }),
 );

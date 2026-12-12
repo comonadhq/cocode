@@ -700,6 +700,15 @@ export interface ProviderAdapterV2ForkThreadInput {
   readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
 }
 
+export interface ProviderAdapterV2PreparedCompaction {
+  readonly nativeThreadId: string;
+  readonly sourceNativeThreadId: string;
+  readonly cutPoint: string;
+  readonly afterTokenCount?: number;
+  readonly tokensAtCut?: number;
+  readonly isInstalled?: () => boolean;
+}
+
 export interface ProviderAdapterV2EventSubscription {
   readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
   readonly close: Effect.Effect<void>;
@@ -836,6 +845,23 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly compactThread?: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  readonly compactionRequiresUnpinnedHead?: boolean;
+  /** The scope owns the copy until preparation succeeds. Never compact the live session here. */
+  readonly prepareCompaction?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly modelSelection: ModelSelection;
+  }) => Effect.Effect<ProviderAdapterV2PreparedCompaction, ProviderAdapterV2Error, Scope.Scope>;
+  /** Between turns, preserve the tail after the cut or return null to keep the source. */
+  readonly applyPreparedCompaction?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly prepared: ProviderAdapterV2PreparedCompaction;
+    readonly modelSelection: ModelSelection;
+  }) => Effect.Effect<OrchestrationV2ProviderThread | null, ProviderAdapterV2Error>;
+  /** Use the native threshold only when token usage omits it. */
+  readonly compactionThreshold?: (nativeThreadId: string) => Effect.Effect<number | undefined>;
+  readonly discardPreparedCompaction?: (
+    prepared: ProviderAdapterV2PreparedCompaction,
+  ) => Effect.Effect<void>;
   readonly steerTurn: (
     input: ProviderAdapterV2SteerInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
