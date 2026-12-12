@@ -78,6 +78,8 @@ export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProj
   }
 }
 
+const FILE_CACHE_IDLE_TTL_MS = 5 * 60_000;
+
 export function createProjectEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
   options: {
@@ -89,6 +91,7 @@ export function createProjectEnvironmentAtoms<R, E>(
   const fileScheduler = createAtomCommandScheduler();
   const optimisticFileFamily = Atom.family((key: string) =>
     Atom.make<OptimisticProjectFile | null>(null).pipe(
+      Atom.setIdleTTL(FILE_CACHE_IDLE_TTL_MS),
       Atom.withLabel(`environment-data:projects:optimistic-file:${key}`),
     ),
   );
@@ -98,7 +101,7 @@ export function createProjectEnvironmentAtoms<R, E>(
     // A file can change outside this client, so reopening it reads it again. The idle TTL only
     // keeps the last contents on screen while that read runs.
     staleTimeMs: 0,
-    idleTtlMs: 5 * 60_000,
+    idleTtlMs: FILE_CACHE_IDLE_TTL_MS,
     onAnswer: (target, _value, registry): Effect.Effect<void> =>
       Effect.sync(() => {
         const atom = optimisticFileFamily(

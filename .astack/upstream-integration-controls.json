@@ -171,7 +171,8 @@
     "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
     "packages/client-runtime/src/state/subagentRuntime.test.ts",
     "packages/shared/src/String.test.ts",
-    "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx"
+    "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx",
+    "apps/web/src/components/files/projectFilesQueryState.test.ts"
   ],
   "links": [
     {
@@ -634,7 +635,12 @@
     },
     {
       "criterion": "SYNC-PREVIEW",
-      "controls": ["sync-preview-51863", "sync-preview-50399", "sync-preview-50437"]
+      "controls": [
+        "sync-preview-51863",
+        "sync-preview-50399",
+        "sync-preview-50437",
+        "sync-preview-52583"
+      ]
     },
     {
       "criterion": "SYNC-LAYOUT",
