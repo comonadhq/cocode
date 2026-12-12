@@ -208,6 +208,24 @@ describe("wordsHast", () => {
     );
   });
 
+  it("[control:sync-markup-50490] keeps multiline Markdown headings separate from raw HTML headings", () => {
+    expect(wordsHtml("Plan for today\nthen tomorrow\n===", { breaks: true })).toBe(
+      '<h1 id="user-content-plan-for-todaythen-tomorrow" dir="ltr">Plan for today<br>\nthen tomorrow</h1>',
+    );
+    for (const escapeHtml of [false, true]) {
+      expect(
+        wordsHtml("Plan for today\nthen tomorrow\n===\n\nUse `<h2>` here.", {
+          breaks: true,
+          escapeHtml,
+        }),
+      ).toContain("Plan for today<br>");
+    }
+    expect(wordsHtml("Caption\n![x](u)\n===")).not.toContain("<br>");
+    expect(wordsHtml("<div>\n<h2>\n  Summary\n</h2>\n</div>", { breaks: true })).toBe(
+      '<div dir="ltr">\n<h2 id="user-content-summary">\n  Summary\n</h2>\n</div>',
+    );
+  });
+
   it("breaks soft lines as remark-breaks did", () => {
     const markdown = "one\ntwo **three\nfour**\n\n- item\n  next\n  - sub\n\n```\nkept\nlines\n```";
     expect(wordsHtml(markdown, { breaks: true })).toBe(

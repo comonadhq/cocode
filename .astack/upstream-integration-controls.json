@@ -1091,7 +1091,7 @@
     },
     {
       "criterion": "SYNC-MARKUP",
-      "controls": ["sync-markup-50297"]
+      "controls": ["sync-markup-50297", "sync-markup-50490"]
     }
   ]
 }
