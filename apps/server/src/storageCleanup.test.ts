@@ -2215,34 +2215,37 @@ describe("storage cleanup reports and local file policies", () => {
   );
   it.effect.each([
     { days: 8, reason: "Inactive for 1 of 8 days" },
+    { days: 1, reason: "Inactive for 1 of 1 day" },
     { days: null, reason: "No rules apply" },
-  ])("keeps an ineligible age/delete-only worktree without Git ($days)", ({ days, reason }) =>
-    runCleanupTest(
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW_MS);
-        const fixture = yield* cleanupFixture({
-          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
-          worktreeAfterDays: days,
-          worktreeOnDelete: true,
-        });
-        fixture.setThreads([
-          shell({
-            branch: "feature",
-            worktreePath: fixture.worktree,
-            latestUserMessageAt: at(-DAY_MS),
-          }),
-        ]);
-        yield* fixture.fs.writeFileString(`${fixture.worktree}/tracked.txt`, "local edit\n");
-        const report = yield* fixture.service.runNow;
-        expect(report.entries[0]).toMatchObject({
-          outcome: "kept",
-          reason,
-          bytes: null,
-        });
-        expect(fixture.gitInspections()).toBe(0);
-        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
-      }),
-    ),
+  ])(
+    "[control:sync-runtime-50423] keeps an ineligible age/delete-only worktree without Git ($days)",
+    ({ days, reason }) =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(NOW_MS);
+          const fixture = yield* cleanupFixture({
+            ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+            worktreeAfterDays: days,
+            worktreeOnDelete: true,
+          });
+          fixture.setThreads([
+            shell({
+              branch: "feature",
+              worktreePath: fixture.worktree,
+              latestUserMessageAt: at(-DAY_MS),
+            }),
+          ]);
+          yield* fixture.fs.writeFileString(`${fixture.worktree}/tracked.txt`, "local edit\n");
+          const report = yield* fixture.service.runNow;
+          expect(report.entries[0]).toMatchObject({
+            outcome: "kept",
+            reason,
+            bytes: null,
+          });
+          expect(fixture.gitInspections()).toBe(0);
+          expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+        }),
+      ),
   );
   it.live("lets a turn acquire the checkout during accounting and protects its new activity", () =>
     runCleanupTest(

@@ -140,7 +140,8 @@
     "apps/web/src/markdown/wordsHast.test.ts",
     "packages/shared/src/threadSearch.test.ts",
     "packages/client-runtime/src/workflows.test.ts",
-    "apps/web/src/components/settings/settingsSearch.test.ts"
+    "apps/web/src/components/settings/settingsSearch.test.ts",
+    "apps/server/src/storageCleanup.test.ts"
   ],
   "links": [
     {
@@ -550,7 +551,7 @@
     },
     {
       "criterion": "SYNC-RUNTIME",
-      "controls": ["sync-runtime-45633"]
+      "controls": ["sync-runtime-45633", "sync-runtime-50423"]
     },
     {
       "criterion": "SYNC-PREVIEW",
