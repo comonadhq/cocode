@@ -42,7 +42,7 @@ import {
 } from "@cocode/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@cocode/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@cocode/client-runtime/scheduled-task-time-zone";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AppState, Platform, Pressable, TextInput as RNTextInput, View } from "react-native";
@@ -558,9 +558,6 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
     },
     disabled: saving,
   });
-  const discardDictation = voiceInput.discard;
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the shared recorder must release this draft when its editor closes or changes environments
-  useEffect(() => discardDictation, [discardDictation]);
   const preventRemove = hasChanges || saving || voiceInput.isBusy;
   usePreventRemove(preventRemove, ({ data }) => {
     if (saved.current) {
@@ -577,7 +574,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
         text: "Discard changes",
         style: "destructive",
         onPress: () => {
-          discardDictation();
+          voiceInput.discard();
           discardScheduledTaskEditor();
           navigation.dispatch(data.action);
         },

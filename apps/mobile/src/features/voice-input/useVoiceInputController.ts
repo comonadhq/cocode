@@ -21,6 +21,7 @@ export function useVoiceInputController(input: {
   readonly selection: ComposerEditorSelection;
   readonly disabled?: boolean;
   readonly hidden?: boolean;
+  readonly persistentDraft?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -36,8 +37,9 @@ export function useVoiceInputController(input: {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (!input.persistentDraft) session.cancel(input.ownerKey);
     };
-  }, []);
+  }, [input.ownerKey, input.persistentDraft, session]);
 
   useFocusEffect(
     useCallback(() => {

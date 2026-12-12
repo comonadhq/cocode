@@ -465,6 +465,7 @@ export const ThreadComposer = function ThreadComposer({
     offersSideChat: props.offersSideChat === true,
   });
   const voiceInput = useVoiceInputController({
+    persistentDraft: true,
     ownerKey: composerDraftKey,
     label: props.selectedThread.title || "Untitled thread",
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
