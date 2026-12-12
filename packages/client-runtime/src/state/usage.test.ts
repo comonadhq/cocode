@@ -138,17 +138,40 @@ describe("manual usage refresh", () => {
 });
 
 describe("limits refresh cooldown", () => {
-  it("shares an in-flight check and skips duplicate automatic refreshes", async () => {
+  it("[control:sync-usage-manual] shares a manual refresh after an automatic check", async () => {
     const id = EnvironmentId.make("limits-in-flight");
-    const oldCheck = Promise.withResolvers<string>();
+    const oldLimits = AsyncResult.success("old limits");
+    const newLimits = AsyncResult.success("new limits");
+    const oldCheck = Promise.withResolvers<typeof oldLimits>();
     const first = refreshUsageLimits(id, () => oldCheck.promise, true);
-    const newCheck = vi.fn(async () => "new limits");
+    const newCheck = vi.fn(async () => newLimits);
     const manual = refreshUsageLimits(id, newCheck);
+    const otherManual = vi.fn(async () => AsyncResult.success("other limits"));
+    const joined = refreshUsageLimits(id, otherManual);
     expect(await refreshUsageLimits(id, newCheck, true)).toBeUndefined();
     expect(newCheck).not.toHaveBeenCalled();
-    oldCheck.resolve("old limits");
-    expect(await first).toBe("old limits");
-    expect(await manual).toBe("old limits");
-    expect(newCheck).not.toHaveBeenCalled();
+    oldCheck.resolve(oldLimits);
+    expect(await first).toBe(oldLimits);
+    expect(await manual).toBe(newLimits);
+    expect(await joined).toBe(newLimits);
+    expect(newCheck).toHaveBeenCalledTimes(1);
+    expect(otherManual).not.toHaveBeenCalled();
+    expect(await refreshUsageLimits(id, otherManual, true)).toBeUndefined();
+    expect(otherManual).not.toHaveBeenCalled();
+  });
+
+  it("[control:sync-usage-recovery] does not lose the manual refresh when an automatic request fails", async () => {
+    const id = EnvironmentId.make("limits-failed");
+    const offline = new Error("offline");
+    const pending = Promise.withResolvers<never>();
+    const first = refreshUsageLimits(id, () => pending.promise, true);
+    const latest = AsyncResult.success("restored");
+    const manual = refreshUsageLimits(id, async () => latest);
+    const results = Promise.allSettled([first, manual]);
+    pending.reject(offline);
+    expect(await results).toEqual([
+      { status: "rejected", reason: offline },
+      { status: "fulfilled", value: latest },
+    ]);
   });
 });

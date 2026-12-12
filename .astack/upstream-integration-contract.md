@@ -294,3 +294,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-USAGE-REVOKE] A later timestamp cannot preserve usage windows after the user denies access.
 
 [criterion:SYNC-USAGE-CONSENT] The short access prompt identifies history and sign-in for Antigravity.
+
+[criterion:SYNC-USAGE-MANUAL] Queue one manual read after an automatic check, including when the first check fails.

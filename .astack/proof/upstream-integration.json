@@ -4806,6 +4806,22 @@
     {
       "path": "packages/client-runtime/src/state/usageAccess.ts",
       "obligation": "SYNC-USAGE-CONSENT"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/usageLimitsRefresh.test.ts",
+      "obligation": "SYNC-USAGE-MANUAL"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/usageLimitsRefresh.ts",
+      "obligation": "SYNC-USAGE-MANUAL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/usage.test.ts",
+      "obligation": "SYNC-USAGE-MANUAL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/usage.ts",
+      "obligation": "SYNC-USAGE-MANUAL"
     }
   ],
   "domain": {
@@ -4999,7 +5015,8 @@
         "SYNC-FIND-53478",
         "SYNC-USAGE-PROFILE",
         "SYNC-USAGE-REVOKE",
-        "SYNC-USAGE-CONSENT"
+        "SYNC-USAGE-CONSENT",
+        "SYNC-USAGE-MANUAL"
       ]
     }
   },
