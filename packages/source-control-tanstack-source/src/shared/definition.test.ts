@@ -23,7 +23,24 @@ describe("TanStack Source definition", () => {
     ).toEqual({ host: "source.tanstack.com", scope: "tanstack/ai", key: "12" });
   });
 
-  it("files a private pull request's companion link under the public repository", () => {
+  it("[control:sync-link-52679] files a private pull request's companion link under the public repository", () => {
+    const identity = {
+      canonicalKey: "source.tanstack.com/acme/web.private",
+      displayName: "acme/web.private",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "https://source.tanstack.com/@acme/web.private.git",
+      },
+    } as const;
+    const link = { host: "source.tanstack.com", repository: "acme/web", number: 42 };
+    expect(definition.isChangeRequestInRepository(identity, link)).toBe(true);
+    expect(
+      definition.isChangeRequestInRepository(identity, { ...link, repository: "acme/api" }),
+    ).toBe(false);
+    expect(definition.isChangeRequestInRepository(identity, { ...link, host: "github.com" })).toBe(
+      false,
+    );
     expect(
       parsePullRequestUrl("https://source.tanstack.com/@acme/web.private/pull/42"),
     ).toMatchObject({
