@@ -128,3 +128,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SHELL-STATE] Preserve running nested shells on Windows. Use a UTF-8 character locale for a macOS terminal that lacks a locale.
 
 [criterion:SYNC-SAVED-ACTION] Confirm deletion with the name of the saved project action, including after an unsaved edit.
+
+[criterion:SYNC-DIFF-KIND] Distinguish tests, generated code and lockfiles from user code. Keep ordinary source files in the code count.

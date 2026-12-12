@@ -182,7 +182,8 @@
     "packages/provider-core/src/server/failure.test.ts",
     "apps/web/src/composer-list-continuation.test.ts",
     "apps/server/src/terminal/Manager.test.ts",
-    "apps/web/src/components/projectScriptEditor.browser.test.tsx"
+    "apps/web/src/components/projectScriptEditor.browser.test.tsx",
+    "packages/shared/src/changedFileKind.test.ts"
   ],
   "links": [
     {
@@ -730,6 +731,10 @@
     {
       "criterion": "SYNC-SAVED-ACTION",
       "controls": ["sync-saved-action-50118"]
+    },
+    {
+      "criterion": "SYNC-DIFF-KIND",
+      "controls": ["sync-diff-kind-50860"]
     }
   ]
 }

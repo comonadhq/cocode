@@ -4,6 +4,8 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["polls/Tests.py", "tests"],
+    ["polls/contests.py", "code"],
     ["src/contest.py", "code"],
     ["test/fixtures/pr.json", "mocks"],
     ["src/MockTransport.ts", "mocks"],
@@ -36,7 +38,7 @@ describe("classifyChangedFile", () => {
     ["src/latest_tests_helper.rs", "code"],
     ["README.md", "docs"],
     ["tests/README.md", "tests"],
-  ] as const)("%s is %s", (path, kind) => {
+  ] as const)("[control:sync-diff-kind-50860] %s is %s", (path, kind) => {
     expect(classifyChangedFile(path)).toBe(kind);
   });
 });

@@ -4130,6 +4130,14 @@
     {
       "path": "apps/web/src/components/projectScriptEditor.tsx",
       "obligation": "SYNC-SAVED-ACTION"
+    },
+    {
+      "path": "packages/shared/src/changedFileKind.test.ts",
+      "obligation": "SYNC-DIFF-KIND"
+    },
+    {
+      "path": "packages/shared/src/changedFileKind.ts",
+      "obligation": "SYNC-DIFF-KIND"
     }
   ],
   "domain": {
@@ -4240,7 +4248,8 @@
         "SYNC-WEB-LINK",
         "SYNC-POLICY-ERROR",
         "SYNC-SHELL-STATE",
-        "SYNC-SAVED-ACTION"
+        "SYNC-SAVED-ACTION",
+        "SYNC-DIFF-KIND"
       ]
     }
   },
