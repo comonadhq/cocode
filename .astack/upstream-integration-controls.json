@@ -64,7 +64,8 @@
     "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts",
     "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
     "packages/client-runtime/src/pullRequestLinkInput.test.ts",
-    "packages/source-control-tanstack-source/src/shared/definition.test.ts"
+    "packages/source-control-tanstack-source/src/shared/definition.test.ts",
+    "packages/client-runtime/src/changeRequestLinks.test.ts"
   ],
   "links": [
     {
@@ -291,7 +292,7 @@
     },
     {
       "criterion": "SYNC-LINK",
-      "controls": ["sync-link-52646", "sync-link-52679"]
+      "controls": ["sync-link-52646", "sync-link-52679", "sync-link-53159"]
     }
   ]
 }

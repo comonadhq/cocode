@@ -1,4 +1,5 @@
 import { heldPullRequestListEntriesAtom } from "@cocode/client-runtime/state/pull-requests";
+import { resolvePullRequestSearchTarget } from "@cocode/client-runtime/change-request-links";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import {
@@ -123,6 +124,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 import {
   rememberPullRequestHosts,
@@ -192,6 +194,7 @@ export function PullRequestsPage() {
     sort === "ready" || sort === "largest" || sort === "smallest" ? "eager" : "visible";
   const navigate = useNavigate({ from: "/pull-requests" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [hostReads, setHostReads] = useState<ReadonlyMap<EnvironmentId, PullRequestHostRead>>(
     () => new Map(),
   );
@@ -1185,10 +1188,15 @@ export function PullRequestsPage() {
   const prefetchEntry = usePullRequestIntentPrefetch((entry) =>
     listedPullRequestsBySurface.has(pullRequestListEntryId(entry)),
   );
-  const selectEntry = (entry: PullRequestRowTarget) => {
+  const selectEntry = (entry: PullRequestRowTarget, options?: { clearQuery: boolean }) => {
     if (rightPanelRef === null) return;
     useRightPanelStore.getState().openPullRequest(rightPanelRef, entry);
+    if (options?.clearQuery) {
+      submitQuery("");
+      writePullRequestListPreferences({ ...search, q: undefined });
+    }
     updateSearch({
+      ...(options?.clearQuery ? { q: undefined } : {}),
       repository: entry.repository,
       number: entry.number,
       selectedProjectId: entry.projectId,
@@ -1204,7 +1212,18 @@ export function PullRequestsPage() {
       placeholder="Search pull requests, or label:bug"
       busy={typedQuery.length > 0 && (!querySettled || showingCarried)}
       onChange={(query) => updateListScope({ q: query || undefined })}
-      onSubmit={submitQuery}
+      onSubmit={(query) => {
+        const target = resolvePullRequestSearchTarget(query, {
+          projects,
+          configLoaded: (id) => capableEnvironments.some((server) => server.environmentId === id),
+          environmentId: search.environmentId ?? scopedProject?.environmentId,
+          projectId: scopedProjectId,
+          primaryEnvironmentId,
+        });
+        if (target === null || rightPanelRef === null) return submitQuery(query);
+        selectEntry(target, { clearQuery: true });
+        return true;
+      }}
     />
   );
   const panelToggleControls = (

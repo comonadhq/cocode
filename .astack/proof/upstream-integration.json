@@ -2450,6 +2450,34 @@
     {
       "path": "packages/source-control-tanstack-source/src/shared/definition.ts",
       "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceToolbar.tsx",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/useOpenPullRequestReference.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestListFilters.tsx",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/client-runtime/src/changeRequestLinks.test.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/client-runtime/src/changeRequestLinks.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/source-control-github/src/shared/definition.test.ts",
+      "obligation": "SYNC-LINK"
     }
   ],
   "domain": {

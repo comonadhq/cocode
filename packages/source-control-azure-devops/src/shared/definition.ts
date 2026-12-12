@@ -119,11 +119,7 @@ export const definition = defineSourceControl({
     return buildCommitUrl({ ...input, host, repository: path.join("/") }, "commit");
   },
   parseCommitUrl: (url) => parseCommitPath(url, COMMIT_PATH),
-  // Servers on different ports are different servers, so a port stays in the link.
-  parseChangeRequestUrl: (url) => {
-    const link = parseChangeRequestPath(url, CHANGE_REQUEST_PATH);
-    return link === null || url.port === "" ? link : { ...link, authority: url.host.toLowerCase() };
-  },
+  parseChangeRequestUrl: (url) => parseChangeRequestPath(url, CHANGE_REQUEST_PATH),
   // A project named with spaces arrives percent-encoded; the binding it is matched against is not.
   parseIssueUrl: (url) => {
     const legacy = url.hostname.toLowerCase().endsWith(".visualstudio.com");
