@@ -1,3 +1,4 @@
+import { graphemePrefix } from "@cocode/shared/String";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectId,
@@ -81,7 +82,9 @@ const DETECTION_CONCURRENCY = 8;
 // What `ProjectTrackedFolder.name` allows.
 const FOLDER_NAME_MAX = 128;
 const boundedName = (name: string) => {
-  const trimmed = name.trimStart();
+  const trimmed = name.trim();
+  const prefix = graphemePrefix(trimmed, FOLDER_NAME_MAX);
+  if (prefix.length > 0) return prefix.trimEnd();
   const end = splitsSurrogatePair(trimmed, FOLDER_NAME_MAX) ? FOLDER_NAME_MAX - 1 : FOLDER_NAME_MAX;
   return trimmed.slice(0, end).trimEnd();
 };

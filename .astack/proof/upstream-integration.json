@@ -4250,6 +4250,14 @@
     {
       "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
       "obligation": "SYNC-CHECK-STATUS"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFolders.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFolders.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

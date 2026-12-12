@@ -197,7 +197,8 @@
     "packages/client-runtime/src/promptLinks.test.ts",
     "apps/web/src/fileContextMenu.test.ts",
     "apps/web/src/components/preview/agentOpenedPreviews.test.ts",
-    "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts"
+    "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
+    "apps/server/src/workspace/WorkspaceFolders.test.ts"
   ],
   "links": [
     {
@@ -670,7 +671,8 @@
         "sync-text-50468",
         "sync-text-50428",
         "sync-text-50461",
-        "sync-text-52523"
+        "sync-text-52523",
+        "sync-text-50765"
       ]
     },
     {
