@@ -4766,6 +4766,14 @@
     {
       "path": "apps/web/src/components/settings/ProviderInstanceCard.tsx",
       "obligation": "SYNC-VARIABLE-EDIT"
+    },
+    {
+      "path": "apps/web/src/components/guest/guestStream.logic.test.ts",
+      "obligation": "SYNC-GUEST-QUEUE"
+    },
+    {
+      "path": "apps/web/src/components/guest/guestStream.logic.ts",
+      "obligation": "SYNC-GUEST-QUEUE"
     }
   ],
   "domain": {
@@ -4948,7 +4956,8 @@
         "SYNC-SCRATCH-REMINDER",
         "SYNC-INSTANCE-SLOT",
         "SYNC-VARIABLE-EDIT",
-        "SYNC-INLINE-IMAGE"
+        "SYNC-INLINE-IMAGE",
+        "SYNC-GUEST-QUEUE"
       ]
     }
   },
