@@ -349,6 +349,7 @@ export function RenderedMarkdownFind(props: FindProps) {
   }
   const query = session?.query ?? "";
   const searching = query.length > 0 && !loading;
+  const findBarRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previousFocus = useRef<Element | null>(null);
 
@@ -373,7 +374,7 @@ export function RenderedMarkdownFind(props: FindProps) {
           if (panel.getClientRects().length === 0) return false;
           event.preventDefault();
           event.stopPropagation();
-          if (document.activeElement !== inputRef.current)
+          if (!findBarRef.current?.contains(document.activeElement))
             previousFocus.current = document.activeElement;
           setSession((current) => current ?? createFileSearch(props, surface, ""));
           inputRef.current?.focus({ preventScroll: true });
@@ -429,7 +430,7 @@ export function RenderedMarkdownFind(props: FindProps) {
       ref={registerFind}
     >
       {session ? (
-        <div className="flex shrink-0 justify-end px-3 pt-2">
+        <div ref={findBarRef} className="flex shrink-0 justify-end px-3 pt-2">
           <InputGroup
             variant="popover"
             size="lg"

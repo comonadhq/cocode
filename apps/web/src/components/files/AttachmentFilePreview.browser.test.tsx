@@ -632,7 +632,7 @@ it.each([
   expect(status()).toContain(label);
 });
 
-it("finds text in a rendered Markdown attachment while focus is on the panel header", async () => {
+it("[control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
   const file = new Blob(
     ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
     { type: "text/markdown" },
@@ -662,9 +662,13 @@ it("finds text in a rendered Markdown attachment while focus is on the panel hea
   await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("1/2");
   await userEvent.keyboard("{Enter}");
   await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("2/2");
+  await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await expect.element(find).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(find).not.toBeInTheDocument();
   expect(active()).toEqual([]);
+  await expect.element(header).toHaveFocus();
   expect(CSS.highlights.get("cocode-file-find")?.size).toBe(0);
 });
 
