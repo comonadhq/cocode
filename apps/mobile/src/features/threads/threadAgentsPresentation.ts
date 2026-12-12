@@ -2,7 +2,7 @@ import {
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
-  subagentDetailPreview,
+  subagentCardPreview,
 } from "@cocode/client-runtime/state/subagent-display";
 import {
   isActiveSubagentStatus,
@@ -72,7 +72,7 @@ export function resolveSubagentRowPresentation(
   const live = isActiveSubagentStatus(subagent.status);
   return {
     title: rowTitle(subagent),
-    detail: subagentDetailPreview(subagent),
+    detail: subagentCardPreview(subagent),
     statusLabel: rowStatusLabel(subagent.status),
     tone: rowTone(subagent.status),
     live,
@@ -174,7 +174,7 @@ export function workflowMemberDetail(
   member: Pick<RuntimeSubagent, "status" | "progress" | "result" | "error">,
 ) {
   return {
-    detail: subagentCardDetail(subagentDetailPreview(member)),
+    detail: subagentCardPreview(member),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
 }

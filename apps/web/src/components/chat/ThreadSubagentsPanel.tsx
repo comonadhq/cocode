@@ -10,7 +10,7 @@ import {
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
-  subagentDetailPreview,
+  subagentCardPreview,
   summarizeSubagentStatuses,
 } from "@cocode/client-runtime/state/subagent-display";
 import {
@@ -138,10 +138,8 @@ function formatCompactPreview(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const cleaned = raw
     .replace(/^Requested model [^;\n]+;\s*the provider reported running [^.\n]+\.\s*/i, "")
-    .replace(/\[([^\]]+)\]\([^)\s]*(?:\)|$)/g, "$1")
-    .replace(/[*`#]+/g, "")
     .trim();
-  return subagentCardDetail(cleaned.length > 0 ? cleaned : raw);
+  return cleaned || raw;
 }
 
 function focusOpenedPanelThread(parentRef: ScopedThreadRef, childThreadId: ThreadId) {
@@ -369,7 +367,7 @@ function RemoteSubagentRow(props: {
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
-  const preview = formatCompactPreview(subagentDetailPreview(subagent));
+  const preview = formatCompactPreview(subagentCardPreview(subagent));
 
   return (
     <li className="list-none">
@@ -482,9 +480,9 @@ function SubagentRowItem(props: {
         ? "Needs input"
         : null;
   const preview = formatCompactPreview(
-    (subagent ? subagentDetailPreview(subagent) : null) ??
+    (subagent ? subagentCardPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
-        ? childShell.latestVisibleMessage.text
+        ? subagentCardDetail(childShell.latestVisibleMessage.text)
         : null),
   );
   const timing = toSubagentElapsedInput(row);

@@ -4,10 +4,7 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@cocode/client-runtime/state/provider-instance-display";
-import {
-  resolveSubagentMetadata,
-  subagentCardDetail,
-} from "@cocode/client-runtime/state/subagent-display";
+import { resolveSubagentMetadata } from "@cocode/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@cocode/client-runtime/state/thread-execution";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@cocode/contracts";
 import type { ReactNode } from "react";
@@ -46,7 +43,7 @@ export function SubagentRow(props: {
   readonly canOpenRemote?: boolean;
 }) {
   const presentation = resolveSubagentRowPresentation(props.subagent, props.canOpenRemote);
-  const detail = subagentCardDetail(presentation.detail);
+  const detail = presentation.detail;
   return (
     <View className="flex-row gap-3">
       <View className="h-5 justify-center">

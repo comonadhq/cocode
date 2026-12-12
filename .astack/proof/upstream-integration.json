@@ -2346,6 +2346,30 @@
     {
       "path": "apps/mobile/src/features/threads/useOpenLinkedThread.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2LifecycleRow.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/markdown/wordsHast.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/markdown/wordsHast.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentDisplay.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentDisplay.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {

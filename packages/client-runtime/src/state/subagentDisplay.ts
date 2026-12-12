@@ -147,14 +147,44 @@ export function subagentDetailPreview(input: {
   return compact || null;
 }
 
+const CHILD_TASK_ENDED = /^Child task ended with status\b/i;
+
+function markdownText(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=\S)/gm, "")
+
+    .split(/(`[^`\n]+`)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part.slice(1, -1)
+        : part
+            .replace(/`/g, "")
+
+            .replace(/(?<![\w*\\/])(\*{2,3})(?=[^\s*/])([^\n]+?)(?<=[^\s*/])\1(?![\w*/])/g, "$2")
+            .replace(
+              /(?<![\w*\\/])([*_])(?=[\p{L}\p{N}"'(])([^*_\n]+?)(?<=[^\s*_/])\1(?![\w*/])/gu,
+              "$2",
+            ),
+    )
+    .join("");
+}
+
 export function subagentCardDetail(detail: string | null | undefined): string | null {
-  if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
-  return (
-    detail
-      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
-      .replace(/`/g, "")
-      .replace(/^[ \t]*[-*][ \t]+/gm, "")
-      .replace(/\s+/g, " ")
-      .trim() || null
-  );
+  if (!detail || CHILD_TASK_ENDED.test(detail)) return null;
+  return markdownText(detail).replace(/\s+/g, " ").trim() || null;
+}
+
+export function subagentCardPreview(input: {
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly result?: string | null | undefined;
+  readonly progress?: string | null | undefined;
+}): string | null {
+  const preview = subagentDetailPreview({
+    status: input.status,
+    result: input.result && markdownText(input.result),
+    progress: input.progress && markdownText(input.progress),
+  });
+  return preview === null || CHILD_TASK_ENDED.test(preview) ? null : preview;
 }
