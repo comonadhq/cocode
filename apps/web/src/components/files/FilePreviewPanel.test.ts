@@ -668,6 +668,15 @@ describe("document preview contents", () => {
     expect.soft(page.title).toBe("Area and π");
   });
 
+  it("[control:sync-epub-reader-52949] keeps a whole grapheme at the EPUB title limit", async () => {
+    const { contents, page } = await epubTitles(
+      `${"a".repeat(118)}🇯🇵 tail`,
+      `${"b".repeat(117)}👨‍👩‍👧 tail`,
+    );
+    expect.soft(contents).toEqual([{ index: 0, title: "a".repeat(118) }]);
+    expect.soft(page.title).toBe("b".repeat(117));
+  });
+
   it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
     const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
     const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");

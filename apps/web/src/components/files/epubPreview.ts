@@ -1,4 +1,5 @@
 import { sha1 } from "@noble/hashes/legacy";
+import { graphemePrefix } from "@cocode/shared/String";
 import { GENERIC_MIME_TYPES } from "@cocode/shared/image";
 import { parseUrl } from "@cocode/shared/url";
 import type JSZip from "jszip";
@@ -251,11 +252,7 @@ const attr = (name: string, value: string | undefined) =>
   value === undefined ? "" : ` ${name}="${escape(value)}"`;
 const extension = (path: string) => path.split(".").at(-1)?.toLowerCase() ?? "";
 const shortTitle = (value: string) =>
-  value
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120)
-    .replace(/[\uD800-\uDBFF]$/, "") || undefined;
+  graphemePrefix(value.replace(/\s+/g, " ").trim(), 120) || undefined;
 
 const switchBranch = (node: XmlNode) =>
   node.children.find((child) => {
