@@ -506,7 +506,7 @@
     },
     {
       "criterion": "SYNC-TERMINAL",
-      "controls": ["sync-terminal-53160", "sync-terminal-54210"]
+      "controls": ["sync-terminal-53160", "sync-terminal-54210", "sync-terminal-51766"]
     },
     {
       "criterion": "SYNC-QUOTE",
