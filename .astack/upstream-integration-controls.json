@@ -279,7 +279,8 @@
     "apps/web/src/browserHistoryStore.test.ts",
     "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
     "apps/server/src/orchestration-v2/GuestShare.test.ts",
-    "packages/client-runtime/src/state/filesystem.test.ts"
+    "packages/client-runtime/src/state/filesystem.test.ts",
+    "apps/server/src/git/GitManager.test.ts"
   ],
   "links": [
     {
@@ -1411,6 +1412,10 @@
     {
       "criterion": "SYNC-FIX-50882",
       "controls": ["sync-fix-50882"]
+    },
+    {
+      "criterion": "SYNC-FIX-52656",
+      "controls": ["sync-fix-52656"]
     }
   ]
 }
