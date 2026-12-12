@@ -296,6 +296,7 @@ function shellCommandArgumentIndex(
       commandMode = true;
       continue;
     }
+    if (shell === "zsh" && option === "-O") continue;
     if (SHELL_OPTIONS_WITH_VALUE.has(option) || takesValue) {
       index += 1;
       continue;
