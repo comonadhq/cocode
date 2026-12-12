@@ -4614,6 +4614,14 @@
     {
       "path": "apps/web/src/components/pullRequest/pullRequestListGroups.logic.ts",
       "obligation": "SYNC-PR-TAB"
+    },
+    {
+      "path": "packages/client-runtime/src/state/archivedThreads.test.ts",
+      "obligation": "SYNC-ARCHIVED"
+    },
+    {
+      "path": "packages/client-runtime/src/state/archivedThreads.ts",
+      "obligation": "SYNC-ARCHIVED"
     }
   ],
   "domain": {
@@ -4777,7 +4785,8 @@
         "SYNC-SCRIPT-RESET",
         "SYNC-COMMENT-EDIT",
         "SYNC-AGENT-DEFAULT",
-        "SYNC-PR-TAB"
+        "SYNC-PR-TAB",
+        "SYNC-ARCHIVED"
       ]
     }
   },

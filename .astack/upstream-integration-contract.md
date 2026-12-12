@@ -234,3 +234,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-AGENT-DEFAULT] Use only declared defaults after hiding the plan agent.
 
 [criterion:SYNC-PR-TAB] Seed pull request tabs from all visible groups.
+
+[criterion:SYNC-ARCHIVED] Hide threads restored on another client of the same host.
