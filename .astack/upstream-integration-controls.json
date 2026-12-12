@@ -941,6 +941,10 @@
     {
       "criterion": "SYNC-MERGE-ID",
       "controls": ["sync-merge-id-50255"]
+    },
+    {
+      "criterion": "SYNC-LOOPBACK",
+      "controls": ["sync-loopback-50342"]
     }
   ]
 }

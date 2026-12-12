@@ -190,3 +190,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PACKAGE-VERSION] Read the installed SDK version and available package updates from the corresponding provider or package manager.
 
 [criterion:SYNC-MERGE-ID] Read explicit pull request numbers from merge arguments. Preserve quoted text in a shell command.
+
+[criterion:SYNC-LOOPBACK] Keep explicit loopback addresses for local web clients. Preserve remote and desktop routing.

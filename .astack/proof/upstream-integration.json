@@ -4623,7 +4623,8 @@
         "SYNC-EFFORT",
         "SYNC-GUEST-CLOSE",
         "SYNC-PACKAGE-VERSION",
-        "SYNC-MERGE-ID"
+        "SYNC-MERGE-ID",
+        "SYNC-LOOPBACK"
       ]
     }
   },
