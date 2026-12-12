@@ -29,7 +29,7 @@ describe("parseNewThreadLink", () => {
   const parse = (params: Record<string, string>) =>
     parseNewThreadLink(new URLSearchParams(params).toString());
 
-  it("[control:sync-link-51652] reads a repository by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-link-51652] [control:sync-fix-50999] reads a repository by GitHub short form or by any known host's URL", () => {
     expect(
       parseNewThreadLink(
         "?prompt=Rate+me&repo=https://github.com/octo/example.git&provider=Codex&model=gpt-5",
@@ -44,7 +44,15 @@ describe("parseNewThreadLink", () => {
         model: "gpt-5",
       },
     });
+    const cursor = {
+      host: "origin.cursor.com",
+      path: "acme/app",
+      url: "https://origin.cursor.com/acme/app",
+    };
     for (const [repo, repository] of [
+      ["https://cursor.com/codebase/acme/app", cursor],
+      ["https://cursor.com/codebase/acme/app/tree/main", cursor],
+      ["https://cursor.com/codebase/acme/app/pull/42", cursor],
       ["octocat/Hello-World", github("octocat/Hello-World")],
       ["http://github.com/octocat/Hello-World", github("octocat/Hello-World")],
       ["https://www.github.com/octocat/Hello-World", github("octocat/Hello-World")],

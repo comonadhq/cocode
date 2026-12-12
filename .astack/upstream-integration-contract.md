@@ -406,3 +406,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50836] Resume empty worktree setup after a restart.
 
 [criterion:SYNC-FIX-52156] Send unexpected command failures to standard error.
+
+[criterion:SYNC-FIX-50999] Open Cursor codebase links in the matching Origin repository.

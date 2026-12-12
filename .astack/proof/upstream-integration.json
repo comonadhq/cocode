@@ -5106,6 +5106,10 @@
     {
       "path": "apps/server/src/entrypoint.test.ts",
       "obligation": "SYNC-FIX-52156"
+    },
+    {
+      "path": "packages/source-control-cursor-origin/src/shared/definition.ts",
+      "obligation": "SYNC-FIX-50999"
     }
   ],
   "domain": {
@@ -5355,7 +5359,8 @@
         "SYNC-FIX-51328",
         "SYNC-FIX-50624",
         "SYNC-FIX-50836",
-        "SYNC-FIX-52156"
+        "SYNC-FIX-52156",
+        "SYNC-FIX-50999"
       ]
     }
   },
