@@ -290,21 +290,36 @@ function buildContentSearchQuery(input: Omit<ProjectSearchContentsInput, "cwd">)
     return { searchQuery: input.query, regexMode: input.useRegex };
   }
   if (input.useRegex) return { searchQuery: `(?i)${input.query}`, regexMode: true };
-  return hasNonAsciiCapital(input.query) && !/(?:^|\s)!|[*?{]/.test(input.query)
-    ? { searchQuery: foldAsciiAndCapitals(input.query), regexMode: true }
+  return foldsCase(input.query)
+    ? { searchQuery: foldCaseForLiteralSearch(input.query), regexMode: true }
     : { searchQuery: input.query.toLowerCase(), regexMode: false };
 }
 
-const hasNonAsciiCapital = (query: string) =>
-  Array.from(query).some((letter) => letter > "\x7f" && letter.toLowerCase() !== letter);
+function foldsCase(query: string): boolean {
+  if (/(?:^|\s)!|[*?{]/.test(query)) return false;
+  const letters = Array.from(query).filter((letter) => letter > "\x7f");
+  if (letters.some((letter) => letter.toLowerCase() !== letter)) return true;
+  return (
+    letters.some((letter) => caseForms(letter).length > 1) &&
+    !/(?:^|\s)type:|\/$|\/.*\s|\s.*\//.test(query)
+  );
+}
 
-function foldAsciiAndCapitals(query: string): string {
+function caseForms(letter: string): ReadonlyArray<string> {
+  const lower = letter.toLowerCase();
+  const upper = letter.toUpperCase();
+  if (upper === "Σ") return ["Σ", "σ", "ς"];
+  const forms = [letter];
+  if (lower !== letter) forms.push(lower);
+  if (upper !== letter && upper !== lower && upper.toLowerCase() === lower) forms.push(upper);
+  return forms;
+}
+
+function foldCaseForLiteralSearch(query: string): string {
   return Array.from(query, (letter) => {
     if (/[a-z]/i.test(letter)) return `[${letter.toLowerCase()}${letter.toUpperCase()}]`;
-    const lower = letter.toLowerCase();
-    if (lower === letter) return escapeRegExp(letter);
-    const forms = letter === "Σ" ? [letter, lower, "ς"] : [letter, lower];
-    return `(?:${forms.map(escapeRegExp).join("|")})`;
+    const forms = caseForms(letter);
+    return forms.length === 1 ? escapeRegExp(letter) : `(?:${forms.map(escapeRegExp).join("|")})`;
   }).join("");
 }
 
@@ -383,11 +398,11 @@ function buildWholeWordPrefilter(
     };
   }
   if (!BARE_WORD.test(input.query)) return undefined;
-  const { searchQuery } = buildContentSearchQuery(input);
+  const { searchQuery, regexMode } = buildContentSearchQuery(input);
   // As plain search does: fff folds ASCII letters only, and not at all while an uppercase
   // character is left in the lowercased query.
   const word =
-    input.caseSensitive || hasNonAsciiCapital(input.query) || /\p{Uppercase}/u.test(searchQuery)
+    input.caseSensitive || regexMode || /\p{Uppercase}/u.test(searchQuery)
       ? searchQuery
       : searchQuery.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
   const pattern = `${WORD_START}${word}${WORD_END}`;
