@@ -3810,6 +3810,14 @@
     {
       "path": "apps/web/src/components/chat/McpAppFrame.tsx",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/CustomSnoozeDialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/DialogWindow.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {

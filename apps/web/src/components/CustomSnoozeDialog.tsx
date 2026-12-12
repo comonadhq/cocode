@@ -7,6 +7,8 @@ import {
   resolveCustomSnooze,
   type CustomSnoozeInput,
 } from "@cocode/client-runtime/state/thread-settled";
+import { randomUUID } from "../lib/utils";
+import { DialogWindow } from "./DialogWindow";
 import { Button } from "./ui/button";
 import { CalendarIcon, Settings2Icon } from "lucide-react";
 import { Calendar } from "./ui/calendar";
@@ -35,18 +37,18 @@ import {
 } from "./ui/dialog";
 
 type SnoozeChoice = { readonly snoozedUntil: string };
-type Request = { readonly resolve: (choice: SnoozeChoice | null) => void };
+type Request = { readonly key: string; readonly resolve: (choice: SnoozeChoice | null) => void };
 const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
 
 export function requestCustomSnooze(): Promise<SnoozeChoice | null> {
   useRequest.getState().request?.resolve(null);
-  return new Promise((resolve) => useRequest.setState({ request: { resolve } }));
+  return new Promise((resolve) => useRequest.setState({ request: { key: randomUUID(), resolve } }));
 }
 
-function finish(choice: SnoozeChoice | null) {
-  const request = useRequest.getState().request;
+function finishRequest(request: Request | null, choice: SnoozeChoice | null) {
+  if (!request || request !== useRequest.getState().request) return;
   useRequest.setState({ request: null });
-  request?.resolve(choice);
+  request.resolve(choice);
 }
 
 function startOfLocalDay(ms: number) {
@@ -58,11 +60,17 @@ function startOfLocalDay(ms: number) {
 export function CustomSnoozeDialogHost() {
   const request = useRequest((state) => state.request);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- resolves any pending snooze request promise with null when the dialog host unmounts
-  useEffect(() => () => finish(null), []);
-  return request ? <CustomSnoozeDialog /> : null;
+  useEffect(() => () => finishRequest(useRequest.getState().request, null), []);
+  if (!request) return null;
+  const finish = (choice: SnoozeChoice | null) => finishRequest(request, choice);
+  return (
+    <DialogWindow key={request.key} onWindowClosed={() => finish(null)}>
+      <CustomSnoozeDialog finish={finish} />
+    </DialogWindow>
+  );
 }
 
-function CustomSnoozeDialog() {
+function CustomSnoozeDialog({ finish }: { finish: (choice: SnoozeChoice | null) => void }) {
   const id = useId();
   const navigate = useNavigate();
   const [initial] = useState(() => new Date(Date.now() + 3_600_000));
