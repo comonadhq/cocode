@@ -27,7 +27,7 @@ Open the [release guide](../../../docs/operations/release.md) and the current wo
 
 ```sh
 scripts=.agents/skills/sync-upstream/scripts
-node --test "$scripts/selection.test.mjs"
+vp test run --project root "$scripts/selection.test.mjs"
 node "$scripts/selection.mjs" "$SOURCE" "$BASE" "$TIP" > "$WORK/history.json"
 git -C "$SOURCE" rev-list --reverse "$BASE..$TIP" > "$WORK/ids"
 ```

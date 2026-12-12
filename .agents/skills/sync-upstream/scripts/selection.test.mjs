@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTest from "node:test";
+import * as TestRunner from "vite-plus/test";
 import {
   readRange,
   selectParts,
@@ -15,11 +15,11 @@ import {
 
 function temporary(t) {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "upstream-"));
-  t.after(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
+  t.onTestFinished(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-history] includes disappearing paths, binaries, empty commits and the resolution against each parent",
   (t) => {
     const dir = temporary(t);
@@ -119,7 +119,7 @@ const choices = [
   decision(later, "import", [ios.key]),
 ];
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-parts] selects only approved behavior and rejects stale, duplicate, missing and unknown parts",
   () => {
     NodeAssert.deepEqual(selectParts(parts, choices), [ios, later]);
@@ -145,7 +145,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-dependencies] rejects unresolved or cyclic prerequisites and orders accepted dependencies first",
   () => {
     for (const kind of ["skip", "defer", "open"]) {
@@ -170,7 +170,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-carried] keeps a deferred sibling and all 49 later rows on an empty next interval",
   () => {
     const tail = Array.from({ length: 50 }, (_, i) => ({
@@ -217,7 +217,7 @@ const receipts = channels.map((channel) => ({
   run: "run-" + channel,
 }));
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-channels] checks all receipts, including concurrent publications, before reporting missing work",
   () => {
     for (let mask = 0; mask < 2 ** channels.length; mask++) {
@@ -253,7 +253,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-record] keeps the previous durable record when another maintainer already saved a result",
   (t) => {
     const file = NodePath.join(temporary(t), "record.json");
@@ -265,7 +265,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-inventory] binds every source operation and decision to its inputs and reviewed dependencies",
   async () => {
     const { bindParts } = await import("./selection.mjs");
@@ -306,7 +306,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+TestRunner.test(
   "[control:sync-shipment] leaves a partial release open and requires the second deployments after a version commit",
   async () => {
     const { recordShipment } = await import("./selection.mjs");
