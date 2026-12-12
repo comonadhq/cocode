@@ -65,13 +65,11 @@ export function planThreadUndo(
       ? [{ action: "snooze" as const, snoozedUntil: thread.snoozedUntil }]
       : [];
   if (action === "unpin") return [pin, ...snooze];
-  // Settling clears a manual active position; pinned threads are placed by their pin instead.
-  const placement: ThreadUndoStep[] =
-    thread?.pinnedAt != null
-      ? [pin]
-      : thread?.activeOrderKey != null
-        ? [{ action: "reorderActive", orderKey: thread.activeOrderKey }]
-        : [];
+  const active: ThreadUndoStep[] =
+    thread?.activeOrderKey != null
+      ? [{ action: "reorderActive", orderKey: thread.activeOrderKey }]
+      : [];
+  const placement = thread?.pinnedAt != null ? [...active, pin] : active;
   const unsettle: ThreadUndoStep =
     thread == null
       ? { action: "unsettle" }

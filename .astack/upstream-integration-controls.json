@@ -50,7 +50,8 @@
     "packages/client-runtime/src/authorization/layer.test.ts",
     "packages/client-runtime/src/issueList.test.ts",
     "apps/mobile/src/features/home/home-list-filter-menu.test.ts",
-    "apps/mobile/src/lib/composerFiles.test.ts"
+    "apps/mobile/src/lib/composerFiles.test.ts",
+    "packages/client-runtime/src/state/threadSnoozed.test.ts"
   ],
   "links": [
     {
@@ -232,6 +233,10 @@
     {
       "criterion": "SYNC-IOS-CAMERA",
       "controls": ["sync-ios-camera", "sync-picker-cache", "sync-ios-camera-cancel"]
+    },
+    {
+      "criterion": "SYNC-IOS-BULK",
+      "controls": ["sync-ios-pinned"]
     }
   ]
 }

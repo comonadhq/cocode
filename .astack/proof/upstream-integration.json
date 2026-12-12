@@ -2146,6 +2146,14 @@
     {
       "path": "apps/mobile/src/state/use-composer-attachment-actions.ts",
       "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSnoozed.test.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadUndo.ts",
+      "obligation": "SYNC-IOS-BULK"
     }
   ],
   "domain": {
@@ -2216,7 +2224,8 @@
         "SYNC-WAIT",
         "SYNC-PAIR",
         "SYNC-IOS-FILTER",
-        "SYNC-IOS-CAMERA"
+        "SYNC-IOS-CAMERA",
+        "SYNC-IOS-BULK"
       ]
     }
   },
