@@ -159,7 +159,8 @@
     "apps/web/src/textDirection.test.ts",
     "packages/shared/src/composerTrigger.test.ts",
     "packages/shared/src/toolOutput.test.ts",
-    "packages/shared/src/htmlRender.test.ts"
+    "packages/shared/src/htmlRender.test.ts",
+    "packages/contracts/src/composerContext.test.ts"
   ],
   "links": [
     {
@@ -498,7 +499,8 @@
         "sync-quote-readonly",
         "quality-preview-selection",
         "viewer-typing",
-        "sync-quote-editor"
+        "sync-quote-editor",
+        "sync-quote-53243"
       ]
     },
     {

@@ -172,3 +172,23 @@ describe("OrchestrationMessageContext", () => {
     expect(context.records.map((record) => record.kind)).toEqual(["skill", "terminal"]);
   });
 });
+
+describe("ReviewCommentContextRecord", () => {
+  it("[control:sync-quote-53243] accepts a section id derived from a maximum-length file path", () => {
+    const filePath = `src/${"a".repeat(2_044)}`;
+    const decoded = decodeRecord({
+      ...knownRecords["review-comment"],
+      sectionId: `pull-request-guide:${filePath}`,
+      filePath,
+    });
+    expect(Option.getOrThrow(decoded)).toMatchObject({
+      kind: "review-comment",
+      filePath,
+      sectionId: `pull-request-guide:${filePath}`,
+    });
+    const withId = (size: number) =>
+      decodeRecord({ ...knownRecords["review-comment"], sectionId: "x".repeat(size) });
+    expect(Option.isSome(withId(4096))).toBe(true);
+    expect(Option.isNone(withId(4097))).toBe(true);
+  });
+});

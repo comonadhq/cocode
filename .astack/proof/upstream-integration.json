@@ -3938,6 +3938,14 @@
     {
       "path": "packages/shared/src/htmlRender.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/lib/composerContextRecords.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/contracts/src/composerContext.test.ts",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {

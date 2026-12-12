@@ -71,7 +71,7 @@ const ContextAttachmentId = TrimmedNonEmptyString.check(
 const ContextLabel = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_LABEL_MAX_CHARS));
 const BoundedString = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 export const COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS = 2_048;
-export const COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS = 255;
+const COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS = 4_096;
 export const COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS = 64;
 const ShortString = BoundedString(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS);
 const NullableShortString = Schema.NullOr(ShortString);

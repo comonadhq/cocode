@@ -208,12 +208,14 @@ describe("composerContextRecords", () => {
   });
 
   it("clamps oversized review and terminal selections so the records still encode", () => {
+    const filePath = "x".repeat(2_045) + ".ts";
+    const sectionId = `pull-request-guide:${filePath}`;
     const build = (diffLength: number) =>
       reviewCommentContextRecord({
         id: "rc-big",
-        sectionId: "file:a/b.ts",
+        sectionId,
         sectionTitle: "File comment",
-        filePath: "a/b.ts",
+        filePath,
         startIndex: 0,
         endIndex: 1,
         rangeLabel: "L1",
@@ -222,6 +224,8 @@ describe("composerContextRecords", () => {
       });
 
     const atLimit = build(32_000);
+    expect(atLimit.sectionId).toBe(sectionId.slice(0, 255));
+    expect(atLimit.filePath).toBe(filePath);
     expect(atLimit.diff).toHaveLength(32_000);
     const overLimit = build(32_001);
     expect(overLimit.diff.length).toBeLessThanOrEqual(32_000);

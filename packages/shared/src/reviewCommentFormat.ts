@@ -1,6 +1,5 @@
 import {
   COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS,
-  COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
@@ -8,6 +7,7 @@ import {
 } from "@cocode/contracts";
 import { sanitizeComposerContextLabel } from "./composerContextReferences.ts";
 
+const LEGACY_SECTION_ID_MAX_CHARS = 255;
 const TRUNCATION_MARKER = "\n… truncated …";
 
 function sliceSurrogateSafe(value: string, max: number): string {
@@ -71,7 +71,7 @@ export function boundedReviewCommentRecord(
   return {
     ...record,
     label: sanitizeComposerContextLabel(record.label, "review-comment"),
-    sectionId: sliceSurrogateSafe(record.sectionId, COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS),
+    sectionId: sliceSurrogateSafe(record.sectionId, LEGACY_SECTION_ID_MAX_CHARS),
     sectionTitle: sliceSurrogateSafe(record.sectionTitle, COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
     filePath: sliceSurrogateSafe(record.filePath, COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
     rangeLabel: sliceSurrogateSafe(record.rangeLabel, COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
