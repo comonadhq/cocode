@@ -3114,6 +3114,10 @@
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
       "obligation": "SYNC-ANSWER"
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
+      "obligation": "SYNC-TASK"
     }
   ],
   "domain": {

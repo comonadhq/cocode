@@ -339,6 +339,51 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
   });
+  it.each([
+    {
+      title: "Nightly dependency check",
+      schedule: { type: "fixed_time", timeOfDay: "02:00" },
+    },
+    {
+      title: "Triage new issues",
+      schedule: { type: "fixed_time", timeOfDay: "09:30", weekdays: [1, 2, 3, 4, 5] },
+    },
+    {
+      title: "Watch flaky tests",
+      schedule: { type: "interval", everyMs: 21_600_000 },
+    },
+  ])(
+    "[control:sync-task-53221] opens $title as an editable draft and saves only on confirmation",
+    async ({ title, schedule }) => {
+      setupEffortTask();
+      state.tasks = [];
+      await using screen = await render(<ScheduledTasksSettings />);
+      const example = screen.getByRole("button", { name: `Use template: ${title}` });
+      await expect.element(example).toBeVisible();
+      await example.click();
+      await expect.element(page.getByRole("textbox", { name: "Name" })).toHaveValue(title);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      expect(state.upsert).not.toHaveBeenCalled();
+      await example.click();
+      await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "My task");
+      await page.getByRole("combobox", { name: "Workspace" }).click();
+      await page.getByRole("option", { name: "Use the project checkout" }).click();
+      await page.getByRole("button", { name: "Create task" }).click();
+      await vi.waitFor(() =>
+        expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+          environmentId,
+          input: expect.objectContaining({
+            title: "My task",
+            projectId,
+            schedule,
+            prompt: expect.stringMatching(/\S/),
+          }),
+        }),
+      );
+    },
+  );
+
   it("creates on a permitted secondary and reacts to permission changes", async () => {
     setup();
     state.secondary = true;
@@ -351,11 +396,22 @@ describe("ScheduledTasksSettings", () => {
       </RegistryContext.Provider>,
     );
     const create = screen.getByRole("button", { name: "New task" });
+    const template = screen.getByRole("button", { name: "Use template: Triage new issues" });
+    const empty = AsyncResult.success({ tasks: [], timeZone: "UTC" });
+    await act(() => registry.set(taskList(environmentId), empty));
+    await expect.element(template).not.toBeInTheDocument();
+    await act(() => registry.set(taskList(secondaryId), empty));
+    await expect.element(template).toBeVisible();
     await expect.element(create).toBeEnabled();
     await act(() => registry.set(permissions.get(secondaryId)!, false));
     await expect.element(create).toBeDisabled();
+    await expect.element(template).not.toBeInTheDocument();
     await act(() => registry.set(permissions.get(secondaryId)!, true));
     await expect.element(create).toBeEnabled();
+    await template.click();
+    await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await create.click();
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
   });

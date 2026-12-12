@@ -85,7 +85,8 @@
     "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
     "apps/web/src/onboarding/welcomePage.logic.test.ts",
     "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
-    "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts"
+    "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
+    "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -124,7 +125,7 @@
     },
     {
       "criterion": "SYNC-TASK",
-      "controls": ["sync-pause", "sync-gate"]
+      "controls": ["sync-pause", "sync-gate", "sync-task-53221"]
     },
     {
       "criterion": "SYNC-INPUT",
