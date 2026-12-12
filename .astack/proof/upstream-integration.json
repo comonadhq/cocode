@@ -3738,6 +3738,14 @@
     {
       "path": "apps/server/src/provider/userInputAttachments.test.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/components/chat/preparingComposerImages.test.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/preparingComposerImages.ts",
+      "obligation": "SYNC-INPUT"
     }
   ],
   "domain": {

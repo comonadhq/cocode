@@ -9,6 +9,7 @@ import {
   cancelPreparingComposerImages,
   holdComposerSend,
   joinPreparedImagesToDraft,
+  movePreparingComposerImagesToThread,
   removePreparingComposerImages,
   watchComposerSendEdits,
 } from "./preparingComposerImages";
@@ -17,7 +18,7 @@ function preparingImage(id: string) {
   return { id, name: `${id}.png`, file: new File(["png"], `${id}.png`), hidden: false };
 }
 
-it("holds a message send until its images join the draft, and cancels on edit, cancel, or new paste", async () => {
+it("[control:sync-input-51677] holds a message send until its images join the draft, and cancels on edit, cancel, or new paste", async () => {
   const draftTarget = scopeThreadRef(EnvironmentId.make("environment-held"), ThreadId.make("held"));
   const target = composerTargetKey(draftTarget);
   const drafts = useComposerDraftStore.getState();
@@ -48,6 +49,11 @@ it("holds a message send until its images join the draft, and cancels on edit, c
       ]),
     () => cancelHeldComposerSend(target),
     () => addPreparingComposerImages(target, [preparingImage("added-mid-wait")]),
+    () => {
+      addPreparingComposerImages("question-answer", [preparingImage("set-aside")]);
+      movePreparingComposerImagesToThread("question-answer", draftTarget);
+      removePreparingComposerImages(target, new Set(["later", "set-aside"]));
+    },
     () => removePreparingComposerImages(target, new Set(["later"]), { cancelSubmission: true }),
   ]) {
     addPreparingComposerImages(target, [preparingImage("later")]);

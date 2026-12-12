@@ -49,6 +49,7 @@ export function movePreparingComposerImagesToThread(
   const threadKey = scopedThreadKey(thread);
   for (const image of images) movedImageThreads.set(image, thread);
   invalidatePendingSubmit(sourceKey);
+  cancelHeldComposerSend(threadKey);
   usePreparingComposerImageStore.setState(({ byTargetKey }) => {
     const next = { ...byTargetKey };
     delete next[sourceKey];

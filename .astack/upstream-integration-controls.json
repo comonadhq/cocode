@@ -133,7 +133,8 @@
     "apps/web/src/components/files/FilePreviewPanel.test.ts",
     "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
     "apps/mobile/src/lib/reserved-regions.test.ts",
-    "apps/server/src/provider/userInputAttachments.test.ts"
+    "apps/server/src/provider/userInputAttachments.test.ts",
+    "apps/web/src/components/chat/preparingComposerImages.test.ts"
   ],
   "links": [
     {
@@ -181,7 +182,8 @@
         "sync-cli-input",
         "int-question-web-files",
         "sync-input-53093",
-        "sync-input-53224"
+        "sync-input-53224",
+        "sync-input-51677"
       ]
     },
     {
