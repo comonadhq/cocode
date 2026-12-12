@@ -4970,6 +4970,14 @@
     {
       "path": "apps/server/src/git/GitManager.ts",
       "obligation": "SYNC-FIX-52656"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts",
+      "obligation": "SYNC-FIX-50560"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsCli.ts",
+      "obligation": "SYNC-FIX-50560"
     }
   ],
   "domain": {
@@ -5192,7 +5200,8 @@
         "SYNC-FIX-50738",
         "SYNC-FIX-50882",
         "SYNC-FIX-52656",
-        "SYNC-FIX-52685"
+        "SYNC-FIX-52685",
+        "SYNC-FIX-50560"
       ]
     }
   },
