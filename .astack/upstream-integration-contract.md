@@ -102,3 +102,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PREVIEW] Keep valid page positions and list order as documents load. Retain content filters.
 
 [criterion:SYNC-LAYOUT] Keep system controls outside the app bar on single screen devices.
+
+[criterion:SYNC-NAME-SEARCH] Match Latin names without accents and keep marks that distinguish other scripts.

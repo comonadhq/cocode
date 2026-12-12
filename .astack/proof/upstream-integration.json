@@ -3826,6 +3826,18 @@
     {
       "path": "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts",
+      "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueListFilterPickers.logic.ts",
+      "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "packages/shared/src/path.ts",
+      "obligation": "SYNC-NAME-SEARCH"
     }
   ],
   "domain": {
@@ -3923,7 +3935,8 @@
         "SYNC-TEXT",
         "SYNC-RUNTIME",
         "SYNC-PREVIEW",
-        "SYNC-LAYOUT"
+        "SYNC-LAYOUT",
+        "SYNC-NAME-SEARCH"
       ]
     }
   },

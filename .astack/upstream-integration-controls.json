@@ -146,7 +146,8 @@
     "apps/web/src/components/chat/McpAppFrame.browser.test.tsx",
     "apps/web/src/components/DialogWindow.browser.test.tsx",
     "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
-    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx"
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+    "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts"
   ],
   "links": [
     {
@@ -581,6 +582,10 @@
     {
       "criterion": "SYNC-LAYOUT",
       "controls": ["sync-layout-50910"]
+    },
+    {
+      "criterion": "SYNC-NAME-SEARCH",
+      "controls": ["sync-name-search-51603"]
     }
   ]
 }
