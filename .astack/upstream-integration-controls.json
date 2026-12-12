@@ -271,7 +271,8 @@
     "apps/server/src/workflows/WorkflowAgentLinks.test.ts",
     "apps/server/src/provider/acp/AntigravityChildWork.test.ts",
     "packages/client-runtime/src/device/stream.test.ts",
-    "apps/server/src/provider/Drivers/AntigravitySkills.test.ts"
+    "apps/server/src/provider/Drivers/AntigravitySkills.test.ts",
+    "packages/effect-codex-app-server/src/protocol.test.ts"
   ],
   "links": [
     {
@@ -1343,6 +1344,10 @@
     {
       "criterion": "SYNC-FIX-51840",
       "controls": ["sync-fix-51840"]
+    },
+    {
+      "criterion": "SYNC-FIX-52479",
+      "controls": ["sync-fix-52479", "sync-fix-52479-noise"]
     }
   ]
 }

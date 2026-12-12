@@ -318,3 +318,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-47184] Reconnect device streams after a network interruption.
 
 [criterion:SYNC-FIX-51840] Respect disabled Antigravity plugin manifests.
+
+[criterion:SYNC-FIX-52479] Preserve requests across stray output lines.
