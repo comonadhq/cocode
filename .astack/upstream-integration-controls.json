@@ -192,7 +192,8 @@
     "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts",
     "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts",
     "apps/server/src/scheduledTasks/Schedule.test.ts",
-    "apps/server/src/persistence/OrchestrationEventStore.test.ts"
+    "apps/server/src/persistence/OrchestrationEventStore.test.ts",
+    "apps/web/src/components/chat/threadFindStore.test.ts"
   ],
   "links": [
     {
@@ -662,7 +663,8 @@
         "sync-text-51029",
         "sync-text-50376",
         "sync-text-50468",
-        "sync-text-50428"
+        "sync-text-50428",
+        "sync-text-50461"
       ]
     },
     {
