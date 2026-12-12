@@ -199,6 +199,8 @@ describe("attachment preview classification", () => {
     ["settings.rc", "", "unsupported"],
     ["script.ps1", "application/octet-stream", "text"],
     ["record.bat", "", "text"],
+    ["report.CSV", "application/vnd.ms-excel", "text"],
+    ["report.xls", "application/vnd.ms-excel", "unsupported"],
     ["report.pdf", "application/pdf", "pdf"],
     ["page.HTML", "", "html"],
     ["diagram.mmd", "", "mermaid"],

@@ -111,6 +111,7 @@ export function filePreviewKind(
   }
   if (
     mime.startsWith("text/") ||
+    (extension === ".csv" && mime === "application/vnd.ms-excel") ||
     /^(application\/(json|json5|.*\+json|x-ndjson|xml|xml-dtd|xml-external-parsed-entity|.*\+xml|javascript|x-javascript|yaml|.*\+yaml|x-yaml|toml|sql|x-powershell|x-bat|x-subrip|x-sami|x-desktop|vnd\.coffeescript))$/.test(
       mime,
     )

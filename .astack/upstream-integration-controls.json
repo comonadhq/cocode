@@ -209,7 +209,8 @@
     "packages/provider-core/src/server/textGenerationUtils.test.ts",
     "apps/web/src/components/files/epubMedia.test.ts",
     "apps/web/src/components/files/EpubViewer.browser.test.tsx",
-    "packages/shared/src/filePreview.test.ts"
+    "packages/shared/src/filePreview.test.ts",
+    "packages/shared/src/delimitedPreview.test.ts"
   ],
   "links": [
     {
@@ -860,6 +861,10 @@
     {
       "criterion": "SYNC-ATTACHMENT-TYPE",
       "controls": ["sync-attachment-type-51387"]
+    },
+    {
+      "criterion": "SYNC-CSV",
+      "controls": ["sync-csv-50472"]
     }
   ]
 }

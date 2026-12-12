@@ -4350,6 +4350,14 @@
     {
       "path": "packages/shared/src/filePreview.ts",
       "obligation": "SYNC-ATTACHMENT-TYPE"
+    },
+    {
+      "path": "packages/shared/src/delimitedPreview.test.ts",
+      "obligation": "SYNC-CSV"
+    },
+    {
+      "path": "packages/shared/src/delimitedPreview.ts",
+      "obligation": "SYNC-CSV"
     }
   ],
   "domain": {
@@ -4476,7 +4484,8 @@
         "SYNC-ENV-NAMES",
         "SYNC-EPUB",
         "SYNC-EPUB-READER",
-        "SYNC-ATTACHMENT-TYPE"
+        "SYNC-ATTACHMENT-TYPE",
+        "SYNC-CSV"
       ]
     }
   },
