@@ -431,6 +431,53 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
+  it.effect.each(["removed", "paired again"])(
+    "[control:sync-pair-renew] discards a late renewal when a direct route was %s",
+    (change) =>
+      Effect.gen(function* () {
+        const connection = { connectionId: "direct-1", httpBaseUrl: ENDPOINT.httpBaseUrl };
+        const started = Promise.withResolvers<void>();
+        const response = Promise.withResolvers<Response>();
+        const previous = new DpopConnectionCredential({
+          accessToken: "previous-session",
+          expiresAtEpochMs: 0,
+        });
+        const harness = yield* makeHarness({
+          credentials: [[connection.connectionId, previous]],
+          responses: [
+            () => {
+              started.resolve();
+              return response.promise;
+            },
+          ],
+        });
+        yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+          const renewal = yield* remote
+            .authorizeDirectDpopHttp(connection)
+            .pipe(Effect.result, Effect.forkChild);
+          yield* Effect.promise(() => started.promise);
+          yield* credentials.remove(connection.connectionId);
+          const replacement = new DpopConnectionCredential({
+            accessToken: "new-session",
+            expiresAtEpochMs: 3600000,
+          });
+          if (change === "paired again")
+            yield* credentials.put(connection.connectionId, replacement);
+          response.resolve(accessToken("late-renewal"));
+          const result = yield* Fiber.join(renewal);
+          expect(yield* credentials.get(connection.connectionId)).toEqual(
+            change === "removed" ? Option.none() : Option.some(replacement),
+          );
+          expect(result).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "ConnectionBlockedError", reason: "authentication" },
+          });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
   it.effect("reuses a matching descriptor a check just read, once, while fresh", () =>
     Effect.gen(function* () {
       const descriptor = {

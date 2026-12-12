@@ -218,7 +218,8 @@
         "sync-pair-remove",
         "post-140-environment-rename",
         "sync-pair-relay",
-        "auth-connect-wait-reexchange"
+        "auth-connect-wait-reexchange",
+        "sync-pair-renew"
       ]
     }
   ]
