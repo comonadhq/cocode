@@ -138,3 +138,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-VERSION] Accept shorthand version numbers. Reject empty components in the supplied version.
 
 [criterion:SYNC-PATCH] Locate review positions and excerpts within each change on both Windows and Unix patches.
+
+[criterion:SYNC-WEEKDAY] Honor the requested weekday when daylight saving time moves a scheduled hour across midnight. Run it once.

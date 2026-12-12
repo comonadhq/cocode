@@ -38,6 +38,20 @@ describe("scheduled task schedule calculation", () => {
     expect(next ? DateTime.formatIso(next) : null).toBe(expected);
   });
 
+  it("[control:sync-weekday-53062-3446a6] keeps a Friday task when the clock skips to Saturday", () => {
+    const schedule = (from: string) =>
+      nextScheduledRunAt(
+        { type: "fixed_time", timeOfDay: "23:30", weekdays: [5] },
+        DateTime.makeZonedUnsafe(from, { timeZone: "Asia/Dhaka" }),
+      );
+    for (const from of ["2009-06-19T16:55:00Z", "2009-06-19T17:05:00Z"]) {
+      const next = schedule(from);
+      expect(next && DateTime.formatIso(next)).toBe("2009-06-19T17:30:00.000Z");
+    }
+    const following = schedule("2009-06-19T17:30:00Z");
+    expect(following && DateTime.formatIso(following)).toBe("2009-06-26T16:30:00.000Z");
+  });
+
   it("compares schedules structurally", () => {
     expect(
       isSameSchedule(

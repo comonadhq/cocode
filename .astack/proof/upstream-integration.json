@@ -4202,6 +4202,14 @@
     {
       "path": "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.ts",
       "obligation": "SYNC-PATCH"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/Schedule.test.ts",
+      "obligation": "SYNC-WEEKDAY"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/Schedule.ts",
+      "obligation": "SYNC-WEEKDAY"
     }
   ],
   "domain": {
@@ -4317,7 +4325,8 @@
         "SYNC-MONOGRAM",
         "SYNC-SAVE",
         "SYNC-VERSION",
-        "SYNC-PATCH"
+        "SYNC-PATCH",
+        "SYNC-WEEKDAY"
       ]
     }
   },
