@@ -222,7 +222,8 @@
     "packages/provider-cursor/src/server/status.test.ts",
     "apps/server/src/sourceControl/sourceControlDefinitions.test.ts",
     "apps/server/src/mcp/OrchestratorMcpService.test.ts",
-    "apps/server/src/persistence/initializeV2Database.test.ts"
+    "apps/server/src/persistence/initializeV2Database.test.ts",
+    "apps/server/src/cloud/relayResponse.test.ts"
   ],
   "links": [
     {
@@ -964,6 +965,10 @@
     {
       "criterion": "SYNC-MIX-FOLDERS",
       "controls": ["sync-mix-folders-53776"]
+    },
+    {
+      "criterion": "SYNC-RELAY-ERROR",
+      "controls": ["sync-relay-error-50659"]
     }
   ]
 }

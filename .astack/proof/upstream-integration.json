@@ -4490,6 +4490,14 @@
     {
       "path": "apps/server/src/persistence/initializeV2Database.ts",
       "obligation": "SYNC-SNAPSHOT"
+    },
+    {
+      "path": "apps/server/src/cloud/relayResponse.test.ts",
+      "obligation": "SYNC-RELAY-ERROR"
+    },
+    {
+      "path": "apps/server/src/cloud/relayResponse.ts",
+      "obligation": "SYNC-RELAY-ERROR"
     }
   ],
   "domain": {
@@ -4635,7 +4643,8 @@
         "SYNC-LOOPBACK",
         "SYNC-MODEL-SEARCH",
         "SYNC-SNAPSHOT",
-        "SYNC-MIX-FOLDERS"
+        "SYNC-MIX-FOLDERS",
+        "SYNC-RELAY-ERROR"
       ]
     }
   },
