@@ -201,7 +201,8 @@
     "apps/server/src/workspace/WorkspaceFolders.test.ts",
     "packages/shared/src/schemaJson.test.ts",
     "packages/client-runtime/src/composerModelMentions.test.ts",
-    "apps/server/src/workspace/WorkspaceEntries.test.ts"
+    "apps/server/src/workspace/WorkspaceEntries.test.ts",
+    "packages/provider-acp/src/server/elicitationForm.test.ts"
   ],
   "links": [
     {
@@ -508,7 +509,7 @@
     },
     {
       "criterion": "SYNC-ANSWER",
-      "controls": ["sync-answer-53737"]
+      "controls": ["sync-answer-53737", "sync-answer-53188"]
     },
     {
       "criterion": "SYNC-DROP",

@@ -4278,6 +4278,14 @@
     {
       "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
       "obligation": "SYNC-WORKSPACE-SEARCH"
+    },
+    {
+      "path": "packages/provider-acp/src/server/elicitationForm.test.ts",
+      "obligation": "SYNC-ANSWER"
+    },
+    {
+      "path": "packages/provider-acp/src/server/elicitationForm.ts",
+      "obligation": "SYNC-ANSWER"
     }
   ],
   "domain": {
