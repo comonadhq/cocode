@@ -307,6 +307,17 @@ describe("commandDisplayText with ANSI-C and locale quoting", () => {
   });
 });
 
+describe("ANSI-C escapes in command text", () => {
+  it.each([
+    ["bash -c $'caf\\xc3\\xa9 --version'", "café", "café --version"],
+    ["bash -c $'caf\\303\\251 --version'", "café", "café --version"],
+    ["bash -c $'echo \\xef\\xbb\\xbfhi'", "echo", "echo \uFEFFhi"],
+    ["bash -c $'echo \\xc3-\\251'", "echo", "echo �-�"],
+  ])("decodes the program and display text for %j", (input, program, display) => {
+    expect([commandProgramName(input), commandDisplayText(input)]).toEqual([program, display]);
+  });
+});
+
 describe("commandDisplayText control characters", () => {
   it.each([
     ["printf '\u001b[31mred\u001b[0m'", "printf '␛[31mred␛[0m'"],

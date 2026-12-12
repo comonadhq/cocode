@@ -376,6 +376,7 @@ const COMMAND_WRAPPER_FLAGS: Record<CommandWrapper, ReadonlySet<string>> = {
   ]),
 };
 
+const ANSI_C_UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
 const ANSI_C_ESCAPES: Record<string, string> = {
   a: "\u0007",
   b: "\b",
@@ -439,12 +440,19 @@ function tokenizeShellCommand(
       continue;
     }
     if (character === "\\" && quote === "$'") {
-      const byte = /^(?:x([\dA-Fa-f]{1,2})|([0-7]{1,3}))/u.exec(input.slice(index + 1, index + 4));
-      if (byte) {
-        current += String.fromCharCode(
-          Number.parseInt(byte[1] ?? byte[2]!, byte[1] ? 16 : 8) & 0xff,
+      const bytes: number[] = [];
+      let end = index;
+      while (input[end] === "\\") {
+        const byte = /^(?:x[\dA-Fa-f]{1,2}|[0-7]{1,3})/u.exec(input.slice(end + 1, end + 4))?.[0];
+        if (!byte) break;
+        bytes.push(
+          byte.startsWith("x") ? Number.parseInt(byte.slice(1), 16) : Number.parseInt(byte, 8),
         );
-        index += byte[0].length;
+        end += byte.length + 1;
+      }
+      if (bytes.length > 0) {
+        current += ANSI_C_UTF8.decode(Uint8Array.from(bytes));
+        index = end - 1;
         continue;
       }
       const nextCharacter = input[index + 1];
