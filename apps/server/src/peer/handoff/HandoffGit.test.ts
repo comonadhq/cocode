@@ -1268,6 +1268,48 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  it.effect(
+    "[control:sync-fix-49970] applies a retried move over the ref an interrupted try left behind",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          yield* workOnLaptop(laptop);
+
+          const first = yield* handoff.pack({ cwd: laptop, handoffId: "retry", outDir });
+          const ref = "refs/cocode/handoff/retry/snapshot";
+          yield* sh(box, ["fetch", "--quiet", "--no-tags", first.bundlePath, `${ref}:${ref}`]);
+          assert.equal(yield* sh(box, ["rev-parse", ref]), first.snapshot);
+
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "app.ts"),
+            "export const version = 4;\n",
+          );
+          const retry = yield* handoff.pack({ cwd: laptop, handoffId: "retry", outDir });
+          assert.notEqual(retry.snapshot, first.snapshot);
+
+          const worktree = path.join(root, "box-retry");
+          yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "retry",
+            bundlePath: retry.bundlePath,
+            branch: retry.branch,
+            tip: retry.tip,
+            snapshot: retry.snapshot,
+          });
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+            "export const version = 4;\n",
+          );
+          assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+        }),
+      ),
+  );
+
   it.effect("refuses a branch that moved on here, and leaves everything as it was", () =>
     Effect.scoped(
       Effect.gen(function* () {

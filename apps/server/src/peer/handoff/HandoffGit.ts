@@ -1445,7 +1445,7 @@ const make = Effect.gen(function* () {
           "--no-tags",
           "--no-recurse-submodules",
           input.bundlePath,
-          `${handoffRef(input.handoffId, "snapshot")}:${fetched}`,
+          `+${handoffRef(input.handoffId, "snapshot")}:${fetched}`,
         ],
         { env: noHooksEnv },
       );

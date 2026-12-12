@@ -374,3 +374,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52529] Start other due tasks while a scheduled launch waits.
 
 [criterion:SYNC-FIX-50791] Return the cancelled run when a queued follow-up never started.
+
+[criterion:SYNC-FIX-49970] Replace a temporary snapshot on a repeated thread move.

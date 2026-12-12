@@ -1481,6 +1481,10 @@
         "sync-fix-50791",
         "sync-thread-workspace"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49970",
+      "controls": ["sync-fix-49970"]
     }
   ]
 }
