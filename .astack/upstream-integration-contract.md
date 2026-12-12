@@ -134,3 +134,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MONOGRAM] Keep each project initial intact. Web and server must agree on the limit of two visible characters.
 
 [criterion:SYNC-SAVE] Keep a new edit intact when a previous completion arrives twice.
+
+[criterion:SYNC-VERSION] Accept shorthand version numbers. Reject empty components in the supplied version.

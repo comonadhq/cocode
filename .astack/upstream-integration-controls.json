@@ -187,7 +187,8 @@
     "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
     "packages/shared/src/projectMonogram.test.ts",
     "apps/web/src/projectIconOptions.test.ts",
-    "packages/client-runtime/src/queuedRunEdit.test.ts"
+    "packages/client-runtime/src/queuedRunEdit.test.ts",
+    "packages/shared/src/semver.test.ts"
   ],
   "links": [
     {
@@ -749,6 +750,10 @@
     {
       "criterion": "SYNC-SAVE",
       "controls": ["sync-save-53062-0ddc36"]
+    },
+    {
+      "criterion": "SYNC-VERSION",
+      "controls": ["sync-version-53062-b0a166"]
     }
   ]
 }

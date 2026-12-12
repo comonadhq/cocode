@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { compareSemverVersions, satisfiesSemverRange } from "./semver.ts";
+import { compareSemverVersions, parseSemver, satisfiesSemverRange } from "./semver.ts";
 
 describe("semver helpers", () => {
+  it("[control:sync-version-53062-b0a166] rejects missing numbers between version separators", () => {
+    for (const version of [".20", "20.", "20..1", "v20. .1+build"]) {
+      expect(parseSemver(version)).toBeNull();
+    }
+    expect(parseSemver("v20.1")).toEqual({ major: 20, minor: 1, patch: 0, prerelease: [] });
+  });
+
   it("matches supported range groups", () => {
     const range = "^22.16 || ^23.11 || >=24.10";
 

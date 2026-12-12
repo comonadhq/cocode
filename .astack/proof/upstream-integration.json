@@ -4178,6 +4178,14 @@
     {
       "path": "packages/client-runtime/src/queuedRunEdit.ts",
       "obligation": "SYNC-SAVE"
+    },
+    {
+      "path": "packages/shared/src/semver.test.ts",
+      "obligation": "SYNC-VERSION"
+    },
+    {
+      "path": "packages/shared/src/semver.ts",
+      "obligation": "SYNC-VERSION"
     }
   ],
   "domain": {
@@ -4291,7 +4299,8 @@
         "SYNC-SAVED-ACTION",
         "SYNC-DIFF-KIND",
         "SYNC-MONOGRAM",
-        "SYNC-SAVE"
+        "SYNC-SAVE",
+        "SYNC-VERSION"
       ]
     }
   },
