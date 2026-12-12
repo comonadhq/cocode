@@ -54,7 +54,7 @@ it.effect("reports a deleted worktree's scan as finished, not pending", () =>
 );
 
 it.effect.each(["linux", "win32"] as const)(
-  "[control:sync-setup-53015] keeps the %s probe subprocess alive while gateway model discovery can finish",
+  "[control:sync-setup-53015] [control:sync-fix-50299] keeps the %s probe subprocess alive while gateway model discovery can finish",
   (platform) =>
     Effect.gen(function* () {
       let abortSignal: AbortSignal | undefined;
@@ -73,7 +73,14 @@ it.effect.each(["linux", "win32"] as const)(
         const response = {
           initializationResult: async () => ({
             account: { email: "dev@example.com", subscriptionType: "pro", tokenSource: "oauth" },
-            commands: [{ name: "review", description: "Review changes", argumentHint: "[path]" }],
+            commands: [
+              { name: "review", description: "Review changes", argumentHint: "[path]" },
+              {
+                name: "mem:backup-setup",
+                description: "Backup",
+                argumentHint: ["setup|restore|status"],
+              },
+            ],
             models: [{ value: "gateway/claude-relay", displayName: "Relay", description: "" }],
           }),
           usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
@@ -111,6 +118,10 @@ it.effect.each(["linux", "win32"] as const)(
         { HOME: configDir, PATH: configDir, CLAUDE_CONFIG_DIR: configDir },
         configDir,
       );
+      assert.deepEqual(capabilities.slashCommands, [
+        { name: "review", description: "Review changes", input: { hint: "[path]" } },
+        { name: "mem:backup-setup", description: "Backup" },
+      ]);
       assert.deepEqual(contents, { disableAllHooks: true, env });
       assert.strictEqual(permissions, 0o600);
       assert.isFalse(probeFile === undefined || (yield* fileSystem.exists(probeFile)));
