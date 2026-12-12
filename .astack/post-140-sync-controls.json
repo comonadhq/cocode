@@ -36,6 +36,8 @@
         "int-selection-android-voice",
         "int-selection-android-drag",
         "int-selection-deferred-r4",
+        "int-selection-shipped",
+        "int-selection-branding",
         "int-selection-forbidden-vendors",
         "int7-selection-excluded"
       ]

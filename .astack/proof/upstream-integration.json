@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "change": "upstream-integration",
+  "base": "1b1e565934e712246cb55efa35fa6623bc5824a9",
+  "scope": [
+    {
+      "path": ".astack/integration-selection.test.ts",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/post-140-sync-controls.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/proof/google-sign-in.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/proof/post-140-sync.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/proof/upstream-integration.json",
+      "obligation": "POST-140-SELECTION"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "symbol": "migrationManifest"
+    },
+    "terms": ["Selected snapshot", "Upstream mirror repository"],
+    "invariants": [
+      {
+        "name": "Excluded upstream artifacts stay outside CoCode.",
+        "modelRef": "ExcludedArtifactsStayOut"
+      },
+      {
+        "name": "Every installed migration through 130 retains its identity.",
+        "modelRef": "InstalledIdentitiesStable"
+      },
+      {
+        "name": "Migration 132 keeps the receipt index drop registered at 131.",
+        "modelRef": "ReceiptIndexDropPrecedesImageCleanup"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/post-140-sync-controls.json",
+      "criteria": ["POST-140-SELECTION"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The selected artifact set keeps excluded integrations outside CoCode."
+    },
+    "objects": [
+      {
+        "name": "Selected repository files",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "readRepoFiles"
+        }
+      },
+      {
+        "name": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "TRACKING_PATTERNS"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "findTrackingViolations",
+        "from": "Selected repository files",
+        "to": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Repository paths and lists of tracking violations compare by value.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      }
+    ],
+    "typedWitness": ".astack/post-140-sync-contract.md"
+  },
+  "abstraction": {
+    "hides": "The selected import uses local migration identities and preserves the fork's excluded artifact set.",
+    "callersKnow": [
+      "The selected tree passes the fork selection controls.",
+      "The next migration run keeps existing identities and applies both registered operations."
+    ],
+    "deletionTest": "Reusing an installed migration identity violates InstalledIdentitiesStable.",
+    "alternatives": [
+      {
+        "name": "Import an upstream snapshot wholesale",
+        "rejectedBecause": "It contains excluded integrations and conflicts with the fork's migration sequence."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "modelAction": "Next"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "migrationManifest"
+        },
+        "modelAction": "DropReceiptIndex"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "makeMigrationLoader"
+        },
+        "modelAction": "StripStoredImageBytes"
+      }
+    ],
+    "omitted": [
+      "Executable fixtures verify payload contents, provider behavior, client rendering, and measured byte ceilings."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/Post140Sync.tla",
+    "config": ".astack/models/Post140Sync.cfg",
+    "dependencies": [".astack/models/IntegrationSelection.tla"],
+    "bounds": ["The selected artifact states and installed migration identities through 132."],
+    "fairness": [],
+    "invariants": [
+      "InstalledIdentitiesStable",
+      "ExcludedArtifactsStayOut",
+      "ReceiptIndexDropPrecedesImageCleanup",
+      "TypeOK"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/Post140Sync.tla",
+    "action": "DropReceiptIndex",
+    "original": "  /\\ registry' = WithReceiptIndexDrop",
+    "replacement": "  /\\ registry' = [WithReceiptIndexDrop EXCEPT ![130] = 131]",
+    "defect": "Registering the index drop at an installed identity would replace the restart index.",
+    "expect": {
+      "kind": "invariant",
+      "name": "InstalledIdentitiesStable"
+    }
+  },
+  "limits": [
+    "The finite model checks artifact selection and SQLite migration identities.",
+    "Executable fixtures check the adapted behavior, including relay approval, local subscriptions, and client rendering.",
+    "Live relay deployment, account responses, and GitHub publication require their respective environments."
+  ]
+}
