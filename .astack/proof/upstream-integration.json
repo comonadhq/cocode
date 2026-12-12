@@ -4482,6 +4482,14 @@
     {
       "path": "apps/server/src/sourceControl/sourceControlDefinitions.ts",
       "obligation": "SYNC-MERGE-ID"
+    },
+    {
+      "path": "apps/server/src/persistence/initializeV2Database.test.ts",
+      "obligation": "SYNC-SNAPSHOT"
+    },
+    {
+      "path": "apps/server/src/persistence/initializeV2Database.ts",
+      "obligation": "SYNC-SNAPSHOT"
     }
   ],
   "domain": {
@@ -4625,7 +4633,8 @@
         "SYNC-PACKAGE-VERSION",
         "SYNC-MERGE-ID",
         "SYNC-LOOPBACK",
-        "SYNC-MODEL-SEARCH"
+        "SYNC-MODEL-SEARCH",
+        "SYNC-SNAPSHOT"
       ]
     }
   },
