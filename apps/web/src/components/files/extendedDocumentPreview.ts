@@ -189,10 +189,10 @@ async function odfHtml(
     return boundedMarkup(script ? `<${script}>${content}</${script}>` : content);
   };
   if (node.name === "#text") return decorate(escape(node.text));
-  if (node.name === "text:s" || node.name === "text:tab")
-    return decorate(
-      `<span data-odf-whitespace>${node.name === "text:tab" ? "&#9;" : " ".repeat(repeat(node.attrs["text:c"], 100))}</span>`,
-    );
+  if (node.name === "text:s" || node.name === "text:tab") {
+    const whitespace = node.name === "text:tab" ? "&#9;" : text(node);
+    return whitespace ? decorate(`<span data-odf-whitespace>${whitespace}</span>`) : "";
+  }
   if (node.name === "text:line-break") return boundedMarkup("<br>");
   if (node.name === "text:hidden-text") {
     const value = node.attrs["text:string-value"];

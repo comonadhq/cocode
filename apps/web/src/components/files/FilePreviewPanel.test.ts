@@ -262,7 +262,7 @@ describe("document preview contents", () => {
   it("resolves scoped ODF namespaces and explicit spreadsheet whitespace", async () => {
     const archive = new JSZip().file(
       "content.xml",
-      '<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><o:body><o:spreadsheet><t:table t:name="Accounts &amp; names"><t:table-row><t:table-cell><p xmlns="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:x="urn:oasis:names:tc:opendocument:xmlns:text:1.0">Account<s/>Name<s x:c="3"/>A<tab/>B<line-break/>C &amp; <![CDATA[&amp;]]></p></t:table-cell></t:table-row></t:table></o:spreadsheet></o:body></o:document-content>',
+      '<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><o:body><o:spreadsheet><t:table t:name="Accounts &amp; names"><t:table-row><t:table-cell><p xmlns="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:x="urn:oasis:names:tc:opendocument:xmlns:text:1.0">Acc<s x:c="0"/>ount<s/>Name<s x:c="3"/>A<tab/>B<line-break/>C &amp; <![CDATA[&amp;]]></p></t:table-cell></t:table-row></t:table></o:spreadsheet></o:body></o:document-content>',
     );
     const result = await openDocument(archive, "ods");
     if (result.type !== "ods") throw new Error("Expected workbook");
@@ -695,6 +695,25 @@ describe("document preview contents", () => {
     expect(html).toBe(
       '<ul><p>Note</p><ol type="a"><li><p>Letter</p></li></ol></ul><ul><li><p>Bullet</p></li></ul>',
     );
+  });
+
+  it("[control:sync-odf-53278] omits zero ODT spaces without accepting invalid repeats", async () => {
+    expect(await odfPage("odt", '<text:p>A<text:s text:c="0"/>B<text:s/>C</text:p>')).toBe(
+      "<p>AB<span data-odf-whitespace> </span>C</p>",
+    );
+    for (const count of ["", " ", "-1"]) {
+      await expect(
+        odfPage("odt", `<text:p><text:s text:c="${count}"/></text:p>`),
+      ).rejects.toMatchObject({
+        code: "repeated-content-invalid",
+      });
+    }
+    await expect(
+      odfPage(
+        "odt",
+        '<table:table xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><table:table-row><table:table-cell table:number-columns-repeated="0"><text:p>A</text:p></table:table-cell></table:table-row></table:table>',
+      ),
+    ).rejects.toMatchObject({ code: "repeated-content-invalid" });
   });
 
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
