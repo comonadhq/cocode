@@ -36,7 +36,10 @@ describe("inlineCodeFilePathCandidate", () => {
     // regression: #37740 absolute paths with spaces are files, commands are not
     ["/Users/me/Path Test/notes with spaces.md", "/Users/me/Path Test/notes with spaces.md"],
     ["cd /tmp && ls", null],
-  ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
+    ["~\\@work\\notes.md", "~/@work/notes.md"],
+    ["~\\$235/mo", null],
+    ["\\$0.50", null],
+  ])("[control:sync-fix-51867] distinguishes file paths from code in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
   });
 });
@@ -47,6 +50,7 @@ describe("parseMarkdownFileLink", () => {
     ["app/routes/posts.$postId.tsx", "app/routes/posts.$postId.tsx"],
     ["app/(marketing)/page.tsx:12", "app/(marketing)/page.tsx"],
     ["pages/posts/%5Bid%5D.tsx", "pages/posts/[id].tsx"],
+    ["~\\@work\\notes.md", "~/@work/notes.md"],
   ])("recognizes %s as a file", (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });
@@ -74,6 +78,7 @@ describe("parseMarkdownFileLink", () => {
     "sandbox://server/share/notes.txt",
     "sandbox:/%2Fserver/share/notes.txt",
     "sandbox:/%5Cserver/share/notes.txt",
+    "~\\$235/mo",
   ])("does not treat %s as a file", (href) => {
     expect(parseMarkdownFileLink(href)).toBeNull();
   });
