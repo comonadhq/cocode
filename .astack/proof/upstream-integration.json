@@ -3222,6 +3222,22 @@
     {
       "path": "apps/web/src/components/ChatMarkdown.tsx",
       "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/components/FindBar.tsx",
+      "obligation": "SYNC-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewFindBar.tsx",
+      "obligation": "SYNC-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/keybindings.test.ts",
+      "obligation": "SYNC-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/keybindings.ts",
+      "obligation": "SYNC-TERMINAL"
     }
   ],
   "domain": {
@@ -3308,7 +3324,8 @@
         "SYNC-DROP",
         "SYNC-WRITING",
         "SYNC-CITE",
-        "SYNC-DIFF"
+        "SYNC-DIFF",
+        "SYNC-TERMINAL"
       ]
     }
   },

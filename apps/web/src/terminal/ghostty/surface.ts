@@ -1,4 +1,8 @@
 import { resolveEventKeys } from "@cocode/shared/keybindingMatching";
+import {
+  countThreadSearchOccurrences,
+  findThreadSearchOccurrences,
+} from "@cocode/shared/threadSearch";
 import { isMacPlatform } from "../../lib/utils";
 import { SELECTION_MULTI_CLICK_INTERVAL_MS } from "../../lib/selectionActions";
 import { collectWrappedTerminalLinkLine, extractTerminalLinks } from "../../terminal-links";
@@ -536,6 +540,11 @@ export function advanceTerminalSelectionClickSequence(
     x: event.clientX,
     y: event.clientY,
   };
+}
+
+export interface TerminalFindMatch {
+  readonly row: number;
+  readonly index: number;
 }
 
 export interface GhosttySelectionPosition {
@@ -1087,6 +1096,60 @@ export class GhosttyTerminalSurface {
     this.setSelectionAutoscroll(0);
     this.options.onSelectionChange();
     // Selection highlights span rows Ghostty may not mark dirty for this change.
+    this.forceFullRender = true;
+    this.requestRender();
+  }
+
+  findMatches(query: string): TerminalFindMatch[] {
+    if (query.length === 0) return [];
+    const previous = this.core.selectionRange();
+    const all = this.core.selectAll();
+    const text = all ? this.core.selectionText({ unwrap: false }) : "";
+    if (previous) {
+      this.core.setSelection({ ...previous.start, tag: 2 }, { ...previous.end, tag: 2 });
+    } else {
+      this.core.clearSelection();
+    }
+    if (!all) return [];
+    const matches: TerminalFindMatch[] = [];
+    text.split(/\r?\n/).forEach((line, offset) => {
+      // Ghostty's select-all starts after the first row's leading blanks; reveal reads the whole row.
+      const row = offset === 0 ? " ".repeat(all.start.x) + line : line;
+      const count = countThreadSearchOccurrences(row, query);
+      for (let index = 0; index < count; index += 1) {
+        matches.push({ row: all.start.y + offset, index });
+      }
+    });
+    return matches;
+  }
+
+  revealMatch(match: TerminalFindMatch, query: string): void {
+    const state = this.readScrollbarState();
+    if (state !== null && (match.row < state.offset || match.row >= state.offset + state.len)) {
+      this.scrollViewport(match.row - state.offset - Math.floor(state.len / 2));
+    }
+    const point = this.core.screenPointToViewport(0, match.row);
+    if (point === null) return;
+    this.snapshot = this.core.snapshot();
+    const row = this.snapshot.rowData[point.y];
+    if (!row) return;
+    const offsets = findThreadSearchOccurrences(terminalRowText(row, false), query);
+    const offset = offsets[match.index];
+    if (offset === undefined) return;
+    const start = terminalColumnAtOffset(row, offset);
+    const lastColumn = terminalColumnAtOffset(row, offset + query.length - 1);
+    const end =
+      row.cells[lastColumn + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail
+        ? lastColumn + 1
+        : lastColumn;
+    this.linkActivationRequestId += 1;
+    this.clearPrimedCopy();
+    this.core.setSelection({ x: start, y: point.y }, { x: end, y: point.y });
+    this.selectionAnchorScreen = { x: start, y: match.row };
+    this.selectionEnd = { x: end, y: point.y };
+    this.selectionMode = "cell";
+    this.selectionBase = null;
+    this.options.onSelectionChange();
     this.forceFullRender = true;
     this.requestRender();
   }

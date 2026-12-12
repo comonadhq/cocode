@@ -299,6 +299,29 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.hasSelection()).toBe(false);
   });
 
+  it("[control:sync-terminal-53160] finds matches across scrollback and selects the right cells after wide characters", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("  old hit\r\n" + "filler\r\n".repeat(12) + "日 HIT hit");
+    harness.flushFrame();
+    surface.selectAll();
+    const previous = surface.getSelection();
+    const matches = surface.findMatches("hit");
+    expect(surface.getSelection()).toBe(previous);
+    expect(matches).toEqual([
+      { row: 0, index: 0 },
+      { row: 13, index: 0 },
+      { row: 13, index: 1 },
+    ]);
+    for (const match of matches.toReversed()) {
+      surface.revealMatch(match, "hit");
+      expect(surface.getSelection()).toBe(match.row === 13 && match.index === 0 ? "HIT" : "hit");
+    }
+    surface.clearSelection();
+    expect(surface.findMatches("missing")).toEqual([]);
+    expect(surface.hasSelection()).toBe(false);
+  });
+
   it("copies on Ctrl+Shift+C when a non-Latin layout reports another letter on KeyC", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();

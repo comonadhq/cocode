@@ -35,6 +35,7 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 
 ## Find
 
+- **Terminal** searches the focused pane and its scrollback. Use `Cmd+F` on macOS or `Ctrl+Shift+F` elsewhere. Press `Enter` or `Shift+Enter` to move between matches. Press `Esc` to return to the shell.
 - **Current thread** (`chat.find`, default `mod+f` outside terminals/previews): Searches all messages and plans in the thread (requires an up-to-date server). Use `Enter` / `Shift+Enter` to step through matches and `Esc` to close.
 - **Diffs** (`mod+f` inside a diff or PR Code tab): Searches all loaded files in the diff, unfolding matching files. Not configurable. Very large uncommitted diffs only search files loaded so far.
 - **PDF** (`preview.find`, default `mod+f`): Search the loaded document with the PDF pane focused. Press Esc to close Find.

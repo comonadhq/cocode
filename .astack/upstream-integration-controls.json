@@ -96,7 +96,8 @@
     "apps/web/src/components/chat/assistantCitationCommentActions.test.ts",
     "apps/mobile/src/features/review/reviewModel.test.ts",
     "packages/client-runtime/src/state/threadCheckpoints.test.ts",
-    "apps/web/src/diffPanelStore.test.ts"
+    "apps/web/src/diffPanelStore.test.ts",
+    "apps/web/src/terminal/ghostty/surface.test.ts"
   ],
   "links": [
     {
@@ -394,6 +395,10 @@
     {
       "criterion": "SYNC-DIFF",
       "controls": ["sync-diff-53158", "sync-diff-51090", "sync-diff-53194"]
+    },
+    {
+      "criterion": "SYNC-TERMINAL",
+      "controls": ["sync-terminal-53160"]
     }
   ]
 }

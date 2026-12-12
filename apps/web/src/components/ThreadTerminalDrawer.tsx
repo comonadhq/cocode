@@ -57,13 +57,17 @@ import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
   GhosttyTerminalSurface,
   type GhosttyTerminalSurfaceOptions,
+  type TerminalFindMatch,
 } from "~/terminal/ghostty/surface";
+import { formatThreadFindCount } from "./chat/threadFind";
+import { FindBar } from "./FindBar";
 import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
   isDiffToggleShortcut,
   isTerminalClearShortcut,
+  isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalCycleShortcut,
   isTerminalSplitShortcut,
@@ -544,6 +548,17 @@ function TerminalSessionViewport({
   const canOpenHostEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canReadFilesystem = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const [hoveredLink, setHoveredLink] = useState<{ text: string; fallback?: string } | null>(null);
+  const [find, setFind] = useState<{
+    readonly open: boolean;
+    readonly focusId: number;
+    readonly query: string;
+    readonly match?: TerminalFindMatch | undefined;
+    readonly total: number;
+    readonly active: number;
+  }>({ open: false, focusId: 0, query: "", total: 0, active: -1 });
+  const openFind = useEffectEvent(() =>
+    setFind((current) => ({ ...current, open: true, focusId: current.focusId + 1 })),
+  );
   const metadataThreadRef = useContext(FileMetadataThreadContext);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const hostname = serverConfig?.hostname;
@@ -1099,6 +1114,17 @@ function TerminalSessionViewport({
           return false;
         }
 
+        if (
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          event.keyCode !== 229 &&
+          isTerminalFindShortcut(event)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openFind();
+          return false;
+        }
         const activeTerminal = terminalRef.current;
         const navigationData = activeTerminal
           ? terminalPromptNavigationData(activeTerminal, event)
@@ -1270,12 +1296,57 @@ function TerminalSessionViewport({
       containerRef.current = null;
     };
   };
+  const search = (query: string, forward?: boolean) => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    const matches = terminal.findMatches(query);
+    const total = matches.length;
+    const current = find.match;
+    let active = total - 1;
+    if (forward !== undefined && current && total > 0) {
+      const after = matches.findIndex(
+        (match) =>
+          match.row > current.row ||
+          (match.row === current.row &&
+            (forward ? match.index > current.index : match.index >= current.index)),
+      );
+      const position = after < 0 ? total : after;
+      active = (position + (forward ? 0 : total - 1)) % total;
+    }
+    const match = matches[active];
+    if (match) terminal.revealMatch(match, query);
+    else if (current) terminal.clearSelection();
+    setFind({ ...find, query, match, total, active });
+  };
+  const closeFind = () => {
+    const terminal = terminalRef.current;
+    if (find.active >= 0) terminal?.clearSelection();
+    setFind({ open: false, focusId: 0, query: "", total: 0, active: -1 });
+    terminal?.focus();
+  };
+
   return (
-    <div
-      ref={attachContainer}
-      tabIndex={-1}
-      className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
-    />
+    <div className="relative h-full w-full">
+      <div
+        ref={attachContainer}
+        tabIndex={-1}
+        className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
+      />
+      {find.open ? (
+        <FindBar
+          label="Find in terminal"
+          query={find.query}
+          countLabel={find.query ? formatThreadFindCount(find.active, find.total) : ""}
+          noResults={find.query.length > 0 && find.total === 0}
+          navigationDisabled={find.total === 0}
+          focusRequestId={find.focusId}
+          onQueryChange={search}
+          onStep={(forward) => search(find.query, forward)}
+          onClose={closeFind}
+          className="top-2 right-2"
+        />
+      ) : null}
+    </div>
   );
 }
 

@@ -16,6 +16,7 @@ import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   isTerminalNewShortcut,
+  isTerminalFindShortcut,
   isTerminalSplitShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
@@ -37,6 +38,14 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
 }
 
 describe("terminal word navigation", () => {
+  it("opens terminal find with Command+F or Ctrl+Shift+F and leaves Ctrl+F to the shell", () => {
+    const find = event({ key: "f", ctrlKey: true });
+    assert.isFalse(isTerminalFindShortcut(find, "Linux"));
+    assert.isTrue(isTerminalFindShortcut({ ...find, shiftKey: true }, "Win32"));
+    assert.isFalse(isTerminalFindShortcut({ ...find, shiftKey: true }, "MacIntel"));
+    assert.isTrue(isTerminalFindShortcut(event({ key: "f", metaKey: true }), "MacIntel"));
+  });
+
   it.each(["Win32", "Linux x86_64"])(
     "leaves Ctrl+Arrow to the terminal encoder on %s",
     (platform) => {

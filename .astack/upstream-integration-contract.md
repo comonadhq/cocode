@@ -80,3 +80,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CITE] Save edits without sending. Confirm discarded edits and honor the chosen shortcut in the current window.
 
 [criterion:SYNC-DIFF] Use the last review scope when available. Open only matching changes from the current history.
+
+[criterion:SYNC-TERMINAL] Find text across terminal history and preserve the shell shortcut. Commit composed text once.
