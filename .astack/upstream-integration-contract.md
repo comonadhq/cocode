@@ -342,3 +342,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TEAR-CLOSE] Sequence terminal closure after the last output.
 
 [criterion:SYNC-FIX-53150] Match pull request links on the requested port.
+
+[criterion:SYNC-FIX-51985] Open the reported external job details.
