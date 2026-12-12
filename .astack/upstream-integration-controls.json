@@ -156,7 +156,8 @@
     "packages/shared/src/paletteSearch.test.ts",
     "packages/shared/src/threadFindText.test.ts",
     "packages/shared/src/composerInlineTokens.test.ts",
-    "apps/web/src/textDirection.test.ts"
+    "apps/web/src/textDirection.test.ts",
+    "packages/shared/src/composerTrigger.test.ts"
   ],
   "links": [
     {
@@ -585,7 +586,8 @@
         "sync-text-53022",
         "sync-text-50966",
         "sync-text-50314",
-        "sync-text-53919"
+        "sync-text-53919",
+        "sync-text-50059"
       ]
     },
     {

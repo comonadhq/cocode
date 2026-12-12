@@ -3914,6 +3914,14 @@
     {
       "path": "packages/shared/src/textDirection.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
