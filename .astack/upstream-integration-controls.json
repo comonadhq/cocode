@@ -129,7 +129,8 @@
     "apps/web/src/components/files/officeArchive.test.ts",
     "packages/shared/src/orchestrationV2Timeline.test.ts",
     "apps/server/src/process/agentScope.test.ts",
-    "apps/web/src/components/files/pdfLayout.test.ts"
+    "apps/web/src/components/files/pdfLayout.test.ts",
+    "apps/web/src/components/files/FilePreviewPanel.test.ts"
   ],
   "links": [
     {
@@ -524,7 +525,7 @@
     },
     {
       "criterion": "SYNC-PREVIEW",
-      "controls": ["sync-preview-51863"]
+      "controls": ["sync-preview-51863", "sync-preview-50399"]
     }
   ]
 }

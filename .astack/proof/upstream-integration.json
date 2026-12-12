@@ -3710,6 +3710,10 @@
     {
       "path": "apps/web/src/components/files/pdfLayout.ts",
       "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/files/epubPreview.ts",
+      "obligation": "SYNC-PREVIEW"
     }
   ],
   "domain": {
