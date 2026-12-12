@@ -69,7 +69,8 @@
     "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
     "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
     "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
-    "apps/web/src/questionAttachments.test.ts"
+    "apps/web/src/questionAttachments.test.ts",
+    "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx"
   ],
   "links": [
     {
@@ -144,7 +145,7 @@
     },
     {
       "criterion": "SYNC-USAGE",
-      "controls": ["sync-usage", "sync-usage-charts"]
+      "controls": ["sync-usage", "sync-usage-charts", "sync-usage-50351"]
     },
     {
       "criterion": "SYNC-AUDIO",

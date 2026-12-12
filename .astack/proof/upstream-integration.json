@@ -2522,6 +2522,18 @@
     {
       "path": "apps/web/src/questionAttachments.ts",
       "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/chat/compaction.logic.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.test.ts",
+      "obligation": "SYNC-USAGE"
     }
   ],
   "domain": {

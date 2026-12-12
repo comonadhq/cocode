@@ -180,12 +180,13 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
   const threshold = usage.autoCompactThreshold ?? null;
+  const { inputTokens, cachedInputTokens, outputTokens } = usage;
   const tick =
     maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
       ? (threshold / maxTokens) * 100
       : null;
-  const formattingLocale = useFormattingLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens, formattingLocale);
+  const locale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
@@ -201,7 +202,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
           muted
           value={
             maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
+              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`
               : usedTokens
           }
           ariaValue={used !== null ? `${used}% used` : `${usedTokens} tokens used`}
@@ -212,13 +213,25 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
               </span>
               {maxTokens !== null ? (
                 <span className="text-muted-foreground">
-                  {usage.usedTokens.toLocaleString("en-US")} of {maxTokens.toLocaleString("en-US")}{" "}
+                  {usage.usedTokens.toLocaleString(locale)} of {maxTokens.toLocaleString(locale)}{" "}
                   tokens
+                </span>
+              ) : null}
+              {inputTokens != null ? (
+                <span className="text-muted-foreground">
+                  {cachedInputTokens != null && cachedInputTokens > 0
+                    ? `Input: ${inputTokens.toLocaleString(locale)}, ${cachedInputTokens.toLocaleString(locale)} cached`
+                    : `Input: ${inputTokens.toLocaleString(locale)}`}
+                </span>
+              ) : null}
+              {outputTokens != null ? (
+                <span className="text-muted-foreground">
+                  Output: {outputTokens.toLocaleString(locale)}
                 </span>
               ) : null}
               {threshold !== null && threshold > 0 ? (
                 <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold)}
+                  {formatContextWindowCompactionMessage(threshold, locale)}
                 </span>
               ) : null}
             </>
