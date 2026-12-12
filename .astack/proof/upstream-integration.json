@@ -4754,6 +4754,10 @@
     {
       "path": "apps/server/src/project/AgentSessionScanner.test.ts",
       "obligation": "SYNC-SCRATCH-REMINDER"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
+      "obligation": "SYNC-INSTANCE-SLOT"
     }
   ],
   "domain": {
@@ -4933,7 +4937,8 @@
         "SYNC-PR-TRIGGER",
         "SYNC-GENERATION-REASON",
         "SYNC-PROJECT-ICON",
-        "SYNC-SCRATCH-REMINDER"
+        "SYNC-SCRATCH-REMINDER",
+        "SYNC-INSTANCE-SLOT"
       ]
     }
   },

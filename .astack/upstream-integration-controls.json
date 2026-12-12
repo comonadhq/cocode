@@ -252,7 +252,8 @@
     "apps/web/src/state/server.test.ts",
     "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
     "apps/server/src/project/ProjectFaviconResolver.test.ts",
-    "apps/server/src/project/AgentSessionScanner.test.ts"
+    "apps/server/src/project/AgentSessionScanner.test.ts",
+    "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx"
   ],
   "links": [
     {
@@ -1184,6 +1185,10 @@
     {
       "criterion": "SYNC-SCRATCH-REMINDER",
       "controls": ["sync-fix-50262"]
+    },
+    {
+      "criterion": "SYNC-INSTANCE-SLOT",
+      "controls": ["sync-fix-51499"]
     }
   ]
 }
