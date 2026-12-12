@@ -410,7 +410,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }),
   );
 
-  yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
 
   const setConnecting = SubscriptionRef.update(state, (current) =>
     current.status === "deleted" || Option.isSome(current.error)

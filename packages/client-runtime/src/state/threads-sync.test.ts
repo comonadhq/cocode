@@ -1774,11 +1774,36 @@ describe("EnvironmentThreads", () => {
       expect(Option.isNone(state.data)).toBe(true);
       expect(yield* Ref.get(harness.removedThreads)).toEqual([THREAD_ID]);
 
-      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("2 minutes");
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
       yield* Scope.close(scope, Exit.void);
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51328] rewrites an open thread's cache at most every two minutes",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION));
+        yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
+
+        yield* Queue.offer(harness.inputs, titleUpdated("Settled later"));
+        yield* awaitThreadState(
+          harness.observed,
+          (value) => Option.isSome(value.data) && value.data.value.thread.title === "Settled later",
+        );
+        yield* TestClock.adjust("119 seconds");
+        expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
+
+        yield* TestClock.adjust("1 second");
+        const saved = yield* Ref.get(harness.savedThreads);
+        expect(saved).toHaveLength(2);
+        expect(saved[1]?.projection.thread.title).toBe("Settled later");
+      }),
   );
 
   it.effect("caches a running thread once when its view closes, not on each update", () =>
@@ -1814,7 +1839,7 @@ describe("EnvironmentThreads", () => {
         (value) =>
           Option.isSome(value.data) && value.data.value.thread.title === "Streaming update",
       );
-      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("2 minutes");
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(0);
 
       yield* Scope.close(scope, Exit.void);

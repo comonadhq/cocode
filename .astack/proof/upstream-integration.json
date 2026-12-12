@@ -5066,6 +5066,10 @@
     {
       "path": "packages/shared/src/codexFileCitations.test.ts",
       "obligation": "SYNC-FIX-52574"
+    },
+    {
+      "path": "packages/client-runtime/src/state/cachePersistence.ts",
+      "obligation": "SYNC-FIX-51328"
     }
   ],
   "domain": {
@@ -5311,7 +5315,8 @@
         "SYNC-FIX-52561",
         "SYNC-FIX-52574",
         "SYNC-FIX-52809",
-        "SYNC-FIX-52840"
+        "SYNC-FIX-52840",
+        "SYNC-FIX-51328"
       ]
     }
   },

@@ -398,3 +398,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52809] Recognize file links inside German single quotes.
 
 [criterion:SYNC-FIX-52840] Separate file links from prose after a dash.
+
+[criterion:SYNC-FIX-51328] Limit open thread cache writes to one per two minutes.
