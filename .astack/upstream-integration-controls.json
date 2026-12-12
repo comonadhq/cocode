@@ -158,7 +158,8 @@
     "packages/shared/src/composerInlineTokens.test.ts",
     "apps/web/src/textDirection.test.ts",
     "packages/shared/src/composerTrigger.test.ts",
-    "packages/shared/src/toolOutput.test.ts"
+    "packages/shared/src/toolOutput.test.ts",
+    "packages/shared/src/htmlRender.test.ts"
   ],
   "links": [
     {
@@ -588,7 +589,8 @@
         "sync-text-50966",
         "sync-text-50314",
         "sync-text-53919",
-        "sync-text-50059"
+        "sync-text-50059",
+        "sync-text-50936"
       ]
     },
     {

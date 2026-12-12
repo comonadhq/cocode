@@ -3930,6 +3930,14 @@
     {
       "path": "packages/shared/src/toolOutput.ts",
       "obligation": "SYNC-RESULT"
+    },
+    {
+      "path": "packages/shared/src/htmlRender.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/htmlRender.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
