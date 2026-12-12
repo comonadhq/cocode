@@ -292,3 +292,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-USAGE-PROFILE] Request usage access only for sign-ins that support quota reads.
 
 [criterion:SYNC-USAGE-REVOKE] A later timestamp cannot preserve usage windows after the user denies access.
+
+[criterion:SYNC-USAGE-CONSENT] The short access prompt identifies history and sign-in for Antigravity.

@@ -71,12 +71,11 @@ export function unansweredUsageAccessRequests(input: {
 export function usageAccessReadsLabel(driver: string): string {
   switch (driver) {
     case "claudeAgent":
+    case "antigravity":
     case "grok":
       return "Session history and sign-in";
     case "opencode":
       return "Usage database and Go key";
-    case "antigravity":
-      return "Conversation history";
     case "cursor":
       return "Account usage from Cursor";
     default:

@@ -4798,6 +4798,14 @@
     {
       "path": "packages/provider-core/src/server/usageLimits.ts",
       "obligation": "SYNC-USAGE-REVOKE"
+    },
+    {
+      "path": "packages/client-runtime/src/state/usageAccess.test.ts",
+      "obligation": "SYNC-USAGE-CONSENT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/usageAccess.ts",
+      "obligation": "SYNC-USAGE-CONSENT"
     }
   ],
   "domain": {
@@ -4990,7 +4998,8 @@
         "SYNC-FIND-51477",
         "SYNC-FIND-53478",
         "SYNC-USAGE-PROFILE",
-        "SYNC-USAGE-REVOKE"
+        "SYNC-USAGE-REVOKE",
+        "SYNC-USAGE-CONSENT"
       ]
     }
   },

@@ -259,7 +259,8 @@
     "apps/server/src/serverSettings.test.ts",
     "packages/shared/src/markdownPipeline.test.ts",
     "packages/shared/src/codexMarkdownDirectives.test.ts",
-    "packages/provider-core/src/server/usageLimits.test.ts"
+    "packages/provider-core/src/server/usageLimits.test.ts",
+    "packages/client-runtime/src/state/usageAccess.test.ts"
   ],
   "links": [
     {
@@ -1253,6 +1254,10 @@
     {
       "criterion": "SYNC-USAGE-REVOKE",
       "controls": ["sync-usage-revoked"]
+    },
+    {
+      "criterion": "SYNC-USAGE-CONSENT",
+      "controls": ["sync-agy-access-sources"]
     }
   ]
 }
