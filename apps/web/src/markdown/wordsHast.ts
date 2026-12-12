@@ -244,12 +244,30 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
     }
   }
   text(html.length);
-  for (const anchor of anchors) {
-    if (!anchor) continue;
-    const siblings = anchor.parent.children as ElementContent[];
-    const at = siblings.indexOf(anchor.element);
-    if (at >= 0)
-      siblings.splice(at, 1, { type: "text", value: anchor.tag }, ...anchor.element.children);
+  if (anchors.length) {
+    const placeholders = new Map<Element, string>();
+    for (const anchor of anchors) {
+      if (anchor) placeholders.set(anchor.element, anchor.tag);
+    }
+    for (const anchor of anchors) {
+      if (!anchor || (anchor.parent.type === "element" && placeholders.has(anchor.parent)))
+        continue;
+      const siblings = anchor.parent.children;
+      const at = siblings.indexOf(anchor.element);
+      if (at < 0) continue;
+      const flat: ElementContent[] = [];
+      const pending: ElementContent[] = [anchor.element];
+      while (pending.length) {
+        const child = pending.pop();
+        if (!child) break;
+        const tag = child.type === "element" ? placeholders.get(child) : undefined;
+        if (child.type === "element" && tag !== undefined) {
+          flat.push({ type: "text", value: tag });
+          for (const nested of child.children.toReversed()) pending.push(nested);
+        } else flat.push(child);
+      }
+      anchor.parent.children = siblings.slice(0, at).concat(flat, siblings.slice(at + 1));
+    }
   }
   normalizeRawTables(root);
   // Words ends each block with a newline; hast from remark has none after the last.

@@ -4806,7 +4806,8 @@
         "SYNC-REWIND-TERMINAL",
         "SYNC-READ-NOTICE",
         "SYNC-RTF",
-        "SYNC-ODF"
+        "SYNC-ODF",
+        "SYNC-MARKUP"
       ]
     }
   },

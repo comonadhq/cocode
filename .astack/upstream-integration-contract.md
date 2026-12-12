@@ -244,3 +244,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-RTF] Preserve the document code page, font overrides, nonbreaking characters and notes across previews and attachments.
 
 [criterion:SYNC-ODF] Honor visibility, inherited text formatting, drawing boundaries and list numbering in OpenDocument previews.
+
+[criterion:SYNC-MARKUP] Preserve text, heading boundaries, list structure and links when rendering Markdown with embedded HTML.

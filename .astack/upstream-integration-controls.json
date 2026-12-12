@@ -1088,6 +1088,10 @@
         "sync-odf-52866",
         "sync-odf-53278"
       ]
+    },
+    {
+      "criterion": "SYNC-MARKUP",
+      "controls": ["sync-markup-50297"]
     }
   ]
 }
