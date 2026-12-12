@@ -4,13 +4,15 @@ import {
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@cocode/client-runtime/state/revisionedQuery";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
 import { deriveThreadCheckpointSummaries } from "@cocode/client-runtime/state/thread-checkpoints";
 import type { EnvironmentId, ReviewDiffPreviewSource, ThreadId } from "@cocode/contracts";
 
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useCheckpointDiff } from "../../state/queries";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
@@ -25,6 +27,7 @@ import {
   getReadyReviewCheckpoints,
   getReviewSectionIdForCheckpoint,
   resolveReviewSelectedSectionId,
+  reviewDefaultSectionFor,
   reviewTurnDiffsBySectionId,
   type ReviewGitSectionKind,
   type ReviewSectionItem,
@@ -48,6 +51,11 @@ export function useReviewSections(input: {
 }) {
   const { environmentId, reviewCache, threadId } = input;
   const enabled = input.enabled ?? true;
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const defaultSection = AsyncResult.isSuccess(preferences)
+    ? preferences.value.reviewDefaultSection
+    : undefined;
   const fileAccessSession = useEnvironmentQuery(
     environmentId === undefined ? null : environmentSession.sessionStateAtom(environmentId),
   );
@@ -130,6 +138,7 @@ export function useReviewSections(input: {
   const selectedSectionId = resolveReviewSelectedSectionId(
     cachedSections,
     reviewCache.selectedSectionId,
+    defaultSection,
   );
 
   const selectedCheckpoint =
@@ -194,6 +203,10 @@ export function useReviewSections(input: {
   const selectSection = (sectionId: string) => {
     if (reviewCache.threadKey) {
       setReviewSelectedSectionId(reviewCache.threadKey, sectionId);
+    }
+    const reviewDefaultSection = reviewDefaultSectionFor(cachedSections, sectionId);
+    if (reviewDefaultSection !== null && reviewDefaultSection !== defaultSection) {
+      void savePreferences({ reviewDefaultSection });
     }
   };
 

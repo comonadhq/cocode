@@ -3182,6 +3182,34 @@
     {
       "path": "apps/web/src/components/chat/assistantCitationCommentActions.ts",
       "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewModel.test.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewModel.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/mobile/src/features/review/useReviewSections.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/diffPanelStore.test.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/diffPanelStore.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/lib/openPullRequestLink.ts",
+      "obligation": "SYNC-DIFF"
     }
   ],
   "domain": {
@@ -3267,7 +3295,8 @@
         "SYNC-ANSWER",
         "SYNC-DROP",
         "SYNC-WRITING",
-        "SYNC-CITE"
+        "SYNC-CITE",
+        "SYNC-DIFF"
       ]
     }
   },

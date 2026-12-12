@@ -78,3 +78,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WRITING] Each writing preference shows its own value. A reset preserves the other preference on each project.
 
 [criterion:SYNC-CITE] Save edits without sending. Confirm discarded edits and honor the chosen shortcut in the current window.
+
+[criterion:SYNC-DIFF] Use the last review scope when available. Open only matching changes from the current history.
