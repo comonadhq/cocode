@@ -61,7 +61,8 @@
     "apps/web/src/lib/sideChatPane.test.ts",
     "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
     "packages/client-runtime/src/state/subagentDisplay.test.ts",
-    "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts"
+    "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts",
+    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts"
   ],
   "links": [
     {
@@ -275,6 +276,10 @@
         "sync-panel-tree",
         "sync-panel-identity"
       ]
+    },
+    {
+      "criterion": "SYNC-SENDER",
+      "controls": ["int-unknown-steer", "sync-linked-sender"]
     }
   ]
 }

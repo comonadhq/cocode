@@ -2390,6 +2390,10 @@
     {
       "path": "apps/mobile/src/features/threads/useSubagentStop.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+      "obligation": "SYNC-SENDER"
     }
   ],
   "domain": {
@@ -2462,7 +2466,8 @@
         "SYNC-IOS-FILTER",
         "SYNC-IOS-CAMERA",
         "SYNC-IOS-BULK",
-        "SYNC-PANEL"
+        "SYNC-PANEL",
+        "SYNC-SENDER"
       ]
     }
   },

@@ -2150,6 +2150,62 @@ it.effect("refuses a limited caller's answer to a turn started above its limit",
   }),
 );
 
+it.effect(
+  "[control:sync-linked-sender] keeps automatic sends in order for each linked sender",
+  () =>
+    Effect.gen(function* () {
+      const { started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+        "agent-order-by-environment",
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const targetRunId = requirePresent(started[0]).runId;
+        const sender = {
+          environmentId: EnvironmentId.make("one"),
+          threadId: ThreadId.make("sender"),
+          title: "Sender",
+        };
+        const send = Effect.fn("test.sendAutomatic")(function* (
+          text: string,
+          linkedSender: typeof sender | undefined,
+        ) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`send-${text}`),
+            threadId,
+            messageId: MessageId.make(`message:${text}`),
+            text,
+            attachments: [],
+            dispatchMode: { type: "steer_active", targetRunId },
+            deliveryIntent: "auto",
+            createdBy: "agent",
+            creationSource: "mcp",
+            ...(linkedSender === undefined ? {} : { linkedSender }),
+          });
+          yield* worker.drain();
+        });
+        yield* send("/context", sender);
+        yield* send("renamed sender", { ...sender, title: "Renamed" });
+        yield* send("other host", { ...sender, environmentId: EnvironmentId.make("two") });
+        yield* send("other thread", { ...sender, threadId: ThreadId.make("other") });
+        yield* send("local", undefined);
+        yield* send("/help", undefined);
+        yield* send("later local", undefined);
+        assert.deepEqual(
+          steered.map((text) => text.split("\n").at(-1)),
+          ["other host", "other thread", "local"],
+        );
+        const { runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+          ["message:/context", "message:renamed sender", "message:/help", "message:later local"],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
 // regression: #39404 a later agent message steers ahead of one queued behind /compact
 it.effect("delivers agent messages queued behind /compact before a later one steers", () =>
   Effect.gen(function* () {
