@@ -163,6 +163,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   options: {
     readonly respond?: (attempt: number) => Response;
     readonly failSecretRead?: (name: string) => boolean;
+    readonly releaseReads?: Deferred.Deferred<void>;
     readonly linked?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
@@ -192,7 +193,13 @@ const makeTestRelay = Effect.fnUntraced(function* (
             }),
           );
         }
-        return Effect.succeed(Option.fromUndefinedOr(values.get(name)));
+        const value = Option.fromUndefinedOr(values.get(name));
+        return options.releaseReads === undefined ||
+          ![RELAY_URL_SECRET, RELAY_ISSUER_SECRET, RELAY_ENVIRONMENT_CREDENTIAL_SECRET].includes(
+            name,
+          )
+          ? Effect.succeed(value)
+          : Deferred.await(options.releaseReads).pipe(Effect.as(value));
       }),
     create: (name, value) => Effect.sync(() => void values.set(name, value)),
     set: (name, value) => Effect.sync(() => void values.set(name, value)),
@@ -716,10 +723,22 @@ describe("AgentAwarenessRelay", () => {
 
 it.effect("[control:int-agent-awareness-payload] publishes startup activity then idles", () =>
   Effect.gen(function* () {
+    const releaseReads = yield* Deferred.make<void>();
     const { relay, secrets, secretReads, catchUp, publications } = yield* makeTestRelay({
       catchUpThreads: [shell()],
+      releaseReads,
     });
-    yield* relay.start();
+    const initialReadCount = secretReads.length;
+    const starting = yield* Effect.forkChild(relay.start());
+    yield* TestClock.adjust(0);
+    const pending = secretReads.slice(initialReadCount);
+    yield* Deferred.succeed(releaseReads, undefined);
+    yield* Fiber.join(starting);
+    assert.sameMembers(pending, [
+      RELAY_URL_SECRET,
+      RELAY_ISSUER_SECRET,
+      RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+    ]);
     yield* TestClock.adjust("1 second");
     yield* relay.drain;
     assert.equal(catchUp.activitySnapshotReads, 1);

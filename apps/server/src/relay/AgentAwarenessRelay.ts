@@ -446,11 +446,17 @@ export const make = Effect.gen(function* () {
       );
 
   const readRelayConfig = Effect.gen(function* () {
-    const [url, issuer, environmentCredential] = yield* Effect.all([
-      readSecretString(RELAY_URL_SECRET),
-      readSecretString(RELAY_ISSUER_SECRET),
-      readSecretString(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
-    ]);
+    const [urlRead, issuerRead, credentialRead] = yield* Effect.all(
+      [
+        Effect.result(readSecretString(RELAY_URL_SECRET)),
+        Effect.result(readSecretString(RELAY_ISSUER_SECRET)),
+        Effect.result(readSecretString(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const url = yield* Effect.fromResult(urlRead);
+    const issuer = yield* Effect.fromResult(issuerRead);
+    const environmentCredential = yield* Effect.fromResult(credentialRead);
     return url && environmentCredential
       ? { url, issuer: issuer ?? url, environmentCredential }
       : null;
