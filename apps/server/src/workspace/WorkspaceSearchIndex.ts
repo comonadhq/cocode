@@ -1814,7 +1814,6 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       const confirmedLines = new Set<string>();
       if (
         input.wholeWord &&
-        regexMode &&
         result.regexFallbackError === undefined &&
         hits.some(
           ({ match, matchRanges }) =>
@@ -1822,7 +1821,13 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
             Buffer.byteLength(match.lineContent) > FFF_LINE_PREVIEW_BYTES - 4,
         )
       ) {
-        const confirmationQuery = wholeWordPrefilter?.exact ?? buildWholeWordRegex(searchQuery);
+        const confirmationQuery =
+          wholeWordPrefilter?.exact ??
+          buildWholeWordRegex(
+            regexMode
+              ? searchQuery
+              : `(?${input.caseSensitive ? "" : "i"}:${escapeRegExp(input.query)})`,
+          );
         const confirmation =
           confirmationQuery === searchQuery
             ? result
