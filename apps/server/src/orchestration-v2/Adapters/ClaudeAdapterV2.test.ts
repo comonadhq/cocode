@@ -10871,6 +10871,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
+      userSettings: '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"400k"}}',
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":400000,"autoCompactEnabled":false}',
       threshold: undefined,
     },
@@ -10881,7 +10887,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       threshold: undefined,
     },
   ])(
-    "ignores stale snapshots after compaction and reports threshold $autoCompactWindow for $model",
+    "[control:sync-usage-51299] ignores stale snapshots after compaction and reports threshold $autoCompactWindow for $model",
     ({
       autoCompactWindow,
       model,

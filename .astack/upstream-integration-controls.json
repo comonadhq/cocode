@@ -238,7 +238,7 @@
     },
     {
       "criterion": "SYNC-USAGE",
-      "controls": ["sync-usage", "sync-usage-charts", "sync-usage-50351"]
+      "controls": ["sync-usage", "sync-usage-charts", "sync-usage-50351", "sync-usage-51299"]
     },
     {
       "criterion": "SYNC-AUDIO",
