@@ -338,3 +338,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TEAR-OUTPUT] Keep streamed output when the initial read returns late.
 
 [criterion:SYNC-TEAR-GUESTS] Reject inactive guest links on archived and deleted threads.
+
+[criterion:SYNC-TEAR-CLOSE] Sequence terminal closure after the last output.

@@ -3250,7 +3250,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) {
     const key = toSessionKey(threadId, terminalId);
     const session = yield* getSession(threadId, terminalId);
-    const closedEventSequence = Option.isSome(session) ? session.value.eventSequence + 1 : 0;
 
     if (Option.isSome(session)) {
       yield* stopProcess(session.value);
@@ -3260,7 +3259,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     yield* flushPersist(threadId, terminalId);
 
-    const removed = yield* modifyManagerState((state) => {
+    const closedEventSequence = yield* modifyManagerState<number | undefined>((state) => {
       closedSessionKeys.add(key);
       const current = state.sessions.get(key);
       if (current !== undefined) {
@@ -3269,16 +3268,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (Option.isSome(session)) {
         closedHistories.add(session.value.history);
       }
-      if (current === undefined) {
-        return [false, state] as const;
-      }
+      if (current === undefined) return [undefined, state];
+      const { sequence } = advanceEventSequence(current);
       const sessions = new Map(state.sessions);
       sessions.delete(key);
       enqueueMetadataChange({ type: "removed", threadId, terminalId });
-      return [true, { ...state, sessions }] as const;
+      return [sequence, { ...state, sessions }];
     });
 
-    if (removed) {
+    if (closedEventSequence !== undefined) {
       yield* publishEvent({
         type: "closed",
         threadId,

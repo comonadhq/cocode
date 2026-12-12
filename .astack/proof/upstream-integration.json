@@ -5169,7 +5169,8 @@
         "SYNC-TEAR-TITLES",
         "SYNC-TEAR-STORAGE",
         "SYNC-TEAR-OUTPUT",
-        "SYNC-TEAR-GUESTS"
+        "SYNC-TEAR-GUESTS",
+        "SYNC-TEAR-CLOSE"
       ]
     }
   },

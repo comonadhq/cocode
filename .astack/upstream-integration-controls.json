@@ -1390,6 +1390,10 @@
     {
       "criterion": "SYNC-TEAR-GUESTS",
       "controls": ["sync-tear-guests"]
+    },
+    {
+      "criterion": "SYNC-TEAR-CLOSE",
+      "controls": ["sync-tear-close"]
     }
   ]
 }

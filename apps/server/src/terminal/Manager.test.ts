@@ -82,6 +82,7 @@ class FakePtyProcess implements PtyAdapter.PtyProcess {
   readonly pid: number;
   writeFailure: unknown | undefined;
   resizeFailure: unknown | undefined;
+  outputOnDetach: string | undefined;
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly exitListeners = new Set<(event: PtyAdapter.PtyExitEvent) => void>();
   killed = false;
@@ -115,6 +116,7 @@ class FakePtyProcess implements PtyAdapter.PtyProcess {
   onData(callback: (data: string) => void): () => void {
     this.dataListeners.add(callback);
     return () => {
+      if (this.outputOnDetach !== undefined) callback(this.outputOnDetach);
       this.dataListeners.delete(callback);
     };
   }
@@ -1402,6 +1404,29 @@ it.layer(
       const snapshot = events.filter((event) => event.type === "snapshot").at(-1)?.snapshot;
       expect(snapshot?.history).toBe("aa😀\rEND");
       expect(snapshot?.sequence).toBe(reopened.sequence);
+    }),
+  );
+
+  it.effect("[control:sync-tear-close] orders the final output before terminal closure", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const events: Array<readonly [string, number]> = [];
+      const unsubscribe = yield* manager.subscribe((event) =>
+        Effect.sync(() => {
+          if (event.type === "output" || event.type === "closed")
+            events.push([event.type, requirePresent(event.sequence)]);
+        }),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      const snapshot = yield* manager.open(openInput());
+      const process = requirePresent(ptyAdapter.processes[0]);
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      process.outputOnDetach = "last words";
+      yield* manager.close({ threadId: "thread-1" });
+      expect(events).toEqual([
+        ["output", requirePresent(snapshot.sequence) + 1],
+        ["closed", requirePresent(snapshot.sequence) + 2],
+      ]);
     }),
   );
 
