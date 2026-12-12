@@ -4890,7 +4890,8 @@
         "SYNC-MARKUP",
         "SYNC-COMMAND",
         "SYNC-MARKDOWN",
-        "SYNC-ADDRESS-TEXT"
+        "SYNC-ADDRESS-TEXT",
+        "SYNC-COMPACT-CATALOG"
       ]
     }
   },

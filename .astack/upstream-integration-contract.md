@@ -252,3 +252,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MARKDOWN] Search the visible text of a rendered Markdown file. Keep the active result across virtual rows and restore focus on close.
 
 [criterion:SYNC-ADDRESS-TEXT] Search for address bar text with an unknown prefix.
+
+[criterion:SYNC-COMPACT-CATALOG] Keep the compact command available while the catalog loads.

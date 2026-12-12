@@ -246,7 +246,8 @@
     "apps/web/src/components/files/RenderedMarkdownFind.logic.test.ts",
     "apps/web/src/components/files/ChunkedMarkdown.test.ts",
     "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
-    "packages/shared/src/preview.test.ts"
+    "packages/shared/src/preview.test.ts",
+    "apps/server/src/ws.test.ts"
   ],
   "links": [
     {
@@ -1138,6 +1139,20 @@
     {
       "criterion": "SYNC-ADDRESS-TEXT",
       "controls": ["sync-fix-53223"]
+    },
+    {
+      "criterion": "SYNC-COMPACT-CATALOG",
+      "controls": [
+        "prune-resume-below-boundary",
+        "prune-resume-race",
+        "prune-resume-at-head",
+        "route-socket",
+        "auth-connect-snapshot",
+        "s2-auth-current-snapshots",
+        "sync-fix-50818",
+        "b03-ws-preview-profile",
+        "b02-issue-draft-ws-auth"
+      ]
     }
   ]
 }
