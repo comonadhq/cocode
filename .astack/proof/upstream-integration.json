@@ -4978,6 +4978,18 @@
     {
       "path": "packages/source-control-azure-devops/src/server/AzureDevOpsCli.ts",
       "obligation": "SYNC-FIX-50560"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestMarkdown.test.ts",
+      "obligation": "SYNC-FIX-52385"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestMarkdown.ts",
+      "obligation": "SYNC-FIX-52385"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.ts",
+      "obligation": "SYNC-FIX-52385"
     }
   ],
   "domain": {
@@ -5201,7 +5213,8 @@
         "SYNC-FIX-50882",
         "SYNC-FIX-52656",
         "SYNC-FIX-52685",
-        "SYNC-FIX-50560"
+        "SYNC-FIX-50560",
+        "SYNC-FIX-52385"
       ]
     }
   },

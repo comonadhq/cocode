@@ -281,7 +281,8 @@
     "apps/server/src/orchestration-v2/GuestShare.test.ts",
     "packages/client-runtime/src/state/filesystem.test.ts",
     "apps/server/src/git/GitManager.test.ts",
-    "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts"
+    "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts",
+    "packages/client-runtime/src/pullRequestMarkdown.test.ts"
   ],
   "links": [
     {
@@ -1425,6 +1426,10 @@
     {
       "criterion": "SYNC-FIX-50560",
       "controls": ["sync-fix-50560"]
+    },
+    {
+      "criterion": "SYNC-FIX-52385",
+      "controls": ["sync-fix-52385"]
     }
   ]
 }
