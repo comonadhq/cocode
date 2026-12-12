@@ -931,6 +931,10 @@
     {
       "criterion": "SYNC-GUEST-CLOSE",
       "controls": ["sync-guest-close-52028"]
+    },
+    {
+      "criterion": "SYNC-PACKAGE-VERSION",
+      "controls": ["sync-package-version-53936"]
     }
   ]
 }

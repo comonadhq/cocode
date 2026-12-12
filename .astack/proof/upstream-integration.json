@@ -4605,7 +4605,8 @@
         "SYNC-KEYBINDINGS",
         "SYNC-SETUP-PASTE",
         "SYNC-EFFORT",
-        "SYNC-GUEST-CLOSE"
+        "SYNC-GUEST-CLOSE",
+        "SYNC-PACKAGE-VERSION"
       ]
     }
   },
