@@ -298,3 +298,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-USAGE-MANUAL] Queue one manual read after an automatic check, including when the first check fails.
 
 [criterion:SYNC-USAGE-REFRESH] An automatic check respects the interval. A manual request joins an active quota read. A change in access replaces it.
+
+[criterion:SYNC-USAGE-WITHDRAW] When access ends, clients lose the prior quota immediately. A pending health check and a later session cannot restore it.

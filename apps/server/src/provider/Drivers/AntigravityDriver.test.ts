@@ -22,6 +22,7 @@ import * as Deferred from "effect/Deferred";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -583,8 +584,9 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
       ),
     );
+    const waiting = yield* published.pipe(Effect.forkChild({ startImmediately: true }));
     yield* Deferred.succeed(ready, undefined);
-    const [snapshot] = yield* published;
+    const [snapshot] = yield* Fiber.join(waiting);
     yield* h.refresh();
     return { h, usageHome, snapshot };
   });

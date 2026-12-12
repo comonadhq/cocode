@@ -5057,7 +5057,8 @@
         "SYNC-USAGE-REVOKE",
         "SYNC-USAGE-CONSENT",
         "SYNC-USAGE-MANUAL",
-        "SYNC-USAGE-REFRESH"
+        "SYNC-USAGE-REFRESH",
+        "SYNC-USAGE-WITHDRAW"
       ]
     }
   },

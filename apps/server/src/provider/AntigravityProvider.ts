@@ -17,7 +17,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import type { UsageRefreshReason } from "@cocode/provider-core/server/snapshot";
 import * as FiberHandle from "effect/FiberHandle";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -44,6 +43,10 @@ import {
   isCommandMissingCause,
   type ServerProviderDraft,
 } from "@cocode/provider-core/server/snapshotProbe";
+import type {
+  ManagedServerProvider,
+  UsageRefreshReason,
+} from "@cocode/provider-core/server/snapshot";
 import { resolveUsageLimitsAfterProbe } from "@cocode/provider-core/server/usageLimits";
 
 import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
@@ -323,10 +326,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   );
 
   const usageRead = yield* FiberHandle.make<void, never>();
-  const republish = yield* Deferred.make<Effect.Effect<ServerProvider>>();
+  const publisher =
+    yield* Deferred.make<Pick<ManagedServerProvider, "refresh" | "applyUsageLimits">>();
   const scope = yield* Effect.scope;
-  const republishWithHealthCheck = Deferred.await(republish).pipe(
-    Effect.flatten,
+  const republishWithHealthCheck = Deferred.await(publisher).pipe(
+    Effect.flatMap((provider) => provider.refresh),
     Effect.provideService(PublishingUsage, true),
   );
   const republishInBackground = republishWithHealthCheck.pipe(
@@ -353,7 +357,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   ) {
     if (revision !== usageAccountRevision) return;
     const probed = yield* probeUsage;
-    if (yield* applyProbedUsage(probed, revision)) yield* republishInBackground;
+    if (!(yield* applyProbedUsage(probed, revision))) return;
+    if (probed.needsUsageAccess) {
+      const provider = yield* Deferred.await(publisher);
+      if (revision === usageAccountRevision) {
+        yield* provider.applyUsageLimits({
+          checkedAt: probed.checkedAt,
+          windows: [],
+          needsUsageAccess: true,
+        });
+      }
+      return;
+    }
+    yield* republishInBackground;
   });
   const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (
     source: "health-check" | "session-start" | UsageRefreshReason,
@@ -495,7 +511,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ),
       ),
   });
-  yield* Deferred.succeed(republish, managed.refresh);
+  yield* Deferred.succeed(publisher, managed);
 
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,

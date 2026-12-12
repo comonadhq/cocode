@@ -1298,6 +1298,10 @@
         "sync-usage-registry",
         "int-claude-skills-revision"
       ]
+    },
+    {
+      "criterion": "SYNC-USAGE-WITHDRAW",
+      "controls": ["sync-usage-withdraw"]
     }
   ]
 }

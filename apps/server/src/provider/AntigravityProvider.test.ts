@@ -182,7 +182,8 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
   );
   const nextPublish = (predicate: (snapshot: ServerProvider) => boolean) =>
     Stream.toPull(provider.snapshot.streamChanges.pipe(Stream.filter(predicate))).pipe(
-      Effect.map((pull) => pull.pipe(Effect.map((snapshots) => snapshots[0]))),
+      Effect.flatMap((pull) => pull.pipe(Effect.forkChild({ startImmediately: true }))),
+      Effect.map((fiber) => Fiber.join(fiber).pipe(Effect.map((snapshots) => snapshots[0]))),
     );
   return {
     provider,
@@ -946,6 +947,56 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* harness.provider.onSessionStarted(started);
       expect((yield* republished)?.usageLimits).toEqual(failed);
     }),
+  );
+
+  it.effect(
+    "[control:sync-usage-withdraw] clears published limits during a pending health check",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 25 }],
+        } satisfies ServerProviderUsageLimits;
+        const withdrawn = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          needsUsageAccess: true,
+        } satisfies ServerProviderUsageLimits;
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
+        const first = yield* harness.nextPublish((snapshot) => snapshot.usageLimits !== undefined);
+        yield* harness.initialize;
+        expect((yield* first)?.usageLimits).toEqual(limits);
+
+        const startedCheck = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        yield* Ref.set(
+          harness.probe,
+          Deferred.succeed(startedCheck, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(initializeResult),
+          ),
+        );
+        const check = yield* harness.provider.snapshot.refresh.pipe(Effect.forkChild);
+        yield* Deferred.await(startedCheck);
+        const denied = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.needsUsageAccess === true,
+        );
+        yield* Ref.set(usage, withdrawn);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect((yield* denied)?.usageLimits).toEqual(withdrawn);
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
+        const session = yield* harness.nextPublish(
+          (snapshot) =>
+            snapshot.workspaceSnapshots?.some(
+              (workspace) => workspace.cwd === "/after-revocation",
+            ) === true,
+        );
+        yield* harness.provider.onSessionStarted(started, "/after-revocation");
+        expect((yield* session)?.usageLimits).toEqual(withdrawn);
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* Fiber.join(check)).usageLimits).toEqual(withdrawn);
+      }),
   );
 
   it.effect("an explicit usage refresh follows usage access without waiting out the throttle", () =>
