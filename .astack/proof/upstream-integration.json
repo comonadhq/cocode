@@ -4866,6 +4866,10 @@
     {
       "path": "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts",
       "obligation": "SYNC-AGY-AUDIO"
+    },
+    {
+      "path": "apps/server/src/workflows/workflow.ts",
+      "obligation": "SYNC-FIX-51573"
     }
   ],
   "domain": {
@@ -5063,7 +5067,8 @@
         "SYNC-USAGE-MANUAL",
         "SYNC-USAGE-REFRESH",
         "SYNC-USAGE-WITHDRAW",
-        "SYNC-AGY-AUDIO"
+        "SYNC-AGY-AUDIO",
+        "SYNC-FIX-51573"
       ]
     }
   },

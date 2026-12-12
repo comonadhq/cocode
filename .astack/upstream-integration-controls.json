@@ -1307,6 +1307,10 @@
     {
       "criterion": "SYNC-AGY-AUDIO",
       "controls": ["sync-agy-audio"]
+    },
+    {
+      "criterion": "SYNC-FIX-51573",
+      "controls": ["sync-fix-51573"]
     }
   ]
 }
