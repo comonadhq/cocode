@@ -6,7 +6,10 @@ import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
 
 type Intake = ReturnType<typeof useComposerAttachmentIntake>;
 
-function intakeWithOneSlot(pathResult: "inserted" | "failed" | "unavailable") {
+function intakeWithOneSlot(
+  pathResult: "inserted" | "failed" | "unavailable",
+  fileStagingLimit = 2 * 1024 ** 3,
+) {
   const files: string[] = [];
   const paths: string[] = [];
   const errors: string[] = [];
@@ -23,7 +26,7 @@ function intakeWithOneSlot(pathResult: "inserted" | "failed" | "unavailable") {
         projectSelectionRequired: false,
         questionAttachmentTarget: null,
         attachmentTargetKey: "direct-upload",
-        fileStagingLimit: 2 * 1024 ** 3,
+        fileStagingLimit,
         promptRef: { current: "" },
         composerImagesRef: { current: [] },
         composerFilesRef: { current: [] },
@@ -69,6 +72,20 @@ it.each(["inserted", "failed", "unavailable"] as const)(
     expect(errors).toEqual([]);
   },
 );
+
+it("[control:sync-upload-51627-10a670] stages a saved recording above 50 MiB only on a direct route without local file access", async () => {
+  const recording = new File([new Uint8Array(50 * 1024 ** 2 + 1)], "capture.webm", {
+    type: "video/webm",
+  });
+  const direct = intakeWithOneSlot("unavailable");
+  expect(await (await direct.intake).addComposerAttachments([recording])).toBe(true);
+  expect(direct.files).toEqual(["capture.webm"]);
+  expect(direct.errors).toEqual([]);
+  const relay = intakeWithOneSlot("unavailable", 50 * 1024 ** 2);
+  expect(await (await relay.intake).addComposerAttachments([recording])).toBe(false);
+  expect(relay.files).toEqual([]);
+  expect(relay.errors).toEqual(["'capture.webm' exceeds the 50 MB attachment limit."]);
+});
 
 it("[control:sync-upload-slots] keeps the last slot for a valid file after an image exceeds the compression limit", async () => {
   const { intake, files, errors } = intakeWithOneSlot("unavailable");

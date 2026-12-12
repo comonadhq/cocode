@@ -306,7 +306,8 @@
         "compat-upload-expiry",
         "sync-upload-route",
         "sync-upload-reuse",
-        "sync-upload-slots"
+        "sync-upload-slots",
+        "sync-upload-51627-10a670"
       ]
     },
     {
