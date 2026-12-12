@@ -134,7 +134,8 @@
     "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
     "apps/mobile/src/lib/reserved-regions.test.ts",
     "apps/server/src/provider/userInputAttachments.test.ts",
-    "apps/web/src/components/chat/preparingComposerImages.test.ts"
+    "apps/web/src/components/chat/preparingComposerImages.test.ts",
+    "packages/shared/src/fileLinks.test.ts"
   ],
   "links": [
     {
@@ -369,7 +370,7 @@
     },
     {
       "criterion": "SYNC-LINK",
-      "controls": ["sync-link-52646", "sync-link-52679", "sync-link-53159"]
+      "controls": ["sync-link-52646", "sync-link-52679", "sync-link-53159", "sync-link-50409"]
     },
     {
       "criterion": "SYNC-QUEUE",

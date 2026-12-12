@@ -3746,6 +3746,14 @@
     {
       "path": "apps/web/src/components/chat/preparingComposerImages.ts",
       "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "packages/shared/src/fileLinks.test.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/shared/src/fileLinks.ts",
+      "obligation": "SYNC-LINK"
     }
   ],
   "domain": {
