@@ -4150,6 +4150,26 @@
     {
       "path": "packages/shared/src/projectMonogram.ts",
       "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectCommands.test.ts",
+      "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectCommands.ts",
+      "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "apps/web/src/components/ProjectMonogram.tsx",
+      "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "apps/web/src/projectIconOptions.test.ts",
+      "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "apps/web/src/projectIconOptions.ts",
+      "obligation": "SYNC-MONOGRAM"
     }
   ],
   "domain": {

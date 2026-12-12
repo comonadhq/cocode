@@ -1,9 +1,11 @@
+import { countProjectMonogramGraphemes } from "@cocode/shared/projectMonogram";
 import { ProjectMonogramText } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 
 import { lucideIconNames } from "./lib/lucideIconByName";
 export { PROJECT_ICON_COLORS, projectIconColorClassName } from "./projectIconColors";
 
+const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const isProjectMonogramText = Schema.is(ProjectMonogramText);
 
 const POPULAR_PROJECT_ICONS: ReadonlyArray<string> = [
@@ -75,8 +77,7 @@ export function filterProjectIconNames(query: string): ReadonlyArray<string> {
 // The server also rejects monograms longer than two graphemes (ProjectCommands.ts).
 export function isValidProjectMonogram(text: string): boolean {
   if (!isProjectMonogramText(text)) return false;
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
-  return Array.from(segments).length <= 2;
+  return countProjectMonogramGraphemes(text, monogramSegmenter) <= 2;
 }
 
 export function firstEmoji(value: string): string | null {

@@ -185,7 +185,8 @@
     "apps/web/src/components/projectScriptEditor.browser.test.tsx",
     "packages/shared/src/changedFileKind.test.ts",
     "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
-    "packages/shared/src/projectMonogram.test.ts"
+    "packages/shared/src/projectMonogram.test.ts",
+    "apps/web/src/projectIconOptions.test.ts"
   ],
   "links": [
     {
@@ -742,7 +743,7 @@
     },
     {
       "criterion": "SYNC-MONOGRAM",
-      "controls": ["sync-monogram-50316", "sync-monogram-53056"]
+      "controls": ["sync-monogram-50316", "sync-monogram-53056", "sync-monogram-50730"]
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { projectMonogram } from "./projectMonogram.ts";
+import { countProjectMonogramGraphemes, projectMonogram } from "./projectMonogram.ts";
 
 describe("projectMonogram", () => {
   it("uses two letters for Latin names", () => {
@@ -72,5 +72,40 @@ describe("projectMonogram", () => {
   it("[control:sync-monogram-50316] shows a lone Tibetan stack once", () => {
     expect(projectMonogram("སྒྲ")).toBe("སྒྲ");
     expect(projectMonogram("སྐ")).toBe("སྐ");
+  });
+});
+
+describe("countProjectMonogramGraphemes", () => {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+  it("counts each conjunct as one grapheme where ICU splits it", () => {
+    expect(countProjectMonogramGraphemes("\u0C95\u0CCD\u0CB7\u0C95\u0CCD\u0CB7", segmenter)).toBe(
+      2,
+    );
+    expect(countProjectMonogramGraphemes("\u0A15\u0A4D\u0A38\u0A15\u0A4D\u0A38", segmenter)).toBe(
+      2,
+    );
+    expect(
+      countProjectMonogramGraphemes("\u0D9A\u0DCA\u200D\u0DC2\u0D9A\u0DCA\u200D\u0DC2", segmenter),
+    ).toBe(2);
+    expect(countProjectMonogramGraphemes("\u0D9A\u200D\u0DCA\u0DC2", segmenter)).toBe(1);
+    expect(countProjectMonogramGraphemes("\u0CB8\u0CCD\u0CA4\u0CCD\u0CB0\u0CC0", segmenter)).toBe(
+      1,
+    );
+    expect(countProjectMonogramGraphemes("\u{11315}\u{1134D}\u{11337}", segmenter)).toBe(1);
+  });
+
+  it("counts Burmese vowel and tone signs with their letter", () => {
+    expect(countProjectMonogramGraphemes("ကားခါ", segmenter)).toBe(2);
+  });
+
+  it("counts Thai and Lao sara am after NFKC with its letter", () => {
+    expect(countProjectMonogramGraphemes("ทำง".normalize("NFKC"), segmenter)).toBe(2);
+    expect(countProjectMonogramGraphemes("ຄຳນ".normalize("NFKC"), segmenter)).toBe(2);
+  });
+
+  it("still counts separate letters", () => {
+    expect(countProjectMonogramGraphemes("\u0C95\u0C95\u0C95", segmenter)).toBe(3);
+    expect(countProjectMonogramGraphemes("ABC", segmenter)).toBe(3);
   });
 });

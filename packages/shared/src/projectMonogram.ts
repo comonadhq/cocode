@@ -38,6 +38,27 @@ const WORD = new RegExp(
   "gu",
 );
 
+const taiThamStack = new RegExp(TAI_THAM_STACK, "gu");
+const CONJUNCT_CLUSTER = new RegExp(
+  `([\\p{L}\\p{N}]\\p{M}*)(?:(?:${CONJUNCT})(?:(?!${CONJUNCT})\\p{M})*)+`,
+  "gu",
+);
+
+const EXCLUDED_SPACING_MARKS =
+  /[\u102B\u102C\u1038\u1062-\u1064\u1067-\u106D\u1083\u1087-\u108C\u108F\u109A-\u109C\u1A61\u1A63\u1A64\uAA7B\uAA7D\u{11720}\u{11721}]/gu;
+
+export function countProjectMonogramGraphemes(text: string, segmenter: Intl.Segmenter): number {
+  return Array.from(
+    segmenter.segment(
+      text
+        .replace(taiThamStack, "$1")
+        .replace(CONJUNCT_CLUSTER, "$1")
+        .replace(EXCLUDED_SPACING_MARKS, "")
+        .replace(/(?<=[\u0E4D\u0ECD])[\u0E32\u0EB2]/gu, ""),
+    ),
+  ).length;
+}
+
 function splitGlyphs(value: string) {
   return value.match(GLYPH) ?? [];
 }

@@ -52,6 +52,28 @@ const failureOf = (result: ReturnType<typeof plan>) => {
 };
 
 describe("planProjectCommand", () => {
+  it("accepts two complete monogram initials and rejects a third", () => {
+    const update = (text: string) =>
+      plan(
+        {
+          type: "project.meta.update",
+          commandId: CommandId.make("cmd-icon"),
+          projectId,
+          projectIcon: { kind: "monogram", text, color: "blue" },
+        },
+        { project: row() },
+      );
+    assert.deepEqual(payloadOf(update("ಕ್ಷಕ್ಷ")).projectIcon, {
+      kind: "monogram",
+      text: "ಕ್ಷಕ್ಷ",
+      color: "blue",
+    });
+    assert.equal(
+      failureOf(update("ಕ್ಷಕ್ಷಕ")).message,
+      "Project command invariant failed (project.meta.update): Project monograms must contain at most two characters.",
+    );
+  });
+
   it("keeps the first pin and archive time, and clears both on undo", () => {
     const earlier = "2025-12-01T00:00:00.000Z";
     const update = (project: ProjectRow, change: { pinned?: boolean; archived?: boolean }) =>
