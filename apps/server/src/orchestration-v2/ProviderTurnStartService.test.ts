@@ -2208,6 +2208,7 @@ effectIt.effect.each([
 
       if ("expected" in scenario) {
         const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
+        expect(start.providerTurnOrdinal).toBe(evidence === "unsent" ? 2 : 3);
         expect(start.resume).toBe(scenario.expected === "");
         expect(start.message.text).toBe(scenario.expected);
         expect(start.message.attachments).toEqual(
