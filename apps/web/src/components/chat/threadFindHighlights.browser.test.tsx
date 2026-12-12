@@ -53,6 +53,13 @@ it("reads collapsed spaces as shown for file find and highlights the original te
   );
 });
 
+it("[control:sync-markdown-52381] excludes the hidden heading from mounted file matches", () => {
+  const container = row('<h2 class="sr-only">Footnotes</h2><p>Footnotes live here.</p>');
+  expect(collectFindRuns(container, "file").map((run) => run.text)).toEqual([
+    "Footnotes live here.",
+  ]);
+});
+
 function Highlights(props: Parameters<typeof useThreadFindHighlights>[0]) {
   useThreadFindHighlights(props);
   return null;

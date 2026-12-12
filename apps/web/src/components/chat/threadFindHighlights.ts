@@ -72,7 +72,10 @@ export function collectFindRuns(scope: Element, target: "thread" | "file" = "thr
   const visit = (node: Node, inPre = false) => {
     const element = node instanceof (view?.Element ?? Element) ? node : null;
     if (element?.matches("svg")) return;
-    if (element?.matches(`${THREAD_FIND_IGNORE_SELECTOR}, [role="toolbar"]`)) {
+    if (
+      element?.matches(`${THREAD_FIND_IGNORE_SELECTOR}, [role="toolbar"]`) ||
+      (target === "file" && element?.classList.contains("sr-only"))
+    ) {
       flush();
       return;
     }
