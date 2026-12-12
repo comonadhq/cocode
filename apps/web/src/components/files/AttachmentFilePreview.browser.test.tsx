@@ -632,6 +632,42 @@ it.each([
   expect(status()).toContain(label);
 });
 
+it("finds text in a rendered Markdown attachment while focus is on the panel header", async () => {
+  const file = new Blob(
+    ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
+    { type: "text/markdown" },
+  );
+  await using screen = await render(
+    <div data-preview-panel-mode="inline">
+      <AttachmentFilePreview
+        name="notes.md"
+        mimeType={file.type}
+        sizeBytes={file.size}
+        file={file}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("A second quartermaster waits.")).toBeVisible();
+  const header = screen.getByRole("button", { name: "Show markdown source" });
+  const button = header.element();
+  if (button instanceof HTMLElement) button.focus();
+  await expect.element(header).toHaveFocus();
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  const find = screen.getByRole("searchbox", { name: "Find in file" });
+  await expect.element(find).toHaveFocus();
+  await userEvent.keyboard("quartermaster");
+  const active = () =>
+    [...(CSS.highlights.get("cocode-file-find-active") ?? [])].map((range) => range.toString());
+  await vi.waitFor(() => expect(active()).toEqual(["quartermaster"]));
+  await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("1/2");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("2/2");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(find).not.toBeInTheDocument();
+  expect(active()).toEqual([]);
+  expect(CSS.highlights.get("cocode-file-find")?.size).toBe(0);
+});
+
 it.each(["archive", "sqlite"] as const)(
   "reauthorizes and retries a failed %s attachment",
   async (kind) => {

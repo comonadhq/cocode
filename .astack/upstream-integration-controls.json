@@ -242,7 +242,8 @@
     "packages/client-runtime/src/state/archivedThreads.test.ts",
     "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
     "packages/client-runtime/src/work-log/embeddedScripts.test.ts",
-    "apps/web/src/components/chat/turnDetailAnnouncement.test.ts"
+    "apps/web/src/components/chat/turnDetailAnnouncement.test.ts",
+    "apps/web/src/components/files/RenderedMarkdownFind.logic.test.ts"
   ],
   "links": [
     {
@@ -1115,6 +1116,10 @@
         "sync-command-web",
         "sync-command-ios"
       ]
+    },
+    {
+      "criterion": "SYNC-MARKDOWN",
+      "controls": ["sync-markdown-50872"]
     }
   ]
 }

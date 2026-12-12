@@ -4670,6 +4670,26 @@
     {
       "path": "apps/web/src/components/chat/turnDetailAnnouncement.ts",
       "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.tsx",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/files/RenderedMarkdownFind.logic.test.ts",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/files/RenderedMarkdownFind.logic.ts",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/files/RenderedMarkdownFind.tsx",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/index.css",
+      "obligation": "SYNC-MARKDOWN"
     }
   ],
   "domain": {
@@ -4840,7 +4860,8 @@
         "SYNC-RTF",
         "SYNC-ODF",
         "SYNC-MARKUP",
-        "SYNC-COMMAND"
+        "SYNC-COMMAND",
+        "SYNC-MARKDOWN"
       ]
     }
   },
