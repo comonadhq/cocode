@@ -763,13 +763,20 @@ const NON_ASCII = /[\u0080-\uffff]/;
 const MESSAGE_WORD_START_LENGTH = 4;
 const MESSAGE_PREFIX = 0.8;
 
+function skipAccentsBack(text: string, from: number): number {
+  let position = from;
+  while (position > 0 && COMBINING_ACCENT.test(text.charAt(position))) position--;
+  return position;
+}
+
 function startsWordAt(text: string, index: number): boolean {
   const character = text[index]!;
   // A token that opens with punctuation (such as ".ts") brings its own boundary.
   if (!ALPHANUMERIC.test(character) && !SYMBOL.test(character)) return true;
+  const previousIndex = skipAccentsBack(text, index - 1);
   return isWordStart(
-    text[index - 2] ?? "",
-    text[index - 1] ?? "",
+    text[skipAccentsBack(text, previousIndex - 1)] ?? "",
+    text[previousIndex] ?? "",
     character,
     text[skipAccents(text, index + 1)] ?? "",
   );
