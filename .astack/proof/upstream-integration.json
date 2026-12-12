@@ -4302,6 +4302,14 @@
     {
       "path": "apps/web/src/lib/diffRendering.ts",
       "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
+      "obligation": "SYNC-ENV-NAMES"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironmentLabel.ts",
+      "obligation": "SYNC-ENV-NAMES"
     }
   ],
   "domain": {

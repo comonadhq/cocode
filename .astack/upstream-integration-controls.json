@@ -204,7 +204,8 @@
     "apps/server/src/workspace/WorkspaceEntries.test.ts",
     "packages/provider-acp/src/server/elicitationForm.test.ts",
     "apps/web/src/components/settings/settingsScopeAxis.test.ts",
-    "apps/web/src/lib/diffRendering.test.ts"
+    "apps/web/src/lib/diffRendering.test.ts",
+    "apps/server/src/environment/ServerEnvironmentLabel.test.ts"
   ],
   "links": [
     {
@@ -822,7 +823,7 @@
     },
     {
       "criterion": "SYNC-ENV-NAMES",
-      "controls": ["sync-env-names-51897"]
+      "controls": ["sync-env-names-51897", "sync-env-names-52827"]
     }
   ]
 }
