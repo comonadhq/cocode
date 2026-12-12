@@ -4688,7 +4688,8 @@
         "SYNC-MATCH-COUNT",
         "SYNC-THEME-JSONC",
         "SYNC-STOP-CLICK",
-        "SYNC-MINI-PLAYER"
+        "SYNC-MINI-PLAYER",
+        "SYNC-NESTED-COPY"
       ]
     }
   },

@@ -991,6 +991,10 @@
     {
       "criterion": "SYNC-MINI-PLAYER",
       "controls": ["sync-mini-player-52861"]
+    },
+    {
+      "criterion": "SYNC-NESTED-COPY",
+      "controls": ["sync-nested-copy-52658"]
     }
   ]
 }
