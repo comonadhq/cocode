@@ -44,3 +44,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WAIT] Only a wait that needs a person raises an input alert. A fresh mark can wake a snoozed thread. Clearing a mark keeps the task running.
 
 [criterion:SYNC-PAIR] An approved device can explicitly pair with a compatible host. Route removal and account changes cannot revive a saved session.
+
+[criterion:SYNC-IOS-FILTER] Filters keep separate projects and machine identities, including older environments.

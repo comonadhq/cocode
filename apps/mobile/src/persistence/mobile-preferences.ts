@@ -16,6 +16,7 @@ import {
   IssueInvolvement,
   IssueListSort,
   IssueListState,
+  ProjectId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
@@ -63,6 +64,8 @@ export const IssueSavedView = Schema.Struct({
   involvement: IssueInvolvement,
   sort: IssueListSort,
   labels: Schema.Array(Schema.String),
+  projectId: Schema.optional(ProjectId),
+  projectEnvironmentId: Schema.optional(EnvironmentId),
   assignee: Schema.NullOr(
     Schema.Struct({ login: Schema.String, name: Schema.NullOr(Schema.String) }),
   ),

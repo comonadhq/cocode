@@ -47,7 +47,8 @@
     "apps/server/src/auth/EnvironmentAuth.test.ts",
     "packages/client-runtime/src/connection/onboarding.test.ts",
     "packages/client-runtime/src/connection/registry.test.ts",
-    "packages/client-runtime/src/authorization/layer.test.ts"
+    "packages/client-runtime/src/authorization/layer.test.ts",
+    "packages/client-runtime/src/issueList.test.ts"
   ],
   "links": [
     {
@@ -221,6 +222,10 @@
         "auth-connect-wait-reexchange",
         "sync-pair-renew"
       ]
+    },
+    {
+      "criterion": "SYNC-IOS-FILTER",
+      "controls": ["sync-ios-project"]
     }
   ]
 }

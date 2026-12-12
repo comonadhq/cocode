@@ -2062,6 +2062,26 @@
     {
       "path": "packages/client-runtime/src/connection/credentialStore.ts",
       "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssuesScreen.tsx",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/issueListFilters.ts",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/issueSavedViews.ts",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "packages/client-runtime/src/issueList.test.ts",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "packages/client-runtime/src/issueList.ts",
+      "obligation": "SYNC-IOS-FILTER"
     }
   ],
   "domain": {
@@ -2130,7 +2150,8 @@
         "SYNC-NOTICE",
         "SYNC-UPLOAD",
         "SYNC-WAIT",
-        "SYNC-PAIR"
+        "SYNC-PAIR",
+        "SYNC-IOS-FILTER"
       ]
     }
   },
