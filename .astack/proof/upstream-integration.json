@@ -3846,6 +3846,10 @@
     {
       "path": "apps/web/src/components/chat/chatCanvasLayout.ts",
       "obligation": "SYNC-FIT-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/files/documentPreviewXml.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
