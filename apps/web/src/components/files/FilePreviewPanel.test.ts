@@ -603,6 +603,41 @@ describe("document preview contents", () => {
         `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`,
       );
 
+  async function epubTitles(label: string, heading: string) {
+    const document = (body: string) =>
+      `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>${body}</body></html>`;
+    const archive = new JSZip()
+      .file(
+        "META-INF/container.xml",
+        '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+      )
+      .file(
+        "book.opf",
+        `<package><manifest>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+          <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+          <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>`,
+      )
+      .file(
+        "nav.xhtml",
+        document(`<nav epub:type="toc"><ol><li><a href="a.xhtml">${label}</a></li></ol></nav>`),
+      )
+      .file("a.xhtml", document("<p>First</p>"))
+      .file("b.xhtml", document(`<h1>${heading}</h1>`));
+    const book = await openEpub(archive);
+    return { contents: book.contents, page: await book.page(1) };
+  }
+
+  it("[control:sync-epub-reader-52660] reads line breaks and image labels in EPUB headings", async () => {
+    const { contents, page } = await epubTitles(
+      "Chapter One<br/>The Beginning",
+      '<img alt="Prologue"/><br/>The Storm',
+    );
+    expect.soft(contents).toEqual([{ index: 0, title: "Chapter One The Beginning" }]);
+    expect.soft(page.title).toBe("Prologue The Storm");
+  });
+
   it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
     const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
     const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");
