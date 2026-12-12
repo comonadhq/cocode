@@ -847,6 +847,7 @@ function splitFirstShellCommand(command: string): ShellCommandSplit {
     }
 
     const isDoubleOperator =
+      (character === ";" && command[index + 1] === "&") ||
       (character === "&" && command[index + 1] === "&") ||
       (character === "|" && (command[index + 1] === "|" || command[index + 1] === "&"));
     const isRedirectionAmpersand =
@@ -1850,8 +1851,8 @@ export function commandHighlightLanguage(command: string): "powershell" | "shell
 
 function isPowerShellScript(command: string): boolean {
   let rest: string | null = command.trim();
-  if (/^&(?!>)\s*\S/u.test(rest)) return true;
   for (let segment = 0; rest && segment < MAX_COMMAND_SEGMENTS; segment += 1) {
+    if (/^&(?!>)\s*\S/u.test(rest)) return true;
     const { firstCommand, remainingCommand } = splitFirstShellCommand(rest);
     const statement = firstCommand.trim();
     if (

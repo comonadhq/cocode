@@ -314,6 +314,11 @@ describe("commandHighlightLanguage", () => {
     ["&'C:\\tools\\run.ps1'", "powershell"],
     ["&>/dev/null npm test", "shellscript"],
     ["&>>build.log make", "shellscript"],
+    ["cd C:\\repo; & ./build.ps1", "powershell"],
+    ["cd C:\\repo\n&'C:\\tools\\build.ps1'", "powershell"],
+    ["cd repo; &>log make", "shellscript"],
+    ["case $x in a) echo a;& b) echo b;; esac", "shellscript"],
+    ["case $x in a) echo a;;& b) echo b;; esac", "shellscript"],
   ] as const)("[control:sync-text-50376] detects %s as %s", (command, language) => {
     expect(commandHighlightLanguage(command)).toBe(language);
   });
