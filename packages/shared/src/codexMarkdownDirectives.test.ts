@@ -8,6 +8,7 @@ import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
 } from "./codexMarkdownDirectives.ts";
+import { chatDirectiveParser } from "./markdownPipeline.ts";
 import { parseMarkdownFileLink } from "./markdownLinks.ts";
 
 interface TestNode {
@@ -112,7 +113,17 @@ describe("native Markdown adapters", () => {
     ).toBe("- Prepare print version\n- Review **document**");
   });
 
-  it("splits artifact cards from surrounding native Markdown", () => {
+  it("[control:sync-find-53478-offsets] splits artifact cards from surrounding native Markdown", () => {
+    expect(
+      splitCodexArtifactTemplateMarkdown(`\uFEFF${ARTIFACT_TEMPLATE}\n\nAfter`).map((segment) => [
+        segment.kind,
+        segment.sourceOffset,
+      ]),
+    ).toEqual([
+      ["markdown", 0],
+      ["artifact-template", 1],
+      ["markdown", 1 + ARTIFACT_TEMPLATE.length],
+    ]);
     expect(splitCodexArtifactTemplateMarkdown(`Before\n\n${ARTIFACT_TEMPLATE}\n\nAfter`)).toEqual([
       { kind: "markdown", markdown: "Before\n\n", sourceOffset: 0 },
       {
@@ -144,4 +155,19 @@ describe("directive copy adapter", () => {
       "Created [report.xlsx](<outputs/report.xlsx>).\n\nHello World (Document template)\n\n- Prepare print version",
     );
   });
+});
+
+it("[control:sync-find-53478-citation] renders citations where chat does with gfm, and as written in native footnote code", () => {
+  const citation = ':codex-file-citation{path="src/app.ts" line_range_start="12"}';
+  const link = "[app.ts](<src/app.ts#L12>)";
+  const gfm = (markdown: string) =>
+    renderCodexInlineDirectivesAsMarkdown(markdown, chatDirectiveParser);
+  const footnote = `[^1]: Summary\n\n    Updated ${citation}.`;
+  expect(gfm(footnote)).toBe(`[^1]: Summary\n\n    Updated ${link}.`);
+  expect(renderCodexInlineDirectivesAsMarkdown(footnote)).toBe(footnote);
+  expect(gfm(`\uFEFF参考 https://example.com。${citation}`)).toBe(
+    `\uFEFF参考 https://example.com。${link}`,
+  );
+  const code = `[^1]: Summary\n\n        code ${citation}`;
+  expect(gfm(code)).toBe(code);
 });

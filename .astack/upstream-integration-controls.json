@@ -257,7 +257,8 @@
     "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
     "apps/web/src/components/guest/guestStream.logic.test.ts",
     "apps/server/src/serverSettings.test.ts",
-    "packages/shared/src/markdownPipeline.test.ts"
+    "packages/shared/src/markdownPipeline.test.ts",
+    "packages/shared/src/codexMarkdownDirectives.test.ts"
   ],
   "links": [
     {
@@ -1239,6 +1240,10 @@
         "sync-find-51477-terminal",
         "sync-find-51477"
       ]
+    },
+    {
+      "criterion": "SYNC-FIND-53478",
+      "controls": ["sync-find-53478-offsets", "sync-find-53478-citation", "sync-find-53478"]
     }
   ]
 }

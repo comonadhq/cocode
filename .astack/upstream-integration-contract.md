@@ -286,3 +286,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIND-51740] Keep unmatched parentheses out of quoted links.
 
 [criterion:SYNC-FIND-51477] Select the full search phrase across spaces.
+
+[criterion:SYNC-FIND-53478] Distinguish file citations in footnotes.

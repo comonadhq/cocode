@@ -541,7 +541,7 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
 
 function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Root> {
   return (tree, file) => {
-    const source = String(file);
+    const source = String(file).replace(/^\uFEFF/, "");
     if (!SCRIPT_PUNCTUATION.test(source)) return;
     const visit = (node: RootContent) => {
       if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") {
@@ -555,6 +555,13 @@ function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Roo
     tree.children.forEach(visit);
   };
 }
+
+export const chatDirectiveParser = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkEndAutolinksAtScriptPunctuation)
+  .use(remarkCodexDirectives)
+  .freeze();
 
 function remarkLinkAbsoluteFilePaths(): Transformer<Root> {
   return (tree) => {

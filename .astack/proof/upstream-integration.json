@@ -4782,6 +4782,14 @@
     {
       "path": "packages/shared/src/markdownPipeline.ts",
       "obligation": "SYNC-FIND-51740"
+    },
+    {
+      "path": "packages/shared/src/codexMarkdownDirectives.test.ts",
+      "obligation": "SYNC-FIND-53478"
+    },
+    {
+      "path": "packages/shared/src/codexMarkdownDirectives.ts",
+      "obligation": "SYNC-FIND-53478"
     }
   ],
   "domain": {
@@ -4971,7 +4979,8 @@
         "SYNC-FIND-50187",
         "SYNC-FIND-52381",
         "SYNC-FIND-51740",
-        "SYNC-FIND-51477"
+        "SYNC-FIND-51477",
+        "SYNC-FIND-53478"
       ]
     }
   },

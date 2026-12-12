@@ -42,6 +42,7 @@ import {
   CHAT_MARKDOWN_REMARK_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
+  chatDirectiveParser,
   chatMarkdownImageSource,
   decodeMarkdownLinkEscapes,
   type ChatMarkdownImageProperties,
@@ -139,9 +140,9 @@ function markdownThreadFindText(
     : processor;
   const tree = renderer.runSync(renderer.parse(markdown), markdown);
   const paths = [
-    ...extractMarkdownLinkHrefs(renderCodexInlineDirectivesAsMarkdown(markdown)).map((href) =>
-      encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), true),
-    ),
+    ...extractMarkdownLinkHrefs(
+      renderCodexInlineDirectivesAsMarkdown(markdown, chatDirectiveParser),
+    ).map((href) => encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), true)),
     ...extractInlineCodeSpans(markdown).flatMap((span) => inlineCodeFilePathCandidate(span) ?? []),
   ].flatMap((href) => {
     const resolved = resolveMarkdownFileLink(href, cwd);
