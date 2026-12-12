@@ -186,6 +186,23 @@ export function resolveSpeechVocabulary(input: {
   return { speechCustomWords, speechHints };
 }
 
+export function encodeSpeechPcm16(pcm: Float32Array): Uint8Array<ArrayBuffer> {
+  const samples = new Int16Array(pcm.length);
+  for (const [index, value] of pcm.entries()) {
+    const sample = Math.max(-1, Math.min(1, value));
+    samples[index] = Math.round(sample < 0 ? sample * 32768 : sample * 32767);
+  }
+  return new Uint8Array(samples.buffer);
+}
+
+export function speechPcm16ToFloat32(bytes: Uint8Array): Float32Array<ArrayBuffer> {
+  const aligned = bytes.byteOffset % 2 === 0 ? bytes : Uint8Array.from(bytes);
+  const samples = new Int16Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 2);
+  const pcm = new Float32Array(samples.length);
+  for (const [index, sample] of samples.entries()) pcm[index] = sample / 32768;
+  return pcm;
+}
+
 /** Binary requests contain a four-byte JSON length, UTF-8 options, then unencoded PCM. */
 export function encodeSpeechPcmRequest(
   pcm: Uint8Array,

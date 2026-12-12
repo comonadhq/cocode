@@ -84,6 +84,7 @@ type HookInput = {
   readonly disabled?: boolean | undefined;
 
   readonly offerSetup?: boolean | undefined;
+  readonly readsActivity?: boolean | undefined;
 
   readonly cleanup?: boolean | undefined;
   readonly readDraft: () => DraftInput;
@@ -199,7 +200,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const activity = useVoiceInputSessionActivity(
-    input.presented === false ? null : session,
+    input.presented === false || input.readsActivity === false ? null : session,
     input.ownerKey,
   );
   const state = owns ? snapshot.state : IDLE_VOICE_STATE;
@@ -302,6 +303,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
+        partialText: current.input.readsActivity !== false,
       };
     };
     const startContext = readContext();
