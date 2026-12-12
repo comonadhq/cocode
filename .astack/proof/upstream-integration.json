@@ -4740,7 +4740,8 @@
         "SYNC-VIDEO-CLOSE",
         "SYNC-SETTINGS-SEARCH",
         "SYNC-VIEWPORT-EDIT",
-        "SYNC-WEB-LINK-HOST"
+        "SYNC-WEB-LINK-HOST",
+        "SYNC-SCRIPT-EDIT"
       ]
     }
   },

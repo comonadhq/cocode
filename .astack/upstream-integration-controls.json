@@ -1029,6 +1029,10 @@
     {
       "criterion": "SYNC-WEB-LINK-HOST",
       "controls": ["sync-web-link-host-51812"]
+    },
+    {
+      "criterion": "SYNC-SCRIPT-EDIT",
+      "controls": ["sync-script-edit-52462"]
     }
   ]
 }

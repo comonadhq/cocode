@@ -1,6 +1,6 @@
 import "~/index.css";
 import { act, render, type Screen } from "../../test/render";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, type ProjectScript } from "@cocode/contracts";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -106,5 +106,44 @@ describe("project action editor delete", () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
     await expect.element(page.getByText('Delete action "Test"?')).toBeVisible();
+  });
+});
+
+describe("project action editor removed elsewhere", () => {
+  it("[control:sync-script-edit-52462] does not save over an action re-added elsewhere with the same name", async () => {
+    setup();
+    await using screen = await render(null);
+    const request: ProjectScriptEditorRequest = {
+      scriptId: "build",
+      initial: { ...EMPTY_PROJECT_SCRIPT_INPUT, name: "Build", command: "bun run build" },
+    };
+    const show = (scripts: ProjectScript[]) =>
+      screen.rerender(
+        <StrictMode>
+          <ProjectScriptEditorDialog
+            environmentId={EnvironmentId.make("test")}
+            request={request}
+            scripts={scripts}
+            onSubmit={onSubmit}
+            onClose={onClose}
+            onDelete={onDelete}
+          />
+        </StrictMode>,
+      );
+    const build = (command: string): ProjectScript => ({
+      id: "build",
+      name: "Build",
+      command,
+      icon: "build",
+      runOnWorktreeCreate: false,
+    });
+    await show([build("bun run build")]);
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await show([]);
+    await show([build("bun run build:prod")]);
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await expect.element(page.getByText("Script not found.")).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
