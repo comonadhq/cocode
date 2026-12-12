@@ -3658,6 +3658,14 @@
     {
       "path": "packages/shared/src/socketFrameParts.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellStream.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellStream.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {

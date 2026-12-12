@@ -26,6 +26,7 @@ import {
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
+  shellStreamItemsFromResumeSnapshot,
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
   toShellApplicationEvent,
@@ -557,6 +558,39 @@ describe("dedupeShellEnrichment", () => {
     snapshot: { ...emptyShellSnapshot, projects: [project] },
   };
   const marked = { ...initial, resolvedRepositoryIdentityRoots: [project.workspaceRoot] };
+
+  it("[control:sync-cost-48467-d15339] sends resolved identities once on open and still confirms cleared identities and resumes", () => {
+    const resolved = {
+      ...project,
+      id: ProjectId.make("project-b"),
+      workspaceRoot: "/workspace/b",
+      repositoryIdentity: {
+        canonicalKey: "github.com/test/repo",
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "origin",
+          remoteUrl: "https://github.com/test/repo.git",
+        },
+      },
+    };
+    const snapshot = { ...emptyShellSnapshot, projects: [project, resolved] };
+    const input = { snapshot, resolvedRepositoryIdentityRoots: [resolved.workspaceRoot] };
+    const authoritative = { kind: "snapshot", snapshot };
+    expect(shellStreamItemsFromInitialSnapshot(input)).toEqual([authoritative]);
+    expect(
+      shellStreamItemsFromInitialSnapshot({
+        snapshot,
+        resolvedRepositoryIdentityRoots: [project.workspaceRoot, resolved.workspaceRoot],
+      }),
+    ).toEqual([authoritative, marked]);
+    expect(shellStreamItemsFromResumeSnapshot(input)).toEqual([
+      {
+        kind: "snapshot",
+        snapshot: { ...emptyShellSnapshot, projects: [resolved] },
+        resolvedRepositoryIdentityRoots: [resolved.workspaceRoot],
+      },
+    ]);
+  });
 
   it.effect(
     "keeps initial/resume resolution and real changes but drops sequence-only repeats",

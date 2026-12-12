@@ -748,20 +748,21 @@ export function shellStreamItemsFromInitialSnapshot(input: {
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
     return [authoritative];
   }
+  const resolved = new Set<string>();
+  const missing = new Set<string>();
+  for (const project of input.snapshot.projects) {
+    const roots = project.repositoryIdentity == null ? missing : resolved;
+    roots.add(project.workspaceRoot);
+  }
+  const rootsToClear = input.resolvedRepositoryIdentityRoots.filter(
+    (root) => !resolved.has(root) || missing.has(root),
+  );
   return [
     authoritative,
-    {
-      kind: "snapshot" as const,
-      snapshot: {
-        ...input.snapshot,
-        projects: input.snapshot.projects.filter((project) =>
-          input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
-        ),
-        threads: [],
-        archivedThreads: [],
-      },
-      resolvedRepositoryIdentityRoots: [...new Set(input.resolvedRepositoryIdentityRoots)],
-    },
+    ...shellStreamItemsFromResumeSnapshot({
+      snapshot: input.snapshot,
+      resolvedRepositoryIdentityRoots: rootsToClear,
+    }),
   ];
 }
 
@@ -769,9 +770,20 @@ export function shellStreamItemsFromResumeSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
 }): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
-  return shellStreamItemsFromInitialSnapshot(input).filter(
-    (item) => item.resolvedRepositoryIdentityRoots !== undefined,
-  );
+  const roots = new Set(input.resolvedRepositoryIdentityRoots);
+  if (roots.size === 0) return [];
+  return [
+    {
+      kind: "snapshot" as const,
+      snapshot: {
+        ...input.snapshot,
+        projects: input.snapshot.projects.filter((project) => roots.has(project.workspaceRoot)),
+        threads: [],
+        archivedThreads: [],
+      },
+      resolvedRepositoryIdentityRoots: [...roots],
+    },
+  ];
 }
 
 const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
