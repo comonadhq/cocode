@@ -648,6 +648,19 @@ describe("document preview contents", () => {
     );
   });
 
+  it("[control:sync-odf-52340] isolates ODT frames inside links and spans from paragraph marks", async () => {
+    const html = await odfPage(
+      "odt",
+      `<text:p text:style-name="Bold">A<text:a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#B">link${frame}more</text:a><text:span text:style-name="Emphasis">${frame}</text:span>end</text:p>` +
+        `<text:p text:style-name="Bold"><text:span>Before${frame}after</text:span></text:p>`,
+      boldParagraph + emphasis,
+    );
+    expect(html).toBe(
+      "<p><strong><u>A</u><u>link</u></strong><p>Inside</p><strong><u>more</u></strong><span><p>Inside</p></span><strong><u>end</u></strong></p>" +
+        "<p><span><strong><u>Before</u></strong><p>Inside</p><strong><u>after</u></strong></span></p>",
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

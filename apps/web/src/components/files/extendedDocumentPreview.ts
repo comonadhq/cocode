@@ -112,17 +112,15 @@ function odfStyle(
     position === "super" ? 1 : position === "sub" ? -1 : Number.parseFloat(position ?? "");
   const script: "sup" | "sub" | null | undefined =
     position === undefined ? undefined : offset > 0 ? "sup" : offset < 0 ? "sub" : null;
-  const marks = [
-    ...(/^(?:bold|[6-9]00)$/.test(found["fo:font-weight"] ?? "") ? ["strong"] : []),
-    ...(on(found["fo:font-style"]) ? ["em"] : []),
-  ];
+  const weight = found["fo:font-weight"];
   return {
-    marks,
+    bold: weight === undefined ? undefined : /^(?:bold|[6-9]00)$/.test(weight),
+    italic: on(found["fo:font-style"]),
     hidden: found["text:display"] === undefined ? undefined : found["text:display"] === "none",
     underline: on(found["style:text-underline-style"]),
     strike: on(found["style:text-line-through-style"]),
     script,
-    normalWeight: /^(?:normal|400)$/.test(found["fo:font-weight"] ?? ""),
+    normalWeight: /^(?:normal|400)$/.test(weight ?? ""),
     normalStyle: found["fo:font-style"] === "normal",
   };
 }
@@ -141,7 +139,16 @@ interface OdfStyles {
   readonly definitions: Map<string, XmlNode>;
   readonly hiddenLayers: ReadonlySet<string>;
 }
+function containsOdfDrawing(node: XmlNode): boolean {
+  return (
+    node.name.startsWith("draw:") ||
+    ((node.name === "text:span" || node.name === "text:a") &&
+      node.children.some(containsOdfDrawing))
+  );
+}
 interface OdfDecorations {
+  readonly bold?: boolean;
+  readonly italic?: boolean;
   readonly underline: boolean;
   readonly strike: boolean;
   readonly script: "sup" | "sub" | null;
@@ -263,13 +270,11 @@ async function odfHtml(
   const childHidden = resolvedStyle?.hidden ?? hidden;
   const style = node.name === "text:h" ? undefined : resolvedStyle;
   const inherited = drawing && node.name !== "draw:text-box" ? noDecorations : decorations;
-  const childDecorations = style
-    ? {
-        underline: style.underline ?? inherited.underline,
-        strike: style.strike ?? inherited.strike,
-        script: style.script === undefined ? inherited.script : style.script,
-      }
-    : inherited;
+  const childDecorations = {
+    underline: style?.underline ?? inherited.underline,
+    strike: style?.strike ?? inherited.strike,
+    script: style?.script === undefined ? inherited.script : style.script,
+  };
   const repeatedRow =
     node.name === "table:table-row"
       ? Number(node.attrs["table:number-rows-repeated"]) > 1
@@ -292,16 +297,22 @@ async function odfHtml(
               !!level.attrs["style:num-format"],
           )
       : undefined;
-  const marks = node.name === "text:span" && childHidden ? [] : (style?.marks ?? []);
+  const bold = style?.bold ?? inherited.bold ?? false;
+  const italic = style?.italic ?? inherited.italic ?? false;
   const wrap = (run: string) => {
-    if (!run || !marks.length) return run;
-    const marked = marks.reduceRight((html, mark) => `<${mark}>${html}</${mark}>`, run);
+    if (!run || (!bold && !italic) || (node.name === "text:span" && childHidden)) return run;
+    const emphasis = italic ? `<em>${run}</em>` : run;
+    const marked = bold ? `<strong>${emphasis}</strong>` : emphasis;
     reserveMarkup(marked.length - run.length);
     return marked;
   };
   let content = "";
   let run = "";
-  for (const child of node.children) {
+  const children = inline
+    ? node.children.flatMap((item) => (item.name === "text:a" ? item.children : [item]))
+    : node.children;
+  for (const child of children) {
+    const split = inline && (bold || italic) && containsOdfDrawing(child);
     const html = await odfHtml(
       child,
       archive,
@@ -312,9 +323,11 @@ async function odfHtml(
       numberingLevel !== undefined,
       listEnds,
       childHidden,
-      childDecorations,
+      split && child.name === "text:span"
+        ? { ...childDecorations, bold, italic }
+        : childDecorations,
     );
-    if (inline && child.name.startsWith("draw:") && html) {
+    if (split && html) {
       content += wrap(run) + html;
       run = "";
     } else run += html;
