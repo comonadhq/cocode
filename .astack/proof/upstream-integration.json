@@ -3394,6 +3394,18 @@
     {
       "path": "apps/server/src/preview/ServerBrowserPage.ts",
       "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "package.json",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "scripts/whats-new-clip.test.ts",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "scripts/whats-new-clip.ts",
+      "obligation": "SYNC-CLIP"
     }
   ],
   "domain": {

@@ -102,7 +102,8 @@
     "apps/web/src/components/composerContextPresentation.test.ts",
     "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
     "apps/server/src/preview/ServerBrowser.test.ts",
-    "apps/server/src/preview/ServerBrowserPage.test.ts"
+    "apps/server/src/preview/ServerBrowserPage.test.ts",
+    "scripts/whats-new-clip.test.ts"
   ],
   "links": [
     {
@@ -423,7 +424,8 @@
         "b03-server-profile-resolution",
         "int-browser-title",
         "b04-server-cli",
-        "sync-clip-52993-ca0db8"
+        "sync-clip-52993-ca0db8",
+        "sync-clip-52993-a79f39"
       ]
     }
   ]
