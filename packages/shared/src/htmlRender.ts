@@ -1,3 +1,4 @@
+import { graphemePrefix } from "./String.ts";
 import * as Predicate from "effect/Predicate";
 import {
   COCODE_DARK_THEME_COLORS,
@@ -344,10 +345,7 @@ interface HtmlRenderImage {
 function readHtmlRenderImage(src: unknown, name: unknown): HtmlRenderImage | undefined {
   if (typeof src !== "string" || !/^(?:https?:\/\/|data:image\/)/i.test(src)) return undefined;
   const trimmed = typeof name === "string" ? name.trim() : "";
-  // The page sends any alt text; never end the label on half an emoji.
-  const last = trimmed.charCodeAt(HTML_RENDER_MAX_TITLE_LENGTH - 1);
-  const end = HTML_RENDER_MAX_TITLE_LENGTH - (last >= 0xd800 && last <= 0xdbff ? 1 : 0);
-  const label = trimmed.slice(0, end);
+  const label = graphemePrefix(trimmed, HTML_RENDER_MAX_TITLE_LENGTH);
   return { src, name: label || "Image" };
 }
 
