@@ -3586,6 +3586,42 @@
     {
       "path": "apps/server/src/socketHeartbeat.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/integration/transferBudgetV2.integration.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadStream.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadStream.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/WireProjection.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/WireProjection.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadStream.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadStream.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads-sync.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.test.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {

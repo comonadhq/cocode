@@ -118,7 +118,8 @@
     "apps/web/src/rightPanelStore.test.ts",
     "packages/client-runtime/src/state/shell-sync.test.ts",
     "apps/server/src/socketHeartbeat.test.ts",
-    "apps/server/src/workflows/Workflows.test.ts"
+    "apps/server/src/workflows/Workflows.test.ts",
+    "apps/server/src/orchestration-v2/ThreadStream.test.ts"
   ],
   "links": [
     {
@@ -489,7 +490,8 @@
         "sync-cost-49808-e418d7",
         "post-140-shell-cursor",
         "sync-cost-48440-070486",
-        "sync-cost-49953-93d527"
+        "sync-cost-49953-93d527",
+        "sync-cost-48441-f98c02"
       ]
     }
   ]

@@ -4,11 +4,16 @@ import {
   isQueuedProviderThreadPlaceholder,
 } from "@cocode/contracts";
 import type {
+  MessageId,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadTextDelta,
   OrchestrationV2TurnItem,
+  PlanId,
+  TurnItemId,
 } from "@cocode/contracts";
+import type * as DateTime from "effect/DateTime";
 import {
   restoreSubagentBodies,
   restoreTurnItemBodies,
@@ -487,4 +492,180 @@ export function applyOrchestrationV2ProjectionEvent(
     case "context-transfer.updated":
       return { ...base, contextTransfers: upsertEntity(base.contextTransfers, event.payload) };
   }
+}
+
+function applyTurnItemTextDelta(
+  projection: OrchestrationV2ThreadProjection,
+  input: {
+    readonly id: TurnItemId;
+    readonly expectedType: "any" | "assistant_message" | "proposed_plan";
+    readonly expectedRecordId?: MessageId | PlanId;
+    readonly offset: number;
+    readonly chunk: string;
+    readonly occurredAt: DateTime.Utc;
+    readonly updatedAt: DateTime.Utc;
+    readonly done?: true;
+  },
+  options?: ApplyOrchestrationV2ProjectionEventOptions,
+): OrchestrationV2ThreadProjection | null {
+  const itemIndex = projection.turnItems.findLastIndex((entry) => entry.id === input.id);
+  const existing = projection.turnItems[itemIndex];
+  if (existing === undefined) return null;
+  if (
+    existing.type !== "assistant_message" &&
+    existing.type !== "reasoning" &&
+    existing.type !== "proposed_plan"
+  ) {
+    return null;
+  }
+  if (input.expectedType !== "any" && existing.type !== input.expectedType) {
+    return null;
+  }
+  if (
+    input.expectedType === "assistant_message" &&
+    existing.type === "assistant_message" &&
+    existing.messageId !== input.expectedRecordId
+  ) {
+    return null;
+  }
+  if (
+    input.expectedType === "proposed_plan" &&
+    existing.type === "proposed_plan" &&
+    existing.planId !== input.expectedRecordId
+  ) {
+    return null;
+  }
+  if (!existing.streaming || existing.status !== "running") return null;
+
+  const previousText = existing.type === "proposed_plan" ? existing.markdown : existing.text;
+  if (previousText.length !== input.offset) return null;
+
+  const nextText = `${previousText}${input.chunk}`;
+  const nextStatus = input.done === true ? ("completed" as const) : existing.status;
+  const nextStreaming = input.done === true ? false : existing.streaming;
+  const nextCompletedAt = input.done === true ? input.updatedAt : existing.completedAt;
+  const nextItem: OrchestrationV2TurnItem =
+    existing.type === "proposed_plan"
+      ? {
+          ...existing,
+          status: nextStatus,
+          streaming: nextStreaming,
+          completedAt: nextCompletedAt,
+          markdown: nextText,
+          updatedAt: input.updatedAt,
+        }
+      : {
+          ...existing,
+          status: nextStatus,
+          streaming: nextStreaming,
+          completedAt: nextCompletedAt,
+          text: nextText,
+          updatedAt: input.updatedAt,
+        };
+
+  const partialTimeline = options?.partialTimeline === true;
+  const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
+  const turnItems = replaceProjectionArrayItem(projection.turnItems, itemIndex, nextItem);
+  const next = { ...projection, updatedAt: input.occurredAt, turnItems };
+  return {
+    ...next,
+    visibleTurnItems: shouldShowLocalTurnItem(next, nextItem)
+      ? upsertVisibleTurnItem(next, nextItem, partialTimeline, latestLocalTurnOrdinal)
+      : removeVisibleItem(next.visibleTurnItems, nextItem.id),
+  };
+}
+
+export function applyOrchestrationV2ThreadTextDelta(
+  projection: OrchestrationV2ThreadProjection | null,
+  delta: OrchestrationV2ThreadTextDelta,
+  options?: ApplyOrchestrationV2ProjectionEventOptions,
+): OrchestrationV2ThreadProjection | null {
+  if (projection === null) return null;
+  switch (delta.target) {
+    case "message": {
+      const messageIndex = projection.messages.findLastIndex((entry) => entry.id === delta.id);
+      const existing = projection.messages[messageIndex];
+      if (existing === undefined) return null;
+      if (!existing.streaming || existing.text.length !== delta.offset) return null;
+      const messageUpdatedAt = delta.updatedAt ?? delta.occurredAt;
+      const nextMessage = {
+        ...existing,
+        text: `${existing.text}${delta.chunk}`,
+        updatedAt: messageUpdatedAt,
+        streaming: delta.done === true ? false : existing.streaming,
+      };
+      const messages = replaceProjectionArrayItem(projection.messages, messageIndex, nextMessage);
+      const nextProjection: OrchestrationV2ThreadProjection = {
+        ...projection,
+        updatedAt: delta.occurredAt,
+        messages,
+      };
+      if (delta.mirrorItemId === undefined) return nextProjection;
+      return applyTurnItemTextDelta(
+        nextProjection,
+        {
+          id: delta.mirrorItemId,
+          expectedType: "assistant_message",
+          expectedRecordId: delta.id,
+          offset: delta.offset,
+          chunk: delta.chunk,
+          occurredAt: delta.occurredAt,
+          updatedAt: delta.mirrorUpdatedAt ?? messageUpdatedAt,
+          ...(delta.done === true ? { done: true as const } : {}),
+        },
+        options,
+      );
+    }
+    case "turn-item":
+      return applyTurnItemTextDelta(
+        projection,
+        {
+          id: delta.id,
+          expectedType: "any",
+          offset: delta.offset,
+          chunk: delta.chunk,
+          occurredAt: delta.occurredAt,
+          updatedAt: delta.updatedAt ?? delta.occurredAt,
+          ...(delta.done === true ? { done: true as const } : {}),
+        },
+        options,
+      );
+    case "plan": {
+      const planIndex = projection.plans.findLastIndex((entry) => entry.id === delta.id);
+      const existing = projection.plans[planIndex];
+      if (existing === undefined) return null;
+      if (
+        existing.kind !== "proposed_plan" ||
+        (existing.status !== "draft" && existing.status !== "active") ||
+        existing.markdown.length !== delta.offset
+      ) {
+        return null;
+      }
+      const nextPlan = {
+        ...existing,
+        markdown: `${existing.markdown}${delta.chunk}`,
+      };
+      const plans = replaceProjectionArrayItem(projection.plans, planIndex, nextPlan);
+      const nextProjection: OrchestrationV2ThreadProjection = {
+        ...projection,
+        updatedAt: delta.occurredAt,
+        plans,
+      };
+      if (delta.mirrorItemId === undefined) return nextProjection;
+      return applyTurnItemTextDelta(
+        nextProjection,
+        {
+          id: delta.mirrorItemId,
+          expectedType: "proposed_plan",
+          expectedRecordId: delta.id,
+          offset: delta.offset,
+          chunk: delta.chunk,
+          occurredAt: delta.occurredAt,
+          updatedAt: delta.mirrorUpdatedAt ?? delta.occurredAt,
+        },
+        options,
+      );
+    }
+  }
+  return delta satisfies never;
 }

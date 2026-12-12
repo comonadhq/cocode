@@ -148,6 +148,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const lastSubscribeAfterSequence = yield* Ref.make<number | undefined>(undefined);
   const lastRequestCompletionMarker = yield* Ref.make(false);
   const lastAcceptBoundedSnapshot = yield* Ref.make<true | undefined>(undefined);
+  const lastAcceptTextDeltas = yield* Ref.make<true | undefined>(undefined);
   const lastAcceptCompactTurnItems = yield* Ref.make<true | undefined>(undefined);
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
   const savedThreads = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
@@ -171,6 +172,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
       readonly requestCompletionMarker?: true;
       readonly acceptBoundedSnapshot?: true;
       readonly acceptCompactTurnItems?: true;
+      readonly acceptTextDeltas?: true;
     }) =>
       Stream.unwrap(
         Effect.all([
@@ -178,6 +180,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
           Ref.set(lastRequestCompletionMarker, input.requestCompletionMarker === true),
           Ref.set(lastAcceptBoundedSnapshot, input.acceptBoundedSnapshot),
           Ref.set(lastAcceptCompactTurnItems, input.acceptCompactTurnItems),
+          Ref.set(lastAcceptTextDeltas, input.acceptTextDeltas),
         ]).pipe(
           Effect.andThen(SubscriptionRef.updateAndGet(subscriptionCount, (count) => count + 1)),
           Effect.map(
@@ -311,6 +314,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     lastRequestCompletionMarker,
     lastAcceptBoundedSnapshot,
     lastAcceptCompactTurnItems,
+    lastAcceptTextDeltas,
     supervisorState,
     supervisorSession,
     savedThreads,
@@ -1344,6 +1348,43 @@ describe("EnvironmentThreads", () => {
           mode === "retry" ? [prompt.id, message.id, activity.id] : [message.id, activity.id],
         );
         expect(Option.getOrThrow(complete.data).turnItems).toHaveLength(mode === "retry" ? 3 : 2);
+      }),
+  );
+
+  it.effect(
+    "requests a snapshot after missing text and switches to full events on a second mismatch",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ cached: BASE_PROJECTION, completionMarker: true });
+        yield* awaitSubscriptionCount(h, 1);
+        expect(yield* Ref.get(h.lastAcceptTextDeltas)).toBe(true);
+        expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        const delta = {
+          kind: "text-delta",
+          sequence: CACHED_SNAPSHOT_SEQUENCE + 2,
+          target: "message",
+          id: MessageId.make("missing"),
+          occurredAt: v2Now,
+          offset: 3,
+          chunk: "lo",
+        } as const;
+        for (const attempt of [2, 3]) {
+          yield* Queue.offerAll(h.inputs, [delta, titleUpdated("Too late", 10), synchronized()]);
+          yield* awaitSubscriptionCount(h, attempt);
+          expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBeUndefined();
+          expect(yield* Ref.get(h.lastAcceptTextDeltas)).toBe(attempt === 2 ? true : undefined);
+          const pending = yield* SubscriptionRef.get(h.threadState);
+          expect(pending.status).not.toBe("live");
+          expect(Option.getOrThrow(pending.data).thread.title).toBe("Cached thread");
+        }
+        yield* Queue.offerAll(h.inputs, [
+          snapshot(BASE_PROJECTION, 10),
+          titleUpdated("Restored", 11),
+          synchronized(),
+        ]);
+        const repaired = yield* awaitThreadState(h.observed, (state) => state.status === "live");
+        expect(repaired.sequence).toBe(11);
+        expect(Option.getOrThrow(repaired.data).thread.title).toBe("Restored");
       }),
   );
 

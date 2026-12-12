@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   CheckpointId,
   CheckpointRef,
@@ -489,5 +490,45 @@ describe("live body deduper", () => {
   it("ships a reply whole when its message arrives after it", () => {
     const first = reply(1, "a");
     expect([first, message(2, "a")].map(makeLiveBodyDeduper())[0]).toBe(first);
+  });
+
+  it("tracks message text-deltas so a subsequent fallback reply still omits duplicated text", () => {
+    const dedupe = makeLiveBodyDeduper();
+    const delta: OrchestrationV2ThreadStreamItem = {
+      kind: "text-delta",
+      sequence: 2,
+      target: "message",
+      id: messageId,
+      offset: 3,
+      chunk: "lo!",
+      occurredAt: at,
+      done: true,
+    };
+    const fallbackReply = reply(3, "Hello!");
+    const delivered = [message(1, "Hel"), delta, fallbackReply].map(dedupe);
+
+    expect(delivered[1]).toBe(delta);
+    expect(payloadOf(requirePresent(delivered[2]))).toEqual({
+      ...fallbackReply.event.payload,
+      text: "",
+      textOmitted: true,
+    });
+  });
+
+  it("forgets tracked message text if a text-delta offset mismatches", () => {
+    const dedupe = makeLiveBodyDeduper();
+    const mismatched: OrchestrationV2ThreadStreamItem = {
+      kind: "text-delta",
+      sequence: 2,
+      target: "message",
+      id: messageId,
+      offset: 99,
+      chunk: "!",
+      occurredAt: at,
+    };
+    const fallbackReply = reply(3, "Hel");
+    const delivered = [message(1, "Hel"), mismatched, fallbackReply].map(dedupe);
+
+    expect(delivered[2]).toBe(fallbackReply);
   });
 });
