@@ -16,7 +16,7 @@ Run [Muse Code](https://dev.meta.ai/docs/muse-code) on your CoCode server. Muse 
 ## Models, permissions, and limitations
 
 - **Models**: Reported by Muse on the host (refresh provider status after config changes). If a listed model fails with an access error, pick another or add an allowed ID under **Custom models**.
-- **Permission modes**: Supports **Supervised** and **Full access** only (**Auto** and **Auto-accept edits** are unavailable).
+- Select **Auto** to use the Muse reviewer when your installation and managed policy permit it. If the reviewer is unavailable at startup, select **Supervised** to review actions yourself. **Full access** runs without prompts. Muse does not support **Auto-accept edits**.
 - **Skills**: Muse loads its own skills (`muse skills` on the host); they do not appear in the composer's `$` menu.
 - **Forks & rewind**: Forking starts a new session with copied conversation context; conversation rewind is not supported.
 - **CoCode tools**: Muse can use CoCode's MCP tools when reachable (turns continue without them if unavailable).

@@ -12,11 +12,15 @@ import { COMPACT_SLASH_COMMAND } from "@cocode/provider-core/server/snapshotProb
 import { checkMuseProviderStatus } from "./status.ts";
 
 const settings = Schema.decodeSync(MuseSettings);
-const makeHost = (catalog: Record<string, unknown>) => {
+const makeHost = (catalog: Record<string, unknown>, profiles?: ReadonlyArray<unknown>) => {
   const host: MuseSdkHost = {
     initializeResult: { grantedCapabilities: [] },
     connection: {
-      request: vi.fn(async () => catalog),
+      request: vi.fn(async (method: string) => {
+        if (method === "model/list") return catalog;
+        if (method === "permissionProfile/list" && profiles) return { profiles };
+        throw new Error("Method not found");
+      }),
       command: vi.fn(async () => ({})),
       mintCommandId: () => "test-command",
       onNotification: () => {},
@@ -85,6 +89,7 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
         async () => host,
       );
       expect(snapshot.status).toBe("ready");
+      expect(snapshot.supportedRuntimeModes).toEqual(["approval-required", "full-access"]);
       expect(snapshot.message).toBeUndefined();
       expect(snapshot.slashCommands).toEqual([COMPACT_SLASH_COMMAND]);
       expect(snapshot.auth).toEqual({ status: "unknown" });
@@ -104,6 +109,34 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
       expect(host.connection.request).toHaveBeenCalledWith("model/list", {});
       expect(host.connection.command).not.toHaveBeenCalled();
       expect(host.close).toHaveBeenCalledOnce();
+    }),
+  );
+
+  it.effect("[control:sync-muse] offers Auto only when Muse admits its automatic reviewer", () =>
+    Effect.gen(function* () {
+      const binaryPath = yield* fakeCli();
+      const auto = { profileId: ":auto-review", reviewerAuthority: "autoReview", available: true };
+      for (const [profile, modes] of [
+        [auto, ["approval-required", "auto", "full-access"]],
+        [
+          { ...auto, available: false, unavailableReasons: ["managedExcluded"] },
+          ["approval-required", "full-access"],
+        ],
+        [{ ...auto, reviewerAuthority: "human" }, ["approval-required", "full-access"]],
+      ] as const) {
+        const host = makeHost(metaCatalog, [profile]);
+        const snapshot = yield* checkMuseProviderStatus(
+          settings({ enabled: true, binaryPath }),
+          undefined,
+          undefined,
+          async (options) =>
+            options.experimentalApi && options.sessionLogging ? host : makeHost(metaCatalog),
+        );
+        expect(snapshot.status).toBe("ready");
+        expect(snapshot.supportedRuntimeModes).toEqual(modes);
+        expect(host.connection.command).not.toHaveBeenCalled();
+        expect(host.close).toHaveBeenCalledOnce();
+      }
     }),
   );
 });

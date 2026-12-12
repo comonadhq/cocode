@@ -158,6 +158,42 @@
     {
       "path": "packages/provider-fx/src/server/status.ts",
       "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "docs/user/permission-modes.md",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "docs/user/providers-muse.md",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/adapter.test.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/adapter.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/modelCatalog.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/protocol.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/sdk.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/status.test.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-muse/src/server/status.ts",
+      "obligation": "SYNC-PROVIDER"
     }
   ],
   "domain": {

@@ -64,6 +64,7 @@ export type MuseItem = typeof MuseItem.Type;
 export const MuseSessionResult = Schema.Struct({
   session: Schema.Struct({
     sessionId: NonEmptyString,
+    permissionState: Schema.optional(Schema.Unknown),
     modelId: Schema.optional(Schema.NullOr(Schema.String)),
     activeTurnId: Schema.optional(Schema.NullOr(Schema.String)),
   }),

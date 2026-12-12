@@ -54,6 +54,11 @@ const MUSE_PROVIDER = ProviderDriverKind.make("muse");
 const INSTANCE_ID = ProviderInstanceId.make("muse_work");
 const THREAD_ID = ThreadId.make("thread-muse-test");
 const MODEL = "muse-spark-1.3-contributor";
+const activeAutoReviewer = {
+  profileId: ":auto-review",
+  reviewerAuthority: "autoReview",
+  reviewerAttached: true,
+};
 const museSettings = Schema.decodeSync(MuseSettings)({ enabled: true });
 const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
@@ -94,7 +99,7 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
   const closing = pendingPromise<void>();
   let closeCount = 0;
   let closeGate: Promise<void> | undefined;
-  let onProcessExit: MuseSdkHostOptions["onProcessExit"];
+  let hostOptions: MuseSdkHostOptions | undefined;
   let history: MuseItem[] = [];
   const responses = new Map<
     string,
@@ -115,7 +120,14 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
       case "session/read":
         sessionId = String(call.params.sessionId);
         return {
-          session: { sessionId, modelId: MODEL, activeTurnId: null },
+          session: {
+            sessionId,
+            modelId: MODEL,
+            activeTurnId: null,
+            ...(hostOptions?.experimentalApi && call.params.permissionProfile === ":auto-review"
+              ? { permissionState: activeAutoReviewer }
+              : {}),
+          },
           history: { items: history },
         };
       case "turn/start":
@@ -160,10 +172,10 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
     calls,
     closeCount: () => closeCount,
     closing: closing.promise,
-    observeProcessExit: (callback: MuseSdkHostOptions["onProcessExit"]) => {
-      onProcessExit = callback;
+    configureHost: (options: MuseSdkHostOptions) => {
+      hostOptions = options;
     },
-    exitProcess: () => Effect.sync(() => onProcessExit?.({ code: 1, signal: null })),
+    exitProcess: () => Effect.sync(() => hostOptions?.onProcessExit?.({ code: 1, signal: null })),
     holdClose: (gate: Promise<void>) => {
       closeGate = gate;
     },
@@ -217,7 +229,7 @@ const makeHarness = Effect.fnUntraced(function* (
     environment: { PATH: "/fake/bin" },
     createHost: async (options) => {
       const selected = hostCount++ === 0 ? fake : (replacement ?? fake);
-      selected.observeProcessExit(options.onProcessExit);
+      selected.configureHost(options);
       return selected.host;
     },
     ...overrides,
@@ -416,6 +428,8 @@ describe("MuseAdapterV2", () => {
     Effect.gen(function* () {
       for (const [runtimeMode, profile, approvalMode] of [
         ["approval-required", ":ask-me", "promptUnmatched"],
+        ["auto-accept-edits", ":ask-me", "promptUnmatched"],
+        ["auto", ":auto-review", "promptUnmatched"],
         ["full-access", ":unrestricted", "allowAll"],
       ] as const) {
         const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -434,6 +448,37 @@ describe("MuseAdapterV2", () => {
         assert.strictEqual(resumed.params.permissionProfile, profile);
         const mode = yield* saved.takeCall("session/setApprovalMode");
         assert.strictEqual(mode.params.mode, approvalMode);
+      }
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses Auto when the resumed host cannot confirm an active reviewer", () =>
+    Effect.gen(function* () {
+      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        ...runtimePolicy,
+        runtimeMode: "auto",
+      });
+      for (const permissionState of [
+        undefined,
+        { ...activeAutoReviewer, reviewerAttached: false },
+      ]) {
+        const fake = yield* makeFakeMuse();
+        fake.queueResponse("session/resume", { session: { sessionId: "saved", permissionState } });
+        const error = yield* makeHarness(
+          fake,
+          INSTANCE_ID,
+          "saved",
+          undefined,
+          undefined,
+          policy,
+        ).pipe(Effect.flip);
+        assert.instanceOf(error, ProviderAdapter.ProviderAdapterEnsureThreadError);
+        assert.instanceOf(error.cause, ProviderAdapter.ProviderAdapterProtocolError);
+        assert.equal(error.cause.detail, "Muse did not confirm an active Auto reviewer");
+        assert.deepStrictEqual(
+          fake.calls.map((call) => call.method),
+          ["session/resume"],
+        );
       }
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );

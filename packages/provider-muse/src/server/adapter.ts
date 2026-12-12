@@ -71,6 +71,7 @@ import {
 } from "./usageLimits.ts";
 import {
   createMuseSdkHostEffect,
+  isActiveAutoReview,
   MuseSdkError,
   museApprovalMode,
   museCanonicalPath,
@@ -1818,6 +1819,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               cwd,
               environment,
               runtimeMode: input.runtimePolicy.runtimeMode,
+              experimentalApi: input.runtimePolicy.runtimeMode === "auto",
               onProcessExit: (exit) => {
                 Deferred.doneUnsafe(processExited, Effect.succeed(exit));
               },
@@ -1992,6 +1994,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           );
           if (result.session.sessionId !== nativeSessionId)
             return yield* protocolError("Muse returned a different session identity");
+          if (
+            args.runtimePolicy.runtimeMode === "auto" &&
+            !isActiveAutoReview(result.session.permissionState)
+          )
+            return yield* protocolError("Muse did not confirm an active Auto reviewer");
           if (result.history?.noneReason === "projectionUnavailable")
             return yield* protocolError(
               "Muse cannot stream this session because its live view is unavailable",

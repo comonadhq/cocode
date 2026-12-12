@@ -56,6 +56,7 @@ export interface MuseSdkHostOptions {
   readonly environment?: NodeJS.ProcessEnv;
   readonly runtimeMode?: RuntimeMode;
   readonly readOnly?: boolean;
+  readonly experimentalApi?: boolean;
   /** Read-only generation needs session logging for turn/item notifications. */
   readonly sessionLogging?: boolean;
   readonly signal?: AbortSignal;
@@ -138,10 +139,22 @@ export function museApprovalMode(runtimeMode: RuntimeMode) {
   return runtimeMode === "full-access" ? "allowAll" : "promptUnmatched";
 }
 
-// Select explicitly; Muse defaults may let an AI reviewer decide approvals.
 export function musePermissionProfile(runtimeMode: RuntimeMode) {
-  return runtimeMode === "full-access" ? ":unrestricted" : ":ask-me";
+  if (runtimeMode === "full-access") return ":unrestricted";
+  return runtimeMode === "auto" ? ":auto-review" : ":ask-me";
 }
+
+const autoReviewer = {
+  profileId: Schema.Literal(musePermissionProfile("auto")),
+  reviewerAuthority: Schema.Literal("autoReview"),
+};
+
+export const isAvailableAutoReview = Schema.is(
+  Schema.Struct({ ...autoReviewer, available: Schema.Literal(true) }),
+);
+export const isActiveAutoReview = Schema.is(
+  Schema.Struct({ ...autoReviewer, reviewerAttached: Schema.Literal(true) }),
+);
 
 export function museServeArgs(
   options: Pick<MuseSdkHostOptions, "readOnly" | "sessionLogging" | "runtimeMode">,
@@ -157,10 +170,13 @@ export function museServeArgs(
   return args;
 }
 
-export function museInitializeParams(readOnly = false) {
+export function museInitializeParams(readOnly = false, experimentalApi = false) {
   return {
     clientInfo: { name: "cocode", title: "CoCode", version: "1" },
-    capabilities: { requestedCapabilities: readOnly ? [] : ["sessionMcp"] },
+    capabilities: {
+      requestedCapabilities: readOnly ? [] : ["sessionMcp"],
+      ...(experimentalApi ? { experimentalApi: true } : {}),
+    },
   };
 }
 
@@ -201,7 +217,7 @@ export async function createMuseSdkHost(
   timer.unref();
   try {
     const host = await Promise.race([
-      handshake.initialize(museInitializeParams(options.readOnly)),
+      handshake.initialize(museInitializeParams(options.readOnly, options.experimentalApi)),
       interrupted,
     ]);
     if (host.initializeResult.schema?.version !== 1) {

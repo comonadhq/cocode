@@ -10,7 +10,8 @@
     "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
     "apps/server/src/cli/thread.test.ts",
     "apps/server/src/provider/codexModelCatalog.test.ts",
-    "packages/provider-fx/src/server/status.test.ts"
+    "packages/provider-fx/src/server/status.test.ts",
+    "packages/provider-muse/src/server/status.test.ts"
   ],
   "links": [
     {
@@ -57,7 +58,7 @@
     },
     {
       "criterion": "SYNC-PROVIDER",
-      "controls": ["sync-codex", "sync-fx"]
+      "controls": ["sync-codex", "sync-fx", "sync-muse"]
     }
   ]
 }
