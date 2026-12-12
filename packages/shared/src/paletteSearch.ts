@@ -320,12 +320,13 @@ function matchToken(
       // "cocode", ".ts" whole in "index.ts" but a prefix in "parser.tsx".
       const whole =
         end >= field.text.length ||
-        field.wordStarts[end] === 1 ||
-        !ALPHANUMERIC.test(field.text.charAt(end));
+        (!marksContinueWord(field.text, end) &&
+          (field.wordStarts[end] === 1 || !ALPHANUMERIC.test(field.text.charAt(end))));
       let runEnd = index + token.length;
       for (
         let at = end;
-        at < field.text.length && ALPHANUMERIC.test(field.text.charAt(at));
+        at < field.text.length &&
+        (ALPHANUMERIC.test(field.text.charAt(at)) || marksContinueWord(field.text, at));
         runEnd++
       )
         at = field.accented ? skipAccents(field.text, at + 1) : at + 1;

@@ -31,7 +31,7 @@ function rankTitles(query: string, threads: ReadonlyArray<ThreadSearchSubject>):
 }
 
 describe("scoreThreadSearch", () => {
-  it("ranks whole words over prefixes over newer mid-word matches", () => {
+  it("[control:sync-text-50771] ranks whole words over prefixes over newer mid-word matches", () => {
     expect(
       rankTitles("auth", [
         thread("Fix oauth redirect", { activityAt: NOW }),
@@ -39,6 +39,9 @@ describe("scoreThreadSearch", () => {
         thread("Share auth across worktrees"),
       ]),
     ).toEqual(["Share auth across worktrees", "Authentication cleanup", "Fix oauth redirect"]);
+    expect(
+      rankTitles("किताब", [thread("मेरी किताबें", { activityAt: NOW }), thread("मेरी किताब")]),
+    ).toEqual(["मेरी किताब", "मेरी किताबें"]);
     expect(
       rankTitles("share auth", [
         thread("Share authentication cleanup", {
