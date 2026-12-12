@@ -4434,6 +4434,14 @@
     {
       "path": "apps/server/src/device/sshDeviceScript.ts",
       "obligation": "SYNC-DEVICE-HUB"
+    },
+    {
+      "path": "apps/server/src/keybindings.test.ts",
+      "obligation": "SYNC-KEYBINDINGS"
+    },
+    {
+      "path": "apps/server/src/keybindings.ts",
+      "obligation": "SYNC-KEYBINDINGS"
     }
   ],
   "domain": {
@@ -4569,7 +4577,8 @@
         "SYNC-TERMINAL-LINKS",
         "SYNC-WORKFLOW-LINE",
         "SYNC-DEVICE-HUB",
-        "SYNC-RESUME-PROMPT"
+        "SYNC-RESUME-PROMPT",
+        "SYNC-KEYBINDINGS"
       ]
     }
   },
