@@ -5,6 +5,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@cocode/contracts";
+import type { SideThreadOpenIntent } from "@cocode/client-runtime/side-thread";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
 import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
@@ -55,8 +56,13 @@ export function BackgroundWorkDetails(props: {
   readonly threadId: ThreadId;
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   readonly turnItems: ThreadStructure["turnItems"];
-  readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onOpenThread: (
+    threadId: ThreadId,
+    environmentId?: EnvironmentId,
+    intent?: SideThreadOpenIntent,
+  ) => void;
 }) {
+  const trigger = useSideThreadTrigger();
   const [open, setOpen] = useState(false);
   const streamsOutput = useCommandOutputStreaming(props.environmentId);
   const parentRef = scopeThreadRef(props.environmentId, props.threadId);
@@ -118,10 +124,10 @@ export function BackgroundWorkDetails(props: {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
+                      {...trigger((intent) => {
                         setOpen(false);
-                        props.onOpenThread(childThreadId);
-                      }}
+                        props.onOpenThread(childThreadId, undefined, intent);
+                      })}
                     >
                       Open subagent
                     </Button>

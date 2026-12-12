@@ -2250,6 +2250,50 @@
     {
       "path": "packages/client-runtime/src/state/threadSubagents.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/closedViewStore.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/BackgroundWorkDetails.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/LinkedThreadPane.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadActivityBanners.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadLineageWorkflowRow.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadSubagentsPanel.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadSubagentsPanel.logic.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/web/src/hooks/useProactivePanels.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {

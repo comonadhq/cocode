@@ -42,7 +42,9 @@ import {
   XIcon,
   RotateCcwIcon,
 } from "lucide-react";
+import type { SideThreadOpenIntent } from "@cocode/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadShell } from "../../state/entities";
@@ -612,16 +614,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             </button>
           ) : null}
           {notifiedSubagentThreadId ? (
-            <InlineButton
-              aria-label="Open subagent thread"
-              onClick={(event) => {
-                event.stopPropagation();
-                ctx.onOpenThread(notifiedSubagentThreadId);
-              }}
+            <NotifiedSubagentOpenButton
+              threadId={notifiedSubagentThreadId}
+              onOpenThread={ctx.onOpenThread}
               onKeyDown={stopRowToggle}
-            >
-              Open subagent
-            </InlineButton>
+            />
           ) : null}
           {showFailedIndicator &&
           !showDestructiveRowStyle &&
@@ -758,5 +755,34 @@ function QuestionAnswerHistory({
         </div>
       ))}
     </div>
+  );
+}
+
+function NotifiedSubagentOpenButton(props: {
+  readonly threadId: ThreadId;
+  readonly onOpenThread: (
+    threadId: ThreadId,
+    environmentId?: EnvironmentId,
+    intent?: SideThreadOpenIntent,
+  ) => void;
+  readonly onKeyDown: (event: KeyboardEvent) => void;
+}) {
+  const trigger = useSideThreadTrigger();
+  const handlers = trigger((intent) => props.onOpenThread(props.threadId, undefined, intent));
+  return (
+    <InlineButton
+      aria-label="Open subagent thread"
+      {...handlers}
+      onClick={(event) => {
+        event.stopPropagation();
+        handlers.onClick?.(event);
+      }}
+      onKeyDown={(event) => {
+        props.onKeyDown(event);
+        handlers.onKeyDown?.(event);
+      }}
+    >
+      Open subagent
+    </InlineButton>
   );
 }

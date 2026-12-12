@@ -1,3 +1,4 @@
+import { threadRuntimeIsActive } from "@cocode/client-runtime/state/shell";
 import type * as DateTime from "effect/DateTime";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -487,6 +488,52 @@ export function useThreadRelationshipShells(
   ref: ScopedThreadRef,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
+}
+
+const EMPTY_SUBAGENT_SHELLS: ReadonlyArray<OrchestrationV2ThreadShell> = [];
+const EMPTY_SUBAGENT_SHELLS_ATOM = Atom.make(EMPTY_SUBAGENT_SHELLS);
+
+export function useDescendantSubagentShells(
+  ref: ScopedThreadRef | null,
+): ReadonlyArray<OrchestrationV2ThreadShell> {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_SUBAGENT_SHELLS_ATOM
+      : environmentThreadShells.descendantSubagentsAtom(ref),
+  );
+}
+
+const EMPTY_NODE_ID_SET: ReadonlySet<NodeId> = new Set();
+const EMPTY_NODE_ID_SET_ATOM = Atom.make(EMPTY_NODE_ID_SET);
+
+const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    const reopened = new Set<NodeId>();
+    const seen = new Set<string>();
+    const tasks = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.subagents ?? [];
+    for (const task of tasks.toReversed()) {
+      const child = task.remoteChild;
+      if (child === undefined || seen.has(threadKey(child))) continue;
+      seen.add(threadKey(child));
+      const shell = get(environmentThreadShells.quietThreadShellAtom(child));
+      if (
+        task.completedAt !== null &&
+        shell?.connectionPhase === "connected" &&
+        threadRuntimeIsActive(shell.runtime) &&
+        shell.source.blockedOnThreadWait !== true
+      ) {
+        reopened.add(task.id);
+      }
+    }
+    return reopened.size === 0 ? EMPTY_NODE_ID_SET : reopened;
+  }).pipe(Atom.withLabel(`web-reopened-remote-tasks:${key}`));
+});
+
+export function useReopenedRemoteTasks(ref: ScopedThreadRef | null): ReadonlySet<NodeId> {
+  return useAtomValue(
+    ref === null ? EMPTY_NODE_ID_SET_ATOM : reopenedRemoteTasksAtomFamily(threadKey(ref)),
+  );
 }
 
 interface SubagentChild {

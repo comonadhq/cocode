@@ -56,7 +56,8 @@
     "apps/mobile/src/features/threads/threadListV2.test.ts",
     "apps/mobile/src/lib/threadActivity.test.ts",
     "apps/mobile/src/features/threads/ProviderSubagentBar.test.tsx",
-    "packages/client-runtime/src/state/threadSubagents.test.ts"
+    "packages/client-runtime/src/state/threadSubagents.test.ts",
+    "apps/web/src/components/ChatView.logic.test.ts"
   ],
   "links": [
     {
@@ -258,7 +259,7 @@
     },
     {
       "criterion": "SYNC-PANEL",
-      "controls": ["sync-panel-wait", "sync-panel-voice", "sync-panel-core"]
+      "controls": ["sync-panel-wait", "sync-panel-voice", "sync-panel-core", "sync-panel-web"]
     }
   ]
 }
