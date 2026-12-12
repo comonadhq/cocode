@@ -275,7 +275,8 @@
     "packages/effect-codex-app-server/src/protocol.test.ts",
     "apps/server/src/provider/ClaudeModelCatalog.test.ts",
     "packages/shared/src/terminalOutput.test.ts",
-    "packages/client-runtime/src/voice-input/controller.test.ts"
+    "packages/client-runtime/src/voice-input/controller.test.ts",
+    "apps/web/src/browserHistoryStore.test.ts"
   ],
   "links": [
     {
@@ -1371,6 +1372,10 @@
     {
       "criterion": "SYNC-TEAR-VOICE",
       "controls": ["sync-tear-voice"]
+    },
+    {
+      "criterion": "SYNC-TEAR-TITLES",
+      "controls": ["sync-tear-titles"]
     }
   ]
 }

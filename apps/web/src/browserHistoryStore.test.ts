@@ -117,6 +117,20 @@ function resetStores(): () => void {
 describe("useBrowserHistoryStore", () => {
   beforeEach(resetStores);
 
+  it("[control:sync-tear-titles] uses an exact visit before the trailing slash fallback", () => {
+    const history = useBrowserHistoryStore.getState();
+    history.recordVisit("proj-a", "https://a.test/docs", 1);
+    history.recordVisit("proj-a", "https://a.test/docs/", 2);
+    history.setTitleForUrl("proj-a", "https://a.test/docs", "Manual");
+    history.setTitleForUrl("proj-a", "https://a.test/docs/", "Index");
+    expect(
+      useBrowserHistoryStore.getState().byProjectKey["proj-a"]?.map((entry) => entry.title),
+    ).toEqual(["Index", "Manual"]);
+    history.recordVisit("proj-a", "https://a.test/help", 3);
+    history.setTitleForUrl("proj-a", "https://a.test/help/", "Help");
+    expect(useBrowserHistoryStore.getState().byProjectKey["proj-a"]?.[0]?.title).toBe("Help");
+  });
+
   it("titles only pages already in history when they settle", () => {
     useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
     settle("http://a.test/", "Should not create");

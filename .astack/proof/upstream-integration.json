@@ -4926,6 +4926,14 @@
     {
       "path": "packages/shared/src/terminalOutput.ts",
       "obligation": "SYNC-TEAR-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/browserHistoryStore.test.ts",
+      "obligation": "SYNC-TEAR-TITLES"
+    },
+    {
+      "path": "apps/web/src/browserHistoryStore.ts",
+      "obligation": "SYNC-TEAR-TITLES"
     }
   ],
   "domain": {
@@ -5137,7 +5145,8 @@
         "SYNC-FIX-51120",
         "SYNC-FIX-50682",
         "SYNC-TEAR-TERMINAL",
-        "SYNC-TEAR-VOICE"
+        "SYNC-TEAR-VOICE",
+        "SYNC-TEAR-TITLES"
       ]
     }
   },
