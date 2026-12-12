@@ -686,6 +686,17 @@ describe("document preview contents", () => {
     expect(html).toBe("<ul><ul><li><p>Indented</p></li></ul><li><p>Top</p></li></ul>");
   });
 
+  it("[control:sync-odf-52866] hides only ODT markers with an explicit empty number format", async () => {
+    const html = await odfPage(
+      "odt",
+      '<text:list text:style-name="Steps"><text:list-item><text:p>Note</text:p><text:list><text:list-item><text:p>Letter</text:p></text:list-item></text:list></text:list-item></text:list><text:list><text:list-item><text:p>Bullet</text:p></text:list-item></text:list>',
+      '<text:list-style style:name="Steps"><text:list-level-style-number text:level="1" style:num-format=""/><text:list-level-style-number text:level="2" style:num-format="a"/></text:list-style>',
+    );
+    expect(html).toBe(
+      '<ul><p>Note</p><ol type="a"><li><p>Letter</p></li></ol></ul><ul><li><p>Bullet</p></li></ul>',
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

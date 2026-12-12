@@ -168,7 +168,7 @@ async function odfHtml(
   imageAlt = "",
   inRepeatedRow = false,
   list: [string, number] = ["", 0],
-  inOrderedList = false,
+  parentNumberFormat?: string,
   listEnds = new Map<string, number>(),
   hidden = false,
   decorations = noDecorations,
@@ -293,17 +293,18 @@ async function odfHtml(
       : node.name === "text:list-item" || node.name === "text:list-header"
         ? list
         : ["", 0];
-  const numberingLevel =
+  const numberStyle =
     node.name === "text:list"
       ? styles.definitions
           .get(nextList[0])
           ?.children.find(
             (level) =>
               level.name === "text:list-level-style-number" &&
-              level.attrs["text:level"] === String(nextList[1]) &&
-              !!level.attrs["style:num-format"],
+              level.attrs["text:level"] === String(nextList[1]),
           )
       : undefined;
+  const format = numberStyle?.attrs["style:num-format"];
+  const numberingLevel = format ? numberStyle : undefined;
   const bold = style?.bold ?? inherited.bold ?? false;
   const italic = style?.italic ?? inherited.italic ?? false;
   const wrap = (run: string) => {
@@ -327,7 +328,7 @@ async function odfHtml(
       childImageAlt,
       repeatedRow,
       nextList,
-      numberingLevel !== undefined,
+      format,
       listEnds,
       childHidden,
       split && child.name === "text:span"
@@ -341,7 +342,8 @@ async function odfHtml(
   }
   content += wrap(run);
   if (paragraph && childHidden && !content) return "";
-  if (odfListWrapper(node)) return content;
+  if (odfListWrapper(node) || (node.name === "text:list-item" && parentNumberFormat === ""))
+    return content;
   const tags: Record<string, string> = {
     "text:p": "p",
     "text:h": "h2",
@@ -372,7 +374,7 @@ async function odfHtml(
   const continuedFrom = numberingLevel && continueKey ? listEnds.get(continueKey) : undefined;
   let start =
     continuedFrom === undefined
-      ? odfListStart(tag === "li" && inOrderedList ? node : numberingLevel)
+      ? odfListStart(tag === "li" && parentNumberFormat ? node : numberingLevel)
       : continuedFrom + 1;
   if (numberingLevel) {
     const first = node.children.find((item) => item.name === "text:list-item");
@@ -387,8 +389,7 @@ async function odfHtml(
   let attributes = start === undefined ? "" : ` ${tag === "ol" ? "start" : "value"}="${start}"`;
   if (style?.normalWeight) attributes += " data-odf-normal-weight";
   if (style?.normalStyle) attributes += " data-odf-normal-style";
-  const format = numberingLevel?.attrs["style:num-format"] ?? "";
-  if (/^[aAiI]$/.test(format)) attributes += ` type="${format}"`;
+  if (format && /^[aAiI]$/.test(format)) attributes += ` type="${format}"`;
   // Spans on repeated cells or rows would multiply past the preview's table limits.
   if (tag === "td" && count === 1)
     for (const [name, attr, max] of [
