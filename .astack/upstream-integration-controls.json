@@ -35,7 +35,8 @@
     "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx",
     "apps/server/src/assets/AttachmentUpload.test.ts",
     "apps/web/src/lib/attachmentUploadQueue.test.ts",
-    "apps/web/src/components/chat/composerAttachmentFiles.test.ts"
+    "apps/web/src/components/chat/composerAttachmentFiles.test.ts",
+    "apps/web/src/components/chat/useComposerAttachmentIntake.test.tsx"
   ],
   "links": [
     {
@@ -151,7 +152,13 @@
     },
     {
       "criterion": "SYNC-UPLOAD",
-      "controls": ["sync-upload", "compat-upload-expiry", "sync-upload-route", "sync-upload-reuse"]
+      "controls": [
+        "sync-upload",
+        "compat-upload-expiry",
+        "sync-upload-route",
+        "sync-upload-reuse",
+        "sync-upload-slots"
+      ]
     }
   ]
 }
