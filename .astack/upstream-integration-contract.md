@@ -366,3 +366,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51825] Load saved project icons after storage recovers.
 
 [criterion:SYNC-FIX-51681] Report the checked out branch in worktree status.
+
+[criterion:SYNC-FIX-53593] Separate OpenCode continuation notes from file contents.

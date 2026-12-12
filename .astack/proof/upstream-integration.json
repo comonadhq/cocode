@@ -5018,6 +5018,14 @@
     {
       "path": "apps/server/src/mcp/WorktreeMcpService.ts",
       "obligation": "SYNC-FIX-51681"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.test.ts",
+      "obligation": "SYNC-FIX-53593"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.ts",
+      "obligation": "SYNC-FIX-53593"
     }
   ],
   "domain": {
@@ -5247,7 +5255,8 @@
         "SYNC-FIX-51730",
         "SYNC-FIX-52876",
         "SYNC-FIX-51825",
-        "SYNC-FIX-51681"
+        "SYNC-FIX-51681",
+        "SYNC-FIX-53593"
       ]
     }
   },
