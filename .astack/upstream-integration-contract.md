@@ -218,3 +218,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ARGUMENT-ROW] Preserve argument edits when another client changes settings.
 
 [criterion:SYNC-VIDEO-CLOSE] Cancel metadata requests after closing video players.
+
+[criterion:SYNC-SETTINGS-SEARCH] Keep search results available in the wide settings sidebar.

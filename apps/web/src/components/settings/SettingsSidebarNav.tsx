@@ -229,7 +229,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setActiveResultIndex(0);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
-    clearSearch();
+    const view = searchInputRef.current?.ownerDocument.defaultView ?? window;
+    if (view.matchMedia("(width < 48rem)").matches) clearSearch();
     setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
     if (item.to === "/settings/shared-context") {

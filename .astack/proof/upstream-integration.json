@@ -4562,6 +4562,14 @@
     {
       "path": "apps/web/src/components/media/MediaVideoPlayer.tsx",
       "obligation": "SYNC-VIDEO-CLOSE"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx",
+      "obligation": "SYNC-SETTINGS-SEARCH"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
+      "obligation": "SYNC-SETTINGS-SEARCH"
     }
   ],
   "domain": {
@@ -4717,7 +4725,8 @@
         "SYNC-INLINE-CODE",
         "SYNC-INBOX-URL",
         "SYNC-ARGUMENT-ROW",
-        "SYNC-VIDEO-CLOSE"
+        "SYNC-VIDEO-CLOSE",
+        "SYNC-SETTINGS-SEARCH"
       ]
     }
   },

@@ -231,7 +231,8 @@
     "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
     "apps/web/src/components/workflows/workflowInbox.logic.test.ts",
     "apps/web/src/components/settings/ProviderSettingsForm.test.ts",
-    "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx"
+    "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx"
   ],
   "links": [
     {
@@ -1014,6 +1015,10 @@
     {
       "criterion": "SYNC-VIDEO-CLOSE",
       "controls": ["sync-video-close-54191"]
+    },
+    {
+      "criterion": "SYNC-SETTINGS-SEARCH",
+      "controls": ["sync-settings-search-52955"]
     }
   ]
 }
