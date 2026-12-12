@@ -218,6 +218,51 @@ describe("extractTerminalLinks", () => {
     },
   );
 
+  it.each([
+    ["/Users/jane/My App", "/Users/jane/My App/src/index.ts:12:7"],
+    [String.raw`C:\Users\Jane Doe\app`, String.raw`C:\Users\Jane Doe\app\src\index.ts:12`],
+    [String.raw`C:\Work\My App`, "C:/Work/My App/src/index.ts:12"],
+    ["/Users/jane/My [App](v1)", "/Users/jane/My [App](v1)/src/index.ts:12"],
+    ["/Users/jane/My App", "/Users/jane/My App/src/foo[bar](baz).ts"],
+    ["/Users/jane/My App", "/Users/jane/My App/src/foo](baz).ts"],
+  ])(
+    "[control:sync-terminal-links-51094] finds an unquoted path under the terminal's folder %s, whose name has a space",
+    (folder, text) => {
+      for (const line of [
+        text,
+        `    at run (${text})`,
+        `error at ${text}: failed`,
+        `**${text}**`,
+        `${text}。次へ`,
+      ]) {
+        const start = line.indexOf(text);
+        expect(extractTerminalLinks(line, folder)).toEqual([
+          { kind: "path", text, start, end: start + text.length },
+        ]);
+      }
+    },
+  );
+
+  it("ends a path under the terminal's spaced folder at a Markdown link destination", () => {
+    expect(
+      extractTerminalLinks(
+        "[see /Users/jane/My App/src/index.ts](https://example.com)",
+        "/Users/jane/My App",
+      ),
+    ).toEqual([
+      { kind: "path", text: "/Users/jane/My App/src/index.ts", start: 5, end: 36 },
+      { kind: "url", text: "https://example.com", start: 38, end: 57 },
+    ]);
+  });
+
+  it("does not read a sibling folder as the terminal's folder", () => {
+    expect(
+      extractTerminalLinks("/Users/jane/My Apps/a.ts", "/Users/jane/My App").map(
+        (link) => link.text,
+      ),
+    ).toEqual(["/Users/jane/My", "Apps/a.ts"]);
+  });
+
   it("trims trailing punctuation from links", () => {
     const line = "(https://example.com/docs), ./src/main.ts:12.";
     expect(extractTerminalLinks(line)).toEqual([

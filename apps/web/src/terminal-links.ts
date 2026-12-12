@@ -289,7 +289,35 @@ function collectMatches(
   return matches;
 }
 
-export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
+function endAtMarkdownLabel(path: string, separated: string): string {
+  let depth = 0;
+  for (const { 0: bracket, index } of path.matchAll(/[[\]]/gu)) {
+    depth += bracket === "[" ? 1 : -1;
+    if (depth < 0 && separated.startsWith("  ", index)) return path.slice(0, index);
+  }
+  return path;
+}
+
+function* spacedFolderCandidates(line: string, separatedLine: string, folder: string) {
+  const separatorsAsEither = folder
+    .replace(/[\\/]+$/u, "")
+    .split(/[\\/]/u)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+    .join("[\\\\/]");
+  for (const { 0: root, index } of line.matchAll(new RegExp(separatorsAsEither, "gu"))) {
+    if (/[^\s"'`<>(=:[{*]/u.test(line.charAt(index - 1))) continue;
+    const start = index + root.length;
+    const tail = /^(?:[\\/][^\s"'`<>]*)?/u.exec(line.slice(start))?.[0] ?? "";
+    const unlabelled = endAtMarkdownLabel(tail, separatedLine.slice(start, start + tail.length));
+    const stop = scriptPunctuationAfterAscii((root + unlabelled).replaceAll(" ", "_"));
+    const rest = stop > root.length ? unlabelled.slice(0, stop - root.length) : unlabelled;
+    const after = line.slice(start + rest.length);
+    if (rest === "" && !/^(?:$|[\s"'`<>)\]}*]|[:,.;](?:$|\s))/u.test(after)) continue;
+    yield { 0: root + rest, index };
+  }
+}
+
+export function extractTerminalLinks(line: string, folder?: string): TerminalLinkMatch[] {
   const promptPath = POWERSHELL_PROMPT_PATH_PATTERN.exec(line)?.[1];
   const promptMatches: TerminalLinkMatch[] = promptPath
     ? [{ kind: "path", text: promptPath, start: 3, end: 3 + promptPath.length }]
@@ -327,12 +355,21 @@ export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
     ...promptMatches,
     ...urlMatches,
   ]);
+  const folderMatches =
+    folder !== undefined && /\s/u.test(folder)
+      ? collectMatches(line, "path", spacedFolderCandidates(line, separatedLine, folder), [
+          ...promptMatches,
+          ...urlMatches,
+          ...quotedMatches,
+        ])
+      : [];
   const pathMatches = collectMatches(line, "path", separatedLine.matchAll(FILE_PATH_PATTERN), [
     ...promptMatches,
     ...urlMatches,
     ...quotedMatches,
+    ...folderMatches,
   ]);
-  return [...promptMatches, ...urlMatches, ...quotedMatches, ...pathMatches]
+  return [...promptMatches, ...urlMatches, ...quotedMatches, ...folderMatches, ...pathMatches]
     .filter(
       (match) =>
         (match.kind === "url" && !fileMatches.some((file) => overlaps(match, file))) ||
