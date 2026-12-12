@@ -215,7 +215,8 @@
     "apps/web/src/terminal-links.test.ts",
     "apps/server/src/workflows/WorkflowRuntime.test.ts",
     "apps/server/src/device/sshDeviceScript.test.ts",
-    "apps/server/src/keybindings.test.ts"
+    "apps/server/src/keybindings.test.ts",
+    "apps/server/src/project/ProjectSetupScriptRunner.test.ts"
   ],
   "links": [
     {
@@ -916,6 +917,10 @@
     {
       "criterion": "SYNC-KEYBINDINGS",
       "controls": ["sync-keybindings-50814"]
+    },
+    {
+      "criterion": "SYNC-SETUP-PASTE",
+      "controls": ["sync-setup-paste-53951"]
     }
   ]
 }

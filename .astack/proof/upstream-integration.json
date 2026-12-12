@@ -4442,6 +4442,14 @@
     {
       "path": "apps/server/src/keybindings.ts",
       "obligation": "SYNC-KEYBINDINGS"
+    },
+    {
+      "path": "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
+      "obligation": "SYNC-SETUP-PASTE"
+    },
+    {
+      "path": "apps/server/src/project/ProjectSetupScriptRunner.ts",
+      "obligation": "SYNC-SETUP-PASTE"
     }
   ],
   "domain": {
@@ -4578,7 +4586,8 @@
         "SYNC-WORKFLOW-LINE",
         "SYNC-DEVICE-HUB",
         "SYNC-RESUME-PROMPT",
-        "SYNC-KEYBINDINGS"
+        "SYNC-KEYBINDINGS",
+        "SYNC-SETUP-PASTE"
       ]
     }
   },
