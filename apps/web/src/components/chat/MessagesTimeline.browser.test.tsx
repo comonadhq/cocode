@@ -1551,7 +1551,6 @@ it("shows CoCode's push hooks approval as its own question and another server's 
   await own.getByRole("button", { name: "Approve", exact: true }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(ownRequest, "accept");
 
-  // Any other server keeps the whole message in code style and its name beneath.
   const other = screen.getByRole("group", { name: "App access approval" });
   await expect
     .element(other.getByLabelText("App access request", { exact: true }))
@@ -1562,7 +1561,7 @@ it("shows CoCode's push hooks approval as its own question and another server's 
   expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
 });
 
-it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
+it("[control:sync-input-53224] keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
   const source = fixture.visibleTurnItems[4]!;
@@ -1634,10 +1633,19 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     />
   );
   await using screen = await renderElement(ui());
-  await expect.element(screen.getByRole("group", { name: "Command approval" })).toBeVisible();
+  const commandCard = screen.getByRole("group", { name: "Command approval" });
+  const appCard = screen.getByRole("group", { name: "App permission approval" });
+  await expect.element(commandCard).toBeVisible();
+  await expect.element(appCard).toBeVisible();
   await expect
-    .element(screen.getByRole("group", { name: "App permission approval" }))
+    .element(commandCard.getByRole("heading", { name: "Command approval" }))
     .toBeVisible();
+  await expect
+    .element(appCard.getByRole("heading", { name: "App permission approval" }))
+    .toBeVisible();
+  await commandCard.getByLabelText("Command", { exact: true }).click();
+  await userEvent.tab();
+  await expect.element(commandCard.getByRole("button", { name: "Decline" })).toHaveFocus();
   await expect.element(screen.getByText(approvals[0]!.detail!, { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Needs permission to run the command")).toBeVisible();
   await vi.waitFor(() => {

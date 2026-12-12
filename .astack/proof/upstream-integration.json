@@ -3118,6 +3118,10 @@
     {
       "path": "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
       "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelinePendingApprovalRow.tsx",
+      "obligation": "SYNC-INPUT"
     }
   ],
   "domain": {

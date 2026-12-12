@@ -86,7 +86,8 @@
     "apps/web/src/onboarding/welcomePage.logic.test.ts",
     "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
     "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
-    "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx"
+    "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
+    "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx"
   ],
   "links": [
     {
@@ -133,7 +134,8 @@
         "sync-cli-answer",
         "sync-cli-input",
         "int-question-web-files",
-        "sync-input-53093"
+        "sync-input-53093",
+        "sync-input-53224"
       ]
     },
     {
