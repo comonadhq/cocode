@@ -162,7 +162,8 @@
     "packages/shared/src/htmlRender.test.ts",
     "packages/contracts/src/composerContext.test.ts",
     "packages/client-runtime/src/pullRequestReviewers.test.ts",
-    "apps/web/src/threadSelectionStore.test.ts"
+    "apps/web/src/threadSelectionStore.test.ts",
+    "apps/web/src/lib/toolCallDiff.test.ts"
   ],
   "links": [
     {
@@ -483,7 +484,7 @@
     },
     {
       "criterion": "SYNC-DIFF",
-      "controls": ["sync-diff-53158", "sync-diff-51090", "sync-diff-53194"]
+      "controls": ["sync-diff-53158", "sync-diff-51090", "sync-diff-53194", "sync-diff-52565"]
     },
     {
       "criterion": "SYNC-TERMINAL",
