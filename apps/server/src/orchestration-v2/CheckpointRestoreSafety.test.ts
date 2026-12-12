@@ -211,54 +211,61 @@ it.effect("lets rollback recreate a worktree storage cleanup removed", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("counts a task folder's repository worktrees as part of what a restore changes", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const parent = yield* fileSystem.realPath(
-      yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-v2-restore-task-folder-" }),
-    );
-    // The worktrees directory is reached through a symlink; the other thread holds the real path.
-    const real = path.join(parent, "real", "task");
-    const named = path.join(parent, "linked", "task");
-    yield* fileSystem.makeDirectory(path.join(real, "shop"), { recursive: true });
-    yield* fileSystem.makeDirectory(path.join(real, "web"));
-    yield* fileSystem.symlink(path.join(parent, "real"), path.join(parent, "linked"));
-    const worktreePath = path.join(named, "shop");
-    const other = {
-      id: ThreadId.make("restore-task-folder-other"),
-      projectId: ProjectId.make("restore-project"),
-      deletedAt: null,
-      worktreePath: path.join(real, "web"),
-      activeRunId: null,
-      lineage: {},
-    };
-    const isolated = (repositories: ReadonlyArray<string>) =>
-      isCheckpointRestoreIsolated(
-        { id: ThreadId.make("restore-task-folder"), worktreePath },
-        { cwd: path.join(real, "shop") },
-        {
-          repositories: repositories.map((folder) => ({
-            repositoryPath: "/tracked/web",
-            worktreePath: folder,
-            name: "web",
-          })),
-        },
-        {
-          fileSystem,
-          path,
-          projections: {
-            getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
-            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
-            getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
-          } as never,
-          projects: {} as never,
-        },
+it.effect(
+  "[control:sync-recovery-53062-4fde2f] counts a task folder's repository worktrees as part of what a restore changes",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-v2-restore-task-folder-" }),
       );
+      // The worktrees directory is reached through a symlink; the other thread holds the real path.
+      const real = path.join(parent, "real", "task");
+      const named = path.join(parent, "linked", "task");
+      yield* fileSystem.makeDirectory(path.join(real, "shop"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(real, "web"));
+      yield* fileSystem.symlink(path.join(parent, "real"), path.join(parent, "linked"));
+      const worktreePath = path.join(named, "shop");
+      const other = {
+        id: ThreadId.make("restore-task-folder-other"),
+        projectId: ProjectId.make("restore-project"),
+        deletedAt: null,
+        worktreePath: path.join(real, "web"),
+        activeRunId: null,
+        lineage: {},
+      };
+      const isolated = (repositories: ReadonlyArray<string>) =>
+        isCheckpointRestoreIsolated(
+          { id: ThreadId.make("restore-task-folder"), worktreePath },
+          { cwd: path.join(real, "shop") },
+          {
+            repositories: repositories.map((folder) => ({
+              repositoryPath: "/tracked/web",
+              worktreePath: folder,
+              name: "web",
+            })),
+          },
+          {
+            fileSystem,
+            path,
+            projections: {
+              getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
+              getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
+              getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
+            } as never,
+            projects: {} as never,
+          },
+        );
 
-    assert.isTrue(yield* isolated([]));
-    assert.isFalse(yield* isolated([path.join(named, "web")]));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      assert.isTrue(yield* isolated([]));
+      assert.isFalse(yield* isolated([path.join(named, "web")]));
+      yield* fileSystem.remove(other.worktreePath, { recursive: true });
+      assert.isTrue(yield* isolated([]));
+      assert.isFalse(yield* isolated([path.join(named, "web")]));
+      yield* fileSystem.remove(worktreePath, { recursive: true });
+      assert.isTrue(yield* isolated([]));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect.each([

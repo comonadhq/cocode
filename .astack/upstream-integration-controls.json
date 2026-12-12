@@ -104,7 +104,8 @@
     "apps/server/src/preview/ServerBrowser.test.ts",
     "apps/server/src/preview/ServerBrowserPage.test.ts",
     "scripts/whats-new-clip.test.ts",
-    "apps/server/src/mcp/resolveAgentTools.test.ts"
+    "apps/server/src/mcp/resolveAgentTools.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts"
   ],
   "links": [
     {
@@ -432,6 +433,10 @@
     {
       "criterion": "SYNC-MCP-SWITCH",
       "controls": ["sync-mcp-switch-52997"]
+    },
+    {
+      "criterion": "SYNC-RECOVERY",
+      "controls": ["sync-recovery-53062-4fde2f"]
     }
   ]
 }

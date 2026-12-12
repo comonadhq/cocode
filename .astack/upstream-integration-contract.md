@@ -88,3 +88,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CLIP] Match cursor coordinates to the recorded page. Keep the original recording and any existing output on failure.
 
 [criterion:SYNC-MCP-SWITCH] An authorized user can turn off and restore an agent server. Managed and built-in servers retain their controls.
+
+[criterion:SYNC-RECOVERY] Respect current owners during restore, save, stop and concurrent checkout. Retain snapshots when recovery fails.

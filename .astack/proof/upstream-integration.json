@@ -3478,6 +3478,14 @@
     {
       "path": "packages/shared/src/serverSettings.ts",
       "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {
@@ -3568,7 +3576,8 @@
         "SYNC-TERMINAL",
         "SYNC-QUOTE",
         "SYNC-CLIP",
-        "SYNC-MCP-SWITCH"
+        "SYNC-MCP-SWITCH",
+        "SYNC-RECOVERY"
       ]
     }
   },
