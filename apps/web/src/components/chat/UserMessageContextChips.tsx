@@ -38,7 +38,10 @@ import {
 } from "./AssistantCitationChip";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
-import { isFileQuoteReviewComment } from "@cocode/shared/reviewCommentFormat";
+import {
+  isFileQuoteReviewComment,
+  reviewCommentSectionTitle,
+} from "@cocode/shared/reviewCommentFormat";
 
 import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@cocode/contracts";
@@ -642,7 +645,7 @@ function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentConte
           {formatWorkspaceRelativePath(comment.filePath, ctx.workspaceRoot)}
         </div>
         <div className="text-2xs text-muted-foreground">
-          {comment.sectionTitle} · {comment.rangeLabel}
+          {reviewCommentSectionTitle(comment)} · {comment.rangeLabel}
         </div>
       </div>
       {comment.text.length > 0 && (

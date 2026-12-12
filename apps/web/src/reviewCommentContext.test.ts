@@ -5,6 +5,7 @@ import {
 import {
   reviewCommentContextLabel,
   reviewCommentContextRecord,
+  reviewCommentFromRecord,
 } from "./lib/composerContextRecords";
 import { hydratePartialDiff } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
@@ -224,7 +225,7 @@ describe("review comment context parsing", () => {
       resolveDiffReviewAnchor(fileDiff, { start: 2, side: "additions", end: 22 }, true),
     ).toEqual({ position: { kind: "added", newLine: 22 } });
   });
-  it("builds a zero-note multi-line file quote as a File excerpt with inferred language", () => {
+  it("[control:sync-quote-legacy] builds a zero-note multi-line file quote as a File excerpt with inferred language", () => {
     const quote = buildFileReviewComment({
       id: "quote-1",
       filePath: "src/config.ts",
@@ -249,6 +250,17 @@ describe("review comment context parsing", () => {
     });
     expect(reviewCommentContextLabel(quote)).toBe("config.ts L2 to L4");
     const record = reviewCommentContextRecord(quote);
+    const legacy = { ...record, sectionTitle: "File comment", text: "  " };
+    expect(reviewCommentFromRecord(legacy).sectionTitle).toBe("File excerpt");
+    expect(reviewCommentFromRecord({ ...legacy, text: "Check this" }).sectionTitle).toBe(
+      "File comment",
+    );
+    expect(reviewCommentFromRecord({ ...legacy, sectionTitle: "Example" }).sectionTitle).toBe(
+      "Example",
+    );
+    expect(reviewCommentFromRecord({ ...legacy, sectionId: "diff:1" }).sectionTitle).toBe(
+      "File comment",
+    );
     const payload = projectComposerContextForProvider({
       text: `Please check ${formatComposerContextReference(record)}`,
       records: [record],

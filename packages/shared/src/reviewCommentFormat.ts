@@ -35,8 +35,18 @@ export function isFileQuoteReviewComment(comment: {
   return isFileReviewSectionId(comment.sectionId) && comment.text.trim().length === 0;
 }
 
+const FILE_COMMENT_TITLE = "File comment";
+
 export function fileReviewSectionTitle(text: string) {
-  return text.trim() ? "File comment" : "File excerpt";
+  return text.trim() ? FILE_COMMENT_TITLE : "File excerpt";
+}
+
+export function reviewCommentSectionTitle(
+  comment: Pick<ReviewCommentContextRecord, "sectionId" | "sectionTitle" | "text">,
+): string {
+  return comment.sectionTitle === FILE_COMMENT_TITLE && isFileReviewSectionId(comment.sectionId)
+    ? fileReviewSectionTitle(comment.text)
+    : comment.sectionTitle;
 }
 
 export function inferReviewCommentFenceLanguage(filePath: string): string {

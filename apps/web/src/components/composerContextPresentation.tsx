@@ -1,6 +1,7 @@
 import {
   isFileQuoteReviewComment,
   isFileReviewSectionId,
+  reviewCommentSectionTitle,
 } from "@cocode/shared/reviewCommentFormat";
 import ChatMarkdown from "./ChatMarkdown";
 import { isSvgAttachment } from "@cocode/shared/image";
@@ -356,7 +357,7 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
       <div className="space-y-1">
         <div className="truncate text-xs font-medium text-foreground">{comment.filePath}</div>
         <div className="text-secondary-label text-2xs">
-          {comment.sectionTitle} · {comment.rangeLabel}
+          {reviewCommentSectionTitle(comment)} · {comment.rangeLabel}
         </div>
       </div>
       {comment.text.trim() ? <ChatMarkdown text={comment.text.trim()} cwd={undefined} /> : null}

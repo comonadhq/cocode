@@ -1,4 +1,8 @@
-import { boundedReviewCommentRecord, clampContextText } from "@cocode/shared/reviewCommentFormat";
+import {
+  boundedReviewCommentRecord,
+  clampContextText,
+  reviewCommentSectionTitle,
+} from "@cocode/shared/reviewCommentFormat";
 import {
   capitalizeTerm,
   sourceControlClients,
@@ -498,7 +502,7 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
   return {
     id: producerIdFromComposerContextId("review-comment", record.contextId),
     sectionId: record.sectionId,
-    sectionTitle: record.sectionTitle,
+    sectionTitle: reviewCommentSectionTitle(record),
     filePath: record.filePath,
     startIndex: record.startIndex,
     endIndex: record.endIndex,
