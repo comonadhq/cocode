@@ -342,8 +342,7 @@ async function odfHtml(
   }
   content += wrap(run);
   if (paragraph && childHidden && !content) return "";
-  if (odfListWrapper(node) || (node.name === "text:list-item" && parentNumberFormat === ""))
-    return content;
+  if (odfListWrapper(node)) return content;
   const tags: Record<string, string> = {
     "text:p": "p",
     "text:h": "h2",
@@ -387,6 +386,7 @@ async function odfHtml(
     if (node.attrs["xml:id"]) listEnds.set(node.attrs["xml:id"], last);
   }
   let attributes = start === undefined ? "" : ` ${tag === "ol" ? "start" : "value"}="${start}"`;
+  if (format === "") attributes += " data-odf-unmarked";
   if (style?.normalWeight) attributes += " data-odf-normal-weight";
   if (style?.normalStyle) attributes += " data-odf-normal-style";
   if (format && /^[aAiI]$/.test(format)) attributes += ` type="${format}"`;

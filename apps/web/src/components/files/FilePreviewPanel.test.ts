@@ -693,7 +693,7 @@ describe("document preview contents", () => {
       '<text:list-style style:name="Steps"><text:list-level-style-number text:level="1" style:num-format=""/><text:list-level-style-number text:level="2" style:num-format="a"/></text:list-style>',
     );
     expect(html).toBe(
-      '<ul><p>Note</p><ol type="a"><li><p>Letter</p></li></ol></ul><ul><li><p>Bullet</p></li></ul>',
+      '<ul data-odf-unmarked><li><p>Note</p><ol type="a"><li><p>Letter</p></li></ol></li></ul><ul><li><p>Bullet</p></li></ul>',
     );
   });
 
