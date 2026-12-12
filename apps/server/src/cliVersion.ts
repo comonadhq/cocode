@@ -1,0 +1,16 @@
+import packageJson from "../package.json" with { type: "json" };
+
+export function printCliVersion(): void {
+  const { NO_COLOR, FORCE_COLOR, TERM } = process.env;
+  const color =
+    TERM !== "dumb" &&
+    !NO_COLOR &&
+    ((!!FORCE_COLOR && FORCE_COLOR !== "0" && FORCE_COLOR.toLowerCase() !== "false") ||
+      process.stdout.isTTY === true);
+  const { version } = packageJson;
+  process.stdout.write(
+    color
+      ? `\x1b[1mcocode\x1b[0m \x1b[2mv\x1b[0m\x1b[1m${version}\x1b[0m\n`
+      : `cocode v${version}\n`,
+  );
+}
