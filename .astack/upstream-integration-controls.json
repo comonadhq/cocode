@@ -186,7 +186,8 @@
     "packages/shared/src/changedFileKind.test.ts",
     "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
     "packages/shared/src/projectMonogram.test.ts",
-    "apps/web/src/projectIconOptions.test.ts"
+    "apps/web/src/projectIconOptions.test.ts",
+    "packages/client-runtime/src/queuedRunEdit.test.ts"
   ],
   "links": [
     {
@@ -744,6 +745,10 @@
     {
       "criterion": "SYNC-MONOGRAM",
       "controls": ["sync-monogram-50316", "sync-monogram-53056", "sync-monogram-50730"]
+    },
+    {
+      "criterion": "SYNC-SAVE",
+      "controls": ["sync-save-53062-0ddc36"]
     }
   ]
 }

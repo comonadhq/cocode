@@ -75,13 +75,19 @@ describe("makeQueuedRunEditStore", () => {
     expect(exits).toHaveLength(1);
   });
 
-  it("reports the edit still open when a save fails while its run is queued", () => {
+  it("[control:sync-save-53062-0ddc36] reports the edit still open when a save fails while its run is queued", () => {
     const { store, exits, begin } = setup();
     begin();
     const finishSave = store.startSave("env:thread");
     expect(finishSave?.(false)).toBe(true);
     expect(exits).toEqual([]);
     expect(store.get("env:thread")).toEqual({ runId: RUN, text: "draft" });
+    store.update("env:thread", (edit) => ({ ...edit, text: "revision" }));
+    const finishRevision = store.startSave("env:thread");
+    expect(finishSave?.(true)).toBe(false);
+    expect(store.get("env:thread")).toEqual({ runId: RUN, text: "revision" });
+    expect(finishRevision?.(true)).toBe(true);
+    expect(store.get("env:thread")).toBeNull();
   });
 
   it("allows one save at a time and ends the edit when it succeeds", () => {

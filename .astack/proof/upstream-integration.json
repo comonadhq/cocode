@@ -4170,6 +4170,14 @@
     {
       "path": "apps/web/src/projectIconOptions.ts",
       "obligation": "SYNC-MONOGRAM"
+    },
+    {
+      "path": "packages/client-runtime/src/queuedRunEdit.test.ts",
+      "obligation": "SYNC-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/queuedRunEdit.ts",
+      "obligation": "SYNC-SAVE"
     }
   ],
   "domain": {
@@ -4282,7 +4290,8 @@
         "SYNC-SHELL-STATE",
         "SYNC-SAVED-ACTION",
         "SYNC-DIFF-KIND",
-        "SYNC-MONOGRAM"
+        "SYNC-MONOGRAM",
+        "SYNC-SAVE"
       ]
     }
   },

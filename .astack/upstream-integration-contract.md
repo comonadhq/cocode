@@ -132,3 +132,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-DIFF-KIND] Distinguish tests, generated code and lockfiles from user code. Keep ordinary source files in the code count.
 
 [criterion:SYNC-MONOGRAM] Keep each project initial intact. Web and server must agree on the limit of two visible characters.
+
+[criterion:SYNC-SAVE] Keep a new edit intact when a previous completion arrives twice.
