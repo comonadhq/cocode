@@ -1,0 +1,13 @@
+import { expect, it } from "vite-plus/test";
+import { parseXml } from "./documentPreviewXml";
+import { ttmlCaptions } from "./epubMedia";
+
+it("[control:sync-epub-reader-51865] TTML captions show only caption text, not metadata or foreign elements", () => {
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+      <body><div><p begin="1s" end="2s"><ttm:title>Editor note</ttm:title
+        ><x:note xmlns:x="urn:example">Cue 7</x:note><span>Door closes</span></p></div></body>
+    </tt>
+  `);
+  expect(ttmlCaptions(captions)).toBe("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nDoor closes\n");
+});

@@ -206,7 +206,8 @@
     "apps/web/src/components/settings/settingsScopeAxis.test.ts",
     "apps/web/src/lib/diffRendering.test.ts",
     "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
-    "packages/provider-core/src/server/textGenerationUtils.test.ts"
+    "packages/provider-core/src/server/textGenerationUtils.test.ts",
+    "apps/web/src/components/files/epubMedia.test.ts"
   ],
   "links": [
     {
@@ -840,7 +841,7 @@
     },
     {
       "criterion": "SYNC-EPUB-READER",
-      "controls": ["sync-epub-reader-52962"]
+      "controls": ["sync-epub-reader-52962", "sync-epub-reader-51865"]
     }
   ]
 }

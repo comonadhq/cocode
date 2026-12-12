@@ -4322,6 +4322,14 @@
     {
       "path": "packages/provider-core/src/server/textGenerationUtils.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/components/files/epubMedia.test.ts",
+      "obligation": "SYNC-EPUB-READER"
+    },
+    {
+      "path": "apps/web/src/components/files/epubMedia.ts",
+      "obligation": "SYNC-EPUB-READER"
     }
   ],
   "domain": {
