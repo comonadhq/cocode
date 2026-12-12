@@ -20,6 +20,14 @@ it("[control:sync-markdown-50965] counts a phrase across repeated spaces in a bl
   expect(count("deploy\n\nCafé", "deploy Café")).toBe(0);
 });
 
+it("[control:sync-markdown-52536] skips the footnotes label that only screen readers get", () => {
+  const markdown = "Release notes are out.[^1]\n\n[^1]: Footnotes live here.";
+  expect(count(markdown, "notes")).toBe(2);
+  expect(count(markdown, "Footnotes")).toBe(1);
+  expect(count("[^1]\n\n[^1]: Detail here.", "Footnotes", { footnotes: "only" })).toBe(0);
+  expect(count("[^1]\n\n[^1]: Detail here.", "Detail", { footnotes: "only" })).toBe(1);
+});
+
 it("[control:sync-markdown-51470] counts a document chip and excludes the image alt text", () => {
   expect(renderedMarkdownText("![Report](./files/summary.pdf)", false, base)).toBe("summary.pdf");
   expect(count("![Photo](./files/photo.png)", "photo")).toBe(0);

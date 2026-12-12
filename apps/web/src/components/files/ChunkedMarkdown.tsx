@@ -122,6 +122,11 @@ export function renderedMarkdownText(
     if (node.type !== "element" && node.type !== "root") return;
     const tag = node.type === "element" ? node.tagName : "";
     if (tag === "svg") return;
+    const className = node.type === "element" ? node.properties.className : undefined;
+    if (Array.isArray(className) && className.includes("sr-only")) {
+      flush();
+      return;
+    }
     const meta = chips.get(node);
     if (meta) {
       const chip = chipLabel(meta);
