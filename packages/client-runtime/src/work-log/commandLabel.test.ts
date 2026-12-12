@@ -147,6 +147,8 @@ describe("commandProgramName", () => {
     ["nice -n 10 -- git status", "git"],
     ["nice -n 10", "nice"],
     ["nice -n invalid cargo", "nice"],
+    ["time -p -- git status", "git"],
+    ["time -- npm test", "npm"],
     ["arch -arch arm64 /opt/tools/check", "check"],
     ["timeout 60 script -q /dev/null env CI=1 node app.js", "node"],
     ['script -qec "cd /app && pytest -q" /dev/null', "pytest"],
