@@ -111,6 +111,7 @@ describe("document preview contents", () => {
   const bytes = (text: string) => new TextEncoder().encode(text).buffer;
 
   it.each([
+    ["a zero-width no-break", String.raw`{\rtf1\ansi kit 42-\zwnbo A}`, "kit 42-\u2060A"],
     [
       "an inherited code page",
       String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset1 A;}}\ansicpg1251\f0 \'cf\'f0\'e8}`,
@@ -154,7 +155,7 @@ describe("document preview contents", () => {
       String.raw`{\rtf1\ansi\trowd\cellx3000\pard\intbl\itap2 Inner A\nestcell\pard\intbl\itap2 Inner B\nestcell{\*\nesttableprops\trowd\cellx1500\cellx3000\nestrow}\pard\intbl\itap1\cell\row}`,
       "Inner A\tInner B\t",
     ],
-  ])("keeps the text of %s", (_name, source, expected) => {
+  ])("[control:sync-rtf-51667] keeps the text of %s", (_name, source, expected) => {
     const result = openRtf(bytes(source));
     if (result.type !== "document") throw new Error("Expected document");
     expect(requirePresent(result.pages[0]).html.replaceAll(/<[^>]*>/g, "")).toBe(expected);
