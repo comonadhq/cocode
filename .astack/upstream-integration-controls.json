@@ -235,7 +235,8 @@
     "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx",
     "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
     "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
-    "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx"
+    "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx"
   ],
   "links": [
     {
@@ -1038,6 +1039,10 @@
     {
       "criterion": "SYNC-SCRIPT-RESET",
       "controls": ["sync-script-reset-52594"]
+    },
+    {
+      "criterion": "SYNC-COMMENT-EDIT",
+      "controls": ["review-kind", "sync-comment-edit-50036"]
     }
   ]
 }

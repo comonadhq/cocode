@@ -228,3 +228,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SCRIPT-EDIT] Protect a replacement project action from a stale editor.
 
 [criterion:SYNC-SCRIPT-RESET] Remove the shortcut after clearing the last checkout action.
+
+[criterion:SYNC-COMMENT-EDIT] Keep an unsaved comment when the timeline refreshes.

@@ -4590,6 +4590,14 @@
     {
       "path": "apps/web/src/components/settings/useProjectScriptSettings.ts",
       "obligation": "SYNC-SCRIPT-RESET"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+      "obligation": "SYNC-COMMENT-EDIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx",
+      "obligation": "SYNC-COMMENT-EDIT"
     }
   ],
   "domain": {
@@ -4750,7 +4758,8 @@
         "SYNC-VIEWPORT-EDIT",
         "SYNC-WEB-LINK-HOST",
         "SYNC-SCRIPT-EDIT",
-        "SYNC-SCRIPT-RESET"
+        "SYNC-SCRIPT-RESET",
+        "SYNC-COMMENT-EDIT"
       ]
     }
   },
