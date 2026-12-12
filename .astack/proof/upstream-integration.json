@@ -4998,6 +4998,10 @@
     {
       "path": "packages/shared/src/assistantCitations.ts",
       "obligation": "SYNC-FIX-51730"
+    },
+    {
+      "path": "apps/desktop/src/preview/PickPreload.test.ts",
+      "obligation": "SYNC-FIX-52876"
     }
   ],
   "domain": {
@@ -5224,7 +5228,8 @@
         "SYNC-FIX-50560",
         "SYNC-FIX-52385",
         "SYNC-FIX-53566",
-        "SYNC-FIX-51730"
+        "SYNC-FIX-51730",
+        "SYNC-FIX-52876"
       ]
     }
   },
