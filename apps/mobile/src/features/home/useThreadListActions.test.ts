@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   heldReplay: false,
   failedAction: null as string | null,
   failedThread: "",
+  failureMessage: "Server rejected action",
   offline: new Set<string>(),
   clearedDrafts: new Set<string>(),
   confirmation: undefined as (() => void) | undefined,
@@ -228,7 +229,7 @@ vi.mock("../../state/threads", () => ({
             return AsyncResult.failure(Cause.fail(new Error("Thread operation denied")));
           }
           if (action === state.failedAction || request.input.threadId === state.failedThread)
-            return AsyncResult.failure(Cause.fail(new Error("Server rejected action")));
+            return AsyncResult.failure(Cause.fail(new Error(state.failureMessage)));
           state.afterRequest?.();
           return AsyncResult.success(
             action === "regenerateTitle"
@@ -275,6 +276,7 @@ beforeEach(() => {
   state.connectedEnvironmentIds = [primaryEnvironmentId, otherEnvironmentId];
   state.failedAction = null;
   state.failedThread = "";
+  state.failureMessage = "Server rejected action";
   state.offline.clear();
   state.clearedDrafts.clear();
   state.confirmation = undefined;
@@ -788,6 +790,60 @@ describe("selected threads", () => {
       ["unsnooze", "b", undefined],
     ]);
   });
+
+  it("[control:sync-ios-bulk-49756-56efa7] restores only snoozes that still apply after a question arrives", async () => {
+    const prior = "2099-01-01T09:00:00.000Z";
+    await useThreadListActions().applySelection({ snoozedUntil: "2099-01-03T09:00:00.000Z" }, [
+      makeThread({
+        id: ThreadId.make("existing"),
+        snoozedUntil: prior,
+        snoozedAt: "2026-04-10T09:00:00.000Z",
+        hasPendingUserInput: true,
+        pendingUserInputAt: "2026-04-10T09:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("new"),
+        snoozedUntil: prior,
+        snoozedAt: "2026-04-10T09:00:00.000Z",
+        hasPendingUserInput: true,
+        pendingUserInputAt: "2026-04-10T10:00:00.000Z",
+      }),
+    ]);
+    state.requests = [];
+    await readThreadUndoNotice()?.undo();
+    expect(
+      state.requests.map(({ action, input }) => [action, input.threadId, input.snoozedUntil]),
+    ).toEqual([
+      ["snooze", "existing", prior],
+      ["unsnooze", "new", undefined],
+    ]);
+  });
+
+  it.each([
+    {
+      message: "Thread a snooze wake time 2099-01-01T09:00:00.000Z is not in the future.",
+      expired: true,
+    },
+    { message: "Network error", expired: false },
+  ])(
+    "wakes a thread only if the server rejected the old deadline, expired=$expired",
+    async ({ message, expired }) => {
+      const actions = useThreadListActions();
+      await actions.applySelection({ snoozedUntil: "2099-01-03T09:00:00.000Z" }, [
+        { ...first, snoozedUntil: "2099-01-01T09:00:00.000Z" },
+      ]);
+      state.requests = [];
+      state.failedAction = "snooze";
+      state.failureMessage = message;
+      await readThreadUndoNotice()?.undo();
+      expect(state.requests.map(({ action }) => action)).toEqual(
+        expired ? ["snooze", "unsnooze"] : ["snooze"],
+      );
+      expect(state.alerts.map(({ title }) => title)).toEqual(
+        expired ? [] : ["Could not restore snooze"],
+      );
+    },
+  );
 
   it("keeps a newer single undo when a batch finishes later", async () => {
     const actions = useThreadListActions();
