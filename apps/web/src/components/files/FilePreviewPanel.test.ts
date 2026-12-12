@@ -638,6 +638,15 @@ describe("document preview contents", () => {
     expect.soft(page.title).toBe("Prologue The Storm");
   });
 
+  it("[control:sync-epub-reader-52720] keeps ruby readings distinct in EPUB labels", async () => {
+    const { contents, page } = await epubTitles(
+      "第一章 <ruby>漢字<rt>かんじ</rt></ruby>の話",
+      "<ruby><rb>東京</rb><rtc><rt>とうきょう</rt></rtc></ruby>と<ruby>京都<rp>(</rp><rt>きょうと</rt><rp>)</rp><rtc>Kyoto</rtc></ruby>",
+    );
+    expect.soft(contents).toEqual([{ index: 0, title: "第一章 漢字(かんじ)の話" }]);
+    expect.soft(page.title).toBe("東京(とうきょう)と京都(きょうと)(Kyoto)");
+  });
+
   it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
     const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
     const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");

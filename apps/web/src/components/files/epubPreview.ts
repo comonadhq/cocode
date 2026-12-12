@@ -8,6 +8,7 @@ import {
   find,
   previewImageSize,
   parseXml,
+  rubyText,
   text,
   type XmlNode,
 } from "./documentPreviewXml";
@@ -257,6 +258,7 @@ const shortTitle = (value: string) =>
     .replace(/[\uD800-\uDBFF]$/, "") || undefined;
 
 function navLabelText(node: XmlNode): string {
+  if (node.name === "ruby") return rubyText(node, navLabelText);
   if (node.name === "img")
     return node.attrs.alt?.trim() ? node.attrs.alt : (node.attrs.title ?? "");
   if (node.name === "#text" || node.name === "br") return text(node);

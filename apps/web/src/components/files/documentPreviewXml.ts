@@ -147,7 +147,24 @@ export function text(node: XmlNode): string {
   if (node.name === "text:s") return " ".repeat(repeat(node.attrs["text:c"], 100));
   if (node.name === "text:tab") return "\t";
   if (node.name === "text:line-break" || node.name === "br") return "\n";
+  if (node.name === "ruby") return rubyText(node, text);
   return node.name === "#text" ? node.text : node.children.map(text).join("");
+}
+export function rubyText(node: XmlNode, part: (node: XmlNode) => string): string {
+  const elements = node.children.filter((child) => child.name !== "#text" || child.text.trim());
+  let index = -1;
+  return node.children
+    .map((child) => {
+      if (child.name !== "#text" || child.text.trim()) index++;
+      const value = part(child);
+      const container = child.name === "rtc";
+      if ((!container && child.name !== "rt") || !value.trim()) return value;
+      if (container && child.children.some((item) => item.name === "rp")) return value;
+      const before = elements[index - 1]?.name === "rp";
+      const after = elements[index + 1]?.name === "rp";
+      return (container ? before && after : before || after) ? value : `(${value})`;
+    })
+    .join("");
 }
 export function archivePath(base: string, href: string): string | null {
   if (/^(?:[a-z][a-z\d+.-]*:|\/|\\)/i.test(href)) return null;
