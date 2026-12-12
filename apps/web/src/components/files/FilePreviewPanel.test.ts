@@ -588,21 +588,37 @@ describe("document preview contents", () => {
     );
   });
 
+  const epubArchive = (body: string, head = "") =>
+    new JSZip()
+      .file(
+        "META-INF/container.xml",
+        '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+      )
+      .file(
+        "book.opf",
+        '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>',
+      )
+      .file(
+        "one.xhtml",
+        `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`,
+      );
+
+  it("[control:sync-epub-52934] preserves EPUB column spans and table borders", async () => {
+    const archive = epubArchive(
+      '<table border="1" frame="hsides" rules="groups"><colgroup><col span="2"/></colgroup><colgroup span="3"/><tbody><tr><td>a</td></tr></tbody></table>',
+    );
+    const page = await (await openEpub(archive)).page(0);
+    expect(page.html).toContain(
+      '<table border="1" frame="hsides" rules="groups"><colgroup><col span="2"></colgroup><colgroup span="3"></colgroup>',
+    );
+  });
+
   it("[control:sync-epub-50491] preserves EPUB stylesheet conditions and layer order", async () => {
     const styles = async (css: string, media = "") => {
-      const archive = new JSZip()
-        .file(
-          "META-INF/container.xml",
-          '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
-        )
-        .file(
-          "book.opf",
-          '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>',
-        )
-        .file(
-          "one.xhtml",
-          `<html><head><link rel="stylesheet" href="book.css" media="${media}"/></head><body><p>Text</p></body></html>`,
-        )
+      const archive = epubArchive(
+        "<p>Text</p>",
+        `<link rel="stylesheet" href="book.css" media="${media}"/>`,
+      )
         .file("book.css", css)
         .file("fonts.css", '@namespace x "urn:x";x|p{color:red}')
         .file("base.css", "p{color:navy}")
