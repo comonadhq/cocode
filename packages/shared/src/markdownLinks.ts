@@ -1090,11 +1090,17 @@ export function scriptPunctuationAfterAscii(text: string): number {
   return index > 0 && SCRIPT_PUNCTUATION.test(text.charAt(index)) ? index : -1;
 }
 
+const PROSE_PATH_SEPARATOR = `[,;]|${SCRIPT_PUNCTUATION.source}`;
+const BARE_ABSOLUTE_PATH = new RegExp(
+  `(^|[\\s(["']|${PROSE_PATH_SEPARATOR})(\\/(?:(?!(?:${PROSE_PATH_SEPARATOR})\\/)[^\\s<>"'\`])+)`,
+  "gu",
+);
+
 // Bare prose paths need a filesystem root or a position, so `/api/users.json` stays a route,
 // and a file-shaped last segment.
 export function absoluteFilePathMatches(text: string): Array<{ index: number; path: string }> {
   const paths: Array<{ index: number; path: string }> = [];
-  for (const match of text.matchAll(/(^|[\s(["'])(\/[^\s<>"'`]+)/g)) {
+  for (const match of text.matchAll(BARE_ABSOLUTE_PATH)) {
     const cut = scriptPunctuationAfterAscii(match[2]!);
     const source = cut > 0 ? match[2]!.slice(0, cut) : match[2]!;
     let parentheses = 0;
@@ -1110,7 +1116,7 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
       const character = source[end - 1]!;
       if (character === ")" && parentheses < 0) parentheses += 1;
       else if (character === "]" && brackets < 0) brackets += 1;
-      else if (!".,;!?:".includes(character)) break;
+      else if (!".,;!?:".includes(character) && !SCRIPT_PUNCTUATION.test(character)) break;
       end -= 1;
     }
     const path = source.slice(0, end);

@@ -1513,6 +1513,10 @@
     {
       "criterion": "SYNC-FIX-52410",
       "controls": ["post-140-thread-link-title", "sync-fix-52410"]
+    },
+    {
+      "criterion": "SYNC-FIX-52478",
+      "controls": ["sync-fix-52478"]
     }
   ]
 }

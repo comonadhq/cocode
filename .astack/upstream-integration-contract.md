@@ -388,3 +388,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51867] Keep escaped prices as inline text.
 
 [criterion:SYNC-FIX-52410] Recognize thread links before a question mark.
+
+[criterion:SYNC-FIX-52478] Separate file links joined by punctuation.
