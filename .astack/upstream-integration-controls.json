@@ -62,7 +62,8 @@
     "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
     "packages/client-runtime/src/state/subagentDisplay.test.ts",
     "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts",
-    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts"
+    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+    "packages/client-runtime/src/pullRequestLinkInput.test.ts"
   ],
   "links": [
     {
@@ -286,6 +287,10 @@
     {
       "criterion": "SYNC-SENDER",
       "controls": ["int-unknown-steer", "sync-linked-sender"]
+    },
+    {
+      "criterion": "SYNC-LINK",
+      "controls": ["sync-link-52646"]
     }
   ]
 }

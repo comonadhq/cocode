@@ -54,3 +54,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PANEL] The inspector keeps each agent with its own host and parent. A read-only child stays read-only. Partial waits remain visible.
 
 [criterion:SYNC-SENDER] A queued automatic command delays only later sends from the same environment and thread.
+
+[criterion:SYNC-LINK] A pasted pull request link keeps its host, repository, environment and anchor.

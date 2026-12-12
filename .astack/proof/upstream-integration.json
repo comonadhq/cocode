@@ -2434,6 +2434,14 @@
     {
       "path": "packages/source-control-github/src/server/pullRequestListings.graphql.ts",
       "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestLinkInput.test.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/shared/definition.ts",
+      "obligation": "SYNC-LINK"
     }
   ],
   "domain": {
@@ -2507,7 +2515,8 @@
         "SYNC-IOS-CAMERA",
         "SYNC-IOS-BULK",
         "SYNC-PANEL",
-        "SYNC-SENDER"
+        "SYNC-SENDER",
+        "SYNC-LINK"
       ]
     }
   },
