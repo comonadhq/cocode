@@ -4538,6 +4538,14 @@
     {
       "path": "apps/web/src/components/preview/previewMiniPlayerLayout.ts",
       "obligation": "SYNC-MINI-PLAYER"
+    },
+    {
+      "path": "apps/web/src/components/workflows/workflowInbox.logic.test.ts",
+      "obligation": "SYNC-INBOX-URL"
+    },
+    {
+      "path": "apps/web/src/components/workflows/workflowInbox.logic.ts",
+      "obligation": "SYNC-INBOX-URL"
     }
   ],
   "domain": {
@@ -4690,7 +4698,8 @@
         "SYNC-STOP-CLICK",
         "SYNC-MINI-PLAYER",
         "SYNC-NESTED-COPY",
-        "SYNC-INLINE-CODE"
+        "SYNC-INLINE-CODE",
+        "SYNC-INBOX-URL"
       ]
     }
   },

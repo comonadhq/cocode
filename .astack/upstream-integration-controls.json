@@ -228,7 +228,8 @@
     "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
     "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
     "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
-    "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts"
+    "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
+    "apps/web/src/components/workflows/workflowInbox.logic.test.ts"
   ],
   "links": [
     {
@@ -999,6 +1000,10 @@
     {
       "criterion": "SYNC-INLINE-CODE",
       "controls": ["sync-inline-code-53330"]
+    },
+    {
+      "criterion": "SYNC-INBOX-URL",
+      "controls": ["sync-inbox-url-51581"]
     }
   ]
 }

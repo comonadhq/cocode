@@ -212,3 +212,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-NESTED-COPY] Omit unselected parent markers from copied lists.
 
 [criterion:SYNC-INLINE-CODE] Keep Markdown literal between matching backtick runs.
+
+[criterion:SYNC-INBOX-URL] Read workflow item links on clients without URL.parse.
