@@ -3946,6 +3946,14 @@
     {
       "path": "packages/contracts/src/composerContext.test.ts",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReviewers.test.ts",
+      "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReviewers.ts",
+      "obligation": "SYNC-NAME-SEARCH"
     }
   ],
   "domain": {
