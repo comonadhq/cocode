@@ -1506,53 +1506,61 @@ it.effect("a finished turn leaves another project's cached listing in place", ()
   }),
 );
 
-it.effect("close and reopen notify subscribed readers after invalidating their cached state", () =>
-  Effect.gen(function* () {
-    let hostCalls = 0;
-    let state: "open" | "closed" = "open";
-    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-          getChangeRequestSummary: () =>
-            Effect.succeed({ ...changeRequest(1, "2026-09-16T00:00:00.000Z"), state }),
-          runAction: (input) =>
-            Effect.sync(() => {
-              state = input.action === "close" ? "closed" : "open";
-            }),
-          listChangeRequests: () => {
-            hostCalls += 1;
-            return Effect.succeed({ items: [], truncated: false, continues: false });
-          },
-        }),
-      ],
-    });
-
-    yield* service.refreshAfterTurn(reference.projectId);
-    yield* service.list({ state: "open" });
-    assert.strictEqual((yield* service.summary(reference)).state, "open");
-    for (const action of ["close", "reopen"] as const) {
-      const refreshed = yield* service.subscribeRefreshes.pipe(
-        Stream.drop(1),
-        Stream.take(1),
-        Stream.mapEffect(() =>
-          Effect.gen(function* () {
-            yield* service.list({ state: "open" });
-            return yield* service.summary(reference);
+it.effect(
+  "[control:sync-pr-refresh] close, reopen, and manual refresh invalidate the state returned to readers",
+  () =>
+    Effect.gen(function* () {
+      let hostCalls = 0;
+      let state: "open" | "closed" = "open";
+      const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            getChangeRequestSummary: () =>
+              Effect.succeed({ ...changeRequest(1, "2026-09-16T00:00:00.000Z"), state }),
+            runAction: (input) =>
+              Effect.sync(() => {
+                state = input.action === "close" ? "closed" : "open";
+              }),
+            listChangeRequests: () => {
+              hostCalls += 1;
+              return Effect.succeed({ items: [], truncated: false, continues: false });
+            },
           }),
-        ),
-        Stream.runHead,
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* service.runAction({ ...reference, action });
-      assert.strictEqual(
-        Option.getOrThrow(yield* Fiber.join(refreshed)).state,
-        action === "close" ? "closed" : "open",
-      );
-    }
-    assert.strictEqual(hostCalls, 3);
-  }),
+        ],
+      });
+
+      yield* service.refreshAfterTurn(reference.projectId);
+      yield* service.list({ state: "open" });
+      assert.strictEqual((yield* service.summary(reference)).state, "open");
+      for (const action of ["close", "reopen"] as const) {
+        const refreshed = yield* service.subscribeRefreshes.pipe(
+          Stream.drop(1),
+          Stream.take(1),
+          Stream.mapEffect(() =>
+            Effect.gen(function* () {
+              yield* service.list({ state: "open" });
+              return yield* service.summary(reference);
+            }),
+          ),
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* service.runAction({ ...reference, action });
+        assert.strictEqual(
+          Option.getOrThrow(yield* Fiber.join(refreshed)).state,
+          action === "close" ? "closed" : "open",
+        );
+      }
+      assert.strictEqual(hostCalls, 3);
+
+      state = "closed";
+      yield* service.invalidate({}, { notifyReaders: true });
+      assert.strictEqual((yield* service.summary(reference)).state, "closed");
+    }),
 );
 
 it.effect("reads a host's repositories in one search, and files the rows back under each", () =>

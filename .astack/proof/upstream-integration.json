@@ -194,6 +194,14 @@
     {
       "path": "packages/provider-muse/src/server/status.ts",
       "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.ts",
+      "obligation": "SYNC-GIT"
     }
   ],
   "domain": {
@@ -248,7 +256,8 @@
         "SYNC-INSTALLED",
         "SYNC-TASK",
         "SYNC-INPUT",
-        "SYNC-PROVIDER"
+        "SYNC-PROVIDER",
+        "SYNC-GIT"
       ]
     }
   },

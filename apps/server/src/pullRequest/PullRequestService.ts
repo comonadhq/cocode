@@ -3189,7 +3189,9 @@ export const make = Effect.gen(function* () {
 
   // A shared monotonic counter prevents evicted scopes reusing epochs held by old entries.
   let epochCounter = 0;
+  const EVERY_READ_SCOPE = "all";
   let listingsEpoch = 0;
+  let everyRefEpoch = 0;
   const refEpochs = new Map<string, number>();
   const projectEpochs = new Map<ProjectId, number>();
   let projectEpochFloor = 0;
@@ -3205,6 +3207,7 @@ export const make = Effect.gen(function* () {
   const refEpoch = (ref: PullRequestRef) => {
     const scope = refScope(ref);
     return Math.max(
+      everyRefEpoch,
       mergedEpochs.get(scope) ?? projectEpochs.get(ref.projectId) ?? projectEpochFloor,
       refEpochs.get(scope) ?? 0,
     );
@@ -3332,6 +3335,7 @@ export const make = Effect.gen(function* () {
       ),
     );
     const payload = yield* readCache.get(key, encodedRead, [
+      EVERY_READ_SCOPE,
       `project:${input.projectId}`,
       refScope(input),
     ]);
@@ -4008,7 +4012,9 @@ export const make = Effect.gen(function* () {
       );
     } else {
       yield* forgetProviderReads();
+      yield* readCache.invalidate(EVERY_READ_SCOPE);
       listingsEpoch = ++epochCounter;
+      everyRefEpoch = listingsEpoch;
       everyFileRevisionEpoch = ++epochCounter;
       viewersByHost.clear();
       yield* Cache.invalidateAll(viewerFlights);
