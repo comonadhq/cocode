@@ -128,6 +128,10 @@ describe("parsePullRequestReference", () => {
     expect(parsePullRequestReference("gh pr checkout 42")).toBe("42");
   });
 
+  it("[control:sync-link-50518] accepts fj pr checkout commands", () => {
+    expect(parsePullRequestReference("fj pr checkout 42")).toBe("42");
+  });
+
   it("rejects non-pull-request input", () => {
     expect(parsePullRequestReference("feature/my-branch")).toBeNull();
   });

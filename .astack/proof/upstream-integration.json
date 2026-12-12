@@ -3762,6 +3762,10 @@
     {
       "path": "packages/shared/src/cloneUrl.ts",
       "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/source-control-forgejo/src/shared/definition.ts",
+      "obligation": "SYNC-LINK"
     }
   ],
   "domain": {
