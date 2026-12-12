@@ -1169,10 +1169,18 @@ export function createDeviceStreamClient(
     if (!serveSimOnly) await primeIosHelper(session);
     if (stopped || generation !== session) return;
     const ws = new WebSocket(wsUrl(`/helper/ws?device=${device}`));
+    let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
     iosInputAdmitted = false;
     iosInputUnavailable = false;
+    ws.addEventListener(
+      "open",
+      () => {
+        opened = true;
+      },
+      { once: true },
+    );
     ws.onmessage = (event) => {
       if (stopped || socket !== ws) return;
       if (!(event.data instanceof ArrayBuffer)) return;
@@ -1242,7 +1250,7 @@ export function createDeviceStreamClient(
       if (
         event.code === 1008 ||
         event.code === 4401 ||
-        (event.code === 1006 && access.query.wsTicket)
+        (event.code === 1006 && !opened && access.query.wsTicket)
       )
         return handleUnauthorized();
       scheduleRetry("input", () => void connectIosInput());
@@ -1256,13 +1264,19 @@ export function createDeviceStreamClient(
     const ws = new WebSocket(
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
+    let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
-    ws.onopen = () => {
-      if (stopped || socket !== ws) return;
-      if (!inputOnly) connecting();
-      events.onInputConnected(true);
-    };
+    ws.addEventListener(
+      "open",
+      () => {
+        if (stopped || socket !== ws) return;
+        opened = true;
+        if (!inputOnly) connecting();
+        events.onInputConnected(true);
+      },
+      { once: true },
+    );
     ws.onmessage = (event) => {
       if (stopped || socket !== ws || inputOnly) return;
       if (typeof event.data === "string") {
@@ -1313,7 +1327,7 @@ export function createDeviceStreamClient(
       if (
         event.code === 1008 ||
         event.code === 4401 ||
-        (event.code === 1006 && access.query.wsTicket)
+        (event.code === 1006 && !opened && access.query.wsTicket)
       )
         return handleUnauthorized();
       if (!inputOnly) {

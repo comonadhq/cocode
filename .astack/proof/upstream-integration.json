@@ -4886,6 +4886,14 @@
     {
       "path": "apps/server/src/provider/acp/AntigravityChildWork.ts",
       "obligation": "SYNC-FIX-53650"
+    },
+    {
+      "path": "packages/client-runtime/src/device/stream.test.ts",
+      "obligation": "SYNC-FIX-47184"
+    },
+    {
+      "path": "packages/client-runtime/src/device/stream.ts",
+      "obligation": "SYNC-FIX-47184"
     }
   ],
   "domain": {
@@ -5089,7 +5097,8 @@
         "SYNC-FIX-53072",
         "SYNC-FIX-50668",
         "SYNC-FIX-50996",
-        "SYNC-FIX-53650"
+        "SYNC-FIX-53650",
+        "SYNC-FIX-47184"
       ]
     }
   },
