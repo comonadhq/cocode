@@ -664,6 +664,20 @@ function readHeredocDelimiter(
       quote = character;
       continue;
     }
+    if (character === "$" && command[index + 1] === "$") {
+      delimiter += "$$";
+      index += 1;
+      continue;
+    }
+    if (character === "$" && command[index + 1] === "'") {
+      const span = /^\$'(?:[^'\\]|\\.)*'/su.exec(command.slice(index))?.[0];
+      if (!span) return null;
+      const value = tokenizeShellCommand(span)?.[0];
+      if (value === undefined) return null;
+      delimiter += value;
+      index += span.length - 1;
+      continue;
+    }
     if (/\s/u.test(character) || ";&|<>()".includes(character)) break;
     delimiter += character;
   }
