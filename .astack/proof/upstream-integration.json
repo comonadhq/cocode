@@ -5110,6 +5110,14 @@
     {
       "path": "packages/source-control-cursor-origin/src/shared/definition.ts",
       "obligation": "SYNC-FIX-50999"
+    },
+    {
+      "path": "apps/web/src/worktreeCleanup.test.ts",
+      "obligation": "SYNC-FIX-52039"
+    },
+    {
+      "path": "apps/web/src/worktreeCleanup.ts",
+      "obligation": "SYNC-FIX-52039"
     }
   ],
   "domain": {
@@ -5368,7 +5376,8 @@
         "SYNC-FIX-51497",
         "SYNC-FIX-52422",
         "SYNC-FIX-52727",
-        "SYNC-FIX-53613"
+        "SYNC-FIX-53613",
+        "SYNC-FIX-52039"
       ]
     }
   },

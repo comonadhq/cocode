@@ -298,7 +298,9 @@
     "apps/server/src/preview/Manager.test.ts",
     "apps/web/src/previewStateStore.test.ts",
     "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
-    "apps/server/src/entrypoint.test.ts"
+    "apps/server/src/entrypoint.test.ts",
+    "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+    "apps/web/src/worktreeCleanup.test.ts"
   ],
   "links": [
     {
@@ -1590,6 +1592,15 @@
     {
       "criterion": "SYNC-FIX-53613",
       "controls": ["sync-fix-53613"]
+    },
+    {
+      "criterion": "SYNC-FIX-52039",
+      "controls": [
+        "sync-fix-52039",
+        "sc-localdelete-entry-points",
+        "sync-fix-52039-descendant",
+        "sync-fix-52039-project"
+      ]
     }
   ]
 }
