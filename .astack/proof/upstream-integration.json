@@ -4018,6 +4018,18 @@
     {
       "path": "packages/client-runtime/src/state/subagentRuntime.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/mobile/src/state/queries.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/state/queries.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/String.test.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

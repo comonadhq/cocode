@@ -1,3 +1,5 @@
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@cocode/contracts";
+
 // Thai/Lao AM vowels (U+0E33, U+0EB3) are Lo letters with SpacingMark grapheme-break class.
 const EXTENDER = /[\p{M}\p{Grapheme_Extend}\p{Emoji_Modifier}\u0e33\u0eb3]/u;
 const EMOJI_EXTENDER = /[\p{Grapheme_Extend}\p{Emoji_Modifier}]/u;
@@ -122,4 +124,11 @@ function graphemeCutIndex(characters: readonly string[], end: number): number {
     end -= pairedIndicators % 2;
   }
   return end;
+}
+
+export function normalizeThreadSearchQuery(query: string): string {
+  const trimmed = query.trim();
+  if (trimmed.length <= THREAD_SEARCH_QUERY_MAX_LENGTH) return trimmed;
+  const prefix = graphemePrefix(trimmed, THREAD_SEARCH_QUERY_MAX_LENGTH);
+  return trimCutPrefix(prefix, trimmed.slice(prefix.length));
 }

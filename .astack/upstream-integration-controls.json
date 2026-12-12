@@ -169,7 +169,8 @@
     "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
     "packages/shared/src/composerContextReferences.test.ts",
     "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
-    "packages/client-runtime/src/state/subagentRuntime.test.ts"
+    "packages/client-runtime/src/state/subagentRuntime.test.ts",
+    "packages/shared/src/String.test.ts"
   ],
   "links": [
     {
@@ -620,7 +621,8 @@
         "sync-text-50782",
         "sync-text-52737",
         "sync-text-50270",
-        "sync-text-50879"
+        "sync-text-50879",
+        "sync-text-53360"
       ]
     },
     {
