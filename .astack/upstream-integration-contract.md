@@ -433,3 +433,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49889] Resolve linked project folders without guessing.
 
 [criterion:SYNC-FIX-50289] Resolve relative worktree links from the Git directory.
+
+[criterion:SYNC-FIX-52206] Explain how to remove a project that has threads.

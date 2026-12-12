@@ -5138,6 +5138,10 @@
     {
       "path": "apps/server/src/cli/project.ts",
       "obligation": "SYNC-FIX-49889"
+    },
+    {
+      "path": "apps/server/src/project/http.ts",
+      "obligation": "SYNC-FIX-52206"
     }
   ],
   "domain": {
@@ -5400,7 +5404,8 @@
         "SYNC-FIX-52039",
         "SYNC-FIX-52116",
         "SYNC-FIX-49889",
-        "SYNC-FIX-50289"
+        "SYNC-FIX-50289",
+        "SYNC-FIX-52206"
       ]
     }
   },
