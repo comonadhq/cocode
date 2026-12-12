@@ -217,7 +217,8 @@
     "apps/server/src/device/sshDeviceScript.test.ts",
     "apps/server/src/keybindings.test.ts",
     "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
-    "packages/client-runtime/src/handoff.test.ts"
+    "packages/client-runtime/src/handoff.test.ts",
+    "apps/server/src/milestones/OrchestrationMilestones.test.ts"
   ],
   "links": [
     {
@@ -926,6 +927,10 @@
     {
       "criterion": "SYNC-EFFORT",
       "controls": ["sync-effort-51278"]
+    },
+    {
+      "criterion": "SYNC-GUEST-CLOSE",
+      "controls": ["sync-guest-close-52028"]
     }
   ]
 }

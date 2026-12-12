@@ -4458,6 +4458,14 @@
     {
       "path": "packages/client-runtime/src/handoff.ts",
       "obligation": "SYNC-EFFORT"
+    },
+    {
+      "path": "apps/server/src/milestones/OrchestrationMilestones.test.ts",
+      "obligation": "SYNC-GUEST-CLOSE"
+    },
+    {
+      "path": "apps/server/src/milestones/OrchestrationMilestones.ts",
+      "obligation": "SYNC-GUEST-CLOSE"
     }
   ],
   "domain": {
@@ -4596,7 +4604,8 @@
         "SYNC-RESUME-PROMPT",
         "SYNC-KEYBINDINGS",
         "SYNC-SETUP-PASTE",
-        "SYNC-EFFORT"
+        "SYNC-EFFORT",
+        "SYNC-GUEST-CLOSE"
       ]
     }
   },

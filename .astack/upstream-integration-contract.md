@@ -184,3 +184,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SETUP-PASTE] Pass each setup script through the active shell editor intact. Preserve shells without bracketed paste.
 
 [criterion:SYNC-EFFORT] Use the model label when available. Display the default effort when the model catalog is absent.
+
+[criterion:SYNC-GUEST-CLOSE] End each waiting guest request once when the host archives or deletes the thread.
