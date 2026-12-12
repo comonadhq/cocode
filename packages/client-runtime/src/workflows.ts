@@ -414,16 +414,32 @@ export function defaultWorkflowListTab(groups: WorkflowRunGroups): WorkflowListT
 }
 
 const CHIP_TONES = 5;
+const CHIP_WORDS = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
+
+function firstGraphemes(value: string, count: number): string {
+  let prefix = "";
+  let points = 0;
+  for (const char of value) {
+    prefix += char;
+    if (++points === 32) break;
+  }
+  let end = 0;
+  for (const char of prefix) {
+    end += char.length;
+    if (graphemePrefix(prefix, end).length === end && --count === 0) break;
+  }
+  return prefix.slice(0, end);
+}
 
 /** A workflow's mark in the list: two letters and one of a few colours, the same every time. */
 export function workflowChip(name: string): { readonly letters: string; readonly tone: number } {
-  const parts = name.split(/[^\p{L}\p{N}]+/u).filter((part) => part !== "");
+  const [first, second] = name.match(CHIP_WORDS) ?? [];
   const letters =
-    parts.length > 1
-      ? `${[...parts[0]!][0]}${[...parts[1]!][0]}`
-      : [...(parts[0] ?? name)].slice(0, 2).join("");
+    first && second
+      ? firstGraphemes(first, 1) + firstGraphemes(second, 1)
+      : firstGraphemes(first ?? name, 2);
   let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) % 9973;
+  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 9973;
   return { letters: letters.toUpperCase(), tone: hash % CHIP_TONES };
 }
 
