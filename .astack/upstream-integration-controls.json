@@ -226,7 +226,8 @@
     "apps/server/src/cloud/relayResponse.test.ts",
     "apps/web/src/components/settings/deviceHostsSettings.logic.test.ts",
     "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
-    "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx"
+    "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
+    "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx"
   ],
   "links": [
     {
@@ -981,6 +982,10 @@
     {
       "criterion": "SYNC-THEME-JSONC",
       "controls": ["sync-theme-jsonc-52347"]
+    },
+    {
+      "criterion": "SYNC-STOP-CLICK",
+      "controls": ["sync-stop-click-52218"]
     }
   ]
 }

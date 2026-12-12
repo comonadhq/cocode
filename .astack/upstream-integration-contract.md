@@ -204,3 +204,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MATCH-COUNT] Count file matches outside the rendered page.
 
 [criterion:SYNC-THEME-JSONC] Keep quotes in theme comments out of color values.
+
+[criterion:SYNC-STOP-CLICK] Ignore a second tap while Stop changes to Send.

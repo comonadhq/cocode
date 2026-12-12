@@ -4526,6 +4526,10 @@
     {
       "path": "apps/web/src/components/settings/ThemeImportDialog.tsx",
       "obligation": "SYNC-THEME-JSONC"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
+      "obligation": "SYNC-STOP-CLICK"
     }
   ],
   "domain": {
@@ -4674,7 +4678,8 @@
         "SYNC-MIX-FOLDERS",
         "SYNC-RELAY-ERROR",
         "SYNC-MATCH-COUNT",
-        "SYNC-THEME-JSONC"
+        "SYNC-THEME-JSONC",
+        "SYNC-STOP-CLICK"
       ]
     }
   },
