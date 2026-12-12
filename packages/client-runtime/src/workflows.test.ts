@@ -412,7 +412,7 @@ describe("workflowStepTime", () => {
 });
 
 describe("workflowOneLine", () => {
-  it("reads a reply's first sentence as plain words", () => {
+  it("[control:sync-text-50331] reads a reply's first sentence as plain words", () => {
     expect(workflowOneLine("## Done\n\nI added `clamp` next to **sum**. Tests pass.")).toBe(
       "I added clamp next to sum.",
     );
@@ -436,5 +436,7 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine("#4512 is merged.\nTests pass.")).toBe("#4512 is merged.");
     expect(workflowOneLine("> ## Summary\n\nAll good.")).toBe("All good.");
     expect(workflowOneLine("####### Seven hashes.\nok.")).toBe("####### Seven hashes.");
+    expect(workflowOneLine("我修复了这个错误。测试全部通过。")).toBe("我修复了这个错误。");
+    expect(workflowOneLine("「修正しました。」テストも通ります。")).toBe("「修正しました。」");
   });
 });

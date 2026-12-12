@@ -3774,6 +3774,14 @@
     {
       "path": "packages/shared/src/threadSearch.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/workflows.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/workflows.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
