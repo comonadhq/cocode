@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
@@ -670,6 +670,34 @@ describe("rightPanelStore", () => {
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA),
     ).toMatchObject({ isOpen: true, activeSurfaceId: "diff" });
+  });
+
+  it("[control:sync-cost-50149-aef3d6] persists only changed browser tabs and workspace files during reconciliation", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "diff");
+    store.openBrowser(refA, "tab-a");
+    store.openFile(refA, "src/app.ts");
+    const { storage } = useRightPanelStore.persist.getOptions();
+    if (storage === undefined) throw new Error("Expected panel storage");
+    using writes = vi.spyOn(storage, "setItem");
+
+    store.reconcileBrowserSurfaces(refA, ["tab-a"]);
+    store.reconcileBrowserSurfaces(refA, ["tab-a", "hidden"], new Set(["hidden"]));
+    store.reconcileBrowserSurfaces(refB, []);
+    store.reconcileBrowserSurfaces(refA, []);
+    expect.soft(writes.mock.calls).toHaveLength(1);
+    writes.mockClear();
+
+    store.reconcileFileSurfaces(refA, true);
+    store.reconcileFileSurfaces(refA, false);
+    store.reconcileFileSurfaces(refA, false);
+    store.reconcileFileSurfaces(refB, false);
+    expect.soft(writes.mock.calls).toHaveLength(1);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
+    });
   });
 
   it("drops panel terminals the server stopped listing, even behind another tab", () => {

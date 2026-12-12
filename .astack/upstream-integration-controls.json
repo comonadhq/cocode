@@ -114,7 +114,8 @@
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
     "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
     "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
-    "packages/client-runtime/src/state/wireEfficiency.test.ts"
+    "packages/client-runtime/src/state/wireEfficiency.test.ts",
+    "apps/web/src/rightPanelStore.test.ts"
   ],
   "links": [
     {
@@ -478,7 +479,7 @@
     },
     {
       "criterion": "SYNC-COST",
-      "controls": ["sync-cost-48443-48bbce"]
+      "controls": ["sync-cost-48443-48bbce", "sync-cost-50149-aef3d6"]
     }
   ]
 }
