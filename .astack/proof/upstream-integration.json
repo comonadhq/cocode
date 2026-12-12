@@ -4710,6 +4710,14 @@
     {
       "path": "apps/web/src/components/files/ChunkedMarkdown.browser.test.tsx",
       "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "packages/shared/src/preview.test.ts",
+      "obligation": "SYNC-ADDRESS-TEXT"
+    },
+    {
+      "path": "packages/shared/src/preview.ts",
+      "obligation": "SYNC-ADDRESS-TEXT"
     }
   ],
   "domain": {
@@ -4881,7 +4889,8 @@
         "SYNC-ODF",
         "SYNC-MARKUP",
         "SYNC-COMMAND",
-        "SYNC-MARKDOWN"
+        "SYNC-MARKDOWN",
+        "SYNC-ADDRESS-TEXT"
       ]
     }
   },

@@ -67,7 +67,7 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput("192.168.1.5:3000")).toBe("https://192.168.1.5:3000/");
   });
 
-  it("searches for text that is not an address", () => {
+  it("[control:sync-fix-53223] searches for text that is not an address", () => {
     expect(resolveAddressBarInput("weather")).toBe("https://duckduckgo.com/?q=weather");
     expect(resolveAddressBarInput("how to center a div")).toBe(
       "https://duckduckgo.com/?q=how%20to%20center%20a%20div",
@@ -80,6 +80,10 @@ describe("resolveAddressBarInput", () => {
     );
     expect(resolveAddressBarInput("what is 10:30")).toBe(
       "https://duckduckgo.com/?q=what%20is%2010%3A30",
+    );
+    expect(resolveAddressBarInput("std::vector")).toBe("https://duckduckgo.com/?q=std%3A%3Avector");
+    expect(() => resolveAddressBarInput("mailto:alice@example.com")).toThrow(
+      expect.objectContaining({ reason: "unsupported-protocol", protocol: "mailto:" }),
     );
     expect(resolveAddressBarInput("note: buy milk")).toBe(
       "https://duckduckgo.com/?q=note%3A%20buy%20milk",

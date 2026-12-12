@@ -245,7 +245,8 @@
     "apps/web/src/components/chat/turnDetailAnnouncement.test.ts",
     "apps/web/src/components/files/RenderedMarkdownFind.logic.test.ts",
     "apps/web/src/components/files/ChunkedMarkdown.test.ts",
-    "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx"
+    "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+    "packages/shared/src/preview.test.ts"
   ],
   "links": [
     {
@@ -1133,6 +1134,10 @@
         "sync-markdown-53815",
         "sync-markdown-54004"
       ]
+    },
+    {
+      "criterion": "SYNC-ADDRESS-TEXT",
+      "controls": ["sync-fix-53223"]
     }
   ]
 }

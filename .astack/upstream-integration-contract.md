@@ -250,3 +250,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-COMMAND] Identify the displayed program and inline script boundaries without executing the command. Respect the destination shell and host.
 
 [criterion:SYNC-MARKDOWN] Search the visible text of a rendered Markdown file. Keep the active result across virtual rows and restore focus on close.
+
+[criterion:SYNC-ADDRESS-TEXT] Search for address bar text with an unknown prefix.
