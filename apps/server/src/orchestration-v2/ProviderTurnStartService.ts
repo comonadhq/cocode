@@ -904,6 +904,7 @@ export const layer: Layer.Layer<
         return yield* new ProviderTurnStartError({ runId, cause: `Run ${runId} was not found.` });
       }
       if (
+        projection.thread.deletedAt != null ||
         run.status !== "starting" ||
         (input.targetAttemptId !== undefined && run.activeAttemptId !== input.targetAttemptId)
       ) {

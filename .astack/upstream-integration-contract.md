@@ -90,3 +90,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MCP-SWITCH] An authorized user can turn off and restore an agent server. Managed and built-in servers retain their controls.
 
 [criterion:SYNC-RECOVERY] Respect current owners during restore, save, stop and concurrent checkout. Retain snapshots when recovery fails.
+
+[criterion:SYNC-RUN-STATE] Confirm the active attempt after a wait. Close only its provider turn and preserve late evidence without a second completion.

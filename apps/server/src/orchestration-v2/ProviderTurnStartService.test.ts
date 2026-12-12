@@ -2970,36 +2970,40 @@ effectIt.effect.each([
     }).pipe(Effect.provide(Path.layer)),
 );
 
-effectIt.effect("reads current startup state after waiting for the workspace lease", () =>
-  Effect.gen(function* () {
-    const worktreePath = "/tmp/provider-start-fresh-state";
-    const release = yield* Deferred.make<void>();
-    const readEntered = yield* Deferred.make<void>();
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      worktreePath,
-      failReadsAfterRunning: true,
-    });
-    harness.getThreadRecords.mockImplementationOnce(() =>
-      Deferred.succeed(readEntered, undefined).pipe(Effect.as(harness.projection())),
-    );
-    const holder = yield* withWorkspaceLease(worktreePath, Deferred.await(release)).pipe(
-      Effect.forkChild({ startImmediately: true }),
-    );
-    const startup = yield* harness.start.pipe(Effect.forkChild({ startImmediately: true }));
-    yield* Deferred.await(readEntered);
-    expect(harness.getTurnStartContext).not.toHaveBeenCalled();
-    const projection = harness.projection();
-    harness.setProjection({
-      ...projection,
-      runs: projection.runs.map((run) => ({ ...run, status: "running" })),
-    });
-    yield* Deferred.succeed(release, undefined);
-    yield* Fiber.join(holder);
-    yield* Fiber.join(startup);
-    expect(harness.open).not.toHaveBeenCalled();
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-  }),
+effectIt.effect.each(["running", "deleted"])(
+  "[control:sync-run-state-53062-7dde6f] skips %s startup after the lease",
+  (change) =>
+    Effect.gen(function* () {
+      const worktreePath = "/tmp/provider-start-fresh-state";
+      const release = yield* Deferred.make<void>();
+      const readEntered = yield* Deferred.make<void>();
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        worktreePath,
+        failReadsAfterRunning: true,
+      });
+      harness.getThreadRecords.mockImplementationOnce(() =>
+        Deferred.succeed(readEntered, undefined).pipe(Effect.as(harness.projection())),
+      );
+      const holder = yield* withWorkspaceLease(worktreePath, Deferred.await(release)).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const startup = yield* harness.start.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(readEntered);
+      expect(harness.getTurnStartContext).not.toHaveBeenCalled();
+      const projection = harness.projection();
+      harness.setProjection(
+        change === "deleted"
+          ? { ...projection, thread: { ...projection.thread, deletedAt: projection.updatedAt } }
+          : { ...projection, runs: projection.runs.map((run) => ({ ...run, status: "running" })) },
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holder);
+      yield* Fiber.join(startup);
+      expect(harness.events).toEqual([]);
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+    }),
 );
 
 // regression: #15784 superseded provider startups kept running

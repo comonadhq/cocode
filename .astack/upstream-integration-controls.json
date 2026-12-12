@@ -110,7 +110,8 @@
     "apps/desktop/src/backend/DesktopBackendManager.test.ts",
     "apps/server/src/orchestration-v2/CheckpointRollbackService.test.ts",
     "apps/server/src/orchestration-v2/CheckpointService.test.ts",
-    "apps/server/src/vcs/GitVcsDriverCore.test.ts"
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts"
   ],
   "links": [
     {
@@ -456,6 +457,18 @@
         "int-git-clean-status",
         "sync-recovery-53062-a35716",
         "sync-recovery-53503-8878b2"
+      ]
+    },
+    {
+      "criterion": "SYNC-RUN-STATE",
+      "controls": [
+        "sc-brief-session-and-switch",
+        "sc-refresh-receipts",
+        "int-fresh-shared-context",
+        "sc-budget-total-envelope",
+        "int-native-stopped-resume",
+        "int-start-attempt",
+        "sync-run-state-53062-7dde6f"
       ]
     }
   ]
