@@ -312,3 +312,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50668] Keep whole characters in saved workflow text.
 
 [criterion:SYNC-FIX-50996] Preserve accents and emoji in workflow initials.
+
+[criterion:SYNC-FIX-53650] Distinguish truncated tool results from subagent failures.

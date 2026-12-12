@@ -811,7 +811,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
   });
 
   it.effect(
-    "reads detached agy 1.5 and direct childSessionId transcripts via readAntigravitySubagentTranscript",
+    "[control:sync-fix-53650] reads detached agy 1.5 and direct childSessionId transcripts via readAntigravitySubagentTranscript",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -907,6 +907,35 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           "tool",
           "assistant_message",
         ]);
+
+        const tail = [
+          { step_index: 2, type: "GENERIC", status: "ERROR", error: "Command exited with code 1" },
+          { step_index: 3, type: "PLANNER_RESPONSE", status: "DONE", content: "Tests fail." },
+        ];
+        const cutOffPlanner = {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          thinking: "x".repeat(300_000),
+          tool_calls: [{ name: "run_command", args: { CommandLine: '"npm test"' } }],
+        };
+        for (const [steps, kinds] of [
+          [tail, ["error", "assistant_message"]],
+          [[cutOffPlanner, ...tail], ["assistant_message"]],
+        ] as const) {
+          yield* write(
+            [CHILD, ".system_generated", "logs", "transcript.jsonl"],
+            steps.map((line) => JSON.stringify(line)).join("\n") + "\n",
+          );
+          const { entries } = yield* readAntigravitySubagentTranscript({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+            nativeTaskId: "call_sub_1",
+            launch: { title: "Researcher", prompt: "Check package.json" },
+            siblings: [],
+          });
+          expect(entries.map((entry) => entry.kind)).toEqual(kinds);
+        }
       }),
   );
 });

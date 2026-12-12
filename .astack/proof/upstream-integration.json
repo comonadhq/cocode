@@ -4878,6 +4878,14 @@
     {
       "path": "apps/server/src/workflows/WorkflowAgentLinks.ts",
       "obligation": "SYNC-FIX-49962"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.test.ts",
+      "obligation": "SYNC-FIX-53650"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.ts",
+      "obligation": "SYNC-FIX-53650"
     }
   ],
   "domain": {
@@ -5080,7 +5088,8 @@
         "SYNC-FIX-49962",
         "SYNC-FIX-53072",
         "SYNC-FIX-50668",
-        "SYNC-FIX-50996"
+        "SYNC-FIX-50996",
+        "SYNC-FIX-53650"
       ]
     }
   },
