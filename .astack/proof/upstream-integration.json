@@ -4074,6 +4074,18 @@
     {
       "path": "apps/web/src/markdown-clipboard.ts",
       "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/browser/browserTargetResolver.test.ts",
+      "obligation": "SYNC-WEB-LINK"
+    },
+    {
+      "path": "apps/web/src/browser/browserTargetResolver.ts",
+      "obligation": "SYNC-WEB-LINK"
+    },
+    {
+      "path": "apps/web/src/browser/useOpenInSystemBrowser.ts",
+      "obligation": "SYNC-WEB-LINK"
     }
   ],
   "domain": {
@@ -4180,7 +4192,8 @@
         "SYNC-SELECT",
         "SYNC-ORIGIN",
         "SYNC-WORKSPACE-SEARCH",
-        "SYNC-CLEANUP"
+        "SYNC-CLEANUP",
+        "SYNC-WEB-LINK"
       ]
     }
   },

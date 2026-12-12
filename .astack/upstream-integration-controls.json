@@ -175,7 +175,8 @@
     "apps/web/src/components/files/projectFilesQueryState.test.ts",
     "apps/web/src/composer-rich-text-doc.test.ts",
     "apps/web/src/workspaceBasenameLookup.test.ts",
-    "apps/web/src/lib/assistantTextSelection.test.ts"
+    "apps/web/src/lib/assistantTextSelection.test.ts",
+    "apps/web/src/browser/browserTargetResolver.test.ts"
   ],
   "links": [
     {
@@ -704,6 +705,10 @@
         "sync-cleanup-51671",
         "sync-cleanup-40239"
       ]
+    },
+    {
+      "criterion": "SYNC-WEB-LINK",
+      "controls": ["sync-web-link-51763"]
     }
   ]
 }
