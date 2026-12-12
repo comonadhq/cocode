@@ -135,6 +135,8 @@ describe("commandProgramName", () => {
     ["script -q -a /dev/null git status", "git"],
     ["script log --command='npm test'", "npm"],
     ["script -q log", "script"],
+    ['script --quiet --return -c "git status" /dev/null', "git"],
+    ['script -qc"npm test" /dev/null', "npm"],
     ["timeout -s KILL 30 npm test", "npm"],
     ["timeout --signal=TERM -v 60 cargo test", "cargo"],
     ["gtimeout -fk5 -- 30 node app.js", "node"],

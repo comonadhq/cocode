@@ -974,8 +974,9 @@ function transparentWrapperCommand(
       const token = tokens[i];
       if (token === undefined) return null;
       if (token.startsWith("--command=")) return token.slice("--command=".length);
-      if (/^(?:-[adefkpqr]*c|--command)$/u.test(token)) return tokens[i + 1] ?? null;
-      if (/^-[adefkpqr]+$/u.test(token)) continue;
+      const commandFlag = /^(?:-[adefkpqr]*c|--command$)/u.exec(token);
+      if (commandFlag) return token.slice(commandFlag[0].length) || tokens[i + 1] || null;
+      if (/^(?:-[adefkpqr]+|--(?:append|flush|force|quiet|return))$/u.test(token)) continue;
       if (token.startsWith("-")) return null;
       if (fileIndex !== undefined) return fileIndex > index + 1 ? i : null;
       fileIndex = i;
