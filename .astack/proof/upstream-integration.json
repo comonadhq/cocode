@@ -4630,6 +4630,14 @@
     {
       "path": "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
       "obligation": "SYNC-READ-NOTICE"
+    },
+    {
+      "path": "apps/web/src/components/files/extendedDocumentPreview.ts",
+      "obligation": "SYNC-RTF"
+    },
+    {
+      "path": "packages/shared/src/rtfEncoding.ts",
+      "obligation": "SYNC-RTF"
     }
   ],
   "domain": {
@@ -4796,7 +4804,8 @@
         "SYNC-PR-TAB",
         "SYNC-ARCHIVED",
         "SYNC-REWIND-TERMINAL",
-        "SYNC-READ-NOTICE"
+        "SYNC-READ-NOTICE",
+        "SYNC-RTF"
       ]
     }
   },

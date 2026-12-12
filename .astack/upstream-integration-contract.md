@@ -240,3 +240,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-REWIND-TERMINAL] Restore terminal excerpts when editing an earlier message.
 
 [criterion:SYNC-READ-NOTICE] Close notifications after another client reads a completed thread.
+
+[criterion:SYNC-RTF] Preserve the document code page, font overrides, nonbreaking characters and notes across previews and attachments.

@@ -1067,6 +1067,10 @@
     {
       "criterion": "SYNC-READ-NOTICE",
       "controls": ["sync-read-notice-50205"]
+    },
+    {
+      "criterion": "SYNC-RTF",
+      "controls": ["sync-rtf-50846"]
     }
   ]
 }

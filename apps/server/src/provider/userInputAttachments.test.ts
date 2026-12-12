@@ -343,6 +343,11 @@ describe("question answer paths", () => {
       "AVisibleB",
     ],
     [
+      "Mac Cyrillic font",
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset89 Mac;}}\f0 \'8f\'f0\'e8 \'a2\'b6\'ff}`,
+      "При ¢∂¤",
+    ],
+    [
       "table cells with several paragraphs",
       String.raw`{\rtf1\ansi Stock\par\trowd\cellx2000\cellx4000\pard\intbl Item\cell Qty\cell\row\trowd\cellx2000\cellx4000\pard\intbl Apples\par\pard\intbl green\cell 3\cell\row\pard After\par}`,
       "Stock\nItem\tQty\t\nApples green\t3\t\nAfter",

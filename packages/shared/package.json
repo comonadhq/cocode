@@ -155,6 +155,10 @@
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
     },
+    "./rtfEncoding": {
+      "types": "./src/rtfEncoding.ts",
+      "import": "./src/rtfEncoding.ts"
+    },
     "./notebookOutput": {
       "types": "./src/notebookOutput.ts",
       "import": "./src/notebookOutput.ts"

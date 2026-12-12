@@ -111,6 +111,21 @@ describe("document preview contents", () => {
   const bytes = (text: string) => new TextEncoder().encode(text).buffer;
 
   it.each([
+    [
+      "an inherited code page",
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset1 A;}}\ansicpg1251\f0 \'cf\'f0\'e8}`,
+      "При",
+    ],
+    [
+      "a reset font charset",
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset204\fcharset1 A;}}\ansicpg1250\f0 \'e8}`,
+      "č",
+    ],
+    [
+      "an explicit ANSI font",
+      String.raw`{\rtf1\ansi\ansicpg1251{\fonttbl{\f0\fcharset0 A;}}\f0 \'cf\'f0\'e8}`,
+      "Ïðè",
+    ],
     ["control symbols", String.raw`{\rtf1 Jean\_Luc\-X\~Y}`, "Jean\u2011Luc\u00adX\u00a0Y"],
     [
       "named spaces, joiners and direction marks",
@@ -143,6 +158,19 @@ describe("document preview contents", () => {
     const result = openRtf(bytes(source));
     if (result.type !== "document") throw new Error("Expected document");
     expect(requirePresent(result.pages[0]).html.replaceAll(/<[^>]*>/g, "")).toBe(expected);
+  });
+
+  it("[control:sync-rtf-50846] decodes Mac Cyrillic RTF text with the Microsoft CP10007 mapping", () => {
+    const macCyrillic = String.raw`\'8f\'f0\'e8 \'a2\'b6\'ff`;
+    for (const source of [
+      String.raw`{\rtf1\ansi\ansicpg10007 ${macCyrillic}}`,
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset89 Mac;}}\f0 ${macCyrillic}}`,
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\cpg10007 Mac;}}\f0 ${macCyrillic}}`,
+    ]) {
+      const result = openRtf(bytes(source));
+      if (result.type !== "document") throw new Error("Expected document");
+      expect(requirePresent(result.pages[0]).html).toBe("<p data-rtf-whitespace>При ¢∂¤</p>");
+    }
   });
 
   it("shows RTF footnotes after the page text", () => {
