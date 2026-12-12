@@ -5010,6 +5010,14 @@
     {
       "path": "packages/client-runtime/src/projectFaviconCache.ts",
       "obligation": "SYNC-FIX-51825"
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.test.ts",
+      "obligation": "SYNC-FIX-51681"
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.ts",
+      "obligation": "SYNC-FIX-51681"
     }
   ],
   "domain": {
@@ -5238,7 +5246,8 @@
         "SYNC-FIX-53566",
         "SYNC-FIX-51730",
         "SYNC-FIX-52876",
-        "SYNC-FIX-51825"
+        "SYNC-FIX-51825",
+        "SYNC-FIX-51681"
       ]
     }
   },

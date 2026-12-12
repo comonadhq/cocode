@@ -285,7 +285,8 @@
     "packages/client-runtime/src/pullRequestMarkdown.test.ts",
     "apps/web/src/lib/assistantCitationNavigation.test.ts",
     "apps/desktop/src/preview/PickPreload.test.ts",
-    "packages/client-runtime/src/projectFaviconCache.test.ts"
+    "packages/client-runtime/src/projectFaviconCache.test.ts",
+    "apps/server/src/mcp/WorktreeMcpService.test.ts"
   ],
   "links": [
     {
@@ -1449,6 +1450,10 @@
     {
       "criterion": "SYNC-FIX-51825",
       "controls": ["sync-fix-51825"]
+    },
+    {
+      "criterion": "SYNC-FIX-51681",
+      "controls": ["sync-fix-51681"]
     }
   ]
 }
