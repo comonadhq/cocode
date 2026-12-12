@@ -176,6 +176,25 @@ function* quotedPathCandidates(line: string): Generator<LinkCandidate> {
   }
 }
 
+function separateMarkdownLinkDestinations(line: string): string {
+  if (!line.includes("](")) return line;
+  const labelOpeners: boolean[] = [];
+  let inUrl = false;
+  return line.replace(/\\[\\[\]]|\[|\]\(?|(?:https?|file):\/\/|[\s"'`<>]+/giu, (token) => {
+    if (token === "[") {
+      labelOpeners.push(!inUrl);
+    } else if (token.startsWith("]")) {
+      if (labelOpeners.pop() && token === "](") {
+        inUrl = false;
+        return "  ";
+      }
+    } else if (!token.startsWith("\\")) {
+      inUrl = token.includes("://");
+    }
+    return token;
+  });
+}
+
 function collectMatches(
   line: string,
   kind: TerminalLinkKind,
@@ -275,20 +294,27 @@ export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
   const promptMatches: TerminalLinkMatch[] = promptPath
     ? [{ kind: "path", text: promptPath, start: 3, end: 3 + promptPath.length }]
     : [];
+  const separatedLine = separateMarkdownLinkDestinations(line);
+  const schemes = [...separatedLine.matchAll(SCHEME_URL_PATTERN)];
   const nonPathRanges = Array.from(
-    [...line.matchAll(REQUEST_ROUTE_PATTERN), ...line.matchAll(SCHEME_URL_PATTERN)],
+    [...line.matchAll(REQUEST_ROUTE_PATTERN), ...schemes],
     (match) => ({ start: match.index, end: match.index + match[0].length }),
   );
   const remoteTails = Array.from(line.matchAll(SCP_REMOTE_PATTERN), (match) => ({
     start: match.index + match[0].indexOf(":") + 1,
     end: match.index + match[0].length,
   }));
-  const urlMatches = collectMatches(line, "url", line.matchAll(URL_PATTERN), promptMatches);
+  const urlMatches = collectMatches(
+    line,
+    "url",
+    separatedLine.matchAll(URL_PATTERN),
+    promptMatches,
+  );
   const quotedMatches = collectMatches(line, "path", quotedPathCandidates(line), [
     ...promptMatches,
     ...urlMatches,
   ]);
-  const pathMatches = collectMatches(line, "path", line.matchAll(FILE_PATH_PATTERN), [
+  const pathMatches = collectMatches(line, "path", separatedLine.matchAll(FILE_PATH_PATTERN), [
     ...promptMatches,
     ...urlMatches,
     ...quotedMatches,
