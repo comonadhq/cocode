@@ -91,6 +91,64 @@ const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown
 const runThread = Command.runWith(threadCommand, { version: "0.0.0" });
 
 it.effect(
+  "[control:sync-cli-configure] configure reads without writing and reports the saved selection after a change",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* cliBaseDir;
+      const args = ["configure", threadId, "--base-dir", baseDir];
+      const calls: Array<unknown> = [];
+      const current = { instanceId: "codex", model: "gpt-5.4" };
+      const saved = {
+        instanceId: "codex",
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      };
+      let changed = false;
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, input) => {
+            if (tool !== "cocode_thread_configure") return Effect.die(`unexpected ${tool} call`);
+            calls.push(input);
+            if (input.modelSelection !== undefined) {
+              changed = true;
+              return Effect.succeed({ structuredContent: { sequence: 3 } });
+            }
+            return Effect.succeed({
+              structuredContent: {
+                threadId,
+                modelSelection: changed ? saved : current,
+                runtimeMode: "auto",
+                interactionMode: "default",
+              },
+            });
+          },
+        }),
+      );
+      yield* runThread([...args, "--json"]);
+      const output = (yield* TestConsole.logLines).at(-1);
+      assert.deepStrictEqual(decodeJson(output), current);
+      yield* runThread([
+        ...args,
+        "--provider",
+        "codex",
+        "--model",
+        "gpt-6.3-astra",
+        "--option",
+        "reasoningEffort=high",
+      ]);
+      assert.deepStrictEqual(calls, [
+        { threadId },
+        { threadId, modelSelection: saved },
+        { threadId },
+      ]);
+      assert.strictEqual(
+        (yield* TestConsole.logLines).at(-1),
+        "codex/gpt-6.3-astra  reasoningEffort=high",
+      );
+    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+);
+
+it.effect(
   "[control:sync-cli-input] list shows pending input across pages and still leaves out subagents",
   () =>
     Effect.gen(function* () {

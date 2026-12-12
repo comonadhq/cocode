@@ -534,6 +534,10 @@
     {
       "path": "skills/cocode-workflows/SKILL.md",
       "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "docs/user/cli.md",
+      "obligation": "SYNC-PROVIDER"
     }
   ],
   "domain": {

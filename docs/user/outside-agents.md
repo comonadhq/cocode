@@ -70,6 +70,17 @@ cocode thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 
+### Change the model
+
+Run `cocode thread configure "$id"` to see the saved provider, model and options. Add `--json` for scripts.
+Give both `--provider` and `--model` to save a selection. Repeat `--option` for each model option.
+
+```sh
+cocode thread configure "$id" --provider codex --model gpt-6.3-astra --option reasoningEffort=high
+```
+
+The command prints the saved selection. It leaves the permission mode unchanged.
+
 ### Answer a question
 
 `cocode thread list` shows `needs input` when a thread needs a response. `thread send` still queues a message behind the current turn.

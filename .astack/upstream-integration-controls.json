@@ -71,7 +71,8 @@
         "sync-muse",
         "sc-refresh-codex-compaction",
         "sc-revalidate-codex-compaction",
-        "sc-codex-pretruncate-multifile"
+        "sc-codex-pretruncate-multifile",
+        "sync-cli-configure"
       ]
     },
     {
