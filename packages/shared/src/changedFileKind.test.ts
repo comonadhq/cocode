@@ -4,6 +4,8 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["proto/user_pb2_grpc.pyi", "generated"],
+    ["src/types.pyi", "code"],
     ["App.xcworkspace/xcshareddata/swiftpm/Package.resolved", "generated"],
     ["gen/user_pb.d.ts", "generated"],
     [".terraform.lock.hcl", "generated"],
