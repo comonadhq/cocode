@@ -575,6 +575,18 @@ describe("document preview contents", () => {
     expect(html).toBe("<p><u><s>Before </s></u><span>plain</span><u><s> after</s></u></p>");
   });
 
+  it("[control:sync-odf-50952] keeps underline when a nested ODT span cancels strikethrough", async () => {
+    const html = await odfPage(
+      "odt",
+      '<text:p text:style-name="Marked"><text:span><text:span text:style-name="Keep">nested<text:s/>word</text:span></text:span><text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>Note</text:p></text:note-body></text:note></text:p>',
+      decoratedParagraph +
+        '<style:style style:name="Keep" style:family="text"><style:text-properties style:text-line-through-style="none"/></style:style>',
+    );
+    expect(html).toBe(
+      "<p><span><span><u>nested</u><u><span data-odf-whitespace> </span></u><u>word</u></span></span><u><s><sup>1</sup></s></u></p><hr><p><sup>1</sup>Note</p>",
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",
