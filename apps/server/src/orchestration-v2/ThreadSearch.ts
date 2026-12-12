@@ -138,7 +138,8 @@ const NON_ASCII = /[\u0080-\uffff]/;
 function shortTokenSpellings(token: string): ReadonlyArray<string> {
   const forms = (char: string) => {
     const plain = char.normalize("NFD").replace(/\p{M}/gu, "");
-    return [char, char.toUpperCase(), plain, plain.toUpperCase()];
+    const accented = /^[a-z]$/.test(char) ? (accentedForms.get(char) ?? []) : [];
+    return [char, char.toUpperCase(), plain, plain.toUpperCase(), ...accented];
   };
   const spellings = Array.from(token).reduce<ReadonlyArray<string>>(
     (prefixes, char) => prefixes.flatMap((prefix) => forms(char).map((form) => prefix + form)),
