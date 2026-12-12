@@ -2882,6 +2882,98 @@
     {
       "path": "packages/provider-core/src/server/maintenanceResolver.ts",
       "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_result_is_error/output.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeAuth.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeAuth.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeProvider.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/CodexCliAuth.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/CodexCliAuth.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeDriver.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeHome.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/CodexDriver.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/VendorCliInstallation.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/VendorCliInstallation.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/providerInstallation.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/testFixtures/codexLoginMockPeer.mjs",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/terminal/Manager.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/provider-core/src/server/instanceEnvironment.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/provider-core/src/server/instanceEnvironment.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/shared/src/vendorCliInstall.ts",
+      "obligation": "SYNC-SETUP"
     }
   ],
   "domain": {

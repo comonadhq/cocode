@@ -5,7 +5,10 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
-import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
+import {
+  mergeProviderInstanceEnvironment,
+  withVendorCliInstallPath,
+} from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([
@@ -122,5 +125,52 @@ describe("mergeProviderInstanceEnvironment", () => {
           ...(environment ? { CUSTOM_VALUE: "set" } : {}),
         });
       }),
+  );
+});
+
+describe("withVendorCliInstallPath", () => {
+  it.effect.each([
+    {
+      label: "appends them after the user's entries",
+      path: "/usr/bin",
+      expected: "/usr/bin:/home/ada/.local/bin",
+    },
+    {
+      label: "keeps an entry the user already has",
+      path: "/home/ada/.local/bin/:/usr/bin",
+      expected: "/home/ada/.local/bin/:/usr/bin",
+    },
+    { label: "keeps an empty PATH entry", path: "", expected: ":/home/ada/.local/bin" },
+    {
+      label: "follows the instance's HOME, where its installer writes",
+      path: "/usr/bin",
+      home: "/srv/work",
+      expected: "/usr/bin:/srv/work/.local/bin",
+    },
+  ])("puts vendor CLI install folders on PATH: $label", ({ path, home, expected }) =>
+    Effect.gen(function* () {
+      const env = home === undefined ? { PATH: path } : { PATH: path, HOME: home };
+      expect((yield* withVendorCliInstallPath(env)).PATH).toBe(expected);
+      expect(yield* withVendorCliInstallPath({})).toEqual({});
+    }).pipe(
+      Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    ),
+  );
+
+  it.effect("puts each Windows vendor CLI install folder on the PATH spelling it finds", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* withVendorCliInstallPath({
+          Path: "C:\\Windows;c:\\users\\ada\\.local\\bin",
+          USERPROFILE: "C:\\Users\\ada",
+          LOCALAPPDATA: "D:\\Local",
+        }),
+      ).toEqual({
+        Path: "C:\\Windows;c:\\users\\ada\\.local\\bin;D:\\Local\\Programs\\OpenAI\\Codex\\bin;D:\\Local\\agy\\bin",
+        USERPROFILE: "C:\\Users\\ada",
+        LOCALAPPDATA: "D:\\Local",
+      });
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 });

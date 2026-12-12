@@ -153,6 +153,8 @@ const getAutoBootstrapThreadModelSelection = (): ModelSelection => ({
 interface AutoBootstrapWelcomeTargets {
   readonly bootstrapProjectId?: ProjectId;
   readonly bootstrapThreadId?: ThreadId;
+  readonly bootstrapProjectCreated?: boolean;
+  readonly bootstrapThreadCreated?: boolean;
 }
 
 export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
@@ -240,6 +242,8 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
 
   let bootstrapProjectId: ProjectId | undefined;
   let bootstrapThreadId: ThreadId | undefined;
+  let bootstrapProjectCreated = false;
+  let bootstrapThreadCreated = false;
 
   if (serverConfig.autoBootstrapProjectFromCwd) {
     const threadModelSelection = getAutoBootstrapThreadModelSelection();
@@ -261,6 +265,7 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
       );
     if (bootstrapped === undefined) return {} satisfies AutoBootstrapWelcomeTargets;
     const { project } = bootstrapped;
+    bootstrapProjectCreated = bootstrapped.created;
     const existingThread = (yield* threads.listActiveShellIndex()).find(
       (thread) => thread.projectId === project.id && isListedThreadLineage(thread.lineage),
     );
@@ -299,6 +304,7 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
         );
       bootstrapProjectId = project.id;
       bootstrapThreadId = launched?.threadId;
+      bootstrapThreadCreated = launched !== undefined;
     } else {
       bootstrapProjectId = project.id;
       bootstrapThreadId = existingThread.id;
@@ -306,8 +312,8 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
   }
 
   return {
-    ...(bootstrapProjectId ? { bootstrapProjectId } : {}),
-    ...(bootstrapThreadId ? { bootstrapThreadId } : {}),
+    ...(bootstrapProjectId ? { bootstrapProjectId, bootstrapProjectCreated } : {}),
+    ...(bootstrapThreadId ? { bootstrapThreadId, bootstrapThreadCreated } : {}),
   } satisfies AutoBootstrapWelcomeTargets;
 });
 

@@ -1,9 +1,38 @@
 import type { ProviderInstanceEnvironment } from "@cocode/contracts";
 import { stripAppImageRuntimeEnv } from "@cocode/shared/appImageRuntimeEnv";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { vendorCliInstallDirectories } from "@cocode/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 
 import { expandHomeVariable } from "./pathExpansion.ts";
+
+export const withVendorCliInstallPath = Effect.fnUntraced(function* (
+  env: NodeJS.ProcessEnv,
+  installEnv: NodeJS.ProcessEnv = env,
+) {
+  const platform = yield* HostProcess.Platform;
+  const windows = platform === "win32";
+  const key = windows
+    ? Object.keys(env).findLast((name) => name.toUpperCase() === "PATH")
+    : "PATH" in env
+      ? "PATH"
+      : undefined;
+  const current = key === undefined ? undefined : env[key];
+  if (key === undefined || current === undefined) return env;
+  const delimiter = windows ? ";" : ":";
+  const normalize = (entry: string) => {
+    const trimmed = entry.replace(/[\\/]+$/u, "");
+    return windows ? trimmed.toLowerCase() : trimmed;
+  };
+  const present = new Set(current.split(delimiter).map(normalize));
+  const missing = vendorCliInstallDirectories({
+    platform,
+    home: yield* HostProcess.HomeDirectory,
+    env: installEnv,
+  }).filter((directory) => !present.has(normalize(directory)));
+  if (missing.length === 0) return env;
+  return { ...env, [key]: [current, ...missing].join(delimiter) };
+});
 
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,

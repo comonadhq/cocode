@@ -100,7 +100,10 @@ import {
   type ProviderDriver,
   type ProviderInstance,
 } from "@cocode/provider-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@cocode/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  withVendorCliInstallPath,
+} from "@cocode/provider-core/server/instanceEnvironment";
 import { DeferringFailedCheck } from "@cocode/provider-core/server/managedProvider";
 import { withInstanceIdentity } from "@cocode/provider-core/server/instanceIdentity";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
@@ -406,7 +409,9 @@ export const AntigravityDriver: ProviderDriver<
       gcpLocation: settings.gcpLocation,
     };
     const authConfigIssue = antigravityAuthConfigIssue(auth);
-    const processEnvironment = yield* mergeProviderInstanceEnvironment(environment);
+    const processEnvironment = yield* withVendorCliInstallPath(
+      yield* mergeProviderInstanceEnvironment(environment),
+    );
     const hostPlatform = yield* HostProcess.Platform;
     const userHome = resolveAntigravityUserHome(
       hostPlatform,

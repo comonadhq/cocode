@@ -234,6 +234,10 @@ it.effect.each([
             scenario === "project-refused" ? undefined : projectId,
           );
           assert.isUndefined(welcome.payload.bootstrapThreadId);
+          assert.equal(
+            welcome.payload.bootstrapProjectCreated,
+            scenario === "project-refused" ? undefined : true,
+          );
         }
       }
     }).pipe(
