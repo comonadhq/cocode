@@ -18,6 +18,7 @@ import { codexAuthHandoffUrl } from "@cocode/shared/codexAuthHandoff";
 import { providerAuthReturnUrl } from "@cocode/shared/providerAuthReturnUrl";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { isWelcomePathname } from "../../onboarding/firstRun.logic";
 
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
@@ -165,7 +166,7 @@ function ManagedCodexSetup({
   const clientCallback = !handoff && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
   const returnUrl = new URL(window.location.href);
-  if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
+  if (isWelcomePathname(returnUrl.pathname)) returnUrl.hash = `agents:${environmentId}`;
   if (returnUrl.pathname === "/settings/providers")
     returnUrl.searchParams.set("instanceId", instanceId);
   const needsManualCallback = remoteWeb;
@@ -344,7 +345,7 @@ function ManagedCodexSetup({
     setTransferFailed(false);
     setRequestedMethodId(methodId);
     const returnUrl = new URL(window.location.href);
-    if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
+    if (isWelcomePathname(returnUrl.pathname)) returnUrl.hash = `agents:${environmentId}`;
     if (returnUrl.pathname === "/settings/providers")
       returnUrl.searchParams.set("instanceId", instanceId);
     const { clientCallback, remoteWeb, primaryAuthEnvironmentId } =

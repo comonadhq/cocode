@@ -3062,6 +3062,14 @@
     {
       "path": "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
       "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/web/src/onboarding/firstRun.logic.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/firstRun.logic.ts",
+      "obligation": "SYNC-WELCOME"
     }
   ],
   "domain": {

@@ -79,7 +79,8 @@
     "packages/provider-core/src/server/maintenanceResolver.test.ts",
     "apps/server/src/provider/ClaudeAuth.test.ts",
     "apps/web/src/onboarding/welcomeSetup.logic.test.ts",
-    "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts"
+    "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
+    "apps/web/src/onboarding/firstRun.logic.test.ts"
   ],
   "links": [
     {
@@ -348,7 +349,7 @@
     },
     {
       "criterion": "SYNC-WELCOME",
-      "controls": ["sync-welcome-49783"]
+      "controls": ["sync-welcome-49783", "sync-welcome-53637"]
     }
   ]
 }

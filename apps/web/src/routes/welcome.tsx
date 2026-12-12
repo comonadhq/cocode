@@ -3,6 +3,7 @@ import { useState } from "react";
 import { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
+import { isWelcomePathname } from "../onboarding/firstRun.logic";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
@@ -50,7 +51,9 @@ function WelcomeRouteView() {
     (reviewProjects ? null : primaryEnvironmentId);
   const setupForEnvironment = resumeAgents && !resumeKnown ? undefined : setupInstanceId;
   // The root can remount this pending outlet after navigation; do not reopen setup.
-  const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
+  const isWelcomeRoute = useLocation({
+    select: (location) => isWelcomePathname(location.pathname),
+  });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
   if (waitingForCatalog) return null;
