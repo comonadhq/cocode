@@ -491,3 +491,50 @@ it.effect(
       }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect(
+  "[control:sync-fix-52529] a dispatch that never returns does not stop other due tasks",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-07-01T09:00:00.000Z"));
+      const launched = yield* Ref.make<ReadonlyArray<string>>([]);
+      const layerDependencies = Layer.mergeAll(
+        NodeCrypto.layer,
+        Scheduler.layer,
+        ManagedPolicy.layerTest(),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          launch: (input) =>
+            Ref.update(launched, (titles) => [...titles, input.title]).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          isNonGitProject: () => Effect.succeed(false),
+        }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const upsert = (title: string) =>
+          decodeUpsertInput({
+            title,
+            prompt: "Review the open pull requests.",
+            enabled: true,
+            schedule: { type: "interval", everyMs: 60_000 },
+            projectId: "project-hung-dispatch",
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }).pipe(Effect.flatMap(service.upsert));
+        yield* upsert("Hangs");
+        yield* TestClock.adjust("1 second");
+        yield* upsert("Healthy");
+        yield* TestClock.adjust("130 seconds");
+        expect(yield* Ref.get(launched)).toEqual(["Hangs", "Healthy"]);
+      }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

@@ -5034,6 +5034,10 @@
     {
       "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
       "obligation": "SYNC-FIX-51888"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
+      "obligation": "SYNC-FIX-52529"
     }
   ],
   "domain": {
@@ -5265,7 +5269,8 @@
         "SYNC-FIX-51825",
         "SYNC-FIX-51681",
         "SYNC-FIX-53593",
-        "SYNC-FIX-51888"
+        "SYNC-FIX-51888",
+        "SYNC-FIX-52529"
       ]
     }
   },
