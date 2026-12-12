@@ -155,6 +155,11 @@ it.each([
   },
   {
     role: "user",
+    text: 'Fix <Button\nvariant="outline">\n===',
+    expected: ["Fix <Button", ' variant="outline">'],
+  },
+  {
+    role: "user",
     text: "- <div>\n    hello\n  </div>\n\n  <!-- next -->",
     expected: [" <div>", "   hello", " </div>", " <!-- next --> "],
   },
@@ -168,6 +173,9 @@ it.each([
     text: 'Fix <Button\nvariant="outline"> and <Button variant="ghost">',
     expected: ["Fix  and "],
   },
-] as const)("splits $role HTML where rendered lines break: $text", ({ role, text, expected }) => {
-  expect(searchableMessageSegments({ role, text, streaming: false })).toEqual(expected);
-});
+] as const)(
+  "[control:sync-text-53022] splits $role HTML where rendered lines break: $text",
+  ({ role, text, expected }) => {
+    expect(searchableMessageSegments({ role, text, streaming: false })).toEqual(expected);
+  },
+);

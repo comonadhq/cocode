@@ -153,7 +153,8 @@
     "apps/server/src/peer/handoff/HandoffGit.test.ts",
     "apps/server/src/htmlRender/HtmlRender.test.ts",
     "apps/web/src/composer-rich-text.test.ts",
-    "packages/shared/src/paletteSearch.test.ts"
+    "packages/shared/src/paletteSearch.test.ts",
+    "packages/shared/src/threadFindText.test.ts"
   ],
   "links": [
     {
@@ -578,7 +579,8 @@
         "sync-text-51620",
         "sync-text-52059",
         "sync-text-52858",
-        "sync-text-50413"
+        "sync-text-50413",
+        "sync-text-53022"
       ]
     },
     {
