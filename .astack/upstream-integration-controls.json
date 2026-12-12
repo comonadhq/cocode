@@ -12,7 +12,8 @@
     "apps/server/src/provider/codexModelCatalog.test.ts",
     "packages/provider-fx/src/server/status.test.ts",
     "packages/provider-muse/src/server/status.test.ts",
-    "apps/server/src/pullRequest/PullRequestService.test.ts"
+    "apps/server/src/pullRequest/PullRequestService.test.ts",
+    "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts"
   ],
   "links": [
     {
@@ -63,7 +64,7 @@
     },
     {
       "criterion": "SYNC-GIT",
-      "controls": ["int-withheld-file-head", "sync-pr-refresh"]
+      "controls": ["int-withheld-file-head", "sync-pr-refresh", "sync-queue"]
     }
   ]
 }

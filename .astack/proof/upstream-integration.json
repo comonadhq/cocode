@@ -202,6 +202,98 @@
     {
       "path": "apps/server/src/pullRequest/PullRequestService.ts",
       "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestActions.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestActions.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "docs/user/source-control.md",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestChecks.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequests.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequests.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/contracts/src/pullRequest.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-core/src/server/PullRequestProvider.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/schema/github.graphql.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestProvider.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubPullRequestJson.test.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubPullRequestJson.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestMutations.graphql",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestMutations.graphql.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestReads.graphql",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestReads.graphql.ts",
+      "obligation": "SYNC-GIT"
     }
   ],
   "domain": {

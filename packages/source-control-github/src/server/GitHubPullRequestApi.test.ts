@@ -2159,38 +2159,44 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
-  it.effect("keeps a denied enqueue as the only write when GitHub revokes access", () =>
-    Effect.gen(function* () {
-      route(
-        [
-          "query PullRequestActionState",
-          actionState({ isMergeQueueEnabled: true, mergeStateStatus: "CLEAN" }),
-        ],
-        [
-          "enqueuePullRequest(",
-          {
-            data: { enqueuePullRequest: null },
-            errors: [
-              { type: "FORBIDDEN", message: "Write access revoked", path: ["enqueuePullRequest"] },
-            ],
-          },
-        ],
-      );
-      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
-      const error = yield* Effect.flip(
-        cli.runPullRequestAction({
-          ...pullRequestInput,
-          action: "merge",
-          expectedHeadSha: "abc123",
-        }),
-      );
-      expect(error).toMatchObject({
-        _tag: "GitHubApiResponseError",
-        githubErrorTypes: ["FORBIDDEN"],
-      });
-      expect(mockedExecute).toHaveBeenCalledTimes(2);
-      expect(queryAt(1)).toContain("enqueuePullRequest(");
-    }),
+  it.effect(
+    "[control:sync-queue] keeps a denied enqueue as the only write when GitHub revokes access",
+    () =>
+      Effect.gen(function* () {
+        route(
+          [
+            "query PullRequestActionState",
+            actionState({ isMergeQueueEnabled: true, mergeStateStatus: "CLEAN" }),
+          ],
+          [
+            "enqueuePullRequest(",
+            {
+              data: { enqueuePullRequest: null },
+              errors: [
+                {
+                  type: "FORBIDDEN",
+                  message: "Write access revoked",
+                  path: ["enqueuePullRequest"],
+                },
+              ],
+            },
+          ],
+        );
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const error = yield* Effect.flip(
+          cli.runPullRequestAction({
+            ...pullRequestInput,
+            action: "merge",
+            expectedHeadSha: "abc123",
+          }),
+        );
+        expect(error).toMatchObject({
+          _tag: "GitHubApiResponseError",
+          githubErrorTypes: ["FORBIDDEN"],
+        });
+        expect(mockedExecute).toHaveBeenCalledTimes(2);
+        expect(queryAt(1)).toContain("enqueuePullRequest(");
+      }),
   );
 
   const branchToDelete = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
