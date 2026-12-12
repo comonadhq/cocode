@@ -4870,6 +4870,14 @@
     {
       "path": "apps/server/src/workflows/workflow.ts",
       "obligation": "SYNC-FIX-51573"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgentLinks.test.ts",
+      "obligation": "SYNC-FIX-49962"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgentLinks.ts",
+      "obligation": "SYNC-FIX-49962"
     }
   ],
   "domain": {
@@ -5068,7 +5076,8 @@
         "SYNC-USAGE-REFRESH",
         "SYNC-USAGE-WITHDRAW",
         "SYNC-AGY-AUDIO",
-        "SYNC-FIX-51573"
+        "SYNC-FIX-51573",
+        "SYNC-FIX-49962"
       ]
     }
   },

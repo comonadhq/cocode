@@ -267,7 +267,8 @@
     "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
     "apps/server/src/provider/AntigravityProvider.test.ts",
     "apps/server/src/provider/ProviderRegistry.test.ts",
-    "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts"
+    "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts",
+    "apps/server/src/workflows/WorkflowAgentLinks.test.ts"
   ],
   "links": [
     {
@@ -1311,6 +1312,10 @@
     {
       "criterion": "SYNC-FIX-51573",
       "controls": ["sync-fix-51573"]
+    },
+    {
+      "criterion": "SYNC-FIX-49962",
+      "controls": ["sync-fix-49962"]
     }
   ]
 }

@@ -221,36 +221,42 @@ it.effect("waits in pieces, rides out a dropped route, and returns the output an
   }),
 );
 
-it.effect("a restarted turn there gives the result of the turn that continued it", () =>
-  Effect.gen(function* () {
-    const there = peer({
-      cocode_thread_wait: [
-        { ...waited, runId: "turn-2", status: "completed", timedOut: false, output: { pr: 7 } },
-      ],
-      cocode_thread_read: [
-        {
-          recentRuns: [
-            { runId: "turn-2", status: "completed" },
-            { runId: "turn-1", status: "interrupted" },
+it.effect(
+  "[control:sync-fix-49962] a restarted turn there gives the result of the turn that continued it",
+  () =>
+    Effect.gen(function* () {
+      for (const newer of [0, 50]) {
+        const history = [
+          ...Array.from({ length: newer }, (_, index) => ({
+            runId: `newer-${index}`,
+            status: "completed",
+          })),
+          { runId: "turn-2", status: "completed" },
+          { runId: "turn-1", status: "interrupted" },
+        ];
+        const there = peer({
+          cocode_thread_wait: [
+            { ...waited, runId: "turn-2", status: "completed", timedOut: false, output: { pr: 7 } },
           ],
-          items: [],
-        },
-        page([assistant(3, "turn-2", "Done, pushed.")]),
-      ],
-    });
-    const result = yield* Effect.provide(
-      Effect.flatMap(WorkflowAgentLinks.make, (links) =>
-        links.result({ threadId: "thread-1", turnId: "turn-1" }, "env-b"),
-      ),
-      there.layer,
-    );
-    assert.deepStrictEqual(result, {
-      ending: "completed",
-      detail: "",
-      reply: "Done, pushed.",
-      output: { pr: 7 },
-    });
-  }),
+          cocode_thread_read: [
+            { recentRuns: history.slice(0, 50), items: [] },
+            page([assistant(3, "turn-2", "Done, pushed.")]),
+          ],
+        });
+        const result = yield* Effect.provide(
+          Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+            links.result({ threadId: "thread-1", turnId: "turn-1" }, "env-b"),
+          ),
+          there.layer,
+        );
+        assert.deepStrictEqual(result, {
+          ending: "completed",
+          detail: "",
+          reply: "Done, pushed.",
+          output: { pr: 7 },
+        });
+      }
+    }),
 );
 
 it.effect("a turn someone stopped there is stopped, and a refused link fails at once", () =>

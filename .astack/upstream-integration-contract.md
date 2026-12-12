@@ -304,3 +304,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-AGY-AUDIO] Describe the supported Antigravity audio formats and limits. Pass the saved path when the host cannot send the audio.
 
 [criterion:SYNC-FIX-51573] Isolate invalid workflow definitions.
+
+[criterion:SYNC-FIX-49962] Collect linked turns beyond the recent run list.
