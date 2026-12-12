@@ -2294,6 +2294,58 @@
     {
       "path": "apps/web/src/hooks/useProactivePanels.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/hardwareKeyboardCommands.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/SubagentRow.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadHeader.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadWorkflowGroup.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-header.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-navigation.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-preview.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useOpenLinkedThread.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {

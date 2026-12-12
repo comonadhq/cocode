@@ -140,6 +140,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   usage: "chart.bar.xaxis",
   archive: "archivebox",
   files: "doc.text",
+  agents: "person.2",
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
@@ -482,6 +483,7 @@ export function CommandPalette(props: {
     if (activeThreadRef) {
       const threadActions = [
         ["files", "Go to file", ["open", "files", "browse", "search"]],
+        ["agents", "Agents", ["subagents", "agents", "workers"]],
         ["terminal", "Open terminal", ["shell", "console"]],
         ["review", "Review changes", ["diff", "git", "pull request"]],
         ["copyThreadReference", "Copy PR link or thread", ["reference", "clipboard"]],

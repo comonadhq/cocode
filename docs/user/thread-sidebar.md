@@ -95,7 +95,9 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 ## Usage limits, subagents, and thread details
 
 - **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**).
-- **Subagents**: Follow delegated work from the conversation card or **Agents**. Stopping a parent thread also stops its delegated subagents. Subagents started internally by the provider are read-only; message the parent thread instead.
+- Follow delegated work across turns in **Lineage** or the **Subagents** tab on web and desktop. On iOS, open **Agents** in the inspector.
+  If you enable proactive panels, CoCode opens **Subagents** when work starts. After you close it, only a new subagent can reopen it automatically.
+  Stopping a parent thread also stops its delegated subagents. For read-only subagents that the provider starts, send instructions to the parent thread.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it.
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show/hide rows.
 
