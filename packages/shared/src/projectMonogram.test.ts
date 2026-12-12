@@ -21,4 +21,50 @@ describe("projectMonogram", () => {
     expect(projectMonogram("ー長")).toBe("ー");
     expect(projectMonogram("か\u309Aな")).toBe("か\u309A");
   });
+
+  it.each(["\u1B8A\u1BAB\u1B8B", "\uABC0\uAAF6\uABC1"])(
+    "keeps a stacked initial in %s",
+    (stack) => {
+      expect(projectMonogram(stack + " Project")).toBe(stack + "P");
+      expect(projectMonogram(stack)).toBe(stack);
+    },
+  );
+
+  it("keeps a Chakma conjunct whole instead of joining its virama to another letter", () => {
+    expect(projectMonogram("\u{11107}\u{11133}\u{11125}\u{11122}")).toBe(
+      "\u{11107}\u{11133}\u{11125}\u{11122}",
+    );
+    expect(projectMonogram("a\u{11133}\u{11108}")).toBe("A\u{11133}\u{11108}");
+  });
+
+  it("keeps a Newa conjunct whole instead of joining its virama to another letter", () => {
+    expect(projectMonogram("\u{1140E}\u{11442}\u{11433}\u{1140F}")).toBe(
+      "\u{1140E}\u{11442}\u{11433}\u{1140F}",
+    );
+    expect(projectMonogram("a\u{11442}\u{1140F}")).toBe("A\u{11442}\u{1140F}");
+  });
+
+  it("keeps Brahmi, Grantha, Siddham and Kawi conjunct initials whole", () => {
+    expect(projectMonogram("\u{11013}\u{11046}\u{11031}\u{11013} \u{11014}")).toBe(
+      "\u{11013}\u{11046}\u{11031}\u{11014}",
+    );
+    expect(projectMonogram("\u{11315}\u{1134D}\u{11337}")).toBe("\u{11315}\u{1134D}\u{11337}");
+    expect(projectMonogram("\u{1158E}\u{115BF}\u{115AC}")).toBe("\u{1158E}\u{115BF}\u{115AC}");
+    expect(projectMonogram("\u{11F12}\u{11F42}\u{11F30}")).toBe("\u{11F12}\u{11F42}\u{11F30}");
+  });
+
+  it("keeps a conjunct whole when ZWJ comes before the virama", () => {
+    expect(projectMonogram("\u09B0\u200D\u09CD\u09AF\u09BE\u09AE")).toBe(
+      "\u09B0\u200D\u09CD\u09AF\u09BE\u09AE",
+    );
+    expect(
+      projectMonogram("\u09B0\u200D\u09CD\u09AF\u09BE\u09AE \u099F\u09C7\u09B8\u09CD\u099F"),
+    ).toBe("\u09B0\u200D\u09CD\u09AF\u09BE\u099F\u09C7");
+    expect(projectMonogram("\u0D9A\u200D\u0DCA\u0DC2")).toBe("\u0D9A\u200D\u0DCA\u0DC2");
+  });
+
+  it("[control:sync-monogram-50316] shows a lone Tibetan stack once", () => {
+    expect(projectMonogram("སྒྲ")).toBe("སྒྲ");
+    expect(projectMonogram("སྐ")).toBe("སྐ");
+  });
 });

@@ -130,3 +130,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SAVED-ACTION] Confirm deletion with the name of the saved project action, including after an unsaved edit.
 
 [criterion:SYNC-DIFF-KIND] Distinguish tests, generated code and lockfiles from user code. Keep ordinary source files in the code count.
+
+[criterion:SYNC-MONOGRAM] Keep each project initial intact. Web and server must agree on the limit of two visible characters.

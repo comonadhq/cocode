@@ -184,7 +184,8 @@
     "apps/server/src/terminal/Manager.test.ts",
     "apps/web/src/components/projectScriptEditor.browser.test.tsx",
     "packages/shared/src/changedFileKind.test.ts",
-    "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx"
+    "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
+    "packages/shared/src/projectMonogram.test.ts"
   ],
   "links": [
     {
@@ -738,6 +739,10 @@
     {
       "criterion": "SYNC-DIFF-KIND",
       "controls": ["sync-diff-kind-50860"]
+    },
+    {
+      "criterion": "SYNC-MONOGRAM",
+      "controls": ["sync-monogram-50316"]
     }
   ]
 }
