@@ -148,7 +148,8 @@
     "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
     "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
     "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts",
-    "apps/web/src/components/chat/chatCanvasLayout.test.ts"
+    "apps/web/src/components/chat/chatCanvasLayout.test.ts",
+    "apps/server/src/device/EasDeviceHost.test.ts"
   ],
   "links": [
     {
@@ -593,6 +594,10 @@
     {
       "criterion": "SYNC-FIT-PREVIEW",
       "controls": ["sync-fit-preview-51879"]
+    },
+    {
+      "criterion": "SYNC-CLOUD-DEVICE",
+      "controls": ["sync-cloud-device-46144"]
     }
   ]
 }

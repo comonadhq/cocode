@@ -3850,6 +3850,14 @@
     {
       "path": "apps/web/src/components/files/documentPreviewXml.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/server/src/device/EasDeviceHost.test.ts",
+      "obligation": "SYNC-CLOUD-DEVICE"
+    },
+    {
+      "path": "apps/server/src/device/ExpoApi.ts",
+      "obligation": "SYNC-CLOUD-DEVICE"
     }
   ],
   "domain": {
@@ -3949,7 +3957,8 @@
         "SYNC-PREVIEW",
         "SYNC-LAYOUT",
         "SYNC-NAME-SEARCH",
-        "SYNC-FIT-PREVIEW"
+        "SYNC-FIT-PREVIEW",
+        "SYNC-CLOUD-DEVICE"
       ]
     }
   },

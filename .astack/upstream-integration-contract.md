@@ -106,3 +106,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-NAME-SEARCH] Match Latin names without accents and keep marks that distinguish other scripts.
 
 [criterion:SYNC-FIT-PREVIEW] Keep fitted content inside its viewport. Use the space beside a resized preview without covering the chat or workspace card.
+
+[criterion:SYNC-CLOUD-DEVICE] Start the selected cloud device with the bundled tool version.
