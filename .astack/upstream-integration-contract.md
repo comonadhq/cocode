@@ -282,3 +282,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIND-50187] Index skill names in Markdown tables.
 
 [criterion:SYNC-FIND-52381] Omit hidden footnote titles from search.
+
+[criterion:SYNC-FIND-51740] Keep unmatched parentheses out of quoted links.

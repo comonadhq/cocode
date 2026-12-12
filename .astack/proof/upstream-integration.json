@@ -4774,6 +4774,14 @@
     {
       "path": "apps/web/src/components/guest/guestStream.logic.ts",
       "obligation": "SYNC-GUEST-QUEUE"
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.test.ts",
+      "obligation": "SYNC-FIND-51740"
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.ts",
+      "obligation": "SYNC-FIND-51740"
     }
   ],
   "domain": {
@@ -4961,7 +4969,8 @@
         "SYNC-SETTINGS-RESTORE",
         "SYNC-AGY-USAGE",
         "SYNC-FIND-50187",
-        "SYNC-FIND-52381"
+        "SYNC-FIND-52381",
+        "SYNC-FIND-51740"
       ]
     }
   },

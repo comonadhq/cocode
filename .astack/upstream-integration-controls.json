@@ -256,7 +256,8 @@
     "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
     "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
     "apps/web/src/components/guest/guestStream.logic.test.ts",
-    "apps/server/src/serverSettings.test.ts"
+    "apps/server/src/serverSettings.test.ts",
+    "packages/shared/src/markdownPipeline.test.ts"
   ],
   "links": [
     {
@@ -1225,6 +1226,10 @@
     {
       "criterion": "SYNC-FIND-52381",
       "controls": ["sync-find-52381-dom", "sync-find-52381"]
+    },
+    {
+      "criterion": "SYNC-FIND-51740",
+      "controls": ["sync-find-51740"]
     }
   ]
 }
