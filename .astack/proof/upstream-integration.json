@@ -4947,7 +4947,8 @@
         "SYNC-PROJECT-ICON",
         "SYNC-SCRATCH-REMINDER",
         "SYNC-INSTANCE-SLOT",
-        "SYNC-VARIABLE-EDIT"
+        "SYNC-VARIABLE-EDIT",
+        "SYNC-INLINE-IMAGE"
       ]
     }
   },

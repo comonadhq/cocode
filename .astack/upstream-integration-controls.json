@@ -1194,6 +1194,10 @@
     {
       "criterion": "SYNC-VARIABLE-EDIT",
       "controls": ["sync-fix-52378"]
+    },
+    {
+      "criterion": "SYNC-INLINE-IMAGE",
+      "controls": ["sync-fix-51432"]
     }
   ]
 }
