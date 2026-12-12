@@ -1071,6 +1071,10 @@
     {
       "criterion": "SYNC-RTF",
       "controls": ["sync-rtf-50846", "sync-rtf-51667", "sync-rtf-51853"]
+    },
+    {
+      "criterion": "SYNC-ODF",
+      "controls": ["sync-odf-50214"]
     }
   ]
 }

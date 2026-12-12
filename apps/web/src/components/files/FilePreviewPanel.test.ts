@@ -525,6 +525,43 @@ describe("document preview contents", () => {
     );
   });
 
+  const odfNamespaces =
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"';
+
+  async function odfPage(kind: "odt" | "odp", body: string, automatic = "", styles = "") {
+    const page =
+      kind === "odt"
+        ? `<office:text>${body}</office:text>`
+        : `<office:presentation><draw:page>${body}</draw:page></office:presentation>`;
+    const archive = new JSZip().file(
+      "content.xml",
+      `<office:document-content ${odfNamespaces}><office:automatic-styles>${automatic}</office:automatic-styles><office:body>${page}</office:body></office:document-content>`,
+    );
+    if (styles)
+      archive.file(
+        "styles.xml",
+        `<office:document-styles ${odfNamespaces}>${styles}</office:document-styles>`,
+      );
+    const result = await openDocument(archive, kind);
+    if (result.type !== "document") throw new Error("Expected document");
+    return requirePresent(result.pages[0]).html;
+  }
+
+  it("[control:sync-odf-50214] omits hidden and print-only ODP layers from the screen", async () => {
+    const frames = ["Layout", "Draft", "Handout", "Other"]
+      .map(
+        (layer) =>
+          `<draw:frame draw:layer="${layer}"><draw:text-box><text:p>${layer}</text:p></draw:text-box></draw:frame>`,
+      )
+      .join("");
+    const layers =
+      '<office:master-styles><draw:layer-set><draw:layer draw:name="Layout" draw:display="screen"/><draw:layer draw:name="Draft" draw:display="none"/><draw:layer draw:name="Handout" draw:display="printer"/></draw:layer-set></office:master-styles>';
+    expect(await odfPage("odp", frames, "", layers)).toBe("<p>Layout</p><p>Other</p>");
+    expect(await odfPage("odp", frames)).toBe(
+      "<p>Layout</p><p>Draft</p><p>Handout</p><p>Other</p>",
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

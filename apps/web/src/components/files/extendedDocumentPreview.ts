@@ -135,10 +135,14 @@ function odfFieldHidden(field: XmlNode): boolean | undefined {
   if (/^true$/i.test(condition)) return true;
   return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(condition) ? Number(condition) !== 0 : undefined;
 }
+interface OdfStyles {
+  readonly definitions: Map<string, XmlNode>;
+  readonly hiddenLayers: ReadonlySet<string>;
+}
 async function odfHtml(
   node: XmlNode,
   archive: JSZip,
-  listStyles: Map<string, XmlNode>,
+  styles: OdfStyles,
   imageAlt = "",
   inRepeatedRow = false,
   list: [string, number] = ["", 0],
@@ -146,6 +150,7 @@ async function odfHtml(
   listEnds = new Map<string, number>(),
   hidden = false,
 ): Promise<string> {
+  if (styles.hiddenLayers.has(node.attrs["draw:layer"] ?? "")) return "";
   if (
     hidden &&
     ["#text", "text:s", "text:tab", "text:line-break", "text:note", "draw:image"].includes(
@@ -182,7 +187,7 @@ async function odfHtml(
   if (node.name === "text:note") {
     const mark = `<sup>${escape(find(node, "text:note-citation", "text:note-body").map(text).join(""))}</sup>`;
     const [body] = find(node, "text:note-body");
-    const html = body ? (await odfHtml(body, archive, listStyles)).trimStart() : "";
+    const html = body ? (await odfHtml(body, archive, styles)).trimStart() : "";
     const open = /^<p(?:\s[^>]*)?>/.exec(html);
     odfNotes.push(
       open
@@ -235,7 +240,7 @@ async function odfHtml(
   const childHidden =
     node.name === "text:span" || paragraph
       ? (odfStyleHidden(
-          listStyles,
+          styles.definitions,
           paragraph ? "paragraph" : "text",
           node.attrs["text:style-name"],
         ) ?? hidden)
@@ -253,7 +258,7 @@ async function odfHtml(
         : ["", 0];
   const numberingLevel =
     node.name === "text:list"
-      ? listStyles
+      ? styles.definitions
           .get(nextList[0])
           ?.children.find(
             (level) =>
@@ -266,7 +271,7 @@ async function odfHtml(
     children += await odfHtml(
       child,
       archive,
-      listStyles,
+      styles,
       childImageAlt,
       repeatedRow,
       nextList,
@@ -294,7 +299,7 @@ async function odfHtml(
   const { marks, normalWeight, normalStyle } =
     node.name === "text:span" || node.name === "text:p"
       ? odfStyleMarks(
-          listStyles,
+          styles.definitions,
           node.name === "text:p" ? "paragraph" : "text",
           node.attrs["text:style-name"],
         )
@@ -491,35 +496,39 @@ export async function openDocument(
   }
   const pages = kind === "odp" ? find(root, "draw:page") : find(root, "office:text");
   if (!pages.length || pages.length > 500) throw new PreviewError({ code: "odf-page-count" });
-  const listStyles = new Map<string, XmlNode>();
-  if (find(root, "text:list").length || kind === "odt") {
-    // Named styles live in styles.xml; it only decides numbering and hidden text, so a bad part loses both.
-    let named: XmlNode[] = [];
-    const styles = await archive.file("styles.xml")?.async("uint8array");
-    try {
-      if (styles?.length)
-        named = find(parseXml(officeXmlDecoder(styles).decode(styles)), "office:styles");
-    } catch (cause) {
-      if (!isPreviewError(cause) && !(cause instanceof RangeError)) throw cause;
-    }
-    for (const style of [...named, root].flatMap((part) =>
-      find(part, "text:list-style", "office:body"),
-    ))
-      if (style.attrs["style:name"]) listStyles.set(style.attrs["style:name"], style);
-    if (kind === "odt")
-      for (const [prefix, part] of [
-        ...named.map((part) => ["common", part] as const),
-        ["auto", root] as const,
-      ])
-        for (const style of find(part, "style:style", "office:body")) {
-          const family = style.attrs["style:family"];
-          if ((family === "text" || family === "paragraph") && style.attrs["style:name"])
-            listStyles.set(`${prefix}\n${family}\n${style.attrs["style:name"]}`, style);
+  const definitions = new Map<string, XmlNode>();
+  const hiddenLayers = new Set<string>();
+  let named: XmlNode[] = [];
+  const styles = await archive.file("styles.xml")?.async("uint8array");
+  try {
+    if (styles?.length) {
+      const styleRoot = parseXml(officeXmlDecoder(styles).decode(styles));
+      named = find(styleRoot, "office:styles");
+      if (kind === "odp")
+        for (const layer of find(styleRoot, "draw:layer")) {
+          const name = layer.attrs["draw:name"];
+          if (name && ["none", "printer"].includes(layer.attrs["draw:display"]?.trim() ?? ""))
+            hiddenLayers.add(name);
         }
+    }
+  } catch (cause) {
+    if (!isPreviewError(cause) && !(cause instanceof RangeError)) throw cause;
   }
+  const collectStyles = (part: XmlNode, prefix: "common" | "auto") => {
+    for (const style of find(part, "text:list-style", "office:body"))
+      if (style.attrs["style:name"]) definitions.set(style.attrs["style:name"], style);
+    if (kind === "odt")
+      for (const style of find(part, "style:style", "office:body")) {
+        const family = style.attrs["style:family"];
+        if ((family === "text" || family === "paragraph") && style.attrs["style:name"])
+          definitions.set(`${prefix}\n${family}\n${style.attrs["style:name"]}`, style);
+      }
+  };
+  for (const part of named) collectStyles(part, "common");
+  collectStyles(root, "auto");
   const rendered = [];
   for (const page of pages) {
-    const html = await odfHtml(page, archive, listStyles);
+    const html = await odfHtml(page, archive, { definitions, hiddenLayers });
     rendered.push({
       title: page.attrs["draw:name"]?.trim() ? page.attrs["draw:name"] : undefined,
       html: odfNotes.length
