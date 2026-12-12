@@ -40,6 +40,7 @@ export function buildHomeListFilterMenuItems(props: {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly onSelectThreads?: () => void;
   readonly onProjectChange: (projectKey: string | null) => void;
 }): AppBarMenuItem[] {
   const items: AppBarMenuItem[] = [
@@ -87,5 +88,13 @@ export function buildHomeListFilterMenuItems(props: {
     });
   }
 
+  if (props.onSelectThreads) {
+    items.push({
+      id: "select",
+      title: "Select threads",
+      icon: "checkmark.circle",
+      onPress: props.onSelectThreads,
+    });
+  }
   return items;
 }

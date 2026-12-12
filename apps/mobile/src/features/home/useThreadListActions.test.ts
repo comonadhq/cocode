@@ -26,6 +26,10 @@ const state = vi.hoisted(() => ({
   holdingRows: false,
   heldReplay: false,
   failedAction: null as string | null,
+  failedThread: "",
+  offline: new Set<string>(),
+  clearedDrafts: new Set<string>(),
+  confirmation: undefined as (() => void) | undefined,
   titleOutcome: null as ThreadTitleRegenerationOutcome | null,
   archivedRefreshes: [] as string[],
   archiveActionCompleted: new Set<(outcome: "failed" | "refreshed") => void>(),
@@ -88,7 +92,10 @@ vi.mock("../../components/ui/Dialog", () => ({
     state.alerts.push({ title, buttons });
     for (const complete of state.archiveActionCompleted) complete("failed");
   },
-  confirm: (dialog: { message: string; onConfirm: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: { message: string; onConfirm: () => void }) => {
+    state.dialogs.push(dialog);
+    state.confirmation?.();
+  },
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -96,9 +103,12 @@ vi.mock("../archive/useArchivedThreadSnapshots", () => ({
     for (const complete of state.archiveActionCompleted) complete("refreshed");
   },
 }));
+vi.mock("../../state/use-composer-drafts", () => ({
+  clearComposerDraft: (key: string) => state.clearedDrafts.add(key),
+}));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
-    state.scopes.get(environmentId)?.has(scope) === true,
+    !state.offline.has(environmentId) && state.scopes.get(environmentId)?.has(scope) === true,
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));
@@ -204,6 +214,7 @@ vi.mock("../../state/threads", () => ({
         "reorderActive",
         "updateMetadata",
         "regenerateTitle",
+        "markUnread",
       ].map((action) => [
         action,
         async (request: {
@@ -211,11 +222,12 @@ vi.mock("../../state/threads", () => ({
           input: { threadId: string; orderKey?: string };
         }) => {
           state.requests.push({ action, ...request });
-          await state.heldActions.get(action);
+          await (state.heldActions.get(`${action}:${request.input.threadId}`) ??
+            state.heldActions.get(action));
           if (!state.scopes.get(request.environmentId)?.has(AuthOrchestrationOperateScope)) {
             return AsyncResult.failure(Cause.fail(new Error("Thread operation denied")));
           }
-          if (action === state.failedAction)
+          if (action === state.failedAction || request.input.threadId === state.failedThread)
             return AsyncResult.failure(Cause.fail(new Error("Server rejected action")));
           state.afterRequest?.();
           return AsyncResult.success(
@@ -262,6 +274,10 @@ const mutationCases = [
 beforeEach(() => {
   state.connectedEnvironmentIds = [primaryEnvironmentId, otherEnvironmentId];
   state.failedAction = null;
+  state.failedThread = "";
+  state.offline.clear();
+  state.clearedDrafts.clear();
+  state.confirmation = undefined;
   state.titleOutcome = null;
   state.archivedRefreshes = [];
   state.archiveActionCompleted.clear();
@@ -706,5 +722,239 @@ describe("thread archive guard", () => {
     state.shells = [thread];
     expect(await useThreadListActions().archiveThread(makeThread())).toBe(false);
     expect(state.requests).toEqual([]);
+  });
+});
+
+describe("selected threads", () => {
+  const first = makeThread({ id: ThreadId.make("a") });
+  const second = makeThread({ id: ThreadId.make("b") });
+  const other = makeThread({ id: first.id, environmentId: otherEnvironmentId });
+
+  it("[control:sync-ios-undo] settles eligible threads once and undoes only the changes that are still current", async () => {
+    const actions = useThreadListActions();
+    const snoozedUntil = "2099-01-01T09:00:00.000Z";
+    state.shells = [first, { ...second, snoozedUntil }, other];
+    const result = await actions.applySelection("settle", [first, other, second, first]);
+    expect([...result]).toEqual(["primary:a", "primary:b"]);
+    expect(state.requests.map(({ action, input }) => [action, input.threadId])).toEqual([
+      ["settle", "a"],
+      ["settle", "b"],
+    ]);
+    expect(state.alerts).toHaveLength(1);
+    const notice = readThreadUndoNotice();
+    expect(notice).toMatchObject({ action: "Settled", count: 2 });
+    await actions.unsettleThread(first);
+    state.requests = [];
+    await notice?.undo();
+    await notice?.undo();
+    expect(
+      state.requests.map(({ action, input }) => [action, input.threadId, input.snoozedUntil]),
+    ).toEqual([
+      ["unsettle", "b", undefined],
+      ["snooze", "b", snoozedUntil],
+    ]);
+  });
+
+  it("queues offline triage, leaves failed rows out of Undo, and blocks offline writes", async () => {
+    const actions = useThreadListActions();
+    state.offline.add(primaryEnvironmentId);
+    state.connectedEnvironmentIds = [];
+    state.failedThread = "b";
+    expect([...(await actions.applySelection("settle", [first, second]))]).toEqual(["primary:a"]);
+    state.unsettleValue = { cancelledOnDevice: true };
+    await readThreadUndoNotice()?.undo();
+    expect([...(await actions.applySelection("pin", [first]))]).toEqual([]);
+    expect(state.requests.map(({ action, input }) => [action, input.threadId])).toEqual([
+      ["settle", "a"],
+      ["settle", "b"],
+      ["unsettle", "a"],
+    ]);
+  });
+
+  it("restores a prior snooze and wakes a newly snoozed thread", async () => {
+    const actions = useThreadListActions();
+    const prior = "2099-01-01T09:00:00.000Z";
+    await actions.applySelection({ snoozedUntil: "2099-01-03T09:00:00.000Z" }, [
+      { ...first, snoozedUntil: prior },
+      second,
+    ]);
+    state.requests = [];
+    await readThreadUndoNotice()?.undo();
+    expect(
+      state.requests.map(({ action, input }) => [action, input.threadId, input.snoozedUntil]),
+    ).toEqual([
+      ["snooze", "a", prior],
+      ["unsnooze", "b", undefined],
+    ]);
+  });
+
+  it("keeps a newer single undo when a batch finishes later", async () => {
+    const actions = useThreadListActions();
+    const held = Promise.withResolvers<void>();
+    state.heldActions.set("settle", held.promise);
+    const pending = actions.applySelection("settle", [first, second]);
+    state.scopes.get(otherEnvironmentId)?.add(AuthOrchestrationOperateScope);
+    await actions.snoozeThread(other, "2099-01-02T00:00:00.000Z");
+    held.resolve();
+    await pending;
+    expect(readThreadUndoNotice()?.action).toBe("Snoozed");
+  });
+
+  it("keeps a newer batch undo when a single request finishes later", async () => {
+    const actions = useThreadListActions();
+    const held = Promise.withResolvers<void>();
+    state.heldActions.set("settle", held.promise);
+    state.scopes.get(otherEnvironmentId)?.add(AuthOrchestrationOperateScope);
+    const pending = actions.settleThread(other);
+    await actions.applySelection({ snoozedUntil: "2099-01-02T00:00:00.000Z" }, [first, second]);
+    held.resolve();
+    await pending;
+    expect(readThreadUndoNotice()).toMatchObject({ action: "Snoozed", count: 2 });
+  });
+
+  it("retains each successful result if another command rejects", async () => {
+    const actions = useThreadListActions();
+    const failed = Promise.withResolvers<void>();
+    state.heldActions.set("regenerateTitle:b", failed.promise);
+    const pending = actions.applySelection("regenerateTitle", [first, second]);
+    failed.reject(new Error("Disconnected"));
+    expect([...(await pending)]).toEqual(["primary:a"]);
+    expect(state.alerts).toEqual([{ title: "Could not update thread", buttons: undefined }]);
+    state.heldActions.clear();
+    expect([...(await actions.applySelection("regenerateTitle", [second]))]).toEqual(["primary:b"]);
+  });
+
+  it("[control:sync-ios-access] cancels deletion and rechecks access before clearing only successfully deleted drafts", async () => {
+    const actions = useThreadListActions();
+    state.scopes.get(otherEnvironmentId)?.add(AuthOrchestrationOperateScope);
+    const targets = [first, second, other];
+    const confirm = async (cancel: boolean) => {
+      const ready = Promise.withResolvers<void>();
+      state.confirmation = ready.resolve;
+      const pending = actions.applySelection("delete", targets);
+      await ready.promise;
+      const dialog = state.dialogs.at(-1);
+      expect(dialog?.message).toContain("Shared history");
+      if (cancel) dialog?.onCancel?.();
+      else {
+        state.scopes.get(otherEnvironmentId)?.clear();
+        state.failedThread = "b";
+        dialog?.onConfirm();
+        dialog?.onConfirm();
+      }
+      return [...(await pending)];
+    };
+    expect(await confirm(true)).toEqual([]);
+    expect(state.requests).toEqual([]);
+    expect(await confirm(false)).toEqual(["primary:a"]);
+    expect(state.requests.map(({ input }) => input.threadId)).toEqual(["a", "b"]);
+    expect([...state.clearedDrafts]).toEqual(["primary:a"]);
+    expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+  });
+
+  it("limits deletion previews to successful threads in the confirming account", async () => {
+    const actions = useThreadListActions();
+    const queries: string[] = [];
+    state.localDeletionHandler = async ({ input }) => {
+      queries.push(`${input.accountId}:${input.threadId}`);
+      return AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "shared-history-retained",
+          deletionControl: "account-controls",
+          accountId: input.accountId,
+          projects: [],
+        }),
+      );
+    };
+    const confirm = async () => {
+      const ready = Promise.withResolvers<void>();
+      state.confirmation = ready.resolve;
+      const pending = actions.applySelection("delete", [first, second]);
+      await ready.promise;
+      state.dialogs.at(-1)?.onConfirm();
+      return pending;
+    };
+    state.failedThread = "b";
+    expect([...(await confirm())]).toEqual(["primary:a"]);
+    expect(state.dialogs.at(-1)?.title).toBe("Shared history kept");
+    expect(state.dialogs.at(-1)?.message).toContain("Server rejected action");
+    expect(state.alerts).toEqual([]);
+    state.dialogs.at(-1)?.onConfirm();
+    expect(state.followUpPreviews).toEqual([
+      {
+        accountId: AccountId.make("account-a"),
+        scopes: [
+          {
+            _tag: "thread-history",
+            environmentId: primaryEnvironmentId,
+            threadId: first.id,
+            throughUnit: null,
+          },
+        ],
+      },
+    ]);
+    state.dialogs = [];
+    state.afterRequest = () => {
+      state.activeAccountId = AccountId.make("account-b");
+    };
+    expect([...(await confirm())]).toEqual(["primary:a"]);
+    expect(queries).toEqual(["account-a:a", "account-a:b", "account-a:a", "account-a:b"]);
+    expect(state.dialogs.map((dialog) => dialog.title)).toEqual(["Delete 2 threads?"]);
+  });
+
+  it("keeps both retained history targets on a single archive notice and restores both", async () => {
+    state.localDeletionHandler = async () =>
+      AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "shared-history-retained",
+          deletionControl: "account-controls",
+          accountId: AccountId.make("account-a"),
+          projects: [],
+        }),
+      );
+    const actions = useThreadListActions();
+    expect([...(await actions.applySelection("archive", [first, second]))]).toEqual([
+      "primary:a",
+      "primary:b",
+    ]);
+    expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+    const notice = readThreadUndoNotice();
+    notice?.followUp?.onPress();
+    expect(state.followUpPreviews[0]?.scopes).toEqual(
+      [first, second].map((thread) => ({
+        _tag: "thread-history",
+        environmentId: primaryEnvironmentId,
+        threadId: thread.id,
+        throughUnit: null,
+      })),
+    );
+    await notice?.undo();
+    expect(state.requests.map(({ action, input }) => [action, input.threadId])).toEqual([
+      ["archive", "a"],
+      ["archive", "b"],
+      ["unarchive", "a"],
+      ["unarchive", "b"],
+    ]);
+  });
+
+  it("pins in list order and restores those keys after unpinning", async () => {
+    const actions = useThreadListActions();
+    await actions.applySelection("pin", [first, second]);
+    expect(state.requests.map(({ input }) => input)).toEqual([
+      { threadId: "a", orderKey: "h" },
+      { threadId: "b", orderKey: "n" },
+    ]);
+    const pinnedAt = "2026-09-02T00:00:00.000Z";
+    state.shells = [
+      { ...first, pinnedAt, pinOrderKey: "h" },
+      { ...second, pinnedAt, pinOrderKey: "n" },
+    ];
+    await actions.applySelection("unpin", [first, second]);
+    state.requests = [];
+    await readThreadUndoNotice()?.undo();
+    expect(state.requests.map(({ input }) => input)).toEqual([
+      { threadId: "a", orderKey: "h" },
+      { threadId: "b", orderKey: "n" },
+    ]);
   });
 });

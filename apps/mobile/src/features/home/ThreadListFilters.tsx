@@ -1,3 +1,5 @@
+import { Chip } from "../../components/ui/Chip";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
@@ -14,8 +16,12 @@ export function ThreadListFilters(props: {
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
+  readonly selectionActive: boolean;
+  readonly selectionBusy: boolean;
+  readonly onToggleSelectionMode?: () => void;
   readonly gutter: number;
 }) {
+  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -98,6 +104,18 @@ export function ThreadListFilters(props: {
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
+      ) : null}
+      {props.onToggleSelectionMode ? (
+        <Chip
+          label="Select"
+          accessibilityLabel={props.selectionActive ? "Cancel selection" : "Select threads"}
+          icon="checkmark.circle"
+          selected={props.selectionActive}
+          disabled={props.selectionBusy}
+          glass
+          colorScheme={themeAppearance}
+          onPress={props.onToggleSelectionMode}
+        />
       ) : null}
     </ScrollView>
   );

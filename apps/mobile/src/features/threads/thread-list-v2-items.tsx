@@ -426,7 +426,7 @@ type ThreadListV2ShelfHeaderProps = {
   readonly pane?: "screen" | "sidebar";
 };
 
-const TRIAGE_MENU_ACTION_IDS = new Set(["settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_LABEL = { working: "Working", snoozed: "Snoozed", settled: "Settled" } as const;
 
@@ -913,6 +913,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly pane?: "screen" | "sidebar";
   readonly showTrailingDivider?: boolean;
   readonly selected?: boolean;
+  readonly selectionMode?: boolean;
+  readonly selectionBusy?: boolean;
+  readonly multiSelected?: boolean;
+  readonly onStartMultiSelect?: ((thread: EnvironmentThreadShell) => void) | undefined;
+  readonly onToggleMultiSelect?: (thread: EnvironmentThreadShell) => void;
   readonly fullSwipeWidth?: number;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onOpenThreadPullRequests: (
@@ -972,13 +977,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onUnpinThread,
     onSetThreadAutoSettle,
     onMoveThread,
+    onStartMultiSelect,
+    onToggleMultiSelect,
   } = props;
+  const selectionMode = props.selectionMode === true;
+  const checked = props.multiSelected === true;
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const inFolder = variant === "folder";
   const dormant = useSwipeRowDormant(props.activationKey);
 
-  const selectThread = () => onSelectThread(thread);
+  const selectThread = () => {
+    if (selectionMode) onToggleMultiSelect?.(thread);
+    else onSelectThread(thread);
+  };
   const providerIconUrl = props.providers?.find(
     (candidate) =>
       candidate.instanceId ===
@@ -1229,6 +1241,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
     const direct: MenuAction[] = [
+      ...(onStartMultiSelect ? [{ id: "select", title: "Select", image: "checkmark.circle" }] : []),
       ...(thread.branch
         ? [
             {
@@ -1326,6 +1339,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canMoveWorkspace,
     canShareWithGuest,
     canContinueElsewhere,
+    onStartMultiSelect,
     thread.runtime,
     canUnsettle,
     pinMenuItems,
@@ -1340,6 +1354,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
+      if (nativeEvent.event === "select") {
+        onStartMultiSelect?.(thread);
+        return;
+      }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -1416,6 +1434,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       canMoveWorkspace,
       canContinueElsewhere,
       onNewThreadOnBranch,
+      onStartMultiSelect,
       thread,
       navigation,
       handleArchive,
@@ -1513,9 +1532,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     branch: thread.branch,
     issues: thread.issues,
     pr,
-    pullRequestAction: prBadgeLabel
-      ? { label: prBadgeLabel, onPress: handleOpenPullRequests }
-      : null,
+    pullRequestAction:
+      !selectionMode && prBadgeLabel
+        ? { label: prBadgeLabel, onPress: handleOpenPullRequests }
+        : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
     agents: providerInstance
@@ -1656,6 +1676,21 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       showThreadHostPressureNote(hostPressure);
     }
   };
+  const checkbox = selectionMode ? (
+    <SymbolView
+      name={checked ? "checkmark.circle.fill" : "circle"}
+      size={22}
+      tintColorClassName={checked ? "accent-primary" : "accent-icon-muted"}
+    />
+  ) : null;
+  const card = selectionMode ? (
+    <View pointerEvents="none" className="flex-row items-start gap-3">
+      {checkbox}
+      <View className="min-w-0 flex-1">{fadedCardContent}</View>
+    </View>
+  ) : (
+    fadedCardContent
+  );
   const rowContent = (close: () => void) =>
     variant === "card" || props.outline ? (
       <RowPressable
@@ -1663,12 +1698,21 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         interactionClassName={rowAppearance.interactionClassName}
         interactionOpacity={rowAppearance.interactionOpacity}
         className={rowAppearance.className}
-        accessibilityHint={swipeAccessibilityHint}
+        accessibilityHint={
+          selectionMode
+            ? checked
+              ? "Deselects this thread"
+              : "Selects this thread"
+            : swipeAccessibilityHint
+        }
         accessibilityLabel={rowAccessibilityLabel}
-        accessibilityRole="button"
-        accessibilityState={{ selected }}
-        accessibilityActions={rowAccessibilityActions}
-        onAccessibilityAction={handleRowAccessibilityAction}
+        accessibilityRole={selectionMode ? "checkbox" : "button"}
+        disabled={selectionMode && props.selectionBusy}
+        accessibilityState={
+          selectionMode ? { checked, disabled: props.selectionBusy === true } : { selected }
+        }
+        accessibilityActions={selectionMode ? undefined : rowAccessibilityActions}
+        onAccessibilityAction={selectionMode ? undefined : handleRowAccessibilityAction}
         onPress={() => {
           close();
           selectThread();
@@ -1676,10 +1720,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         style={rowAppearance.cardStyle}
       >
         {sidebarPane ? (
-          fadedCardContent
+          card
         ) : (
           <View>
-            <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{fadedCardContent}</View>
+            <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{card}</View>
             {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider !== false ? (
               <View className="ml-5 h-px bg-border-subtle" />
             ) : null}
@@ -1691,12 +1735,23 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         key={`${thread.environmentId}:${thread.id}`}
         interactionClassName={rowAppearance.interactionClassName}
         interactionOpacity={rowAppearance.interactionOpacity}
-        accessibilityHint={swipeAccessibilityHint}
+        accessibilityHint={
+          selectionMode
+            ? checked
+              ? "Deselects this thread"
+              : "Selects this thread"
+            : swipeAccessibilityHint
+        }
         accessibilityLabel={rowAccessibilityLabel}
-        accessibilityRole="button"
-        accessibilityState={{ selected }}
-        accessibilityActions={inFolder ? rowAccessibilityActions : undefined}
-        onAccessibilityAction={inFolder ? handleRowAccessibilityAction : undefined}
+        accessibilityRole={selectionMode ? "checkbox" : "button"}
+        disabled={selectionMode && props.selectionBusy}
+        accessibilityState={
+          selectionMode ? { checked, disabled: props.selectionBusy === true } : { selected }
+        }
+        accessibilityActions={!selectionMode && inFolder ? rowAccessibilityActions : undefined}
+        onAccessibilityAction={
+          !selectionMode && inFolder ? handleRowAccessibilityAction : undefined
+        }
         className={rowAppearance.className}
         onPress={() => {
           close();
@@ -1705,6 +1760,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         style={rowAppearance.style}
       >
         <View
+          pointerEvents={selectionMode ? "none" : "auto"}
           className={cn(
             "min-h-11 flex-row items-center gap-2",
             inFolder
@@ -1717,6 +1773,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               : cn(THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME, "py-2", sidebarPane && "px-3"),
           )}
         >
+          {checkbox}
           {!inFolder && props.project ? (
             <View className="opacity-40">
               <ProjectFavicon
@@ -1797,7 +1854,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       </RowPressable>
     );
 
-  if (!canSwipe)
+  if (selectionMode || !canSwipe)
     return <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>;
 
   return (

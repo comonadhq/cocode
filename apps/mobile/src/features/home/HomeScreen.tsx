@@ -1,3 +1,7 @@
+import { useThreadListSelection } from "../threads/ThreadListSelectionBar";
+import { ThreadUndoNotice } from "./ThreadUndoNotice";
+import type { OpenThread } from "./HostPressurePill";
+import type { useThreadListActions } from "./useThreadListActions";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -108,6 +112,8 @@ import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState, homeEmptyContentContainerStyle } from "./home-empty-state";
 
 interface HomeScreenProps {
+  readonly applySelection: ReturnType<typeof useThreadListActions>["applySelection"];
+  readonly onOpenThread: OpenThread;
   readonly visible: boolean;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -482,7 +488,29 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     onSelectThread(thread);
   };
-  useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
+  const selection = useThreadListSelection({
+    active: props.visible,
+    items: threadListV2Items,
+    resetKey: settledResetKey,
+    listEnvironments,
+    now,
+    queuedThreadKeys,
+    applySelection: props.applySelection,
+    onBeforeEnter: () => openSwipeableRef.current?.close(),
+  });
+  useThreadJumpShortcuts(
+    selection.active ? [] : threadListV2Items,
+    selectThread,
+    props.onSelectPendingTask,
+  );
+  const notice =
+    Platform.OS === "ios" ? (
+      <ThreadUndoNotice
+        visible={props.visible}
+        onOpenThread={props.onOpenThread}
+        selectionBar={selection.bar}
+      />
+    ) : null;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
     if (swipeEnabled) activateVisibleRows(threadListV2Items);
@@ -568,6 +596,13 @@ export function HomeScreen(props: HomeScreenProps) {
     const thread = item.item.thread;
     return (
       <ThreadListV2Row
+        selectionMode={selection.active}
+        selectionBusy={selection.busy}
+        multiSelected={
+          selection.selectedKeys?.has(scopedThreadKey(thread.environmentId, thread.id)) ?? false
+        }
+        onStartMultiSelect={selection.start}
+        onToggleMultiSelect={selection.toggle}
         rowLayout={rowLayout}
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
@@ -642,6 +677,8 @@ export function HomeScreen(props: HomeScreenProps) {
 
   // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
   const v2ExtraData = {
+    selectedKeys: selection.selectedKeys,
+    selectionBusy: selection.busy,
     activeNewTask,
     projectByKey,
     projectTitleByProjectKey: v2ProjectTitleByProjectKey,
@@ -726,6 +763,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </View>
           </HomeScrollView>
         </ScreenContent>
+        {notice}
       </View>
     );
   }
@@ -737,6 +775,11 @@ export function HomeScreen(props: HomeScreenProps) {
       {listHeader}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
+          selectionActive={selection.active}
+          selectionBusy={selection.busy}
+          {...(selection.active || threadListV2Items.some((item) => item.type === "v2-thread")
+            ? { onToggleSelectionMode: selection.toggleMode }
+            : {})}
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}
           projects={pickableProjectGroups(
@@ -880,7 +923,7 @@ export function HomeScreen(props: HomeScreenProps) {
                     (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
                   paddingBottom:
                     Platform.OS === "ios"
-                      ? iosBottomClearance
+                      ? iosBottomClearance + selection.clearance
                       : (workspace?.bottomClearance ??
                         Math.max(insets.bottom, 16) +
                           (Platform.OS === "android" ? fabClearance : 88)),
@@ -890,6 +933,7 @@ export function HomeScreen(props: HomeScreenProps) {
           </SwipeableScrollGateProvider>
         </View>
       </ScreenContent>
+      {notice}
     </View>
   );
 }

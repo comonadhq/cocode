@@ -107,6 +107,7 @@ export function HomeRouteScreen() {
   };
 
   const {
+    applySelection,
     archiveThread,
     confirmDeleteThread,
     settleThread,
@@ -205,6 +206,8 @@ export function HomeRouteScreen() {
           environments={environments}
           savedConnectionsById={savedConnectionsById}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          applySelection={applySelection}
+          onOpenThread={selectThreadRoute}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}
@@ -246,7 +249,9 @@ export function HomeRouteScreen() {
           threads={threads}
           visible={visible}
         />
-        <ThreadUndoNotice visible={visible} onOpenThread={selectThreadRoute} />
+        {Platform.OS === "android" ? (
+          <ThreadUndoNotice visible={visible} onOpenThread={selectThreadRoute} />
+        ) : null}
       </>
     </AndroidHomeFabLayout>
   );

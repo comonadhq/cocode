@@ -1,4 +1,4 @@
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +23,7 @@ import {
 /** The bottom notice slot: an undo while one is offered, otherwise the machine load pill. */
 export function ThreadUndoNotice(props: {
   readonly visible: boolean;
+  readonly selectionBar?: ReactNode;
   readonly onOpenThread: OpenThread;
 }) {
   const notice = useThreadUndoNotice();
@@ -79,17 +80,23 @@ export function ThreadUndoNotice(props: {
       : Math.max(insets.bottom, fabTop ?? 0) + 12;
   return (
     <View
-      key={instance.key}
       collapsable={false}
       className="absolute z-[100]"
       style={{ bottom, ...horizontalInsets }}
       pointerEvents="box-none"
     >
       {notice === null ? (
-        <HostPressurePill onOpenThread={props.onOpenThread} />
+        props.selectionBar ? null : (
+          <HostPressurePill onOpenThread={props.onOpenThread} />
+        )
       ) : (
         <Toast
-          message={`${notice.action} thread`}
+          key={instance.key}
+          message={
+            notice.count && notice.count > 1
+              ? `${notice.action} ${notice.count} threads`
+              : `${notice.action} thread`
+          }
           description={notice.description}
           action={{
             label: "Undo",
@@ -120,6 +127,7 @@ export function ThreadUndoNotice(props: {
           )}
         </Toast>
       )}
+      {props.selectionBar}
     </View>
   );
 }

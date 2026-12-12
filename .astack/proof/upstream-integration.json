@@ -2154,6 +2154,38 @@
     {
       "path": "packages/client-runtime/src/state/threadUndo.ts",
       "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-selection-actions.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-undo-notice.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadListSelectionBar.tsx",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadSelection.ts",
+      "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-list-environments.ts",
+      "obligation": "SYNC-IOS-BULK"
     }
   ],
   "domain": {

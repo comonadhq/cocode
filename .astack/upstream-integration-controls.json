@@ -51,7 +51,9 @@
     "packages/client-runtime/src/issueList.test.ts",
     "apps/mobile/src/features/home/home-list-filter-menu.test.ts",
     "apps/mobile/src/lib/composerFiles.test.ts",
-    "packages/client-runtime/src/state/threadSnoozed.test.ts"
+    "packages/client-runtime/src/state/threadSnoozed.test.ts",
+    "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/mobile/src/features/threads/threadListV2.test.ts"
   ],
   "links": [
     {
@@ -236,7 +238,20 @@
     },
     {
       "criterion": "SYNC-IOS-BULK",
-      "controls": ["sync-ios-pinned"]
+      "controls": [
+        "sync-ios-pinned",
+        "sc-localdelete-mobile-entry",
+        "compat-undo",
+        "sc-localdelete-mobile-archive",
+        "sco-s2-localdelete-unknown-mobile-actions",
+        "sco-s2-localdelete-target-mobile-actions",
+        "sync-ios-undo",
+        "sync-ios-access",
+        "seen-failure-badge",
+        "compat-spoken-status",
+        "post-140-mobile-project-folders",
+        "sync-ios-bulk"
+      ]
     }
   ]
 }

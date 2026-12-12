@@ -1,3 +1,4 @@
+import { useThreadListSelection } from "./ThreadListSelectionBar";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -148,6 +149,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const {
+    applySelection,
     archiveThread,
     confirmDeleteThread,
     settleThread,
@@ -401,7 +403,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedProjectKey,
     () => listRef.current?.getState(),
   );
+  const selection = useThreadListSelection({
+    active: props.visible,
+    items: threadListV2Items,
+    resetKey: settledResetKey,
+    listEnvironments,
+    now,
+    queuedThreadKeys,
+    applySelection,
+    onBeforeEnter: () => openSwipeableRef.current?.close(),
+  });
   const listExtraData = {
+    selectedKeys: selection.selectedKeys,
+    selectionBusy: selection.busy,
     activeNewTask,
     selectedThreadKey: selectedThreadKey ?? "",
     preferredFolderProjectKey,
@@ -415,7 +429,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     rowLayout,
   };
-  useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
+  useThreadJumpShortcuts(
+    selection.active ? [] : listItems,
+    handleSelectThread,
+    props.onOpenPendingTask,
+  );
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
     if (isThreadListV2ListItem(previous) && isThreadListV2ListItem(item)) {
       return threadListV2ListItemsAreEqual(previous, item);
@@ -466,6 +484,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
         return (
           <ThreadListV2Row
+            selectionMode={selection.active}
+            selectionBusy={selection.busy}
+            multiSelected={
+              selection.selectedKeys?.has(scopedThreadKey(thread.environmentId, thread.id)) ?? false
+            }
+            onStartMultiSelect={selection.start}
+            onToggleMultiSelect={selection.toggle}
             rowLayout={rowLayout}
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
@@ -615,6 +640,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           selectedProjectKey,
           onEnvironmentChange: setSelectedEnvironmentId,
           onProjectChange: setSelectedProjectKey,
+          ...(selection.start &&
+          !selection.active &&
+          threadListV2Items.some((item) => item.type === "v2-thread")
+            ? { onSelectThreads: selection.toggleMode }
+            : {}),
         }),
       }}
       sidebar={{
@@ -691,7 +721,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 contentContainerStyle={[
                   styles.threadListContent,
                   {
-                    paddingBottom: Math.max(insets.bottom, 16) + 16,
+                    paddingBottom: Math.max(insets.bottom, 16) + 16 + selection.clearance,
                     paddingTop: 6,
                   },
                 ]}
@@ -706,7 +736,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          <ThreadUndoNotice visible={props.visible} onOpenThread={props.onOpenThread} />
+          <ThreadUndoNotice
+            visible={props.visible}
+            onOpenThread={props.onOpenThread}
+            selectionBar={selection.bar}
+          />
         </View>
       </>
     );
