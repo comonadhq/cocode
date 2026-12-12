@@ -289,6 +289,17 @@ describe("merged pull request cleanup", () => {
     expect(storageCleanupPullRequestMerged(pullRequest(), squashed)).toBe(true);
   });
 
+  it("[control:sync-cleanup-51671] removes a squash-merged fork pull request CoCode checked out under its own branch name", () => {
+    const fork = { ...squashed, branch: "cocode/pr-7/contributor/fix", checkedOut: true };
+    const merged = pullRequest({ headRef: "contributor/fix" });
+    expect(storageCleanupPullRequestMerged(merged, fork)).toBe(true);
+    expect(storageCleanupPullRequestMerged(merged, { ...fork, checkedOut: false })).toBe(false);
+    expect(storageCleanupPullRequestMerged({ ...merged, headSha: "c".repeat(40) }, fork)).toBe(
+      false,
+    );
+    expect(storageCleanupPullRequestMerged({ ...merged, baseRef: "release" }, fork)).toBe(false);
+  });
+
   it.each([
     ["has a later commit than the merged head", { headSha: "c".repeat(40) }],
     ["was merged into a release branch", { baseRef: "release" }],
