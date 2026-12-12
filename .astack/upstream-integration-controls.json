@@ -112,7 +112,8 @@
     "apps/server/src/orchestration-v2/CheckpointService.test.ts",
     "apps/server/src/vcs/GitVcsDriverCore.test.ts",
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
-    "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts"
+    "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
+    "apps/server/src/orchestration-v2/RunExecutionService.test.ts"
   ],
   "links": [
     {
@@ -470,7 +471,8 @@
         "int-native-stopped-resume",
         "int-start-attempt",
         "sync-run-state-53062-7dde6f",
-        "sync-run-state-53340-48c91c"
+        "sync-run-state-53340-48c91c",
+        "sync-run-state-53503-16cd1f"
       ]
     }
   ]

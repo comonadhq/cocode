@@ -34,10 +34,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -614,6 +616,17 @@ export class RunExecutionIngestError extends Schema.TaggedError<RunExecutionInge
   }
 }
 const isRunExecutionIngestError = Schema.is(RunExecutionIngestError);
+
+function hasUniqueViolation(cause: Cause.Cause<unknown>): boolean {
+  const seen = new Set<unknown>();
+  let error: unknown = Cause.squash(cause);
+  while (Predicate.isObject(error) && !seen.has(error)) {
+    seen.add(error);
+    if (SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation") return true;
+    error = error.cause;
+  }
+  return false;
+}
 
 export const RunExecutionServiceV2Error = Schema.Union([
   RunExecutionStartError,
@@ -2102,8 +2115,7 @@ export const layer: Layer.Layer<
                         ),
                       )
                     : [];
-                  let nextRetryWarningAt = completedAt;
-                  yield* writeFinalRunEvents({
+                  const failedRun = {
                     run: input.run,
                     rootNode: input.rootNode,
                     checkpointScope: input.checkpointScope,
@@ -2114,7 +2126,6 @@ export const layer: Layer.Layer<
                       expectedStatus: "running",
                     },
                     openRunOwnedSubagents: openSubagents,
-                    ...(abandonedProviderTurn === null ? {} : { abandonedProviderTurn }),
                     ...(recoveredHandoffs === undefined
                       ? {}
                       : { restoredHandoffs: recoveredHandoffs }),
@@ -2135,7 +2146,17 @@ export const layer: Layer.Layer<
                     },
                     failureItemPersisted: false,
                     refreshAfterTurn,
-                  }).pipe(
+                  } satisfies Parameters<typeof writeFinalRunEvents>[0];
+                  const settle =
+                    abandonedProviderTurn === null
+                      ? writeFinalRunEvents(failedRun)
+                      : writeFinalRunEvents({ ...failedRun, abandonedProviderTurn }).pipe(
+                          Effect.catchCauseIf(hasUniqueViolation, () =>
+                            writeFinalRunEvents(failedRun),
+                          ),
+                        );
+                  let nextRetryWarningAt = completedAt;
+                  yield* settle.pipe(
                     // Storage failures can be defects; retry both failure channels.
                     Effect.catchCause((writeCause) =>
                       Effect.gen(function* () {
@@ -2145,7 +2166,7 @@ export const layer: Layer.Layer<
                         const now = yield* DateTime.now;
                         if (DateTime.isGreaterThanOrEqualTo(now, nextRetryWarningAt)) {
                           yield* Effect.logWarning(
-                            "orchestration V2 run failure finalization retry",
+                            "orchestration V2 run failure finalization failed",
                             {
                               runId: input.run.id,
                               attemptId: input.attempt.id,
@@ -2158,6 +2179,7 @@ export const layer: Layer.Layer<
                       }),
                     ),
                     Effect.retry({
+                      while: (failure) => !Cause.isCause(failure) || !hasUniqueViolation(failure),
                       schedule: Schedule.exponential("1 second").pipe(
                         Schedule.modifyDelay(({ duration }) =>
                           Effect.succeed(Duration.min(duration, Duration.seconds(30))),

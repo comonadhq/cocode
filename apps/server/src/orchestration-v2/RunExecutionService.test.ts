@@ -2489,9 +2489,25 @@ it.effect("records a provider's input rejection at turn start in the terminal er
   }),
 );
 
-it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as const)(
-  "stops the live provider and background work before settling an ingestion %s",
-  (failureMode) =>
+it.effect.each([
+  { failureMode: "failure" },
+  { failureMode: "defect" },
+  { failureMode: "interrupt-failure" },
+  { failureMode: "ownership-lost" },
+  {
+    failureMode: "turn-conflict",
+    errors: ["SQLITE_CONSTRAINT_UNIQUE"],
+    withSnapshot: [true, false],
+  },
+  {
+    failureMode: "persistent-conflict",
+    errors: ["SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_UNIQUE"],
+    withSnapshot: [true, false],
+  },
+  { failureMode: "transient-write", errors: ["SQLITE_BUSY"], withSnapshot: [true, true] },
+] as const)(
+  "[control:sync-run-state-53503-16cd1f] stops the live provider and background work before settling an ingestion $failureMode",
+  ({ failureMode, errors = [], withSnapshot }) =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
       const stopped = yield* Deferred.make<void>();
@@ -2502,7 +2518,8 @@ it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as c
         ReadonlyArray<ProviderAdapter.ProviderAdapterV2InterruptInput>
       >([]);
       const ids = backgroundScenarioIds(`ingestion:${failureMode}`);
-      const { written, observed, finalEvents } = yield* captureRootRunTermination({
+      const snapshots: Array<boolean> = [];
+      const result = yield* captureRootRunTermination({
         key: `ingestion:${failureMode}`,
         initialProviderTurnId: null,
         rejectTerminalWrite: failureMode === "ownership-lost",
@@ -2566,19 +2583,35 @@ it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as c
                 : Effect.void,
             ),
           ),
-        beforeTerminalWrite: () =>
+        beforeTerminalWrite: ({ events, activeAttemptId, expectedStatus }) =>
           Effect.gen(function* () {
             const calls = yield* Ref.get(interrupts);
             assert.equal(calls.length, 1);
             assert.equal(calls[0]?.providerTurnId, ids.rootProviderTurnId);
             assert.equal(calls[0]?.providerThread.id, ids.providerThreadId);
             yield* Ref.set(backgroundWorkAtFinalization, yield* Ref.get(backgroundWorkRunning));
+            assert.equal(activeAttemptId, ids.attemptId);
+            assert.equal(expectedStatus, "running");
+            const code = errors[snapshots.length];
+            snapshots.push(events.some((event) => event.type === "provider-turn.updated"));
+            if (code !== undefined) {
+              return yield* new EventSink.EventSinkWriteError({
+                eventCount: events.length,
+                cause: toPersistenceSqlError("projection.write")(
+                  new SqlError({ reason: classifySqliteError({ code }) }),
+                ),
+              });
+            }
             return true;
           }),
+        afterStart: () => (errors.length > 0 ? TestClock.adjust("3 seconds") : Effect.void),
       });
-      if (failureMode === "ownership-lost") {
+      const { written, observed, finalEvents, committedEffects } = result;
+      if (withSnapshot !== undefined) assert.deepEqual(snapshots, [...withSnapshot]);
+      if (failureMode === "ownership-lost" || failureMode === "persistent-conflict") {
         assert.deepEqual(finalEvents, []);
         assert.deepEqual(observed, []);
+        assert.deepEqual(committedEffects, []);
       } else {
         assert.equal(
           yield* Ref.get(backgroundWorkAtFinalization),
@@ -2588,7 +2621,7 @@ it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as c
         const error = written.find((item) => item.type === "error");
         assert.include(error?.failure.message ?? "", "(SQLITE_CANTOPEN)");
         const repaired = finalEvents.find((event) => event.type === "provider-turn.updated");
-        if (failureMode === "interrupt-failure") {
+        if (failureMode === "interrupt-failure" || failureMode === "turn-conflict") {
           assert.isUndefined(repaired);
         } else {
           assert.equal(repaired?.payload.id, ids.rootProviderTurnId);

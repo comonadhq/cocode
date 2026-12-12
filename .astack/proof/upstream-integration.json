@@ -3542,6 +3542,14 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
       "obligation": "SYNC-RUN-STATE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
+      "obligation": "SYNC-RUN-STATE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+      "obligation": "SYNC-RUN-STATE"
     }
   ],
   "domain": {
