@@ -126,3 +126,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-POLICY-ERROR] Identify a managed permission restriction and suggest a permitted mode without changing the policy.
 
 [criterion:SYNC-SHELL-STATE] Preserve running nested shells on Windows. Use a UTF-8 character locale for a macOS terminal that lacks a locale.
+
+[criterion:SYNC-SAVED-ACTION] Confirm deletion with the name of the saved project action, including after an unsaved edit.

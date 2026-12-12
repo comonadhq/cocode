@@ -4122,6 +4122,14 @@
     {
       "path": "apps/server/src/terminal/Manager.test.ts",
       "obligation": "SYNC-SHELL-STATE"
+    },
+    {
+      "path": "apps/web/src/components/projectScriptEditor.browser.test.tsx",
+      "obligation": "SYNC-SAVED-ACTION"
+    },
+    {
+      "path": "apps/web/src/components/projectScriptEditor.tsx",
+      "obligation": "SYNC-SAVED-ACTION"
     }
   ],
   "domain": {
@@ -4231,7 +4239,8 @@
         "SYNC-CLEANUP",
         "SYNC-WEB-LINK",
         "SYNC-POLICY-ERROR",
-        "SYNC-SHELL-STATE"
+        "SYNC-SHELL-STATE",
+        "SYNC-SAVED-ACTION"
       ]
     }
   },

@@ -181,7 +181,8 @@
     "packages/shared/src/markdownLinks.test.ts",
     "packages/provider-core/src/server/failure.test.ts",
     "apps/web/src/composer-list-continuation.test.ts",
-    "apps/server/src/terminal/Manager.test.ts"
+    "apps/server/src/terminal/Manager.test.ts",
+    "apps/web/src/components/projectScriptEditor.browser.test.tsx"
   ],
   "links": [
     {
@@ -725,6 +726,10 @@
     {
       "criterion": "SYNC-SHELL-STATE",
       "controls": ["sync-shell-state-50597", "sync-shell-state-52317"]
+    },
+    {
+      "criterion": "SYNC-SAVED-ACTION",
+      "controls": ["sync-saved-action-50118"]
     }
   ]
 }
