@@ -876,7 +876,7 @@
     },
     {
       "criterion": "SYNC-FILE-CHIPS",
-      "controls": ["sync-file-chips-50265"]
+      "controls": ["sync-file-chips-50265", "sync-file-chips-50335"]
     }
   ]
 }

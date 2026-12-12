@@ -38,17 +38,23 @@ export const SKILL_MENTION_PATTERN = new RegExp(`${SKILL_MENTION_SOURCE}(?=\\s|$
 const MENTION_TOKEN_REGEX = /(^|\s)@(?:"((?:\\.|[^"\\])*)"|([^\s@"]+))(?=\s)/g;
 // Bound unmatched-bracket rescans to avoid quadratic work; only basenames survive, and common filesystems cap them at 255.
 const MAX_FILE_LINK_LABEL_LENGTH = 512;
-const FILE_LINK_TOKEN_REGEX = new RegExp(
-  `(^|\\s)\\[((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(([^)\\s]+)\\)(?=[.,!?;:)]*\\s)`,
-  "g",
+const MENTION_TRAILING_CHARS = ".,!?;:…’”»›";
+const FILE_LINK_TRAILING_CHARS = `*~)"'«“‘‹${MENTION_TRAILING_CHARS}`;
+const FILE_LINK_OPEN_REGEX = new RegExp(
+  `((?:^|\\s|${SCRIPT_PUNCTUATION.source})[(*~"'“‘«»„‚‹›]*)\\[((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(`,
+  "gu",
 );
+const FILE_LINK_DESTINATION_REGEX = new RegExp(
+  `([^)\\s]+)\\)(?=[${FILE_LINK_TRAILING_CHARS}]*(?:\\s|${SCRIPT_PUNCTUATION.source}))`,
+  "uy",
+);
+const FILE_LINK_DESTINATION_RUN_REGEX = /[^)\s]*/y;
 const URI_SCHEME_REGEX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
 const SCOPED_PACKAGE_REFERENCE_REGEX =
   /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*(?:\/[^\s@"]+)*$/;
 const DECORATOR_CALL_REFERENCE_REGEX = /^[\p{ID_Start}_$][\p{ID_Continue}.$\u200c\u200d]*\(/u;
 
-const MENTION_TRAILING_CHARS = ".,!?;:…’”»›";
 const MENTION_TRAILING_PUNCTUATION_REGEX = new RegExp(
   `[${MENTION_TRAILING_CHARS}]|${SCRIPT_PUNCTUATION.source}`,
   "u",
@@ -73,17 +79,44 @@ function stripTrailingMentionPunctuation(path: string): string {
   return path.slice(0, end);
 }
 
+function* fileLinkMatches(text: string) {
+  const open = new RegExp(FILE_LINK_OPEN_REGEX);
+  let failedThrough = -1;
+  for (let match = open.exec(text); match; match = open.exec(text)) {
+    const destinationStart = match.index + match[0].length;
+    FILE_LINK_DESTINATION_REGEX.lastIndex = destinationStart;
+    const destination =
+      destinationStart > failedThrough ? FILE_LINK_DESTINATION_REGEX.exec(text) : null;
+    if (!destination) {
+      if (destinationStart > failedThrough) {
+        FILE_LINK_DESTINATION_RUN_REGEX.lastIndex = destinationStart;
+        FILE_LINK_DESTINATION_RUN_REGEX.exec(text);
+        failedThrough = FILE_LINK_DESTINATION_RUN_REGEX.lastIndex;
+      }
+      open.lastIndex = match.index + 1;
+      continue;
+    }
+    open.lastIndex = FILE_LINK_DESTINATION_REGEX.lastIndex;
+    yield {
+      index: match.index,
+      prefix: match[1] ?? "",
+      label: match[2] ?? "",
+      encodedPath: destination[1] ?? "",
+      end: open.lastIndex,
+    };
+  }
+}
+
 function collectMentionTokens(text: string): ComposerInlineToken[] {
   const matches: ComposerInlineToken[] = [];
 
-  for (const match of text.matchAll(FILE_LINK_TOKEN_REGEX)) {
-    const fullMatch = match[0];
-    const prefix = match[1] ?? "";
-    const label = (match[2] ?? "").replace(
+  for (const match of fileLinkMatches(text)) {
+    const { prefix } = match;
+    const label = match.label.replace(
       /\\(.)|&#9(1|3);/g,
       (_match, escaped?: string, code?: string) => escaped ?? (code === "1" ? "[" : "]"),
     );
-    const encodedPath = match[3] ?? "";
+    const { encodedPath } = match;
     if (encodedPath.startsWith("//")) {
       continue;
     }
@@ -98,8 +131,8 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
     if (!path || hasExternalScheme || label !== basename) {
       continue;
     }
-    const start = (match.index ?? 0) + prefix.length;
-    const end = start + fullMatch.length - prefix.length;
+    const start = match.index + prefix.length;
+    const { end } = match;
     matches.push({
       type: "mention",
       value: path,
