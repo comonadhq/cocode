@@ -5,27 +5,59 @@
   "scope": [
     {
       "path": ".astack/integration-selection.test.ts",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
     },
     {
       "path": ".astack/integration-controls.json",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
     },
     {
       "path": ".astack/post-140-sync-controls.json",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
     },
     {
       "path": ".astack/proof/google-sign-in.json",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
     },
     {
       "path": ".astack/proof/post-140-sync.json",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
     },
     {
       "path": ".astack/proof/upstream-integration.json",
-      "obligation": "POST-140-SELECTION"
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": ".astack/upstream-integration-controls.json",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": ".astack/upstream-integration-contract.md",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": ".astack/models/UpstreamShipment.tla",
+      "obligation": "SYNC-RELEASE"
+    },
+    {
+      "path": ".astack/models/UpstreamShipment.cfg",
+      "obligation": "SYNC-RELEASE"
+    },
+    {
+      "path": ".agents/skills/sync-upstream/scripts/selection.mjs",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": ".agents/skills/sync-upstream/scripts/selection.test.mjs",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": ".agents/skills/sync-upstream/SKILL.md",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "docs/cocode/upstream-sync.md",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
@@ -38,16 +70,16 @@
     "terms": ["Selected snapshot", "Upstream mirror repository"],
     "invariants": [
       {
-        "name": "Excluded upstream artifacts stay outside CoCode.",
+        "name": "Excluded parts stay outside CoCode.",
         "modelRef": "ExcludedArtifactsStayOut"
       },
       {
-        "name": "Every installed migration through 130 retains its identity.",
+        "name": "Installed identities through 137 stay fixed.",
         "modelRef": "InstalledIdentitiesStable"
       },
       {
-        "name": "Migration 132 keeps the receipt index drop registered at 131.",
-        "modelRef": "ReceiptIndexDropPrecedesImageCleanup"
+        "name": "Shipment requires all matching receipts.",
+        "modelRef": "CompleteRelease"
       }
     ],
     "adrs": [
@@ -73,8 +105,8 @@
       }
     ],
     "controls": {
-      "matrix": ".astack/post-140-sync-controls.json",
-      "criteria": ["POST-140-SELECTION"]
+      "matrix": ".astack/upstream-integration-controls.json",
+      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED"]
     }
   },
   "category": {
@@ -154,13 +186,14 @@
         "reason": "The artifact relation has one interpretation arrow."
       }
     ],
-    "typedWitness": ".astack/post-140-sync-contract.md"
+    "typedWitness": ".astack/upstream-integration-contract.md"
   },
   "abstraction": {
     "hides": "The selected import uses local migration identities and preserves the fork's excluded artifact set.",
     "callersKnow": [
-      "The selected tree passes the fork selection controls.",
-      "The next migration run keeps existing identities and applies both registered operations."
+      "A selection contains only approved parts with satisfied dependencies.",
+      "A partial release cannot advance the shipment record.",
+      "Installed operations keep their identities."
     ],
     "deletionTest": "Reusing an installed migration identity violates InstalledIdentitiesStable.",
     "alternatives": [
@@ -172,24 +205,31 @@
     "relation": [
       {
         "concrete": {
-          "path": "scripts/tracking-check.mjs",
-          "symbol": "findTrackingViolations"
+          "path": ".agents/skills/sync-upstream/scripts/selection.mjs",
+          "symbol": "selectParts"
         },
-        "modelAction": "Next"
+        "modelAction": "Select"
+      },
+      {
+        "concrete": {
+          "path": ".agents/skills/sync-upstream/scripts/selection.mjs",
+          "symbol": "resumeRelease"
+        },
+        "modelAction": "Reconcile"
+      },
+      {
+        "concrete": {
+          "path": ".agents/skills/sync-upstream/scripts/selection.mjs",
+          "symbol": "recordShipment"
+        },
+        "modelAction": "Ship"
       },
       {
         "concrete": {
           "path": "apps/server/src/persistence/Migrations.ts",
           "symbol": "migrationManifest"
         },
-        "modelAction": "DropReceiptIndex"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/persistence/Migrations.ts",
-          "symbol": "makeMigrationLoader"
-        },
-        "modelAction": "StripStoredImageBytes"
+        "modelAction": "Upgrade"
       }
     ],
     "omitted": [
@@ -197,33 +237,35 @@
     ]
   },
   "model": {
-    "module": ".astack/models/Post140Sync.tla",
-    "config": ".astack/models/Post140Sync.cfg",
+    "module": ".astack/models/UpstreamShipment.tla",
+    "config": ".astack/models/UpstreamShipment.cfg",
     "dependencies": [".astack/models/IntegrationSelection.tla"],
-    "bounds": ["The selected artifact states and installed migration identities through 132."],
+    "bounds": [
+      "The model uses five dispositions, three channel groups, 137 installed migrations and one new operation."
+    ],
     "fairness": [],
     "invariants": [
+      "CompleteRelease",
       "InstalledIdentitiesStable",
       "ExcludedArtifactsStayOut",
-      "ReceiptIndexDropPrecedesImageCleanup",
       "TypeOK"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/Post140Sync.tla",
-    "action": "DropReceiptIndex",
-    "original": "  /\\ registry' = WithReceiptIndexDrop",
-    "replacement": "  /\\ registry' = [WithReceiptIndexDrop EXCEPT ![130] = 131]",
-    "defect": "Registering the index drop at an installed identity would replace the restart index.",
+    "file": ".astack/models/UpstreamShipment.tla",
+    "action": "Ship",
+    "original": "  /\\ receipts = Channels",
+    "replacement": "  /\\ \"npm\" \\in receipts",
+    "defect": "An npm publication could hide a failed web deployment.",
     "expect": {
       "kind": "invariant",
-      "name": "InstalledIdentitiesStable"
+      "name": "CompleteRelease"
     }
   },
   "limits": [
-    "The finite model checks artifact selection and SQLite migration identities.",
-    "Executable fixtures check the adapted behavior, including relay approval, local subscriptions, and client rendering.",
-    "Live relay deployment, account responses, and GitHub publication require their respective environments."
+    "The model groups channels and assumes verified receipts for one release.",
+    "Executable tests cover Git history, part identities, dependency order, stale files and receipt mismatches.",
+    "The checks cannot certify a remote artifact without separate deployment evidence."
   ]
 }

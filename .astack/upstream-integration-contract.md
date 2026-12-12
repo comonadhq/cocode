@@ -1,0 +1,12 @@
+# Selected upstream changes
+
+[criterion:SYNC-PARTS] The selected snapshot includes only approved parts with current inputs and available prerequisites.
+Each raw commit retains its identity, file changes and comparisons with all parents.
+The selection relation compares the expected parts with the actual decisions by key and digest.
+The vendor check `findTrackingViolations` maps the selected files to a list of findings.
+
+[criterion:SYNC-RELEASE] A part can ship only after all required receipts match the approved release.
+A later exception cannot close a deferred sibling. A stale record cannot overwrite a newer record.
+
+[criterion:SYNC-INSTALLED] The installed registry retains its order, names and file digests.
+Only a new operation can extend it. Keep existing installations readable.

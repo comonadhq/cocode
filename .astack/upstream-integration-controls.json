@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-integration-contract.md"],
+  "tests": [
+    ".agents/skills/sync-upstream/scripts/selection.test.mjs",
+    ".astack/integration-selection.test.ts",
+    ".astack/integration-migrations.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "SYNC-PARTS",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-shipped",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int-selection-branding",
+        "int7-selection-excluded",
+        "sync-history",
+        "sync-parts",
+        "sync-dependencies",
+        "sync-inventory"
+      ]
+    },
+    {
+      "criterion": "SYNC-RELEASE",
+      "controls": ["sync-carried", "sync-channels", "sync-record", "sync-shipment"]
+    },
+    {
+      "criterion": "SYNC-INSTALLED",
+      "controls": [
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids"
+      ]
+    }
+  ]
+}
