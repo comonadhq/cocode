@@ -90,6 +90,14 @@
     {
       "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
       "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+      "obligation": "SYNC-TASK"
     }
   ],
   "domain": {
@@ -138,7 +146,7 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-integration-controls.json",
-      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED"]
+      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED", "SYNC-TASK"]
     }
   },
   "category": {

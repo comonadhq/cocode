@@ -26,6 +26,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -1021,4 +1022,84 @@ it.effect("checks a task's destination thread only when the destination changes"
       assert.equal((yield* save(destination)).task.threadId, destination);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "[control:sync-pause] a task paused while the scheduler checks for a queued run does not start",
+  () =>
+    Effect.gen(function* () {
+      const dueWork = yield* Ref.make<Effect.Effect<void> | null>(null);
+      const lookupStarted = yield* Deferred.make<void>();
+      const releaseLookup = yield* Deferred.make<void>();
+      const sends = yield* Ref.make(0);
+      const threadId = ThreadId.make("thread:paused-during-lookup");
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
+              getThreadRecords: () =>
+                Deferred.succeed(lookupStarted, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseLookup)),
+                  Effect.andThen(Effect.fail(new OrchestratorProjectionError({ threadId }))),
+                ),
+              sendToThread: () =>
+                Ref.update(sends, (n) => n + 1).pipe(
+                  Effect.andThen(Effect.die("unexpected dispatch")),
+                ),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+                name === "scheduled-tasks"
+                  ? Effect.context<R>().pipe(
+                      Effect.flatMap((context) =>
+                        Ref.set(dueWork, work.pipe(Effect.orDie, Effect.provideContext(context))),
+                      ),
+                    )
+                  : Effect.void,
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const { task } = yield* service.upsert({
+          id: ScheduledTaskId.make("task:paused-during-lookup"),
+          title: "Check progress",
+          prompt: "Check progress",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project:test"),
+          threadId,
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+        yield* TestClock.adjust("61 seconds");
+        const work = yield* Ref.get(dueWork);
+        if (work === null) return assert.fail("The scheduler did not register its work");
+        const poll = yield* Effect.forkChild(work);
+        yield* Deferred.await(lookupStarted);
+
+        const paused = yield* service.setEnabled({ id: task.id, enabled: false });
+        assert.isFalse(paused.task.enabled);
+        assert.equal(paused.task.lastRunStatus, "never");
+
+        yield* Deferred.succeed(releaseLookup, undefined);
+        yield* Fiber.join(poll);
+        assert.equal(yield* Ref.get(sends), 0);
+        const after = (yield* service.list()).tasks.find((candidate) => candidate.id === task.id);
+        assert.isFalse(after?.enabled);
+        assert.equal(after?.lastRunStatus, "never");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

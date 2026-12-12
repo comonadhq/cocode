@@ -10,3 +10,5 @@ A later exception cannot close a deferred sibling. A stale record cannot overwri
 
 [criterion:SYNC-INSTALLED] The installed registry retains its order, names and file digests.
 Only a new operation can extend it. Keep existing installations readable.
+
+[criterion:SYNC-TASK] A scheduled dispatch starts only while the saved task still matches the due occurrence.

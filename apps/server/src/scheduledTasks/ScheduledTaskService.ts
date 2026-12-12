@@ -809,7 +809,12 @@ export const layer = Layer.effect(
           ),
         );
 
-    const markRunning = (id: ScheduledTaskId, startedAtIso: string, webhookDeliveryId?: string) =>
+    const markRunning = (
+      task: ScheduledTask,
+      startedAtIso: string,
+      trigger: "scheduled" | "manual" | "webhook",
+      webhookDeliveryId?: string,
+    ) =>
       sql<{ task_id: string }>`
         UPDATE scheduled_tasks
         SET updated_at = ${startedAtIso},
@@ -819,14 +824,23 @@ export const layer = Layer.effect(
             last_run_error = NULL,
             pending_outcome_thread_id = NULL,
             pending_outcome_message_id = NULL
-        WHERE task_id = ${id}
+        WHERE task_id = ${task.id}
+          ${
+            trigger === "scheduled"
+              ? sql`AND enabled = 1 AND created_at = ${task.createdAt}
+              AND updated_at = ${task.updatedAt} AND next_run_at IS ${task.nextRunAt}
+              AND last_run_at IS ${task.lastRunAt}`
+              : sql``
+          }
         RETURNING task_id
       `.pipe(
         Effect.mapError((cause) =>
-          taskError("Could not mark schedule task as running.", { taskId: id, cause }),
+          taskError("Could not mark schedule task as running.", { taskId: task.id, cause }),
         ),
         Effect.flatMap((rows) =>
-          rows.length > 0 ? Effect.void : taskError("Schedule task not found.", { taskId: id }),
+          rows.length > 0 || trigger === "scheduled"
+            ? Effect.succeed(rows.length > 0)
+            : taskError("Schedule task not found.", { taskId: task.id }),
         ),
       );
 
@@ -1169,12 +1183,14 @@ export const layer = Layer.effect(
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
         }
 
-        if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
-        else
+        if (webhook === undefined) {
+          const started = yield* markRunning(active, startedAtIso, trigger);
+          if (!started) return { task: active, threadId: null, dispatchFailed: false };
+        } else
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* markRunning(active.id, startedAtIso, webhook.deliveryId);
+                yield* markRunning(active, startedAtIso, trigger, webhook.deliveryId);
                 // Recovery must distinguish this delivery from other windows waiting on the same task.
                 yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'running' WHERE delivery_id = ${webhook.deliveryId}`;
               }),

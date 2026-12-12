@@ -6,7 +6,8 @@
     ".astack/integration-selection.test.ts",
     ".astack/integration-migrations.test.ts",
     "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
-    "apps/server/src/orchestration-v2/ThreadSearch.test.ts"
+    "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts"
   ],
   "links": [
     {
@@ -42,6 +43,10 @@
         "sync-label-search",
         "sync-label-reindex"
       ]
+    },
+    {
+      "criterion": "SYNC-TASK",
+      "controls": ["sync-pause"]
     }
   ]
 }
