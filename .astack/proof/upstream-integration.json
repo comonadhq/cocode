@@ -4242,6 +4242,14 @@
     {
       "path": "apps/web/src/components/preview/agentOpenedPreviews.ts",
       "obligation": "SYNC-REVEAL"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
+      "obligation": "SYNC-CHECK-STATUS"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
+      "obligation": "SYNC-CHECK-STATUS"
     }
   ],
   "domain": {
@@ -4361,7 +4369,8 @@
         "SYNC-WEEKDAY",
         "SYNC-PROMPT",
         "SYNC-FILE-POSITION",
-        "SYNC-REVEAL"
+        "SYNC-REVEAL",
+        "SYNC-CHECK-STATUS"
       ]
     }
   },

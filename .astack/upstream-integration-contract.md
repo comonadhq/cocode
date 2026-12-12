@@ -146,3 +146,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FILE-POSITION] Open an explicit file name literally. Parse a line number only where the caller intends a location.
 
 [criterion:SYNC-REVEAL] Reveal a requested preview in a visible panel or a floating window according to the user preference.
+
+[criterion:SYNC-CHECK-STATUS] Treat cancelled GitLab jobs that permit failure as neutral. Preserve the result for required jobs.

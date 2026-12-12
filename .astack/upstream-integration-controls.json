@@ -196,7 +196,8 @@
     "apps/web/src/components/chat/threadFindStore.test.ts",
     "packages/client-runtime/src/promptLinks.test.ts",
     "apps/web/src/fileContextMenu.test.ts",
-    "apps/web/src/components/preview/agentOpenedPreviews.test.ts"
+    "apps/web/src/components/preview/agentOpenedPreviews.test.ts",
+    "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts"
   ],
   "links": [
     {
@@ -791,6 +792,10 @@
     {
       "criterion": "SYNC-REVEAL",
       "controls": ["sync-reveal-51465"]
+    },
+    {
+      "criterion": "SYNC-CHECK-STATUS",
+      "controls": ["sync-check-status-51043"]
     }
   ]
 }
