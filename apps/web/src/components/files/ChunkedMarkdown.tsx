@@ -1,3 +1,4 @@
+import { classifyMarkdownImageSource } from "@cocode/client-runtime/markdown-images";
 import type { ScopedThreadRef } from "@cocode/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { Nodes } from "hast";
@@ -19,7 +20,12 @@ import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@cocode/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@cocode/shared/markdownFrontmatter";
-import { isMarkdownFileLinkLabel } from "@cocode/shared/markdownLinks";
+import { chatMarkdownImageSource } from "@cocode/shared/markdownHast";
+import {
+  isMarkdownFileLinkLabel,
+  shouldRenderMarkdownImageAsFileLink,
+} from "@cocode/shared/markdownLinks";
+import { mediaKindFromPath } from "@cocode/shared/mediaPreview";
 import { THREAD_FIND_BLOCK_TAGS } from "@cocode/shared/threadFindBlockTags";
 import {
   buildMarkdownFootnotesSection,
@@ -61,6 +67,14 @@ function fileChipMeta(node: Nodes, base: LinkBase): MarkdownFileLinkMeta | null 
   }
   if (node.tagName === "code" && node.properties.dataInlineCode != null) {
     return resolveInlineCodeFileLinkMeta(plainText(node), base.cwd, base.dir);
+  }
+  if (node.tagName === "img") {
+    const source = chatMarkdownImageSource(node.properties);
+    if (!source) return null;
+    const image = classifyMarkdownImageSource(source.classifiedSrc, base.dir);
+    return shouldRenderMarkdownImageAsFileLink(image, mediaKindFromPath(source.classifiedSrc))
+      ? resolveMarkdownFileLinkMeta(source.authoredSrc, base.cwd, base.dir)
+      : null;
   }
   return null;
 }
@@ -111,7 +125,7 @@ export function renderedMarkdownText(
     const meta = chips.get(node);
     if (meta) {
       const chip = chipLabel(meta);
-      if (tag === "code") {
+      if (tag === "code" || tag === "img") {
         text += chip;
         return;
       }

@@ -19,3 +19,8 @@ it("[control:sync-markdown-50965] counts a phrase across repeated spaces in a bl
   expect(count("Please deploy  Café today", "deploy Café")).toBe(1);
   expect(count("deploy\n\nCafé", "deploy Café")).toBe(0);
 });
+
+it("[control:sync-markdown-51470] counts a document chip and excludes the image alt text", () => {
+  expect(renderedMarkdownText("![Report](./files/summary.pdf)", false, base)).toBe("summary.pdf");
+  expect(count("![Photo](./files/photo.png)", "photo")).toBe(0);
+});
