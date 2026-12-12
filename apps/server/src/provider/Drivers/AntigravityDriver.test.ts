@@ -24,7 +24,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -49,6 +48,7 @@ import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { knownProviderFailureMessage } from "@cocode/provider-core/server/failure";
 import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import { AntigravityDriver } from "./AntigravityDriver.ts";
+import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
@@ -560,23 +560,37 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     }),
   };
 
+  const startUsageCheck = Effect.fn("startUsageCheck")(function* (allow?: boolean) {
+    const ready = yield* Deferred.make<void>();
+    const host = yield* ProviderHost.ProviderHost;
+    const h = yield* makeHarness(
+      allow === undefined ? {} : { usageAccess: Effect.succeed(allow) },
+    ).pipe(
+      Effect.provideService(ProviderHost.ProviderHost, {
+        ...host,
+        awaitServerReady: Deferred.await(ready),
+      }),
+    );
+    const usageHome = yield* usageFixture.signIn(h.profileDirectory);
+    h.controls.selected = yield* h.makeExecutable("1.5.22", {
+      usageOutput: usageFixture.output,
+    });
+    const published = yield* Stream.toPull(
+      h.instance.snapshot.streamChanges.pipe(
+        Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
+      ),
+    );
+    yield* Deferred.succeed(ready, undefined);
+    const [snapshot] = yield* published;
+    yield* h.refresh();
+    return { h, usageHome, snapshot };
+  });
+
   it.effect.skipIf(windowsHost)(
-    "reads limits with `agy usage` in a private home once usage access is allowed",
+    "[control:sync-agy-usage] reads limits with `agy usage` in a private home once usage access is allowed",
     () =>
       Effect.gen(function* () {
-        const h = yield* makeHarness({ usageAccess: Effect.succeed(true) });
-        const usageHome = yield* usageFixture.signIn(h.profileDirectory);
-        h.controls.selected = yield* h.makeExecutable("1.5.22", {
-          usageOutput: usageFixture.output,
-        });
-        const published = yield* h.instance.snapshot.streamChanges.pipe(
-          Stream.filter((snapshot) => (snapshot.usageLimits?.windows.length ?? 0) > 0),
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.forkChild,
-        );
-        yield* h.refresh();
-        const [snapshot] = Array.from(yield* Fiber.join(published));
+        const { h, usageHome, snapshot } = yield* startUsageCheck(true);
         expect(snapshot?.usageLimits?.windows).toEqual([
           {
             id: "gemini-5h",
@@ -603,22 +617,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
-    "asks for usage access instead of opening the sign-in for a limits read",
+    "[control:sync-agy-usage-denied] asks for usage access instead of opening the sign-in for a limits read",
     () =>
       Effect.gen(function* () {
-        const h = yield* makeHarness();
-        const usageHome = yield* usageFixture.signIn(h.profileDirectory);
-        h.controls.selected = yield* h.makeExecutable("1.5.22", {
-          usageOutput: usageFixture.output,
-        });
-        const published = yield* h.instance.snapshot.streamChanges.pipe(
-          Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.forkChild,
-        );
-        yield* h.refresh();
-        const [snapshot] = Array.from(yield* Fiber.join(published));
+        const { h, usageHome, snapshot } = yield* startUsageCheck();
         expect(snapshot?.usageLimits).toEqual({
           checkedAt: expect.any(String),
           windows: [],

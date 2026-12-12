@@ -4958,7 +4958,8 @@
         "SYNC-VARIABLE-EDIT",
         "SYNC-INLINE-IMAGE",
         "SYNC-GUEST-QUEUE",
-        "SYNC-SETTINGS-RESTORE"
+        "SYNC-SETTINGS-RESTORE",
+        "SYNC-AGY-USAGE"
       ]
     }
   },

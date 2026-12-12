@@ -1213,6 +1213,10 @@
         "policy-locked-setting",
         "policy-disallowed-provider"
       ]
+    },
+    {
+      "criterion": "SYNC-AGY-USAGE",
+      "controls": ["sync-agy-usage", "sync-agy-usage-denied"]
     }
   ]
 }
