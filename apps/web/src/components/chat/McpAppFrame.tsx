@@ -35,6 +35,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { observeResize } from "~/lib/observeResize";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -56,22 +57,25 @@ const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 // Exclude activation left by input elsewhere in CoCode.
 const PAGE_ACTIVATION_MS = 5_000;
 
-// Frame input does not bubble here. An app can refocus itself, so focus
-// alone cannot exclude activation from input elsewhere in CoCode.
-let lastPageInputAt = Number.NEGATIVE_INFINITY;
-if (typeof window !== "undefined") {
+function trackPageInput(view: Window) {
+  let lastPageInputAt = Number.NEGATIVE_INFINITY;
   const note = () => {
-    lastPageInputAt = performance.now();
+    lastPageInputAt = view.performance.now();
   };
-  if (navigator.userActivation?.isActive) note();
-  for (const type of ["pointerdown", "pointerup", "touchend", "keydown"] as const) {
-    window.addEventListener(type, note, true);
-  }
+  if (view.navigator.userActivation?.isActive) note();
+  const events = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
+  for (const type of events) view.addEventListener(type, note, true);
+  return {
+    recent: () => view.performance.now() - lastPageInputAt < PAGE_ACTIVATION_MS,
+    dispose() {
+      for (const type of events) view.removeEventListener(type, note, true);
+    },
+  };
 }
 
-function saveBlob(blob: Blob, name: string) {
+function saveBlob(owner: Document, blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
+  const link = owner.createElement("a");
   link.href = url;
   link.download = name;
   link.click();
@@ -92,6 +96,7 @@ export function McpAppFrame(props: {
 }) {
   const { app } = props;
   const theme = useHtmlRenderTheme();
+  const view = useOwnerWindow();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -230,6 +235,8 @@ export function McpAppFrame(props: {
 
   // The host belongs to this frame element, which is replaced when the document is reopened.
   const attachFrame = (frame: HTMLIFrameElement) => {
+    const owner = frame.ownerDocument;
+    const pageInput = trackPageInput(view);
     frameRef.current = frame;
     const hostContext = (): McpAppHostContext => {
       const current = readLive();
@@ -241,17 +248,17 @@ export function McpAppFrame(props: {
         containerDimensions:
           current.displayMode === "fullscreen"
             ? {
-                width: frameRef.current?.clientWidth || window.innerWidth,
-                height: frameRef.current?.clientHeight || window.innerHeight,
+                width: frameRef.current?.clientWidth || view.innerWidth,
+                height: frameRef.current?.clientHeight || view.innerHeight,
               }
             : { width: current.width, maxHeight: MCP_APP_MAX_HEIGHT },
         platform: isElectron ? "desktop" : "web",
-        locale: navigator.language,
+        locale: view.navigator.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         userAgent: `cocode/${APP_VERSION}`,
         deviceCapabilities: {
-          touch: window.matchMedia("(pointer: coarse)").matches,
-          hover: window.matchMedia("(hover: hover)").matches,
+          touch: view.matchMedia("(pointer: coarse)").matches,
+          hover: view.matchMedia("(hover: hover)").matches,
         },
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
         ...(current.toolDefinition === undefined
@@ -311,10 +318,10 @@ export function McpAppFrame(props: {
         return result.value;
       },
       openLink: async (url) => {
-        if (document.activeElement !== frameRef.current || !navigator.userActivation?.isActive) {
+        if (owner.activeElement !== frameRef.current || !view.navigator.userActivation?.isActive) {
           throw new McpAppHostRefusal({ message: "Links open only from a click in the app." });
         }
-        window.open(url, "_blank", "noopener,noreferrer");
+        view.open(url, "_blank", "noopener,noreferrer");
       },
       sendMessage: async (text) => {
         const send = readLive().props.onSendMessage;
@@ -337,13 +344,13 @@ export function McpAppFrame(props: {
         if (result._tag !== "Success") throw commandFailure(result);
       },
       requestDisplayMode: async (mode) => {
-        const otherFullscreen = document.querySelector("[data-mcp-app-fullscreen]");
+        const otherFullscreen = owner.querySelector("[data-mcp-app-fullscreen]");
         if (
           mode === "fullscreen" &&
           (!fullscreenSupported ||
-            document.activeElement !== frameRef.current ||
-            !navigator.userActivation?.isActive ||
-            performance.now() - lastPageInputAt < PAGE_ACTIVATION_MS ||
+            owner.activeElement !== frameRef.current ||
+            !view.navigator.userActivation?.isActive ||
+            pageInput.recent() ||
             readLive().props.awaitingUser === true ||
             isConfirmDialogActive() ||
             (otherFullscreen !== null && otherFullscreen !== boxRef.current))
@@ -379,7 +386,7 @@ export function McpAppFrame(props: {
           if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
             throw new McpAppHostRefusal({ message: `${file.name} is too large to save.` });
           }
-          saveBlob(new Blob([bytes.slice()], { type: mimeType }), file.name);
+          saveBlob(owner, new Blob([bytes.slice()], { type: mimeType }), file.name);
         }
       },
       onRequestTeardown: () => {
@@ -399,9 +406,10 @@ export function McpAppFrame(props: {
       },
     });
     hostRef.current = host;
-    window.addEventListener("message", documentLink.receive);
+    view.addEventListener("message", documentLink.receive);
     return () => {
-      window.removeEventListener("message", documentLink.receive);
+      view.removeEventListener("message", documentLink.receive);
+      pageInput.dispose();
       void host.teardown();
       hostRef.current = null;
       frameRef.current = null;

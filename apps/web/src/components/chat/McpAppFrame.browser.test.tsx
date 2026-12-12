@@ -1,10 +1,13 @@
 import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
+import { createPortal } from "react-dom";
+import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { injectMcpAppDocumentBootstrap } from "@cocode/shared/mcpApp";
 
 import "~/index.css";
+import { createThreadWindow } from "../../../test/threadWindow";
 import { act, fakeTimers, render } from "../../../test/render";
 
 // Asks to close twice when told to, and answers only the first teardown, so
@@ -117,6 +120,36 @@ describe("McpAppFrame", () => {
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByRole("button", { name: "Show app" }).query()).toBeNull();
     await expect.element(screen.getByTitle("Demo app")).toBeInTheDocument();
+  });
+
+  it("[control:sync-popout-51939-56bf9a] delivers app resize messages in the window that contains the thread", async () => {
+    setup(NAVIGATING_APP_HTML);
+    const element = () => (
+      <McpAppFrame
+        environmentId={EnvironmentId.make("environment")}
+        threadId={ThreadId.make("thread")}
+        conversationThreadId={ThreadId.make("thread")}
+        itemId={TurnItemId.make("item")}
+        revision="1"
+        app={{
+          attachmentId: "attachment",
+          server: "Demo",
+          tool: "show",
+          resourceUri: "ui://demo/app",
+        }}
+        onSendMessage={undefined}
+      />
+    );
+    using stack = new DisposableStack();
+    const { view } = createThreadWindow(stack);
+    const body = view.document.body;
+    await using _screen = await render(
+      <OwnerWindowContext value={view}>{createPortal(element(), body)}</OwnerWindowContext>,
+    );
+    await vi.waitFor(() => {
+      const row = body.querySelector("iframe")?.parentElement?.parentElement;
+      expect(row?.style.height).toBe("321px");
+    });
   });
 
   it("ignores a page the app's frame navigated to", async () => {

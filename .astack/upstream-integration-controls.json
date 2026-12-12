@@ -142,7 +142,8 @@
     "packages/client-runtime/src/workflows.test.ts",
     "apps/web/src/components/settings/settingsSearch.test.ts",
     "apps/server/src/storageCleanup.test.ts",
-    "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx"
+    "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx",
+    "apps/web/src/components/chat/McpAppFrame.browser.test.tsx"
   ],
   "links": [
     {
@@ -239,7 +240,7 @@
     },
     {
       "criterion": "SYNC-POPOUT",
-      "controls": ["sync-popout", "sync-window-stream"]
+      "controls": ["sync-popout", "sync-window-stream", "sync-popout-51939-56bf9a"]
     },
     {
       "criterion": "SYNC-COMPACTION",

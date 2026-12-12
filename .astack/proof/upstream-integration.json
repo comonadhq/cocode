@@ -3802,6 +3802,14 @@
     {
       "path": "apps/web/test/threadWindow.ts",
       "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/components/chat/McpAppFrame.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/McpAppFrame.tsx",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {
