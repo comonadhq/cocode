@@ -742,7 +742,7 @@
     },
     {
       "criterion": "SYNC-MONOGRAM",
-      "controls": ["sync-monogram-50316"]
+      "controls": ["sync-monogram-50316", "sync-monogram-53056"]
     }
   ]
 }
