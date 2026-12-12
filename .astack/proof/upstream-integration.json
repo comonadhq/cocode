@@ -1830,6 +1830,14 @@
     {
       "path": "docs/user/voice-input.md",
       "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/launchNotice.ts",
+      "obligation": "SYNC-NOTICE"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/tools.ts",
+      "obligation": "SYNC-NOTICE"
     }
   ],
   "domain": {
@@ -1894,7 +1902,8 @@
         "SYNC-POPOUT",
         "SYNC-COMPACTION",
         "SYNC-GROUP",
-        "SYNC-VOICE"
+        "SYNC-VOICE",
+        "SYNC-NOTICE"
       ]
     }
   },

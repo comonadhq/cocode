@@ -36,3 +36,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-GROUP] Thread groups require explicit selection on each host. Keep group membership when disabled and use scoped thread IDs for every action.
 
 [criterion:SYNC-VOICE] Keep dictation with the original draft. Retain the final frame and cancel recording when disabled. Preserve the selected transcription destination.
+
+[criterion:SYNC-NOTICE] Only a requested launch can queue one notice for its original caller and first run.

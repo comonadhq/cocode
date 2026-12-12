@@ -8,6 +8,7 @@ import {
   EnvironmentId,
   MessageId,
   OrchestratorMcpThreadListResult,
+  OrchestratorMcpFailure,
   NodeId,
   type OrchestrationV2Run,
   ProjectId,
@@ -18,6 +19,9 @@ import {
   type ThreadGroup,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import { deliverLaunchNotice } from "./toolkits/project/launchNotice.ts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -86,7 +90,6 @@ const layerOrchestration = ThreadManagement.layer.pipe(
   Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
 );
 
-/** Launches dispatch the real thread.create, and nothing more: no workspace, no run. */
 const layerLaunches = Layer.effect(
   ThreadLaunch.ThreadLaunchService,
   Effect.gen(function* () {
@@ -105,6 +108,15 @@ const layerLaunches = Layer.effect(
             interactionMode: input.interactionMode,
             branch: null,
             worktreePath: null,
+            ...(input.initialMessage?.messageId === undefined
+              ? {}
+              : {
+                  initialMessage: {
+                    ...input.initialMessage,
+                    messageId: input.initialMessage.messageId,
+                    workspaceStrategy: { type: "root" as const },
+                  },
+                }),
             ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
             ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
             createdBy: input.createdBy,
@@ -299,7 +311,179 @@ const usersOwnThread = Effect.gen(function* () {
   return threadId;
 });
 
+const noticeCaller = (parent: ThreadId): McpInvocationContext.McpInvocationScope => ({
+  environmentId: claudeCode.environmentId,
+  requestNamespace: "session:notice-owner",
+  thread: { threadId: parent, providerSessionId: "session", providerInstanceId: instanceId },
+  client: undefined,
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 0,
+});
+
 it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts", (it) => {
+  it.effect(
+    "[control:sync-notice] only a requested first run wakes its caller once after a launch replay",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const parent = yield* launch(claudeCode, "Notice owner");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("notice:parent"),
+          messageId: MessageId.make("message:notice:parent"),
+          threadId: parent,
+          createdBy: "user",
+          creationSource: "web",
+          text: "Launch two workers.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const caller = noticeCaller(parent);
+        const stop = Effect.fn("test.stopLaunch")(function* (threadId: ThreadId) {
+          const first = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+          if (!first) throw new Error("Missing initial run");
+          yield* orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make(`stop:${threadId}`),
+            threadId,
+            runId: first.id,
+          });
+        });
+        const before = yield* orchestrator.getThreadEventSequence(parent);
+        const quiet = yield* launch(caller, "No notice", { message: "Inspect files" });
+        yield* stop(quiet);
+        const request = {
+          clientRequestId: "notify-once",
+          message: "Inspect tests",
+          notifyOnCompletion: true,
+        };
+        const child = yield* launch(caller, "Notice", request);
+        assert.equal(yield* launch(caller, "Notice", request), child);
+        yield* stop(child);
+        yield* orchestrator
+          .streamStoredEventsFrom({
+            threadId: parent,
+            afterSequence: before,
+            eventType: "message.updated",
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "message.updated" &&
+                event.payload.notification?.source.kind === "system",
+            ),
+            Stream.runHead,
+          );
+        const projection = yield* orchestrator.getThreadProjection(parent);
+        const notices = projection.messages.filter(
+          (message) => message.notification?.source.kind === "system",
+        );
+        assert.deepEqual(
+          notices.map((message) => message.notification?.outcome),
+          ["cancelled"],
+        );
+        assert.include(notices[0]?.text ?? "", child);
+        assert.notInclude(notices[0]?.text ?? "", quiet);
+        assert.equal(
+          projection.runs.filter((run) => run.userMessageId === notices[0]?.id).length,
+          1,
+        );
+      }),
+  );
+
+  it.effect(
+    "[control:sync-notice-peer] keeps a remote notice tied to its run and discards failed or abandoned waits",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const callerId = yield* launch(claudeCode, "Remote notice owner");
+        const environmentId = EnvironmentId.make("remote:host");
+        const threadId = ThreadId.make("remote:child");
+        const runId = RunId.make("run:first");
+        const request = { callerId, projectId, environmentId, threadId, runId, link: undefined };
+        const caller = noticeCaller(callerId);
+        const result = { threadId, runId, status: "completed", timedOut: false } as const;
+        const deliver = (
+          waitForThread: PeerForwarding.PeerForwarding["Service"]["waitForThread"],
+        ) =>
+          deliverLaunchNotice(request).pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+            Effect.provide(Layer.mock(PeerForwarding.PeerForwarding)({ waitForThread })),
+          );
+        const messages = orchestrator
+          .getThreadProjection(callerId)
+          .pipe(
+            Effect.map((projection) =>
+              projection.messages.map((message) => message.notification?.outcome),
+            ),
+          );
+        const lost = new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "Link lost",
+        });
+        assert.equal(yield* deliver(() => Effect.fail(lost)).pipe(Effect.flip), lost);
+        yield* deliver(() => Effect.succeed({ ...result, threadId: callerId }));
+        yield* deliver(() => Effect.succeed({ ...result, runId: RunId.make("run:unrelated") }));
+        yield* deliver(() => Effect.succeed({ ...result, status: "idle", runId: null }));
+        const started = yield* Deferred.make<void>();
+        const blocked = () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        const worker = yield* deliver(blocked).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(worker);
+        const expired = yield* deliver(blocked).pipe(Effect.forkChild);
+        yield* TestClock.adjust("24 hours");
+        yield* Fiber.join(expired);
+        assert.deepEqual(yield* messages, []);
+        const waited = yield* Deferred.make<void>();
+        let calls = 0;
+        const completed = {
+          ...result,
+          resultRun: { runId: RunId.make("run:continuation"), status: "failed" as const },
+        };
+        const pending = yield* deliver((scope, host, input) =>
+          Effect.gen(function* () {
+            assert.equal(scope.thread?.threadId, callerId);
+            assert.equal(host, environmentId);
+            assert.deepEqual(input, {
+              threadId,
+              runId,
+              untilDelegatedWorkSettled: true,
+              timeoutMs: 45000,
+            });
+            if (++calls === 1) {
+              yield* Deferred.succeed(waited, undefined);
+              return { ...result, timedOut: true };
+            }
+            return completed;
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(waited);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(pending);
+        assert.equal(calls, 2);
+        yield* deliver(() => Effect.succeed(completed));
+        assert.deepEqual(yield* messages, ["failed"]);
+        const archived = yield* launch(claudeCode, "Archived before delivery");
+        yield* deliverLaunchNotice({ ...request, callerId: archived }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, noticeCaller(archived)),
+          Effect.provide(
+            Layer.mock(PeerForwarding.PeerForwarding)({
+              waitForThread: () =>
+                orchestrator
+                  .dispatch({
+                    type: "thread.archive",
+                    threadId: archived,
+                    commandId: CommandId.make("archive:notice"),
+                  })
+                  .pipe(Effect.orDie, Effect.as(completed)),
+            }),
+          ),
+        );
+        assert.deepEqual((yield* orchestrator.getThreadProjection(archived)).messages, []);
+      }),
+  );
+
   it.effect("is stamped, and so is the work it derives", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

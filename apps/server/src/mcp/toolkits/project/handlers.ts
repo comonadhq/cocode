@@ -59,6 +59,7 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
+import { deliverLaunchNotice } from "./launchNotice.ts";
 import { PeerThreadImportToolkit, ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
@@ -228,6 +229,16 @@ const withSavedProjectSettings = Effect.gen(function* () {
 const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
   Effect.orElseSucceed(() => (project: ProjectRecord) => project),
 );
+
+const startLaunchNotice = (launch: Parameters<typeof deliverLaunchNotice>[0]) =>
+  deliverLaunchNotice(launch).pipe(
+    Effect.tapCause(() =>
+      Effect.logWarning("Could not deliver a thread completion notice", {
+        threadId: launch.threadId,
+      }),
+    ),
+    Effect.forkDetach,
+  );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   cocode_thread_launch: McpToolAccess.afterForwarding(
@@ -565,9 +576,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
             );
           }
+          const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
+          if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
+            yield* startLaunchNotice({
+              callerId: caller.id,
+              threadId: thread.id,
+              projectId: thread.projectId,
+              runId: run.id,
+              link,
+            });
           return {
             threadId: thread.id,
-            link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
+            link,
             projectId: thread.projectId,
             modelSelection: thread.modelSelection,
             runId: run?.id ?? null,
@@ -581,6 +601,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
+          yield* startLaunchNotice({
+            callerId: caller.id,
+            threadId: launched.threadId,
+            projectId: launched.projectId,
+            runId: launched.runId,
+            link: launched.link,
+            environmentId,
+          });
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||

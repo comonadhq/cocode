@@ -56,6 +56,13 @@ Tools that act as a running CoCode thread (`delegate_task`, `create_threads`, `r
 - Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `cocode_thread_list`).
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `COCODE_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
+### Request a completion notice
+
+An agent inside CoCode can pass `notifyOnCompletion: true` to `cocode_thread_launch`.
+CoCode queues one notice for that agent after the first run and its delegated work finish.
+The notice can start another paid turn. A restart, a lost connection or a wait over 24 hours can prevent delivery.
+Outside clients can use `cocode_thread_wait` with the returned run ID.
+
 ### Stop a run that does not respond
 
 An outside client with write access can use `cocode_thread_force_stop` when a run ignores Stop.

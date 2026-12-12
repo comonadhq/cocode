@@ -141,6 +141,10 @@
         "sync-voice-off",
         "voice-draft-owner"
       ]
+    },
+    {
+      "criterion": "SYNC-NOTICE",
+      "controls": ["sync-notice", "sync-notice-peer"]
     }
   ]
 }
