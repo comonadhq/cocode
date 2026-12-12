@@ -29,6 +29,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type ComposerThreadTarget,
+  terminalContextDedupKey,
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
@@ -47,7 +48,14 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
-import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
+import {
+  asKnownContextRecord,
+  fileContextReference,
+  imageContextReference,
+  terminalContextDraftFromRecord,
+  terminalContextReference,
+} from "../../lib/composerContextRecords";
+import type { TerminalContextDraft } from "../../lib/terminalContext";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
@@ -276,6 +284,27 @@ export async function rewindToMessage(input: {
         return chip === undefined ? [] : [[record.contextId, chip] as const];
       }),
     );
+    const heldTerminalContexts = store.getComposerDraft(draftTarget)?.terminalContexts ?? [];
+    const terminalContexts: TerminalContextDraft[] = [];
+    for (const candidate of message.context?.records ?? []) {
+      const record = asKnownContextRecord(candidate);
+      if (record?.kind !== "terminal") continue;
+      const held = [...heldTerminalContexts, ...terminalContexts];
+      const imported = terminalContextDraftFromRecord(record, input.threadId);
+      const kept = held.find(
+        (entry) => terminalContextDedupKey(entry) === terminalContextDedupKey(imported),
+      );
+      const restored =
+        kept ??
+        (held.some((entry) => entry.id === imported.id)
+          ? { ...imported, id: randomUUID() }
+          : imported);
+      if (!kept) terminalContexts.push(restored);
+      attachmentChips.set(
+        record.contextId,
+        formatInlineContextReference(terminalContextReference(restored)),
+      );
+    }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
     const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
     const nextPrompt =
@@ -290,6 +319,13 @@ export async function rewindToMessage(input: {
     store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {
       appendReference: false,
     });
+    store.addTerminalContexts(
+      draftTarget,
+      terminalContexts.filter((context) =>
+        restoredPrompt.includes(terminalContextReference(context).contextId),
+      ),
+      { appendReference: false },
+    );
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt };

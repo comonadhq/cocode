@@ -1058,6 +1058,10 @@
     {
       "criterion": "SYNC-ARCHIVED",
       "controls": ["sync-archived-52275"]
+    },
+    {
+      "criterion": "SYNC-REWIND-TERMINAL",
+      "controls": ["sync-rewind-terminal-52358"]
     }
   ]
 }

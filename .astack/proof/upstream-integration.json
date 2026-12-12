@@ -4622,6 +4622,10 @@
     {
       "path": "packages/client-runtime/src/state/archivedThreads.ts",
       "obligation": "SYNC-ARCHIVED"
+    },
+    {
+      "path": "apps/web/src/components/chat/chatViewSend.ts",
+      "obligation": "SYNC-REWIND-TERMINAL"
     }
   ],
   "domain": {
@@ -4786,7 +4790,8 @@
         "SYNC-COMMENT-EDIT",
         "SYNC-AGENT-DEFAULT",
         "SYNC-PR-TAB",
-        "SYNC-ARCHIVED"
+        "SYNC-ARCHIVED",
+        "SYNC-REWIND-TERMINAL"
       ]
     }
   },

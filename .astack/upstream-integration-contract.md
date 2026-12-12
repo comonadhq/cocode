@@ -236,3 +236,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PR-TAB] Seed pull request tabs from all visible groups.
 
 [criterion:SYNC-ARCHIVED] Hide threads restored on another client of the same host.
+
+[criterion:SYNC-REWIND-TERMINAL] Restore terminal excerpts when editing an earlier message.

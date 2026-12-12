@@ -5,6 +5,7 @@ import * as session from "../state/session";
 import {
   environmentContextRecord,
   environmentContextReference,
+  terminalContextRecord,
   threadContextReference,
 } from "../lib/composerContextRecords";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
@@ -510,7 +511,7 @@ describe("waitForRevertedMessage", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("restores the rewound message's thread and machine mentions beside the existing draft", async () => {
+  it("[control:sync-rewind-terminal-52358] restores the rewound message's mentions and terminal excerpts beside the existing draft", async () => {
     const { state, projection } = projectionAtom();
     const target = new PrimaryConnectionTarget({
       environmentId: threadRef.environmentId,
@@ -535,6 +536,16 @@ describe("waitForRevertedMessage", () => {
     const drafted = thread("drafted-thread", "Drafted thread");
     const mentioned = thread("referenced-thread", "Other thread");
     const machine = environmentContextRecord(EnvironmentId.make("env-2"), "Build box");
+    const excerpt = terminalContextRecord({
+      id: "excerpt",
+      threadId: threadRef.threadId,
+      createdAt: "2026-03-29T00:00:00.000Z",
+      terminalId: "default",
+      terminalLabel: "Terminal 1",
+      lineStart: 2,
+      lineEnd: 3,
+      text: "build failed\nmissing dependency",
+    });
     useComposerDraftStore.getState().addThreadContexts(threadRef, [drafted]);
     const draftPrompt = requirePresent(
       useComposerDraftStore.getState().getComposerDraft(threadRef),
@@ -542,6 +553,7 @@ describe("waitForRevertedMessage", () => {
     const sentPrompt = ensureInlineContextReferences("Review", [
       threadContextReference(mentioned),
       environmentContextReference(machine),
+      { kind: "terminal", contextId: excerpt.contextId, label: excerpt.label },
     ]).trim();
 
     const result = await rewindToMessage({
@@ -553,7 +565,7 @@ describe("waitForRevertedMessage", () => {
         createdAt: "2026-03-29T00:00:10.000Z",
         updatedAt: "2026-03-29T00:00:10.000Z",
         text: sentPrompt,
-        context: { version: 1, records: [mentioned, machine] },
+        context: { version: 1, records: [mentioned, machine, excerpt] },
       },
       environmentId: threadRef.environmentId,
       routeThreadRef: threadRef,
@@ -589,6 +601,7 @@ describe("waitForRevertedMessage", () => {
       prompt,
       threadContexts: [drafted, mentioned],
       environmentContexts: [machine],
+      terminalContexts: [{ id: "excerpt", terminalId: "default", text: excerpt.text }],
     });
   });
 
