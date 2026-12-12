@@ -129,6 +129,7 @@ export function agentScopeCommand(input: {
       "--user",
       "--scope",
       "--quiet",
+      "--no-ask-password",
       `--slice=${scope.slice}`,
       `--unit=${scope.unit}`,
       ...scope.options,

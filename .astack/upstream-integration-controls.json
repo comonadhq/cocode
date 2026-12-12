@@ -127,7 +127,8 @@
     "apps/server/src/terminal/OutputProtocol.test.ts",
     "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
     "apps/web/src/components/files/officeArchive.test.ts",
-    "packages/shared/src/orchestrationV2Timeline.test.ts"
+    "packages/shared/src/orchestrationV2Timeline.test.ts",
+    "apps/server/src/process/agentScope.test.ts"
   ],
   "links": [
     {
@@ -515,6 +516,10 @@
     {
       "criterion": "SYNC-TEXT",
       "controls": ["sync-text-53067"]
+    },
+    {
+      "criterion": "SYNC-RUNTIME",
+      "controls": ["sync-runtime-45633"]
     }
   ]
 }

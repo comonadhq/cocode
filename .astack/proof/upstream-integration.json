@@ -3694,6 +3694,14 @@
     {
       "path": "packages/shared/src/orchestrationV2Timeline.test.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/server/src/process/agentScope.test.ts",
+      "obligation": "SYNC-RUNTIME"
+    },
+    {
+      "path": "packages/shared/src/AgentScope.ts",
+      "obligation": "SYNC-RUNTIME"
     }
   ],
   "domain": {
@@ -3788,7 +3796,8 @@
         "SYNC-RECOVERY",
         "SYNC-RUN-STATE",
         "SYNC-COST",
-        "SYNC-TEXT"
+        "SYNC-TEXT",
+        "SYNC-RUNTIME"
       ]
     }
   },

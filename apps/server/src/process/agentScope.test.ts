@@ -340,25 +340,33 @@ describe("AgentScope service", () => {
     );
   });
 
-  it.effect("stops agents a killed server left before startup completes", () =>
-    withFakeSystemd(
-      ({ scope, calls, stateDir }) =>
-        Effect.gen(function* () {
-          expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
-          const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
-          expect(agent.args).toContain("--property=TimeoutStopSec=10s");
-          const terminal = yield* scope.wrap({
-            command: "agent",
-            args: [],
-            name: "terminal",
-            survivesRestart: true,
-          });
-          expect(sliceOf(terminal)).toBe("app-cocode-agents.slice");
-          expect(stopsOf(calls)).toHaveLength(1);
-        }),
-      { leftovers: true },
-    ),
+  it.effect(
+    "[control:sync-runtime-45633] stops agents a killed server left before startup completes",
+    () =>
+      withFakeSystemd(
+        ({ scope, calls, stateDir }) =>
+          Effect.gen(function* () {
+            expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
+            const agent = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "t",
+              threadId: "a",
+            });
+            expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
+            expect(agent.args).toContain("--property=TimeoutStopSec=10s");
+            const terminal = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "terminal",
+              survivesRestart: true,
+            });
+            expect(sliceOf(terminal)).toBe("app-cocode-agents.slice");
+            expect(terminal.args).toContain("--no-ask-password");
+            expect(stopsOf(calls)).toHaveLength(1);
+          }),
+        { leftovers: true },
+      ),
   );
 
   it.effect("leaves the slice to another live server sharing this home", () =>

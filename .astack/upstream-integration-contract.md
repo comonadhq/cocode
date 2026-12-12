@@ -96,3 +96,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-COST] Keep the measured savings with unchanged results. Old peers keep their original wire format and complete events.
 
 [criterion:SYNC-TEXT] Preserve visible text across collapsed answers, attachments, previews, search and workflow summaries.
+
+[criterion:SYNC-RUNTIME] Keep agent launch noninteractive. Describe the actual storage retention period.
