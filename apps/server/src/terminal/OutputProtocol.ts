@@ -238,7 +238,21 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
         const batch: [A, ...A[]] = [take()];
         while (head < pending.length && bytes + sizes[head]! <= MAX_PENDING_BYTES) {
           bytes += sizes[head]!;
-          batch.push(take());
+          const next = take();
+          const previous = batch.at(-1);
+          if (
+            previous?.type === "output" &&
+            next.type === "output" &&
+            previous.threadId === next.threadId &&
+            previous.terminalId === next.terminalId &&
+            (previous.sequence === undefined
+              ? next.sequence === undefined
+              : next.sequence === previous.sequence + 1)
+          ) {
+            batch[batch.length - 1] = { ...next, data: previous.data + next.data };
+          } else {
+            batch.push(next);
+          }
         }
         queued -= bytes;
         if (head * 2 >= pending.length) {

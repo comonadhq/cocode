@@ -269,11 +269,12 @@ describe("terminal output window", () => {
   );
 });
 
-const output = (data: string): TerminalAttachStreamEvent => ({
+const output = (data: string, sequence?: number): TerminalAttachStreamEvent => ({
   type: "output",
   threadId: "thread-1",
   terminalId: "default",
   data,
+  ...(sequence === undefined ? {} : { sequence }),
 });
 
 const snapshot = (history: string): TerminalAttachStreamEvent => ({
@@ -431,25 +432,71 @@ describe("terminal output stream", () => {
       }).pipe(Effect.provide(RpcSerialization.layerJson)),
   );
 
-  it.effect("emits idle output immediately and batches a burst until a fixed deadline", () =>
+  it.effect(
+    "[control:sync-cost-48490-67b7f1] emits idle output immediately and coalesces a burst until a fixed deadline",
+    () =>
+      Effect.gen(function* () {
+        const publisher = makePublisher();
+        const pull = yield* Stream.toPull(terminalOutputStream(attach(publisher, "")));
+        assert.deepEqual(yield* pull, [snapshot("")]);
+
+        yield* TestClock.adjust("10 millis");
+        yield* publisher.publish(output("a"));
+        assert.deepEqual(yield* pull, [output("a")]);
+
+        yield* publisher.publish(output("b"));
+        const burst = yield* pull.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("1 millis");
+        assert.isUndefined(burst.pollUnsafe());
+        // Arrivals inside the window never push the deadline back.
+        yield* publisher.publish(output("c"));
+        yield* publisher.publish(output("d"));
+        yield* TestClock.adjust("1 millis");
+        assert.deepEqual(yield* Fiber.join(burst), [output("bcd")]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("coalesces consecutive output with latest sequence and preserves barriers", () =>
     Effect.gen(function* () {
       const publisher = makePublisher();
       const pull = yield* Stream.toPull(terminalOutputStream(attach(publisher, "")));
       assert.deepEqual(yield* pull, [snapshot("")]);
 
-      yield* TestClock.adjust("10 millis");
-      yield* publisher.publish(output("a"));
-      assert.deepEqual(yield* pull, [output("a")]);
+      yield* publisher.publish(output("foo", 2));
+      yield* publisher.publish(output("bar", 3));
+      const activity: TerminalAttachStreamEvent = {
+        type: "activity",
+        threadId: "thread-1",
+        terminalId: "default",
+        sequence: 4,
+        hasRunningSubprocess: true,
+        label: "node",
+      };
+      yield* publisher.publish(activity);
+      yield* publisher.publish(output("baz", 5));
+      yield* publisher.publish(output("qux", 6));
+      yield* publisher.publish(output("gap", 8));
+      yield* publisher.publish({
+        type: "output",
+        threadId: "thread-1",
+        terminalId: "term-2",
+        data: "other",
+        sequence: 7,
+      });
 
-      yield* publisher.publish(output("b"));
-      const burst = yield* pull.pipe(Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("1 millis");
-      assert.isUndefined(burst.pollUnsafe());
-      // Arrivals inside the window never push the deadline back.
-      yield* publisher.publish(output("c"));
-      yield* publisher.publish(output("d"));
-      yield* TestClock.adjust("1 millis");
-      assert.deepEqual(yield* Fiber.join(burst), [output("b"), output("c"), output("d")]);
+      assert.deepEqual(yield* pull, [
+        output("foobar", 3),
+        activity,
+        output("bazqux", 6),
+        output("gap", 8),
+        {
+          type: "output",
+          threadId: "thread-1",
+          terminalId: "term-2",
+          data: "other",
+          sequence: 7,
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 
@@ -481,24 +528,24 @@ describe("terminal output stream", () => {
       const data = "界".repeat(1024);
       for (let index = 0; index < 1024; index++) yield* publisher.publish(output(data));
 
-      // Twenty 3 KiB events fill a 64 KiB batch, so full batches skip the deadline.
-      let delivered = 0;
-      while (delivered < 1020) {
+      let deliveredChars = 0;
+      let batches = 0;
+      while (deliveredChars < 1020 * data.length) {
         const batch = yield* pull;
-        assert.isAtMost(
-          batch.reduce(
-            (bytes, event) => bytes + (event.type === "output" ? Buffer.byteLength(event.data) : 0),
-            0,
-          ),
-          64 * 1024,
-        );
-        delivered += batch.length;
+        assert.lengthOf(batch, 1);
+        const event = batch[0];
+        assert.equal(event.type, "output");
+        if (event.type !== "output") throw new Error("Expected output event");
+        assert.isAtMost(Buffer.byteLength(event.data), 64 * 1024);
+        deliveredChars += event.data.length;
+        batches += 1;
       }
-      assert.equal(delivered, 1020);
+      assert.equal(batches, 51);
+      assert.equal(deliveredChars, 1020 * data.length);
       const tail = yield* pull.pipe(Effect.forkChild({ startImmediately: true }));
       assert.isUndefined(tail.pollUnsafe());
       yield* TestClock.adjust("2 millis");
-      assert.lengthOf(yield* Fiber.join(tail), 4);
+      assert.deepEqual(yield* Fiber.join(tail), [output(data.repeat(4))]);
     }),
   );
 

@@ -123,7 +123,8 @@
     "apps/server/src/binMain.test.ts",
     "apps/web/src/composerDraftStore.test.ts",
     "packages/client-runtime/src/rpc/session.test.ts",
-    "apps/server/src/orchestration-v2/ShellStream.test.ts"
+    "apps/server/src/orchestration-v2/ShellStream.test.ts",
+    "apps/server/src/terminal/OutputProtocol.test.ts"
   ],
   "links": [
     {
@@ -502,7 +503,8 @@
         "sync-cost-50372-c974bc",
         "sync-cost-48440-09c7d3",
         "sync-cost-48467-d15339",
-        "sco-s2-guest-expiry-stream"
+        "sco-s2-guest-expiry-stream",
+        "sync-cost-48490-67b7f1"
       ]
     }
   ]
