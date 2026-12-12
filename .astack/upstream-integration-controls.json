@@ -841,7 +841,7 @@
     },
     {
       "criterion": "SYNC-EPUB-READER",
-      "controls": ["sync-epub-reader-52962", "sync-epub-reader-51865"]
+      "controls": ["sync-epub-reader-52962", "sync-epub-reader-51865", "sync-epub-reader-52377"]
     }
   ]
 }
