@@ -58,6 +58,38 @@
     {
       "path": "docs/cocode/upstream-sync.md",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": ".astack/integration-migrations.test.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSearch.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/messageSearchIndex.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "SYNC-INSTALLED"
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "SYNC-INSTALLED"
     }
   ],
   "domain": {

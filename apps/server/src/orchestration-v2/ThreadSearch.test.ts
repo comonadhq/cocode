@@ -470,53 +470,140 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
     }),
   );
 
-  it.effect("matches messages as they read, with links as their text", () =>
-    Effect.gen(function* () {
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const search = yield* ThreadSearch.ThreadSearch;
-      const project = ProjectId.make("project:heron");
-      const labeled = ThreadId.make("thread:heron-label");
-      const addressOnly = ThreadId.make("thread:heron-address");
-      const mention = ThreadId.make("thread:heron-mention");
-      yield* createProject(project);
-      yield* Effect.forEach(
-        [
-          thread(labeled, project),
-          message(labeled, "heron-label", "assistant", "See [the heron plan](https://x.dev/a) now"),
-          thread(addressOnly, project),
-          message(addressOnly, "heron-address", "user", "Read [this](https://heron.dev/b)"),
-          thread(mention, project),
-          message(
-            mention,
-            "heron-mention",
-            "user",
-            String.raw`Fix [\_\_init\_\_.py](pkg/__init__.py), [\_café\_.py](pkg/_caf%C3%A9_.py), [\~\~draft\~\~.md](./notes/~~draft~~.md), [&#91;TODO&#93;.md](notes/%5BTODO%5D.md), and [\&#91;lit\&#93;.md](./notes/%26%2391;lit%26%2393;.md)`,
-          ),
-        ],
-        projections.apply,
-        { discard: true },
-      );
-      const { matches } = yield* search.search({ query: "heron" });
-      assert.deepEqual(
-        matches.map((match) => [match.threadId, match.snippet]),
-        [[labeled, "See the heron plan now"]],
-      );
-      for (const query of [
-        "__init__.py",
-        "_café_.py",
-        "~~draft~~.md",
-        "[TODO",
-        "[TODO].md",
-        "&#91;lit&#93;.md",
-      ]) {
-        const mentions = yield* search.search({ query });
-        assert.deepEqual(
-          mentions.matches.map((match) => [match.threadId, match.snippet.includes(query)]),
-          [[mention, true]],
+  it.effect(
+    "[control:sync-label-search] matches messages as they read, with links as their text",
+    () =>
+      Effect.gen(function* () {
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const project = ProjectId.make("project:heron");
+        const labeled = ThreadId.make("thread:heron-label");
+        const addressOnly = ThreadId.make("thread:heron-address");
+        const mention = ThreadId.make("thread:heron-mention");
+        const escaped = ThreadId.make("thread:heron-escaped");
+        yield* createProject(project);
+        yield* Effect.forEach(
+          [
+            thread(labeled, project),
+            message(
+              labeled,
+              "heron-label",
+              "assistant",
+              "See [the heron plan](https://x.dev/a) now",
+            ),
+            thread(addressOnly, project),
+            message(addressOnly, "heron-address", "user", "Read [this](https://heron.dev/b)"),
+            thread(mention, project),
+            message(
+              mention,
+              "heron-mention",
+              "user",
+              String.raw`Fix [\_\_init\_\_.py](pkg/__init__.py), [\_café\_.py](pkg/_caf%C3%A9_.py), [\~\~draft\~\~.md](./notes/~~draft~~.md), [&#91;TODO&#93;.md](notes/%5BTODO%5D.md), and [\&#91;lit\&#93;.md](./notes/%26%2391;lit%26%2393;.md)`,
+            ),
+            thread(escaped, project),
+            message(
+              escaped,
+              "heron-citations",
+              "assistant",
+              String.raw`Updated [posts.\$postId.tsx](<src/routes/posts.$postId.tsx#L12>) and [\[\[...slug\]\].tsx](<src/pages/[[...slug]].tsx#L1>)`,
+            ),
+            message(
+              escaped,
+              "heron-controls",
+              "user",
+              String.raw`See \[kept](https://esc.dev/x), [v1\.2 \#3](https://release.dev/n) and [\[fix\](retention)](cocode-thread://v1/t2)`,
+            ),
+            message(
+              escaped,
+              "heron-badge",
+              "user",
+              String.raw`Open [![\_badge\_](https://img.example/badge-artwork.png)](https://docs.example/releases) now`,
+            ),
+            message(
+              escaped,
+              "heron-code",
+              "user",
+              "Open [\\_caption\\_ `[sample](literalneedle)` now](https://example.test/outerneedle).",
+            ),
+            message(
+              escaped,
+              "heron-code-cr",
+              "user",
+              "See [\\_first\\_ `one](https://example.test/firsthidden).\r\rSee [\\_secondparagraph\\_ `two](https://example.test/secondhidden).",
+            ),
+            message(
+              escaped,
+              "heron-nested-tails",
+              "user",
+              String.raw`Inspect [\_\_nested\_\_.py](https://example.test/Foo_(bar_(baz))) and [quoted-plan](https://example.test/double-hidden "say \"v2\"") now`,
+            ),
+            message(
+              escaped,
+              "heron-multiline-tail",
+              "user",
+              "Keep [c](https://x.dev/multi-kept\n)",
+            ),
+          ],
+          projections.apply,
+          { discard: true },
         );
-      }
-      assert.deepEqual((yield* search.search({ query: "[lit" })).matches, []);
-    }),
+        const { matches } = yield* search.search({ query: "heron" });
+        assert.deepEqual(
+          matches.map((match) => [match.threadId, match.snippet]),
+          [[labeled, "See the heron plan now"]],
+        );
+        for (const query of [
+          "__init__.py",
+          "_café_.py",
+          "~~draft~~.md",
+          "[TODO",
+          "[TODO].md",
+          "&#91;lit&#93;.md",
+        ]) {
+          const mentions = yield* search.search({ query });
+          assert.deepEqual(
+            mentions.matches.map((match) => [match.threadId, match.snippet.includes(query)]),
+            [[mention, true]],
+          );
+        }
+        assert.deepEqual((yield* search.search({ query: "[lit" })).matches, []);
+        for (const [query, expectedSnippetPart] of [
+          ["posts.$postId.tsx", "posts.$postId.tsx"],
+          ["[[...slug]].tsx", "[[...slug]].tsx"],
+          ["esc.dev", String.raw`\[kept](https://esc.dev/x)`],
+          ["retention", "[fix](retention)"],
+          ["v1.2 #3", "v1.2 #3"],
+          ["_badge_", "Open _badge_ now"],
+          ["_caption_", "_caption_"],
+          ["literalneedle", "[sample](literalneedle)"],
+          ["_secondparagraph_", "_secondparagraph_"],
+          ["__nested__.py", "Inspect __nested__.py and quoted-plan now"],
+          ["multi-kept", "[c](https://x.dev/multi-kept )"],
+        ] as const) {
+          const hits = (yield* search.search({ query })).matches;
+          assert.deepEqual(
+            hits.map((match) => match.threadId),
+            [escaped],
+            query,
+          );
+          assert.include(hits[0]?.snippet ?? "", expectedSnippetPart, query);
+        }
+        for (const hidden of [
+          "src/pages",
+          "src/routes",
+          "cocode-thread",
+          "release.dev",
+          "badge-artwork",
+          "docs.example",
+          "outerneedle",
+          "firsthidden",
+          "secondhidden",
+          "bar_(baz)",
+          "double-hidden",
+        ]) {
+          assert.deepEqual((yield* search.search({ query: hidden })).matches, [], hidden);
+        }
+      }),
   );
 });
 

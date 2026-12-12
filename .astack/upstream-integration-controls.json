@@ -4,7 +4,9 @@
   "tests": [
     ".agents/skills/sync-upstream/scripts/selection.test.mjs",
     ".astack/integration-selection.test.ts",
-    ".astack/integration-migrations.test.ts"
+    ".astack/integration-migrations.test.ts",
+    "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
+    "apps/server/src/orchestration-v2/ThreadSearch.test.ts"
   ],
   "links": [
     {
@@ -36,7 +38,9 @@
         "int7-migration-ids",
         "auth-connect-migration-id",
         "int8-migration-ids",
-        "int9-migration-ids"
+        "int9-migration-ids",
+        "sync-label-search",
+        "sync-label-reindex"
       ]
     }
   ]
