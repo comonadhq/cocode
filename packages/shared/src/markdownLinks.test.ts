@@ -45,6 +45,22 @@ describe("absoluteFilePathMatches", () => {
       { index: 4, path: "/tmp/file.ts" },
     ]);
   });
+
+  it.each([
+    ["see /tmp/dir/file.ts—the handler", "/tmp/dir/file.ts"],
+    ["see /tmp/dir/file.ts:12–that one", "/tmp/dir/file.ts:12"],
+    ["see /tmp/dir/file.ts—", "/tmp/dir/file.ts"],
+    ["see /tmp/draft—final.md now", "/tmp/draft—final.md"],
+    ["see /tmp/a—b/file.ts now", "/tmp/a—b/file.ts"],
+    ["see /tmp/v1.2—old/file.ts now", "/tmp/v1.2—old/file.ts"],
+    ["see /tmp/a.md—b.md now", "/tmp/a.md—b.md"],
+    ["see /tmp/notes.2024—draft.md now", "/tmp/notes.2024—draft.md"],
+    ["see /tmp/a.md—b.md:12 now", "/tmp/a.md—b.md:12"],
+    ["see /tmp/draft—final.md#L12 now", "/tmp/draft—final.md#L12"],
+    ["see (/tmp/draft—final.md) now", "/tmp/draft—final.md"],
+  ])("[control:sync-fix-52840] distinguishes prose dashes from file names in %s", (text, path) => {
+    expect(absoluteFilePathMatches(text)).toEqual([{ index: text.indexOf("/"), path }]);
+  });
 });
 
 describe("inlineCodeFilePathCandidate", () => {

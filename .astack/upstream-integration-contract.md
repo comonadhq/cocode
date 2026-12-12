@@ -396,3 +396,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52574] Open links to files with punctuation in their names.
 
 [criterion:SYNC-FIX-52809] Recognize file links inside German single quotes.
+
+[criterion:SYNC-FIX-52840] Separate file links from prose after a dash.
