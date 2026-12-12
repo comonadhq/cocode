@@ -3730,6 +3730,14 @@
     {
       "path": "apps/mobile/src/lib/reserved-regions.ts",
       "obligation": "SYNC-LAYOUT"
+    },
+    {
+      "path": "apps/server/src/provider/documentTextWorker.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/server/src/provider/userInputAttachments.test.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

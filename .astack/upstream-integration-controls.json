@@ -132,7 +132,8 @@
     "apps/web/src/components/files/pdfLayout.test.ts",
     "apps/web/src/components/files/FilePreviewPanel.test.ts",
     "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
-    "apps/mobile/src/lib/reserved-regions.test.ts"
+    "apps/mobile/src/lib/reserved-regions.test.ts",
+    "apps/server/src/provider/userInputAttachments.test.ts"
   ],
   "links": [
     {
@@ -519,7 +520,7 @@
     },
     {
       "criterion": "SYNC-TEXT",
-      "controls": ["sync-text-53067"]
+      "controls": ["sync-text-53067", "sync-text-51583"]
     },
     {
       "criterion": "SYNC-RUNTIME",
