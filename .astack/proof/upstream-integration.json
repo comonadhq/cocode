@@ -3790,6 +3790,10 @@
     {
       "path": "apps/server/src/storageCleanup.ts",
       "obligation": "SYNC-RUNTIME"
+    },
+    {
+      "path": "docs/internals/web-ui.md",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {
