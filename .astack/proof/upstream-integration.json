@@ -4410,6 +4410,14 @@
     {
       "path": "packages/shared/src/inlineSkills.ts",
       "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "apps/web/src/terminal-links.test.ts",
+      "obligation": "SYNC-TERMINAL-LINKS"
+    },
+    {
+      "path": "apps/web/src/terminal-links.ts",
+      "obligation": "SYNC-TERMINAL-LINKS"
     }
   ],
   "domain": {
@@ -4541,7 +4549,8 @@
         "SYNC-ENCODING",
         "SYNC-SUGGESTIONS",
         "SYNC-FILE-CHIPS",
-        "SYNC-SKILL-NAMES"
+        "SYNC-SKILL-NAMES",
+        "SYNC-TERMINAL-LINKS"
       ]
     }
   },

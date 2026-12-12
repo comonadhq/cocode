@@ -66,6 +66,81 @@ describe("extractTerminalLinks", () => {
     ]);
   });
 
+  it.each([
+    ["See “https://example.com/docs” for details", "https://example.com/docs"],
+    ["see ‘/tmp/dir/notes.md’ now", "/tmp/dir/notes.md"],
+    ["voir «https://example.com/docs» ici", "https://example.com/docs"],
+    ["More at https://example.com/docs… soon", "https://example.com/docs"],
+  ])("ends a link at a typographic quote or ellipsis in %j", (line, text) => {
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual([text]);
+  });
+
+  it.each([
+    ["see ~/Docs/Theo’s/plan.md:3", "~/Docs/Theo’s/plan.md:3"],
+    ["See “https://example.com/Theo’s-page” here", "https://example.com/Theo’s-page"],
+    ["see docs/team’s-notes.md:3", "docs/team’s-notes.md:3"],
+    ["team’s.sh: line 3: foo: command not found", "team’s.sh:3"],
+    ["'team’s plan.md'  readme.md", "team’s plan.md"],
+    ["'team’s notes/plan.md'", "team’s notes/plan.md"],
+  ])("keeps a word-internal apostrophe in %j", (line, text) => {
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual([text]);
+  });
+
+  it.each([
+    ["docs/گزارش‌ها.md:3: TODO", "docs/گزارش‌ها.md:3"],
+    ["می‌خواهم.sh: line 3: foo: command not found", "می‌خواهم.sh:3"],
+    ["'گزارش‌ها نهایی.md'  readme.md", "گزارش‌ها نهایی.md"],
+  ])("keeps a zero width non-joiner inside a word in %j", (line, text) => {
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual([text]);
+  });
+
+  it.each([
+    ["Theo's notes.md", `cat: "Theo's notes.md": No such file or directory`],
+    ["Theo's docs/plan.md", `open "Theo's docs/plan.md"`],
+  ])("finds the double-quoted path %j whose name has an apostrophe", (text, line) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it.each([
+    ["'Report (1).pdf'  notes.md", ["Report (1).pdf"]],
+    ["ls: cannot access 'notes [draft].md': No such file or directory", ["notes [draft].md"]],
+    ['  File "my script (1).py", line 3, in <module>', ["my script (1).py:3"]],
+    ['echo "see (src/a.ts:1:2)"', ["src/a.ts:1:2"]],
+    ["'Project (1)/notes.md'", ["Project (1)/notes.md"]],
+    ["cat: 'notes [draft]/plan.md': No such file or directory", ["notes [draft]/plan.md"]],
+    ["'app (1).test.ts'  'types [draft].d.ts'", ["app (1).test.ts", "types [draft].d.ts"]],
+  ])("keeps a bracketed copy suffix in the quoted name of %j", (line, texts) => {
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual(texts);
+  });
+
+  it("finds no path in the tail of a scheme URL with an apostrophe", () => {
+    expect(extractTerminalLinks("at s3://bucket/Theo’s/key")).toEqual([]);
+  });
+
+  it.each([
+    ['grep -n "TODO" src/app.ts | grep -v "done"', ["src/app.ts"]],
+    ["don't edit src/app.ts — it's generated", ["src/app.ts"]],
+    [String.raw`{"msg":"Failed to load \"src/my app.ts:12:4\" from disk"}`, ["src/my app.ts:12:4"]],
+    [
+      String.raw`copy "..\my dir\" "\\server\my share\" "My Folder\child\"`,
+      ["..\\my dir\\", "\\\\server\\my share\\", "My Folder\\child\\"],
+    ],
+    [`{"msg":"ENOENT: no such file, open '/tmp/my file.txt'"}`, ["/tmp/my file.txt"]],
+    [`echo "it's 'src/my file.ts'"`, ["src/my file.ts"]],
+    ["print(b'my dir/a.txt')", ["my dir/a.txt"]],
+    ["'Program Files/x.txt's", ["Program Files/x.txt"]],
+    [`echo '"' "/my folder/app.ts"`, ["/my folder/app.ts"]],
+    [`end of a wrapped string" then "src/my file.ts"`, ["src/my file.ts"]],
+  ])(
+    "[control:sync-terminal-links-50210] pairs only the quotes that enclose a path in %s",
+    (line, texts) => {
+      expect(extractTerminalLinks(line).map((match) => match.text)).toEqual(texts);
+    },
+  );
+
   it("trims trailing punctuation from links", () => {
     const line = "(https://example.com/docs), ./src/main.ts:12.";
     expect(extractTerminalLinks(line)).toEqual([
