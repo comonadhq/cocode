@@ -103,7 +103,8 @@ const LIST_ITEM_SCOPE = new Set(
   ),
 );
 
-const TABLE_SCOPE = new Set(["table", "tbody", "thead", "tfoot", "tr"]);
+const TABLE_SECTIONS = new Set(["thead", "tbody", "tfoot"]);
+const TABLE_SCOPE = new Set(["table", ...TABLE_SECTIONS, "tr"]);
 
 const HEADING = /^h[1-6]$/;
 
@@ -233,6 +234,16 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
           break;
         }
         if (TABLE_SCOPE.has(openTag)) break;
+      }
+    }
+    if (!inSvg && TABLE_SECTIONS.has(tagName)) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        const node = stack[index];
+        if (node?.type !== "element" || node.tagName === "table") break;
+        if (TABLE_SECTIONS.has(node.tagName)) {
+          stack.length = index;
+          break;
+        }
       }
     }
     if (!inSvg && CLOSES_PARAGRAPH.has(tagName)) {
