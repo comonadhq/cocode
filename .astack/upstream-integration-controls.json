@@ -135,7 +135,8 @@
     "apps/mobile/src/lib/reserved-regions.test.ts",
     "apps/server/src/provider/userInputAttachments.test.ts",
     "apps/web/src/components/chat/preparingComposerImages.test.ts",
-    "packages/shared/src/fileLinks.test.ts"
+    "packages/shared/src/fileLinks.test.ts",
+    "packages/shared/src/cloneUrl.test.ts"
   ],
   "links": [
     {
@@ -370,7 +371,13 @@
     },
     {
       "criterion": "SYNC-LINK",
-      "controls": ["sync-link-52646", "sync-link-52679", "sync-link-53159", "sync-link-50409"]
+      "controls": [
+        "sync-link-52646",
+        "sync-link-52679",
+        "sync-link-53159",
+        "sync-link-50409",
+        "sync-link-50448"
+      ]
     },
     {
       "criterion": "SYNC-QUEUE",
