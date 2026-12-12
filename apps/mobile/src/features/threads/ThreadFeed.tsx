@@ -1,3 +1,9 @@
+import {
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadAction,
+  type ThreadHistoryAutoLoadState,
+} from "@cocode/client-runtime/state/threads";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { toServerClock } from "@cocode/client-runtime/clock";
 import { formatDuration } from "@cocode/shared/orchestrationTiming";
@@ -3723,12 +3729,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(
-      event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
-    );
-    handleMetricsChange();
-  };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
   useLayoutEffect(() => {
     const state = listRef.current?.getState();
@@ -3878,6 +3878,79 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     (entry) => (entry.type === "message" ? entry.id : null),
     { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
   );
+  const historyState = useRef<ThreadHistoryAutoLoadState>(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE);
+  const historyKey = useRef(feedThreadKey);
+  const dragging = useRef(false);
+  const historySuppressed =
+    settling ||
+    loadedListKey !== feedThreadKey ||
+    jumpToMessageId != null ||
+    anchoredEndSpace !== undefined;
+  const leadingItemId = props.feed[0]?.id ?? null;
+  const contentTopInset = usesNativeAutomaticInsets ? anchorTopInset : 0;
+  const historyHasMore = props.historyControls?.hasMoreHistory ?? false;
+  const historyLoading = props.historyControls?.loading ?? false;
+  const historyError = props.historyControls?.error ?? null;
+  const historyBoundary = useMemo(
+    () => ({
+      hasMoreHistory: historyHasMore,
+      loading: historyLoading,
+      error: historyError,
+      leadingItemId,
+      suppressed: historySuppressed,
+    }),
+    [historyHasMore, historyLoading, historyError, leadingItemId, historySuppressed],
+  );
+  const dispatchHistory = (
+    type: ThreadHistoryAutoLoadAction,
+    boundary = historyBoundary,
+    event?: NativeScrollEvent,
+  ) => {
+    const history = props.historyControls;
+    if (!history || historyKey.current !== feedThreadKey) return;
+    const list = listRef.current?.getState();
+    if (!list || list.dataKey !== feedThreadKey) return;
+    const next = transitionThreadHistoryAutoLoad(historyState.current, {
+      type,
+      viewport: {
+        scrollOffset: (event?.contentOffset.y ?? list.scroll) + contentTopInset,
+        viewportSize: (event?.layoutMeasurement.height ?? list.scrollLength) - contentTopInset,
+        contentSize: list.contentLength,
+        timestampMs: performance.now(),
+        suppressed: boundary.suppressed,
+      },
+      boundary,
+    });
+    historyState.current = next.state;
+    if (next.effect === "load") history.onLoadEarlier();
+  };
+  const syncHistory = useEffectEvent(
+    (action: "sync" | "layout-settled", boundary: typeof historyBoundary) =>
+      dispatchHistory(action, boundary),
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- read the native list after it anchors a prepended history page
+  useLayoutEffect(() => {
+    if (historyKey.current !== feedThreadKey || !historyHasMore) {
+      historyKey.current = feedThreadKey;
+      dragging.current = false;
+      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
+    }
+    if (!historyHasMore) return;
+    syncHistory("sync", historyBoundary);
+    if (historyState.current.phase !== "settling") return;
+    const frame = requestAnimationFrame(() => syncHistory("layout-settled", historyBoundary));
+    return () => cancelAnimationFrame(frame);
+  }, [feedThreadKey, historyHasMore, historyBoundary]);
+  const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offset = nativeEvent.contentOffset.y + contentTopInset;
+    reportHeaderMaterialVisibility(offset > 6);
+    handleMetricsChange();
+    dispatchHistory(
+      dragging.current && offset < -1 ? "intent-up" : "scroll",
+      historyBoundary,
+      nativeEvent,
+    );
+  };
   const failedRunIds = failedFeedRunIds(props.feed, props.latestRun);
   const terminalAssistantMessageIds = (() => {
     const terminalIdsByTurn = new Map<RunId, string>();
@@ -4329,6 +4402,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
+            onScrollBeginDrag={() => {
+              dragging.current = true;
+            }}
+            onScrollEndDrag={() => {
+              dragging.current = false;
+            }}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>

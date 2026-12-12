@@ -2758,6 +2758,26 @@
     {
       "path": "packages/client-runtime/src/state/threads-atoms.test.ts",
       "obligation": "SYNC-PINS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/LinkedThreadSheet.tsx",
+      "obligation": "SYNC-HISTORY"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+      "obligation": "SYNC-HISTORY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryAutoLoad.ts",
+      "obligation": "SYNC-HISTORY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryMerge.test.ts",
+      "obligation": "SYNC-HISTORY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads.ts",
+      "obligation": "SYNC-HISTORY"
     }
   ],
   "domain": {
@@ -2835,7 +2855,8 @@
         "SYNC-LINK",
         "SYNC-QUEUE",
         "SYNC-SHORTCUT",
-        "SYNC-PINS"
+        "SYNC-PINS",
+        "SYNC-HISTORY"
       ]
     }
   },

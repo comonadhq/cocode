@@ -70,7 +70,8 @@
     "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
     "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
     "apps/web/src/questionAttachments.test.ts",
-    "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx"
+    "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
+    "packages/client-runtime/src/state/threadHistoryMerge.test.ts"
   ],
   "links": [
     {
@@ -316,6 +317,10 @@
     {
       "criterion": "SYNC-PINS",
       "controls": ["sync-pins-49354"]
+    },
+    {
+      "criterion": "SYNC-HISTORY",
+      "controls": ["sync-history-49827"]
     }
   ]
 }

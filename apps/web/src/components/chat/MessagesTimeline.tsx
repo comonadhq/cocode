@@ -1,3 +1,9 @@
+import {
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadAction,
+  type ThreadHistoryAutoLoadState,
+} from "@cocode/client-runtime/state/threads";
 import type { SideThreadOpenIntent } from "@cocode/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@cocode/client-runtime/state/models";
 import { threadEnvironment } from "../../state/threads";
@@ -1063,6 +1069,63 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
 
+  const firstHistoryRow = rows[0];
+  const leadingItemId =
+    firstHistoryRow?.kind === "work" || firstHistoryRow?.kind === "work-live"
+      ? (firstHistoryRow.groupedEntries[0]?.id ?? firstHistoryRow.id)
+      : (firstHistoryRow?.id ?? null);
+  const historySuppressed =
+    restoringThreadPosition ||
+    settlingListIdentity !== null ||
+    findActive ||
+    citationPositioning ||
+    anchoredEndSpace !== undefined;
+  const historyState = useRef<ThreadHistoryAutoLoadState>(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE);
+  const historyKey = useRef(listIdentityKey);
+  const historyHasMore = historyControls?.hasMoreHistory ?? false;
+  const historyLoading = historyControls?.loading ?? false;
+  const historyError = historyControls?.error ?? null;
+  const historyBoundary = {
+    hasMoreHistory: historyHasMore,
+    loading: historyLoading,
+    error: historyError,
+    leadingItemId,
+    suppressed: historySuppressed,
+  };
+  const dispatchHistory = useStableCallback(
+    (type: ThreadHistoryAutoLoadAction, boundary: typeof historyBoundary = historyBoundary) => {
+      if (historyKey.current !== listIdentityKey || !historyControls) return;
+      const list = listRef.current;
+      const node = list?.getScrollableNode();
+      if (!node || list?.getState().data !== rows) return;
+      const next = transitionThreadHistoryAutoLoad(historyState.current, {
+        type,
+        viewport: {
+          scrollOffset: node.scrollTop,
+          viewportSize: node.clientHeight,
+          contentSize: node.scrollHeight,
+          timestampMs: performance.now(),
+          suppressed: boundary.suppressed,
+        },
+        boundary,
+      });
+      historyState.current = next.state;
+      if (next.effect === "load") historyControls.onLoadEarlier();
+    },
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- measure the virtual list after a history page changes its scroll anchor
+  useLayoutEffect(() => {
+    if (historyKey.current !== listIdentityKey || !historyHasMore) {
+      historyKey.current = listIdentityKey;
+      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
+    }
+    if (!historyHasMore) return;
+    dispatchHistory("sync", historyBoundary);
+    if (historyState.current.phase !== "settling") return;
+    const frame = requestAnimationFrame(() => dispatchHistory("layout-settled", historyBoundary));
+    return () => cancelAnimationFrame(frame);
+  }, [dispatchHistory, listIdentityKey, historyHasMore, historyBoundary]);
+
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
@@ -1070,6 +1133,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onIsAtEndChange(isAtEnd);
     }
     scheduleMinimapRefresh();
+    dispatchHistory("scroll");
   };
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
@@ -1304,8 +1368,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
       : undefined;
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
-    const stopDisclosureReveal = viewport?.subscribe(() => {
+    const stopDisclosureReveal = viewport?.subscribe((navigation) => {
       disclosureRevealRef.current = null;
+      if (
+        (navigation.source === "wheel" || navigation.source === "key") &&
+        navigation.direction === "up" &&
+        scrollNode &&
+        scrollNode.scrollTop <= 1
+      ) {
+        dispatchHistory("intent-up");
+      }
     });
     let contentSizeFrame: number | null = null;
     // LegendList lays rows out from layout effects; the next frame sees them settled.
