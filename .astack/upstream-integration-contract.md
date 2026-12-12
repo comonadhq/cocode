@@ -316,3 +316,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53650] Distinguish truncated tool results from subagent failures.
 
 [criterion:SYNC-FIX-47184] Reconnect device streams after a network interruption.
+
+[criterion:SYNC-FIX-51840] Respect disabled Antigravity plugin manifests.

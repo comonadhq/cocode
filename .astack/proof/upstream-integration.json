@@ -4894,6 +4894,14 @@
     {
       "path": "packages/client-runtime/src/device/stream.ts",
       "obligation": "SYNC-FIX-47184"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravitySkills.test.ts",
+      "obligation": "SYNC-FIX-51840"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravitySkills.ts",
+      "obligation": "SYNC-FIX-51840"
     }
   ],
   "domain": {
@@ -5098,7 +5106,8 @@
         "SYNC-FIX-50668",
         "SYNC-FIX-50996",
         "SYNC-FIX-53650",
-        "SYNC-FIX-47184"
+        "SYNC-FIX-47184",
+        "SYNC-FIX-51840"
       ]
     }
   },
