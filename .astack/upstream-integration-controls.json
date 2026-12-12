@@ -479,7 +479,7 @@
     },
     {
       "criterion": "SYNC-COST",
-      "controls": ["sync-cost-48443-48bbce", "sync-cost-50149-aef3d6"]
+      "controls": ["sync-cost-48443-48bbce", "sync-cost-50149-aef3d6", "sync-cost-52683-716c2a"]
     }
   ]
 }
