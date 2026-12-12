@@ -1413,6 +1413,14 @@ function parseCommandProgramName(
   // separators. Keep the label conservative instead of scanning the test body.
   if (commandWithoutComments.startsWith("[[")) return null;
   const commandSplit = splitFirstShellCommand(commandWithoutComments);
+  if (context === "shell" && /^!\s/u.test(commandSplit.firstCommand)) {
+    return commandProgramNameInternal(
+      commandSplit.firstCommand.slice(1),
+      depth + 1,
+      "shell",
+      segmentsRemaining,
+    );
+  }
   if (/^@["'](?:\r?\n)/u.test(commandSplit.firstCommand.trimStart())) {
     return commandSplit.remainingCommand
       ? commandProgramNameInternal(

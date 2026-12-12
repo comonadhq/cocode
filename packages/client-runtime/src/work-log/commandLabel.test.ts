@@ -82,6 +82,8 @@ describe("commandProgramName", () => {
   it.each([
     ['rg -n "if|for|while" src', "rg"],
     ["vp test && git status", "vp"],
+    ["! git diff --quiet", "git"],
+    ["bash -c '! grep -q x f && npm test'", "grep"],
     ["echo `git status`", "echo"],
     ["cat <(rg needle src)", "cat"],
     ['>"" git status', "git"],
@@ -160,6 +162,9 @@ describe("commandProgramName", () => {
 
   it.each([
     "command -v git",
+    "! true || npm test",
+    "! cd /tmp && git status",
+    "'!' git status",
     "command -v rg || exit 1",
     "pwsh -NoProfile -Command -",
     "powershell -c -",
