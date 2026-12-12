@@ -4734,6 +4734,14 @@
     {
       "path": "apps/web/src/state/server.ts",
       "obligation": "SYNC-LOCAL-KEYS"
+    },
+    {
+      "path": "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
+      "obligation": "SYNC-GENERATION-REASON"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/textGeneration.ts",
+      "obligation": "SYNC-GENERATION-REASON"
     }
   ],
   "domain": {
@@ -4910,7 +4918,8 @@
         "SYNC-COMPACT-CATALOG",
         "SYNC-LOCAL-KEYS",
         "SYNC-SHEET-ROWS",
-        "SYNC-PR-TRIGGER"
+        "SYNC-PR-TRIGGER",
+        "SYNC-GENERATION-REASON"
       ]
     }
   },

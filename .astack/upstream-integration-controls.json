@@ -249,7 +249,8 @@
     "packages/shared/src/preview.test.ts",
     "apps/server/src/ws.test.ts",
     "apps/server/src/project/ProjectCloneTracker.test.ts",
-    "apps/web/src/state/server.test.ts"
+    "apps/web/src/state/server.test.ts",
+    "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts"
   ],
   "links": [
     {
@@ -1169,6 +1170,10 @@
     {
       "criterion": "SYNC-PR-TRIGGER",
       "controls": ["sync-fix-49973"]
+    },
+    {
+      "criterion": "SYNC-GENERATION-REASON",
+      "controls": ["sync-fix-53277"]
     }
   ]
 }
