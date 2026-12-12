@@ -43,12 +43,19 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
-  it("leaves digits-only dollar amounts and compact monetary expressions as text", () => {
+  it("[control:sync-skill-names-53325] leaves digits-only dollar amounts and compact monetary expressions as text", () => {
     expect(collectComposerInlineTokens("I'll pay $20 tomorrow")).toEqual([]);
     expect(collectComposerInlineTokens("Budget is $1_000 total")).toEqual([]);
     expect(collectComposerInlineTokens("Budget is $20k tomorrow")).toEqual([]);
     expect(collectComposerInlineTokens("Cost is $100M total")).toEqual([]);
     expect(collectComposerInlineTokens("Limit is $1e6 here")).toEqual([]);
+    expect(collectComposerInlineTokens("Raised $40mn and €40mn, then £1bn and $3tn now")).toEqual(
+      [],
+    );
+    expect(collectComposerInlineTokens("Budget is $50-100k, or $5k-10k now")).toEqual([]);
+    expect(restoreTrailingTokenSpace("Budget is $50-100k", collectComposerInlineTokens)).toBe(
+      "Budget is $50-100k",
+    );
   });
 
   it("does not convert incomplete trailing tokens", () => {

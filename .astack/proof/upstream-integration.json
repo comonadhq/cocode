@@ -4508,7 +4508,8 @@
         "SYNC-CSV",
         "SYNC-ENCODING",
         "SYNC-SUGGESTIONS",
-        "SYNC-FILE-CHIPS"
+        "SYNC-FILE-CHIPS",
+        "SYNC-SKILL-NAMES"
       ]
     }
   },

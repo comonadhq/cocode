@@ -168,3 +168,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SUGGESTIONS] Keep prices and completed line references as text. Start new suggestions at the current mention.
 
 [criterion:SYNC-FILE-CHIPS] Keep punctuation outside the file name. Preserve formatted file links and the last file chip in a saved draft.
+
+[criterion:SYNC-SKILL-NAMES] Recognize skill names beside punctuation and formatting. Preserve money, math and each provider command boundary.
