@@ -462,6 +462,13 @@ describe("workflowStepTime", () => {
 });
 
 describe("workflowOneLine", () => {
+  it("[control:sync-fix-52422] keeps quoted punctuation in the first sentence", () => {
+    expect(workflowOneLine('Split on "." and "?" only. Tests pass.')).toBe(
+      'Split on "." and "?" only.',
+    );
+    expect(workflowOneLine("‘!’ means urgent. More.")).toBe("‘!’ means urgent.");
+  });
+
   it("[control:sync-fix-51447] ends a sentence after its closing quote", () => {
     expect(workflowOneLine('I set the flag to "on." Tests pass.')).toBe('I set the flag to "on."');
     expect(workflowOneLine("He asked “Why?” She smiled.")).toBe("He asked “Why?”");

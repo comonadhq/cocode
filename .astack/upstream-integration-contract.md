@@ -418,3 +418,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51447] End a workflow summary at its closing quote.
 
 [criterion:SYNC-FIX-51497] Show child questions on active workflows.
+
+[criterion:SYNC-FIX-52422] Keep quoted punctuation in workflow summaries.
