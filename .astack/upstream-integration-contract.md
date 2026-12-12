@@ -246,3 +246,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ODF] Honor visibility, inherited text formatting, drawing boundaries and list numbering in OpenDocument previews.
 
 [criterion:SYNC-MARKUP] Preserve text, heading boundaries, list structure and links when rendering Markdown with embedded HTML.
+
+[criterion:SYNC-COMMAND] Identify the displayed program and inline script boundaries without executing the command. Respect the destination shell and host.

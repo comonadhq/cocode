@@ -4807,7 +4807,8 @@
         "SYNC-READ-NOTICE",
         "SYNC-RTF",
         "SYNC-ODF",
-        "SYNC-MARKUP"
+        "SYNC-MARKUP",
+        "SYNC-COMMAND"
       ]
     }
   },

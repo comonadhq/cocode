@@ -1104,6 +1104,10 @@
         "sync-markup-53131",
         "sync-markup-53146"
       ]
+    },
+    {
+      "criterion": "SYNC-COMMAND",
+      "controls": ["sync-command-50282"]
     }
   ]
 }

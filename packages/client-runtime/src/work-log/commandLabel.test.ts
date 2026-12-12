@@ -66,9 +66,20 @@ describe("commandProgramName", () => {
     ["vp test && git status", "vp"],
     ["echo `git status`", "echo"],
     ["cat <(rg needle src)", "cat"],
-  ])("uses the first executable-looking program: %s", (command, program) => {
-    expect(commandProgramName(command)).toBe(program);
-  });
+    ['>"" git status', "git"],
+    ["nohup 2>'' git status", "git"],
+    ['command sudo >"" git status', "git"],
+    ["command nohup > out git status", "git"],
+    ['command <<<"" -p git status', "git"],
+    ['builtin <<<"" -- echo hi', "echo"],
+    ["command '>out' git status", null],
+    ["exec -a >log label git status", "git"],
+  ])(
+    "[control:sync-command-50282] uses the first executable-looking program: %s",
+    (command, program) => {
+      expect(commandProgramName(command)).toBe(program);
+    },
+  );
 
   it.each([
     ["cd packages/client-runtime && vp test run", "vp"],
