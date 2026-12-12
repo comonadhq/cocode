@@ -4054,6 +4054,14 @@
     {
       "path": "apps/web/src/composer-rich-text-doc.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/workspaceBasenameLookup.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/workspaceBasenameLookup.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

@@ -173,7 +173,8 @@
     "packages/shared/src/String.test.ts",
     "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx",
     "apps/web/src/components/files/projectFilesQueryState.test.ts",
-    "apps/web/src/composer-rich-text-doc.test.ts"
+    "apps/web/src/composer-rich-text-doc.test.ts",
+    "apps/web/src/workspaceBasenameLookup.test.ts"
   ],
   "links": [
     {
@@ -630,7 +631,8 @@
         "sync-text-50563",
         "compat-composer-list",
         "int-rule-blank-line",
-        "sync-text-53304"
+        "sync-text-53304",
+        "sync-text-51029"
       ]
     },
     {
