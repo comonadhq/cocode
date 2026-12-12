@@ -4466,6 +4466,14 @@
     {
       "path": "apps/server/src/milestones/OrchestrationMilestones.ts",
       "obligation": "SYNC-GUEST-CLOSE"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/status.test.ts",
+      "obligation": "SYNC-PACKAGE-VERSION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/status.ts",
+      "obligation": "SYNC-PACKAGE-VERSION"
     }
   ],
   "domain": {

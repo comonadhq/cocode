@@ -218,7 +218,8 @@
     "apps/server/src/keybindings.test.ts",
     "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
     "packages/client-runtime/src/handoff.test.ts",
-    "apps/server/src/milestones/OrchestrationMilestones.test.ts"
+    "apps/server/src/milestones/OrchestrationMilestones.test.ts",
+    "packages/provider-cursor/src/server/status.test.ts"
   ],
   "links": [
     {
@@ -934,7 +935,7 @@
     },
     {
       "criterion": "SYNC-PACKAGE-VERSION",
-      "controls": ["sync-package-version-53936"]
+      "controls": ["sync-package-version-53936", "sync-package-version-53679"]
     }
   ]
 }
