@@ -5046,6 +5046,10 @@
     {
       "path": "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
       "obligation": "SYNC-FIX-49982"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+      "obligation": "SYNC-FIX-52368"
     }
   ],
   "domain": {
@@ -5281,7 +5285,8 @@
         "SYNC-FIX-52529",
         "SYNC-FIX-50791",
         "SYNC-FIX-49970",
-        "SYNC-FIX-49982"
+        "SYNC-FIX-49982",
+        "SYNC-FIX-52368"
       ]
     }
   },

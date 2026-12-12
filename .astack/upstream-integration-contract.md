@@ -378,3 +378,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49970] Replace a temporary snapshot on a repeated thread move.
 
 [criterion:SYNC-FIX-49982] Release a thread after the destination confirms it did not import.
+
+[criterion:SYNC-FIX-52368] Keep a delegate alive while its native subagent runs.
