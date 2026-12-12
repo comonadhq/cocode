@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { prepareOffice } from "./officeArchive";
 
@@ -194,6 +194,15 @@ describe("Workbook relationship targets", () => {
 });
 
 describe("Case-insensitive XML size limits", () => {
+  it("[control:sync-cost-51852-af24a6] stops decoding a compressed Word document at the first nesting error", async () => {
+    const bytes = await new JSZip()
+      .file("word/document.xml", "<p>".repeat(65) + "x".repeat(65_536) + "</p>".repeat(65))
+      .generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    using decode = vi.spyOn(TextDecoder.prototype, "decode");
+    await expect(prepareOffice(bytes, "docx")).rejects.toMatchObject({ code: "word-xml-nesting" });
+    expect(decode.mock.calls.filter(([, options]) => options?.stream)).toHaveLength(1);
+  });
+
   it("rejects uppercase .XML entries exceeding 8 MiB in office archives", async () => {
     const zip = new JSZip();
     zip.file("ppt/slides/slide1.XML", new Uint8Array(8 * 1024 * 1024 + 1));

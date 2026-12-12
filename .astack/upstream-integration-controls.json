@@ -125,7 +125,8 @@
     "packages/client-runtime/src/rpc/session.test.ts",
     "apps/server/src/orchestration-v2/ShellStream.test.ts",
     "apps/server/src/terminal/OutputProtocol.test.ts",
-    "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts"
+    "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
+    "apps/web/src/components/files/officeArchive.test.ts"
   ],
   "links": [
     {
@@ -506,7 +507,8 @@
         "sync-cost-48467-d15339",
         "sco-s2-guest-expiry-stream",
         "sync-cost-48490-67b7f1",
-        "sync-cost-51145-bf5215"
+        "sync-cost-51145-bf5215",
+        "sync-cost-51852-af24a6"
       ]
     }
   ]

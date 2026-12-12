@@ -3674,6 +3674,22 @@
     {
       "path": "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/web/src/components/files/officeArchive.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/web/src/components/files/officeArchive.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/zip/boundedZip.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/zip/boundedZip.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {
