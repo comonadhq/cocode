@@ -3486,6 +3486,14 @@
     {
       "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "packages/shared/src/atomicWrite.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "packages/shared/src/atomicWrite.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {

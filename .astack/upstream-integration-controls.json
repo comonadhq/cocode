@@ -105,7 +105,8 @@
     "apps/server/src/preview/ServerBrowserPage.test.ts",
     "scripts/whats-new-clip.test.ts",
     "apps/server/src/mcp/resolveAgentTools.test.ts",
-    "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts"
+    "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
+    "packages/shared/src/atomicWrite.test.ts"
   ],
   "links": [
     {
@@ -436,7 +437,7 @@
     },
     {
       "criterion": "SYNC-RECOVERY",
-      "controls": ["sync-recovery-53062-4fde2f"]
+      "controls": ["sync-recovery-53062-4fde2f", "sync-recovery-53503-bf05c1"]
     }
   ]
 }

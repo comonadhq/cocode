@@ -122,6 +122,33 @@ it.layer(NodeServices.layer)("writeFileStringAtomically", (it) => {
       }),
   );
 
+  it.effect(
+    "[control:sync-recovery-53503-bf05c1] reports a committed save when the directory moves before its sync",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-atomic-write-" });
+        const folder = path.join(root, "original");
+        const moved = path.join(root, "moved");
+        const filePath = path.join(folder, "settings.json");
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFileString(filePath, "before");
+        const moving = FileSystem.make({
+          ...fs,
+          rename: (from, to) => fs.rename(from, to).pipe(Effect.andThen(fs.rename(folder, moved))),
+        });
+
+        const saved = yield* writeFileStringAtomically({ filePath, contents: "after" }).pipe(
+          Effect.provideService(FileSystem.FileSystem, moving),
+          Effect.exit,
+        );
+
+        assert.strictEqual(yield* fs.readFileString(path.join(moved, "settings.json")), "after");
+        assert.deepStrictEqual(saved, Exit.void);
+      }),
+  );
+
   it.effect("syncs the contents before the rename and the directory after it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
