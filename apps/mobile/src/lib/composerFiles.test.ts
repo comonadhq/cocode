@@ -98,6 +98,7 @@ vi.mock("expo-image-manipulator", () => ({
 vi.mock("./uuid", () => ({ uuidv4: () => "attachment-id" }));
 
 import {
+  captureComposerPhoto,
   isComposerImageAttachment,
   pickComposerFiles,
   pickComposerImages,
@@ -165,6 +166,19 @@ describe("composer file attachments", () => {
     camera.requestCameraPermissionsAsync.mockResolvedValueOnce(denied);
     expect(await requestComposerCameraAccess(camera, () => true)).toBe("settings");
     expect(camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("[control:sync-ios-camera-cancel] discards a late camera result when its composer closes during capture", async () => {
+    const photo = Promise.withResolvers<{ uri: string; width: number; height: number }>();
+    const controller = new AbortController();
+    const result = captureComposerPhoto(
+      () => photo.promise,
+      () => !controller.signal.aborted,
+    );
+    controller.abort();
+    photo.resolve({ uri: "file:///cache/late.jpg", width: 12, height: 15 });
+    expect(await result).toBe(false);
+    expect(mocks.delete.mock.calls).toEqual([["file:///cache/late.jpg"]]);
   });
 
   it("releases the foreground handoff on camera cancellation and failure", async () => {

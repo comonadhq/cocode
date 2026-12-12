@@ -2,7 +2,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { TextInputWrapper } from "expo-paste-input";
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, View, useWindowDimensions } from "react-native";
+import { Platform, ScrollView, View, useWindowDimensions } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 
@@ -12,7 +12,8 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
-import type { DraftComposerImageAttachment } from "../../lib/composerImages";
+import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
+import type { ComposerMediaSource, DraftComposerImageAttachment } from "../../lib/composerImages";
 import { convertPastedImagesToAttachments, pickComposerImages } from "../../lib/composerImages";
 import { useNativePaste } from "../../lib/useNativePaste";
 import { scheduleUnusedComposerAttachmentCleanup } from "../../state/use-composer-drafts";
@@ -47,6 +48,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
   const { codeSurface } = useAppearanceCodeSurface();
   const { environmentId, threadId } = props.route.params;
   const [commentText, setCommentText] = useState("");
+  const [pickingImages, setPickingImages] = useState(false);
   const [attachments, setAttachments] = useState<ReadonlyArray<DraftComposerImageAttachment>>([]);
   const attachmentsRef = useRef(attachments);
   const isMountedRef = useRef(true);
@@ -92,7 +94,11 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
   const firstNumber = firstLine ? getReviewUnifiedLineNumber(firstLine) : null;
   const lastNumber = lastLine ? getReviewUnifiedLineNumber(lastLine) : null;
   const canSubmit =
-    commentText.trim().length > 0 && target !== null && !!environmentId && !!threadId;
+    !pickingImages &&
+    commentText.trim().length > 0 &&
+    target !== null &&
+    !!environmentId &&
+    !!threadId;
   const selectionLabel =
     selectedLines.length === 1
       ? firstNumber !== null
@@ -127,16 +133,23 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
     })();
   });
 
-  async function handlePickImages(): Promise<void> {
-    const result = await pickComposerImages({ existingCount: attachmentsRef.current.length });
-    appendImages(result.images);
-    if (result.error && isMountedRef.current) {
-      setPendingConnectionError(result.error);
-    }
+  function handlePickImages(source: ComposerMediaSource): Promise<void> {
+    setPickingImages(true);
+    return pickComposerImages({
+      source,
+      existingCount: attachmentsRef.current.length,
+    })
+      .then((result) => {
+        appendImages(result.images);
+        if (result.error && isMountedRef.current) {
+          setPendingConnectionError(result.error);
+        }
+      })
+      .finally(() => setPickingImages(false));
   }
 
   const handleSubmit = () => {
-    if (!target || !environmentId || !threadId || commentText.trim().length === 0) {
+    if (!target || !canSubmit) {
       return;
     }
 
@@ -163,11 +176,16 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
         footer={
           target ? (
             <View className="flex-row items-center gap-3">
-              <ControlPill
-                accessibilityLabel="Add image"
-                icon="plus"
-                onPress={() => void handlePickImages()}
-              />
+              <ComposerAttachmentButton disabled={pickingImages} onPickMedia={handlePickImages}>
+                <ControlPill
+                  disabled={pickingImages}
+                  accessibilityLabel="Add image"
+                  icon="plus"
+                  onPress={
+                    Platform.OS === "ios" ? undefined : () => void handlePickImages("library")
+                  }
+                />
+              </ComposerAttachmentButton>
               <View className="flex-1" />
               <ControlPill
                 accessibilityLabel="Comment"

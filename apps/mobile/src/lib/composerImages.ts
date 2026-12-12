@@ -443,7 +443,20 @@ export type ComposerMediaSource =
   | "library"
   | { readonly takePhoto: () => Promise<ImagePickerResult | null> };
 
-export async function removeTemporaryPhoto(uri: string) {
+export async function captureComposerPhoto(
+  shoot: () => Promise<{ readonly uri: string; readonly width: number; readonly height: number }>,
+  accept: (result: ImagePickerResult) => boolean,
+) {
+  const { uri, width, height } = await shoot();
+  const accepted = accept({
+    canceled: false,
+    assets: [{ uri, width, height, type: "image", mimeType: "image/jpeg", fileName: "photo.jpg" }],
+  });
+  if (!accepted) await removeTemporaryPhoto(uri);
+  return accepted;
+}
+
+async function removeTemporaryPhoto(uri: string) {
   try {
     const { File } = await import("expo-file-system");
     const file = new File(uri);

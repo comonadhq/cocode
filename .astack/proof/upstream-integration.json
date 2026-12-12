@@ -2118,6 +2118,34 @@
     {
       "path": "apps/mobile/src/lib/composerImages.ts",
       "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ComposerAttachmentButton.tsx",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ComposerCamera.tsx",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/QuestionAttachments.tsx",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/state/question-attachment-preparation.ts",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-attachment-actions.ts",
+      "obligation": "SYNC-IOS-CAMERA"
     }
   ],
   "domain": {

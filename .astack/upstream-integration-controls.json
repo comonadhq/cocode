@@ -231,7 +231,7 @@
     },
     {
       "criterion": "SYNC-IOS-CAMERA",
-      "controls": ["sync-ios-camera", "sync-picker-cache"]
+      "controls": ["sync-ios-camera", "sync-picker-cache", "sync-ios-camera-cancel"]
     }
   ]
 }
