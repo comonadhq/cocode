@@ -1,3 +1,4 @@
+import { AgentScope } from "@cocode/shared/AgentScope";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -34,6 +35,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { OrchestrationEffectRequestV2 } from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -1921,7 +1923,7 @@ it.effect.each([
   { followUp: "switched provider instance", startedBeforeRelease: true, switchesInstance: true },
   { followUp: "has fresh context", startedBeforeRelease: true, freshContext: true },
 ])(
-  "Force stop keeps only the session of a queued follow-up that $followUp",
+  "[control:sync-exact-stop] Force stop keeps only the session of a queued follow-up that $followUp",
   ({ startedBeforeRelease, switchesInstance = false, freshContext = false }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("thread-stop-force-stop-follow-up");
@@ -2039,6 +2041,8 @@ it.effect.each([
           });
         }),
       );
+      const stoppedScopes: string[] = [];
+      const agentScope = yield* AgentScope;
       const layerLive = ThreadManagementService.layer.pipe(
         Layer.provide(layerSessionsStartingFollowUpFirst),
         Layer.provideMerge(
@@ -2110,8 +2114,27 @@ it.effect.each([
           creationSource: "web",
         });
 
-        const result = yield* threads.forceStopThread({ threadId });
+        const active = started[0];
+        assert.isDefined(active);
+        const stop = threads.forceStopThread({ threadId, runId: active.runId });
+        const denied = yield* stop.pipe(
+          Effect.provideService(DispatchModeLimit, {
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          }),
+          Effect.result,
+        );
+        assert.equal(denied._tag, "Failure");
+        assert.deepEqual(stoppedScopes, []);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runs[0]?.status,
+          "running",
+        );
+        const result = yield* stop;
         yield* worker.drain();
+        const stale = yield* stop.pipe(Effect.flip);
+        assert.equal(stale.reason, "superseded");
+        assert.deepEqual(stoppedScopes, [threadId]);
 
         assert.deepEqual(
           started.map((turn) => turn.runOrdinal),
@@ -2173,6 +2196,14 @@ it.effect.each([
       }).pipe(
         Effect.provideService(Scheduler.PreventSchedulerYield, true),
         Effect.provide(layerLive),
+        Effect.provideService(AgentScope, {
+          ...agentScope,
+          kill: (id) =>
+            Effect.sync(() => {
+              stoppedScopes.push(id);
+              return false;
+            }),
+        }),
       );
     }),
 );

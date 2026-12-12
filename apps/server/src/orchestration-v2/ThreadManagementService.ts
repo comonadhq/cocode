@@ -1474,6 +1474,25 @@ const make = Effect.gen(function* () {
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
 
+  const stopExceedsCallerLimit = Effect.fn("ThreadManagementService.stopExceedsCallerLimit")(
+    function* (thread: OrchestrationV2ThreadProjection["thread"]) {
+      const limit = yield* DispatchModeLimit;
+      const exceeded = limit === undefined ? undefined : exceededDispatchModeLimit(limit, thread);
+      if (limit !== undefined && exceeded !== undefined) {
+        if (limit.refused !== undefined) {
+          yield* Ref.set(limit.refused, {
+            threadId: thread.id,
+            runtimeMode: thread.runtimeMode,
+            interactionMode: thread.interactionMode,
+            mode: exceeded,
+          });
+        }
+        return true;
+      }
+      return false;
+    },
+  );
+
   const forceStopThread: ThreadManagementServiceShape["forceStopThread"] = Effect.fn(
     "ThreadManagementService.forceStopThread",
   )(
@@ -1488,6 +1507,12 @@ const make = Effect.gen(function* () {
             "providerThreads",
             "providerTurns",
           ]);
+          if (
+            records.thread.deletedAt !== null ||
+            (yield* stopExceedsCallerLimit(records.thread))
+          ) {
+            return yield* new OrchestrationV2ForceStopThreadError({ threadId: input.threadId });
+          }
           // The run Force stop acts on: the active one, else the latest that started. Queued
           // follow-ups never ran, so they neither count as targets nor supersede the request.
           const target =
@@ -1658,19 +1683,7 @@ const make = Effect.gen(function* () {
       if (records.thread.deletedAt !== null) {
         return yield* new OrchestrationV2StopWorkflowError({ ...input, reason: "unavailable" });
       }
-      // Check mode limits under the lock so users cannot raise modes between validation and Stop.
-      const limit = yield* DispatchModeLimit;
-      const exceeded =
-        limit === undefined ? undefined : exceededDispatchModeLimit(limit, records.thread);
-      if (limit !== undefined && exceeded !== undefined) {
-        if (limit.refused !== undefined) {
-          yield* Ref.set(limit.refused, {
-            threadId: input.threadId,
-            runtimeMode: records.thread.runtimeMode,
-            interactionMode: records.thread.interactionMode,
-            mode: exceeded,
-          });
-        }
+      if (yield* stopExceedsCallerLimit(records.thread)) {
         return yield* new OrchestrationV2StopWorkflowError({ ...input, reason: "unavailable" });
       }
       const task = records.subagents.find((candidate) => candidate.id === input.subagentId);

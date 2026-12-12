@@ -19,7 +19,8 @@
     "apps/mobile/src/features/usage/usageBreakdown.test.ts",
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
     "apps/server/src/workflows/WorkflowStore.test.ts",
-    "apps/server/src/orchestration-v2/EventSink.test.ts"
+    "apps/server/src/orchestration-v2/EventSink.test.ts",
+    "apps/server/src/orchestration-v2/ThreadStop.test.ts"
   ],
   "links": [
     {
@@ -95,6 +96,10 @@
     {
       "criterion": "SYNC-OWNER",
       "controls": ["sync-receipt"]
+    },
+    {
+      "criterion": "SYNC-STOP",
+      "controls": ["sync-exact-stop"]
     }
   ]
 }

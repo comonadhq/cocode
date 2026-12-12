@@ -26,3 +26,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WORKFLOW] Page workflows by time and run ID. Include each matching run once while preserving the default list for older clients.
 
 [criterion:SYNC-OWNER] The first committed receipt owns its command ID. A different command cannot replace that receipt or publish effects.
+
+[criterion:SYNC-STOP] Only an authorized outside client may stop the requested run. A later run keeps its session and its work.

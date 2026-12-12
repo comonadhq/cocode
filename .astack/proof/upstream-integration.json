@@ -546,6 +546,26 @@
     {
       "path": "apps/server/src/orchestration-v2/EventSink.ts",
       "obligation": "SYNC-OWNER"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/core.test.ts",
+      "obligation": "SYNC-STOP"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/orchestrator/handlers.ts",
+      "obligation": "SYNC-STOP"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
+      "obligation": "SYNC-STOP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "SYNC-STOP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadStop.test.ts",
+      "obligation": "SYNC-STOP"
     }
   ],
   "domain": {
@@ -605,7 +625,8 @@
         "SYNC-USAGE",
         "SYNC-AUDIO",
         "SYNC-WORKFLOW",
-        "SYNC-OWNER"
+        "SYNC-OWNER",
+        "SYNC-STOP"
       ]
     }
   },

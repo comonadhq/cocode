@@ -937,17 +937,37 @@ function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): Schedul
   });
 }
 
-it.effect.each(["cocode_thread_interrupt", "cocode_workflow_stop"])(
-  "a caller cannot use %s on a thread that runs above its own modes",
-  (toolName) =>
+it.effect.each([
+  { toolName: "cocode_thread_interrupt", args: {} },
+  { toolName: "cocode_thread_force_stop", args: { runId: "run:active" } },
+  { toolName: "cocode_workflow_stop", args: { subagentId: "workflow-coordinator" } },
+])(
+  "a caller cannot use $toolName on a thread that runs above its own modes",
+  ({ toolName, args }) =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
+      if (toolName === "cocode_thread_force_stop") {
+        const force = (access: McpInvocationContext.McpClientCaller["access"]) =>
+          server
+            .callTool({ name: toolName, arguments: { threadId: "full-access-thread", ...args } })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope(access)),
+              Effect.provideService(McpSchema.McpServerClient, client),
+            );
+        expect(declaredFailure(yield* force("read-only"))).toMatchObject({
+          code: "capability_denied",
+        });
+        expect((yield* force("full-access")).structuredContent).toEqual({
+          outcome: "released",
+          sharedWithThreadIds: [],
+        });
+      }
       const result = yield* server
         .callTool({
           name: toolName,
           arguments: {
             threadId: "full-access-thread",
-            ...(toolName === "cocode_workflow_stop" ? { subagentId: "workflow-coordinator" } : {}),
+            ...args,
           },
         })
         .pipe(
@@ -976,6 +996,10 @@ it.effect.each(["cocode_thread_interrupt", "cocode_workflow_stop"])(
                 ),
               stopWorkflow: () => Effect.die("workflow stop must not dispatch above the ceiling"),
               interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
+              forceStopThread: ({ threadId, runId }) =>
+                threadId === "full-access-thread" && runId === "run:active"
+                  ? Effect.succeed({ outcome: "released", sharedWithThreadIds: [] })
+                  : Effect.die("Wrong thread or run"),
             }),
           ),
           Layer.provide(ServerSettings.layerTest()),
