@@ -183,7 +183,8 @@
     "apps/web/src/composer-list-continuation.test.ts",
     "apps/server/src/terminal/Manager.test.ts",
     "apps/web/src/components/projectScriptEditor.browser.test.tsx",
-    "packages/shared/src/changedFileKind.test.ts"
+    "packages/shared/src/changedFileKind.test.ts",
+    "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx"
   ],
   "links": [
     {
@@ -505,7 +506,8 @@
         "sync-cite-51578",
         "sync-cite-50206",
         "sync-cite-51939-465beb",
-        "sync-cite-51713"
+        "sync-cite-51713",
+        "sync-cite-51578-8af39c"
       ]
     },
     {

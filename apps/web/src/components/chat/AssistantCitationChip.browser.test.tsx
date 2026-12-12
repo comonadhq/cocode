@@ -219,3 +219,30 @@ it("keeps a citation draft while its voice setup dialog opens and closes", async
   await expect.element(field).toHaveValue("Keep this draft");
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("[control:sync-cite-51578-8af39c] confirms before discarding a citation and restores the selected text", async () => {
+  using source = setup();
+  const onSave = vi.fn(() => true);
+  await using _screen = await mount(source.sourceAnchor, onSave);
+  const field = page.getByRole("textbox", { name: "Comment on selected text" });
+  const draft = "Check the second source";
+  await userEvent.fill(field, draft);
+  const input = textarea();
+  if (!input) throw new Error("The comment field is missing");
+  input.setSelectionRange(2, 8);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(field).toHaveValue(draft);
+  const keep = page.getByRole("button", { name: "Keep editing" });
+  await expect.element(keep).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(field).toHaveFocus();
+  expect([input.selectionStart, input.selectionEnd]).toEqual([2, 8]);
+  await clickButton("Cancel");
+  await keep.click();
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveValue(draft);
+  await clickButton("Cancel");
+  await clickButton("Discard");
+  await expect.element(field).not.toBeInTheDocument();
+  expect(onSave).not.toHaveBeenCalled();
+});

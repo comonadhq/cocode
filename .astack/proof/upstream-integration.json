@@ -4138,6 +4138,10 @@
     {
       "path": "packages/shared/src/changedFileKind.ts",
       "obligation": "SYNC-DIFF-KIND"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {
