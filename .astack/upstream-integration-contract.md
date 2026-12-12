@@ -158,3 +158,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-EPUB] Keep stylesheet conditions, table attributes and verified embedded media in EPUB previews.
 
 [criterion:SYNC-EPUB-READER] Show readable playback controls, captions, complete chapter names and the selected EPUB content.
+
+[criterion:SYNC-ATTACHMENT-TYPE] Open text attachments with recognized names and media types. Respect explicit binary formats and preserve audio files.

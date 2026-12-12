@@ -159,6 +159,46 @@ describe("media path parsing", () => {
 describe("attachment preview classification", () => {
   it.each([
     ["example.json", "application/octet-stream", "text"],
+    ["setup.ps1", "application/x-powershell", "text"],
+    ["build.bat", "application/x-bat", "text"],
+    ["install.cmd", "", "text"],
+    ["Thread-0123456789abcdef.jsonl", "application/x-ndjson", "text"],
+    ["episode.srt", "application/x-subrip", "text"],
+    ["episode.sami", "application/x-sami", "text"],
+    ["app.coffee", "application/vnd.coffeescript", "text"],
+    ["renovate.json5", "application/json5", "text"],
+    ["renovate.json5", "application/octet-stream", "text"],
+    [".gitignore", "application/octet-stream", "text"],
+    [".dockerignore", "application/octet-stream", "text"],
+    [".npmignore", "", "text"],
+    ["api.raml", "application/raml+yaml", "text"],
+    ["schema.dtd", "application/xml-dtd", "text"],
+    [".npmrc", "", "text"],
+    [".prettierrc", "application/octet-stream", "text"],
+    ["Containerfile", "", "text"],
+    ["Jenkinsfile", "application/octet-stream", "text"],
+    ["Procfile", "", "text"],
+    ["Vagrantfile", "application/octet-stream", "text"],
+    ["episode.srt", "", "text"],
+    ["chars.ent", "application/xml-external-parsed-entity", "text"],
+    ["LICENSE-MIT", "", "text"],
+    ["LICENCE", "", "text"],
+    ["COPYING", "application/octet-stream", "text"],
+    ["cocode.desktop", "application/x-desktop", "text"],
+    ["go.mod", "audio/x-mod", "text"],
+    ["go.sum", "", "text"],
+    ["tracker.mod", "audio/x-mod", "audio"],
+    ["C:\\books\\go.mod", "application/x-object", "text"],
+    ["go.work", "application/octet-stream", "text"],
+    ["go.mod", "application/zip", "archive"],
+    ["build/GNUmakefile", "", "text"],
+    ["apps/Podfile", "", "text"],
+    ["Pipfile", "", "text"],
+    ["Caddyfile", "", "text"],
+    ["Tiltfile", "", "text"],
+    ["settings.rc", "", "unsupported"],
+    ["script.ps1", "application/octet-stream", "text"],
+    ["record.bat", "", "text"],
     ["report.pdf", "application/pdf", "pdf"],
     ["page.HTML", "", "html"],
     ["diagram.mmd", "", "mermaid"],
@@ -178,9 +218,12 @@ describe("attachment preview classification", () => {
     ["archive.zip", "application/zip", "archive"],
     ["misleading.json", "application/pdf", "pdf"],
     ["misleading.pdf", "application/zip", "archive"],
-  ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
-    expect(filePreviewKind({ name, mimeType })).toBe(expected);
-  });
+  ])(
+    "[control:sync-attachment-type-51387] classifies %s (%s) as %s",
+    (name, mimeType, expected) => {
+      expect(filePreviewKind({ name, mimeType })).toBe(expected);
+    },
+  );
   it("rejects binary and invalid UTF-8 data", () => {
     expect(() => decodeFilePreviewText(new Uint8Array([65, 0, 66]))).toThrow("binary");
     expect(() => decodeFilePreviewText(new Uint8Array([255]))).toThrow("UTF-8");

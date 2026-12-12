@@ -4342,6 +4342,14 @@
     {
       "path": "apps/web/src/components/files/EpubMediaDialog.tsx",
       "obligation": "SYNC-EPUB-READER"
+    },
+    {
+      "path": "packages/shared/src/filePreview.test.ts",
+      "obligation": "SYNC-ATTACHMENT-TYPE"
+    },
+    {
+      "path": "packages/shared/src/filePreview.ts",
+      "obligation": "SYNC-ATTACHMENT-TYPE"
     }
   ],
   "domain": {
@@ -4467,7 +4475,8 @@
         "SYNC-MENTION",
         "SYNC-ENV-NAMES",
         "SYNC-EPUB",
-        "SYNC-EPUB-READER"
+        "SYNC-EPUB-READER",
+        "SYNC-ATTACHMENT-TYPE"
       ]
     }
   },

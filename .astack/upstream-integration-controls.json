@@ -208,7 +208,8 @@
     "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
     "packages/provider-core/src/server/textGenerationUtils.test.ts",
     "apps/web/src/components/files/epubMedia.test.ts",
-    "apps/web/src/components/files/EpubViewer.browser.test.tsx"
+    "apps/web/src/components/files/EpubViewer.browser.test.tsx",
+    "packages/shared/src/filePreview.test.ts"
   ],
   "links": [
     {
@@ -855,6 +856,10 @@
         "sync-epub-reader-52763",
         "sync-epub-reader-46897"
       ]
+    },
+    {
+      "criterion": "SYNC-ATTACHMENT-TYPE",
+      "controls": ["sync-attachment-type-51387"]
     }
   ]
 }
