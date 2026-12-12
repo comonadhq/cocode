@@ -193,7 +193,8 @@
     "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts",
     "apps/server/src/scheduledTasks/Schedule.test.ts",
     "apps/server/src/persistence/OrchestrationEventStore.test.ts",
-    "apps/web/src/components/chat/threadFindStore.test.ts"
+    "apps/web/src/components/chat/threadFindStore.test.ts",
+    "packages/client-runtime/src/promptLinks.test.ts"
   ],
   "links": [
     {
@@ -450,7 +451,8 @@
         "sync-link-53159",
         "sync-link-50409",
         "sync-link-50448",
-        "sync-link-50518"
+        "sync-link-50518",
+        "sync-link-51652"
       ]
     },
     {

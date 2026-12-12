@@ -4218,6 +4218,14 @@
     {
       "path": "apps/server/src/persistence/OrchestrationEventStore.ts",
       "obligation": "SYNC-PROMPT"
+    },
+    {
+      "path": "packages/client-runtime/src/promptLinks.test.ts",
+      "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/client-runtime/src/promptLinks.ts",
+      "obligation": "SYNC-LINK"
     }
   ],
   "domain": {
