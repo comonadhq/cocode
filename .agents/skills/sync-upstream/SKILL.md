@@ -83,6 +83,8 @@ Read every channel's remote state before retrying work. A lost local receipt doe
 
 Use `resumeRelease(release, receipts)` to find missing evidence. The result lists outstanding checks, never commands to repeat.
 Use the approved `tree`, published `commit`, `version` and a map of SHA-256 `artifacts` by channel.
+Start the artifact map with the approved manifest digest in `modelCatalog`.
+Add the digest for each job when you can verify its result. Omit artifacts that do not exist yet.
 Bind each receipt to those values with `selection`, `channel`, `artifact` and `run`.
 Copy `selection` from the approved release record. Verify fingerprints, digests and run identities independently.
 Use the digest of the recorded workflow result for a deliberate skip or a verification job.

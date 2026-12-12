@@ -278,15 +278,19 @@ export function resumeRelease(release, receipts) {
       throw new Error("invalid follow-up");
     required.push("followUpModelCatalog", "followUpRelay", "followUpOta");
   }
-  for (const channel of required) {
-    if (!fingerprint.test(release.artifacts[channel]))
-      throw new Error("missing artifact " + channel);
+  if (!release.artifacts || !Object.hasOwn(release.artifacts, "modelCatalog"))
+    throw new Error("missing artifact modelCatalog");
+  for (const [name, hash] of Object.entries(release.artifacts)) {
+    if (!required.includes(name)) throw new Error("unknown channel " + name);
+    if (typeof hash !== "string" || !fingerprint.test(hash))
+      throw new Error("invalid artifact " + name);
   }
   const verified = new Set();
   for (const receipt of receipts) {
     const name = receipt.channel;
     if (verified.has(name)) throw new Error("duplicate receipt " + name);
     if (!required.includes(name)) throw new Error("unknown channel " + name);
+    if (!Object.hasOwn(release.artifacts, name)) throw new Error("missing artifact " + name);
     const followUp = name.startsWith("followUp");
     const commit = followUp ? release.followUpCommit : release.commit;
     const tree = followUp ? release.followUpTree : release.tree;

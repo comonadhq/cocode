@@ -252,6 +252,16 @@ TestRunner.test(
       () => resumeRelease(release, [{ ...receipts[5], commit: second }]),
       /mismatch/,
     );
+    const waiting = ["smoke", "web", "finalization"];
+    const done = receipts.filter(({ channel }) => !waiting.includes(channel));
+    const artifacts = Object.fromEntries(done.map(({ channel, artifact }) => [channel, artifact]));
+    const partial = { ...release, artifacts };
+    NodeAssert.deepEqual(resumeRelease(partial, done), waiting);
+    NodeAssert.throws(() => resumeRelease(partial, receipts), /missing artifact smoke/);
+    NodeAssert.throws(
+      () => resumeRelease({ ...release, artifacts: { ...artifacts, web: "pending" } }, done),
+      /invalid artifact web/,
+    );
     NodeAssert.throws(() => resumeRelease({ ...release, artifacts: {} }, []), /missing/);
   },
 );
