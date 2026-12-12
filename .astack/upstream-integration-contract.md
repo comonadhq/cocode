@@ -104,3 +104,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-LAYOUT] Keep system controls outside the app bar on single screen devices.
 
 [criterion:SYNC-NAME-SEARCH] Match Latin names without accents and keep marks that distinguish other scripts.
+
+[criterion:SYNC-FIT-PREVIEW] Keep fitted content inside its viewport. Use the space beside a resized preview without covering the chat or workspace card.

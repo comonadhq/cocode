@@ -116,6 +116,19 @@ describe("chat canvas layout", () => {
     }
     expect(resolve(1344, { ...preview, position: { x: 12, y: 500 } }).frame!.x).toBe(700);
   });
+  it("[control:sync-fit-preview-51879] makes room to the right of a resized player on the left", () => {
+    const at = (width: number, x: number) =>
+      resolve(width, {
+        ...preview,
+        width: 240,
+        position: { x, y: 200 },
+        lastInteraction: "resize",
+      });
+    expect(at(953, 12).chat).toEqual({ left: 264, width: 641, insetStart: 216, insetEnd: 0 });
+    expectClear(at(953, 12));
+    expect(at(953, 300).chat).toEqual({ left: 265, width: 640, insetStart: 217, insetEnd: 0 });
+    expect(at(1600, 12).chat).toEqual(resolve(1600, null).chat);
+  });
   it("keeps a dragged player above the composer when no readable lane fits beside it", () => {
     const result = resolve(1000, { ...preview, position: { x: 12, y: 700 } });
     expect(result.chat).toEqual(resolve(1000, null).chat);
@@ -329,6 +342,20 @@ describe("workspace card beside chat", () => {
     expect(withCard(1108).chat).toMatchObject({ left: 48, width: 736 });
     expect(withCard(1028).chat).toEqual({ left: 48, width: 656, insetStart: 0, insetEnd: 276 });
     expect(withCard(1012).chat).toMatchObject({ left: 48, width: 640 });
+  });
+  it("keeps chat inside its lane beside a resized preview on the left", () => {
+    const player: ChatCanvasPreview = {
+      ...preview,
+      width: 240,
+      position: { x: 12, y: 200 },
+      lastInteraction: "resize",
+    };
+    expect(withCard(1228, player).chat).toEqual({
+      left: 264,
+      width: 640,
+      insetStart: 216,
+      insetEnd: 276,
+    });
   });
   it("reserves the marker gutter across widths where the details card fits", () => {
     for (let width = 1012; width <= 1440; width++) {

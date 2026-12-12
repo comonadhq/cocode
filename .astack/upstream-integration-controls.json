@@ -147,7 +147,8 @@
     "apps/web/src/components/DialogWindow.browser.test.tsx",
     "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
     "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
-    "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts"
+    "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts",
+    "apps/web/src/components/chat/chatCanvasLayout.test.ts"
   ],
   "links": [
     {
@@ -586,6 +587,10 @@
     {
       "criterion": "SYNC-NAME-SEARCH",
       "controls": ["sync-name-search-51603"]
+    },
+    {
+      "criterion": "SYNC-FIT-PREVIEW",
+      "controls": ["sync-fit-preview-51879"]
     }
   ]
 }

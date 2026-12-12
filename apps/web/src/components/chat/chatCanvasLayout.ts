@@ -109,11 +109,23 @@ export function resolveChatCanvasLayout({
         minimumPreviewX,
       ),
     };
+    const laneAt = (left: number, width: number) => ({
+      left,
+      width,
+      insetStart: left - padding,
+      insetEnd: Math.max(0, container.width - padding - left - width),
+    });
     const chatBeside = (player: PreviewMiniPlayerFrame) => {
       const normalRight = normalLeft + normalWidth;
       if (player.x >= normalRight + GAP) return chat;
       const width = Math.min(maxChatWidth, player.x - GAP - padding);
-      if (width < minChatWidth) return null;
+      if (width < minChatWidth) {
+        if (preview.lastInteraction !== "resize") return null;
+        const start = player.x + player.width + GAP;
+        if (start <= normalLeft) return chat;
+        const endWidth = Math.min(maxChatWidth, laneRight - start);
+        return endWidth >= minChatWidth ? laneAt(start, endWidth) : null;
+      }
       const left = Math.min(normalLeft, player.x - GAP - width);
       return {
         left,
@@ -131,12 +143,8 @@ export function resolveChatCanvasLayout({
     else overlapsChat = true;
     if (overlapsChat && preview.lastInteraction === "resize") {
       const width = Math.min(normalWidth, minChatWidth);
-      chat = {
-        left: padding,
-        width,
-        insetStart: 0,
-        insetEnd: Math.max(0, container.width - padding * 2 - width),
-      };
+      const previewOnLeft = frame.x + frame.width / 2 < (padding + laneRight) / 2;
+      chat = laneAt(previewOnLeft ? Math.max(padding, laneRight - width) : padding, width);
     } else if (overlapsChat) {
       const obstacles = {
         detailsCard: cardObstacle,

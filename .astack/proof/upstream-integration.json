@@ -3838,6 +3838,14 @@
     {
       "path": "packages/shared/src/path.ts",
       "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "apps/web/src/components/chat/chatCanvasLayout.test.ts",
+      "obligation": "SYNC-FIT-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/chat/chatCanvasLayout.ts",
+      "obligation": "SYNC-FIT-PREVIEW"
     }
   ],
   "domain": {
@@ -3936,7 +3944,8 @@
         "SYNC-RUNTIME",
         "SYNC-PREVIEW",
         "SYNC-LAYOUT",
-        "SYNC-NAME-SEARCH"
+        "SYNC-NAME-SEARCH",
+        "SYNC-FIT-PREVIEW"
       ]
     }
   },
