@@ -20,10 +20,11 @@ import {
 import type { ProviderMaintenanceManagedAction } from "@cocode/provider-core/server/maintenance";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";
 import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
+  resolveNodeExecutable,
+  resolveSelfInvocation,
 } from "@cocode/shared/nodeRuntime";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import * as Digest from "effect/crypto/Digest";
@@ -1002,6 +1003,19 @@ export const AntigravityDriver: ProviderDriver<
         pathCompatible: executable.source === "path" && executable.version !== null,
         pathMaintenance,
       };
+      yield* resolveNodeExecutable("Antigravity sign-in", processEnvironment).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(
+          (cause) =>
+            new ProviderSetupError({
+              instanceId,
+              operation: "start",
+              detail: nodeRuntimeUnavailableMessage("Antigravity sign-in"),
+              cause,
+            }),
+        ),
+      );
       return {
         protocolVersion: 1,
         ...(invalidatedVersion === undefined ? {} : { invalidatedVersion }),
@@ -1165,7 +1179,11 @@ export const AntigravityDriver: ProviderDriver<
           ),
       }),
       Effect.tapError((cause) =>
-        isAntigravitySignInRequiredError(cause) ? provider.onAuthRequired : Effect.void,
+        isAntigravitySignInRequiredError(cause)
+          ? provider.onAuthRequired
+          : cause._tag === "ProviderSetupError"
+            ? provider.snapshot.refresh
+            : Effect.void,
       ),
       Effect.mapError((cause) =>
         cause._tag === "ProviderDriverError"
