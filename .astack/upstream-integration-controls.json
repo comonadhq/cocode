@@ -247,7 +247,8 @@
     "apps/web/src/components/files/ChunkedMarkdown.test.ts",
     "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
     "packages/shared/src/preview.test.ts",
-    "apps/server/src/ws.test.ts"
+    "apps/server/src/ws.test.ts",
+    "apps/server/src/project/ProjectCloneTracker.test.ts"
   ],
   "links": [
     {
@@ -731,7 +732,8 @@
         "sync-text-52523",
         "sync-text-50765",
         "sync-text-52450",
-        "sync-text-52613"
+        "sync-text-52613",
+        "sync-fix-52655"
       ]
     },
     {
