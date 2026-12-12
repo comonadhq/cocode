@@ -13,7 +13,8 @@
     "packages/provider-fx/src/server/status.test.ts",
     "packages/provider-muse/src/server/status.test.ts",
     "apps/server/src/pullRequest/PullRequestService.test.ts",
-    "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts"
+    "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts"
   ],
   "links": [
     {
@@ -52,7 +53,7 @@
     },
     {
       "criterion": "SYNC-TASK",
-      "controls": ["sync-pause"]
+      "controls": ["sync-pause", "sync-gate"]
     },
     {
       "criterion": "SYNC-INPUT",

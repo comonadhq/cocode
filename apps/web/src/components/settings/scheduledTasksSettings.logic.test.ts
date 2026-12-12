@@ -127,8 +127,10 @@ describe("fixed-time scheduled tasks", () => {
   it("keeps a fixed run time and rejects a cleared one", () => {
     const draft = taskToDraft({
       ...legacyTask,
+      gateScript: "test -f ready",
       schedule: { type: "fixed_time", timeOfDay: "14:30" },
     });
+    expect(draft.gateScript).toBe("test -f ready");
     expect(scheduleFromDraft(draft)).toEqual({ type: "fixed_time", timeOfDay: "14:30" });
     // A native time input reports "" when it is cleared or only partly filled.
     expect(scheduleFromDraft({ ...draft, timeOfDay: "" })).toBeNull();

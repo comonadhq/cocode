@@ -762,6 +762,7 @@ function TaskForm({
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
+  const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -841,6 +842,11 @@ function TaskForm({
       threadId: draft.threadId,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
+      ...(offersGateScripts &&
+      schedule.type !== "webhook" &&
+      draft.gateScript !== (draft.task?.gateScript ?? "")
+        ? { gateScript: draft.gateScript.trim() || null }
+        : {}),
       workspaceStrategy:
         draft.workspace === "root"
           ? { type: "root" }
@@ -1385,6 +1391,21 @@ function TaskForm({
               ) : null}
             </>
           )}
+          {offersGateScripts && draft.schedule.mode !== "webhook" ? (
+            <>
+              <FormField
+                label="Gate script (optional)"
+                value={draft.gateScript}
+                disabled={saving}
+                borderTop
+                onChange={(gateScript) => setDraft((current) => ({ ...current, gateScript }))}
+              />
+              <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                Runs a shell command in the existing checkout. Only exit code 0 starts the scheduled
+                agent.
+              </Text>
+            </>
+          ) : null}
           <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
             <Text textRole="body" className="min-w-0 flex-1 text-foreground">
               Enabled

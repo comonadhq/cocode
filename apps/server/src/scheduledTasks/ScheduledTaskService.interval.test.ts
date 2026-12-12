@@ -1,7 +1,14 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { ScheduledTaskUpsertInput } from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
+import { ProjectId, ProviderInstanceId, ScheduledTaskUpsertInput } from "@cocode/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Ref from "effect/Ref";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -11,6 +18,7 @@ import { afterEach, vi } from "vite-plus/test";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -289,4 +297,212 @@ it.effect("reports the stored task when the row was replaced during the run", ()
     Effect.provideService(ServerActivation, Effect.never),
     Effect.provide(SqlitePersistence.layerMemory),
   ),
+);
+
+it.effect.each([
+  { outcome: "edit", exit: 0, launches: 0, status: "never" },
+  { outcome: "policy", exit: 0, launches: 0, status: "failed" },
+  { outcome: "bound", exit: 0, launches: 1, status: "failed" },
+  { outcome: "vanished", exit: 0, launches: 0, status: "failed" },
+  { outcome: "move", exit: 0, launches: 0, status: "failed" },
+  { outcome: "interrupt", exit: 0, launches: 0, status: "never" },
+  { outcome: "pass", exit: 0, launches: 1, status: "failed" },
+  { outcome: "deny", exit: 1, launches: 0, status: "never" },
+  { outcome: "spawn", exit: 0, launches: 0, status: "failed" },
+  { outcome: "timeout", exit: 0, launches: 0, status: "failed" },
+  { outcome: "removed", exit: 0, launches: 0, status: "failed" },
+  { outcome: "pause", exit: 0, launches: 0, status: "never" },
+])(
+  "[control:sync-gate] checks the saved checkout before a scheduled run with $outcome",
+  ({ outcome, exit, launches, status }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const checkout = yield* fs.makeTempDirectoryScoped();
+      const checks = yield* Ref.make<Array<string | undefined>>([]);
+      const sends = yield* Ref.make(0);
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const due = yield* Deferred.make<Effect.Effect<void>>();
+      const bound = ["bound", "vanished", "move"].includes(outcome);
+      const root = yield* fs.makeTempDirectoryScoped();
+      const owner = yield* Ref.make(ProjectId.make(input.projectId));
+      const suspended = ["pause", "edit", "interrupt", "move"].includes(outcome);
+      const fixtureDispatch = Ref.update(sends, (n) => n + 1).pipe(
+        Effect.andThen(Effect.die("fixture dispatch")),
+      );
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            dependencies,
+            outcome === "policy"
+              ? ManagedPolicy.layerTest({
+                  schemaVersion: 1,
+                  organization: "Test",
+                  limits: { maxRuntimeMode: "approval-required" },
+                })
+              : ManagedPolicy.layerTest(),
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+                name === "scheduled-tasks"
+                  ? Effect.context<R>().pipe(
+                      Effect.flatMap((context) =>
+                        Deferred.succeed(
+                          due,
+                          work.pipe(Effect.orDie, Effect.provideContext(context)),
+                        ),
+                      ),
+                      Effect.asVoid,
+                    )
+                  : Effect.void,
+            }),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: () => fixtureDispatch,
+              isNonGitProject: () => Effect.succeed(false),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              sendToThread: () => fixtureDispatch,
+              getThreadShell: (threadId) =>
+                Ref.get(owner).pipe(
+                  Effect.map((projectId) => {
+                    const now = DateTime.makeUnsafe("2026-09-20T00:00:00.000Z");
+                    return {
+                      id: threadId,
+                      projectId,
+                      title: "Bound",
+                      providerInstanceId: ProviderInstanceId.make("codex"),
+                      modelSelection: {
+                        instanceId: ProviderInstanceId.make("codex"),
+                        model: "gpt-5.4",
+                      },
+                      runtimeMode: "full-access",
+                      interactionMode: "default",
+                      branch: null,
+                      worktreePath: checkout,
+                      activeProviderThreadId: null,
+                      lineage: {
+                        rootThreadId: threadId,
+                        parentThreadId: null,
+                        relationshipToParent: null,
+                      },
+                      forkedFrom: null,
+                      createdBy: "user",
+                      creationSource: "web",
+                      activeRunId: null,
+                      latestRunId: null,
+                      status: "idle",
+                      pendingRuntimeRequest: null,
+                      latestVisibleMessage: null,
+                      latestUserMessageAt: null,
+                      hasActionableProposedPlan: false,
+                      itemCount: 0,
+                      visibleItemCount: 0,
+                      createdAt: now,
+                      updatedAt: now,
+                      archivedAt: null,
+                      settledOverride: null,
+                      settledAt: null,
+                      lastVisitedAt: null,
+                      deletedAt: null,
+                    };
+                  }),
+                ),
+            }),
+            Layer.mock(ProcessRunner.ProcessRunner)({
+              run: ({ cwd }) =>
+                Effect.gen(function* () {
+                  yield* Ref.update(checks, (previous) => [...previous, cwd]);
+                  yield* Deferred.succeed(started, undefined);
+                  if (suspended) yield* Deferred.await(finish);
+                  if (outcome === "spawn")
+                    return yield* new ProcessRunner.ProcessSpawnError({
+                      command: "shell",
+                      argumentCount: 2,
+                      cause: new Error("Process unavailable"),
+                    });
+                  return {
+                    stdout: "",
+                    stderr: "",
+                    code: ChildProcessSpawner.ExitCode(exit),
+                    timedOut: outcome === "timeout",
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  };
+                }),
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO projection_projects ${sql.insert({
+          project_id: input.projectId,
+          title: "Project",
+          workspace_root: root,
+          scripts_json: "[]",
+          created_at: "2026-11-01T08:00:00.000Z",
+          updated_at: "2026-11-01T08:00:00.000Z",
+        })}`;
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const draft = {
+          ...input,
+          runtimeMode: "approval-required",
+          ...(bound
+            ? {
+                workspaceStrategy: { type: "root" },
+                threadId: "thread:scheduled",
+                schedule: { type: "once", runAt: "1970-01-01T00:01:00.000Z" },
+              }
+            : {
+                workspaceStrategy: { type: "existing_worktree", worktreePath: checkout },
+                schedule: { type: "interval", everyMs: 60000 },
+              }),
+        };
+        const { task } = yield* service.upsert(
+          yield* decodeInput({ ...draft, gateScript: "test -f ready" }),
+        );
+        const edited = yield* service.upsert(
+          yield* decodeInput({ ...draft, id: task.id, title: "Edited" }),
+        );
+        expect(edited.task.gateScript).toBe("test -f ready");
+        if (outcome === "removed" || outcome === "vanished")
+          yield* fs.remove(checkout, { recursive: true });
+        yield* TestClock.adjust("61 seconds");
+        const work = yield* Deferred.await(due);
+        const running = yield* Effect.forkChild(work);
+        if (suspended) {
+          yield* Deferred.await(started);
+          if (outcome === "pause") yield* service.setEnabled({ id: task.id, enabled: false });
+          if (outcome === "edit")
+            yield* service.upsert(
+              yield* decodeInput({ ...draft, id: task.id, prompt: "New prompt" }),
+            );
+          if (outcome === "move") yield* Ref.set(owner, ProjectId.make("other"));
+          if (outcome === "interrupt") yield* Fiber.interrupt(running);
+          yield* Deferred.succeed(finish, undefined);
+        }
+        if (outcome !== "interrupt") yield* Fiber.join(running);
+        yield* work;
+        expect(yield* Ref.get(checks)).toEqual(
+          ["vanished", "policy", "removed"].includes(outcome) ? [] : [checkout],
+        );
+        expect(yield* Ref.get(sends)).toBe(launches);
+        const saved = (yield* service.list()).tasks[0];
+        expect(saved?.lastRunStatus).toBe(status);
+        if (bound) expect(saved?.nextRunAt).toBeNull();
+        if (outcome === "spawn") expect(saved?.lastRunError).toBe("The gate script could not run.");
+        if (outcome === "timeout") expect(saved?.lastRunError).toContain("timed out");
+        if (outcome === "removed") expect(saved?.lastRunError).toContain("checkout");
+        if (outcome === "deny") {
+          yield* service.runNow({ id: task.id }).pipe(Effect.result);
+          expect(yield* Ref.get(sends)).toBe(1);
+          expect(yield* Ref.get(checks)).toEqual([checkout]);
+          const cleared = yield* service.upsert(
+            yield* decodeInput({ ...draft, id: task.id, gateScript: null }),
+          );
+          expect(cleared.task.gateScript).toBeUndefined();
+        }
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeFileSystem.layer))),
 );

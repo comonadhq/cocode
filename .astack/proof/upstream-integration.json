@@ -294,6 +294,66 @@
     {
       "path": "packages/source-control-github/src/server/pullRequestReads.graphql.ts",
       "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/scheduledTaskDraft.test.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/scheduledTaskDraft.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/139_ScheduledTaskGateScript.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/web/src/components/settings/scheduledTasksSettings.logic.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "docs/user/project-settings.md",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "packages/contracts/src/scheduledTask.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.webhook.test.ts",
+      "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "docs/operations/release.md",
+      "obligation": "SYNC-TASK"
     }
   ],
   "domain": {

@@ -269,7 +269,7 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-const restartAfterInterruptedOnceRun = (accepted: boolean) =>
+const restartAfterInterruptedOnceRun = (accepted: boolean, gated = false) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const runAt = "2026-09-09T12:00:00.000Z";
@@ -286,6 +286,8 @@ const restartAfterInterruptedOnceRun = (accepted: boolean) =>
       runAt,
     );
     yield* sql`UPDATE scheduled_tasks SET last_run_at = ${startedAt} WHERE task_id = 'once-interrupted'`;
+    if (gated)
+      yield* sql`UPDATE scheduled_tasks SET gate_script = 'exit 1', next_run_at = NULL WHERE task_id = 'once-interrupted'`;
     if (accepted) {
       yield* sql`
         INSERT INTO orchestration_command_receipts
@@ -330,10 +332,20 @@ const restartAfterInterruptedOnceRun = (accepted: boolean) =>
 
     const [row] = yield* sql<{
       last_run_status: string;
+      last_run_error: string | null;
       next_run_at: string | null;
-    }>`SELECT last_run_status, next_run_at FROM scheduled_tasks WHERE task_id = 'once-interrupted'`;
+    }>`SELECT last_run_status, last_run_error, next_run_at FROM scheduled_tasks WHERE task_id = 'once-interrupted'`;
     return { launches: yield* Ref.get(launches), row };
   }).pipe(Effect.provide(SqlitePersistence.layerMemory));
+
+it.effect("a restart never repeats a completed gate for an interrupted one-time run", () =>
+  Effect.gen(function* () {
+    const { launches, row } = yield* restartAfterInterruptedOnceRun(false, true);
+    assert.deepEqual(launches, []);
+    assert.equal(row?.next_run_at, null);
+    assert.equal(row?.last_run_error, "Run was interrupted by a server restart.");
+  }),
+);
 
 it.effect("a one-time run a restart interrupted before dispatch still sends its prompt", () =>
   Effect.gen(function* () {

@@ -8,6 +8,13 @@ TEMPORARY: Node's `--build-sea` output for Linux arm64 cannot load on kernels wi
 
 `scripts/install.sh` is a public bootstrap at `https://code.comonad.co.uk/install.sh`. It installs the darwin-arm64, linux-x64, or linux-arm64 archive after checking `SHA256SUMS`, and it sends `COCODE_ACCESS_TOKEN` on those downloads. It rejects Intel Macs and musl Linux such as Alpine. `/releases/*` answers 401 without a Supabase access token. Installed desktop apps send that token on `/releases/desktop/*`.
 
+## Server recovery after migration 139
+
+Keep a verified backup before the upgrade. Use a forward fix after migration 139.
+The server in `v0.1.28` opens the upgraded database but ignores gate scripts. It can start tasks that should skip a run.
+Do not start an older CLI or desktop host on that database.
+Restore a verified pre-upgrade backup only after the owner approves the loss of subsequent changes.
+
 ## npm package
 
 `build_bundle` builds the version-matched `cocode.tgz` with `node scripts/build-npm-launcher.ts` and uploads it as the `npm-launcher` artifact. `publish_cli` publishes the `@comonad/cocode` package after `release`, and `deploy_web` waits for it. It checks out only what it needs to set up Node.js, downloads that exact upload by the artifact ID that `build_bundle` outputs (never by name), checks that the tarball version is the release version, and runs `npm publish` on the tarball. The package name comes from `BRAND_NPM_PACKAGE`. The npm package `cocode` belongs to someone else. The package holds only the launcher `scripts/npm-launcher/cocode.mjs`, which installs the `cocode` command.

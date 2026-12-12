@@ -35,7 +35,11 @@ import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as FileSystem from "effect/FileSystem";
+import * as ProcessRunner from "../processRunner.ts";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Exit from "effect/Exit";
 import * as Duration from "effect/Duration";
@@ -254,6 +258,7 @@ interface ScheduledTaskRow {
   readonly last_run_status: string;
   readonly last_run_error: string | null;
   readonly run_count: number;
+  readonly gate_script: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -453,6 +458,7 @@ const decodeRow = Effect.fnUntraced(
       lastRunStatus: row.last_run_status,
       lastRunError: row.last_run_error,
       runCount: row.run_count,
+      ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -516,6 +522,8 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
     // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
     // since stopped being a repository, still carry a worktree strategy. Selected tracked
@@ -591,6 +599,7 @@ export const layer = Layer.effect(
         last_run_status,
         last_run_error,
         run_count,
+        gate_script,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -633,6 +642,7 @@ export const layer = Layer.effect(
         last_run_status,
         last_run_error,
         run_count,
+        gate_script,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -680,6 +690,7 @@ export const layer = Layer.effect(
     const saveTask = (
       task: ScheduledTask,
       requireExisting: boolean,
+      updateGate: boolean,
       /** The schedule this save read, when it left the schedule unchanged. */
       keptSchedule: ScheduledTask["schedule"] | null,
       /** The thread this save unbinds; any other stored thread is kept. */
@@ -713,6 +724,7 @@ export const layer = Layer.effect(
           last_run_status,
           last_run_error,
           run_count,
+          gate_script,
           webhook_token,
           webhook_secret
         )
@@ -738,6 +750,7 @@ export const layer = Layer.effect(
           ${task.lastRunStatus},
           ${task.lastRunError},
           ${task.runCount},
+          ${task.gateScript ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -761,6 +774,8 @@ export const layer = Layer.effect(
           model_selection_json = excluded.model_selection_json,
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
+          gate_script = CASE WHEN ${updateGate ? 1 : 0} = 1 THEN excluded.gate_script
+            ELSE scheduled_tasks.gate_script END,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -829,6 +844,7 @@ export const layer = Layer.effect(
             trigger === "scheduled"
               ? sql`AND enabled = 1 AND created_at = ${task.createdAt}
               AND updated_at = ${task.updatedAt} AND next_run_at IS ${task.nextRunAt}
+              AND gate_script IS ${task.gateScript ?? null}
               AND last_run_at IS ${task.lastRunAt}`
               : sql``
           }
@@ -1093,6 +1109,102 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
+    const writeIfUnchanged = Effect.fn("ScheduledTaskService.writeIfUnchanged")(function* (
+      task: ScheduledTask,
+      write: Effect.Effect<boolean, ScheduledTaskError>,
+    ) {
+      return yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const [row] = yield* getRows(task.id);
+            if (row === undefined || !Equal.equals(yield* decodeRow(row), task)) return false;
+            return yield* write;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            isScheduledTaskError(cause)
+              ? cause
+              : taskError("Could not check the scheduled task.", { taskId: task.id, cause }),
+          ),
+        );
+    });
+
+    const gateCheckout = Effect.fn("ScheduledTaskService.gateCheckout")(function* (
+      task: ScheduledTask,
+    ) {
+      const unavailable = taskError("The scheduled checkout is unavailable.", { taskId: task.id });
+      if (Option.isNone(fileSystem)) return yield* unavailable;
+      const [project] = yield* sql<{ readonly workspace_root: string }>`
+        SELECT workspace_root FROM projection_projects
+        WHERE project_id = ${task.projectId} AND deleted_at IS NULL
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(() => unavailable),
+      );
+      if (project === undefined) return yield* unavailable;
+      let folder = project.workspace_root;
+      if (task.threadId !== null) {
+        const thread = yield* threadManagement
+          .getThreadShell(ThreadId.make(task.threadId))
+          .pipe(Effect.mapError(() => unavailable));
+        if (
+          thread === null ||
+          thread.deletedAt !== null ||
+          thread.archivedAt !== null ||
+          thread.projectId !== task.projectId
+        )
+          return yield* unavailable;
+        folder = thread.worktreePath ?? project.workspace_root;
+      } else if (task.workspaceStrategy.type === "existing_worktree") {
+        folder = task.workspaceStrategy.worktreePath;
+      } else if (task.workspaceStrategy.type !== "root") {
+        return yield* taskError("Choose an existing checkout before running a gate script.", {
+          taskId: task.id,
+        });
+      }
+      const info = yield* fileSystem.value.stat(folder).pipe(Effect.mapError(() => unavailable));
+      if (info.type !== "Directory") return yield* unavailable;
+      return folder;
+    });
+
+    const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
+      task: ScheduledTask,
+      script: string,
+    ) {
+      const denied = managedRuntimeModeDenial(managedPolicy.summary, "full-access");
+      if (denied !== undefined) return yield* taskError(denied, { taskId: task.id });
+      if (Option.isNone(processRunner))
+        return yield* taskError("This host cannot run gate scripts.", { taskId: task.id });
+      const cwd = yield* gateCheckout(task);
+      const shell = (yield* HostProcess.isWindows)
+        ? { command: "cmd.exe", args: ["/d", "/s", "/c", script] }
+        : { command: "/bin/sh", args: ["-c", script] };
+      if (!Equal.equals(yield* findTask(task.id), task)) return false;
+      const result = yield* processRunner.value
+        .run({
+          ...shell,
+          cwd,
+          timeout: "60 seconds",
+          timeoutBehavior: "timedOutResult",
+          maxOutputBytes: 4096,
+          outputMode: "truncate",
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("The gate script could not run.", { taskId: task.id, cause }),
+          ),
+        );
+      if (result.timedOut)
+        return yield* taskError("The gate script timed out.", { taskId: task.id });
+      if (result.code === null)
+        return yield* taskError("The gate script did not finish.", { taskId: task.id });
+      if (result.code !== 0) return false;
+      if ((yield* gateCheckout(task)) !== cwd)
+        return yield* taskError("The scheduled checkout changed.", { taskId: task.id });
+      return true;
+    });
+
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
       trigger: "scheduled" | "manual" | "webhook",
@@ -1168,6 +1280,36 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        let claimed = active;
+        const script = trigger === "scheduled" ? active.gateScript : undefined;
+        if (script !== undefined) {
+          const next = nextRunAt(active, startedAt);
+          const reserved = yield* writeIfUnchanged(
+            active,
+            sql`
+            UPDATE scheduled_tasks SET next_run_at = ${next}, updated_at = ${startedAtIso}
+            WHERE task_id = ${active.id} RETURNING task_id
+          `.pipe(
+              Effect.map((rows) => rows.length === 1),
+              Effect.mapError((cause) =>
+                taskError("Could not reserve the scheduled check.", { taskId: active.id, cause }),
+              ),
+            ),
+          );
+          if (!reserved) return { task: active, threadId: null, dispatchFailed: false };
+          claimed = { ...active, updatedAt: startedAtIso, nextRunAt: next };
+          yield* notifyChanged;
+          const gate = yield* Effect.result(checkGate(claimed, script));
+          if (Result.isFailure(gate) || !gate.success) {
+            yield* rescheduleMissedRun(
+              claimed,
+              DateTime.max(startedAt, yield* localNow),
+              "gate script did not pass",
+              Result.isFailure(gate) ? gate.failure.message : undefined,
+            );
+            return { task: claimed, threadId: null, dispatchFailed: false };
+          }
+        }
         // Reject queued deliveries after pause, same-id recreation or trigger changes.
         if (webhook !== undefined) {
           const reason =
@@ -1184,7 +1326,8 @@ export const layer = Layer.effect(
         }
 
         if (webhook === undefined) {
-          const started = yield* markRunning(active, startedAtIso, trigger);
+          const mark = markRunning(claimed, startedAtIso, trigger);
+          const started = yield* script === undefined ? mark : writeIfUnchanged(claimed, mark);
           if (!started) return { task: active, threadId: null, dispatchFailed: false };
         } else
           yield* sql
@@ -1283,9 +1426,11 @@ export const layer = Layer.effect(
             : yield* Effect.exit(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current provider, so it passes none.
-                sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  Effect.as(ThreadId.make(active.threadId)),
-                ),
+                sendBound(
+                  ThreadId.make(active.threadId),
+                  active.projectId,
+                  script === undefined ? 2 : 0,
+                ).pipe(Effect.as(ThreadId.make(active.threadId))),
               );
 
         const runSucceeded = result._tag === "Success";
@@ -1420,6 +1565,7 @@ export const layer = Layer.effect(
                     THEN ${runError} ELSE last_run_error END`
             }
         WHERE task_id = ${task.id}
+          AND updated_at = ${task.updatedAt}
           AND next_run_at IS ${task.nextRunAt}
           AND last_run_at IS ${task.lastRunAt}
         RETURNING task_id
@@ -1526,6 +1672,7 @@ export const layer = Layer.effect(
                     ? Option.some(slot)
                     : Option.none();
               const retry =
+                task.gateScript === undefined &&
                 Option.isSome(retryAt) &&
                 Option.isSome(startedAt) &&
                 (yield* sql`
@@ -1688,6 +1835,8 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const existingTask = yield* findTask(id);
+      const gateScript =
+        input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
       const threadMode = resolveThreadMode(input, existingTask);
       const keptThreadId =
         input.threadId ?? (input.unbindThread === true ? null : (existingTask?.threadId ?? null));
@@ -1814,10 +1963,12 @@ export const layer = Layer.effect(
         lastRunStatus: existingTask?.lastRunStatus ?? "never",
         lastRunError: existingTask?.lastRunError ?? null,
         runCount: existingTask?.runCount ?? 0,
+        ...(gateScript == null ? {} : { gateScript }),
       };
       yield* saveTask(
         task,
         input.requireExisting === true,
+        input.gateScript !== undefined,
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,

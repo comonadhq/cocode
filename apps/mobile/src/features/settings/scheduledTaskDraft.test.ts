@@ -10,6 +10,7 @@ import {
 import {
   changeDraftProject,
   editDraft,
+  hasScheduledTaskDraftChanges,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
@@ -150,6 +151,12 @@ describe("scheduled task worktree base", () => {
     lastRunError: null,
     runCount: 0,
   } satisfies ScheduledTask;
+
+  it("treats clearing a saved gate as an unsaved edit", () => {
+    const draft = editDraft({ ...rootTask, gateScript: "test -f ready" });
+    expect(draft.gateScript).toBe("test -f ready");
+    expect(hasScheduledTaskDraftChanges(draft, { ...draft, gateScript: "" })).toBe(true);
+  });
 
   it("clears the old project's base branch and checkout when the project changes", () => {
     const other = ProjectId.make("other");

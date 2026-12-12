@@ -57,6 +57,15 @@ Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desk
 - **Destination**: Choose **New thread each run**, **One thread (continue conversation)**, or **One thread (fresh session each run)** (enabled shared context stays available). Deleting a target thread deletes tasks bound to it; archiving a target thread causes runs to fail (settle it instead).
 - **Controls**: Edit, pause, resume, run now (except webhook tasks), or delete from the list.
 
+### Check a condition before a scheduled run
+
+Choose the project folder, an existing checkout or a thread. Enter a trusted shell command in **Gate script**.
+For example, use `test -f ready` on macOS to start the agent only when the checkout contains a file named `ready`.
+
+The environment runs the command before each scheduled start. Exit code 0 permits the run. Any other exit code skips that occurrence.
+An unavailable checkout, a policy restriction or a timeout after 60 seconds stops the run and reports an error.
+**Run now** and webhook deliveries bypass the check. Clear the field and save to remove the check.
+
 ### Webhook automations
 
 Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). A public URL requires a [CoCode Connect](./remote-access.md) tunnel; click **Rotate** to invalidate and replace the URL.
