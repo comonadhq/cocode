@@ -25,7 +25,9 @@
     "apps/web/src/components/ChatView.popout.browser.test.tsx",
     "apps/server/src/orchestration-v2/BackgroundCompaction.test.ts",
     "packages/provider-pi/src/server/adapter.test.ts",
-    "packages/provider-opencode/src/server/adapter.test.ts"
+    "packages/provider-opencode/src/server/adapter.test.ts",
+    "apps/server/src/mcp/linkOrigin.test.ts",
+    "apps/web/src/components/Sidebar.drag.test.ts"
   ],
   "links": [
     {
@@ -120,6 +122,10 @@
         "sync-pi-compact",
         "sync-opencode-compact"
       ]
+    },
+    {
+      "criterion": "SYNC-GROUP",
+      "controls": ["sync-group-agents", "sync-group-order"]
     }
   ]
 }

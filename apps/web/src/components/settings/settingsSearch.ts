@@ -574,6 +574,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["experiments beta share guest invite link teammate watch cocode connect tunnel"],
   },
   {
+    id: "thread-groups",
+    title: "Thread groups",
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: ["experiments beta group related threads sidebar machines"],
+  },
+  {
     id: "linked-environments-beta",
     title: "Linked environments",
     to: "/settings/labs",

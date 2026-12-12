@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ThreadHandoff,
   type OrchestratorMcpImportedMessage,
   type ProjectId,
+  type ThreadGroup,
   type ThreadHandoffOption,
   type ThreadHandoffProjectChoice,
   type ThreadId,
@@ -113,6 +114,12 @@ const STILL_FENCED =
 
 const BACKGROUND_WORK_PENDING =
   "This thread still has background work. Let it finish or stop the thread before moving it.";
+
+// Older peers reject `group` during parameter validation. The thread then moves without its group.
+const GROUP_REFUSAL =
+  /^Invalid parameters for tool 'cocode_thread_import': Unknown arguments? (?:"[^"]+", )*"group"(?:, "[^"]+")*\. Accepted arguments: /;
+const refusesGroup = (failure: { readonly code: string; readonly message: string }) =>
+  failure.code === "invalid_request" && GROUP_REFUSAL.test(failure.message);
 
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({ reason: "failed", message: cause.message, cause });
@@ -477,28 +484,40 @@ const make = Effect.gen(function* () {
           ),
         );
       const attachmentId = yield* upload(scope, handoff.environmentId, packed);
-      const importThere = forwarding
-        .call(scope, PeerThreadImportToolkit.tools.cocode_thread_import, handoff.environmentId, {
-          source: {
-            environmentId: hereId,
-            threadId,
-            handoffId: handoff.handoffId,
-          },
-          projectId,
-          title: thread.title,
-          modelSelection: thread.modelSelection,
-          runtimeMode,
-          interactionMode: thread.interactionMode,
-          messages: yield* conversation(threadId),
-          continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
-          bundle: {
-            attachmentId,
-            branch: packed.branch,
-            tip: packed.tip,
-            snapshot: packed.snapshot,
-          },
-        })
-        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
+      const importArgs = {
+        source: {
+          environmentId: hereId,
+          threadId,
+          handoffId: handoff.handoffId,
+        },
+        projectId,
+        title: thread.title,
+        modelSelection: thread.modelSelection,
+        runtimeMode,
+        interactionMode: thread.interactionMode,
+        messages: yield* conversation(threadId),
+        continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
+        bundle: {
+          attachmentId,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        },
+      };
+      const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
+        forwarding
+          .call(
+            scope,
+            PeerThreadImportToolkit.tools.cocode_thread_import,
+            handoff.environmentId,
+            args,
+          )
+          .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
+      const importThere = thread.group
+        ? importWith({ ...importArgs, group: thread.group }).pipe(
+            Effect.catchIf(refusesGroup, () => importWith(importArgs)),
+          )
+        : importWith(importArgs);
       // Persist the fence before sending an import whose reply may be lost.
       if (handoff.confirmingImport !== true) {
         yield* setHandoff(

@@ -1,3 +1,5 @@
+import { formatModelSlugName } from "@cocode/shared/model";
+import type { ThreadGroupRow } from "@cocode/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
@@ -892,6 +894,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 });
 
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
+  readonly outline?: ThreadGroupRow | undefined;
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListV2Variant;
   readonly hasQueuedMessages?: boolean;
@@ -1033,10 +1036,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     hasQueuedMessages: props.hasQueuedMessages === true,
     regeneratingTitle: isRegeneratingTitle,
   });
-  const rowAccessibilityLabel =
+  const threadAccessibilityLabel =
     hostPressure === null
       ? baseAccessibilityLabel
       : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const rowAccessibilityLabel = props.outline?.heading
+    ? `${props.outline.heading}, ${threadAccessibilityLabel}`
+    : threadAccessibilityLabel;
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1516,7 +1522,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? {
           instance: providerInstance,
           iconUrl: providerIconUrl,
-          nameLabel: providerNameLabel,
+          nameLabel: props.outline?.differences.model
+            ? formatModelSlugName(thread.modelSelection.model)
+            : providerNameLabel,
         }
       : null,
     subagents: thread.runningSubagentCount ?? 0,
@@ -1563,7 +1571,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
-      layout={rowLayout}
+      layout={props.outline?.differences.layout ?? rowLayout}
       error={
         showsError
           ? {
@@ -1611,7 +1619,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     />
   );
 
-  const fadedCardContent = recede ? (
+  const fadedCardContent = props.outline ? (
+    <View>
+      {props.outline.heading ? (
+        <Text
+          className={cn(
+            "mb-2 font-cocode-medium text-sm",
+            selected
+              ? selectedThreadRowColors.foregroundClassName
+              : rowAppearance.foregroundClassName,
+          )}
+          numberOfLines={1}
+        >
+          {props.outline.heading}
+        </Text>
+      ) : null}
+      <View className="ml-1 border-l border-border-subtle pl-3">
+        {recede ? <View style={{ opacity: 0.55 }}>{cardContent}</View> : cardContent}
+        {snoozedRow && props.snoozeWakeLabelText ? (
+          <Text className={cn("text-xs", rowItemContent.tone.text)}>
+            {props.snoozeWakeLabelText}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  ) : recede ? (
     <View style={{ opacity: 0.55 }}>{cardContent}</View>
   ) : (
     cardContent
@@ -1625,7 +1657,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     }
   };
   const rowContent = (close: () => void) =>
-    variant === "card" ? (
+    variant === "card" || props.outline ? (
       <RowPressable
         key={`${thread.environmentId}:${thread.id}`}
         interactionClassName={rowAppearance.interactionClassName}

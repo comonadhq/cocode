@@ -40,7 +40,17 @@ If CoCode reports a missing workspace, choose **Choose folder** to select a fold
 
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
-While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+On web and desktop, drag a thread in **Active** to change its position. Threads in a group stay in **Active** or **Pinned** while they run.
+
+### Group related threads
+
+Turn on **Settings → Labs → Thread groups** on each machine you want to include. Groups can span projects and machines. Turning the setting off hides that machine’s groups and prevents group changes. Turn it back on to see the same memberships.
+
+On web or desktop, select one or more threads in the sidebar. Open the selection menu and choose **Add to group**. Choose an existing group or enter a new name. Use **Remove from group** for one thread or **Ungroup threads** from the group menu for all members.
+
+Use **New thread in group** to start a separate draft. A fork or a thread that your agent starts joins its parent’s group. If the parent has no group, CoCode creates one for both threads. Side chats and subagents stay separate. Agents can also read and change groups.
+
+The pull request count shows how many listed threads have a pull request. **Pin group** pins the threads under that heading. **Unpin group** also unpins members in other projects and snoozed members. Those threads stay snoozed.
 
 ### Group threads by project on mobile
 

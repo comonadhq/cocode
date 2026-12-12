@@ -1286,6 +1286,282 @@
     {
       "path": "packages/shared/src/orchestrationV2Timeline.ts",
       "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadArrangementSheet.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadOrder.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/state/threads.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/McpInvocationContext.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/linkOrigin.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/spawnGroup.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/handlers.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/tools.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadForkService.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadImportService.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/ProviderReplayHarness.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadGroups.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadGroups.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/ThreadHandoff.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.drag.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.drag.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.motion.browser.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.motion.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.pointer.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/ThreadGroupDialog.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSend.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/chat/useMultipleModelSend.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarListMarkers.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadGroup.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/threadGroup.logic.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/contextMenuFallback.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/hooks/useHandleNewThread.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/hooks/useHandleNewThread.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/lib/draftThreadGroup.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/state/entities.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "apps/web/src/state/threads.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/package.json",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/commands.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/commands.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/models.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommands.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadGroups.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadInbox.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadInbox.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadShell.test.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadShell.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSort.ts",
+      "obligation": "SYNC-GROUP"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "SYNC-GROUP"
     }
   ],
   "domain": {
@@ -1348,7 +1624,8 @@
         "SYNC-OWNER",
         "SYNC-STOP",
         "SYNC-POPOUT",
-        "SYNC-COMPACTION"
+        "SYNC-COMPACTION",
+        "SYNC-GROUP"
       ]
     }
   },

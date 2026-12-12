@@ -6,6 +6,8 @@ import {
   CommandId,
   ContextTransferId,
   EnvironmentId,
+  MessageId,
+  OrchestratorMcpThreadListResult,
   NodeId,
   type OrchestrationV2Run,
   ProjectId,
@@ -13,8 +15,13 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type ThreadGroup,
 } from "@cocode/contracts";
+import * as Schema from "effect/Schema";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { McpSchema, McpServer } from "effect/ai";
@@ -44,6 +51,7 @@ import * as SourceControlRepositoryService from "../sourceControl/SourceControlR
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as SpawnGroup from "./spawnGroup.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
@@ -70,7 +78,7 @@ const layerOrchestrator = Layer.mergeAll(
   ProviderReplayHarness.layerWithRegistry(
     { name: "link-origin" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    { databaseLayer: layerDatabase, runEffectWorker: false, threadGroupsEnabled: true },
   ),
 );
 const layerOrchestration = ThreadManagement.layer.pipe(
@@ -244,6 +252,8 @@ const call = (
     Effect.provideService(McpSchema.McpServerClient, mcpClient),
   );
 
+const decodeThreadList = Schema.decodeUnknownSync(OrchestratorMcpThreadListResult);
+
 const failureCode = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
   return result.isError === true && text?.type === "text"
@@ -399,6 +409,240 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       const read = yield* call(laptop, "cocode_thread_read", { threadId: users });
       assert.equal(read.isError, false);
     }),
+  );
+
+  it.effect(
+    "[control:sync-group-agents] thread groups reach agents only while the Labs setting is on",
+    () =>
+      Effect.gen(function* () {
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const parent = ThreadId.make("thread:groups-parent");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:groups-parent"),
+          threadId: parent,
+          projectId,
+          title: "Ship the importer",
+          modelSelection: { instanceId, model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("start:groups-parent"),
+          threadId: parent,
+          messageId: MessageId.make("message:groups-parent"),
+          text: "Split the work.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const agent = (threadGroups: boolean): McpInvocationContext.McpInvocationScope => ({
+          environmentId: EnvironmentId.make("environment:box"),
+          requestNamespace: "session:groups-parent",
+          thread: {
+            threadId: parent,
+            providerSessionId: "session",
+            providerInstanceId: instanceId,
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 0,
+          threadGroups,
+        });
+        const groupOf = (threadId: ThreadId) =>
+          projections.getThreadShell(threadId).pipe(Effect.map((shell) => shell?.group ?? null));
+        const listed = (scope: McpInvocationContext.McpInvocationScope) =>
+          call(scope, "cocode_thread_list", { allProjects: true }).pipe(
+            Effect.map((result) => {
+              const list = decodeThreadList(result.structuredContent);
+              const thread = list.threads.find((item) => item.threadId === parent);
+              assert.isDefined(thread);
+              return thread;
+            }),
+          );
+        const offered = (scope: McpInvocationContext.McpInvocationScope) =>
+          McpServer.McpServer.pipe(
+            Effect.map((server) =>
+              server.tools
+                .filter(
+                  ({ annotations }) =>
+                    Context.getOrUndefined(
+                      annotations,
+                      McpSchema.EnabledWhen,
+                    )?.(mcpClient.initializePayload) !== false,
+                )
+                .map(({ tool }) => tool),
+            ),
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          );
+
+        const whileOff = yield* offered(agent(false));
+        assert.isTrue(whileOff.some((tool) => tool.name === "cocode_thread_organize"));
+        assert.deepEqual(
+          whileOff
+            .filter((tool) =>
+              /group/i.test(JSON.stringify([tool.name, tool.description, tool.inputSchema])),
+            )
+            .map((tool) => tool.name),
+          [],
+        );
+        const direct = yield* call(agent(false), "cocode_thread_group", {
+          action: "group",
+          group: { id: "sneaky", name: "Sneaky" },
+        }).pipe(Effect.flip);
+        assert.include(String(direct), "not found");
+        const offRetry = { clientRequestId: "launched-while-off" };
+        const ungrouped = yield* launch(agent(false), "Launched while off", offRetry);
+        assert.equal(yield* groupOf(ungrouped), null);
+        assert.equal(yield* groupOf(parent), null);
+        let commands = 0;
+        const setGroup = (
+          threadId: ThreadId,
+          group: { readonly id: string; readonly name: string } | null,
+        ) =>
+          orchestrator.dispatch({
+            type: "thread.group.set",
+            commandId: CommandId.make(`groups-test:${commands++}`),
+            threadId,
+            group,
+          });
+
+        assert.isTrue(
+          (yield* offered(agent(true))).some((tool) => tool.name === "cocode_thread_group"),
+        );
+        const retry = { clientRequestId: "first-worker" };
+        const first = yield* launch(agent(true), "First worker", retry);
+        const group = yield* groupOf(parent);
+        assert.equal(group?.name, "Ship the importer");
+        assert.deepEqual(yield* groupOf(first), group);
+        assert.deepEqual(yield* groupOf(yield* launch(agent(true), "Second worker")), group);
+        assert.deepEqual((yield* listed(agent(true))).group, group);
+
+        assert.equal(yield* launch(agent(true), "Launched while off", offRetry), ungrouped);
+        assert.equal(yield* groupOf(ungrouped), null);
+        yield* setGroup(first, null);
+        assert.equal(yield* launch(agent(true), "First worker", retry), first);
+        assert.equal(yield* groupOf(first), null);
+        const moved = { id: "moved", name: "Moved" };
+        yield* setGroup(parent, moved);
+        assert.equal(yield* launch(agent(true), "First worker", retry), first);
+        assert.equal(yield* groupOf(first), null);
+
+        yield* setGroup(parent, null);
+        yield* setGroup(first, group);
+        const later = yield* launch(agent(true), "Later worker");
+        const fresh = yield* groupOf(parent);
+        assert.isNotNull(fresh);
+        assert.notEqual(fresh?.id, group?.id);
+        assert.deepEqual(yield* groupOf(later), fresh);
+        assert.deepEqual(yield* groupOf(first), group);
+
+        yield* setGroup(parent, null);
+        const raced = yield* Effect.all(
+          [launch(agent(true), "Racing worker A"), launch(agent(true), "Racing worker B")],
+          { concurrency: "unbounded" },
+        );
+        const shared = yield* groupOf(parent);
+        assert.isNotNull(shared);
+        assert.notEqual(shared?.id, fresh?.id);
+        assert.deepEqual(yield* Effect.forEach(raced, groupOf), [shared, shared]);
+        assert.deepEqual(yield* groupOf(later), fresh);
+
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        let joins = 0;
+        const linked = (join: Effect.Effect<void, string>) =>
+          SpawnGroup.groupSpawnedThread(
+            agent(true),
+            threads,
+            parent,
+            () => Effect.suspend(() => (joins++, join)),
+            "environment:laptop:thread:remote",
+          );
+        yield* linked(Effect.void);
+        yield* linked(Effect.void);
+        assert.equal(joins, 1);
+        yield* setGroup(parent, null);
+        yield* SpawnGroup.groupSpawnedThread(
+          agent(true),
+          threads,
+          parent,
+          () => Effect.fail("unsupported"),
+          "environment:laptop:thread:old-peer",
+        );
+        assert.equal(yield* groupOf(parent), null);
+        const asked = yield* Deferred.make<void>();
+        const refusal = yield* Deferred.make<void, string>();
+        const refused = yield* SpawnGroup.groupSpawnedThread(
+          agent(true),
+          threads,
+          parent,
+          () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Deferred.await(refusal))),
+          "environment:laptop:thread:slow-peer",
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(asked);
+        const beside = yield* launch(agent(true), "Worker beside a refusal");
+        yield* Deferred.fail(refusal, "unsupported");
+        yield* Fiber.join(refused);
+        assert.isNotNull(yield* groupOf(parent));
+        assert.deepEqual(yield* groupOf(beside), yield* groupOf(parent));
+        yield* setGroup(parent, null);
+        const askedAgain = yield* Deferred.make<void>();
+        const refusalAgain = yield* Deferred.make<void, string>();
+        const claimed = yield* Deferred.make<void>();
+        const replied = yield* Deferred.make<void>();
+        const slowToReply: typeof threads = {
+          ...threads,
+          dispatch: (command) =>
+            threads
+              .dispatch(command)
+              .pipe(
+                Effect.tap(() =>
+                  command.commandId.endsWith("late-claim")
+                    ? Deferred.succeed(claimed, undefined).pipe(
+                        Effect.andThen(Deferred.await(replied)),
+                      )
+                    : Effect.void,
+                ),
+              ),
+        };
+        const refusedAgain = yield* SpawnGroup.groupSpawnedThread(
+          agent(true),
+          threads,
+          parent,
+          () =>
+            Deferred.succeed(askedAgain, undefined).pipe(
+              Effect.andThen(Deferred.await(refusalAgain)),
+            ),
+          "environment:laptop:thread:slow-peer-again",
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(askedAgain);
+        let joinedGroup: ThreadGroup | undefined;
+        const lateClaim = yield* SpawnGroup.groupSpawnedThread(
+          agent(true),
+          slowToReply,
+          parent,
+          (group) => Effect.sync(() => void (joinedGroup = group)),
+          "environment:laptop:thread:late-claim",
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(claimed);
+        yield* Deferred.fail(refusalAgain, "unsupported");
+        yield* Fiber.join(refusedAgain);
+        yield* Deferred.succeed(replied, undefined);
+        yield* Fiber.join(lateClaim);
+        assert.isDefined(joinedGroup);
+        assert.deepEqual(yield* groupOf(parent), joinedGroup);
+        yield* setGroup(parent, shared);
+
+        assert.isFalse("group" in (yield* listed(agent(false))));
+        assert.deepEqual(yield* groupOf(parent), shared);
+      }),
   );
 
   it.effect("is not fenced when the link has full access, but still says where it came from", () =>

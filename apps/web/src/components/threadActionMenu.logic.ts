@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@cocode/contracts";
+import type { ContextMenuItem, ThreadGroup } from "@cocode/contracts";
 import type { SnoozePreset } from "@cocode/client-runtime/state/thread-settled";
 
 export type ThreadActionMenuId =
@@ -18,6 +18,7 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | GroupMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -31,6 +32,8 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete";
+
+export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
 
 export type DraftActionMenuId =
   | "copy"
@@ -79,6 +82,8 @@ export interface ThreadActionMenuState {
   readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
+  readonly grouped?: boolean;
+  readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly projectFilter: {
     readonly label: string;
@@ -145,6 +150,48 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsnooze" ||
     action.startsWith("snooze:")
   );
+}
+
+export function buildGroupMenuItems(state: {
+  readonly grouped: boolean;
+  readonly groups: ReadonlyArray<ThreadGroup>;
+  readonly disabled?: boolean;
+}): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
+  const { grouped, groups } = state;
+  const lock = state.disabled ? { disabled: true } : {};
+  return [
+    groups.length === 0
+      ? {
+          id: "group",
+          label: grouped ? "Move to group…" : "Add to group…",
+          icon: "list-tree",
+          ...lock,
+        }
+      : {
+          id: "groups",
+          label: grouped ? "Move to group" : "Add to group",
+          icon: "list-tree",
+          ...lock,
+          children: [
+            ...groups.map((group) => ({
+              id: `group:${group.id}` as const,
+              label: group.name,
+              ...lock,
+            })),
+            { id: "group", label: "New group…", separatorBefore: true, ...lock },
+          ],
+        },
+    ...(grouped
+      ? [
+          {
+            id: "ungroup" as const,
+            label: "Remove from group",
+            icon: "ungroup",
+            ...lock,
+          },
+        ]
+      : []),
+  ];
 }
 
 export function buildThreadActionMenuItems(
@@ -218,6 +265,9 @@ export function buildThreadActionMenuItems(
                 ],
               },
         ]
+      : []),
+    ...(state.grouped !== undefined
+      ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] })
       : []),
     {
       id: "rename",

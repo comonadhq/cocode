@@ -72,6 +72,13 @@ export function SettingsLabsRouteScreen() {
           description="Prepare a shorter context while Codex, Claude, Pi, or OpenCode 1.x works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
         />
         <MachineBetaSection
+          title="Thread groups"
+          icon="square.grid.2x2"
+          capability="threadGroups"
+          setting="threadGroupsEnabled"
+          description="Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop."
+        />
+        <MachineBetaSection
           title="MCP gateway"
           icon="link"
           capability="agentMcpSettings"
@@ -291,6 +298,7 @@ type MachineBetaSetting =
   | "linkedEnvironmentsEnabled"
   | "fastWorktreeCheckout"
   | "backgroundCompactionEnabled"
+  | "threadGroupsEnabled"
   | "mcpGatewayEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
@@ -304,6 +312,7 @@ function MachineBetaSection({
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
   readonly capability:
+    | "threadGroups"
     | "peerLinks"
     | "fastWorktreeCheckout"
     | "agentMcpSettings"

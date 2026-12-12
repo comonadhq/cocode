@@ -97,6 +97,20 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.flatMap((scope) =>
+    scope.threadGroups === true
+      ? Effect.void
+      : Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "Thread groups is off on this machine. The user can turn it on in its Settings → Labs.",
+          }),
+        ),
+  ),
+);
+
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   send_to_user: McpToolAccess.actsAsCaller(({ message }) =>
     Effect.succeed({ sentMessage: message, message: "Shown in this thread." }),
@@ -475,6 +489,34 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         sequence: result.sequence,
         ...(input.action === "archive" ? { sharedHistory: localSharedHistoryOutcome } : {}),
       };
+    }),
+  ),
+  cocode_thread_group: writesThread((input) =>
+    Effect.gen(function* () {
+      yield* threadGroupsOn;
+      const { threads, projection } = yield* readThread(input.threadId);
+      const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
+      const current = projection.thread.group ?? null;
+      if (input.action === "group" && !input.group) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "group requires `group` with an id and name.",
+        });
+      }
+      if (input.action === "group" && current !== null && current.id !== input.group?.id) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Thread is already in the group "${current.name}" (${current.id}). Use ungroup first to move it.`,
+        });
+      }
+      const result = yield* threads
+        .dispatch(
+          input.action === "group" && input.group
+            ? { ...common, type: "thread.group.set", group: input.group, expectedGroup: current }
+            : { ...common, type: "thread.group.set", group: null, expectedGroup: current },
+        )
+        .pipe(Effect.mapError(dispatchFailure));
+      return { sequence: result.sequence };
     }),
   ),
 });

@@ -43,6 +43,8 @@ describe("buildThreadActionMenuItems", () => {
       const items = buildThreadActionMenuItems({
         ...baseState,
         canOperate: false,
+        grouped: reversed,
+        groups: [{ id: "one", name: "One" }],
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
@@ -52,6 +54,8 @@ describe("buildThreadActionMenuItems", () => {
             "unpin",
             "unsettle",
             "unsnooze",
+            "groups",
+            "ungroup",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -62,12 +66,21 @@ describe("buildThreadActionMenuItems", () => {
             "pin",
             "settle",
             "snooze",
+            "groups",
             "rename",
             "regenerate-title",
             "auto-settle",
             "archive",
             "delete",
           ];
+      expect(
+        items
+          .find((item) => item.id === "groups")
+          ?.children?.map((entry) => [entry.id, entry.disabled]),
+      ).toEqual([
+        ["group:one", true],
+        ["group", true],
+      ]);
       expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(expected);
       expect(
         items.find((item) => item.id === "snooze")?.children?.every((child) => child.disabled) ??
