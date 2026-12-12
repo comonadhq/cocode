@@ -597,7 +597,7 @@ describe("Pi skill references", () => {
         { name: "skill:beta", source: "skill", sourceInfo: { path: beta } },
       ]);
       const text =
-        "Please use the $alpha philosophy, then $beta and $alpha\n```ts\n  const x = 1;\n```";
+        "Please use the $alpha philosophy，＄beta。 And $alpha.\n```ts\n  const x = 1;\n```";
       const images = [{ type: "image", data: "fixture" }];
       const result = await hook({ text, images }, { ui: { notify: assert.fail } });
       assert.equal(result?.action, "transform");
@@ -606,6 +606,13 @@ describe("Pi skill references", () => {
       assert.equal(result?.text.split("BETA_INSTRUCTIONS").length, 2);
       assert.include(result?.text ?? "", `References are relative to ${directory}.`);
       assert.strictEqual(result?.images, images);
+      const punctuation = await hook(
+        { text: "Use $beta, then continue" },
+        { ui: { notify: assert.fail } },
+      );
+      assert.include(punctuation?.text ?? "", "BETA_INSTRUCTIONS");
+      const fullWidthOnly = await hook({ text: "＄beta" }, { ui: { notify: assert.fail } });
+      assert.include(fullWidthOnly?.text ?? "", "BETA_INSTRUCTIONS");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
     }
@@ -614,14 +621,20 @@ describe("Pi skill references", () => {
   it("leaves unknown references and native skill commands for Pi", async () => {
     const hook = await loadInputHook([
       { name: "skill:alpha", source: "skill", sourceInfo: { path: "/unused" } },
+      ...["40mn", "1bn", "50-100k"].map((name) => ({
+        name: "skill:" + name,
+        source: "skill",
+        sourceInfo: { path: "/unused" },
+      })),
     ]);
     for (const text of [
       "Explain $HOME",
+      "The budget is $40mn, then £1bn or $50-100k.",
       "/skill:alpha use $alpha",
       "Hello",
       "$missing",
-      "Use $alpha, then continue",
       "Use ($alpha)",
+      "Use the formula $alpha$ here.",
     ]) {
       assert.isUndefined(await hook({ text }, { ui: { notify: assert.fail } }));
     }

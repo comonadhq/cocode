@@ -210,7 +210,8 @@
     "apps/web/src/components/files/epubMedia.test.ts",
     "apps/web/src/components/files/EpubViewer.browser.test.tsx",
     "packages/shared/src/filePreview.test.ts",
-    "packages/shared/src/delimitedPreview.test.ts"
+    "packages/shared/src/delimitedPreview.test.ts",
+    "apps/server/src/provider/Drivers/ClaudeSkillDispatch.test.ts"
   ],
   "links": [
     {
@@ -880,7 +881,7 @@
     },
     {
       "criterion": "SYNC-SKILL-NAMES",
-      "controls": ["sync-skill-names-53325"]
+      "controls": ["sync-skill-names-53325", "sync-skill-names-52166"]
     }
   ]
 }

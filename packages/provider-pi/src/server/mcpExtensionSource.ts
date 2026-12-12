@@ -1,6 +1,8 @@
 // No CoCode imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { COCODE_ORCHESTRATION_INSTRUCTIONS } from "@cocode/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@cocode/provider-core/server/runtimeInstructions";
+import { SKILL_TRAILING_PUNCTUATION, SKILL_AMOUNT } from "@cocode/shared/composerInlineTokens";
+import { SCRIPT_PUNCTUATION } from "@cocode/shared/markdownLinks";
 import { LEGACY_PI_MCP_HIDDEN_PREFIX } from "@cocode/shared/legacyNames";
 
 export const PI_MCP_PUBLIC_PREFIX = "mcp__cocode__";
@@ -35,6 +37,9 @@ const EXTENSION_PATH_ENV = ${JSON.stringify(COCODE_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(COCODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_COCODE_SERVICE_TIER_COMMAND)};
+const PI_SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=^|\s|${SCRIPT_PUNCTUATION.source})\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
+const PI_SKILL_TRAILING_PUNCTUATION = new Set(${JSON.stringify([...SKILL_TRAILING_PUNCTUATION])});
+const PI_CURRENCY_NAME_PATTERN = new RegExp(${JSON.stringify(`^${SKILL_AMOUNT}(?:-${SKILL_AMOUNT})?$`)});
 const PREPARED_COMPACTION_COMMAND = ${JSON.stringify(PI_COCODE_PREPARED_COMPACTION_COMMAND)};
 const COMPACTION_POINT_STATUS = ${JSON.stringify(PI_COCODE_COMPACTION_POINT_STATUS)};
 const COMPACTION_POINT_COMMAND = ${JSON.stringify(PI_COCODE_COMPACTION_POINT_COMMAND)};
@@ -282,14 +287,17 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!event.text.includes("$")) return;
+    if (!/\\p{Sc}/u.test(event.text)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
-    for (const match of event.text.matchAll(/(^|\\s)\\$([^\\s]+)(?=\\s|$)/g)) {
-      const name = match[2];
-      if (name === undefined || seen.has(name)) continue;
+    for (const match of event.text.matchAll(PI_SKILL_MENTION_PATTERN)) {
+      const token = match[1] ?? "";
+      let end = token.length;
+      while (end > 0 && PI_SKILL_TRAILING_PUNCTUATION.has(token.charAt(end - 1))) end--;
+      const name = token.slice(0, end);
+      if (name === "" || seen.has(name) || PI_CURRENCY_NAME_PATTERN.test(name)) continue;
       const command = commands.find((candidate) => candidate.name === "skill:" + name);
       if (command === undefined) continue;
       seen.add(name);

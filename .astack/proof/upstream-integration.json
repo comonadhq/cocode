@@ -4378,6 +4378,38 @@
     {
       "path": "apps/web/src/composer-logic.ts",
       "obligation": "SYNC-SUGGESTIONS"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkillDispatch.test.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/skills.test.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/skills.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/provider-grok/src/server/skills.test.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/provider-grok/src/server/skills.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/shared/src/inlineSkills.test.ts",
+      "obligation": "SYNC-SKILL-NAMES"
+    },
+    {
+      "path": "packages/shared/src/inlineSkills.ts",
+      "obligation": "SYNC-SKILL-NAMES"
     }
   ],
   "domain": {
