@@ -17,7 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import * as Fiber from "effect/Fiber";
+import type { UsageRefreshReason } from "@cocode/provider-core/server/snapshot";
 import * as FiberHandle from "effect/FiberHandle";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -322,7 +322,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     Effect.flatMap((state) => options.stampIdentity(state.draft)),
   );
 
-  const usageRead = yield* FiberHandle.make();
+  const usageRead = yield* FiberHandle.make<void, never>();
   const republish = yield* Deferred.make<Effect.Effect<ServerProvider>>();
   const scope = yield* Effect.scope;
   const republishWithHealthCheck = Deferred.await(republish).pipe(
@@ -356,27 +356,28 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (yield* applyProbedUsage(probed, revision)) yield* republishInBackground;
   });
   const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (
-    source: "health-check" | "session-start" | "explicit",
+    source: "health-check" | "session-start" | UsageRefreshReason,
   ) {
     const probeUsage = options.probeUsage;
     if (!settings.enabled || !probeUsage || (yield* PublishingUsage)) return;
+    if (source === "access-change") usageAccountRevision++;
     const revision = usageAccountRevision;
     const { draft } = yield* SubscriptionRef.get(metadata);
     if (!draft.installed || draft.auth.status === "unauthenticated") return;
     const now = yield* Clock.currentTimeMillis;
     if (
-      source === "health-check" &&
+      (source === "health-check" || source === "automatic") &&
       lastUsageReadAt !== undefined &&
       now - lastUsageReadAt < USAGE_REFRESH_INTERVAL_MS
     ) {
       return;
     }
     lastUsageReadAt = now;
-    const read = yield* FiberHandle.run(usageRead, readUsage(probeUsage, revision), {
-      onlyIfMissing: source !== "explicit",
+    yield* FiberHandle.run(usageRead, readUsage(probeUsage, revision), {
+      onlyIfMissing: source !== "access-change",
       startImmediately: false,
     });
-    if (source === "explicit") yield* Fiber.await(read);
+    if (source === "manual" || source === "access-change") yield* FiberHandle.awaitEmpty(usageRead);
   });
   const resetUsage = Effect.gen(function* () {
     usageAccountRevision += 1;
@@ -690,7 +691,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot, refreshUsage: refreshUsage("explicit") },
+    snapshot: {
+      ...managed,
+      getSnapshot,
+      refreshUsage,
+    },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,

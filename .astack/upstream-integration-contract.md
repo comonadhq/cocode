@@ -296,3 +296,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-USAGE-CONSENT] The short access prompt identifies history and sign-in for Antigravity.
 
 [criterion:SYNC-USAGE-MANUAL] Queue one manual read after an automatic check, including when the first check fails.
+
+[criterion:SYNC-USAGE-REFRESH] An automatic check respects the interval. A manual request joins an active quota read. A change in access replaces it.

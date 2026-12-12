@@ -234,9 +234,9 @@ function threadCreatedEvent(
 
 const layer = it.layer(layerTest);
 
-it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the snapshot", () =>
+it.effect("[control:sync-usage-limit] applies the hub reset and checks limits", () =>
   Effect.gen(function* () {
-    const refreshed = yield* Deferred.make<void>();
+    const refreshed = yield* Deferred.make<string>();
     const adapter = yield* ProviderAdapter.ProviderAdapterV2.pipe(
       Effect.provide(
         Layer.mock(ProviderAdapter.ProviderAdapterV2)({
@@ -265,7 +265,7 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
         generateSharedContextProposals: () => Effect.die("unused"),
       },
       snapshot: {
-        refreshUsage: Deferred.succeed(refreshed, undefined).pipe(Effect.asVoid),
+        refreshUsage: (reason) => Deferred.succeed(refreshed, reason).pipe(Effect.asVoid),
         getSnapshot: Effect.succeed({
           auth: { status: "authenticated", endpoint: "http://hub.test:8317" },
         } as ServerProvider),
@@ -337,7 +337,7 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
       }
       assert.deepEqual(lookups, [instance.instanceId, instance.instanceId]);
       assert.deepEqual(hubLookups, [["cursor", "http://hub.test:8317", "gpt-5.4"]]);
-      yield* Deferred.await(refreshed);
+      assert.equal(yield* Deferred.await(refreshed), "automatic");
     }).pipe(
       Effect.provide(makeLayerTest(layerTestEventSink, instances)),
       Effect.provideService(UsageLimitResetFallback, {

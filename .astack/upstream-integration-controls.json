@@ -262,7 +262,11 @@
     "packages/provider-core/src/server/usageLimits.test.ts",
     "packages/client-runtime/src/state/usageAccess.test.ts",
     "packages/client-runtime/src/state/usage.test.ts",
-    "apps/mobile/src/features/usage/usageLimitsRefresh.test.ts"
+    "apps/mobile/src/features/usage/usageLimitsRefresh.test.ts",
+    "apps/server/src/sharedContext/DistillRunner.test.ts",
+    "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
+    "apps/server/src/provider/AntigravityProvider.test.ts",
+    "apps/server/src/provider/ProviderRegistry.test.ts"
   ],
   "links": [
     {
@@ -1264,6 +1268,36 @@
     {
       "criterion": "SYNC-USAGE-MANUAL",
       "controls": ["sync-usage-manual", "sync-usage-recovery", "sync-usage-mobile"]
+    },
+    {
+      "criterion": "SYNC-USAGE-REFRESH",
+      "controls": [
+        "sc-runner-plan-context",
+        "sc-plan-runner-baseline",
+        "sc-runner-text-generation-model",
+        "sc-runner-temporary-workspace",
+        "sc-source-origin",
+        "sc-runner-output-authority",
+        "sc-runner-budget",
+        "sc-budget-shared",
+        "sc-workscope-rename",
+        "sc-runner-output-limits",
+        "sc-runner-parallelism",
+        "sc-runner-runtime",
+        "sc-runner-fragment-coverage",
+        "sc-runner-proposals-only",
+        "sc-daydream-model-shown",
+        "sco-s3-daydream-element-validation",
+        "sco-s3-daydream-context-scope",
+        "sco-s3-legacy-correction-runner",
+        "sync-usage-limit",
+        "policy-blocked-driver",
+        "sync-usage-interval",
+        "sync-usage-join",
+        "post-140-antigravity-refresh-after-auth-loss",
+        "sync-usage-registry",
+        "int-claude-skills-revision"
+      ]
     }
   ]
 }

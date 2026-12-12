@@ -845,7 +845,37 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("reports ready and starts sessions while one shared quota read is pending", () =>
+  it.effect("[control:sync-usage-interval] background checks honor the quota interval", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0);
+      const harness = yield* makeHarness({
+        probeUsage: Ref.updateAndGet(reads, (count) => count + 1).pipe(
+          Effect.map(
+            (usedPercent) =>
+              ({
+                checkedAt: "2026-10-09T12:00:00.000Z",
+                windows: [{ id: "gemini-weekly", kind: "weekly", label: "Gemini", usedPercent }],
+              }) satisfies ServerProviderUsageLimits,
+          ),
+        ),
+      });
+      const published = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits !== undefined,
+      );
+      yield* harness.initialize;
+      expect((yield* published)?.usageLimits?.windows[0]?.usedPercent).toBe(1);
+      yield* harness.provider.snapshot.refreshUsage("automatic");
+      expect(yield* Ref.get(reads)).toBe(1);
+      yield* harness.provider.snapshot.refreshUsage("manual");
+      expect(
+        (yield* harness.provider.snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent,
+      ).toBe(2);
+      yield* harness.provider.snapshot.refreshUsage("automatic");
+      expect(yield* Ref.get(reads)).toBe(2);
+    }),
+  );
+
+  it.effect("[control:sync-usage-join] shares the active quota read", () =>
     Effect.gen(function* () {
       const reads = yield* Ref.make(0);
       const readStarted = yield* Deferred.make<void>();
@@ -861,6 +891,12 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* Deferred.await(readStarted);
       yield* harness.provider.onSessionStarted(started, "/workspace");
       yield* harness.provider.onSessionStarted(started, "/other");
+      const manual = yield* harness.provider.snapshot
+        .refreshUsage("manual")
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      const joined = yield* harness.provider.snapshot
+        .refreshUsage("manual")
+        .pipe(Effect.forkChild({ startImmediately: true }));
       const ready = yield* harness.provider.snapshot.getSnapshot;
       expect(ready).toMatchObject({ status: "ready", auth: { status: "authenticated" } });
       expect(ready.usageLimits).toBeUndefined();
@@ -870,6 +906,10 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
       } satisfies ServerProviderUsageLimits;
       yield* Deferred.succeed(readResult, limits);
+      yield* Fiber.join(manual);
+      yield* Fiber.join(joined);
+      expect(yield* Ref.get(reads)).toBe(1);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
       expect((yield* published)?.usageLimits).toEqual(limits);
     }),
   );
@@ -930,11 +970,11 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect((yield* published)?.usageLimits).toEqual(limits);
 
       yield* Ref.set(usage, withdrawn);
-      yield* harness.provider.snapshot.refreshUsage;
+      yield* harness.provider.snapshot.refreshUsage("access-change");
       expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
 
       yield* Ref.set(usage, granted);
-      yield* harness.provider.snapshot.refreshUsage;
+      yield* harness.provider.snapshot.refreshUsage("access-change");
       expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(granted);
     }),
   );
@@ -957,7 +997,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* published;
         yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
         yield* harness.provider.onAuthRequired;
-        yield* harness.provider.snapshot.refreshUsage;
+        yield* harness.provider.snapshot.refreshUsage("access-change");
         yield* harness.provider.snapshot.refresh;
         yield* TestClock.adjust(1);
         expect(yield* Ref.get(reads)).toBe(1);

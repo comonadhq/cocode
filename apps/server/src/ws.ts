@@ -2652,7 +2652,10 @@ export const layerWsRpc = (
               yield* Effect.all(
                 [
                   input.instanceId === undefined ? usageLimitSources.refresh : Effect.void,
-                  providerRegistry.refreshUsageLimits(input.instanceId),
+                  providerRegistry.refreshUsageLimits(
+                    input.instanceId,
+                    input.fresh === true ? "manual" : "automatic",
+                  ),
                 ],
                 { concurrency: "unbounded", discard: true },
               );

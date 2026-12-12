@@ -58,6 +58,8 @@ import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
+type LimitsRefreshReason = "automatic" | "manual";
+
 export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
@@ -125,7 +127,10 @@ export class ProviderRegistry extends Context.Service<
     readonly refreshModelCatalog: Effect.Effect<void>;
 
     /** Refresh usage limits without login-shell PATH, maintenance, or full health probes. */
-    readonly refreshUsageLimits: (instanceId?: ProviderInstanceId) => Effect.Effect<void>;
+    readonly refreshUsageLimits: (
+      instanceId?: ProviderInstanceId,
+      reason?: LimitsRefreshReason,
+    ) => Effect.Effect<void>;
 
     readonly getProviderMaintenanceCapabilitiesForInstance: (
       instanceId: ProviderInstanceId,
@@ -1423,13 +1428,15 @@ export const layer = Layer.effect(
       }
     });
 
-    const refreshOneUsage = Effect.fn("refreshOneUsage")(function* (instance: ProviderInstance) {
+    const refreshOneUsage = Effect.fn("refreshOneUsage")(function* (
+      instance: ProviderInstance,
+      reason: LimitsRefreshReason,
+    ) {
       if (!instance.enabled || !instance.snapshot.refreshUsage) return;
       const providerSource = buildSnapshotSource(instance);
-      const result = yield* instance.snapshot.refreshUsage.pipe(
-        Effect.andThen(providerSource.getSnapshot),
-        Effect.exit,
-      );
+      const result = yield* instance.snapshot
+        .refreshUsage(reason)
+        .pipe(Effect.andThen(providerSource.getSnapshot), Effect.exit);
       if (!(yield* isCurrentInstance(instance))) return;
       if (Exit.isFailure(result)) {
         if (Cause.hasInterruptsOnly(result.cause)) return yield* Effect.interrupt;
@@ -1450,15 +1457,16 @@ export const layer = Layer.effect(
       Option.none(),
     );
 
-    const runAllUsageLimits = syncLiveSourcesAndContinue.pipe(
-      Effect.andThen(Ref.get(liveSubsRef)),
-      Effect.flatMap((instances) =>
-        Effect.forEach(instances.values(), (instance) => refreshOneUsage(instance), {
-          concurrency: "unbounded",
-          discard: true,
-        }),
-      ),
-    );
+    const runAllUsageLimits = (reason: LimitsRefreshReason) =>
+      syncLiveSourcesAndContinue.pipe(
+        Effect.andThen(Ref.get(liveSubsRef)),
+        Effect.flatMap((instances) =>
+          Effect.forEach(instances.values(), (instance) => refreshOneUsage(instance, reason), {
+            concurrency: "unbounded",
+            discard: true,
+          }),
+        ),
+      );
 
     // Claim and fork together: an interrupt between them would leave a completion nobody settles.
     const claimUsageLimitsRefresh = Effect.uninterruptibleMask((restore) =>
@@ -1479,7 +1487,7 @@ export const layer = Layer.effect(
       ).pipe(
         Effect.tap((claimed) =>
           claimed.owner
-            ? restore(runAllUsageLimits).pipe(
+            ? restore(runAllUsageLimits("automatic")).pipe(
                 Effect.onExit((exit) =>
                   Ref.set(refreshUsageLimitsInFlightRef, Option.none()).pipe(
                     Effect.andThen(Deferred.done(claimed.completion, exit)),
@@ -1499,15 +1507,16 @@ export const layer = Layer.effect(
 
     const refreshUsageLimits = Effect.fn("ProviderRegistry.refreshUsageLimits")(function* (
       instanceId?: ProviderInstanceId,
+      reason: LimitsRefreshReason = "automatic",
     ) {
       if (instanceId === undefined) {
-        yield* refreshAllUsageLimits();
+        yield* reason === "manual" ? runAllUsageLimits(reason) : refreshAllUsageLimits();
         return;
       }
       yield* syncLiveSourcesAndContinue;
       const instance = (yield* Ref.get(liveSubsRef)).get(instanceId);
       if (!instance) return;
-      yield* refreshOneUsage(instance);
+      yield* refreshOneUsage(instance, reason);
     });
 
     return {
@@ -1532,8 +1541,8 @@ export const layer = Layer.effect(
         Effect.catchCause(recoverRefreshFailure),
         Effect.asVoid,
       ),
-      refreshUsageLimits: (instanceId?: ProviderInstanceId) =>
-        refreshUsageLimits(instanceId).pipe(
+      refreshUsageLimits: (instanceId, reason) =>
+        refreshUsageLimits(instanceId, reason).pipe(
           Effect.catchCause(recoverRefreshFailure),
           Effect.asVoid,
         ),

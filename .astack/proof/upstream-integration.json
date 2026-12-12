@@ -4822,6 +4822,46 @@
     {
       "path": "packages/client-runtime/src/state/usage.ts",
       "obligation": "SYNC-USAGE-MANUAL"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.test.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderInstanceRegistry.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "apps/server/src/sharedContext/DistillRunner.test.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "packages/provider-core/src/server/managedProvider.test.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "packages/provider-core/src/server/managedProvider.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "packages/provider-core/src/server/snapshot.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "packages/provider-muse/src/server/driver.test.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "packages/provider-muse/src/server/driver.ts",
+      "obligation": "SYNC-USAGE-REFRESH"
     }
   ],
   "domain": {
@@ -5016,7 +5056,8 @@
         "SYNC-USAGE-PROFILE",
         "SYNC-USAGE-REVOKE",
         "SYNC-USAGE-CONSENT",
-        "SYNC-USAGE-MANUAL"
+        "SYNC-USAGE-MANUAL",
+        "SYNC-USAGE-REFRESH"
       ]
     }
   },

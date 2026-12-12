@@ -511,7 +511,7 @@ const makeReconcile = <R>(input: {
             presentationChanged = true;
             if (existing.entry.usageAccess !== entry.usageAccess) {
               const { snapshot } = existing.instance;
-              yield* (snapshot.refreshUsage ?? snapshot.refresh).pipe(
+              yield* (snapshot.refreshUsage?.("access-change") ?? snapshot.refresh).pipe(
                 Effect.ignore,
                 Effect.forkIn(existing.scope),
               );

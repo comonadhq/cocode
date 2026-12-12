@@ -217,7 +217,7 @@ const registry = (snapshots: ReadonlyArray<ServerProvider>) =>
             generateSharedContextProposals: () => Effect.die("unused"),
           }),
           snapshot: {
-            refreshUsage: Effect.void,
+            refreshUsage: () => Effect.void,
             getSnapshot: Effect.succeed(snapshot),
             refresh: Effect.succeed(snapshot),
             resolveMaintenance: () => Effect.die("unused"),

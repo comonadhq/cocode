@@ -2186,7 +2186,7 @@ it.layer(
       );
     });
 
-    it.effect("invalidates model caches only for an explicit model refresh", () =>
+    it.effect("[control:sync-usage-registry] separates quota and model reads", () =>
       Effect.gen(function* () {
         const forceRefreshCalls = yield* Ref.make(0);
         const manifest = yield* Ref.make(ModelManifest.BUNDLED_MODEL_MANIFEST);
@@ -2213,6 +2213,7 @@ it.layer(
             const invalidations = yield* Ref.make(0);
             const probes = yield* Ref.make(0);
             const maintenanceReads = yield* Ref.make<ReadonlyArray<boolean | "afterUpdate">>([]);
+            const usageReads = yield* Ref.make<ReadonlyArray<string>>([]);
             const instance = {
               instanceId,
               driverKind: driver,
@@ -2236,10 +2237,15 @@ it.layer(
                 refresh: Ref.update(probes, (count) => count + 1).pipe(
                   Effect.andThen(Ref.get(snapshotRef)),
                 ),
-                refreshUsage: Ref.update(snapshotRef, (current) => ({
-                  ...current,
-                  usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
-                })),
+                refreshUsage: (reason) =>
+                  Ref.update(usageReads, (reads) => [...reads, reason]).pipe(
+                    Effect.andThen(
+                      Ref.update(snapshotRef, (current) => ({
+                        ...current,
+                        usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
+                      })),
+                    ),
+                  ),
                 streamChanges: Stream.empty,
                 applyUsageLimits: () => Effect.void,
               },
@@ -2266,7 +2272,7 @@ it.layer(
               textGeneration: {} as ProviderInstance["textGeneration"],
             } satisfies ProviderInstance;
             const takeMaintenanceReads = Ref.getAndSet(maintenanceReads, []);
-            return { instance, invalidations, probes, takeMaintenanceReads };
+            return { instance, invalidations, probes, takeMaintenanceReads, usageReads };
           });
         const first = yield* makeInstance("codex_first");
         const second = yield* makeInstance("codex_second");
@@ -2356,6 +2362,14 @@ it.layer(
             (entry) => entry.instanceId === first.instance.instanceId,
           );
           assert.strictEqual(refreshedFirst?.usageLimits?.checkedAt, "2026-06-10T00:05:00.000Z");
+          yield* registry.refreshUsageLimits(undefined, "manual");
+          yield* registry.refreshUsageLimits(second.instance.instanceId, "manual");
+          assert.deepStrictEqual(yield* Ref.get(first.usageReads), ["automatic", "manual"]);
+          assert.deepStrictEqual(yield* Ref.get(second.usageReads), [
+            "automatic",
+            "manual",
+            "manual",
+          ]);
 
           yield* first.takeMaintenanceReads;
           yield* Ref.set(updateEvents, []);
