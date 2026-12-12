@@ -297,7 +297,8 @@
     "packages/client-runtime/src/state/threads-sync.test.ts",
     "apps/server/src/preview/Manager.test.ts",
     "apps/web/src/previewStateStore.test.ts",
-    "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts"
+    "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+    "apps/server/src/entrypoint.test.ts"
   ],
   "links": [
     {
@@ -1549,6 +1550,10 @@
     {
       "criterion": "SYNC-FIX-50836",
       "controls": ["selected-launch-setup", "sync-fix-50836", "int-mcp-retry-project"]
+    },
+    {
+      "criterion": "SYNC-FIX-52156",
+      "controls": ["sync-fix-52156"]
     }
   ]
 }

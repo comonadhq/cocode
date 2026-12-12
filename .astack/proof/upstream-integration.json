@@ -5098,6 +5098,14 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
       "obligation": "SYNC-FIX-50836"
+    },
+    {
+      "path": "apps/server/src/binCli.ts",
+      "obligation": "SYNC-FIX-52156"
+    },
+    {
+      "path": "apps/server/src/entrypoint.test.ts",
+      "obligation": "SYNC-FIX-52156"
     }
   ],
   "domain": {
@@ -5346,7 +5354,8 @@
         "SYNC-FIX-52840",
         "SYNC-FIX-51328",
         "SYNC-FIX-50624",
-        "SYNC-FIX-50836"
+        "SYNC-FIX-50836",
+        "SYNC-FIX-52156"
       ]
     }
   },
