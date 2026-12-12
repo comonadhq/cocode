@@ -38,6 +38,7 @@ import {
   trimAsciiWhitespace,
   type VcsRef,
 } from "@cocode/contracts";
+import { createLegacyTextEncodingDetector } from "@cocode/shared/filePreview";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import { dedupeRemoteBranchesWithLocalMatches } from "@cocode/shared/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -962,32 +963,66 @@ const decodeStrictUtf8 = (bytes: Uint8Array, truncated: boolean): string => {
   }
 };
 
-const decodeUtf8OrGb18030 = (bytes: Uint8Array, truncated: boolean): string => {
-  try {
-    return decodeStrictUtf8(bytes, truncated);
-  } catch {
-    const fallback = gb18030Decoder.decode(bytes);
-    return fallback.includes("\uFFFD") ? lenientUtf8Decoder.decode(bytes) : fallback;
-  }
-};
+const diffHeader = Buffer.from("diff --git ");
+const koreanDecoder = new TextDecoder("euc-kr", { ignoreBOM: true });
 
-// Git emits file bytes as stored; without a working-tree-encoding attribute, GBK/GB18030
-// sources are not UTF-8. Decode per LF line or NUL record (`-z` output) so one such file or
-// path does not garble UTF-8 neighbours.
+function decodeLegacySection(bytes: Uint8Array, truncated: boolean): string {
+  const isDiff = diffHeader.equals(bytes.subarray(0, diffHeader.length));
+  const anySide = createLegacyTextEncodingDetector();
+  const removed = isDiff ? createLegacyTextEncodingDetector() : anySide;
+  const added = isDiff ? createLegacyTextEncodingDetector() : anySide;
+  const lines: (string | { bytes: Uint8Array; detector: typeof anySide })[] = [];
+  for (let start = 0; start < bytes.length;) {
+    const newline = bytes.indexOf(0x0a, start);
+    const end = newline < 0 ? bytes.length : newline + 1;
+    const line = bytes.subarray(start, end);
+    try {
+      lines.push(decodeStrictUtf8(line, truncated && end === bytes.length));
+    } catch {
+      const side = !isDiff
+        ? anySide
+        : line[0] === 0x2d
+          ? removed
+          : line[0] === 0x2b
+            ? added
+            : anySide;
+      anySide.push(line);
+      if (isDiff) {
+        if (side !== removed) added.push(line);
+        if (side !== added) removed.push(line);
+      }
+      lines.push({ bytes: line, detector: side });
+    }
+    start = end;
+  }
+  return lines
+    .map((line) => {
+      if (typeof line === "string") return line;
+      const decoder = line.detector.encoding() === "euc-kr" ? koreanDecoder : gb18030Decoder;
+      const fallback = decoder.decode(line.bytes);
+      return fallback.includes("\uFFFD") ? lenientUtf8Decoder.decode(line.bytes) : fallback;
+    })
+    .join("");
+}
+
 const decodeGitText = (bytes: Uint8Array, truncated = false): string => {
   try {
     return decodeStrictUtf8(bytes, truncated);
   } catch {
     let text = "";
     let start = 0;
-    while (start < bytes.length) {
-      let end = start;
-      while (end < bytes.length && bytes[end] !== 0x0a && bytes[end] !== 0x00) end += 1;
-      end = Math.min(end + 1, bytes.length);
-      text += decodeUtf8OrGb18030(bytes.subarray(start, end), truncated && end === bytes.length);
-      start = end;
+    for (let i = 0; i < bytes.length; i++) {
+      if (
+        bytes[i] !== 0 &&
+        !(bytes[i] === 0x0a && diffHeader.equals(bytes.subarray(i + 1, i + 1 + diffHeader.length)))
+      )
+        continue;
+      text += decodeLegacySection(bytes.subarray(start, i + 1), false);
+      start = i + 1;
     }
-    return text;
+    return start < bytes.length
+      ? text + decodeLegacySection(bytes.subarray(start), truncated)
+      : text;
   }
 };
 

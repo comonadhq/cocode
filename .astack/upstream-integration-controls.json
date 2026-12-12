@@ -868,7 +868,7 @@
     },
     {
       "criterion": "SYNC-ENCODING",
-      "controls": ["sync-encoding-50555"]
+      "controls": ["sync-encoding-50555", "sync-encoding-50673"]
     }
   ]
 }
