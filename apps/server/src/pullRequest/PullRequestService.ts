@@ -1912,6 +1912,7 @@ export const make = Effect.gen(function* () {
     ...(changeRequest.autoMergeMethod === undefined
       ? {}
       : { autoMergeMethod: changeRequest.autoMergeMethod }),
+    ...(changeRequest.mergeQueue === undefined ? {} : { mergeQueue: changeRequest.mergeQueue }),
   });
 
   const summaryUncached: PullRequestService["Service"]["summary"] = (input) =>
@@ -2040,6 +2041,9 @@ export const make = Effect.gen(function* () {
             ...(changeRequest.autoMergeMethod === undefined
               ? {}
               : { autoMergeMethod: changeRequest.autoMergeMethod }),
+            ...(changeRequest.mergeQueue === undefined
+              ? {}
+              : { mergeQueue: changeRequest.mergeQueue }),
             ...(changeRequest.maintainerCanModify === undefined
               ? {}
               : { maintainerCanModify: changeRequest.maintainerCanModify }),
@@ -2308,14 +2312,27 @@ export const make = Effect.gen(function* () {
             }),
           );
         }
-        const stackAutoMerge =
+        const autoMergeAction =
           input.action === "enable-auto-merge" || input.action === "disable-auto-merge";
+        if (
+          input.expectedMergeQueueEntryId !== undefined &&
+          (input.action !== "disable-auto-merge" ||
+            input.stackNumber !== undefined ||
+            input.expectedHeadSha === undefined)
+        ) {
+          return Effect.fail(
+            new PullRequestOperationError({
+              operation: "runAction",
+              detail: "Queue removal requires one pull request and its expected head revision.",
+            }),
+          );
+        }
         if (
           input.stackNumber !== undefined &&
           (project.api.capabilities.stackActions !== true ||
             !(
               ["merge", "update-branch"].includes(input.action) ||
-              (stackAutoMerge && project.api.capabilities.stackAutoMerge === true)
+              (autoMergeAction && project.api.capabilities.stackAutoMerge === true)
             ) ||
             (input.expectedStackHeads === undefined && input.action !== "disable-auto-merge") ||
             (input.action === "update-branch" && input.updateMethod !== "rebase"))
@@ -2424,6 +2441,9 @@ export const make = Effect.gen(function* () {
                     action: input.action,
                     ...(removeAgentCreditsOnMerge ? { removeAgentCreditsOnMerge: true } : {}),
                     ...(input.stackNumber === undefined ? {} : { stackNumber: input.stackNumber }),
+                    ...(input.expectedMergeQueueEntryId === undefined
+                      ? {}
+                      : { expectedMergeQueueEntryId: input.expectedMergeQueueEntryId }),
                     ...(input.expectedStackHeads === undefined
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
@@ -2456,21 +2476,28 @@ export const make = Effect.gen(function* () {
             );
           }),
         );
-        return input.action === "delete-branch" && project.api.withVerifiedCredential !== undefined
-          ? project.api
-              .withVerifiedCredential(
-                {
-                  cwd: project.project.workspaceRoot,
-                  host: project.host,
-                  repository: project.repository,
-                },
-                () => operation.pipe(Effect.result),
-              )
-              .pipe(
-                Effect.mapError(toPullRequestError("runAction")),
-                Effect.flatMap(Effect.fromResult),
-              )
-          : operation;
+        const verify = project.api.withVerifiedCredential;
+        const pinCredential =
+          input.action === "delete-branch" ||
+          (input.stackNumber === undefined && (input.action === "merge" || autoMergeAction));
+        if (!pinCredential || verify === undefined) return operation;
+        return routingCredential.pipe(
+          Effect.flatMap((credential) =>
+            credential !== null
+              ? operation
+              : verify(
+                  {
+                    cwd: project.project.workspaceRoot,
+                    host: project.host,
+                    repository: project.repository,
+                  },
+                  () => operation.pipe(Effect.result),
+                ).pipe(
+                  Effect.mapError(toPullRequestError("runAction")),
+                  Effect.flatMap(Effect.fromResult),
+                ),
+          ),
+        );
       }),
     );
 

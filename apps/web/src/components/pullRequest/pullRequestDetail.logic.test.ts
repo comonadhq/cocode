@@ -970,6 +970,17 @@ describe("the compact row's single action slot", () => {
       ...overrides,
     }) as NonNullable<Parameters<typeof resolveThreadPanelPullRequestAction>[0]>;
 
+  it("offers a quick merge only before the pull request enters the queue", () => {
+    expect(resolveThreadPanelPullRequestAction(openDetail())).toBe("merge");
+    expect(
+      resolveThreadPanelPullRequestAction(
+        openDetail({
+          mergeQueue: { id: "Q_1", state: "queued", position: 1 },
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("ranks conflicts above everything, then draft, then failing checks", () => {
     expect(
       resolveThreadPanelPullRequestAction(

@@ -752,6 +752,9 @@ export const make = Effect.gen(function* () {
           action: input.action,
           ...(input.removeAgentCreditsOnMerge === true ? { removeAgentCreditsOnMerge: true } : {}),
           ...(input.stackNumber === undefined ? {} : { stackNumber: input.stackNumber }),
+          ...(input.expectedMergeQueueEntryId === undefined
+            ? {}
+            : { expectedMergeQueueEntryId: input.expectedMergeQueueEntryId }),
           ...(input.expectedStackHeads === undefined
             ? {}
             : { expectedStackHeads: input.expectedStackHeads }),

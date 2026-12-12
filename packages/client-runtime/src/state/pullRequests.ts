@@ -233,21 +233,35 @@ function loadedValue<A, E>(
   return registry.getNodes().has(atom) ? AsyncResult.value(registry.get(atom)) : Option.none();
 }
 
+function clearPreviousMergeState<
+  T extends Pick<PullRequestSummary, "autoMergeMethod" | "mergeQueue">,
+>(value: T, reply: PullRequestSummary) {
+  if (reply.autoMergeEnabled === undefined) return value;
+  const { autoMergeMethod: _method, mergeQueue: _entry, ...rest } = value;
+  return rest;
+}
+
 function withEdit<
   T extends { readonly [Field in EditedField]?: PullRequestPendingEdit[Field] | undefined } & {
     autoMergeMethod?: PullRequestSummary["autoMergeMethod"];
+    mergeQueue?: PullRequestSummary["mergeQueue"];
   },
 >(value: T, edit: PullRequestPendingEdit, fields: ReadonlyArray<EditedField>): T {
   const changed = fields.filter(
     (field) => edit[field] !== undefined && value[field] !== edit[field],
   );
-  const disarmed = edit.autoMergeEnabled === false && value.autoMergeMethod !== undefined;
+  const disarmed =
+    edit.autoMergeEnabled === false &&
+    (value.autoMergeMethod !== undefined || value.mergeQueue !== undefined);
   if (changed.length === 0 && !disarmed) return value;
   const next = {
     ...value,
     ...Object.fromEntries(changed.map((field) => [field, edit[field]])),
   };
-  if (disarmed) delete next.autoMergeMethod;
+  if (disarmed) {
+    delete next.autoMergeMethod;
+    delete next.mergeQueue;
+  }
   return next;
 }
 
@@ -735,7 +749,7 @@ export function createLinkedPullRequestSummaryAtomFamily<R, E>(
         isStalePullRequestReply(value, reply)
           ? value
           : {
-              ...value,
+              ...clearPreviousMergeState(value, reply),
               ...reply,
               projectId: value.projectId,
               repository: value.repository,
@@ -907,8 +921,8 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           (reply.headSha !== undefined && reply.headSha !== value.headSha)),
       patch: (_input, value, _reference, reply) => {
         if (isStalePullRequestReply(value, reply)) return value;
-        const patched = {
-          ...value,
+        return {
+          ...clearPreviousMergeState(value, reply),
           ...pickDefined(reply, [
             "title",
             "url",
@@ -926,11 +940,9 @@ export function createPullRequestEnvironmentAtoms<R, E>(
             "closedAt",
             "autoMergeEnabled",
             "autoMergeMethod",
+            "mergeQueue",
           ]),
         };
-        if (reply.autoMergeEnabled !== false) return patched;
-        const { autoMergeMethod: _disarmed, ...withoutAutoMerge } = patched;
-        return withoutAutoMerge;
       },
       edit: (_input, value, edits) =>
         edits.reduce(
@@ -1128,6 +1140,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       if (
         detail.state !== "open" ||
         detail.isDraft ||
+        detail.mergeQueue !== undefined ||
         !detail.capabilities.actions.includes("merge") ||
         !detail.viewerPermissions.actions.includes("merge")
       ) {

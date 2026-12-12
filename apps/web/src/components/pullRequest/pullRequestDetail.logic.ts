@@ -289,13 +289,22 @@ export function isStackedPullRequestBase(
 
 type PullRequestActionableDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "capabilities" | "viewerPermissions" | "mergeCapabilities"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "capabilities"
+  | "viewerPermissions"
+  | "mergeCapabilities"
+  | "mergeQueue"
 >;
 
 export function allowedPullRequestMergeMethods(
-  detail: Pick<PullRequestActionableDetail, "capabilities" | "mergeCapabilities"> | null,
+  detail: Pick<
+    PullRequestActionableDetail,
+    "capabilities" | "mergeCapabilities" | "mergeQueue"
+  > | null,
 ): ReadonlyArray<PullRequestMergeMethod> {
-  return detail === null
+  return detail === null || detail.mergeQueue !== undefined
     ? []
     : detail.capabilities.mergeMethods.filter((method) => detail.mergeCapabilities[method]);
 }

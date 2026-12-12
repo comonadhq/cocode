@@ -116,6 +116,7 @@ export function PullRequestActionsMenu({
     | "headBranch"
     | "capabilities"
     | "viewerPermissions"
+    | "mergeQueue"
     | "maintainerCanModify"
   >;
   /** When the detail was last read; the detail itself keeps its older stamp across refreshes. */
@@ -342,7 +343,7 @@ export function PullRequestActionsMenu({
             {autoMergeArmed && can("disable-auto-merge") ? (
               <MenuItem disabled={actionPending} onClick={() => void perform("disable-auto-merge")}>
                 <PullRequestGlyph.merged className="size-3.5" />
-                Disable auto-merge
+                {detail.mergeQueue ? "Remove from queue" : "Disable auto-merge"}
               </MenuItem>
             ) : showsAutoMerge ? (
               <MenuItem

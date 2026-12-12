@@ -82,6 +82,8 @@ const coreResponse = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
         headRef: null,
         author: null,
         autoMergeRequest: null,
+        isInMergeQueue: false,
+        mergeQueueEntry: null,
         headRefName: "feature",
         baseRefName: "main",
         headRefOid: "abc123",
@@ -1809,13 +1811,21 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
-  const actionState = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
+  const actionState = (
+    pullRequest: Readonly<Record<string, unknown>> = {},
+    autoMergeAllowed = true,
+    viewerPermission: string | null = "WRITE",
+  ) => ({
     data: {
       repository: {
+        autoMergeAllowed,
+        viewerPermission,
         pullRequest: {
           id: "PR_7",
           headRefOid: "abc123",
           isMergeQueueEnabled: false,
+          isInMergeQueue: false,
+          mergeQueueEntry: null,
           mergeStateStatus: "BLOCKED",
           baseRef: { compare: { behindBy: 2 } },
           ...pullRequest,
@@ -1865,6 +1875,8 @@ layer("GitHubPullRequestApi.layer", (it) => {
                     headRefOid: "response-head",
                     author: { __typename: "User", login: "alice", avatarUrl: "", name: null },
                     autoMergeRequest,
+                    isInMergeQueue: false,
+                    mergeQueueEntry: null,
                   },
                 },
               },
@@ -1947,6 +1959,238 @@ layer("GitHubPullRequestApi.layer", (it) => {
         expect(variablesOf("ViewerPermissions")).toHaveLength(1);
         expect(variablesOf("PullRequestCore")).toHaveLength(1);
       }),
+  );
+
+  it.effect.each([
+    { mergeStateStatus: "CLEAN", autoMergeAllowed: true, action: "enable-auto-merge" },
+    { mergeStateStatus: "BLOCKED", autoMergeAllowed: false, action: "merge" },
+  ] as const)(
+    "enqueues the reviewed fork head when $mergeStateStatus with auto-merge allowed $autoMergeAllowed",
+    ({ mergeStateStatus, autoMergeAllowed, action }) =>
+      Effect.gen(function* () {
+        const answer = coreResponse({
+          isCrossRepository: true,
+          headRepository: { nameWithOwner: "alice/web", viewerPermission: "READ" },
+          isInMergeQueue: true,
+          mergeQueueEntry: { id: "Q_1", state: "AWAITING_CHECKS", position: 1 },
+        });
+        route(
+          [
+            "query PullRequestActionState",
+            actionState({ isMergeQueueEnabled: true, mergeStateStatus }, autoMergeAllowed),
+          ],
+          [
+            "enqueuePullRequest(",
+            {
+              data: {
+                enqueuePullRequest: {
+                  mergeQueueEntry: { pullRequest: answer.data.repository.pullRequest },
+                },
+              },
+            },
+          ],
+          ["query PullRequestCore", answer],
+          ["query PullRequestMergeMessage", mergeMessage("No rewrite", true)],
+        );
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const summary = yield* cli.runPullRequestAction({
+          ...pullRequestInput,
+          action,
+          mergeMethod: "squash",
+          removeAgentCreditsOnMerge: true,
+          ...(action === "merge" ? { expectedHeadSha: "abc123" } : {}),
+        });
+        expect(variablesOf("enqueuePullRequest(")).toEqual([
+          { input: { pullRequestId: "PR_7", expectedHeadOid: "abc123" } },
+        ]);
+        expect(variablesOf("query PullRequestActionState")).toEqual([
+          { owner: "acme", name: "web", number: 7, headRef: "refs/pull/7/head" },
+        ]);
+        expect(mockedExecute).toHaveBeenCalledTimes(2);
+        expect(callAt(1)).toMatchObject({ host: "github.com" });
+        const queued = {
+          autoMergeEnabled: true,
+          mergeQueue: { id: "Q_1", state: "awaiting-checks", position: 1 },
+        };
+        expect(summary).toMatchObject(queued);
+        expect(yield* cli.getPullRequestDetail(pullRequestInput)).toMatchObject(queued);
+      }),
+  );
+
+  it.effect.each([
+    { isInMergeQueue: true, field: "dequeuePullRequest" },
+    { isInMergeQueue: false, field: "disablePullRequestAutoMerge" },
+  ])(
+    "turns off auto-merge with $field when isInMergeQueue is $isInMergeQueue",
+    ({ isInMergeQueue, field }) =>
+      Effect.gen(function* () {
+        const pullRequest = coreResponse().data.repository.pullRequest;
+        const mergeQueueEntry = isInMergeQueue ? { id: "Q_1" } : null;
+        route(
+          ["query PullRequestNodeId", actionState()],
+          ["query PullRequestActionState", actionState({ isInMergeQueue, mergeQueueEntry })],
+          [
+            field + "(",
+            {
+              data: {
+                [field]: isInMergeQueue ? { mergeQueueEntry: { pullRequest } } : { pullRequest },
+              },
+            },
+          ],
+        );
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const reply = yield* cli.runPullRequestAction({
+          ...pullRequestInput,
+          action: "disable-auto-merge",
+          ...(isInMergeQueue
+            ? { expectedHeadSha: "abc123", expectedMergeQueueEntryId: "Q_1" }
+            : {}),
+        });
+        expect(variablesOf(field + "(")).toEqual([{ pullRequestId: "PR_7" }]);
+        expect(reply).toMatchObject({ number: 7, autoMergeEnabled: false });
+        expect(reply).not.toHaveProperty("mergeQueue");
+        expect(mockedExecute).toHaveBeenCalledTimes(2);
+      }),
+  );
+
+  it.effect.each([
+    { action: "merge", headRefOid: "new", viewer: "ADMIN", reason: "head-changed" },
+    { action: "merge", headRefOid: "abc123", viewer: "READ", reason: "write-access" },
+    { action: "merge", headRefOid: "abc123", viewer: "WRITE", reason: "queue-changed" },
+    { action: "disable-auto-merge", headRefOid: "new", viewer: "WRITE", reason: "head-changed" },
+    {
+      action: "disable-auto-merge",
+      headRefOid: "abc123",
+      viewer: "TRIAGE",
+      reason: "write-access",
+    },
+    {
+      action: "disable-auto-merge",
+      headRefOid: "abc123",
+      viewer: "WRITE",
+      reason: "queue-changed",
+    },
+  ] as const)(
+    "refuses $action before writing when the dispatch read reports $reason",
+    ({ action, headRefOid, viewer, reason }) =>
+      Effect.gen(function* () {
+        const queued = action === "disable-auto-merge" || reason === "queue-changed";
+        route(
+          ["query PullRequestNodeId", actionState()],
+          [
+            "query PullRequestActionState",
+            actionState(
+              {
+                isMergeQueueEnabled: true,
+                mergeStateStatus: "CLEAN",
+                headRefOid,
+                isInMergeQueue: queued,
+                mergeQueueEntry: queued ? { id: "Q_2" } : null,
+              },
+              true,
+              viewer,
+            ),
+          ],
+        );
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const failure = yield* Effect.flip(
+          cli.runPullRequestAction({
+            ...pullRequestInput,
+            action,
+            expectedHeadSha: "abc123",
+            ...(action === "disable-auto-merge" ? { expectedMergeQueueEntryId: "Q_1" } : {}),
+          }),
+        );
+        expect(failure).toMatchObject({ _tag: "GitHubMergeRefusedError", reason });
+        expect(mockedExecute).toHaveBeenCalledTimes(1);
+        expect(queryAt(0)).toContain("query PullRequestActionState");
+      }),
+  );
+
+  it.effect.each(["added", "removed"] as const)(
+    "refuses a stale cancellation after another client %s a queue entry",
+    (change) =>
+      Effect.gen(function* () {
+        route([
+          "query PullRequestActionState",
+          actionState({
+            isMergeQueueEnabled: true,
+            isInMergeQueue: change === "added",
+            mergeQueueEntry: change === "added" ? { id: "Q_2" } : null,
+          }),
+        ]);
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const result = yield* Effect.result(
+          cli.runPullRequestAction({
+            ...pullRequestInput,
+            action: "disable-auto-merge",
+            ...(change === "removed"
+              ? { expectedHeadSha: "abc123", expectedMergeQueueEntryId: "Q_1" }
+              : {}),
+          }),
+        );
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "GitHubMergeRefusedError", reason: "queue-changed" },
+        });
+        expect(mockedExecute).toHaveBeenCalledTimes(1);
+      }),
+  );
+
+  it.effect("cancels queue removal while the dispatch read is pending", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      mockedExecute.mockReturnValueOnce(
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const removal = yield* cli
+        .runPullRequestAction({
+          ...pullRequestInput,
+          action: "disable-auto-merge",
+          expectedHeadSha: "abc123",
+          expectedMergeQueueEntryId: "Q_1",
+        })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(removal);
+      expect(mockedExecute).toHaveBeenCalledTimes(1);
+      expect(queryAt(0)).toContain("query PullRequestActionState");
+    }),
+  );
+
+  it.effect("keeps a denied enqueue as the only write when GitHub revokes access", () =>
+    Effect.gen(function* () {
+      route(
+        [
+          "query PullRequestActionState",
+          actionState({ isMergeQueueEnabled: true, mergeStateStatus: "CLEAN" }),
+        ],
+        [
+          "enqueuePullRequest(",
+          {
+            data: { enqueuePullRequest: null },
+            errors: [
+              { type: "FORBIDDEN", message: "Write access revoked", path: ["enqueuePullRequest"] },
+            ],
+          },
+        ],
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const error = yield* Effect.flip(
+        cli.runPullRequestAction({
+          ...pullRequestInput,
+          action: "merge",
+          expectedHeadSha: "abc123",
+        }),
+      );
+      expect(error).toMatchObject({
+        _tag: "GitHubApiResponseError",
+        githubErrorTypes: ["FORBIDDEN"],
+      });
+      expect(mockedExecute).toHaveBeenCalledTimes(2);
+      expect(queryAt(1)).toContain("enqueuePullRequest(");
+    }),
   );
 
   const branchToDelete = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({

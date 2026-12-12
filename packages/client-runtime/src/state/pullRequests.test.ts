@@ -767,7 +767,7 @@ it.effect(
     }),
 );
 
-it.effect.each(["closed", "draft", "permission", "stack", "method"] as const)(
+it.effect.each(["closed", "draft", "permission", "stack", "method", "queued"] as const)(
   "rejects an unsafe quick merge with %s and keeps later actions running",
   (reason) =>
     Effect.gen(function* () {
@@ -777,6 +777,9 @@ it.effect.each(["closed", "draft", "permission", "stack", "method"] as const)(
           Effect.succeed({
             state: reason === "closed" ? "closed" : "open",
             isDraft: reason === "draft",
+            ...(reason === "queued"
+              ? { mergeQueue: { id: "Q", state: "queued", position: 1 } }
+              : {}),
             capabilities: { actions: ["merge"], stackActions: true },
             viewerPermissions: { actions: reason === "permission" ? [] : ["merge"] },
           }),
@@ -1406,7 +1409,13 @@ it.effect.each([
       const read = () =>
         Effect.sync(() => {
           reads++;
-          return before;
+          return action === "disable-auto-merge"
+            ? {
+                ...before,
+                mergeQueue: { id: "Q", position: 2, state: "queued" },
+                autoMergeMethod: "squash",
+              }
+            : before;
         });
       const client = actionReplyClient({
         [WS_METHODS.pullRequestsDetail]: read,
@@ -1426,10 +1435,11 @@ it.effect.each([
       });
       const { atoms, registry, runtime } = yield* makeTestRuntime(client);
       const target = { environmentId: TARGET.environmentId, input: actionReference };
+      const summary = createLinkedPullRequestSummaryAtomFamily(runtime, atoms.refreshes)(target);
       const readers: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<object, unknown>>> = [
         atoms.detail(target),
         atoms.preview(target),
-        createLinkedPullRequestSummaryAtomFamily(runtime, atoms.refreshes)(target),
+        summary,
       ];
       const list = atoms.list({ environmentId: target.environmentId, input: { state: from } });
       for (const atom of [...readers, list]) {
@@ -1446,6 +1456,11 @@ it.effect.each([
       for (const atom of readers.slice(0, action.includes("auto-merge") ? 1 : readers.length)) {
         expect(Option.getOrThrow(AsyncResult.value(registry.get(atom)))).toMatchObject(shown);
       }
+      if (action === "disable-auto-merge") {
+        expect(
+          Option.getOrThrow(AsyncResult.value(registry.get(atoms.detail(target)))),
+        ).not.toHaveProperty("mergeQueue");
+      }
       const rows = Option.getOrThrow(AsyncResult.value(registry.get(list))).entries;
       if ("state" in shown) expect(rows).toEqual([]);
       else if ("isDraft" in shown) expect(rows).toMatchObject([shown]);
@@ -1457,6 +1472,13 @@ it.effect.each([
         ...shown,
         updatedAt: "2026-10-27T10:00:00Z",
       });
+      if (action === "disable-auto-merge") {
+        for (const reader of [firstReader, summary]) {
+          const value = Option.getOrThrow(AsyncResult.value(registry.get(reader)));
+          expect(value).not.toHaveProperty("mergeQueue");
+          expect(value).not.toHaveProperty("autoMergeMethod");
+        }
+      }
       expect(reads).toBe(action === "reopen" ? 1 : 0);
     }),
   ),

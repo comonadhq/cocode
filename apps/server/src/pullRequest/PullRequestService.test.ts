@@ -963,6 +963,93 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
   }),
 );
 
+it.effect("keeps permission checks and queue removal on the selected repository credential", () =>
+  Effect.gen(function* () {
+    const events: string[] = [];
+    const ref = {
+      projectId: ProjectId.make("p1"),
+      host: "github.com",
+      repository: "acme/web",
+      number: 1,
+    };
+    const entry = { id: "Q_1", state: "queued", position: 2 } as const;
+    const headSha = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+    const current = {
+      ...hostedChangeRequest("Body"),
+      headSha,
+      mergeQueue: entry,
+      autoMergeEnabled: true,
+    };
+    const base = fakePullRequestProvider("github");
+    const actions = ["merge", "disable-auto-merge"] as const;
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        {
+          ...base,
+          capabilities: { ...base.capabilities, actions, stackActions: true, stackAutoMerge: true },
+          withVerifiedCredential: (input, use) =>
+            Effect.gen(function* () {
+              events.push(`verify ${input.host}/${input.repository}`);
+              return yield* use({ accountId: "101", viewer: "alice", credentialFingerprint: "a" });
+            }),
+          getViewerPermissions: () =>
+            Effect.sync(() => {
+              events.push("viewer");
+              return { ...current.viewerPermissions, actions };
+            }),
+          getChangeRequest: () =>
+            Effect.sync(() => {
+              events.push("read");
+              return current;
+            }),
+          getChangeRequestSummary: () => Effect.succeed(current),
+          runAction: (input) =>
+            Effect.sync(() => {
+              events.push(
+                `${input.action} #${input.number} ${input.expectedHeadSha} ${input.expectedMergeQueueEntryId ?? "none"}`,
+              );
+              return input.action === "merge"
+                ? current
+                : { ...hostedChangeRequest("Body"), autoMergeEnabled: false };
+            }),
+        },
+      ],
+    });
+    const input = { ...ref, expectedHeadSha: headSha, replyWithSummary: true } as const;
+    const result = yield* service.runAction({ ...input, action: "merge" });
+    assert.deepStrictEqual(result?.mergeQueue, entry);
+    assert.deepStrictEqual((yield* service.detail(ref)).mergeQueue, entry);
+    const remove = {
+      ...input,
+      action: "disable-auto-merge",
+      expectedMergeQueueEntryId: entry.id,
+    } as const;
+    const invalid = yield* Effect.result(service.runAction({ ...remove, stackNumber: 2 }));
+    assert.strictEqual(invalid._tag, "Failure");
+    const unpinned = yield* Effect.result(
+      service.runAction({ ...ref, action: remove.action, expectedMergeQueueEntryId: entry.id }),
+    );
+    assert.strictEqual(unpinned._tag, "Failure");
+    const removed = yield* service.withRoutingCredential(
+      { ...ref, expectedAccountId: "101" },
+      service.runAction(remove),
+    );
+    assert.strictEqual(removed?.autoMergeEnabled, false);
+    assert.deepStrictEqual(events, [
+      "verify github.com/acme/web",
+      "viewer",
+      "read",
+      `merge #1 ${headSha} none`,
+      "read",
+      "verify github.com/acme/web",
+      "viewer",
+      "read",
+      `disable-auto-merge #1 ${headSha} Q_1`,
+    ]);
+  }),
+);
+
 it.effect("publishes a merge for immediate settlement only after host confirmation", () =>
   Effect.gen(function* () {
     const mergedAt = "2026-09-03T02:00:00.000Z";

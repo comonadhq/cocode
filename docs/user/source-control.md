@@ -46,6 +46,7 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
   - Enable **Remove agent credits when merging** in **Settings → Source control & issues** to strip recognized agent co-author/generated-by trailers on GitHub merge/squash commits (keeps human co-authors).
   - Hold `Shift` in the GitHub PR list (web/desktop) to drag-close multiple PRs (`Esc` cancels).
   - GitHub, GitLab, and Azure DevOps support auto-merge; GitHub also supports approving fork workflows and opening revert PRs.
+  - If GitHub requires a merge queue, use the usual merge action to queue a ready PR. Open the PR to see its position and status. To cancel, select **Remove from queue** in the PR actions menu.
   - Azure DevOps comments must be edited on the host site; Bitbucket cannot reopen declined PRs.
 
 ### Review guides (beta)

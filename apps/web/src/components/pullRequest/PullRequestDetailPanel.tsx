@@ -1,3 +1,4 @@
+import { pullRequestMergeQueueLabel } from "@cocode/client-runtime/pull-request-checks";
 import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
@@ -666,7 +667,9 @@ export function PullRequestDetailPanel({
     stackError: nativeStackQuery.error,
   });
   const stackOwnsMerge = supportsStackActions && nativeStack !== null;
-  const stackAutoMerge = supportsStackActions && detail?.capabilities.stackAutoMerge === true;
+  const queue = detail?.mergeQueue;
+  const stackAutoMerge =
+    !queue && supportsStackActions && detail?.capabilities.stackAutoMerge === true;
   const mergeBlockedReason = canMergeSinglePullRequest
     ? null
     : nativeStackQuery.error
@@ -852,7 +855,9 @@ export function PullRequestDetailPanel({
       input: {
         ...reference,
         action,
-        ...mergeHeadPin(action, shownHeadSha),
+        ...(action === "disable-auto-merge" && queue
+          ? { expectedHeadSha: shownHeadSha, expectedMergeQueueEntryId: queue.id }
+          : mergeHeadPin(action, shownHeadSha)),
         ...(method ? { mergeMethod: method } : {}),
         ...(updateMethod ? { updateMethod } : {}),
       },
@@ -867,11 +872,15 @@ export function PullRequestDetailPanel({
           : actionFailureHints(terminology.singular)[action];
       toastManager.add({
         type: "error",
-        title: actionFailureLabels(terminology.singular)[action],
+        title:
+          action === "disable-auto-merge" && queue
+            ? "Could not remove this pull request from the queue"
+            : actionFailureLabels(terminology.singular)[action],
         description: readableFailure(failure, hint),
       });
       // A refused merge usually means new commits, so show what the host has now.
-      if (action === "merge" || action === "enable-auto-merge") refreshDetail();
+      if (action === "merge" || action === "enable-auto-merge" || action === "disable-auto-merge")
+        refreshDetail();
       onActed?.(action, "failed");
       return false;
     }
@@ -1300,9 +1309,11 @@ export function PullRequestDetailPanel({
   const conflicting = isPullRequestConflicting(detail);
   const autoMergeArmed = detail?.state === "open" && detail.autoMergeEnabled === true;
   const armedMergeMethod = detail?.autoMergeMethod;
-  const armedAutoMergeLabel = armedMergeMethod
-    ? `Auto-merge (${PULL_REQUEST_MERGE_METHOD_LABELS[armedMergeMethod].toLowerCase()})`
-    : "Auto-merge";
+  const armedAutoMergeLabel = queue
+    ? pullRequestMergeQueueLabel(queue)
+    : armedMergeMethod
+      ? `Auto-merge (${PULL_REQUEST_MERGE_METHOD_LABELS[armedMergeMethod].toLowerCase()})`
+      : "Auto-merge";
   const workflowApprovalsRequired =
     detail?.state === "open" ? (detail.workflowApprovalsRequired ?? 0) : 0;
   const freshness = detail === null ? null : resolveBaseFreshness(detail);

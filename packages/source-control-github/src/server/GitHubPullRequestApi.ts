@@ -88,6 +88,7 @@ import {
   searchPhrase,
   toRepositoryLabels,
   toPullRequestActivityPage,
+  toCanWrite,
   toPullRequestActionSummary,
   toPullRequestCommitStats,
   toPullRequestCheckContextsPage,
@@ -313,7 +314,29 @@ export class GitHubBranchDeletionRefusedError extends Schema.TaggedError<GitHubB
   }
 }
 
+class GitHubMergeRefusedError extends Schema.TaggedError<GitHubMergeRefusedError>()(
+  "GitHubMergeRefusedError",
+  {
+    number: Schema.Int,
+    reason: Schema.Literals(["write-access", "head-changed", "queue-changed"]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "write-access":
+        return "You need write access to the base repository.";
+      case "head-changed":
+        return `The head of #${this.number} changed. Review the new commits first.`;
+      case "queue-changed":
+        return `The merge queue entry for #${this.number} changed. Refresh the pull request.`;
+      default:
+        return this.reason satisfies never;
+    }
+  }
+}
+
 export type GitHubPullRequestApiError =
+  | GitHubMergeRefusedError
   | GitHubBranchDeletionRefusedError
   | GitHubStackActionError
   | GitHubRequestPolicy.GitHubApiError
@@ -780,6 +803,7 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly action: PullRequestAction;
       readonly stackNumber?: number;
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
+      readonly expectedMergeQueueEntryId?: string;
       readonly expectedHeadSha?: string;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
@@ -1828,10 +1852,6 @@ export const make = Effect.gen(function* () {
       );
 
   const simpleActionMutations = {
-    "disable-auto-merge": (pullRequestId: string) =>
-      client
-        .DisablePullRequestAutoMerge({ pullRequestId })
-        .pipe(Effect.map((result) => result.disablePullRequestAutoMerge?.pullRequest)),
     ready: (pullRequestId: string) =>
       client
         .MarkPullRequestReadyForReview({ pullRequestId })
@@ -2908,7 +2928,7 @@ export const make = Effect.gen(function* () {
         const { owner, name } = parseRepositorySelector(input.repository);
         // Fresh head and merge-queue state determine the mutation's revision and route.
         const target = { ...input, operation: "runPullRequestAction" };
-        const state = yield* client
+        const repository = yield* client
           .PullRequestActionState({
             owner,
             name,
@@ -2918,9 +2938,10 @@ export const make = Effect.gen(function* () {
           .pipe(
             toleratingMissingPullRef(decodePullRequestActionState),
             graphql({ ...target, allowReserve: true }),
-            Effect.map((result) => result.repository?.pullRequest ?? null),
+            Effect.map((result) => result.repository),
             Effect.flatMap(found(target)),
           );
+        const state = yield* found(target)(repository.pullRequest);
         if (action === "update-branch") {
           if (state.baseRef?.compare?.behindBy === 0) return;
           return yield* client
@@ -2935,9 +2956,66 @@ export const make = Effect.gen(function* () {
               graphql(target),
             );
         }
+        if (!toCanWrite(repository.viewerPermission)) {
+          return yield* new GitHubMergeRefusedError({
+            number: input.number,
+            reason: "write-access",
+          });
+        }
+        if (input.expectedHeadSha !== undefined && input.expectedHeadSha !== state.headRefOid) {
+          return yield* new GitHubMergeRefusedError({
+            number: input.number,
+            reason: "head-changed",
+          });
+        }
+        if (
+          state.isInMergeQueue
+            ? action !== "disable-auto-merge" ||
+              input.expectedHeadSha === undefined ||
+              input.expectedMergeQueueEntryId === undefined ||
+              input.expectedMergeQueueEntryId !== state.mergeQueueEntry?.id
+            : input.expectedMergeQueueEntryId !== undefined
+        ) {
+          return yield* new GitHubMergeRefusedError({
+            number: input.number,
+            reason: "queue-changed",
+          });
+        }
+        if (action === "disable-auto-merge") {
+          return yield* actionSummary(
+            state.isInMergeQueue
+              ? client
+                  .DequeuePullRequest({ pullRequestId: state.id })
+                  .pipe(
+                    Effect.map((result) => result.dequeuePullRequest?.mergeQueueEntry?.pullRequest),
+                  )
+              : client
+                  .DisablePullRequestAutoMerge({ pullRequestId: state.id })
+                  .pipe(Effect.map((result) => result.disablePullRequestAutoMerge?.pullRequest)),
+          ).pipe(graphql(target));
+        }
+        const ready = IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus);
+        if (state.isMergeQueueEnabled && (ready || !repository.autoMergeAllowed)) {
+          return yield* client
+            .EnqueuePullRequest({
+              input: {
+                pullRequestId: state.id,
+                expectedHeadOid: state.headRefOid,
+              },
+            })
+            .pipe(
+              Effect.map((result) => result.enqueuePullRequest?.mergeQueueEntry?.pullRequest),
+              actionSummary,
+              graphql(target),
+            );
+        }
         let body: string | undefined;
-        let expectedHead: string | undefined;
-        if (input.removeAgentCreditsOnMerge === true && input.mergeMethod !== "rebase") {
+        let expectedHead = state.isMergeQueueEnabled ? state.headRefOid : undefined;
+        if (
+          !state.isMergeQueueEnabled &&
+          input.removeAgentCreditsOnMerge === true &&
+          input.mergeMethod !== "rebase"
+        ) {
           const message = yield* client
             .PullRequestMergeMessage({
               owner,
@@ -2959,12 +3037,7 @@ export const make = Effect.gen(function* () {
             }
           }
         }
-        // Merge queues always use auto-merge. A PR that became ready since detail loaded
-        // merges directly, matching `gh pr merge --auto`.
-        const auto =
-          state.isMergeQueueEnabled === true ||
-          (action === "enable-auto-merge" &&
-            !IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus?.toUpperCase() ?? ""));
+        const auto = state.isMergeQueueEnabled || (action === "enable-auto-merge" && !ready);
         const merge = {
           pullRequestId: state.id,
           mergeMethod: GRAPHQL_MERGE_METHODS[input.mergeMethod ?? "merge"] ?? "MERGE",
