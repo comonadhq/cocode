@@ -236,7 +236,8 @@
     "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
     "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
     "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx",
-    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx"
+    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+    "apps/web/src/providerModels.test.ts"
   ],
   "links": [
     {
@@ -1043,6 +1044,10 @@
     {
       "criterion": "SYNC-COMMENT-EDIT",
       "controls": ["review-kind", "sync-comment-edit-50036"]
+    },
+    {
+      "criterion": "SYNC-AGENT-DEFAULT",
+      "controls": ["sync-agent-default-51475"]
     }
   ]
 }

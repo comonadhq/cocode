@@ -4598,6 +4598,14 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx",
       "obligation": "SYNC-COMMENT-EDIT"
+    },
+    {
+      "path": "apps/web/src/providerModels.test.ts",
+      "obligation": "SYNC-AGENT-DEFAULT"
+    },
+    {
+      "path": "apps/web/src/providerModels.ts",
+      "obligation": "SYNC-AGENT-DEFAULT"
     }
   ],
   "domain": {
@@ -4759,7 +4767,8 @@
         "SYNC-WEB-LINK-HOST",
         "SYNC-SCRIPT-EDIT",
         "SYNC-SCRIPT-RESET",
-        "SYNC-COMMENT-EDIT"
+        "SYNC-COMMENT-EDIT",
+        "SYNC-AGENT-DEFAULT"
       ]
     }
   },
