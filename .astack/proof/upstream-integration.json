@@ -3690,6 +3690,10 @@
     {
       "path": "packages/client-runtime/src/zip/boundedZip.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/shared/src/orchestrationV2Timeline.test.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
@@ -3783,7 +3787,8 @@
         "SYNC-MCP-SWITCH",
         "SYNC-RECOVERY",
         "SYNC-RUN-STATE",
-        "SYNC-COST"
+        "SYNC-COST",
+        "SYNC-TEXT"
       ]
     }
   },

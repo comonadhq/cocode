@@ -126,7 +126,8 @@
     "apps/server/src/orchestration-v2/ShellStream.test.ts",
     "apps/server/src/terminal/OutputProtocol.test.ts",
     "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
-    "apps/web/src/components/files/officeArchive.test.ts"
+    "apps/web/src/components/files/officeArchive.test.ts",
+    "packages/shared/src/orchestrationV2Timeline.test.ts"
   ],
   "links": [
     {
@@ -510,6 +511,10 @@
         "sync-cost-51145-bf5215",
         "sync-cost-51852-af24a6"
       ]
+    },
+    {
+      "criterion": "SYNC-TEXT",
+      "controls": ["sync-text-53067"]
     }
   ]
 }

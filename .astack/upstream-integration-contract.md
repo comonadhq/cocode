@@ -94,3 +94,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-RUN-STATE] Confirm the active attempt after a wait. Close only its provider turn and preserve late evidence without a second completion.
 
 [criterion:SYNC-COST] Keep the measured savings with unchanged results. Old peers keep their original wire format and complete events.
+
+[criterion:SYNC-TEXT] Preserve visible text across collapsed answers, attachments, previews, search and workflow summaries.
