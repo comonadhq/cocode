@@ -244,9 +244,13 @@ describe("detectComposerTrigger", () => {
     });
   });
 
-  it.each(["Use/review", "https://example.com/review", "Use /review "])(
-    "does not trigger for %j",
-    (text) => expect(detectComposerTrigger(text, text.length)).toBeNull(),
+  it.each([
+    "Use/review",
+    "https://example.com/review",
+    "Use /review ",
+    "@app/_components/table.tsx:266-271???",
+  ])("does not trigger for %j", (text) =>
+    expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
   it.each([
@@ -268,6 +272,20 @@ describe("detectComposerTrigger", () => {
     "$8/user/month",
   ])("does not detect a skill trigger for the amount in %j", (text) => {
     expect(detectComposerTrigger(text, text.length)).toBeNull();
+  });
+
+  it.each([
+    ["请用，", "$review", "skill", "review"],
+    ["请看，", "@src", "path", "src"],
+    ["", "@报告（最终）.md", "path", "报告（最终）.md"],
+  ])("starts a suggestion after %s for %s", (prefix, token, kind, query) => {
+    const text = prefix + token;
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind,
+      query,
+      rangeStart: prefix.length,
+      rangeEnd: text.length,
+    });
   });
 
   it("detects a pull request number at a token boundary", () => {

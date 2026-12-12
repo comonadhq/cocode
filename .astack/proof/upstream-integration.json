@@ -4374,6 +4374,10 @@
     {
       "path": "apps/web/src/composer-logic.test.ts",
       "obligation": "SYNC-SUGGESTIONS"
+    },
+    {
+      "path": "apps/web/src/composer-logic.ts",
+      "obligation": "SYNC-SUGGESTIONS"
     }
   ],
   "domain": {

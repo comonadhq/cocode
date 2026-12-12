@@ -1,4 +1,4 @@
-import { parseMarkdownFileLink } from "./markdownLinks.ts";
+import { parseMarkdownFileLink, SCRIPT_PUNCTUATION } from "./markdownLinks.ts";
 import { trimMessageText } from "./model.ts";
 
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
@@ -72,7 +72,7 @@ function isWhitespace(char: string): boolean {
 }
 
 /** A second slash or backslash makes the whole word a path, even when the caret precedes it. */
-export function isPathWord(
+function isPathWord(
   text: string,
   wordStart: number,
   cursor: number,
@@ -91,11 +91,17 @@ const CURRENCY_AMOUNT_QUERY = new RegExp(
   "u",
 );
 
-export function isCurrencyAmountQuery(query: string): boolean {
-  return CURRENCY_AMOUNT_QUERY.test(query);
-}
+const SKILL_TRIGGER_PATTERN = new RegExp(
+  String.raw`(?:^|(?<=${SCRIPT_PUNCTUATION.source}))\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)*)$`,
+  "u",
+);
 
-export function detectComposerPullRequestTrigger(token: string, cursor: number) {
+const PATH_TRIGGER_PATTERN = new RegExp(
+  String.raw`(?:^|(?<=${SCRIPT_PUNCTUATION.source}))@((?:(?!${SCRIPT_PUNCTUATION.source}@)\S)*)$`,
+  "u",
+);
+
+function detectComposerPullRequestTrigger(token: string, cursor: number) {
   if (/^[@\p{Sc}]/u.test(token)) return null;
   const match = /(?:^|\p{Ps})#([\p{L}\p{N}][\p{L}\p{N}_-]*)?$/u.exec(token);
   if (!match) return null;
@@ -133,26 +139,17 @@ export function detectComposerTrigger(
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;
-  const skillPrefix = /^\p{Sc}/u.exec(token);
-  if (skillPrefix) {
-    if (isCurrencyAmountQuery(token.slice(skillPrefix[0].length))) return null;
-    return {
-      kind: "skill",
-      query: token.slice(skillPrefix[0].length),
-      rangeStart: tokenStart,
-      rangeEnd: cursor,
-    };
+  const skill = SKILL_TRIGGER_PATTERN.exec(token);
+  if (skill) {
+    const query = skill[1] ?? "";
+    if (CURRENCY_AMOUNT_QUERY.test(query)) return null;
+    return { kind: "skill", query, rangeStart: tokenStart + skill.index, rangeEnd: cursor };
   }
-  if (!token.startsWith("@")) {
-    return null;
-  }
-
-  return {
-    kind: "path",
-    query: token.slice(1),
-    rangeStart: tokenStart,
-    rangeEnd: cursor,
-  };
+  const path = PATH_TRIGGER_PATTERN.exec(token);
+  if (!path) return null;
+  const query = path[1] ?? "";
+  if (/[^:]:\d+(?:-\d+)?[^\w/\\]*$/u.test(query)) return null;
+  return { kind: "path", query, rangeStart: tokenStart + path.index, rangeEnd: cursor };
 }
 
 export function replaceTextRange(

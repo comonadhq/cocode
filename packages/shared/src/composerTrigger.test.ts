@@ -74,9 +74,17 @@ describe("detectComposerTrigger", () => {
     });
   });
 
-  it.each(["Use/review", "https://example.com/review", "Use /review "])(
-    "does not trigger for %j",
-    (text) => expect(detectComposerTrigger(text, text.length)).toBeNull(),
+  it.each([
+    "Use/review",
+    "https://example.com/review",
+    "Use /review ",
+    "Check @terminal-1:12",
+    "See @app.ts:42.",
+    "请看，@a.ts:12",
+    "价格，$5",
+    "user@host",
+  ])("does not trigger for %j", (text) =>
+    expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
   it.each([
@@ -118,6 +126,18 @@ describe("detectComposerTrigger", () => {
       rangeStart: 4,
       rangeEnd: text.length,
     });
+  });
+
+  it("[control:sync-suggestions-52564] starts a new path query at a second mention after full-width punctuation", () => {
+    const text = "请看，@src/a.ts，@b";
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "path",
+      query: "b",
+      rangeStart: "请看，@src/a.ts，".length,
+      rangeEnd: text.length,
+    });
+    const named = "@docs/说明，草稿";
+    expect(detectComposerTrigger(named, named.length)).toMatchObject({ query: "docs/说明，草稿" });
   });
 
   it.each([

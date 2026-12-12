@@ -872,7 +872,7 @@
     },
     {
       "criterion": "SYNC-SUGGESTIONS",
-      "controls": ["sync-suggestions-52703"]
+      "controls": ["sync-suggestions-52703", "sync-suggestions-52564"]
     }
   ]
 }
