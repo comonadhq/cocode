@@ -4,6 +4,8 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["api/v1/zz_generated.deepcopy.go", "generated"],
+    ["api/zz_generated.notes.ts", "code"],
     ["Sources/Proto/user.pb.swift", "generated"],
     ["Sources/Proto/user.grpc.swift", "generated"],
     ["lib/src/user.pbgrpc.dart", "generated"],
