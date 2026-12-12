@@ -4010,6 +4010,14 @@
     {
       "path": "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentRuntime.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentRuntime.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

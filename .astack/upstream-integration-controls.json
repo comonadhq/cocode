@@ -168,7 +168,8 @@
     "apps/web/src/hooks/useMediaQuery.browser.test.tsx",
     "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
     "packages/shared/src/composerContextReferences.test.ts",
-    "apps/server/src/orchestration-v2/SubagentProjection.test.ts"
+    "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
+    "packages/client-runtime/src/state/subagentRuntime.test.ts"
   ],
   "links": [
     {
@@ -615,7 +616,8 @@
         "sync-text-51201",
         "sync-text-50771",
         "sync-text-50441",
-        "sync-text-50471"
+        "sync-text-50471",
+        "sync-text-50782"
       ]
     },
     {
