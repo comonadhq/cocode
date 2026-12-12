@@ -645,6 +645,7 @@ it.effect("reads that run on every change or sweep do not read every run", () =>
         listOfWorkflowStatus: store.runsWhere({ workflow: "intake", status: "completed" }),
         listOfKeys: store.runsWhere({ workflow: "intake", keyPrefix: "hook:" }),
         listOfStatusTag: store.runsWhere({ status: "completed", tag: "pr" }),
+        listPage: store.runsWhere({ workflow: "intake", before: "r2", limit: 1 }),
         counts: store.counts,
         unfinished: store.unfinished,
         untold: store.untold,
@@ -705,6 +706,34 @@ it.effect("reads that run on every change or sweep do not read every run", () =>
   ),
 );
 
+it.effect(
+  "[control:sync-workflow-pages] pages tied starts without skipping or duplicating a run",
+  () =>
+    withStore(
+      Effect.gen(function* () {
+        const store = yield* WorkflowStore.WorkflowStore;
+        for (const index of [0, 1, 2, 3, 4]) {
+          yield* store.runStarted({
+            runId: `r${index}`,
+            workflow: "intake",
+            version: 1,
+            engineTag: "intake@1",
+            idempotencyKey: `hook:${index}`,
+            input: {},
+          });
+        }
+        const page = (before?: string) =>
+          store
+            .runsWhere({ workflow: "intake", before, limit: 2 })
+            .pipe(Effect.map((rows) => rows.map((r) => r.run_id)));
+        assert.deepStrictEqual(yield* page(), ["r4", "r3"]);
+        assert.deepStrictEqual(yield* page("r3"), ["r2", "r1"]);
+        assert.deepStrictEqual(yield* page("r1"), ["r0"]);
+        assert.deepStrictEqual(yield* page("r0"), []);
+      }),
+    ),
+);
+
 it.effect("a run waiting on you is listed however many runs started after it", () =>
   withStore(
     Effect.gen(function* () {
@@ -742,6 +771,16 @@ it.effect("a run waiting on you is listed however many runs started after it", (
         (yield* store.requests).map((wait) => wait.run_id),
         ["old"],
       );
+      const completed = yield* store.runsWhere({ status: "completed", limit: 499 });
+      assert.lengthOf(completed, 499);
+      assert.equal(completed.at(-1)?.run_id, "new-1");
+      const last = yield* store.runsWhere({ status: "completed", before: "new-1", limit: 500 });
+      assert.deepStrictEqual(
+        last.map((row) => row.run_id),
+        ["new-0"],
+      );
+      assert.lengthOf(yield* store.runsWhere({ workflow: "ask" }), 500);
+      assert.lengthOf(yield* store.runsWhere({ workflow: "ask", limit: 501 }), 501);
       // Needs you lists the paused runs and open questions it is sent; one it is not sent is lost.
       const listed = new Set((yield* store.runs(undefined)).map((run) => run.run_id));
       assert.isTrue(listed.has("old"));

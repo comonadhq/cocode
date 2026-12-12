@@ -482,6 +482,58 @@
     {
       "path": "packages/contracts/src/server.ts",
       "obligation": "SYNC-AUDIO"
+    },
+    {
+      "path": "apps/server/src/cli/workflow.test.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/cli/workflow.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/workflow/handlers.test.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/workflow/handlers.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/workflow/tools.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowEngine.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.test.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/Workflows.test.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/Workflows.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "apps/server/src/workflows/stepServices.ts",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "docs/user/workflows.md",
+      "obligation": "SYNC-WORKFLOW"
+    },
+    {
+      "path": "skills/cocode-workflows/SKILL.md",
+      "obligation": "SYNC-WORKFLOW"
     }
   ],
   "domain": {
@@ -539,7 +591,8 @@
         "SYNC-PROVIDER",
         "SYNC-GIT",
         "SYNC-USAGE",
-        "SYNC-AUDIO"
+        "SYNC-AUDIO",
+        "SYNC-WORKFLOW"
       ]
     }
   },

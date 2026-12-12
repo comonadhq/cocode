@@ -509,6 +509,8 @@ export class WorkflowStore extends Context.Service<
       readonly subject?: { readonly kind: string; readonly key: string } | string | undefined;
       /** Only skipped runs no other run invoked (true), or only the rest (false). */
       readonly skippedTopLevel?: boolean | undefined;
+      readonly before?: string | undefined;
+      readonly limit?: number | undefined;
     }) => Effect.Effect<ReadonlyArray<RunSummaryRow>>;
     readonly triggerNext: (triggerId: string) => Effect.Effect<string | undefined>;
     readonly triggerSet: (triggerId: string, nextAt: string) => Effect.Effect<void>;
@@ -1775,6 +1777,13 @@ export const make = Effect.gen(function* () {
                   AND json_extract(w.request_json, '$.kind') = ${filter.kind}
               )`,
             ]),
+        ...(filter.before === undefined
+          ? []
+          : [
+              sql`(r.started_at, r.rowid) < (
+                SELECT b.started_at, b.rowid FROM workflow_runs b WHERE b.run_id = ${filter.before}
+              )`,
+            ]),
       ]);
       // SQLite picks workflow_runs_status_started, which reads every run of the status to get at
       // its tags; this index holds the tags itself, so only tagged runs are read.
@@ -1788,7 +1797,7 @@ export const make = Effect.gen(function* () {
       return yield* sql<RunSummaryRow>`
         SELECT ${summaryColumns} FROM workflow_runs r ${index}
         WHERE ${where}
-        ORDER BY started_at DESC, rowid DESC LIMIT 500
+        ORDER BY started_at DESC, rowid DESC LIMIT ${filter.limit ?? 500}
       `.pipe(Effect.orDie);
     }),
     runs: Effect.fn("WorkflowStore.runs")(function* (status, result) {

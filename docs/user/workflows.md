@@ -44,7 +44,7 @@ export default workflow(
 
 ```sh
 cocode workflow start <name> --input '<json>' --key <key>
-cocode workflow list [--status paused] [--tag <tag>] [--subject <url or id>]
+cocode workflow list [--status paused] [--tag <tag>] [--subject <url or id>] [--limit <1-500>] [--before <run-id>]
 cocode workflow show <run>
 cocode workflow resume <run>
 cocode workflow cancel <run> [--reason '<why>']
@@ -61,6 +61,10 @@ cocode workflow store set <key> '<json>'
 - `signal` answers an open question or wakes a channel wait (signals sent before a channel wait are buffered for 7 days by default).
 - `withdraw` cancels an open question so `ask` returns `None`.
 - `store` reads/writes shared state persisted between runs.
+
+Use `cocode workflow list --limit 100` to read recent runs, newest first.
+When more runs exist, the CLI prints the next `--before` value on stderr. Keep the same filters for the next page.
+Use `--status skipped` to see skipped top-level runs in a paged list.
 
 ## Questions, tags, and subjects
 
