@@ -2541,11 +2541,10 @@ describe("question answer paths", () => {
             expected: [],
             exact: "## Slide 1\nSlide 1\n\n## Slide 2\nSlide 2",
           },
-          {
+          ...[undefined, 0].map((firstSlide) => ({
             ext: "pptx",
             parts: {
-              "ppt/presentation.xml":
-                '<presentation><sldIdLst><sldId r:id="a"/><sldId r:id="b"/></sldIdLst></presentation>',
+              "ppt/presentation.xml": `<presentation${firstSlide === undefined ? "" : ' firstSlideNum="0"'}><sldIdLst><sldId r:id="a"/><sldId r:id="b"/></sldIdLst></presentation>`,
               "ppt/_rels/presentation.xml.rels":
                 '<Relationships><Relationship Id="a" Target="slides/a.xml"/><Relationship Id="b" Target="slides/b.xml"/></Relationships>',
               "ppt/slides/a.xml":
@@ -2557,9 +2556,9 @@ describe("question answer paths", () => {
                 '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Number"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Slide </a:t></a:r><a:fld id="{1}" type="slidenum"><a:t>7</a:t></a:fld></a:p></p:txBody></p:sp>' +
                 "</p:spTree></p:cSld></p:sld>",
             },
-            expected: ["## Slide 1\nSlide 1", "## Slide 2\nSlide 7"],
+            expected: [`## Slide 1\nSlide ${firstSlide ?? 1}`, "## Slide 2\nSlide 7"],
             absent: ["<number>"],
-          },
+          })),
           {
             ext: "ods",
             bounded: true,
