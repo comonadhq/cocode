@@ -4186,6 +4186,14 @@
     {
       "path": "packages/shared/src/semver.ts",
       "obligation": "SYNC-VERSION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts",
+      "obligation": "SYNC-PATCH"
+    },
+    {
+      "path": "apps/server/src/pullRequest/pullRequestReviewPosition.ts",
+      "obligation": "SYNC-PATCH"
     }
   ],
   "domain": {
@@ -4300,7 +4308,8 @@
         "SYNC-DIFF-KIND",
         "SYNC-MONOGRAM",
         "SYNC-SAVE",
-        "SYNC-VERSION"
+        "SYNC-VERSION",
+        "SYNC-PATCH"
       ]
     }
   },

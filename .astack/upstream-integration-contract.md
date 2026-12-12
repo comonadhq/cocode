@@ -136,3 +136,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SAVE] Keep a new edit intact when a previous completion arrives twice.
 
 [criterion:SYNC-VERSION] Accept shorthand version numbers. Reject empty components in the supplied version.
+
+[criterion:SYNC-PATCH] Locate review positions and excerpts within each change on both Windows and Unix patches.

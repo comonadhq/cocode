@@ -188,7 +188,8 @@
     "packages/shared/src/projectMonogram.test.ts",
     "apps/web/src/projectIconOptions.test.ts",
     "packages/client-runtime/src/queuedRunEdit.test.ts",
-    "packages/shared/src/semver.test.ts"
+    "packages/shared/src/semver.test.ts",
+    "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts"
   ],
   "links": [
     {
@@ -754,6 +755,10 @@
     {
       "criterion": "SYNC-VERSION",
       "controls": ["sync-version-53062-b0a166"]
+    },
+    {
+      "criterion": "SYNC-PATCH",
+      "controls": ["sync-patch-53062-efb40c"]
     }
   ]
 }
