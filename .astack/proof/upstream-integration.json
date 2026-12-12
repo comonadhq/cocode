@@ -3858,6 +3858,14 @@
     {
       "path": "apps/server/src/device/ExpoApi.ts",
       "obligation": "SYNC-CLOUD-DEVICE"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/HandoffGit.test.ts",
+      "obligation": "SYNC-HANDOFF-GIT"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/HandoffGit.ts",
+      "obligation": "SYNC-HANDOFF-GIT"
     }
   ],
   "domain": {
@@ -3958,7 +3966,8 @@
         "SYNC-LAYOUT",
         "SYNC-NAME-SEARCH",
         "SYNC-FIT-PREVIEW",
-        "SYNC-CLOUD-DEVICE"
+        "SYNC-CLOUD-DEVICE",
+        "SYNC-HANDOFF-GIT"
       ]
     }
   },

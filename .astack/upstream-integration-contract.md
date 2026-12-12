@@ -108,3 +108,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIT-PREVIEW] Keep fitted content inside its viewport. Use the space beside a resized preview without covering the chat or workspace card.
 
 [criterion:SYNC-CLOUD-DEVICE] Start the selected cloud device with the bundled tool version.
+
+[criterion:SYNC-HANDOFF-GIT] Move a clean submodule with a stash and preserve uncommitted work and repository settings.

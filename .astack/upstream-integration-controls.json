@@ -149,7 +149,8 @@
     "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
     "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts",
     "apps/web/src/components/chat/chatCanvasLayout.test.ts",
-    "apps/server/src/device/EasDeviceHost.test.ts"
+    "apps/server/src/device/EasDeviceHost.test.ts",
+    "apps/server/src/peer/handoff/HandoffGit.test.ts"
   ],
   "links": [
     {
@@ -598,6 +599,10 @@
     {
       "criterion": "SYNC-CLOUD-DEVICE",
       "controls": ["sync-cloud-device-46144"]
+    },
+    {
+      "criterion": "SYNC-HANDOFF-GIT",
+      "controls": ["sync-handoff-git-50614"]
     }
   ]
 }

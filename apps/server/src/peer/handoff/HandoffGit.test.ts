@@ -244,7 +244,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
   );
 
   it.effect(
-    "moves pushed submodule and nested submodule pins without mutating shared config, and rolls back cleanly",
+    "[control:sync-handoff-git-50614] moves pushed submodule and nested submodule pins without mutating shared config, and rolls back cleanly",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -297,6 +297,9 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           const moduleDir = path.join(laptop, "module");
           yield* sh(moduleDir, ["pull", "--quiet", "origin", "main"]);
           const bumped = yield* sh(moduleDir, ["rev-parse", "HEAD"]);
+          yield* sh(moduleDir, ["config", "status.showStash", "true"]);
+          yield* fileSystem.writeFileString(path.join(moduleDir, "outer.ts"), "saved for later\n");
+          yield* sh(moduleDir, ["stash", "push", "--quiet"]);
 
           const boxConfigBefore = yield* fileSystem.readFileString(
             path.join(box, ".git", "config"),
