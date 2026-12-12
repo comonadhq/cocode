@@ -3874,6 +3874,14 @@
     {
       "path": "apps/server/src/htmlRender/HtmlRender.ts",
       "obligation": "SYNC-FIT-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/composer-rich-text.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/composer-rich-text.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

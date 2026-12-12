@@ -151,7 +151,8 @@
     "apps/web/src/components/chat/chatCanvasLayout.test.ts",
     "apps/server/src/device/EasDeviceHost.test.ts",
     "apps/server/src/peer/handoff/HandoffGit.test.ts",
-    "apps/server/src/htmlRender/HtmlRender.test.ts"
+    "apps/server/src/htmlRender/HtmlRender.test.ts",
+    "apps/web/src/composer-rich-text.test.ts"
   ],
   "links": [
     {
@@ -574,7 +575,8 @@
         "sync-text-50330",
         "sync-text-50331",
         "sync-text-51620",
-        "sync-text-52059"
+        "sync-text-52059",
+        "sync-text-52858"
       ]
     },
     {
