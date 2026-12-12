@@ -382,6 +382,24 @@ function buildWholeWordRegex(searchQuery: string): string {
   return `(?:(?u:\\b)|${WORD_START})(?:${searchQuery})(?:(?u:\\b)|${WORD_END})`;
 }
 
+const REGEX_WORD_START = String.raw`(?-u:\b{start-half}|\b)`;
+const REGEX_WORD_END = String.raw`(?-u:\b{end-half}|\b)`;
+
+function buildWholeWordRegexPrefilter(searchQuery: string): string | undefined {
+  if (/[\u0085\uFEFF]|\(\?[A-Za-z-]*x/.test(searchQuery)) return undefined;
+  const words = searchQuery.trim().split(/\s+/);
+  const isFilterWord = (word: string) => {
+    const braces = /\{(.*)\}/s.exec(word)?.[1] ?? "";
+    return /^[*!]|\/|^type:/.test(word) || (braces.includes(",") && /[A-Za-z]/.test(braces));
+  };
+  const first = words[0];
+  const last = words.at(-1);
+  if (first === undefined || last === undefined || isFilterWord(first) || isFilterWord(last))
+    return undefined;
+  if (words.length > 1 && /\{.*,/s.test(last)) return undefined;
+  return String.raw`\x00{0}${REGEX_WORD_START}(?:${words.join(" ")})${REGEX_WORD_END}`;
+}
+
 const FFF_LINE_PREVIEW_BYTES = 512;
 
 function mayHaveMoreLineContent(line: string): boolean {
@@ -1781,6 +1799,25 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       ? { searchQuery: wholeWordPrefilter.pattern, regexMode: true }
       : buildContentSearchQuery(input);
     const deadline = performance.now() + CONTENT_SEARCH_TIME_BUDGET_MS;
+    let wordQuery =
+      regexMode && input.wholeWord && !wholeWordPrefilter
+        ? buildWholeWordRegexPrefilter(searchQuery)
+        : undefined;
+    if (wordQuery !== undefined) {
+      const typed = yield* runSearch(input.query, input.limit, "grep", () =>
+        finder.grepAsync(searchQuery, {
+          mode: "regex",
+          smartCase: false,
+          maxMatchesPerFile: 1,
+          pageSize: 1,
+          timeBudgetMs: CONTENT_SEARCH_TIME_BUDGET_MS,
+        }),
+      );
+      if (typed.regexFallbackError !== undefined) wordQuery = undefined;
+      else if (typed.items.length === 0 && typed.nextCursor === null) {
+        return { matches: [], truncated: false };
+      }
+    }
     // Grep cursors advance per file; whole-word filtering needs enough raw candidates before advancing.
     const rawPageSize = input.wholeWord
       ? Math.max(input.limit, CONTENT_SEARCH_MAX_MATCHES_PER_FILE)
@@ -1796,7 +1833,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       const remainingTimeBudgetMs = Math.max(1, Math.ceil(deadline - performance.now()));
       const pageCursor = nextCursor;
       const result = yield* runSearch(input.query, input.limit, "grep", () =>
-        finder.grepAsync(searchQuery, {
+        finder.grepAsync(wordQuery ?? searchQuery, {
           mode: regexMode ? "regex" : "plain",
           smartCase: !input.caseSensitive && !regexMode,
           maxMatchesPerFile: Math.min(CONTENT_SEARCH_MAX_MATCHES_PER_FILE, rawPageSize) + 1,
