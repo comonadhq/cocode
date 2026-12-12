@@ -522,6 +522,21 @@ export const layer = HttpApiBuilder.group(
                 return yield* failEnvironmentScopeRequired(delegatedScope);
               }
             }
+            if (args.payload.bindToSessionKey) {
+              if (!session.proofKeyThumbprint) {
+                return yield* failEnvironmentInvalidRequest("session_key_required");
+              }
+              return yield* serverAuth.issueDirectPairingCredential(session).pipe(
+                Effect.catchTags({
+                  ServerAuthInvalidCredentialError: () =>
+                    Effect.fail(
+                      new EnvironmentHttpForbiddenError({
+                        message: "Direct pairing requires a trusted CoCode Connect device.",
+                      }),
+                    ),
+                }),
+              );
+            }
             return yield* serverAuth.issuePairingCredential(args.payload);
           },
           Effect.catchTags({

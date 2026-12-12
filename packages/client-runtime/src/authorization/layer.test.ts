@@ -363,7 +363,7 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect("renews an expired direct DPoP token with the host and keeps the renewal", () =>
+  it.effect("[control:sync-pair-relay] renews a direct DPoP session during a relay outage", () =>
     Effect.gen(function* () {
       const renewal = (init: RequestInit) => {
         const fields = new URLSearchParams(
@@ -377,6 +377,13 @@ describe("RemoteEnvironmentAuthorization", () => {
       };
       const harness = yield* makeHarness({
         responses: [renewal, websocketTicket("direct-ticket")],
+        beforeBootstrap: Effect.fail(
+          new ManagedRelay.ManagedRelayRequestTimeoutError({
+            activity: "Relay environment connection",
+            timeoutMs: 30_000,
+            traceId: null,
+          }),
+        ),
         descriptor: DESCRIPTOR,
         credentials: [
           [
@@ -392,6 +399,10 @@ describe("RemoteEnvironmentAuthorization", () => {
       const [authorized, stored] = yield* Effect.gen(function* () {
         const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
         const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+        const outage = yield* remote
+          .authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID })
+          .pipe(Effect.flip);
+        expect(outage.reason).toBe("timeout");
         const authorized = yield* remote.authorizeDirectDpop({
           expectedEnvironmentId: ENVIRONMENT_ID,
           connectionId: "direct-1",
@@ -401,6 +412,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         return [authorized, yield* credentials.get("direct-1")] as const;
       }).pipe(Effect.provide(harness.layer));
 
+      expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
       expect(authorized.socketUrl).toContain("wsTicket=direct-ticket");
       expect(authorized.httpAuthorization).toMatchObject({
         _tag: "Dpop",

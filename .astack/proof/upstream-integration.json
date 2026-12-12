@@ -1974,6 +1974,78 @@
     {
       "path": "packages/shared/src/orchestrationV2PendingBackgroundWork.ts",
       "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "apps/mobile/src/connection/onboarding.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/EnvironmentRoutesSection.tsx",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/server/src/auth/EnvironmentAuth.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/server/src/auth/EnvironmentAuth.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/server/src/auth/EnvironmentAuthAdmin.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/server/src/auth/http.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/server/src/auth/http.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/web/src/components/settings/EnvironmentRoutesList.tsx",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "apps/web/src/connection/onboarding.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "docs/user/remote-access.md",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/authorization/layer.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/catalog.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/onboarding.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/onboarding.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/registry.test.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/registry.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/contracts/src/auth.ts",
+      "obligation": "SYNC-PAIR"
+    },
+    {
+      "path": "packages/contracts/src/environmentHttp.ts",
+      "obligation": "SYNC-PAIR"
     }
   ],
   "domain": {
@@ -2041,7 +2113,8 @@
         "SYNC-VOICE",
         "SYNC-NOTICE",
         "SYNC-UPLOAD",
-        "SYNC-WAIT"
+        "SYNC-WAIT",
+        "SYNC-PAIR"
       ]
     }
   },

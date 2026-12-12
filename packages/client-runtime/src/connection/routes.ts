@@ -474,6 +474,7 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         wsBaseUrl: profile.wsBaseUrl,
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
+        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
       }),
     ),
@@ -555,8 +556,28 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
+export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
+  return isLearned(route) && isCoCodeConnectRoute(route);
+}
+
+export function isPairedOverConnect(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "cocode-connect";
+}
+
+export function routesAfterSignOut(routes: ReadonlyArray<ConnectionRoute>) {
+  const pairedIds = new Set(
+    routes.filter(isPairedOverConnect).map((route) => connectionRouteId(route.target)),
+  );
+  return routes.filter(
+    (route) =>
+      !isCoCodeConnectRoute(route) &&
+      !pairedIds.has(credentialConnectionId(connectionRouteId(route.target))),
+  );
+}
+
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return connectionRoutes(entry).every(isCoCodeConnectRoute);
+  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

@@ -579,8 +579,16 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly issueDirectPairingCredential: (
+      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint" | "expiresAt">,
+    ) => Effect.Effect<
+      AuthPairingCredentialResult,
+      | ServerAuthInternalError
+      | ServerAuthInvalidCredentialError
+      | ManagedLimits.ManagedPolicyRefusedError
+    >;
     readonly issuePairingCredential: (
-      input?: AuthCreatePairingCredentialInput,
+      input?: Exclude<AuthCreatePairingCredentialInput, { bindToSessionKey: true }>,
     ) => Effect.Effect<
       AuthPairingCredentialResult,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -1466,6 +1474,37 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
 
+  const issueDirectPairingCredential: EnvironmentAuth["Service"]["issueDirectPairingCredential"] =
+    Effect.fn("EnvironmentAuth.issueDirectPairingCredential")(function* (session) {
+      if (!ManagedLimits.allowsConnect(managedPolicy)) {
+        return yield* ManagedLimits.refuseConnect(managedPolicy);
+      }
+      const access = yield* sessionAccessOf(session.sessionId);
+      const key = session.proofKeyThumbprint;
+      if (
+        key === undefined ||
+        access?.subject !== CLOUD_CONNECT_SUBJECT ||
+        access.proofKeyThumbprint !== key ||
+        (session.expiresAt !== undefined &&
+          session.expiresAt.epochMilliseconds <= (yield* DateTime.now).epochMilliseconds) ||
+        !(yield* bootstrapCredentials
+          .isConnectDeviceTrusted(key)
+          .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))))
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "Direct pairing requires a trusted CoCode Connect device.",
+        });
+      }
+      return toPairingCredential(
+        yield* createPairingLink({
+          subject: PAIRING_LINK_SUBJECT,
+          scopes: AuthStandardClientScopes,
+          proofKeyThumbprint: key,
+          ttl: CONNECT_CREDENTIAL_TTL,
+        }),
+      );
+    }, connectTrustLock.withPermits(1));
+
   const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
     "EnvironmentAuth.issuePairingCredential",
   )(function* (input) {
@@ -1773,6 +1812,7 @@ export const make = Effect.gen(function* () {
     connectDevicesShowingCode,
     listConnectDevices,
     revokeConnectDevice,
+    issueDirectPairingCredential,
     issuePairingCredential,
     issueStartupPairingCredential,
     listPairingLinks,

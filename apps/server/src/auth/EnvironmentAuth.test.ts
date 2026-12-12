@@ -355,7 +355,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(yield* serverAuth.approveConnectDevice(request.id)).toBe(true);
           expect(yield* waitingRequests).toEqual([]);
           expect(yield* serverAuth.revokePairingLink(request.id)).toBe(false);
-          yield* exchange(requested.credential);
+          const relay = yield* sessions.verify(
+            (yield* exchange(requested.credential)).access_token,
+          );
+          const pair = serverAuth.issueDirectPairingCredential(relay);
+          const direct = yield* pair;
+          const refused = yield* serverAuth
+            .exchangeBootstrapCredentialForAccessToken(
+              direct.credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: "other-device" },
+            )
+            .pipe(Effect.flip);
+          expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(
+            (yield* serverAuth
+              .exchangeBootstrapCredentialForAccessToken(
+                direct.credential,
+                undefined,
+                requestMetadata,
+              )
+              .pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          const paired = yield* exchange(direct.credential);
+          const directSession = yield* sessions.verify(paired.access_token);
+          expect(directSession.subject).toBe("one-time-token");
+          expect((yield* exchange(direct.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* serverAuth.issueDirectPairingCredential(directSession).pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          const cancelled = yield* pair;
+          expect(yield* serverAuth.revokePairingLink(cancelled.id)).toBe(true);
+          expect((yield* exchange(cancelled.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          const expiring = yield* pair;
+          yield* TestClock.adjust("2 minutes");
+          expect((yield* exchange(expiring.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
           expect(
             (yield* serverAuth.listConnectDevices()).map((device) => device.proofKeyThumbprint),
           ).toEqual([deviceKey]);
@@ -387,6 +428,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           );
           expect(yield* serverAuth.listConnectDevices()).toEqual([]);
 
+          expect((yield* pair.pipe(Effect.flip))._tag).toBe("ServerAuthInvalidCredentialError");
           const afterRevoke = yield* mint;
           expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
             "ServerAuthConnectApprovalPendingError",
@@ -399,6 +441,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             "ServerAuthConnectApprovalDeniedError",
           );
           expect(yield* waitingRequests).toEqual([]);
+          expect((yield* pair.pipe(Effect.flip))._tag).toBe("ServerAuthInvalidCredentialError");
+
+          yield* TestClock.adjust("2 hours");
+          const renewed = yield* serverAuth.renewAccessToken(
+            paired.access_token,
+            deviceKey,
+            Effect.void,
+          );
+          expect((yield* sessions.verify(renewed.access_token)).sessionId).toBe(
+            directSession.sessionId,
+          );
+          expect(
+            yield* serverAuth.revokeClientSession(admin.sessionId, directSession.sessionId),
+          ).toBe(true);
+          const revoked = yield* serverAuth
+            .renewAccessToken(renewed.access_token, deviceKey, Effect.void)
+            .pipe(Effect.flip);
+          expect(revoked._tag).toBe("ServerAuthInvalidCredentialError");
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
@@ -1743,6 +1803,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(failedRevoke._tag).toBe("ServerAuthSessionRevocationError");
           // Trust removal was committed and published even though session revoke failed.
           expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          expect(
+            (yield* serverAuth.issueDirectPairingCredential(retrySession).pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
           const afterFailureEvents = yield* Queue.takeAll(changeQueue);
           expect(afterFailureEvents).toContain("grant:connectDevicesChanged");
 

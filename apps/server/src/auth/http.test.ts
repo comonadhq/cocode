@@ -170,6 +170,16 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(pairingResponse.status).toBe(200);
+          const unbound = await environmentA.handler(
+            postJson(
+              "/api/auth/pairing-token",
+              { bindToSessionKey: true },
+              { cookie: devCookieHeader },
+            ),
+            requestContext,
+          );
+          expect(unbound.status).toBe(400);
+          expect(await unbound.json()).toMatchObject({ reason: "session_key_required" });
           const pairing = (await pairingResponse.json()) as { credential: string };
           const restrictedResponse = await environmentA.handler(
             postJson("/api/auth/browser-session", { credential: pairing.credential }),
@@ -601,6 +611,33 @@ it.live(
           });
 
         const tokenA = yield* connectWith(keyA);
+        const direct = yield* handle(
+          postJson(
+            "/api/auth/pairing-token",
+            { bindToSessionKey: true },
+            {
+              host: "127.0.0.1",
+              authorization: `DPoP ${tokenA}`,
+              dpop: keyA.sign({
+                method: "POST",
+                url: "http://127.0.0.1/api/auth/pairing-token",
+                token: tokenA,
+                iat,
+              }),
+            },
+          ),
+        );
+        expect(direct.status).toBe(200);
+        const grant = yield* decodePairing(yield* bodyOf(direct));
+        const wrongKey = yield* environmentAuth
+          .exchangeBootstrapCredentialForAccessToken(
+            grant.credential,
+            undefined,
+            { deviceType: "mobile" },
+            { proofKeyThumbprint: keyB.thumbprint },
+          )
+          .pipe(Effect.flip);
+        expect(wrongKey._tag).toBe("ServerAuthInvalidCredentialError");
         yield* connectWith(keyB);
 
         const dpopRevoke = (

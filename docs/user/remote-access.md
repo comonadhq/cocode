@@ -33,6 +33,18 @@ By default, any device signed into your CoCode Connect account can connect. Turn
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
 
+### Keep a route working during a Connect outage
+
+While connected through CoCode Connect, open **Settings → Environments → Routes** for the machine.
+Choose **Pair directly** beside a LAN or Tailscale address that CoCode found.
+The host must support direct pairing and allow this device to pair.
+
+The direct session keeps working if Connect goes offline or you revoke the Connect device.
+To end direct access, revoke the separate client session on the host under **Settings → Sharing & access**.
+To forget the route on this device, remove it under **Routes**.
+Signing out of Connect or switching accounts also removes these routes from this device.
+Routes you paired manually stay in place.
+
 ### Rename a machine
 
 In **Settings → Environments**, open the machine's menu and select **Rename**. The server shares the new name with every connected device. On the host, use `cocode environment name "Build server"` or `cocode environment name --reset`.

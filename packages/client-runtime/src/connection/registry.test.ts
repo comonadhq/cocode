@@ -22,6 +22,7 @@ import * as Tracer from "effect/Tracer";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as TokenStore from "../authorization/tokenStore.ts";
 import {
+  DpopConnectionCredential,
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
@@ -38,7 +39,7 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
-import { connectionRouteId, connectionRouteKind, connectionRoutes } from "./routes.ts";
+import { connectionRouteId, connectionRouteKind, connectionRoutes, isLearned } from "./routes.ts";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,
@@ -1617,6 +1618,120 @@ describe("EnvironmentRegistry routes", () => {
         expect(
           (yield* SubscriptionRef.get(registry.entries)).has(orphanedLearnedTarget.environmentId),
         ).toBe(false);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  const directRegistration = () =>
+    new BearerConnectionRegistration({
+      target: LAN_TARGET,
+      profile: new BearerConnectionProfile({ ...LAN_PROFILE, pairedOver: "cocode-connect" }),
+      credential: new DpopConnectionCredential({
+        accessToken: "direct-token",
+        expiresAtEpochMs: 3600000,
+      }),
+    });
+  const makeRelayWithLan = () =>
+    makeHarness([RELAY_TARGET], [], [], {
+      directEndpoints: [{ kind: "lan", httpBaseUrl: LAN_PROFILE.httpBaseUrl }],
+    });
+  const discoverLan = Effect.gen(function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    yield* registry.start;
+    const route = yield* SubscriptionRef.changes(registry.entries).pipe(
+      Stream.map((entries) => {
+        const entry = entries.get(LAN_TARGET.environmentId);
+        return entry && connectionRoutes(entry).find(isLearned);
+      }),
+      Stream.filter((route) => route !== undefined),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    return connectionRouteId(route.target);
+  });
+
+  it.effect.each(["removed", "paired manually"])(
+    "discards a direct pairing if the route was %s while it was in flight",
+    (change) =>
+      Effect.gen(function* () {
+        const harness = yield* makeRelayWithLan();
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const directPairing = {
+            generation: yield* registry.relayGeneration,
+            routeId: yield* discoverLan,
+          };
+          if (change === "removed") yield* registry.remove(LAN_TARGET.environmentId);
+          else yield* registry.register(lanRegistration());
+
+          const late = directRegistration();
+          expect(yield* Effect.flip(registry.register(late, { directPairing }))).toBeInstanceOf(
+            ConnectionBlockedError,
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).size).toBe(
+            change === "removed" ? 0 : 1,
+          );
+          yield* registry.removeRelayEnvironments();
+          expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual(
+            change === "removed" ? [] : [LAN_TARGET],
+          );
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
+  it.effect(
+    "[control:sync-pair-remove] removing a direct pairing keeps Connect and drops the paired address",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeRelayWithLan();
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const routeId = yield* discoverLan;
+          yield* registry.register(directRegistration(), {
+            directPairing: { generation: yield* registry.relayGeneration, routeId },
+          });
+          const saved = yield* Ref.get(harness.storedTargets);
+          expect(routesOf(saved, LAN_TARGET.environmentId)).toEqual([LAN_TARGET, RELAY_TARGET]);
+          yield* registry.removeRoute(LAN_TARGET.environmentId, LAN_TARGET.connectionId);
+          const remaining = routesOf(
+            yield* Ref.get(harness.storedTargets),
+            LAN_TARGET.environmentId,
+          );
+          expect(remaining).toContainEqual(RELAY_TARGET);
+          expect(remaining).not.toContainEqual(LAN_TARGET);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
+  it.effect("signing back in and rediscovering the same route only allows a fresh pairing", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeRelayWithLan();
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const generation = yield* registry.relayGeneration;
+        yield* registry.removeRelayEnvironments();
+        yield* registry.register(new RelayConnectionRegistration({ target: RELAY_TARGET }));
+        const routeId = yield* discoverLan;
+        expect(
+          yield* registry.register(directRegistration(), {
+            directPairing: { generation, routeId },
+          }),
+        ).toBe(false);
+        expect((yield* Ref.get(harness.storedCredentials)).size).toBe(0);
+        expect(
+          yield* registry.register(directRegistration(), {
+            directPairing: { generation: yield* registry.relayGeneration, routeId },
+          }),
+        ).toBe(true);
+        yield* registry.removeRoute(LAN_TARGET.environmentId, "relay");
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+        ]);
+        yield* registry.removeRelayEnvironments();
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual(
+          [],
+        );
+        expect((yield* Ref.get(harness.storedCredentials)).size).toBe(0);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );

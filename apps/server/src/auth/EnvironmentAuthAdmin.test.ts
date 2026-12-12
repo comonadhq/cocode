@@ -128,6 +128,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             organization: "Example Corp",
             limits: { connect: false },
           });
+          const direct = yield* connectOff.issueDirectPairingCredential(connect).pipe(Effect.flip);
+          assert.equal(direct._tag, "ManagedPolicyRefusedError");
           const refused = yield* spendConnect(connectOff, approved.credential).pipe(Effect.flip);
           assert.equal(refused._tag, "ServerAuthInvalidCredentialError");
           assert.sameMembers(yield* remaining, [
@@ -138,7 +140,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           ]);
           assert.lengthOf(yield* pairingLinks.listActive(), 1);
 
-          yield* restart(desktopAndLocalOnly);
+          const localOnly = yield* restart(desktopAndLocalOnly);
+          const noRemote = yield* localOnly.issueDirectPairingCredential(connect).pipe(Effect.flip);
+          assert.equal(noRemote._tag, "ManagedPolicyRefusedError");
           assert.sameMembers(yield* remaining, [bot.sessionId, startupBrowser.sessionId]);
           assert.lengthOf(yield* pairingLinks.listActive(), 0);
           assert.notInclude(yield* remaining, connect.sessionId);

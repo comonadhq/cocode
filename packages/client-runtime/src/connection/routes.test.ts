@@ -25,6 +25,7 @@ import {
   mergeLearnedRoutes,
   routeKeepsItsHost,
   routesAfterRemoving,
+  routesAfterSignOut,
   sendsTokenInClear,
   upsertRoute,
   usableRoutes,
@@ -318,6 +319,20 @@ describe("learned routes", () => {
     })!;
     expect(ids(routesAfterRemoving(overLan, "lan"))).toEqual(["relay"]);
     expect(ids(routesAfterRemoving(overLan, "relay"))).toHaveLength(2);
+    expect(routesAfterSignOut(overLan)).toEqual(routesAfterRemoving(overLan, "relay"));
+
+    const pairedOverConnect = overLan.map((route) => {
+      const profile = Option.getOrNull(route.profile);
+      if (profile?._tag !== "BearerConnectionProfile" || profile.connectionId !== "lan")
+        return route;
+      return {
+        target: route.target,
+        profile: Option.some(
+          new BearerConnectionProfile({ ...profile, pairedOver: "cocode-connect" }),
+        ),
+      };
+    });
+    expect(routesAfterSignOut([...pairedOverConnect, PUBLIC])).toEqual([PUBLIC]);
   });
 
   it("keeps pull request routing trust when a route is learned", () => {

@@ -12,6 +12,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as Authorization from "../authorization/service.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
@@ -21,6 +24,8 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
+  type ConnectionCatalogEntry,
+  type ConnectionRegistration,
   PrimaryConnectionRegistration,
 } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
@@ -29,6 +34,11 @@ import * as ConnectionDriver from "./driver.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionTarget,
+  type NetworkStatus,
+  type PreparedConnection,
+  RelayConnectionTarget,
   PrimaryConnectionTarget,
 } from "./model.ts";
 import * as Onboarding from "./onboarding.ts";
@@ -633,6 +643,314 @@ describe("connection onboarding", () => {
         },
         credential: { token: "bearer-token" },
       });
+    }),
+  );
+});
+
+describe("pairing directly over CoCode Connect", () => {
+  const RELAY = new RelayConnectionTarget({
+    environmentId: PAIRED_ENVIRONMENT_ID,
+    label: "Paired environment",
+  });
+  const LEARNED_ID = "learned:environment-paired:http://192.168.1.10:3773";
+  const LEARNED = {
+    target: new BearerConnectionTarget({
+      environmentId: PAIRED_ENVIRONMENT_ID,
+      label: "Paired environment",
+      connectionId: LEARNED_ID,
+    }),
+    profile: Option.some(
+      new BearerConnectionProfile({
+        connectionId: LEARNED_ID,
+        environmentId: PAIRED_ENVIRONMENT_ID,
+        label: "Paired environment",
+        httpBaseUrl: "http://192.168.1.10:3773/",
+        wsBaseUrl: "ws://192.168.1.10:3773/",
+        learned: true,
+        authorization: "cocode-connect",
+      }),
+    ),
+  };
+  const MANUAL = {
+    target: new BearerConnectionTarget({
+      environmentId: PAIRED_ENVIRONMENT_ID,
+      label: "Paired environment",
+      connectionId: "bearer:manual",
+    }),
+    profile: Option.some(
+      new BearerConnectionProfile({
+        connectionId: "bearer:manual",
+        environmentId: PAIRED_ENVIRONMENT_ID,
+        label: "Paired environment",
+        httpBaseUrl: "https://paired.example.test/",
+        wsBaseUrl: "wss://paired.example.test/",
+      }),
+    ),
+  };
+  const descriptor = (
+    environmentId: string,
+    sessionKeyPairing: boolean,
+    accessTokenRenewal = true,
+  ) => ({
+    environmentId: EnvironmentId.make(environmentId),
+    label: "Paired environment",
+    platform: { os: "linux" as const, arch: "x64" as const },
+    serverVersion: "0.0.0-test",
+    orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+    capabilities: {
+      repositoryIdentity: true,
+      accessTokenRenewal,
+      ...(sessionKeyPairing ? { sessionKeyPairing: true } : {}),
+    },
+  });
+
+  const run = (options: {
+    readonly calls: Array<{ readonly url: string; readonly body: unknown }>;
+    readonly registered: Array<ConnectionRegistration>;
+    readonly answersAs?: string;
+    readonly supportsRenewal?: boolean;
+    readonly sessionKeyPairing?: boolean;
+    readonly tokenType?: "Bearer" | "DPoP";
+    readonly activeTarget?: ConnectionTarget;
+  }) =>
+    Effect.gen(function* () {
+      const entries = yield* SubscriptionRef.make<
+        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+      >(
+        new Map([
+          [
+            PAIRED_ENVIRONMENT_ID,
+            {
+              target: RELAY,
+              profile: Option.none(),
+              alternateRoutes: [LEARNED, MANUAL],
+              enabled: true,
+            },
+          ],
+        ]),
+      );
+      const httpAuthorization = {
+        _tag: "Dpop" as const,
+        accessToken: "relay-session",
+        expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
+      };
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: RELAY,
+        state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+        session: yield* SubscriptionRef.make(Option.none<RpcSession.RpcSession>()),
+        prepared: yield* SubscriptionRef.make(
+          Option.some<PreparedConnection>({
+            environmentId: PAIRED_ENVIRONMENT_ID,
+            label: "Paired environment",
+            httpBaseUrl: "https://tunnel.example.test/",
+            socketUrl: "wss://tunnel.example.test/ws",
+            httpAuthorization,
+            target: options.activeTarget ?? RELAY,
+            descriptor: descriptor("environment-paired", options.sessionKeyPairing ?? true),
+          }),
+        ),
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+      });
+      const fetchFn = ((input, init = {}) => {
+        const url = String(input);
+        const text =
+          init.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : init.body;
+        const body =
+          typeof text === "string" && text.startsWith("{") ? JSON.parse(text) : undefined;
+        options.calls.push({ url, body });
+        if (url.endsWith("/.well-known/cocode/environment")) {
+          return Promise.resolve(
+            Response.json(
+              descriptor(options.answersAs ?? "environment-paired", true, options.supportsRenewal),
+            ),
+          );
+        }
+        if (url.endsWith("/api/auth/pairing-token")) {
+          const headers = new Headers(init.headers);
+          expect(headers.get("authorization")).toBe("DPoP relay-session");
+          expect(headers.get("dpop")).toBe(`proof:${url}`);
+          return Promise.resolve(
+            Response.json({
+              id: "link-1",
+              credential: "bound-code",
+              expiresAt: "2030-01-01T00:00:00.000Z",
+            }),
+          );
+        }
+        if (url.endsWith("/api/auth/pairing-links/revoke")) {
+          return Promise.resolve(Response.json({ revoked: true }));
+        }
+        if (url.endsWith("/oauth/token")) {
+          return Promise.resolve(
+            Response.json({
+              access_token: "direct-token",
+              issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+              token_type: options.tokenType ?? "DPoP",
+              expires_in: 3600,
+              scope: AuthStandardClientScopes.join(" "),
+            }),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }) satisfies typeof fetch;
+      const layer = Onboarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerClientPresentation,
+            RpcHttp.layerRemoteHttpClient(fetchFn),
+            Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+              entries,
+              networkStatus: yield* SubscriptionRef.make<NetworkStatus>("online"),
+              run: (_environmentId, effect) =>
+                effect.pipe(
+                  Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+                ),
+              relayGeneration: Effect.succeed(3),
+              register: (registration, registerOptions) =>
+                Effect.sync(() => {
+                  expect(registerOptions?.directPairing).toEqual({
+                    generation: 3,
+                    routeId: LEARNED_ID,
+                  });
+                  options.registered.push(registration);
+                  return true;
+                }),
+            }),
+            Layer.mock(ClientCapabilities.SshEnvironmentGateway)({}),
+            Layer.mock(ConnectionCredentialStore.ConnectionCredentialStore)({}),
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.mock(Authorization.RemoteEnvironmentAuthorization)({
+            authorizeDpopHttp: ({ expectedEnvironmentId }) =>
+              Effect.succeed({
+                environmentId: expectedEnvironmentId,
+                label: RELAY.label,
+                httpBaseUrl: "https://tunnel.example.test/",
+                httpAuthorization,
+              }),
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(
+            ManagedRelay.ManagedRelayDpopSigner,
+            ManagedRelay.ManagedRelayDpopSigner.of({
+              thumbprint: Effect.succeed("device-key"),
+              createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
+            }),
+          ),
+        ),
+      );
+      return yield* Onboarding.ConnectionOnboarding.pipe(
+        Effect.flatMap((onboarding) =>
+          onboarding.pairDirectly({ environmentId: PAIRED_ENVIRONMENT_ID, routeId: LEARNED_ID }),
+        ),
+        Effect.provide(layer),
+      );
+    });
+
+  it("offers direct pairing only with all delegated permissions and a policy that allows remote Connect clients", () => {
+    const session = { authenticated: true, permissions: AuthStandardClientScopes };
+    const policy = {
+      organization: "Example Corp",
+      lockedSettings: ["requireConnectDeviceApproval"],
+    };
+    expect(Onboarding.directPairingAllowed(session, undefined)).toBe(true);
+    expect(Onboarding.directPairingAllowed(session, policy)).toBe(true);
+    expect(
+      Onboarding.directPairingAllowed(session, { ...policy, limits: { connect: false } }),
+    ).toBe(false);
+    expect(
+      Onboarding.directPairingAllowed(session, { ...policy, limits: { clients: ["desktop"] } }),
+    ).toBe(false);
+    expect(
+      Onboarding.directPairingAllowed({ ...session, permissions: ["access:write"] }, policy),
+    ).toBe(false);
+  });
+
+  it.effect(
+    "[control:sync-pair-grant] saves the found address with a key-bound code, marked as paired over Connect",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<{ readonly url: string; readonly body: unknown }> = [];
+        const registered: Array<ConnectionRegistration> = [];
+        yield* run({ calls, registered });
+
+        expect(calls.map((call) => call.url)).toEqual([
+          "https://tunnel.example.test/api/auth/pairing-token",
+          "http://192.168.1.10:3773/.well-known/cocode/environment",
+          "http://192.168.1.10:3773/oauth/token",
+        ]);
+        expect(calls[0]?.body).toEqual({ bindToSessionKey: true });
+        expect(registered).toHaveLength(1);
+        expect(registered[0]).toMatchObject({
+          credential: { _tag: "DpopConnectionCredential", accessToken: "direct-token" },
+          profile: { httpBaseUrl: "http://192.168.1.10:3773/", pairedOver: "cocode-connect" },
+        });
+        const saved = registered[0];
+        assert(saved?._tag === "BearerConnectionRegistration");
+        expect(saved.profile).not.toHaveProperty("learned");
+        expect(saved.profile).not.toHaveProperty("authorization");
+      }),
+  );
+
+  it.effect.each([
+    { answersAs: "someone-else", errorText: "different machine" },
+    { supportsRenewal: false, errorText: "Update CoCode" },
+  ])(
+    "revokes the unspent code without redeeming it on an incompatible host ($errorText)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const calls: Array<{ readonly url: string; readonly body: unknown }> = [];
+        const registered: Array<ConnectionRegistration> = [];
+        const error = yield* run({ calls, registered, ...scenario }).pipe(Effect.flip);
+
+        expect(error.message).toContain(scenario.errorText);
+        expect(calls.map((call) => call.url)).toEqual([
+          "https://tunnel.example.test/api/auth/pairing-token",
+          "http://192.168.1.10:3773/.well-known/cocode/environment",
+          "https://tunnel.example.test/api/auth/pairing-links/revoke",
+        ]);
+        expect(calls[2]?.body).toEqual({ id: "link-1" });
+        expect(registered).toEqual([]);
+      }),
+  );
+
+  it.effect("mints nothing over a session CoCode Connect did not issue", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly body: unknown }> = [];
+      const registered: Array<ConnectionRegistration> = [];
+      const error = yield* run({ calls, registered, activeTarget: MANUAL.target }).pipe(
+        Effect.flip,
+      );
+
+      expect(error.message).toContain("through CoCode Connect");
+      expect(calls).toEqual([]);
+      expect(registered).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses to save a direct session if the host returns a bearer token", () =>
+    Effect.gen(function* () {
+      const registered: Array<ConnectionRegistration> = [];
+      const error = yield* run({ calls: [], registered, tokenType: "Bearer" }).pipe(Effect.flip);
+
+      expect(error.message).toContain("device key");
+      expect(registered).toEqual([]);
+    }),
+  );
+
+  it.effect("mints nothing on a host that cannot bind a code to this device", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly body: unknown }> = [];
+      const registered: Array<ConnectionRegistration> = [];
+      const error = yield* run({ calls, registered, sessionKeyPairing: false }).pipe(Effect.flip);
+
+      expect(error.message).toContain("Update CoCode");
+      expect(calls).toEqual([]);
+      expect(registered).toEqual([]);
     }),
   );
 });
