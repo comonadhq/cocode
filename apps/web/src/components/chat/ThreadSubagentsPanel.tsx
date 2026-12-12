@@ -72,7 +72,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { useOpenThreadFamily } from "../ThreadRouteView";
+import { useOpenThreadFamily } from "../../hooks/useOpenThreadFamily";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
