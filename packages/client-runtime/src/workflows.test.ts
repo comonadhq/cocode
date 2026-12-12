@@ -440,6 +440,12 @@ describe("workflowStepTime", () => {
 });
 
 describe("workflowOneLine", () => {
+  it("[control:sync-fix-51447] ends a sentence after its closing quote", () => {
+    expect(workflowOneLine('I set the flag to "on." Tests pass.')).toBe('I set the flag to "on."');
+    expect(workflowOneLine("He asked “Why?” She smiled.")).toBe("He asked “Why?”");
+    expect(workflowOneLine("Renamed it to ‘draft.’ Tests pass.")).toBe("Renamed it to ‘draft.’");
+  });
+
   it("[control:sync-fix-50770] ignores sentence endings inside inline code", () => {
     expect(workflowOneLine("Ran `vp test run a.ts b.ts` and `echo hi! done` once. More.")).toBe(
       "Ran vp test run a.ts b.ts and echo hi! done once.",
