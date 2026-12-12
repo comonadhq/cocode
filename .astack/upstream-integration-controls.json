@@ -266,7 +266,8 @@
     "apps/server/src/sharedContext/DistillRunner.test.ts",
     "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
     "apps/server/src/provider/AntigravityProvider.test.ts",
-    "apps/server/src/provider/ProviderRegistry.test.ts"
+    "apps/server/src/provider/ProviderRegistry.test.ts",
+    "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts"
   ],
   "links": [
     {
@@ -1302,6 +1303,10 @@
     {
       "criterion": "SYNC-USAGE-WITHDRAW",
       "controls": ["sync-usage-withdraw"]
+    },
+    {
+      "criterion": "SYNC-AGY-AUDIO",
+      "controls": ["sync-agy-audio"]
     }
   ]
 }

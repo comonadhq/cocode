@@ -377,6 +377,41 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
       }),
   );
 
+  it.effect(
+    "[control:sync-agy-audio] uses the saved path for audio beyond the combined limit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeAttachmentFixture();
+        const wav = { ...textAttachment, name: "clip.wav", mimeType: "audio/wav" };
+        const clip = yield* fixture.write(wav, "RIFF");
+        const pdf = yield* fixture.write(pdfAttachment, "");
+        const input = `Listen to ${clip.filePath}`;
+        for (const remaining of [4, 3]) {
+          const size = 50 * 1024 * 1024 - remaining;
+          yield* fixture.fs.truncate(pdf.filePath, size);
+          const prompt = yield* buildAntigravityPrompt({
+            input,
+            attachments: [pdfAttachment, wav],
+            resolveAttachmentPath: fixture.resolve,
+            promptCapabilities: { image: true, audio: true, embeddedContext: true },
+          });
+          expect(prompt).toEqual([
+            { type: "text", text: input },
+            {
+              type: "resource_link",
+              uri: pdf.uri,
+              name: "report.pdf",
+              mimeType: "application/pdf",
+              size,
+            },
+            ...(remaining === 4
+              ? [{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" }]
+              : []),
+          ]);
+        }
+      }),
+  );
+
   it.effect("keeps folded clipboard text out of native context", () =>
     Effect.gen(function* () {
       const fixture = yield* makeAttachmentFixture();
@@ -401,6 +436,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 
   it.effect.each([
     { name: "archive.zip", mimeType: "application/zip" },
+    { name: "large.wav", mimeType: "audio/wav", sizeBytes: 20 * 1024 * 1024 + 1 },
     { name: "large.txt", mimeType: "text/plain", sizeBytes: 1024 * 1024 + 1 },
   ])("keeps $name as a file path without reading or spending the native media budget", (file) =>
     Effect.gen(function* () {

@@ -4862,6 +4862,10 @@
     {
       "path": "packages/provider-muse/src/server/driver.ts",
       "obligation": "SYNC-USAGE-REFRESH"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts",
+      "obligation": "SYNC-AGY-AUDIO"
     }
   ],
   "domain": {
@@ -5058,7 +5062,8 @@
         "SYNC-USAGE-CONSENT",
         "SYNC-USAGE-MANUAL",
         "SYNC-USAGE-REFRESH",
-        "SYNC-USAGE-WITHDRAW"
+        "SYNC-USAGE-WITHDRAW",
+        "SYNC-AGY-AUDIO"
       ]
     }
   },
