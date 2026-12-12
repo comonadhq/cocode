@@ -142,6 +142,22 @@
     {
       "path": "packages/provider-core/src/server/ModelCatalog.ts",
       "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "docs/user/providers-fx.md",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-fx/src/server/acpSupport.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-fx/src/server/status.test.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-fx/src/server/status.ts",
+      "obligation": "SYNC-PROVIDER"
     }
   ],
   "domain": {

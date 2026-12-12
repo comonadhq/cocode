@@ -28,6 +28,7 @@ import {
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
+  type CommandResult,
   DEFAULT_TIMEOUT_MS,
   isCommandMissingCause,
   nonEmptyTrimmed,
@@ -54,6 +55,7 @@ const FX_MODEL_CAPABILITIES = createModelCapabilities({
 /** fx's built-in backends, in the order its `provider` option lists them. */
 const FX_BUILT_IN_BACKENDS = [
   { id: "gateway", name: "Vercel AI Gateway", login: "fx login" },
+  { id: "google", name: "Google", login: "fx login google" },
   { id: "codex", name: "Codex subscription", login: "fx login codex" },
   { id: "grok", name: "Grok subscription", login: "fx login grok" },
 ] as const;
@@ -168,8 +170,7 @@ const runFxCli = Effect.fn("runFxCli")(function* (
   );
 });
 
-/** Stdout of a successful run, or none. Never opens an ACP session, which fx would save. */
-const readFxCli = (
+const runFxProbe = (
   settings: FxSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
@@ -177,9 +178,12 @@ const readFxCli = (
 ) =>
   runFxCli(settings, args, environment, cwd).pipe(
     Effect.timeoutOption(resolveProviderProbeTimeoutMs("fx", AUTH_PROBE_TIMEOUT_MS, environment)),
-    Effect.map(Option.filter((output) => output.code === 0)),
-    Effect.map(Option.map((output) => output.stdout)),
-    Effect.orElseSucceed(() => Option.none<string>()),
+    Effect.orElseSucceed(() => Option.none<CommandResult>()),
+  );
+
+const successfulOutput = (result: Option.Option<CommandResult>) =>
+  Option.flatMap(result, (output) =>
+    output.code === 0 ? Option.some(output.stdout) : Option.none(),
   );
 
 /**
@@ -255,16 +259,26 @@ const probeFxBackend = Effect.fn("probeFxBackend")(function* (
   backend: { readonly id: string; readonly name: string; readonly login?: string },
 ) {
   const env = { ...environment, FX_PROVIDER: backend.id, FX_MODEL: FX_DEFAULT_MODEL_SLUG };
-  const status = Option.getOrUndefined(
-    Option.flatMap(yield* readFxCli(settings, ["status", "--json"], env), decodeFxStatus),
-  );
+  const result = yield* runFxProbe(settings, ["status", "--json"], env);
+  if (
+    backend.id === "google" &&
+    Option.isSome(result) &&
+    result.value.code !== 0 &&
+    /unknown (?:configured )?provider/i.test(`${result.value.stdout}\n${result.value.stderr}`)
+  ) {
+    return undefined;
+  }
+  const status = Option.getOrUndefined(Option.flatMap(successfulOutput(result), decodeFxStatus));
   const auth = fxAuth(status?.auth).status;
   const signedIn = auth === "unknown" ? undefined : auth === "authenticated";
   const models =
     signedIn === false
       ? undefined
       : Option.getOrUndefined(
-          Option.flatMap(yield* readFxCli(settings, ["models", "--json"], env), decodeFxModels),
+          Option.flatMap(
+            successfulOutput(yield* runFxProbe(settings, ["models", "--json"], env)),
+            decodeFxModels,
+          ),
         )?.ids.flatMap((id) => nonEmptyTrimmed(id) ?? []);
   return {
     id: backend.id,
@@ -330,18 +344,18 @@ export const checkFxProviderStatus = Effect.fn("checkFxProviderStatus")(function
 
   const status = Option.getOrUndefined(
     Option.flatMap(
-      yield* readFxCli(settings, ["status", "--json"], probeEnvironment),
+      successfulOutput(yield* runFxProbe(settings, ["status", "--json"], probeEnvironment)),
       decodeFxStatus,
     ),
   );
-  const backends = yield* Effect.forEach(
+  const backends = (yield* Effect.forEach(
     [
       ...FX_BUILT_IN_BACKENDS,
       ...(yield* readFxConfiguredBackends(environment)).map((id) => ({ id, name: id })),
     ],
     (backend) => probeFxBackend(settings, probeEnvironment, backend),
     { concurrency: "unbounded" },
-  );
+  )).filter((backend) => backend !== undefined);
   const defaultModel = nonEmptyTrimmed(status?.model);
   const defaultBackend = backends.find(
     (backend) => backend.id === fxStatusBackend(status?.model_source),
@@ -397,7 +411,7 @@ export const readFxDefaultChoice = Effect.fn("readFxDefaultChoice")(function* (
 ): Effect.fn.Return<FxModelChoice | undefined, never, ChildProcessSpawner.ChildProcessSpawner> {
   const status = Option.getOrUndefined(
     Option.flatMap(
-      yield* readFxCli(settings, ["status", "--json"], environment, cwd),
+      successfulOutput(yield* runFxProbe(settings, ["status", "--json"], environment, cwd)),
       decodeFxStatus,
     ),
   );

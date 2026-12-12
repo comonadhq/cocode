@@ -229,7 +229,6 @@ export function withFxSessionMode(
   };
 }
 
-/** A model on one fx backend (`gateway`, `codex`, `grok`, or a configured endpoint's id). */
 export interface FxModelChoice {
   readonly backend: string | undefined;
   readonly model: string;

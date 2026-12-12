@@ -9,7 +9,8 @@
     "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
     "apps/server/src/cli/thread.test.ts",
-    "apps/server/src/provider/codexModelCatalog.test.ts"
+    "apps/server/src/provider/codexModelCatalog.test.ts",
+    "packages/provider-fx/src/server/status.test.ts"
   ],
   "links": [
     {
@@ -56,7 +57,7 @@
     },
     {
       "criterion": "SYNC-PROVIDER",
-      "controls": ["sync-codex"]
+      "controls": ["sync-codex", "sync-fx"]
     }
   ]
 }
