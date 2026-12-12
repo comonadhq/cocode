@@ -313,6 +313,10 @@ describe("ANSI-C escapes in command text", () => {
     ["bash -c $'caf\\303\\251 --version'", "café", "café --version"],
     ["bash -c $'echo \\xef\\xbb\\xbfhi'", "echo", "echo \uFEFFhi"],
     ["bash -c $'echo \\xc3-\\251'", "echo", "echo �-�"],
+    ["bash -c $'caf\\u00e9 --version'", "café", "café --version"],
+    ["bash -c $'echo \\U0001f680!'", "echo", "echo 🚀!"],
+    ["bash -c $'echo \\uD800 \\U00110000'", "echo", "echo \\uD800 \\U00110000"],
+    ["bash -c $'echo \\u1b[31m'", "echo", "echo ␛[31m"],
   ])("decodes the program and display text for %j", (input, program, display) => {
     expect([commandProgramName(input), commandDisplayText(input)]).toEqual([program, display]);
   });
