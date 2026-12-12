@@ -2582,6 +2582,33 @@ describe("question answer paths", () => {
             ext: "odp",
             parts: {
               "content.xml":
+                '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0">' +
+                "<draw:page><draw:frame><draw:text-box><text:p>\n  First\n\t  slide <text:page-number>&lt;number&gt;</text:page-number></text:p></draw:text-box></draw:frame>" +
+                "<svg:title>Overview</svg:title>" +
+                '<presentation:notes><draw:frame presentation:class="notes"><draw:text-box><text:p>Speaker notes for slide <text:page-number>&lt;number&gt;</text:page-number></text:p></draw:text-box></draw:frame>' +
+                '<draw:frame class="header"><draw:text-box><text:p>Extra notes</text:p></draw:text-box></draw:frame>' +
+                '<draw:g><draw:frame xmlns:pres="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" pres:class="footer"><draw:text-box><text:p>Crew only</text:p></draw:text-box></draw:frame></draw:g>' +
+                '<draw:frame presentation:class="page-number"><draw:text-box><text:p>57</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>' +
+                "<draw:page><text:p>Second</text:p><presentation:notes>" +
+                '<draw:frame presentation:class="page-number"><draw:text-box><text:p><text:page-number>&lt;number&gt;</text:page-number></text:p></draw:text-box></draw:frame>' +
+                '<draw:frame presentation:class="header"><draw:text-box><text:p>Harbor briefing</text:p></draw:text-box></draw:frame>' +
+                '<draw:frame presentation:class="date-time"><draw:text-box><text:p>11/21/2026</text:p></draw:text-box></draw:frame>' +
+                '<draw:frame presentation:class="page"><svg:title>Slide image</svg:title></draw:frame>' +
+                "<draw:g><draw:page-thumbnail>" +
+                "<svg:title>Slide preview</svg:title><svg:desc>Thumbnail metadata</svg:desc>" +
+                "</draw:page-thumbnail></draw:g></presentation:notes></draw:page>" +
+                "<draw:page><text:p>Third</text:p><presentation:notes><draw:frame><draw:text-box>" +
+                '<table:table><table:table-column/><table:table-row><table:table-cell office:value-type="float" office:value="42"/></table:table-row></table:table>' +
+                "</draw:text-box></draw:frame></presentation:notes></draw:page></office:document>",
+            },
+            expected: [],
+            exact:
+              "## Slide 1\nFirst slide 1\nOverview\nNotes:\nSpeaker notes for slide 1\nExtra notes\n\n## Slide 2\nSecond\n\n## Slide 3\nThird\n\nNotes:\n42",
+          },
+          {
+            ext: "odp",
+            parts: {
+              "content.xml":
                 '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:ooo="http://openoffice.org/2010/draw" xmlns:foreign="urn:example"><office:body><office:presentation><draw:page>' +
                 '<draw:custom-shape draw:name="Visible"><text:p>Visible slide text</text:p></draw:custom-shape>' +
                 '<draw:custom-shape draw:name="Draft" ooo:display="none"><text:p>Unshown slide draft</text:p></draw:custom-shape>' +
