@@ -634,6 +634,20 @@ describe("document preview contents", () => {
     expect(html).toBe("<strong><p>Results</p></strong>");
   });
 
+  it("[control:sync-odf-51630] inherits and resets ODP shape decorations and script", async () => {
+    const html = await odfPage(
+      "odp",
+      '<draw:custom-shape draw:style-name="Price"><text:p>Old</text:p><text:p text:style-name="Reset">New</text:p></draw:custom-shape><draw:frame presentation:style-name="Raised"><draw:text-box><text:p>A<text:span text:style-name="Base">B</text:span></text:p></draw:text-box></draw:frame>',
+      '<style:style style:name="Price" style:family="graphic"><style:text-properties style:text-underline-style="solid" style:text-line-through-style="solid" style:text-position="sub 58%"/></style:style>' +
+        '<style:style style:name="Reset" style:family="paragraph"><style:text-properties style:text-underline-style="none" style:text-line-through-style="none" style:text-position="0%"/></style:style>' +
+        '<style:style style:name="Raised" style:family="presentation"><style:text-properties style:text-position="33%"/></style:style>' +
+        '<style:style style:name="Base" style:family="text"><style:text-properties style:text-position="0%"/></style:style>',
+    );
+    expect(html).toBe(
+      "<p><sub><u><s>Old</s></u></sub></p><p>New</p><p><sup>A</sup><span>B</span></p>",
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

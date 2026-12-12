@@ -98,6 +98,7 @@ function odfStyle(
       "fo:font-style",
       "style:text-underline-style",
       "style:text-line-through-style",
+      "style:text-position",
     ]) {
       const value = properties[key]?.trim();
       if (value) found[key] ??= value;
@@ -106,6 +107,11 @@ function odfStyle(
   }
   const on = (value: string | undefined) =>
     value === undefined ? undefined : value !== "none" && value !== "normal";
+  const position = found["style:text-position"]?.split(/\s+/, 1)[0];
+  const offset =
+    position === "super" ? 1 : position === "sub" ? -1 : Number.parseFloat(position ?? "");
+  const script: "sup" | "sub" | null | undefined =
+    position === undefined ? undefined : offset > 0 ? "sup" : offset < 0 ? "sub" : null;
   const marks = [
     ...(/^(?:bold|[6-9]00)$/.test(found["fo:font-weight"] ?? "") ? ["strong"] : []),
     ...(on(found["fo:font-style"]) ? ["em"] : []),
@@ -115,6 +121,7 @@ function odfStyle(
     hidden: found["text:display"] === undefined ? undefined : found["text:display"] === "none",
     underline: on(found["style:text-underline-style"]),
     strike: on(found["style:text-line-through-style"]),
+    script,
     normalWeight: /^(?:normal|400)$/.test(found["fo:font-weight"] ?? ""),
     normalStyle: found["fo:font-style"] === "normal",
   };
@@ -137,8 +144,9 @@ interface OdfStyles {
 interface OdfDecorations {
   readonly underline: boolean;
   readonly strike: boolean;
+  readonly script: "sup" | "sub" | null;
 }
-const noDecorations: OdfDecorations = { underline: false, strike: false };
+const noDecorations: OdfDecorations = { underline: false, strike: false, script: null };
 async function odfHtml(
   node: XmlNode,
   archive: JSZip,
@@ -161,8 +169,10 @@ async function odfHtml(
     return "";
   const decorate = (value: string) => {
     if (!value) return "";
-    const content = decorations.strike ? `<s>${value}</s>` : value;
-    return boundedMarkup(decorations.underline ? `<u>${content}</u>` : content);
+    const { strike, underline, script } = decorations;
+    const struck = strike ? `<s>${value}</s>` : value;
+    const content = underline ? `<u>${struck}</u>` : struck;
+    return boundedMarkup(script ? `<${script}>${content}</${script}>` : content);
   };
   if (node.name === "#text") return decorate(escape(node.text));
   if (node.name === "text:s" || node.name === "text:tab")
@@ -252,11 +262,12 @@ async function odfHtml(
         : undefined;
   const childHidden = resolvedStyle?.hidden ?? hidden;
   const style = node.name === "text:h" ? undefined : resolvedStyle;
-  const inherited = paragraph ? noDecorations : decorations;
+  const inherited = drawing && node.name !== "draw:text-box" ? noDecorations : decorations;
   const childDecorations = style
     ? {
         underline: style.underline ?? inherited.underline,
         strike: style.strike ?? inherited.strike,
+        script: style.script === undefined ? inherited.script : style.script,
       }
     : inherited;
   const repeatedRow =
