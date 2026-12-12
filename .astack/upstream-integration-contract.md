@@ -334,3 +334,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TEAR-TITLES] Match the exact browser visit before a similar address.
 
 [criterion:SYNC-TEAR-STORAGE] Keep a local copy when the browser rejects storage writes.
+
+[criterion:SYNC-TEAR-OUTPUT] Keep streamed output when the initial read returns late.

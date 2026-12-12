@@ -17,6 +17,7 @@ import {
   type TerminalOutputState,
 } from "@cocode/shared/terminalOutput";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
@@ -40,6 +41,7 @@ const layerTestEventSink = EventSink.layer.pipe(
   Layer.provide(Layer.mergeAll(layerTestStores, layerTestDatabase)),
 );
 const layerTest = Layer.mergeAll(
+  layerTestStores,
   layerTestEventSink,
   IdAllocator.layer,
   CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(layerTestEventSink, layerTestStores))),
@@ -224,6 +226,47 @@ layer("CommandOutputHub", (it) => {
           running: false,
         });
         assert.equal(yield* Queue.take(frames), "ended");
+      }),
+  );
+
+  it.effect(
+    "[control:sync-tear-output] keeps newer streamed output while the initial read returns",
+    () =>
+      Effect.gen(function* () {
+        const threadId = yield* seedThread;
+        yield* writeCommandItem(threadId, { status: "running", output: "old" });
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const reading = yield* Deferred.make<void>();
+        const streamed = yield* Deferred.make<void>();
+        const hub = yield* CommandOutputHub.make.pipe(
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+            ...projections,
+            getTurnItem: (target) =>
+              projections.getTurnItem(target).pipe(
+                Effect.tap(() => Deferred.succeed(reading, undefined)),
+                Effect.tap(() => Deferred.await(streamed)),
+              ),
+          }),
+          Effect.provideService(EventSink.EventSinkV2, {
+            ...sink,
+            stream: (input) =>
+              sink
+                .stream(input)
+                .pipe(Stream.take(1), Stream.onEnd(Deferred.succeed(streamed, undefined))),
+          }),
+        );
+        const frames = yield* subscribeFrames(threadId).pipe(
+          Effect.provideService(CommandOutputHub.CommandOutputHub, hub),
+        );
+        yield* Deferred.await(reading);
+        yield* writeCommandItem(threadId, { status: "running", output: "new" });
+        assert.deepStrictEqual(yield* takeFrame(frames), {
+          kind: "replace",
+          text: "new",
+          truncated: false,
+          running: true,
+        });
       }),
   );
 

@@ -276,7 +276,8 @@
     "apps/server/src/provider/ClaudeModelCatalog.test.ts",
     "packages/shared/src/terminalOutput.test.ts",
     "packages/client-runtime/src/voice-input/controller.test.ts",
-    "apps/web/src/browserHistoryStore.test.ts"
+    "apps/web/src/browserHistoryStore.test.ts",
+    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts"
   ],
   "links": [
     {
@@ -1380,6 +1381,10 @@
     {
       "criterion": "SYNC-TEAR-STORAGE",
       "controls": ["sync-tear-storage"]
+    },
+    {
+      "criterion": "SYNC-TEAR-OUTPUT",
+      "controls": ["sync-tear-output", "int-literal-output"]
     }
   ]
 }

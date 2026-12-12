@@ -4938,6 +4938,14 @@
     {
       "path": "apps/web/src/lib/storage.ts",
       "obligation": "SYNC-TEAR-STORAGE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+      "obligation": "SYNC-TEAR-OUTPUT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.ts",
+      "obligation": "SYNC-TEAR-OUTPUT"
     }
   ],
   "domain": {
@@ -5151,7 +5159,8 @@
         "SYNC-TEAR-TERMINAL",
         "SYNC-TEAR-VOICE",
         "SYNC-TEAR-TITLES",
-        "SYNC-TEAR-STORAGE"
+        "SYNC-TEAR-STORAGE",
+        "SYNC-TEAR-OUTPUT"
       ]
     }
   },
