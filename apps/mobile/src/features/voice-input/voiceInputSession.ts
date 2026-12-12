@@ -8,6 +8,7 @@ import {
 } from "@cocode/client-runtime/voice-input";
 
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
+import { resolvePendingDictationSend } from "./voiceInputPresentation";
 
 const VOICE_METERING_INTERVAL_MS = 80;
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -16,6 +17,7 @@ const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(VOICE_WAVEFORM_SAMPLE
 export type VoiceInputTarget = {
   readonly ownerKey: string;
   readonly label?: string;
+  readonly open?: () => void;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
 };
@@ -26,6 +28,8 @@ export type VoiceInputSnapshot = {
   readonly label: string | null;
   readonly elapsedSeconds: number;
   readonly focusedOwners: ReadonlySet<string>;
+  readonly pendingSendOwnerKey: string | null;
+  readonly draftHadText: boolean;
 };
 
 export type VoiceRecordingSample = {
@@ -37,6 +41,7 @@ export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
   "readDraft" | "commitDraft" | "onStateChange"
 > & {
+  readonly canStart: () => boolean;
   /** Reads the live recorder, or null when it is not capturing. */
   readonly sampleRecording: () => VoiceRecordingSample | null;
   /** Levels change every metering tick, so they bypass React state. */
@@ -70,12 +75,19 @@ export class VoiceInputSession {
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
   private startText: string | null = null;
+  private pendingSend: {
+    readonly ownerKey: string;
+    readonly send: () => void;
+    committed: boolean;
+  } | null = null;
   private snapshot: VoiceInputSnapshot = {
     state: IDLE_STATE,
     ownerKey: null,
     label: null,
     elapsedSeconds: 0,
     focusedOwners: new Set(),
+    pendingSendOwnerKey: null,
+    draftHadText: false,
   };
   private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
@@ -91,7 +103,10 @@ export class VoiceInputSession {
         const draft = this.target?.readDraft() ?? null;
         return draft?.text === this.startText ? draft : null;
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitDraft: (text, selection) => {
+        this.target?.commitDraft(text, selection);
+        if (this.pendingSend?.ownerKey === this.ownerKey) this.pendingSend.committed = true;
+      },
     });
   }
 
@@ -103,6 +118,10 @@ export class VoiceInputSession {
     return this.target?.label ?? null;
   }
 
+  openDraft(): void {
+    this.target?.open?.();
+  }
+
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -111,12 +130,23 @@ export class VoiceInputSession {
   readonly getSnapshot = (): VoiceInputSnapshot => this.snapshot;
 
   setOwnerFocused(ownerKey: string, focused: boolean): void {
-    if (this.snapshot.focusedOwners.has(ownerKey) === focused) return;
+    // A draft the user left never sends on its own; its transcript still lands in it.
+    const dropsSend = !focused && this.pendingSend?.ownerKey === ownerKey;
+    if (dropsSend) this.pendingSend = null;
+    if (this.snapshot.focusedOwners.has(ownerKey) === focused && !dropsSend) return;
     const focusedOwners = new Set(this.snapshot.focusedOwners);
     if (focused) focusedOwners.add(ownerKey);
     else focusedOwners.delete(ownerKey);
-    this.publish({ ...this.snapshot, focusedOwners });
+    this.publish({
+      ...this.snapshot,
+      focusedOwners,
+      pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
+    });
   }
+
+  readonly onAvailabilityChange = (available: boolean): void => {
+    if (!available) this.controller.cancel();
+  };
 
   cancel(ownerKey: string | null): void {
     if (ownerKey !== null && this.ownerKey === ownerKey) this.controller.cancel();
@@ -126,14 +156,33 @@ export class VoiceInputSession {
     return this.target ? this.start(this.target) : Promise.resolve();
   }
 
+  queueSend(ownerKey: string, send: () => void): boolean {
+    const phase = this.controller.currentState.phase;
+    if (
+      this.ownerKey !== ownerKey ||
+      this.pendingSend !== null ||
+      (phase !== "recording" && phase !== "transcribing" && phase !== "post-processing")
+    ) {
+      return false;
+    }
+    this.pendingSend = { ownerKey, send, committed: false };
+    this.publish({ ...this.snapshot, pendingSendOwnerKey: ownerKey });
+    if (phase === "recording") void this.controller.stop();
+    return true;
+  }
+
   start(target: VoiceInputTarget): Promise<void> {
+    if (!this.dependencies.canStart()) return Promise.resolve();
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    this.pendingSend = null;
     this.target = target;
     this.startText = target.readDraft()?.text ?? null;
+    this.publish({ ...this.snapshot, draftHadText: (this.startText?.trim().length ?? 0) > 0 });
     return this.controller.start();
   }
 
   dispose(): void {
+    this.pendingSend = null;
     this.controller.dispose();
     this.stopRecordingActivity();
     this.listeners.clear();
@@ -149,13 +198,24 @@ export class VoiceInputSession {
         elapsedSeconds = 0;
       }
     }
+    const pendingSend = this.pendingSend;
+    const sendStep = pendingSend
+      ? resolvePendingDictationSend({
+          phase: state.phase,
+          committed: pendingSend.committed,
+          sameOwner: pendingSend.ownerKey === this.ownerKey,
+        })
+      : null;
+    if (sendStep === "send" || sendStep === "clear") this.pendingSend = null;
     this.publish({
       ...this.snapshot,
       state,
       ownerKey: this.ownerKey,
       label: this.label,
       elapsedSeconds,
+      pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
     });
+    if (sendStep === "send") pendingSend?.send();
     if (state.phase === "recording" && previousPhase !== "recording") {
       this.startRecordingActivity();
     }

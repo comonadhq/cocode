@@ -1690,6 +1690,66 @@
     {
       "path": "apps/web/src/speech/useDictationShortcut.ts",
       "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueCommentComposer.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/CloudVoiceSection.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsVoiceRouteScreen.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/VoiceModelSection.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/ScheduledTaskPromptField.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ComposerPopoverAnchor.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/ComposerDictationControl.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/GlobalVoiceInputControl.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/VoiceInputProvider.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/useVoiceInputController.ts",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/voiceInputPresentation.ts",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/mobile/src/state/preferences.test.ts",
+      "obligation": "SYNC-VOICE"
     }
   ],
   "domain": {

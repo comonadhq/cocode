@@ -1,66 +1,43 @@
-import type { VoiceInputState } from "@cocode/client-runtime/voice-input";
+import type { VoiceInputPhase, VoiceInputState } from "@cocode/client-runtime/voice-input";
 
-export type VoiceComposerPresentation = {
-  readonly leadingAction: "cancel" | null;
-  readonly trailingAction: "mic" | "confirm";
-  readonly showsSend: boolean;
-  readonly statusKind: "active" | "error" | null;
+type VoiceComposerPresentation = {
   readonly statusLabel: string | null;
-  readonly confirmationEnabled: boolean;
 };
 
 export function resolveVoiceComposerPresentation(
   state: VoiceInputState,
-  elapsedSeconds: number,
 ): VoiceComposerPresentation {
   switch (state.phase) {
     case "idle":
       return {
-        leadingAction: null,
-        trailingAction: "mic",
-        showsSend: true,
-        statusKind: null,
         statusLabel: null,
-        confirmationEnabled: false,
       };
     case "error":
       return {
-        leadingAction: null,
-        trailingAction: "mic",
-        showsSend: true,
-        statusKind: "error",
         statusLabel: state.error,
-        confirmationEnabled: false,
       };
     case "preparing":
       return {
-        leadingAction: "cancel",
-        trailingAction: "confirm",
-        showsSend: false,
-        statusKind: "active",
         statusLabel: "Preparing",
-        confirmationEnabled: false,
       };
-    case "recording": {
-      const seconds = Math.max(0, Math.floor(elapsedSeconds));
+    case "recording":
       return {
-        leadingAction: "cancel",
-        trailingAction: "confirm",
-        showsSend: false,
-        statusKind: "active",
-        statusLabel: `Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
-        confirmationEnabled: true,
+        statusLabel: "Recording",
       };
-    }
     case "transcribing":
     case "post-processing":
       return {
-        leadingAction: "cancel",
-        trailingAction: "confirm",
-        showsSend: false,
-        statusKind: "active",
         statusLabel: "Transcribing",
-        confirmationEnabled: false,
       };
   }
+}
+
+export function resolvePendingDictationSend(input: {
+  readonly phase: VoiceInputPhase;
+  readonly committed: boolean;
+  readonly sameOwner: boolean;
+}): "wait" | "send" | "clear" {
+  if (!input.sameOwner || input.phase === "error") return "clear";
+  if (input.phase !== "idle") return "wait";
+  return input.committed ? "send" : "clear";
 }

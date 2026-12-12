@@ -11,7 +11,7 @@ import {
   type EnvironmentSpeechModel,
   type SpeechBenchmarkTier,
 } from "@cocode/contracts";
-import { speechModelDownloadPercent } from "@cocode/shared/speech";
+import { chooseSetupSpeechModel, speechModelDownloadPercent } from "@cocode/shared/speech";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
 import { Platform, Text as NativeText, View } from "react-native";
@@ -22,6 +22,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListRow } from "../../components/ui/ListRow";
 import { Progress } from "../../components/ui/Progress";
 import { formatBytes } from "../../lib/formatBytes";
@@ -29,6 +30,7 @@ import { useEnvironmentScope } from "../../state/session";
 import {
   runSpeech,
   voiceConnectionAtom,
+  voiceSpeechBenchmarksAtom,
   voiceSpeechModelsAtom,
   voiceSpeechStatusAtom,
 } from "../voice-input/voiceDestination";
@@ -324,6 +326,112 @@ export function LocalModelChoice(props: {
         if (!props.selected) props.onSelect();
         if (props.selected || !active) open();
       }}
+    />
+  );
+}
+
+export const deviceSpeechLanguage = () =>
+  new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale).language;
+
+export function VoiceStatusRow(props: Parameters<typeof ListRowLayout>[0]) {
+  return (
+    <View accessible className="bg-grouped-card">
+      <ListRowLayout {...props} />
+    </View>
+  );
+}
+
+export function EnvironmentVoiceStatus(props: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}) {
+  const navigation = useNavigation();
+  const voice = useVoiceModels(props.environmentId, props.label);
+  const { status } = voice;
+  const language = deviceSpeechLanguage();
+  const openModels = () =>
+    navigation.navigate("SettingsVoiceModels", { environmentId: props.environmentId });
+  if (!voice.connection || !status || !status.supported)
+    return (
+      <VoiceStatusRow
+        label="Local model"
+        description={
+          !voice.connection
+            ? "Not available on this environment"
+            : status?.supported === false
+              ? status.reason
+              : "Checking…"
+        }
+      />
+    );
+  const pending = voice.models.find(
+    (model) => isDownloading(model) || voice.requested === model.id,
+  );
+  if (pending)
+    return <VoiceModelRow model={pending} voice={voice} separated={false} language={language} />;
+  // The polled list sees a model chosen elsewhere before the status is asked again.
+  const active =
+    voice.models.find((model) => model.active && model.state === "installed")?.name ??
+    (status.state !== "missing-model" ? status.model : undefined);
+  if (active !== undefined)
+    return <ListRow label={active} description={`Ready on ${props.label}`} onPress={openModels} />;
+  if (!voice.canManage)
+    return (
+      <VoiceStatusRow
+        label="Local model"
+        description={`No model installed · Add one using CoCode on ${props.label}`}
+      />
+    );
+  return (
+    <RecommendedModelRow
+      environmentId={props.environmentId}
+      voice={voice}
+      selectedModelId={status.modelId}
+      benchmarkTier={status.benchmarkTier}
+      language={language}
+      onChoose={openModels}
+    />
+  );
+}
+
+function RecommendedModelRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly voice: VoiceModels;
+  readonly selectedModelId: string;
+  readonly benchmarkTier: SpeechBenchmarkTier;
+  readonly language: string;
+  readonly onChoose: () => void;
+}) {
+  const catalog = AsyncResult.getOrElse(
+    useAtomValue(voiceSpeechBenchmarksAtom(props.environmentId)),
+    () => null,
+  );
+  const choice = catalog
+    ? chooseSetupSpeechModel(catalog.models, {
+        selectedModelId: props.selectedModelId,
+        intent: "auto",
+        preferred: [props.language],
+        benchmarkTier: props.benchmarkTier,
+      })
+    : undefined;
+  if (!choice)
+    return (
+      <ListRow
+        label="Local model"
+        description="No model installed · Choose one to download"
+        onPress={props.onChoose}
+      />
+    );
+  const size = formatBytes(choice.model.size);
+  return (
+    <ListActionRow
+      icon="tray.and.arrow.down"
+      label={`Download ${choice.model.name}`}
+      description={
+        choice.language ? `Recommended for ${languageLabel(choice.language)} · ${size}` : size
+      }
+      disabled={props.voice.busy || props.voice.downloading}
+      onPress={() => props.voice.download(choice.model)}
     />
   );
 }

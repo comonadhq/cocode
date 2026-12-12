@@ -30,7 +30,8 @@
     "apps/web/src/components/Sidebar.drag.test.ts",
     "apps/server/src/speech/SpeechService.test.ts",
     "packages/client-runtime/src/voice-input/stream.test.ts",
-    "apps/web/src/speech/useDictationShortcut.browser.test.tsx"
+    "apps/web/src/speech/useDictationShortcut.browser.test.tsx",
+    "apps/mobile/src/features/voice-input/voiceInputSession.test.ts"
   ],
   "links": [
     {
@@ -132,7 +133,7 @@
     },
     {
       "criterion": "SYNC-VOICE",
-      "controls": ["sync-voice-duration", "sync-voice-frames", "sync-voice-keys"]
+      "controls": ["sync-voice-duration", "sync-voice-frames", "sync-voice-keys", "sync-voice-off"]
     }
   ]
 }
