@@ -105,6 +105,8 @@ const LIST_ITEM_SCOPE = new Set(
 
 const TABLE_SCOPE = new Set(["table", "tbody", "thead", "tfoot", "tr"]);
 
+const HEADING = /^h[1-6]$/;
+
 type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 
 const decoder = new TextDecoder();
@@ -194,7 +196,12 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
         });
         continue;
       }
-      const at = stack.findLastIndex((node) => node.type === "element" && node.tagName === tagName);
+      const heading = svgDepth === 0 && HEADING.test(tagName);
+      const at = stack.findLastIndex(
+        (node) =>
+          node.type === "element" &&
+          (node.tagName === tagName || (heading && HEADING.test(node.tagName))),
+      );
       if (at > 0) {
         for (let index = at; index < stack.length; index++) {
           if ((stack[index] as Element).tagName === "svg") svgDepth--;
