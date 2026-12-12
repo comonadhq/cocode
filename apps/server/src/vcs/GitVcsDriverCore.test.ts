@@ -4991,6 +4991,53 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
   describe("worktree operations", () => {
     it.effect(
+      "[control:sync-recovery-53503-8878b2] removes only its own branch on cancellation during branch creation",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const worktreePath = NodePath.join(yield* makeTmpDir("git-worktrees-"), "checkout");
+          const newRefName = "cocode/cancel-branch";
+          const input = { cwd, path: worktreePath, refName: initialBranch, newRefName };
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const created = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const spawner = ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (
+                ChildProcess.isStandardCommand(command) &&
+                command.args.includes("--symbolic-full-name")
+              ) {
+                yield* Deferred.succeed(created, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* delegate.spawn(command);
+            }),
+          );
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provide(layerServerConfig),
+          );
+
+          const checkout = yield* driver.createWorktree(input).pipe(Effect.forkChild);
+          yield* Deferred.await(created);
+          const branches = git(cwd, ["branch", "--list", newRefName]);
+          assert.equal(yield* branches, newRefName);
+          const cancel = yield* Fiber.interrupt(checkout).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(cancel);
+          assert.equal(yield* branches, "");
+
+          yield* git(cwd, ["branch", newRefName]);
+          const duplicate = yield* driver.createWorktree(input).pipe(Effect.result);
+          assert.isTrue(Result.isFailure(duplicate));
+          assert.equal(yield* branches, newRefName);
+        }),
+    );
+
+    it.effect(
       "[control:sync-recovery-53503-3567d1] gives simultaneous checkouts of one commit distinct worktrees",
       () =>
         Effect.gen(function* () {

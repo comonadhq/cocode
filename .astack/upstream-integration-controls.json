@@ -454,7 +454,8 @@
         "int-git-submodule-siblings",
         "int-sparse-hidden-submodule-manifest",
         "int-git-clean-status",
-        "sync-recovery-53062-a35716"
+        "sync-recovery-53062-a35716",
+        "sync-recovery-53503-8878b2"
       ]
     }
   ]

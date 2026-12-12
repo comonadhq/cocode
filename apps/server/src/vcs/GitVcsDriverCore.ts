@@ -7105,14 +7105,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
     const checkout = Effect.gen(function* () {
       const worktreePath = path.resolve(input.cwd, yield* resolveWorktreePath);
-      if (newRefName) {
-        // Kept apart from the checkout so the shared-config lock only covers the tracking write.
-        yield* createBranchAt(
-          "GitVcsDriver.createWorktree.createBranch",
-          { cwd: input.cwd, branch: newRefName, startPoint: input.refName },
-          "git branch failed",
-        );
-      }
+      let unclaimedBranch: string | undefined;
+      const createBranch = newRefName
+        ? createBranchAt(
+            "GitVcsDriver.createWorktree.createBranch",
+            { cwd: input.cwd, branch: newRefName, startPoint: input.refName },
+            "git branch failed",
+          ).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                unclaimedBranch = newRefName;
+              }),
+            ),
+            Effect.uninterruptible,
+          )
+        : Effect.void;
       const stockCheckout = executeGitWithStableDiagnostics(
         "GitVcsDriver.createWorktree",
         input.cwd,
@@ -7164,22 +7171,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 ),
               ),
             );
-      // Set inside the claim's uninterruptible region: a pending cancel still surfaces as it ends.
-      let claimed = false;
       const onWorktreeClaimed = progress?.onWorktreeClaimed;
-      yield* (
-        fastCheckout
-          ? checkoutCache
-              .create({
-                cwd: input.cwd,
-                worktreePath,
-                refName: targetBranch,
-                checkoutWorkers,
-                lockReason,
-              })
-              .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
-          : stockCheckout
-      ).pipe(
+      const addWorktree = fastCheckout
+        ? checkoutCache
+            .create({
+              cwd: input.cwd,
+              worktreePath,
+              refName: targetBranch,
+              checkoutWorkers,
+              lockReason,
+            })
+            .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
+        : stockCheckout;
+      yield* createBranch.pipe(
+        Effect.andThen(addWorktree),
         Effect.andThen(populateSparseCheckout),
         Effect.andThen(
           fastCheckout ? checkoutCache.schedule(worktreePath, cacheGeneration) : Effect.void,
@@ -7190,7 +7195,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 onWorktreeClaimed(worktreePath).pipe(
                   Effect.andThen(
                     Effect.sync(() => {
-                      claimed = true;
+                      unclaimedBranch = undefined;
                     }),
                   ),
                 ),
@@ -7198,7 +7203,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             : Effect.void,
         ),
         Effect.onError((cause) =>
-          newRefName && !claimed
+          unclaimedBranch !== undefined
             ? // A failed hook keeps its worktree, as Git does; only a cancel abandons it.
               (Cause.hasInterrupts(cause)
                 ? lockReason
@@ -7207,7 +7212,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 : Effect.void
               ).pipe(
                 Effect.andThen(
-                  deleteLocalBranch({ cwd: input.cwd, refName: newRefName, force: true }),
+                  deleteLocalBranch({ cwd: input.cwd, refName: unclaimedBranch, force: true }),
                 ),
                 Effect.catch((cause) =>
                   Effect.logWarning("could not clean up a failed worktree or its branch", {
