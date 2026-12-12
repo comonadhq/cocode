@@ -5038,6 +5038,14 @@
     {
       "path": "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
       "obligation": "SYNC-FIX-52529"
+    },
+    {
+      "path": "apps/server/src/peer/PeerMcpClient.ts",
+      "obligation": "SYNC-FIX-49982"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
+      "obligation": "SYNC-FIX-49982"
     }
   ],
   "domain": {
@@ -5272,7 +5280,8 @@
         "SYNC-FIX-51888",
         "SYNC-FIX-52529",
         "SYNC-FIX-50791",
-        "SYNC-FIX-49970"
+        "SYNC-FIX-49970",
+        "SYNC-FIX-49982"
       ]
     }
   },

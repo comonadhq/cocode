@@ -855,16 +855,22 @@ export const layerThreadImport = McpToolAccess.toLayer(PeerThreadImportToolkit, 
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
-            Effect.mapError((error) =>
-              error._tag === "OrchestratorMcpFailure"
-                ? error
-                : new OrchestratorMcpFailure({
-                    code:
-                      error._tag === "ThreadImportWriteError"
-                        ? "orchestration_error"
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code:
+                    error._tag === "ThreadImportWriteError"
+                      ? "orchestration_error"
+                      : error._tag === "OrchestratorMcpFailure"
+                        ? error.code
                         : "invalid_request",
-                    message: error.message,
-                  }),
+                  message: error.message,
+                  ...(error._tag === "OrchestratorMcpFailure" ||
+                  error._tag === "ThreadImportPolicyError" ||
+                  error._tag === "ThreadImportProviderUnavailableError"
+                    ? { unimportedHandoffId: input.source.handoffId }
+                    : {}),
+                }),
             ),
           );
       }),

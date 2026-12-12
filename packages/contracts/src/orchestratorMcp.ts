@@ -1131,5 +1131,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "target_required",
     ]),
     message: Schema.String,
+    unimportedHandoffId: Schema.optional(Schema.String),
   },
 ) {}

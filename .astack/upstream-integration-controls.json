@@ -289,7 +289,8 @@
     "apps/server/src/mcp/WorktreeMcpService.test.ts",
     "packages/client-runtime/src/work-log/itemDetail.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
-    "apps/server/src/orchestration-v2/runtimeLayer.test.ts"
+    "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+    "apps/server/src/peer/handoff/ThreadHandoff.test.ts"
   ],
   "links": [
     {
@@ -1485,6 +1486,10 @@
     {
       "criterion": "SYNC-FIX-49970",
       "controls": ["sync-fix-49970"]
+    },
+    {
+      "criterion": "SYNC-FIX-49982",
+      "controls": ["sync-thread-handoff-retry", "sync-thread-handoff-adopt", "sync-fix-49982"]
     }
   ]
 }

@@ -291,7 +291,7 @@ const makeLaptop = (
   laptopRepo: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   holdTurn?: Effect.Effect<void>,
-  lostImportReplies?: Ref.Ref<number>,
+  lostImportReplies?: Ref.Ref<number | "denied">,
   pauseFirstPack?: Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
@@ -321,17 +321,24 @@ const makeLaptop = (
                     Effect.tap(() =>
                       tool.name === "cocode_thread_import"
                         ? Ref.getAndUpdate(lostImportReplies, (count) =>
-                            Math.max(0, count - 1),
+                            count === "denied" ? 0 : Math.max(0, count - 1),
                           ).pipe(
                             Effect.flatMap((count) =>
-                              count > 0
+                              count === "denied"
                                 ? Effect.fail(
                                     new OrchestratorMcpFailure({
-                                      code: "orchestration_error",
-                                      message: "The linked environment stopped answering.",
+                                      code: "capability_denied",
+                                      message: "Link access has changed.",
                                     }),
                                   )
-                                : Effect.void,
+                                : count > 0
+                                  ? Effect.fail(
+                                      new OrchestratorMcpFailure({
+                                        code: "orchestration_error",
+                                        message: "The linked environment stopped answering.",
+                                      }),
+                                    )
+                                  : Effect.void,
                             ),
                           )
                         : Effect.void,
@@ -525,7 +532,7 @@ it.live.each([0, 2])(
         const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns);
-        const dropped = yield* Ref.make(lost);
+        const dropped = yield* Ref.make<number | "denied">(lost);
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
@@ -556,6 +563,10 @@ it.live.each([0, 2])(
           yield* Effect.flip(start);
           const before = yield* a.orchestrator.getThreadProjection(threadId);
           expect(before.thread.handoff?.state).toBe("departing");
+          yield* Ref.set(dropped, "denied");
+          yield* a.handoff.settle(threadId);
+          const uncertain = yield* a.orchestrator.getThreadProjection(threadId);
+          expect(uncertain.thread.handoff?.state).toBe("departing");
           yield* a.handoff.settle(threadId);
         } else {
           yield* start;
@@ -846,8 +857,8 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live.each(["branch diverged", "worktree unavailable"] as const)(
-  "a move refused because the %s releases the source thread",
+it.live.each(["branch diverged", "worktree unavailable", "retry after lost reply"])(
+  "[control:sync-fix-49982] a move refused because the %s releases the source thread",
   (reason) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -859,7 +870,7 @@ it.live.each(["branch diverged", "worktree unavailable"] as const)(
         const a = yield* makeLaptop(laptopRepo, turns);
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
-        if (reason === "branch diverged") {
+        if (reason !== "worktree unavailable") {
           // The box has its own commit on the branch the laptop's thread is on.
           yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
           yield* fileSystem.writeFileString(
@@ -878,14 +889,33 @@ it.live.each(["branch diverged", "worktree unavailable"] as const)(
           yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
         }
 
-        const failed = yield* a.handoff
-          .start({ threadId, environmentId: box.environmentId })
-          .pipe(Effect.flip);
-        expect(failed.message).toContain(
-          reason === "branch diverged"
-            ? "commits the handed-off work lacks"
-            : "A checkout already sits where this one would go.",
-        );
+        if (reason === "retry after lost reply") {
+          yield* a.orchestrator.dispatch({
+            type: "thread.handoff.update",
+            commandId: CommandId.make("command:handoff:fenced"),
+            threadId,
+            expected: null,
+            handoff: {
+              state: "departing",
+              handoffId: "fenced-move",
+              environmentId: box.environmentId,
+              label: "Box",
+              projectId: ProjectId.make("project:box"),
+              confirmingImport: true,
+            },
+          });
+
+          yield* a.handoff.settle(threadId);
+        } else {
+          const failed = yield* a.handoff
+            .start({ threadId, environmentId: box.environmentId })
+            .pipe(Effect.flip);
+          expect(failed.message).toContain(
+            reason === "branch diverged"
+              ? "commits the handed-off work lacks"
+              : "A checkout already sits where this one would go.",
+          );
+        }
         const here = yield* a.orchestrator.getThreadProjection(threadId);
         expect(here.thread.handoff).toMatchObject({ state: "failed" });
         // Released: the thread takes turns here again.
