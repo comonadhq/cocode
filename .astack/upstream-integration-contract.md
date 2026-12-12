@@ -20,3 +20,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-GIT] Use the current remote pull request and the reviewed head for each write. Scope withheld file reads to the selected head.
 
 [criterion:SYNC-USAGE] Keep remaining usage as the default. A saved display choice applies to quota bars and leaves context use unchanged.
+
+[criterion:SYNC-AUDIO] Send valid user WAV files to a capable Codex model within the combined 50 MiB limit. Keep paths and images on fallback.

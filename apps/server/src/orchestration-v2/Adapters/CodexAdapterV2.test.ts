@@ -7,6 +7,7 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type ChatAttachment,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -30,6 +31,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
@@ -45,7 +47,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@cocode/shared/mcpApp";
-import { resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -679,6 +681,7 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string | null;
+  readonly attachments?: CodexSchema.V2TurnStartParams["input"];
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: {
@@ -779,7 +782,10 @@ function codexReplayPreamble(input: {
           input:
             input.sentPrompt === null
               ? []
-              : [{ type: "text", text: input.sentPrompt ?? input.prompt }],
+              : [
+                  { type: "text", text: input.sentPrompt ?? input.prompt },
+                  ...(input.attachments ?? []),
+                ],
           cwd: "/workspace",
           model: "gpt-5.4",
           approvalPolicy: input.turnPolicy?.approvalPolicy ?? "never",
@@ -1577,6 +1583,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    attachmentsDir?: string,
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1644,7 +1651,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         digest: yield* Digest.Digest,
         fileSystem,
         idAllocator,
-        serverConfig,
+        serverConfig: attachmentsDir ? { ...serverConfig, attachmentsDir } : serverConfig,
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -2238,6 +2245,173 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         else yield* harness.runtime.startTurn(input);
         yield* harness.firstTerminal;
         assert.equal(harness.terminalEvents()[0]?.status, "completed");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  const audioLimit = 50 * 1024 * 1024;
+  it.effect.each([
+    { scenario: "mixed files", bytes: 46, support: true, native: true },
+    { scenario: "at limit", bytes: audioLimit - 46, support: true, native: true },
+    { scenario: "over by one", bytes: audioLimit - 45, support: true, native: false },
+    { scenario: "no audio", bytes: 46, support: false, native: false },
+    { scenario: "rerouted steer", bytes: 46, support: false, native: false },
+    { scenario: "old catalog", bytes: 46, support: undefined, native: false },
+    { scenario: "agent", bytes: 46, support: true, native: false },
+    { scenario: "scheduled task", bytes: 46, support: true, native: false },
+  ])(
+    "[control:sync-wav] sends only eligible WAV attachments alongside text and images ($scenario)",
+    ({ scenario, bytes, support, native }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const attachmentsDir = yield* fs.makeTempDirectoryScoped();
+        const pathOf = (attachment: ChatAttachment) =>
+          requirePresent(resolveAttachmentPath({ attachmentsDir, attachment }));
+        const voice = {
+          type: "file",
+          id: "voice",
+          name: "voice.WAV",
+          mimeType: "application/octet-stream",
+          sizeBytes: 46,
+        } as const;
+        const note = { ...voice, id: "note", name: "note.wav", mimeType: "audio/wav" };
+        const other = { ...note, id: "other", name: "other.bin" };
+        const webp = { ...note, id: "webp", name: "webp.wav" };
+        const truncated = { ...note, id: "truncated", name: "truncated.wav" };
+        const invalidFloat = { ...note, id: "float", name: "float.wav" };
+        const missing = { ...note, id: "missing", name: "missing.wav" };
+        const image = {
+          type: "image",
+          id: "image",
+          name: "image.png",
+          mimeType: "image/png",
+          sizeBytes: 8,
+        } as const;
+        const attachments = [voice, other, webp, image, truncated, invalidFloat, missing, note];
+        yield* fs.writeFile(pathOf(image), Buffer.from("89504e470d0a1a0a", "hex"));
+        for (const attachment of [voice, note, other, webp, truncated, invalidFloat]) {
+          const size = attachment === voice ? bytes : attachment.sizeBytes;
+          const header = Buffer.from(
+            "524946460000000057415645666d74201000000001000100803e0000803e0000010008006461746100000000",
+            "hex",
+          );
+          header.writeUInt32LE(attachment === note ? 0xffffffff : size - 8, 4);
+          header.writeUInt32LE(attachment === truncated ? size : size - 44, 40);
+          if (attachment === webp) header.write("WEBP", 8);
+          if (attachment === invalidFloat) header.writeUInt16LE(3, 20);
+          yield* fs.writeFile(pathOf(attachment), header);
+          yield* fs.truncate(pathOf(attachment), size);
+        }
+        const prompt = [
+          "Listen.",
+          ...attachments.map(
+            (file) => `[Attached ${file.type} "${file.name}" is saved at: ${pathOf(file)}]`,
+          ),
+        ].join("\n\n");
+        const model = {
+          slug: CODEX_TEST_MODEL_SELECTION.model,
+          name: "Test model",
+          isCustom: false,
+          capabilities: null,
+          supportsAudioInput: support,
+        };
+        const nativeThreadId = "wav-thread";
+        const nativeTurnId = "wav-turn";
+        const entries = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId,
+          prompt,
+          attachments: [
+            ...(native ? [{ type: "localAudio" as const, path: pathOf(voice) }] : []),
+            { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" },
+            ...(native ? [{ type: "localAudio" as const, path: pathOf(note) }] : []),
+          ],
+        });
+        if (scenario === "rerouted steer") {
+          entries.splice(-2, 0, {
+            type: "emit_inbound",
+            frame: {
+              method: "model/rerouted",
+              params: {
+                threadId: nativeThreadId,
+                turnId: nativeTurnId,
+                fromModel: model.slug,
+                toModel: "another",
+                reason: "highRiskCyberActivity",
+              },
+            },
+          });
+          entries.push(
+            {
+              type: "expect_outbound",
+              frame: {
+                id: 4,
+                method: "turn/steer",
+                params: {
+                  threadId: nativeThreadId,
+                  expectedTurnId: nativeTurnId,
+                  input: [
+                    {
+                      type: "text",
+                      text: `[Attached file "note.wav" is saved at: ${pathOf(note)}]`,
+                    },
+                    { type: "localAudio", path: pathOf(note) },
+                  ],
+                },
+              },
+            },
+            { type: "emit_inbound", frame: { id: 4, result: { turnId: nativeTurnId } } },
+          );
+        }
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({ scenario: "codex-wav", entries }),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          Effect.succeed([{ ...model, slug: "another", supportsAudioInput: true }, model]),
+          attachmentsDir,
+        );
+        const turn = makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("wav-attempt"),
+          text: "Listen.",
+        });
+        yield* harness.runtime.startTurn({
+          ...turn,
+          message: {
+            ...turn.message,
+            createdBy: scenario === "agent" ? "agent" : "user",
+            ...(scenario === "scheduled task"
+              ? { scheduledTaskId: ScheduledTaskId.make("task") }
+              : {}),
+            attachments,
+          },
+        });
+        if (scenario === "rerouted steer") {
+          const activeTurn = () =>
+            harness.events.find((event) => event.type === "provider_turn.updated");
+          yield* harness.until(() => activeTurn() !== undefined);
+          yield* harness.runtime.steerTurn({
+            ...turn,
+            providerTurnId: requirePresent(activeTurn()).providerTurn.id,
+            message: { ...turn.message, text: "", attachments: [note] },
+          });
+        }
       }).pipe(
         Effect.scoped,
         Effect.provide(

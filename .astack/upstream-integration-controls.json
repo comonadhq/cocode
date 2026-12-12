@@ -16,7 +16,8 @@
     "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts",
     "packages/shared/src/usageLimits.test.ts",
-    "apps/mobile/src/features/usage/usageBreakdown.test.ts"
+    "apps/mobile/src/features/usage/usageBreakdown.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts"
   ],
   "links": [
     {
@@ -63,7 +64,14 @@
     },
     {
       "criterion": "SYNC-PROVIDER",
-      "controls": ["sync-codex", "sync-fx", "sync-muse"]
+      "controls": [
+        "sync-codex",
+        "sync-fx",
+        "sync-muse",
+        "sc-refresh-codex-compaction",
+        "sc-revalidate-codex-compaction",
+        "sc-codex-pretruncate-multifile"
+      ]
     },
     {
       "criterion": "SYNC-GIT",
@@ -72,6 +80,10 @@
     {
       "criterion": "SYNC-USAGE",
       "controls": ["sync-usage", "sync-usage-charts"]
+    },
+    {
+      "criterion": "SYNC-AUDIO",
+      "controls": ["sync-wav"]
     }
   ]
 }

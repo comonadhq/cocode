@@ -462,6 +462,26 @@
     {
       "path": "apps/mobile/src/features/usage/usageProviders.ts",
       "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+      "obligation": "SYNC-AUDIO"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+      "obligation": "SYNC-AUDIO"
+    },
+    {
+      "path": "apps/server/src/provider/CodexProvider.ts",
+      "obligation": "SYNC-AUDIO"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.test.ts",
+      "obligation": "SYNC-AUDIO"
+    },
+    {
+      "path": "packages/contracts/src/server.ts",
+      "obligation": "SYNC-AUDIO"
     }
   ],
   "domain": {
@@ -518,7 +538,8 @@
         "SYNC-INPUT",
         "SYNC-PROVIDER",
         "SYNC-GIT",
-        "SYNC-USAGE"
+        "SYNC-USAGE",
+        "SYNC-AUDIO"
       ]
     }
   },

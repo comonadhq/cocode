@@ -93,6 +93,7 @@ import { providerHostEnvironment } from "../policy/managedProviders.ts";
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
+const decodeProviderModels = Schema.decodeSync(ServerProvider.fields.models);
 const encodeServerProvider = Schema.encodeSync(ServerProvider);
 const decodeServerSettings = Schema.decodeSync(ServerSettings);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
@@ -895,7 +896,7 @@ it.layer(
       }),
     );
 
-    it.effect("shows Codex usage that answers after three seconds inside the probe budget", () =>
+    it.effect("reports Codex audio support and delayed usage within the probe budget", () =>
       Effect.gen(function* () {
         const usageRequested = yield* Deferred.make<void>();
         const spawner = ChildProcessSpawner.make(() =>
@@ -904,6 +905,14 @@ it.layer(
             const output = yield* Queue.unbounded<Uint8Array>();
             const send = (message: unknown) =>
               Queue.offer(output, encoder.encode(`${JSON.stringify(message)}\n`));
+            const model = {
+              defaultReasoningEffort: "medium",
+              description: "Test model",
+              displayName: "Test model",
+              hidden: false,
+              isDefault: false,
+              supportedReasoningEfforts: [],
+            };
             const results: Record<string, unknown> = {
               initialize: {
                 userAgent: "codex_cli_rs/0.167.0",
@@ -917,7 +926,13 @@ it.layer(
               },
               "config/read": { config: {}, origins: {} },
               "skills/list": { data: [] },
-              "model/list": { data: [] },
+              "model/list": {
+                data: [
+                  { ...model, id: "one", model: "voice", inputModalities: ["text", "audio"] },
+                  { ...model, id: "two", model: "vision", inputModalities: ["text", "image"] },
+                  { ...model, id: "three", model: "legacy" },
+                ],
+              },
             };
             const answer = (line: string) => {
               const { id, method } = JSON.parse(line) as { id?: number; method?: string };
@@ -973,6 +988,15 @@ it.layer(
         assert.strictEqual(status.auth.status, "authenticated");
         assert.isUndefined(status.usageLimits?.unavailable);
         assert.strictEqual(status.usageLimits?.windows[0]?.usedPercent, 42);
+        const models = decodeProviderModels(status.models);
+        assert.deepStrictEqual(
+          models.map(({ slug, supportsAudioInput }) => [slug, supportsAudioInput]),
+          [
+            ["voice", true],
+            ["vision", undefined],
+            ["legacy", undefined],
+          ],
+        );
       }),
     );
   });

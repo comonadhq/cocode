@@ -122,7 +122,11 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
+import {
+  attachmentFileExtension,
+  resolveAttachmentPath,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
@@ -187,6 +191,9 @@ const encodeCompletedNotificationJson = Schema.encodeEffect(
 );
 const encodeSourceKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const CODEX_CAPACITY_MAX_RETRIES = 5;
+const CODEX_MAX_AUDIO_BYTES = 50 * 1024 * 1024;
+const WAV_UNKNOWN_LENGTH = 0xffffffff;
+const MAX_WAV_HEADER_CHUNKS = 128;
 const CODEX_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 export const CODEX_DRIVER_KIND = CODEX_PROVIDER;
 export const CODEX_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CODEX_DRIVER_KIND);
@@ -569,6 +576,23 @@ function codexItemStatus(status: "inProgress" | "completed" | "failed" | "declin
  */
 function codexSkillMentionText(text: string): string {
   return text.replace(SKILL_MENTION_PATTERN, "$1$$$2");
+}
+
+function wavBlockAlign(format: Buffer, length: number): number {
+  const encoding = format.readUInt16LE(0);
+  const channels = format.readUInt16LE(2);
+  const rate = format.readUInt32LE(4);
+  const byteRate = format.readUInt32LE(8);
+  const blockAlign = format.readUInt16LE(12);
+  const bits = format.readUInt16LE(14);
+  if (!encoding || !channels || !rate || !byteRate || !blockAlign) return 0;
+  if (encoding === 3 && bits !== 32 && bits !== 64) return 0;
+  if (encoding === 1 || encoding === 3) {
+    if (blockAlign !== channels * Math.ceil(bits / 8) || byteRate !== rate * blockAlign) return 0;
+  } else if (length < (encoding === 0xfffe ? 40 : 18)) {
+    return 0;
+  }
+  return blockAlign;
 }
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
@@ -4196,17 +4220,73 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           },
         );
 
+        const wavBytes = Effect.fn("CodexAdapterV2.wavBytes")(
+          function* (path: string) {
+            const file = yield* fileSystem.open(path);
+            const size = Number((yield* file.stat).size);
+            const header = Buffer.alloc(12);
+            if (
+              size <= 44 ||
+              (yield* file.read(header)) !== header.length ||
+              header.toString("latin1", 0, 4) !== "RIFF" ||
+              header.toString("latin1", 8) !== "WAVE"
+            )
+              return 0;
+
+            const riffLength = header.readUInt32LE(4);
+            const streaming = riffLength === WAV_UNKNOWN_LENGTH;
+            const end = streaming ? size : riffLength + 8;
+            if (end > size) return 0;
+            const chunk = Buffer.alloc(8);
+            let offset = header.length;
+            let blockAlign = 0;
+            for (
+              let count = 0;
+              count < MAX_WAV_HEADER_CHUNKS && offset + chunk.length <= end;
+              count++
+            ) {
+              if ((yield* file.read(chunk)) !== chunk.length) return 0;
+              offset += chunk.length;
+              const tag = chunk.toString("latin1", 0, 4);
+              const length = chunk.readUInt32LE(4);
+              if (tag === "data") {
+                const bytes = streaming && length === WAV_UNKNOWN_LENGTH ? end - offset : length;
+                return blockAlign > 0 &&
+                  bytes > 0 &&
+                  offset + bytes <= end &&
+                  bytes % blockAlign === 0
+                  ? size
+                  : 0;
+              }
+              if (offset + length > end) return 0;
+              if (tag === "fmt ") {
+                const format = Buffer.alloc(16);
+                if (
+                  blockAlign !== 0 ||
+                  length < format.length ||
+                  (yield* file.read(format)) !== format.length
+                )
+                  return 0;
+                blockAlign = wavBlockAlign(format, length);
+                if (blockAlign === 0) return 0;
+              }
+              offset += length + (length % 2);
+              yield* file.seek(BigInt(offset), "start");
+            }
+            return 0;
+          },
+          Effect.scoped,
+          Effect.orElseSucceed(() => 0),
+        );
+
         const toCodexInput = Effect.fn("CodexAdapterV2.toCodexInput")(function* (
-          turnInput: Pick<
-            | ProviderAdapter.ProviderAdapterV2TurnInput
-            | ProviderAdapter.ProviderAdapterV2SteerInput,
-            "message"
-          >,
+          message: ProviderAdapter.ProviderAdapterV2TurnMessage,
+          model: string,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: codexSkillMentionText(turnInput.message.text),
-            attachments: turnInput.message.attachments,
+            text: codexSkillMentionText(message.text),
+            attachments: message.attachments,
             resolveExtractedTextPath: (path) =>
               DocumentText.resolveExtractedTextPath(path).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -4220,12 +4300,44 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               text,
             });
           }
-          const attachmentItems = yield* Effect.forEach(
-            turnInput.message.attachments.filter(isProviderNativeImageAttachment),
-            resolveCodexAttachment,
-            { concurrency: 1 },
-          );
-          inputItems.push(...attachmentItems);
+          const userMessage =
+            message.createdBy === "user" &&
+            message.scheduledTaskId === undefined &&
+            message.senderThreadId === undefined;
+          let supportsAudio: boolean | undefined;
+          let audioBytes = 0;
+          for (const attachment of message.attachments) {
+            if (isProviderNativeImageAttachment(attachment)) {
+              inputItems.push(yield* resolveCodexAttachment(attachment));
+              continue;
+            }
+            if (
+              !userMessage ||
+              attachment.type !== "file" ||
+              ("source" in attachment && attachment.source !== undefined) ||
+              attachmentFileExtension(attachment.name) !== ".wav" ||
+              audioBytes > CODEX_MAX_AUDIO_BYTES
+            )
+              continue;
+            supportsAudio ??=
+              adapterOptions.models !== undefined &&
+              (yield* adapterOptions.models).some(
+                (candidate) => candidate.slug === model && candidate.supportsAudioInput,
+              );
+            if (!supportsAudio) continue;
+            const path = resolveAttachmentPath({
+              attachmentsDir: serverConfig.attachmentsDir,
+              attachment,
+            });
+            if (path === null) continue;
+            const bytes = yield* wavBytes(path);
+            if (bytes === 0) continue;
+            audioBytes += bytes;
+            inputItems.push({ type: "localAudio", path });
+          }
+          if (audioBytes > CODEX_MAX_AUDIO_BYTES) {
+            return inputItems.filter((item) => item.type !== "localAudio");
+          }
           if (inputItems.length === 0) {
             return yield* toProtocolError("Turn requires non-empty text or attachments.");
           }
@@ -8491,13 +8603,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               turnInput,
               threadId,
               command.type === "set"
-                ? toCodexInput({
-                    ...turnInput,
-                    message: {
+                ? toCodexInput(
+                    {
                       ...turnInput.message,
                       text: `This thread's goal is already set. Do not call create_goal. Start working on it now: ${command.objective}`,
                     },
-                  })
+                    turnInput.modelSelection.model,
+                  )
                 : Effect.succeed([]),
             );
           },
@@ -8919,7 +9031,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 goalsPausedForWake.has(nativeThreadId) &&
                 goalsByNativeThread.get(nativeThreadId)?.status === "paused"
               ) {
-                return yield* activateGoal(turnInput, nativeThreadId, toCodexInput(turnInput));
+                return yield* activateGoal(
+                  turnInput,
+                  nativeThreadId,
+                  toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                );
               }
               // Not in startNativeTurn: a capacity retry would replay its captured, possibly stale title.
               if (nativeThreadId != null) {
@@ -8927,7 +9043,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }
               yield* startNativeTurn(
                 turnInput,
-                !continuation ? yield* toCodexInput(turnInput) : [],
+                !continuation
+                  ? yield* toCodexInput(turnInput.message, turnInput.modelSelection.model)
+                  : [],
               );
             }).pipe(
               Effect.mapError(
@@ -8968,7 +9086,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }
 
               yield* applyServiceTier(threadId, turnInput.modelSelection);
-              const codexInput = yield* toCodexInput(turnInput);
+              const codexInput = yield* toCodexInput(
+                turnInput.message,
+                reroutedTurnModels.get(activeTurn.nativeTurnId) ??
+                  activeTurn.input.modelSelection.model,
+              );
               // turn/steer takes no additionalContext, so notes the thread has not been sent go
               // as quoted user input, the way restoreAdditionalContext resends them.
               const sentNotes = (yield* Ref.get(sentAppNotesByThread)).get(threadId);
