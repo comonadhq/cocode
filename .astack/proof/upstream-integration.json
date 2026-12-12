@@ -4330,6 +4330,14 @@
     {
       "path": "apps/web/src/components/files/epubMedia.ts",
       "obligation": "SYNC-EPUB-READER"
+    },
+    {
+      "path": "apps/web/src/components/files/EpubViewer.browser.test.tsx",
+      "obligation": "SYNC-EPUB-READER"
+    },
+    {
+      "path": "apps/web/src/components/files/EpubViewer.tsx",
+      "obligation": "SYNC-EPUB-READER"
     }
   ],
   "domain": {

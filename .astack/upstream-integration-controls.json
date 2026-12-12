@@ -207,7 +207,8 @@
     "apps/web/src/lib/diffRendering.test.ts",
     "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
     "packages/provider-core/src/server/textGenerationUtils.test.ts",
-    "apps/web/src/components/files/epubMedia.test.ts"
+    "apps/web/src/components/files/epubMedia.test.ts",
+    "apps/web/src/components/files/EpubViewer.browser.test.tsx"
   ],
   "links": [
     {
@@ -850,7 +851,8 @@
         "sync-epub-reader-52720",
         "sync-epub-reader-52791",
         "sync-epub-reader-53077",
-        "sync-epub-reader-52949"
+        "sync-epub-reader-52949",
+        "sync-epub-reader-52763"
       ]
     }
   ]
