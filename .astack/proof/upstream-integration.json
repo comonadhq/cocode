@@ -5026,6 +5026,14 @@
     {
       "path": "packages/client-runtime/src/work-log/itemDetail.ts",
       "obligation": "SYNC-FIX-53593"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueLabelsScreen.tsx",
+      "obligation": "SYNC-FIX-51888"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
+      "obligation": "SYNC-FIX-51888"
     }
   ],
   "domain": {
@@ -5256,7 +5264,8 @@
         "SYNC-FIX-52876",
         "SYNC-FIX-51825",
         "SYNC-FIX-51681",
-        "SYNC-FIX-53593"
+        "SYNC-FIX-53593",
+        "SYNC-FIX-51888"
       ]
     }
   },

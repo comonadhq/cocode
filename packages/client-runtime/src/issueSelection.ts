@@ -54,6 +54,17 @@ export function issueAssigneeSearchView(input: {
   };
 }
 
+export function matchingIssueLabels(
+  labels: ReadonlyArray<IssueLabelCandidate>,
+  query: string,
+): ReadonlyArray<IssueLabelCandidate> {
+  const needle = foldSearchText(query.trim());
+  if (needle.length === 0) return labels;
+  return labels.filter((label) =>
+    foldSearchText(`${label.name} ${label.description ?? ""}`).includes(needle),
+  );
+}
+
 /**
  * An issue write replaces the whole set, so a picker's picks become one write when it closes.
  * Both return null when the picks leave the issue as the tracker already has it.

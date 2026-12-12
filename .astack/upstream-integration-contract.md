@@ -368,3 +368,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51681] Report the checked out branch in worktree status.
 
 [criterion:SYNC-FIX-53593] Separate OpenCode continuation notes from file contents.
+
+[criterion:SYNC-FIX-51888] Match issue labels without accents on web and iOS.
