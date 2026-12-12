@@ -3554,6 +3554,10 @@
     {
       "path": "packages/client-runtime/src/state/wireEfficiency.test.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadRouteTarget.ts",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {
