@@ -4266,6 +4266,14 @@
     {
       "path": "packages/shared/src/schemaJson.ts",
       "obligation": "SYNC-STRUCTURED"
+    },
+    {
+      "path": "packages/client-runtime/src/composerModelMentions.test.ts",
+      "obligation": "SYNC-MENTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerModelMentions.ts",
+      "obligation": "SYNC-MENTION"
     }
   ],
   "domain": {
@@ -4387,7 +4395,8 @@
         "SYNC-FILE-POSITION",
         "SYNC-REVEAL",
         "SYNC-CHECK-STATUS",
-        "SYNC-STRUCTURED"
+        "SYNC-STRUCTURED",
+        "SYNC-MENTION"
       ]
     }
   },

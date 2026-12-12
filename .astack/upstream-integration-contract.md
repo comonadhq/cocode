@@ -150,3 +150,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CHECK-STATUS] Treat cancelled GitLab jobs that permit failure as neutral. Preserve the result for required jobs.
 
 [criterion:SYNC-STRUCTURED] Find a complete decodable object after prose. Preserve the original error source when none decodes.
+
+[criterion:SYNC-MENTION] Stop a model mention at the surrounding punctuation. Keep balanced brackets within a model name.
