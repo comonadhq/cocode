@@ -5,7 +5,10 @@ import {
   type ServerProvider,
 } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
+import {
+  buildSubscriptionUsageSnapshot,
+  subscriptionUsageTimeline,
+} from "./subscriptionUsageSnapshot";
 
 const checkedAt = "2026-09-05T12:00:00.000Z";
 const now = Date.parse(checkedAt);
@@ -118,5 +121,13 @@ describe("subscription widget snapshots", () => {
     const snapshot = buildSubscriptionUsageSnapshot(input, deepLink);
     expect(snapshot.providers[0]?.detail).toBe("Subscription remaining");
     expect(snapshot.providers[0]?.windows[0]?.remaining).toBe(20);
+    const consumed = buildSubscriptionUsageSnapshot(input, deepLink, { showUsed: true });
+    expect(consumed.providers[0]).toMatchObject({
+      detail: "Subscription used",
+      windows: [{ remaining: 20, used: 80 }],
+    });
+    expect(
+      subscriptionUsageTimeline(consumed, now).map((entry) => entry.props.providers[0]?.windows),
+    ).toEqual([consumed.providers[0]?.windows, []]);
   });
 });

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { environmentCatalog } from "../connection/catalog";
+import { usageLimitsShowUsedAtom } from "../state/preferences";
 import { environmentPresentations } from "../state/presentation";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
@@ -17,7 +18,7 @@ const snapshotAtom = Atom.make((get) =>
     Linking.createURL("settings/usage", { queryParams: { tab: "limits" } }),
     Platform.OS === "android"
       ? { maxWindowsPerProvider: 9, includeAccountBreakdown: true }
-      : undefined,
+      : { showUsed: get(usageLimitsShowUsedAtom) === true },
   ),
 ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
 

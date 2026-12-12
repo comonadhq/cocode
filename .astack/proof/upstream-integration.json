@@ -354,6 +354,98 @@
     {
       "path": "docs/operations/release.md",
       "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsAppearanceRouteScreen.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/UsageLimitsPooled.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/UsageLimitsSection.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/lib/storage.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-preferences.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/state/preferences.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/widgets/SubscriptionUsage.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/widgets/SubscriptionUsageCoordinator.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageSnapshot.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageLimits.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageLimitsPooled.tsx",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "docs/user/usage.md",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "packages/contracts/src/settings.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.test.ts",
+      "obligation": "SYNC-USAGE"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.ts",
+      "obligation": "SYNC-USAGE"
     }
   ],
   "domain": {
@@ -409,7 +501,8 @@
         "SYNC-TASK",
         "SYNC-INPUT",
         "SYNC-PROVIDER",
-        "SYNC-GIT"
+        "SYNC-GIT",
+        "SYNC-USAGE"
       ]
     }
   },

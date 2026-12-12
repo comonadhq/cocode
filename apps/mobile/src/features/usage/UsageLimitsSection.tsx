@@ -19,6 +19,7 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitBar,
 } from "@cocode/shared/usageLimits";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
@@ -28,6 +29,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { environmentPresentations } from "../../state/presentation";
+import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -55,15 +57,20 @@ function WindowRow(props: {
   readonly now: number;
 }) {
   const { window, now } = props;
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const remaining = remainingPercent(window);
-  const timeLeft = paceRemainingPercent(window, now);
+  const { percent, label, tick } = usageLimitBar(
+    remaining,
+    showUsed,
+    paceRemainingPercent(window, now),
+  );
   const pace = paceOf(window, now);
   const resetsIn = formatResetsIn(window, now);
   const [barWidth, setBarWidth] = useState(0);
   const tickX =
-    timeLeft === null || barWidth < 6
+    tick === null || barWidth < 6
       ? null
-      : Math.min(Math.max((barWidth * timeLeft) / 100, 3), barWidth - 3);
+      : Math.min(Math.max((barWidth * tick) / 100, 3), barWidth - 3);
   const bar = (
     <View
       className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle"
@@ -78,20 +85,18 @@ function WindowRow(props: {
               : "h-full rounded-full bg-foreground"
         }
         style={[
-          { flex: remaining },
+          { flex: percent },
           remaining > 30 && props.color ? { backgroundColor: props.color } : null,
         ]}
       />
-      <View style={{ flex: 100 - remaining }} />
+      <View style={{ flex: 100 - percent }} />
     </View>
   );
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground">{window.label}</Text>
-        <Text className="text-sm font-cocode-medium tabular-nums text-foreground">
-          {remaining}% left
-        </Text>
+        <Text className="text-sm font-cocode-medium tabular-nums text-foreground">{label}</Text>
       </View>
       <View
         className="h-3 justify-center"

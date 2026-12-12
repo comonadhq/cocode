@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_CLIENT_SETTINGS,
@@ -172,6 +173,18 @@ describe("resolveIdleCompaction", () => {
 });
 
 describe("ClientSettings from older builds", () => {
+  it("keeps remaining quota by default and round trips both usage display choices", () => {
+    const patch = Schema.decodeUnknownSync(ClientSettingsPatch);
+    let settings = decodeClientSettings({ chatWidth: "wide" });
+    expect(settings.usageLimitsShowUsed).toBe(false);
+    for (const usageLimitsShowUsed of [true, false]) {
+      settings = decodeClientSettings(
+        encodeClientSettings({ ...settings, ...patch({ usageLimitsShowUsed }) }),
+      );
+      expect(settings).toMatchObject({ chatWidth: "wide", usageLimitsShowUsed });
+    }
+  });
+
   it("drops removed settings and keeps the rest", () => {
     expect(
       decodeClientSettings({

@@ -67,7 +67,14 @@ function SubscriptionUsage(
       ] ?? "auto";
     const windows = stale
       ? []
-      : provider.windows.filter((window) => period === "auto" || window.kind === period);
+      : provider.windows
+          .filter((window) => period === "auto" || window.kind === period)
+          .map((window) => ({
+            ...window,
+            percent: window.used ?? window.remaining,
+            labelText: window.used === undefined ? "left" : "used",
+            spokenLabel: window.used === undefined ? "remaining" : "used",
+          }));
     const tightest = windows.reduce<(typeof windows)[number] | undefined>(
       (result, window) => (!result || window.remaining < result.remaining ? window : result),
       undefined,
@@ -109,7 +116,7 @@ function SubscriptionUsage(
             accessibilityElement("ignore"),
             accessibilityLabel(
               tightest
-                ? `${provider.name}, ${tightest.label}, ${tightest.remaining} percent remaining. ${tightest.reset}. ${provider.detail}.`
+                ? `${provider.name}, ${tightest.label}, ${tightest.percent} percent ${tightest.spokenLabel}. ${tightest.reset}. ${provider.detail}.`
                 : `${provider.name}. ${detail}.`,
             ),
           ]}
@@ -135,14 +142,14 @@ function SubscriptionUsage(
               ]}
             >
               {tightest
-                ? `${tightest.remaining}% left`
+                ? `${tightest.percent}% ${tightest.labelText}`
                 : period !== "auto" && !stale && provider.windows.length > 0
                   ? "N/A"
                   : "Open CoCode"}
             </Text>
           </HStack>
           {tightest ? (
-            <ProgressView value={tightest.remaining / 100} modifiers={barModifiers} />
+            <ProgressView value={tightest.percent / 100} modifiers={barModifiers} />
           ) : null}
         </VStack>
       );
@@ -170,7 +177,7 @@ function SubscriptionUsage(
           <Text
             modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
           >
-            {detail === "Subscription remaining" ? " " : detail}
+            {detail === "Subscription remaining" || detail === "Subscription used" ? " " : detail}
           </Text>
         ) : null}
         {shown.map((window) => (
@@ -181,7 +188,7 @@ function SubscriptionUsage(
             modifiers={[
               accessibilityElement("ignore"),
               accessibilityLabel(
-                `${provider.name}, ${window.label}, ${window.remaining} percent remaining. ${window.reset}. ${provider.detail}.`,
+                `${provider.name}, ${window.label}, ${window.percent} percent ${window.spokenLabel}. ${window.reset}. ${provider.detail}.`,
               ),
             ]}
           >
@@ -212,10 +219,10 @@ function SubscriptionUsage(
                   ),
                 ]}
               >
-                {window.remaining}% left
+                {window.percent}% {window.labelText}
               </Text>
             </HStack>
-            <ProgressView value={window.remaining / 100} modifiers={barModifiers} />
+            <ProgressView value={window.percent / 100} modifiers={barModifiers} />
             {!compact ? (
               <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
                 {window.reset}

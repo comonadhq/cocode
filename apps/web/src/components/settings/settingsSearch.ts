@@ -776,6 +776,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["notification toast popup completion input approval failure"],
   },
   {
+    id: "usage-limits-show-used",
+    title: "Show usage consumed",
+    to: "/settings/general",
+    searchTerms: ["usage limits bars direction used remaining quota percent"],
+  },
+  {
     id: "time-format",
     title: "Time format",
     to: "/settings/general",

@@ -15,11 +15,12 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitBar,
 } from "@cocode/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@cocode/client-runtime/state/context-window";
@@ -61,7 +62,6 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
@@ -240,22 +240,24 @@ function LimitRow({
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
+  const bar = usageLimitBar(left, showUsed, timeLeft);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={bar.percent}
       tone={limitTone(left)}
-      tick={timeLeft}
-      value={`${left}%`}
-      ariaValue={`${left}% left`}
+      tick={bar.tick}
+      value={`${bar.percent}%`}
+      ariaValue={bar.label}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {window.label}: {left}% left
+            {window.label}: {bar.label}
           </span>
           {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
           {pace && timeLeft !== null ? (
@@ -278,6 +280,8 @@ function LimitRow({
 function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const bar = usageLimitBar(left, showUsed, window.paceRemainingPercent);
   const accounts = window.members.length;
   const from = poolSources(window);
   const sourceLabels = [...from.hubs, ...(from.signedIn ? ["Signed-in accounts"] : [])];
@@ -293,18 +297,17 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={bar.percent}
       tone={limitTone(left)}
-      tick={window.paceRemainingPercent}
-      value={`${left}%`}
-      ariaValue={`${left}% left`}
+      tick={bar.tick}
+      value={`${bar.percent}%`}
+      ariaValue={bar.label}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {accounts > 1
-              ? `${window.label}: ${left}% left across ${accounts} accounts`
-              : `${window.label}: ${left}% left`}
+            {window.label}: {bar.label}
+            {accounts > 1 ? ` across ${accounts} accounts` : ""}
           </span>
           {window.pace ? (
             <span className="text-muted-foreground">{PACE_LABEL[window.pace]}</span>

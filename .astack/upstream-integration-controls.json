@@ -14,7 +14,8 @@
     "packages/provider-muse/src/server/status.test.ts",
     "apps/server/src/pullRequest/PullRequestService.test.ts",
     "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
-    "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts"
+    "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts",
+    "packages/shared/src/usageLimits.test.ts"
   ],
   "links": [
     {
@@ -66,6 +67,10 @@
     {
       "criterion": "SYNC-GIT",
       "controls": ["int-withheld-file-head", "sync-pr-refresh", "sync-queue"]
+    },
+    {
+      "criterion": "SYNC-USAGE",
+      "controls": ["sync-usage"]
     }
   ]
 }

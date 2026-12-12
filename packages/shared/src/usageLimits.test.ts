@@ -22,6 +22,7 @@ import {
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
+  usageLimitBar,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -208,6 +209,38 @@ describe("new thread model fallback", () => {
 });
 
 describe("pace", () => {
+  it("[control:sync-usage] mirrors quota, pace and the refill band together when showing consumption", () => {
+    const timeLeft = paceRemainingPercent(window, now);
+    expect(usageLimitBar(80, false, timeLeft, 15)).toEqual({
+      percent: 80,
+      label: "80% left",
+      tick: 40,
+      refillStart: 85,
+      refillWidth: 15,
+    });
+    expect(usageLimitBar(80, true, timeLeft, 15)).toEqual({
+      percent: 20,
+      label: "20% used",
+      tick: 60,
+      refillStart: 5,
+      refillWidth: 15,
+    });
+    expect(usageLimitBar(100, true, null, 25)).toEqual({
+      percent: 0,
+      label: "0% used",
+      tick: null,
+      refillStart: 0,
+      refillWidth: 0,
+    });
+    expect(usageLimitBar(0, true, 0, 100)).toEqual({
+      percent: 100,
+      label: "100% used",
+      tick: 100,
+      refillStart: 0,
+      refillWidth: 100,
+    });
+  });
+
   it("places the clock three fifths through a five-hour window with two hours left", () => {
     expect(elapsedShare(window, now)).toBeCloseTo(0.6);
     expect(paceRemainingPercent(window, now)).toBe(40);

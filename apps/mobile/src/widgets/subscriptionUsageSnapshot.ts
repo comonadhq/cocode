@@ -3,6 +3,7 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   remainingPercent,
+  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
@@ -32,6 +33,7 @@ export interface SubscriptionUsageSnapshot {
       kind?: string;
       label: string;
       remaining: number;
+      used?: number;
       reset: string;
       accounts?: WidgetLimitAccount[];
     }>;
@@ -90,8 +92,7 @@ function subscriptionUsageProps(
   accounts: readonly LimitAccount[],
   now: number,
   configuredDrivers: ReadonlySet<string>,
-  maxWindowsPerProvider: number,
-  includeAccountBreakdown: boolean,
+  { maxWindowsPerProvider = 6, includeAccountBreakdown, showUsed }: WidgetOptions,
 ): SubscriptionUsageSnapshot {
   const pools = collectLimitPools(accounts, now);
   const checked = accounts
@@ -148,14 +149,19 @@ function subscriptionUsageProps(
             ? "Open CoCode to refresh"
             : pool.accounts.length > 1
               ? `${pool.accounts.length} accounts · pooled`
-              : "Subscription remaining",
+              : showUsed
+                ? "Subscription used"
+                : "Subscription remaining",
           expiresAt: fresh ? expiresAt : 0,
           totalWindows: fresh ? pool.windows.length : 0,
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
                 label: window.label,
-                remaining: Math.round(window.remainingPercent),
+                remaining: window.remainingPercent,
+                ...(showUsed
+                  ? { used: usageLimitDisplayPercent(window.remainingPercent, true) }
+                  : {}),
                 reset: window.resets[0]
                   ? `${isUpcoming(window.resets[0]) ? "Next reset" : "Reset"} ${new Date(
                       window.resets[0].at,
@@ -176,13 +182,16 @@ function subscriptionUsageProps(
   };
 }
 
+interface WidgetOptions {
+  readonly maxWindowsPerProvider?: number;
+  readonly includeAccountBreakdown?: boolean;
+  readonly showUsed?: boolean;
+}
+
 export function buildSubscriptionUsageSnapshot(
   presentations: LimitPresentations,
   url: string,
-  options: {
-    readonly maxWindowsPerProvider?: number;
-    readonly includeAccountBreakdown?: boolean;
-  } = {},
+  options: WidgetOptions = {},
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -198,13 +207,7 @@ export function buildSubscriptionUsageSnapshot(
     ),
   );
   return {
-    ...subscriptionUsageProps(
-      collectLimitAccounts(presentations),
-      0,
-      configuredDrivers,
-      options.maxWindowsPerProvider ?? 6,
-      options.includeAccountBreakdown === true,
-    ),
+    ...subscriptionUsageProps(collectLimitAccounts(presentations), 0, configuredDrivers, options),
     url,
   };
 }

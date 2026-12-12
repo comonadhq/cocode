@@ -118,6 +118,16 @@ describe("mobile connection storage", () => {
     });
   });
 
+  it("ignores an invalid usage display and keeps both saved choices across other changes", async () => {
+    mocks.setPreferencesJson(JSON.stringify({ usageLimitsShowUsed: "true", baseFontSize: 17 }), 10);
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
+    for (const usageLimitsShowUsed of [true, false]) {
+      await savePreferencesPatch({ usageLimitsShowUsed });
+      await savePreferencesPatch({ baseFontSize: 19 });
+      await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 19, usageLimitsShowUsed });
+    }
+  });
+
   it("falls back to secure storage when SQLite cannot save preferences", async () => {
     mocks.setDatabaseFailures(true, true);
     await expect(savePreferencesPatch({ baseFontSize: 19 })).resolves.toEqual({ baseFontSize: 19 });
