@@ -141,7 +141,8 @@
     "packages/shared/src/threadSearch.test.ts",
     "packages/client-runtime/src/workflows.test.ts",
     "apps/web/src/components/settings/settingsSearch.test.ts",
-    "apps/server/src/storageCleanup.test.ts"
+    "apps/server/src/storageCleanup.test.ts",
+    "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx"
   ],
   "links": [
     {
@@ -448,7 +449,12 @@
     },
     {
       "criterion": "SYNC-CITE",
-      "controls": ["sync-cite-52017", "sync-cite-51578", "sync-cite-50206"]
+      "controls": [
+        "sync-cite-52017",
+        "sync-cite-51578",
+        "sync-cite-50206",
+        "sync-cite-51939-465beb"
+      ]
     },
     {
       "criterion": "SYNC-DIFF",

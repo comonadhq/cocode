@@ -77,7 +77,7 @@ export function AssistantSelectionToolbar({
       let visible = false;
       for (; node && !visible; node = walker.nextNode()) {
         if (!captured.range.intersectsNode(node)) continue;
-        if (node.parentElement && getComputedStyle(node.parentElement).userSelect === "none")
+        if (node.parentElement && view.getComputedStyle(node.parentElement).userSelect === "none")
           continue;
         const fragment = view.document.createRange();
         fragment.selectNodeContents(node);
@@ -96,7 +96,7 @@ export function AssistantSelectionToolbar({
           element && element !== viewport;
           element = element.parentElement
         ) {
-          const style = getComputedStyle(element);
+          const style = view.getComputedStyle(element);
           const clipX = style.overflowX !== "visible";
           const clipY = style.overflowY !== "visible";
           if (!clipX && !clipY) continue;
@@ -138,7 +138,7 @@ export function AssistantSelectionToolbar({
           bounds: viewportRect,
           selectionRect: rects.item(rects.length - 1) ?? rect,
           pointer: pointerOnText ? pointer : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
+          viewport: { width: view.innerWidth, height: view.innerHeight },
         }),
       });
     };
@@ -218,6 +218,6 @@ export function AssistantSelectionToolbar({
       <QuoteIcon aria-hidden="true" className="size-3.5" />
       {tooLong ? "Shorten selection" : "Cite"}
     </Button>,
-    portalContainer ?? document.body,
+    portalContainer ?? view.document.body,
   );
 }

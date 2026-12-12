@@ -3794,6 +3794,14 @@
     {
       "path": "docs/internals/web-ui.md",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx",
+      "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/test/threadWindow.ts",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {
