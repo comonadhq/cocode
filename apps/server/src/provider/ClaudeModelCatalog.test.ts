@@ -249,6 +249,26 @@ describe("Claude model catalog", () => {
     });
   });
 
+  it("[control:sync-fix-51120] lists a modelPicker model that the family aliases resolve to", () => {
+    const reported = [
+      { value: "default", resolvedModel: "codex-2/gpt-6.1-sol[1m]", displayName: "Default" },
+      { value: "opus", resolvedModel: "codex-2/gpt-6.1-sol", displayName: "codex-2/gpt-6.1-sol" },
+      { value: "sonnet", resolvedModel: "codex-2/gpt-6.1-sol", displayName: "codex-2/gpt-6.1-sol" },
+      { value: "haiku", resolvedModel: "codex-2/gpt-6.1-sol", displayName: "codex-2/gpt-6.1-sol" },
+      {
+        value: "codex-2/gpt-6-astra",
+        resolvedModel: "codex-2/gpt-6-astra",
+        displayName: "codex-2/gpt-6-astra",
+      },
+    ].map((model) => ({ ...model, description: "" }));
+
+    const slugs = claudeReportedModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], reported).models.map(
+      (model) => model.slug,
+    );
+
+    assert.deepStrictEqual(slugs, ["codex-2/gpt-6.1-sol", "codex-2/gpt-6-astra"]);
+  });
+
   it.each([
     ["synthetic", "gateway/current", ["synthetic"], true],
     ["synthetic", "gateway/current", ["gateway/current"], true],
@@ -267,8 +287,21 @@ describe("Claude model catalog", () => {
         value === "sonnet" ? BUNDLED_CLAUDE_MODEL_CATALOG : catalogFromManifest(manifest());
       const reported = [{ value, resolvedModel, displayName: "", description: "" }];
 
+      const routed =
+        value === "sonnet" &&
+        resolvedModel === "gateway/current" &&
+        customModels.includes("sonnet");
       assert.deepStrictEqual(claudeReportedModels(catalog, customModels, reported), {
-        models: [],
+        models: routed
+          ? [
+              {
+                slug: "gateway/current",
+                name: "gateway/current",
+                isCustom: false,
+                capabilities: { optionDescriptors: [] },
+              },
+            ]
+          : [],
         hasNonCatalogModels,
       });
     },

@@ -4910,6 +4910,14 @@
     {
       "path": "packages/effect-codex-app-server/src/protocol.ts",
       "obligation": "SYNC-FIX-52479"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeModelCatalog.test.ts",
+      "obligation": "SYNC-FIX-51120"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeModelCatalog.ts",
+      "obligation": "SYNC-FIX-51120"
     }
   ],
   "domain": {
@@ -5117,7 +5125,8 @@
         "SYNC-FIX-47184",
         "SYNC-FIX-51840",
         "SYNC-FIX-52479",
-        "SYNC-FIX-50839"
+        "SYNC-FIX-50839",
+        "SYNC-FIX-51120"
       ]
     }
   },
