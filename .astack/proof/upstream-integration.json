@@ -4498,6 +4498,10 @@
     {
       "path": "apps/server/src/cloud/relayResponse.ts",
       "obligation": "SYNC-RELAY-ERROR"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowRuntime.ts",
+      "obligation": "SYNC-WORKFLOW-LINE"
     }
   ],
   "domain": {

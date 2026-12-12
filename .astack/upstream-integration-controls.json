@@ -911,7 +911,7 @@
     },
     {
       "criterion": "SYNC-WORKFLOW-LINE",
-      "controls": ["sync-workflow-import-path"]
+      "controls": ["sync-workflow-import-path", "sync-workflow-line-50742"]
     },
     {
       "criterion": "SYNC-DEVICE-HUB",
