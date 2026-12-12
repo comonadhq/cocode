@@ -356,3 +356,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50560] Resolve pasted repository links in their own project.
 
 [criterion:SYNC-FIX-52385] Keep tabbed fence examples inside pull request code.
+
+[criterion:SYNC-FIX-53566] Keep punctuation beside literal emphasis marks in drafts.

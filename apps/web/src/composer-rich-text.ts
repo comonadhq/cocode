@@ -28,6 +28,9 @@ const EMPHASIS_ALTERNATIVES = /^_[^/]+_(?:\/_[^/]+_)+$/;
 // Word characters in any script; callers pass two code units so a letter outside the BMP matches whole.
 const WORD_CHARACTER_BEFORE = /[\p{L}\p{M}\p{N}_]$/u;
 const WORD_CHARACTER_AFTER = /^[\p{L}\p{M}\p{N}_]/u;
+const PUNCTUATION = /^(?!\uFFFC)[\p{P}\p{S}]/u;
+const CJK =
+  /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Bopomofo}\u3000-\u303F\uFF00-\uFFEF]/u;
 
 function literalUnderscoreRuns(text: string): Set<number> {
   const literal = new Set<number>();
@@ -117,12 +120,25 @@ function parseInlineMarkdownPieces(text: string): SourcePiece[] {
       index = end;
       continue;
     }
-    const before = text[index - 1] ?? "";
-    const after = text[end] ?? "";
-    const wordAfter = WORD_CHARACTER_AFTER.test(text.slice(end, end + 2));
-    const wordBefore = WORD_CHARACTER_BEFORE.test(text.slice(Math.max(0, index - 2), index));
-    const canClose = before !== "" && !/\s/.test(before) && (char !== "_" || !wordAfter);
-    const canOpen = after !== "" && !/\s/.test(after) && (char !== "_" || !wordBefore);
+    const beforeUnits = text.slice(Math.max(0, index - 2), index);
+    const afterUnits = text.slice(end, end + 2);
+    const before = Array.from(beforeUnits).at(-1) ?? "";
+    const after = Array.from(afterUnits)[0] ?? "";
+    const wordAfter = WORD_CHARACTER_AFTER.test(afterUnits);
+    const wordBefore = WORD_CHARACTER_BEFORE.test(beforeUnits);
+    const punctuation = (c: string) => PUNCTUATION.test(c) && !CJK.test(c);
+    const flanksPunctuation = (c: string) =>
+      c === "" || /\s/.test(c) || PUNCTUATION.test(c) || CJK.test(c);
+    const canClose =
+      before !== "" &&
+      !/\s/.test(before) &&
+      (!punctuation(before) || flanksPunctuation(after)) &&
+      (char !== "_" || !wordAfter);
+    const canOpen =
+      after !== "" &&
+      !/\s/.test(after) &&
+      (!punctuation(after) || flanksPunctuation(before)) &&
+      (char !== "_" || !wordBefore);
     const runStart = index;
     while (index < end) {
       const top = stack.at(-1);
