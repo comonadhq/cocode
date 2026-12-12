@@ -2,13 +2,17 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
+  CheckpointRef,
   CheckpointScopeId,
+  NodeId,
+  OrchestrationV2Checkpoint,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
 } from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -35,7 +39,7 @@ it.effect.each([
   "sibling",
   "shared-provider",
   "conversation",
-] as const)("preserves overlapping workspace files, owner=%s", (owner) =>
+] as const)("[control:sync-recovery-49931] preserves shared files, owner=%s", (owner) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -89,7 +93,20 @@ it.effect.each([
       targetAttempt: undefined,
       rolledBackAttemptIds: [],
       staleCheckpoints: [],
-      checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
+      checkpoint: OrchestrationV2Checkpoint.make({
+        id: checkpointId,
+        threadId,
+        scopeId,
+        nodeId: NodeId.make("node:restore-current:1"),
+        runId: null,
+        parentCheckpointId: null,
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+        ref: CheckpointRef.make("refs/cocode/restore-current/0"),
+        status: "ready",
+        files: [],
+        capturedAt: yield* DateTime.now,
+      }),
       scope: { id: scopeId, cwd },
       runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
     } as unknown as ProjectionCheckpointRollbackContext;
@@ -97,7 +114,9 @@ it.effect.each([
       Layer.provide(
         Layer.mergeAll(
           NodeServices.layer,
-          Layer.mock(ServerConfig.ServerConfig)({ worktreesDir: "/synthetic-worktrees" } as never),
+          Layer.mock(ServerConfig.ServerConfig)({
+            worktreesDir: "/synthetic-worktrees",
+          } as never),
           ServerSettings.layerTest(),
           ThreadCommandExecutor.layer,
           IdAllocator.layer,
