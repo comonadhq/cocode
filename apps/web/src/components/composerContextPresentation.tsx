@@ -336,6 +336,16 @@ function previewAnnotationTooltip(annotation: PreviewAnnotationPayload): string 
   return lines.join("\n");
 }
 
+export function reviewPreviewName(
+  comment: Pick<ReviewCommentContext, "sectionId" | "filePath" | "fenceLanguage">,
+): string {
+  const previewName =
+    comment.sectionId.startsWith("file:") || (comment.fenceLanguage ?? "diff") !== "diff"
+      ? comment.filePath || `review.${comment.fenceLanguage || "txt"}`
+      : "review.diff";
+  return previewName;
+}
+
 function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentContext }) {
   return (
     <div className="space-y-2 overflow-hidden rounded-lg border border-border/70 bg-background/70 p-3">
@@ -348,7 +358,7 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
       {comment.text.trim() ? <ChatMarkdown text={comment.text.trim()} cwd={undefined} /> : null}
       {comment.diff.trim() ? (
         <div className="flex h-64 min-h-0 flex-col overflow-hidden rounded-md border border-border">
-          <ReadOnlySourcePreview name="review.diff" text={comment.diff} />
+          <ReadOnlySourcePreview name={reviewPreviewName(comment)} text={comment.diff} />
         </div>
       ) : null}
     </div>

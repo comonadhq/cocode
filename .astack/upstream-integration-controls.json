@@ -98,7 +98,8 @@
     "packages/client-runtime/src/state/threadCheckpoints.test.ts",
     "apps/web/src/diffPanelStore.test.ts",
     "apps/web/src/terminal/ghostty/surface.test.ts",
-    "apps/web/src/reviewCommentContext.test.ts"
+    "apps/web/src/reviewCommentContext.test.ts",
+    "apps/web/src/components/composerContextPresentation.test.ts"
   ],
   "links": [
     {
@@ -403,7 +404,7 @@
     },
     {
       "criterion": "SYNC-QUOTE",
-      "controls": ["sync-quote-50381", "sync-quote-50459"]
+      "controls": ["sync-quote-50381", "sync-quote-50459", "sync-quote-50398"]
     }
   ]
 }

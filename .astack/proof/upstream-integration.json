@@ -3254,6 +3254,14 @@
     {
       "path": "apps/web/src/components/chat/UserMessageContextChips.tsx",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/composerContextPresentation.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/composerContextPresentation.tsx",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {
