@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonBlankString,
+  NonNegativeInt,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
 import { DesktopUpdateStateSchema } from "./ipc.ts";
 
@@ -92,6 +98,15 @@ export function hostPressureCulprit(
   return pressure.heaviestAgents.find((agent) => agent.threadId === threadId) ?? null;
 }
 
+export const HostDiskSnapshot = Schema.Struct({
+  mount: NonBlankString,
+  label: Schema.optionalKey(TrimmedNonEmptyString),
+  freeBytes: NonNegativeInt,
+  totalBytes: NonNegativeInt,
+  isCoCodeStorage: Schema.optionalKey(Schema.Boolean),
+});
+export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -101,6 +116,7 @@ export const HostResourcesSnapshot = Schema.Struct({
   /** Absent from older servers. */
   diskFreeBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  disks: Schema.optionalKey(Schema.Array(HostDiskSnapshot)),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

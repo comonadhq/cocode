@@ -2778,6 +2778,30 @@
     {
       "path": "packages/client-runtime/src/state/threads.ts",
       "obligation": "SYNC-HISTORY"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/HostResources.test.ts",
+      "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/HostResources.ts",
+      "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsMachineLoad.logic.test.ts",
+      "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsMachineLoad.logic.ts",
+      "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx",
+      "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "packages/contracts/src/resourceTelemetry.ts",
+      "obligation": "SYNC-DISK"
     }
   ],
   "domain": {
@@ -2856,7 +2880,8 @@
         "SYNC-QUEUE",
         "SYNC-SHORTCUT",
         "SYNC-PINS",
-        "SYNC-HISTORY"
+        "SYNC-HISTORY",
+        "SYNC-DISK"
       ]
     }
   },

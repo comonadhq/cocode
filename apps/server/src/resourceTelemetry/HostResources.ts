@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import type {
+  HostDiskSnapshot,
   HostPressure,
   HostPressureAgent,
   HostPressureLevel,
@@ -11,11 +12,14 @@ import type {
 import { CALM_HOST_PRESSURE, HOST_PRESSURE_KINDS, ThreadId } from "@cocode/contracts";
 import * as AgentScope from "@cocode/shared/AgentScope";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { windowsPowerShellPath } from "@cocode/shared/windowsSystem";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -251,6 +255,275 @@ function heaviestAgents(
     }));
 }
 
+const MAX_REPORTED_DISKS = 16;
+// A native probe can outlive its timeout. Reserve one of the four default libuv workers for other work.
+const MAX_IN_FLIGHT_PRIMARY_PROBES = 2;
+const MAX_IN_FLIGHT_OPTIONAL_PROBES = 1;
+
+interface DiscoveredMount {
+  readonly mount: string;
+  readonly label?: string;
+  readonly isCoCodeStorage: boolean;
+}
+
+const LINUX_STORAGE_FS_TYPES = new Set([
+  "ext2",
+  "ext3",
+  "ext4",
+  "xfs",
+  "btrfs",
+  "f2fs",
+  "jfs",
+  "reiserfs",
+  "vfat",
+  "exfat",
+  "ntfs",
+  "ntfs3",
+  "fuseblk",
+  "bcachefs",
+  "apfs",
+  "hfs",
+  "hfsplus",
+  "ufs",
+  "nilfs2",
+  "drvfs",
+]);
+
+const LINUX_IGNORED_MOUNT_PREFIXES = [
+  "/boot",
+  "/efi",
+  "/recovery",
+  "/snap",
+  "/dev",
+  "/proc",
+  "/sys",
+  "/run",
+  "/etc",
+  "/usr",
+  "/var/lib/docker",
+  "/var/lib/containers",
+  "/var/lib/kubelet",
+  "/var/lib/snapd",
+  "/var/snap",
+];
+
+const unescapeMountField = (value: string) =>
+  value.replace(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
+
+const normalizePosixPath = (path: string) =>
+  path.length > 1 && path.endsWith("/") ? path.replace(/\/+$/, "") : path;
+
+const posixPathContains = (parent: string, target: string) => {
+  const base = normalizePosixPath(parent);
+  const child = normalizePosixPath(target);
+  return base === "/" || child === base || child.startsWith(`${base}/`);
+};
+
+const linuxMountDedupKey = (
+  majorMinor: string,
+  fsType: string,
+  mountSource: string,
+  mountPoint: string,
+) => {
+  if (majorMinor && (!majorMinor.startsWith("0:") || fsType === "9p")) return `dev:${majorMinor}`;
+  if (mountSource.startsWith("/dev/")) return `src:${mountSource}`;
+  return `mount:${mountPoint}`;
+};
+
+const prefersMountCandidate = (
+  candidate: { readonly mount: string; readonly root: string },
+  current: { readonly mount: string; readonly root: string },
+) => {
+  if ((candidate.mount === "/") !== (current.mount === "/")) return candidate.mount === "/";
+  if ((candidate.root === "/") !== (current.root === "/")) return candidate.root === "/";
+  if (candidate.mount.length !== current.mount.length) {
+    return candidate.mount.length < current.mount.length;
+  }
+  return candidate.mount < current.mount;
+};
+
+function storageMountKeys(
+  mounts: ReadonlyArray<{ readonly mount: string; readonly key: string }>,
+  dirs: ReadonlyArray<string>,
+) {
+  const keys = new Set<string>();
+  for (const dir of dirs) {
+    let deepest: (typeof mounts)[number] | undefined;
+    for (const entry of mounts) {
+      if (!posixPathContains(entry.mount, dir)) continue;
+      if (!deepest || entry.mount.length > deepest.mount.length) deepest = entry;
+    }
+    if (deepest) keys.add(deepest.key);
+  }
+  return keys;
+}
+
+export function parseLinuxMounts(
+  mountInfo: string,
+  cocodeDirs: ReadonlyArray<string>,
+): ReadonlyArray<DiscoveredMount> {
+  interface RawLinuxMount {
+    readonly mount: string;
+    readonly root: string;
+    readonly fsType: string;
+    readonly source: string;
+    readonly options: ReadonlyArray<string>;
+    readonly superOptions: ReadonlyArray<string>;
+    readonly key: string;
+  }
+
+  const visibleByMount = new Map<string, RawLinuxMount>();
+  for (const line of mountInfo.split("\n")) {
+    if (!line.trim()) continue;
+    const fields = line.split(" ");
+    const separator = fields.indexOf("-", 6);
+    if (separator === -1) continue;
+    const majorMinor = fields[2] ?? "";
+    const root = unescapeMountField(fields[3] ?? "");
+    const mount = normalizePosixPath(unescapeMountField(fields[4] ?? ""));
+    if (!mount.startsWith("/")) continue;
+    const options = (fields[5] ?? "").split(",");
+    const fsType = fields[separator + 1] ?? "";
+    const source = unescapeMountField(fields[separator + 2] ?? "");
+    const superOptions = (fields[separator + 3] ?? "").split(/[,;]/);
+    visibleByMount.set(mount, {
+      mount,
+      root,
+      fsType,
+      source,
+      options,
+      superOptions,
+      key: linuxMountDedupKey(majorMinor, fsType, source, mount),
+    });
+  }
+  const visible = [...visibleByMount.values()];
+
+  const cocodeKeys = storageMountKeys(visible, cocodeDirs);
+  const kept = new Map<string, RawLinuxMount>();
+  for (const entry of visible) {
+    const isWslDrive =
+      entry.fsType === "9p" &&
+      entry.superOptions.includes("aname=drvfs") &&
+      entry.superOptions.some((option) => /^path=[A-Za-z]:\\?$/.test(option));
+    if (!LINUX_STORAGE_FS_TYPES.has(entry.fsType) && !isWslDrive) continue;
+    if (/^\/dev\/(?:loop|zram|ram|sr)\d*/.test(entry.source)) continue;
+    if (entry.options.includes("ro") && entry.mount !== "/") continue;
+    const isCoCodeStorage = cocodeKeys.has(entry.key);
+    if (
+      !isCoCodeStorage &&
+      !posixPathContains("/run/media", entry.mount) &&
+      LINUX_IGNORED_MOUNT_PREFIXES.some((prefix) => posixPathContains(prefix, entry.mount))
+    ) {
+      continue;
+    }
+    const existing = kept.get(entry.key);
+    if (existing === undefined || prefersMountCandidate(entry, existing)) {
+      kept.set(entry.key, entry);
+    }
+  }
+
+  return [...kept.values()].map((entry) => ({
+    mount: entry.mount,
+    isCoCodeStorage: cocodeKeys.has(entry.key),
+  }));
+}
+
+const darwinMountDedupKey = (device: string, fsType: string) => {
+  if (fsType === "apfs") {
+    const container = /^\/dev\/(disk\d+)s\d+/.exec(device)?.[1];
+    if (container) return `apfs:${container}`;
+  }
+  return device;
+};
+
+export function parseDarwinMounts(
+  output: string,
+  cocodeDirs: ReadonlyArray<string>,
+): ReadonlyArray<DiscoveredMount> {
+  interface RawDarwinMount {
+    readonly device: string;
+    readonly mount: string;
+    readonly flags: ReadonlySet<string>;
+    readonly key: string;
+  }
+
+  const parsed: Array<RawDarwinMount> = [];
+  for (const line of output.split("\n")) {
+    const match = /^(.+?) on (\/.*) \(([^()]+)\)$/.exec(line.trim());
+    if (!match) continue;
+    const [, device, path, options] = match;
+    if (!device || !path || !options) continue;
+    const mount = normalizePosixPath(path);
+    const parts = options.split(",").map((part) => part.trim());
+    const fsType = parts[0] ?? "";
+    const flags = new Set(parts.slice(1));
+    parsed.push({
+      device,
+      mount,
+      flags,
+      key: darwinMountDedupKey(device, fsType),
+    });
+  }
+
+  const cocodeKeys = storageMountKeys(parsed, cocodeDirs);
+  const kept = new Map<string, RawDarwinMount>();
+  for (const entry of parsed) {
+    if (!entry.device.startsWith("/dev/")) continue;
+    if (!entry.flags.has("local")) continue;
+    if (entry.flags.has("nobrowse")) continue;
+    if (entry.flags.has("read-only") && entry.mount !== "/") continue;
+    const isCoCodeStorage = cocodeKeys.has(entry.key);
+    if (entry.mount !== "/" && !entry.mount.startsWith("/Volumes/") && !isCoCodeStorage) continue;
+    const existing = kept.get(entry.key);
+    if (
+      existing === undefined ||
+      prefersMountCandidate({ mount: entry.mount, root: "/" }, { mount: existing.mount, root: "/" })
+    ) {
+      kept.set(entry.key, entry);
+    }
+  }
+
+  return [...kept.values()].map((entry) => {
+    const volumeName = entry.mount.startsWith("/Volumes/")
+      ? entry.mount.slice("/Volumes/".length).trim()
+      : "";
+    return {
+      mount: entry.mount,
+      ...(volumeName ? { label: volumeName } : {}),
+      isCoCodeStorage: cocodeKeys.has(entry.key),
+    };
+  });
+}
+
+const windowsDriveLetter = (path: string) => /^([A-Za-z]):/.exec(path.trim())?.[1]?.toUpperCase();
+
+function parseWindowsDrives(
+  output: string,
+  cocodeDirs: ReadonlyArray<string>,
+): ReadonlyArray<DiscoveredMount> {
+  const cocodeLetters = new Set<string>();
+  for (const dir of cocodeDirs) {
+    const letter = windowsDriveLetter(dir);
+    if (letter) cocodeLetters.add(letter);
+  }
+  const kept = new Map<string, DiscoveredMount>();
+  for (const rawLine of output.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const tab = rawLine.indexOf("\t");
+    const rawMount = (tab === -1 ? rawLine : rawLine.slice(0, tab)).trim();
+    const rawLabel = tab === -1 ? "" : rawLine.slice(tab + 1).trim();
+    if (!/^[A-Za-z]:\\?$/.test(rawMount)) continue;
+    const letter = rawMount.charAt(0).toUpperCase();
+    if (kept.has(letter)) continue;
+    kept.set(letter, {
+      mount: `${letter}:\\`,
+      ...(rawLabel ? { label: rawLabel } : {}),
+      isCoCodeStorage: cocodeLetters.has(letter),
+    });
+  }
+  return [...kept.values()];
+}
+
 function cgroupNumber(text: string, pattern: RegExp): number | null {
   const value = pattern.exec(text)?.[1];
   return value === undefined ? null : Number(value);
@@ -259,6 +532,7 @@ function cgroupNumber(text: string, pattern: RegExp): number | null {
 const make = Effect.fn("makeHostResources")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
+  const hostEnv = yield* HostProcess.Environment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const agentScope = yield* AgentScope.AgentScope;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
@@ -277,40 +551,88 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
-  // libuv cannot cancel a started `statfs`, so a hung mount gets at most one in flight.
-  const pendingStatfs = new Set<string>();
-  const readDiskSpace = (directory: string) =>
-    Effect.promise(() => {
-      if (pendingStatfs.has(directory)) return Promise.resolve(null);
-      pendingStatfs.add(directory);
-      // An unreadable volume is reported as unknown, not as an error.
-      return NodeFSP.statfs(directory)
-        .catch(() => null)
-        .finally(() => pendingStatfs.delete(directory));
-    }).pipe(
-      // A hung network mount must not hold the sample.
-      Effect.timeoutOption("1 second"),
-      Effect.map((stats) =>
-        stats._tag === "Some" && stats.value !== null
-          ? {
-              free: stats.value.bavail * stats.value.bsize,
-              total: stats.value.blocks * stats.value.bsize,
-            }
-          : null,
-      ),
-    );
+  type StatfsResult = {
+    readonly blocks: number;
+    readonly bsize: number;
+    readonly bavail: number;
+  } | null;
+  const pendingStatfs = new Map<
+    string,
+    { readonly promise: Promise<StatfsResult>; timedOut: boolean }
+  >();
+  const pendingRealPath = new Set<string>();
+  let inFlightPrimaryProbes = 0;
+  let inFlightOptionalProbes = 0;
 
-  // The volume under the most pressure decides, so a severe small volume is not hidden by a larger one.
-  const diskSpace = Effect.gen(function* () {
-    const previous = (yield* Ref.get(levels)).disk;
-    const volumes = yield* Effect.forEach(
-      [...new Set([config.baseDir, config.worktreesDir])],
-      readDiskSpace,
-      { concurrency: "unbounded" },
+  const readDiskSpace = (directory: string, kind: "primary" | "optional") => {
+    const optional = kind === "optional";
+    return Effect.suspend(() => {
+      const existing = pendingStatfs.get(directory);
+      if (existing !== undefined) {
+        if (existing.timedOut) return Effect.succeed(null);
+        return Effect.promise(() => existing.promise).pipe(
+          Effect.timeoutOption("1 second"),
+          Effect.map((stats) => (stats._tag === "Some" ? stats.value : null)),
+        );
+      }
+      if (
+        (optional && pendingRealPath.has(directory)) ||
+        (optional
+          ? inFlightOptionalProbes >= MAX_IN_FLIGHT_OPTIONAL_PROBES
+          : inFlightPrimaryProbes >= MAX_IN_FLIGHT_PRIMARY_PROBES)
+      ) {
+        return Effect.succeed(null);
+      }
+      if (optional) inFlightOptionalProbes++;
+      else inFlightPrimaryProbes++;
+      // An unreadable volume is reported as unknown, not as an error.
+      const entry = {
+        promise: NodeFSP.statfs(directory)
+          .catch(() => null)
+          .finally(() => {
+            pendingStatfs.delete(directory);
+            if (optional) inFlightOptionalProbes--;
+            else inFlightPrimaryProbes--;
+          }),
+        timedOut: false,
+      };
+      pendingStatfs.set(directory, entry);
+      return Effect.promise(() => entry.promise).pipe(
+        // A hung network mount must not hold the sample.
+        Effect.timeoutOption("1 second"),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            entry.timedOut = true;
+          }),
+        ),
+        Effect.map((stats) => {
+          if (stats._tag === "None") {
+            entry.timedOut = true;
+            return null;
+          }
+          return stats.value;
+        }),
+      );
+    }).pipe(
+      Effect.map((stats) => {
+        if (stats === null) return null;
+        const total = Math.round(stats.blocks * stats.bsize);
+        const free = Math.min(total, Math.max(0, Math.round(stats.bavail * stats.bsize)));
+        if (!Number.isSafeInteger(total) || !Number.isSafeInteger(free) || total < 0 || free < 0) {
+          return null;
+        }
+        return { free, total };
+      }),
     );
-    const rank = (volume: { free: number; total: number }) =>
+  };
+
+  const pickWorstDiskSpace = (
+    previous: HostPressureLevel,
+    volumes: ReadonlyArray<{ readonly free: number; readonly total: number } | null>,
+  ) => {
+    const rank = (volume: { readonly free: number; readonly total: number }) =>
       RANK[diskLevel(previous, volume.free, volume.total)];
-    return volumes.reduce<{ free: number; total: number } | null>(
+    return volumes.reduce<{ readonly free: number; readonly total: number } | null>(
       (chosen, volume) =>
         volume !== null &&
         (chosen === null ||
@@ -320,6 +642,156 @@ const make = Effect.fn("makeHostResources")(function* () {
           : chosen,
       null,
     );
+  };
+
+  const cocodeDiskDirs = [...new Set([config.baseDir, config.worktreesDir])];
+
+  // The volume under the most pressure decides, so a severe small volume is not hidden by a larger one.
+  const primaryDiskSpace = Effect.gen(function* () {
+    const previous = (yield* Ref.get(levels)).disk;
+    const volumes = yield* Effect.forEach(cocodeDiskDirs, (dir) => readDiskSpace(dir, "primary"), {
+      concurrency: MAX_IN_FLIGHT_PRIMARY_PROBES,
+    });
+    return { disk: pickWorstDiskSpace(previous, volumes), volumes };
+  });
+
+  const resolvedStorageDirs = new Map<string, string>();
+
+  const resolveStorageDir = (directory: string) =>
+    Effect.promise<string | null>(() => {
+      if (
+        pendingRealPath.has(directory) ||
+        pendingStatfs.has(directory) ||
+        inFlightOptionalProbes >= MAX_IN_FLIGHT_OPTIONAL_PROBES
+      ) {
+        return Promise.resolve(null);
+      }
+      pendingRealPath.add(directory);
+      inFlightOptionalProbes++;
+      return NodeFSP.realpath(directory)
+        .catch(() => null)
+        .finally(() => {
+          pendingRealPath.delete(directory);
+          inFlightOptionalProbes--;
+        });
+    }).pipe(
+      Effect.timeoutOption("500 millis"),
+      Effect.map((result) => {
+        if (result._tag === "Some" && result.value !== null) {
+          resolvedStorageDirs.set(directory, result.value);
+          return result.value;
+        }
+        return resolvedStorageDirs.get(directory) ?? directory;
+      }),
+    );
+
+  const discoverSubprocessMounts = Effect.fn("HostResources.discoverMounts")(function* () {
+    const resolvedDirs = yield* Effect.forEach(cocodeDiskDirs, resolveStorageDir, {
+      concurrency: 1,
+    });
+    if (platform === "darwin") {
+      const output = yield* spawner
+        .string(ChildProcess.make("/sbin/mount", [], { stdin: "ignore", stderr: "ignore" }))
+        .pipe(
+          Effect.timeout("1 second"),
+          Effect.orElseSucceed(() => ""),
+        );
+      return parseDarwinMounts(output, resolvedDirs);
+    }
+    if (platform === "win32") {
+      const output = yield* spawner
+        .string(
+          ChildProcess.make(
+            windowsPowerShellPath(hostEnv),
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); [System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { \"$($_.Name)`t$($_.VolumeLabel)\" }",
+            ],
+            { stdin: "ignore", stderr: "ignore" },
+          ),
+        )
+        .pipe(
+          Effect.timeout("1500 millis"),
+          Effect.orElseSucceed(() => ""),
+        );
+      return parseWindowsDrives(output, resolvedDirs);
+    }
+    return [];
+  });
+
+  const subprocessMountCache = yield* Cache.makeWith(
+    (_key: "mounts") => discoverSubprocessMounts(),
+    {
+      capacity: 1,
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.length > 0 && platform === "win32"
+          ? Duration.minutes(5)
+          : Duration.seconds(30),
+    },
+  );
+
+  const discoverMounts = Effect.gen(function* () {
+    if (platform === "linux") {
+      // Read Linux mountinfo fresh so unmounted drives disappear immediately instead of probing their parent.
+      const resolvedDirs = yield* Effect.forEach(cocodeDiskDirs, resolveStorageDir, {
+        concurrency: 1,
+      });
+      return parseLinuxMounts(yield* readFile("/proc/self/mountinfo"), resolvedDirs);
+    }
+    return yield* Cache.get(subprocessMountCache, "mounts");
+  });
+
+  const sampleDisks = Effect.gen(function* () {
+    const { disk, volumes: primaryStats } = yield* primaryDiskSpace;
+    const statsByPath = new Map(
+      cocodeDiskDirs.map((dir, index) => [dir, primaryStats[index] ?? null]),
+    );
+    let mounts: ReadonlyArray<DiscoveredMount> = [];
+    // The five-second RPC must still return primary readings if optional probes stall.
+    yield* Effect.gen(function* () {
+      const discovered = yield* discoverMounts;
+      mounts = [
+        ...discovered.filter((entry) => entry.isCoCodeStorage),
+        ...discovered.filter((entry) => !entry.isCoCodeStorage),
+      ].slice(0, MAX_REPORTED_DISKS);
+      const optionalMounts = mounts
+        .filter((entry) => !statsByPath.has(entry.mount))
+        .map((entry) => entry.mount);
+      yield* Effect.forEach(
+        optionalMounts,
+        (mount) =>
+          readDiskSpace(mount, "optional").pipe(
+            Effect.tap((stats) =>
+              Effect.sync(() => {
+                statsByPath.set(mount, stats);
+              }),
+            ),
+          ),
+        { concurrency: MAX_IN_FLIGHT_OPTIONAL_PROBES, discard: true },
+      );
+    }).pipe(Effect.timeoutOption(platform === "win32" ? "2 seconds" : "1500 millis"));
+    const disks: Array<HostDiskSnapshot> = [];
+    for (const entry of mounts) {
+      const stats = statsByPath.get(entry.mount) ?? null;
+      if (stats === null || stats.total <= 0) continue;
+      disks.push({
+        mount: entry.mount,
+        ...(entry.label ? { label: entry.label } : {}),
+        freeBytes: stats.free,
+        totalBytes: stats.total,
+        ...(entry.isCoCodeStorage ? { isCoCodeStorage: true } : {}),
+      });
+    }
+    disks.sort((left, right) => {
+      const cocodeDelta =
+        Number(right.isCoCodeStorage === true) - Number(left.isCoCodeStorage === true);
+      if (cocodeDelta !== 0) return cocodeDelta;
+      if (right.totalBytes !== left.totalBytes) return right.totalBytes - left.totalBytes;
+      return left.mount.localeCompare(right.mount);
+    });
+    return { disk, disks };
   });
 
   // Untraced: it runs every few seconds while a client listens.
@@ -359,7 +831,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       hostCpu.idle >= lastCpu.idle
         ? (hostCpu.idle - lastCpu.idle) / (hostCpu.total - lastCpu.total)
         : null;
-    const disk = yield* diskSpace;
+    const { disk } = yield* primaryDiskSpace;
     const sample: PressureSample = {
       memorySome: psiAverage(memoryPsi, "some", "avg10"),
       memoryFull: psiAverage(memoryPsi, "full", "avg10"),
@@ -564,7 +1036,7 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
-    const disk = yield* diskSpace;
+    const { disk, disks } = yield* sampleDisks;
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
@@ -573,6 +1045,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       totalMemoryBytes,
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
+      ...(disks.length > 0 ? { disks } : {}),
     };
   });
 

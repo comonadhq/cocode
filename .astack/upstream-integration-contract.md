@@ -64,3 +64,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PINS] The selected device keeps its pinned environments first without replacing the active session.
 
 [criterion:SYNC-HISTORY] Page older history on upward intent. Stop when the user reverses direction, a page fails or the limit applies.
+
+[criterion:SYNC-DISK] Show each local disk once. Bound optional probes and keep the main storage sample available.

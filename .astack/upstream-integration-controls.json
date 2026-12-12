@@ -71,7 +71,8 @@
     "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
     "apps/web/src/questionAttachments.test.ts",
     "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
-    "packages/client-runtime/src/state/threadHistoryMerge.test.ts"
+    "packages/client-runtime/src/state/threadHistoryMerge.test.ts",
+    "apps/server/src/resourceTelemetry/HostResources.test.ts"
   ],
   "links": [
     {
@@ -321,6 +322,10 @@
     {
       "criterion": "SYNC-HISTORY",
       "controls": ["sync-history-49827"]
+    },
+    {
+      "criterion": "SYNC-DISK",
+      "controls": ["sync-disk-49104"]
     }
   ]
 }
