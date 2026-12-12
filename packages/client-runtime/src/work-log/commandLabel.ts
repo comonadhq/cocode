@@ -898,11 +898,11 @@ function serializeShellTokens(tokens: ReadonlyArray<string>): string {
   return tokens.map((token) => `'${token.replaceAll("'", "'\\''")}'`).join(" ");
 }
 
-function transparentWrapperCommandIndex(
+function transparentWrapperCommand(
   wrapper: string,
   tokens: ReadonlyArray<string>,
   index: number,
-): number | null {
+): number | string | null {
   if (wrapper === "bundle") {
     return tokens[index + 1] === "exec" && tokens[index + 2] !== undefined ? index + 2 : null;
   }
@@ -915,11 +915,18 @@ function transparentWrapperCommandIndex(
   }
 
   if (wrapper === "script") {
-    // BSD `script` takes an output file before the optional command. Requiring
-    // an option and both operands avoids guessing about a plain `script file`.
-    return /^-[adkpqr]+$/u.test(tokens[index + 1] ?? "") && tokens[index + 3] !== undefined
-      ? index + 3
-      : null;
+    let fileIndex: number | undefined;
+    for (let i = index + 1; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token === undefined) return null;
+      if (token.startsWith("--command=")) return token.slice("--command=".length);
+      if (/^(?:-[adefkpqr]*c|--command)$/u.test(token)) return tokens[i + 1] ?? null;
+      if (/^-[adefkpqr]+$/u.test(token)) continue;
+      if (token.startsWith("-")) return null;
+      if (fileIndex !== undefined) return fileIndex > index + 1 ? i : null;
+      fileIndex = i;
+    }
+    return null;
   }
 
   if (wrapper === "arch") {
@@ -1553,12 +1560,12 @@ function parseCommandProgramName(
       continue;
     }
     if (isUnqualifiedToken && tokenProgram) {
-      const targetIndex = transparentWrapperCommandIndex(tokenProgram, tokens, index);
-      if (targetIndex !== null) {
+      const target = transparentWrapperCommand(tokenProgram, tokens, index);
+      if (target !== null) {
         const wrappedProgram = commandProgramNameInternal(
-          serializeShellTokens(tokens.slice(targetIndex)),
+          typeof target === "string" ? target : serializeShellTokens(tokens.slice(target)),
           depth + 1,
-          "exec",
+          typeof target === "string" ? "shell" : "exec",
           segmentsRemaining,
         );
         if (wrappedProgram !== null) return wrappedProgram;
