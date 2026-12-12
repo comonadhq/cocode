@@ -1,3 +1,4 @@
+import { graphemePrefix } from "@cocode/shared/String";
 import type {
   EventId,
   MessageId,
@@ -41,13 +42,7 @@ export function subagentThreadTitle(input: {
     return `${input.parentTitle} subagent ${input.ordinal}`;
   }
   if (detail.length <= 72) return detail;
-  let end = 69;
-  const previous = detail.charCodeAt(end - 1);
-  const next = detail.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  return `${detail.slice(0, end)}...`;
+  return `${graphemePrefix(detail, 69)}...`;
 }
 
 export function makeSubagentChildThread(input: {
