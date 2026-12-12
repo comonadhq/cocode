@@ -172,3 +172,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SKILL-NAMES] Recognize skill names beside punctuation and formatting. Preserve money, math and each provider command boundary.
 
 [criterion:SYNC-TERMINAL-LINKS] Keep the full path and position under the pointer. Check longer file names before selecting a shorter path.
+
+[criterion:SYNC-WORKFLOW-LINE] Report the workflow line from its own stack frame even when a helper has the same suffix.

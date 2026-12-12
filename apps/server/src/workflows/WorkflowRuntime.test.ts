@@ -408,21 +408,23 @@ it.effect("a change held back by a run goes in once that run ends, with no furth
 
 // A rescan loads a file again only when it or a helper it imports changed, so a load that fails
 // on a missing helper must count that helper as imported for its creation to be seen.
-it.live("a load that cannot find a helper counts it among the files it imports", () =>
-  Effect.gen(function* () {
-    const { at, fileSystem } = yield* setup();
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    yield* fileSystem.writeFileString(
-      at("demo.ts"),
-      'import { value } from "./helpers/value.ts";\nCoCode.workflow("demo", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.succeed(value));\n',
-    );
-    const twice = `
+it.live(
+  "[control:sync-workflow-import-path] a load that cannot find a helper counts it among the files it imports",
+  () =>
+    Effect.gen(function* () {
+      const { at, fileSystem } = yield* setup();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* fileSystem.writeFileString(
+        at("demo.ts"),
+        'import { value } from "./helpers/value.ts";\nCoCode.workflow("demo", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.succeed(value));\n',
+      );
+      const twice = `
       import * as NodeFS from "node:fs";
       import * as NodePath from "node:path";
       import * as NodeServices from "@effect/platform-node/NodeServices";
       import * as Effect from "effect/Effect";
       import { loadDefinitions } from ${JSON.stringify(new URL("./WorkflowRuntime.ts", import.meta.url).href)};
-      const file = process.argv.at(-1);
+      const file = NodeFS.realpathSync(process.argv.at(-1));
       const helpers = NodePath.join(NodePath.dirname(file), "helpers");
       const program = Effect.gen(function* () {
         const missing = new Set();
@@ -440,29 +442,33 @@ it.live("a load that cannot find a helper counts it among the files it imports",
       });
       console.log(JSON.stringify(await Effect.runPromise(Effect.provide(program, NodeServices.layer))));
     `;
-    const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, ["--input-type=module", "--eval", twice, at("demo.ts")], {
-        cwd: import.meta.dirname,
-      }),
-    );
-    const [stdout, stderr] = yield* Effect.all(
-      [
-        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-      ],
-      { concurrency: "unbounded" },
-    );
-    assert.equal(
-      stdout.trim(),
-      JSON.stringify([
-        "WorkflowDefinitionsLoadError",
-        ["helpers/value.ts"],
-        ["helpers/value.ts"],
-        1,
-      ]),
-      stderr,
-    );
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          process.execPath,
+          ["--input-type=module", "--eval", twice, at("demo.ts")],
+          {
+            cwd: import.meta.dirname,
+          },
+        ),
+      );
+      const [stdout, stderr] = yield* Effect.all(
+        [
+          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.equal(
+        stdout.trim(),
+        JSON.stringify([
+          "WorkflowDefinitionsLoadError",
+          ["helpers/value.ts"],
+          ["helpers/value.ts"],
+          1,
+        ]),
+        stderr,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.effect("with no engine up, a change still keeps a version a waiting run needs", () =>

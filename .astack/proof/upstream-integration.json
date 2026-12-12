@@ -4422,6 +4422,10 @@
     {
       "path": "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
       "obligation": "SYNC-TERMINAL-LINKS"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
+      "obligation": "SYNC-WORKFLOW-LINE"
     }
   ],
   "domain": {
@@ -4554,7 +4558,8 @@
         "SYNC-SUGGESTIONS",
         "SYNC-FILE-CHIPS",
         "SYNC-SKILL-NAMES",
-        "SYNC-TERMINAL-LINKS"
+        "SYNC-TERMINAL-LINKS",
+        "SYNC-WORKFLOW-LINE"
       ]
     }
   },
