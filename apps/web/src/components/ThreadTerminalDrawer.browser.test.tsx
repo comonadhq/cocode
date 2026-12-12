@@ -400,8 +400,8 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
   });
   const canActivate = (text: string) => fixture.surfaceOptions.at(-1)!.canActivateLink!(text);
   const validate = (text: string) => fixture.surfaceOptions.at(-1)!.validateLink!(text);
-  const hover = (text: string | null, fallback?: string) =>
-    act(() => fixture.surfaceOptions.at(-1)!.onLinkHover!(text, fallback));
+  const hover = (text: string | null, ...fallbacks: string[]) =>
+    act(() => requirePresent(fixture.surfaceOptions.at(-1)?.onLinkHover)(text, ...fallbacks));
 
   expect(canActivate("https://example.com")).toBe(true);
   for (const branch of ["cocode/fix-html-image-details", "cocode/fix-html-…mage-details"]) {
@@ -446,6 +446,22 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
   });
   expect(canActivate("./src/a.js:1:function")).toBe(false);
   expect(canActivate("./src/a.js:1")).toBe(true);
+  const quoted = "Trace, ./src/a.js:1:function";
+  const quotedResult = Atom.make<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>(
+    AsyncResult.initial(),
+  );
+  fixture.metadata.set(key("/repo/" + quoted), quotedResult);
+  await hover(quoted, "./src/a.js:1:function", "./src/a.js:1");
+  expect(canActivate("./src/a.js:1")).toBe(false);
+  await act(async () => {
+    appAtomRegistry.set(quotedResult, AsyncResult.success(null));
+  });
+  expect(canActivate("./src/a.js:1")).toBe(true);
+  await act(async () => {
+    appAtomRegistry.set(quotedResult, AsyncResult.success({ kind: "file" }));
+  });
+  expect(canActivate(quoted)).toBe(true);
+  expect(canActivate("./src/a.js:1")).toBe(false);
   fixture.metadata.set(
     key("/repo/src:1:22:DD"),
     Atom.make<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>(

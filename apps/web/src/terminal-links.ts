@@ -16,6 +16,7 @@ export interface TerminalLinkMatch {
    * holds those characters, so this stands in when `text` as a whole is not a file.
    */
   fallback?: { text: string; end: number };
+  inner?: TerminalLinkMatch[];
 }
 
 export interface TerminalBufferLineLike {
@@ -45,12 +46,13 @@ const FILE_PATH_PATTERN = new RegExp(
   String.raw`(?:~[\\/]|\.{1,2}[\\/]|\/|[A-Za-z]:[\\/]|\\\\)${LINK_CHAR}+|(?<![\p{L}\p{M}\p{N}._$+@-]|[\p{L}\p{N}]’|${JOINER})${BARE_CHAR}+(?:(?:[\\/](?:${BARE_CHAR}|\[{1,2}[\p{L}\p{M}\p{N}._-]+\]{1,2}|\([\p{L}\p{M}\p{N}._-]+\)(?=[\\/]))+)+|\.\p{L}[\p{L}\p{M}\p{N}_-]*(?=:\d+:\d|\(\d+,\d+\):\s+(?:error|warning) TS\d+:))(?:(?::\d+){1,2}|\(\d+,\d+\)(?=:\s+(?:error|warning) TS\d+:))?|^${BARE_CHAR}+\.\p{L}[\p{L}\p{M}\p{N}_-]*(?=: line \d+:)`,
   "gu",
 );
-const QUOTED_CHAR = String.raw`(?:[\p{L}\p{M}\p{N}._ -]|(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])|${JOINER})`;
+const QUOTED_CHAR = String.raw`(?:[\p{L}\p{M}\p{N}._ ,&!-]|(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])|${JOINER})`;
 const QUOTED_SUFFIX = /(?:\([\p{L}\p{M}\p{N} _-]*\)|\[[\p{L}\p{M}\p{N} _-]*\])/u.source;
 const QUOTED_PATH_CONTENT_PATTERN = new RegExp(
   String.raw`^(?:(?:~[\\/]|\.{1,2}[\\/]|\/|[A-Za-z]:[\\/]|\\\\|${QUOTED_CHAR}+${QUOTED_SUFFIX}?[\\/])[^\r\n]*|${QUOTED_CHAR}+(?:${QUOTED_SUFFIX}(?:\.[\p{L}\p{M}\p{N}_-]+)*)?\.[\p{L}\p{M}\p{N}_-]+(?::\d+){0,2})$`,
   "u",
 );
+const QUOTED_PROSE_PATTERN = /^[^\\/]*[,&!]/u;
 const POSITION_AFTER_QUOTE_PATTERN = /(?::\d+){0,2}/uy;
 const LATIN_WORD_CHARACTER_PATTERN = /^[\p{Script=Latin}\p{N}]$/u;
 const STRING_PREFIX_PATTERN = /(?<![\p{L}\p{N}_])[bfru]{1,2}$/iu;
@@ -351,30 +353,37 @@ export function extractTerminalLinks(line: string, folder?: string): TerminalLin
     separatedLine.matchAll(URL_PATTERN),
     promptMatches,
   );
+  const isPath = (match: TerminalLinkMatch) =>
+    !nonPathRanges.some((range) => overlaps(match, range)) &&
+    !remoteTails.some((tail) => match.start >= tail.start && match.end <= tail.end);
+  const isProse = (match: TerminalLinkMatch) => QUOTED_PROSE_PATTERN.test(match.text);
   const quotedMatches = collectMatches(line, "path", quotedPathCandidates(line), [
     ...promptMatches,
     ...urlMatches,
-  ]);
+  ]).filter((match) => !isProse(match) || isPath(match));
   const folderMatches =
     folder !== undefined && /\s/u.test(folder)
       ? collectMatches(line, "path", spacedFolderCandidates(line, separatedLine, folder), [
           ...promptMatches,
           ...urlMatches,
-          ...quotedMatches,
         ])
       : [];
-  const pathMatches = collectMatches(line, "path", separatedLine.matchAll(FILE_PATH_PATTERN), [
+  const bareMatches = collectMatches(line, "path", separatedLine.matchAll(FILE_PATH_PATTERN), [
     ...promptMatches,
     ...urlMatches,
-    ...quotedMatches,
     ...folderMatches,
   ]);
-  return [...promptMatches, ...urlMatches, ...quotedMatches, ...folderMatches, ...pathMatches]
+  const unquotedMatches: TerminalLinkMatch[] = [];
+  for (const match of [...folderMatches, ...bareMatches]) {
+    const quoted = quotedMatches.find((other) => overlaps(match, other));
+    if (!quoted) unquotedMatches.push(match);
+    else if (isProse(quoted) && isPath(match)) (quoted.inner ??= []).push(match);
+  }
+  return [...promptMatches, ...urlMatches, ...quotedMatches, ...unquotedMatches]
     .filter(
       (match) =>
         (match.kind === "url" && !fileMatches.some((file) => overlaps(match, file))) ||
-        (!nonPathRanges.some((range) => overlaps(match, range)) &&
-          !remoteTails.some((tail) => match.start >= tail.start && match.end <= tail.end)),
+        isPath(match),
     )
     .concat(fileMatches)
     .toSorted((a, b) => a.start - b.start);

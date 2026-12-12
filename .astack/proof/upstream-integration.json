@@ -4418,6 +4418,10 @@
     {
       "path": "apps/web/src/terminal-links.ts",
       "obligation": "SYNC-TERMINAL-LINKS"
+    },
+    {
+      "path": "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
+      "obligation": "SYNC-TERMINAL-LINKS"
     }
   ],
   "domain": {

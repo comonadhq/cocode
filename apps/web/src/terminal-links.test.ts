@@ -263,6 +263,34 @@ describe("extractTerminalLinks", () => {
     ).toEqual(["/Users/jane/My", "Apps/a.ts"]);
   });
 
+  it.each([
+    ["'Smith, John.pdf'  notes.md", [["Smith, John.pdf", []]]],
+    ['  File "Launch plan, v2!.py", line 3, in <module>', [["Launch plan, v2!.py:3", []]]],
+    ["'Q&A notes/file.md'", [["Q&A notes/file.md", ["notes/file.md"]]]],
+    [
+      'raise ValueError("Bad config, config/app.yaml:12 and src/a.ts")',
+      [["Bad config, config/app.yaml:12 and src/a.ts", ["config/app.yaml:12", "src/a.ts"]]],
+    ],
+    ['sh -c "cd app && ./run.sh"', [["cd app && ./run.sh", ["./run.sh"]]]],
+    [
+      'echo "Bad config, a/b redis://host/0 src/a.ts"',
+      [
+        ["a/b", []],
+        ["src/a.ts", []],
+      ],
+    ],
+  ])(
+    "[control:sync-terminal-links-53379] keeps a comma, ampersand or exclamation mark in the quoted name of %j and offers the paths inside it",
+    (line, links) => {
+      expect(
+        extractTerminalLinks(line).map((link) => [
+          link.text,
+          (link.inner ?? []).map((inner) => inner.text),
+        ]),
+      ).toEqual(links);
+    },
+  );
+
   it("trims trailing punctuation from links", () => {
     const line = "(https://example.com/docs), ./src/main.ts:12.";
     expect(extractTerminalLinks(line)).toEqual([
