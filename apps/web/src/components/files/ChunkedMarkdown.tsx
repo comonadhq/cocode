@@ -7,11 +7,19 @@ import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments
 import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
 import { type MarkdownExtensions, wordsHast } from "~/markdown/wordsHast";
-import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import {
+  type MarkdownFileLinkMeta,
+  normalizeMarkdownLinkHrefKey,
+  resolveInlineCodeFileLinkMeta,
+  resolveMarkdownFileLinkMeta,
+} from "~/markdown-links";
+import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
+import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@cocode/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@cocode/shared/markdownFrontmatter";
+import { isMarkdownFileLinkLabel } from "@cocode/shared/markdownLinks";
 import { THREAD_FIND_BLOCK_TAGS } from "@cocode/shared/threadFindBlockTags";
 import {
   buildMarkdownFootnotesSection,
@@ -34,11 +42,54 @@ const CHUNK_FOOTNOTES_ONLY: MarkdownExtensions = { footnotes: "only" };
 
 const NO_EXTENSIONS: MarkdownExtensions = {};
 
+interface LinkBase {
+  readonly cwd: string;
+  readonly dir: string;
+}
+
+function plainText(node: Nodes): string {
+  if (node.type === "text") return node.value;
+  if (node.type !== "element" && node.type !== "root") return "";
+  return node.children.map(plainText).join("");
+}
+
+function fileChipMeta(node: Nodes, base: LinkBase): MarkdownFileLinkMeta | null {
+  if (node.type !== "element") return null;
+  if (node.tagName === "a" && typeof node.properties.href === "string") {
+    const href = normalizeMarkdownLinkHrefKey(node.properties.href);
+    return href ? resolveMarkdownFileLinkMeta(href, base.cwd, base.dir) : null;
+  }
+  if (node.tagName === "code" && node.properties.dataInlineCode != null) {
+    return resolveInlineCodeFileLinkMeta(plainText(node), base.cwd, base.dir);
+  }
+  return null;
+}
+
 export function renderedMarkdownText(
   markdown: string,
   math: boolean,
+  base: LinkBase,
   extensions = NO_EXTENSIONS,
 ): string {
+  const root = wordsHast(markdown, {
+    math,
+    breaks: false,
+    escapeHtml: false,
+    insights: false,
+    extensions,
+  });
+  const chips = new Map<Nodes, MarkdownFileLinkMeta>();
+  const collect = (node: Nodes) => {
+    const meta = fileChipMeta(node, base);
+    if (meta) chips.set(node, meta);
+    if (node.type === "element" || node.type === "root") node.children.forEach(collect);
+  };
+  collect(root);
+  const parentSuffixByPath = buildFileLinkParentSuffixByPath(
+    [...chips.values()].map((meta) => meta.filePath),
+  );
+  const chipLabel = (meta: MarkdownFileLinkMeta) =>
+    fileLinkLabel({ ...meta, path: meta.filePath }, parentSuffixByPath);
   const blocks: string[] = [];
   let text = "";
   const flush = () => {
@@ -53,15 +104,27 @@ export function renderedMarkdownText(
     if (node.type !== "element" && node.type !== "root") return;
     const tag = node.type === "element" ? node.tagName : "";
     if (tag === "svg") return;
+    const meta = chips.get(node);
+    if (meta) {
+      const chip = chipLabel(meta);
+      if (tag === "code") {
+        text += chip;
+        return;
+      }
+      const href = node.type === "element" ? String(node.properties.href) : "";
+      if (!isMarkdownFileLinkLabel(plainText(node), normalizeMarkdownLinkHrefKey(href))) {
+        for (const child of node.children) visit(child, inPre);
+        text += " ";
+      }
+      text += chip;
+      return;
+    }
     const block = THREAD_FIND_BLOCK_TAGS.has(tag);
     if (block) flush();
     for (const child of node.children) visit(child, inPre || tag === "pre");
     if (block) flush();
   };
-  visit(
-    wordsHast(markdown, { math, breaks: false, escapeHtml: false, insights: false, extensions }),
-    false,
-  );
+  visit(root, false);
   flush();
   return blocks.join("\n");
 }
@@ -104,6 +167,7 @@ function createRowText(
   definitions: string,
   footnotes: MarkdownFootnotes | undefined,
   math: boolean,
+  base: LinkBase,
 ) {
   const findTextByPiece = new Map<number, string>();
   return (row: number) => {
@@ -112,12 +176,12 @@ function createRowText(
     let text = findTextByPiece.get(row);
     if (text !== undefined) return text;
     if (item.kind === "footnotes") {
-      text = renderedMarkdownText(item.section.text, math, CHUNK_FOOTNOTES_ONLY);
+      text = renderedMarkdownText(item.section.text, math, base, CHUNK_FOOTNOTES_ONLY);
     } else if (item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS) {
       text = item.chunk.text;
     } else {
       const { prepared, extensions } = prepareChunk(item, definitions, footnotes);
-      text = renderedMarkdownText(maskMarkdownFrontmatter(prepared.text), math, extensions);
+      text = renderedMarkdownText(maskMarkdownFrontmatter(prepared.text), math, base, extensions);
     }
     findTextByPiece.set(row, text);
     return text;
@@ -371,7 +435,10 @@ export function ChunkedMarkdown(props: {
       fileKey={positionKey}
       content={chunks}
       rowCount={items.length}
-      rowText={createRowText(items, props.definitions, props.footnotes, math)}
+      rowText={createRowText(items, props.definitions, props.footnotes, math, {
+        cwd: props.cwd,
+        dir: fileMarkdownBaseDir(props.cwd, props.relativePath),
+      })}
       loading={props.loading === true}
       showRow={(row) =>
         listRef.current?.scrollToIndex({ index: row, viewPosition: 0, animated: false })

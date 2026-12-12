@@ -4690,6 +4690,18 @@
     {
       "path": "apps/web/src/index.css",
       "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/files/ChunkedMarkdown.test.ts",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/files/FileMarkdownPreview.tsx",
+      "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/markdown-links.ts",
+      "obligation": "SYNC-MARKDOWN"
     }
   ],
   "domain": {
