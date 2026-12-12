@@ -1,3 +1,4 @@
+import { graphemePrefix } from "@cocode/shared/String";
 import {
   GoogleAccountVerificationUrl,
   type NodeId,
@@ -325,12 +326,7 @@ function redactProviderFailureText(value: string): string {
 function boundedText(value: string, maxLength: number): string {
   const redacted = redactProviderFailureText(value);
   if (redacted.length <= maxLength) return redacted;
-  let end = Math.max(0, maxLength - 1);
-  const finalCodeUnit = redacted.charCodeAt(end - 1);
-  if (finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff) {
-    end -= 1;
-  }
-  return `${redacted.slice(0, end)}…`;
+  return `${graphemePrefix(redacted, Math.max(0, maxLength - 1))}…`;
 }
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
