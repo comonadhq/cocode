@@ -679,6 +679,54 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-recovery-53503-57d0af] keeps a stopped backend down when its scheduled restart waited for the lock",
+    () =>
+      Effect.gen(function* () {
+        const configuring = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let attempts = 0;
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("preflight must block the process")),
+          ),
+          configResolve: Effect.gen(function* () {
+            attempts += 1;
+            if (attempts === 2) {
+              yield* Deferred.succeed(configuring, undefined);
+              yield* Deferred.await(release);
+            }
+            return {
+              ...baseConfig,
+              preflightFailure: Option.some({ reason: "offline", fatal: false }),
+            };
+          }),
+        });
+
+        yield* instance.start;
+        assert.isTrue((yield* instance.snapshot).restartScheduled);
+        const start = yield* instance.start.pipe(Effect.forkChild);
+        yield* Deferred.await(configuring);
+        const stop = yield* instance.stop().pipe(Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("500 millis");
+        assert.isFalse((yield* instance.snapshot).restartScheduled);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(start);
+        yield* Fiber.join(stop);
+        yield* TestClock.adjust("500 millis");
+
+        assert.equal(attempts, 2);
+        const stopped = yield* instance.snapshot;
+        assert.isFalse(stopped.desiredRunning);
+        assert.isFalse(stopped.restartScheduled);
+        yield* instance.start;
+        assert.equal(attempts, 3);
+        assert.isTrue((yield* instance.snapshot).desiredRunning);
+        yield* instance.stop();
+      }),
+  );
+
   it.effect("restarts when start is requested during stop teardown", () =>
     Effect.gen(function* () {
       const starts = yield* Queue.unbounded<number>();

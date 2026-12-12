@@ -782,10 +782,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     });
   });
 
-  const start: Effect.Effect<void> = Effect.suspend(() =>
-    mutex.withPermits(1)(
+  const start = (request: "explicit" | "restart"): Effect.Effect<void> => {
+    const action = mutex.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
+        if (request === "restart" && !current.desiredRunning) return;
         if (Option.isSome(current.active)) {
           if (!current.desiredRunning) {
             yield* SubscriptionRef.update(state, (latest) => ({
@@ -1121,8 +1122,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           fiber: Option.some(fiber),
         }));
       }),
-    ),
-  ).pipe(Effect.withSpan("desktop.backendInstance.start", { attributes: { id: spec.id } }));
+    );
+    return action.pipe(
+      Effect.withSpan("desktop.backendInstance.start", { attributes: { id: spec.id } }),
+    );
+  };
 
   const scheduleRestart = Effect.fn("desktop.backendInstance.scheduleRestart")(function* (
     reason: string,
@@ -1168,7 +1172,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 ] as const;
               }),
             ),
-            Effect.flatMap((shouldRestart) => (shouldRestart ? start : Effect.void)),
+            Effect.flatMap((shouldRestart) => (shouldRestart ? start("restart") : Effect.void)),
             Effect.catchCause((cause) =>
               logInstanceError("desktop backend restart fiber failed", {
                 cause: Cause.pretty(cause),
@@ -1272,7 +1276,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           yield* backendOutputLog.discardSession;
         }
         if (cleanup.shouldStart) {
-          yield* start;
+          yield* start("restart");
         }
       }),
     });
@@ -1296,7 +1300,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   return {
     id: spec.id,
     label: spec.label,
-    start,
+    start: start("explicit"),
     stop,
     currentConfig,
     snapshot,

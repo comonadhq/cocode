@@ -3494,6 +3494,14 @@
     {
       "path": "packages/shared/src/atomicWrite.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendManager.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendManager.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {
