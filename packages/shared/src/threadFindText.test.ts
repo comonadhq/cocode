@@ -196,3 +196,11 @@ it("[control:sync-find-50187] searches skill chip labels inside table cells as t
     ]),
   ).toEqual(["Design", "Use Design"]);
 });
+
+it("[control:sync-find-52381] skips the footnotes label that only screen readers get", () => {
+  const text = "Release notes are out.[^1]\n\n[^1]: Footnotes live here.";
+  expect(searchableMessageSegments({ role: "assistant", text, streaming: false })).toEqual([
+    "Release notes are out.1",
+    "Footnotes live here. ↩",
+  ]);
+});

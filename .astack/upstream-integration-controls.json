@@ -1221,6 +1221,10 @@
     {
       "criterion": "SYNC-FIND-50187",
       "controls": ["sync-find-50187"]
+    },
+    {
+      "criterion": "SYNC-FIND-52381",
+      "controls": ["sync-find-52381-dom", "sync-find-52381"]
     }
   ]
 }

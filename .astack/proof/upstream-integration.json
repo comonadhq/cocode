@@ -4960,7 +4960,8 @@
         "SYNC-GUEST-QUEUE",
         "SYNC-SETTINGS-RESTORE",
         "SYNC-AGY-USAGE",
-        "SYNC-FIND-50187"
+        "SYNC-FIND-50187",
+        "SYNC-FIND-52381"
       ]
     }
   },

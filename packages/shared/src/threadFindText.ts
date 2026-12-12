@@ -102,6 +102,7 @@ interface TextTree {
   readonly value?: string;
   readonly properties?: ChatMarkdownImageProperties & {
     readonly id?: unknown;
+    readonly className?: unknown;
     readonly href?: unknown;
     readonly dataInlineCode?: unknown;
   };
@@ -222,6 +223,8 @@ function markdownThreadFindText(
         return;
       }
     }
+    const classes = node.properties?.className;
+    if (Array.isArray(classes) && classes.includes("sr-only")) return;
     const template = artifactTemplateFromHastProperties(node.properties);
     if (template) {
       flush();

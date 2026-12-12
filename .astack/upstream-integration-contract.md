@@ -280,3 +280,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-AGY-USAGE] Prepare the isolated profile and subscribe before the first usage read.
 
 [criterion:SYNC-FIND-50187] Index skill names in Markdown tables.
+
+[criterion:SYNC-FIND-52381] Omit hidden footnote titles from search.

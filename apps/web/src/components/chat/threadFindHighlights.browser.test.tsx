@@ -217,3 +217,17 @@ it("paints a row's matches once the hidden wrapper around it is revealed", async
   wrap.removeAttribute("hidden");
   await vi.waitFor(() => expect(paintedIn(text)).toBe(2));
 });
+
+it("[control:sync-find-52381-dom] omits the hidden footnote heading from thread matches", () => {
+  const container = row('<p>Release notes</p><h2 class="sr-only">Footnotes</h2><p>More notes</p>');
+  expect(
+    collectThreadFindRanges(container, "notes").map(({ occurrence, range }) => [
+      occurrence,
+      range.toString(),
+      range.startContainer.parentElement?.tagName,
+    ]),
+  ).toEqual([
+    [0, "notes", "P"],
+    [1, "notes", "P"],
+  ]);
+});
