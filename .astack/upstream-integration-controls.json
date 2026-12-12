@@ -65,7 +65,8 @@
     "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
     "packages/client-runtime/src/pullRequestLinkInput.test.ts",
     "packages/source-control-tanstack-source/src/shared/definition.test.ts",
-    "packages/client-runtime/src/changeRequestLinks.test.ts"
+    "packages/client-runtime/src/changeRequestLinks.test.ts",
+    "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts"
   ],
   "links": [
     {
@@ -129,7 +130,8 @@
         "sync-pr-refresh",
         "sync-queue",
         "sync-git-53235",
-        "sync-git-52076"
+        "sync-git-52076",
+        "sync-git-53235-review"
       ]
     },
     {

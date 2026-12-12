@@ -458,7 +458,7 @@ export function latestPullRequestReviewOutcomes(
   for (const comment of comments) {
     const outcome = pullRequestReviewOutcome(comment.reviewState);
     if (outcome === null) continue;
-    const login = comment.author?.login ?? `ghost:${comment.id}`;
+    const login = comment.author?.login.toLowerCase() ?? `ghost:${comment.id}`;
     const current = latest.get(login);
     // Hosts can return reviews out of order.
     if (current !== undefined && instant(current.at) > instant(comment.createdAt)) continue;

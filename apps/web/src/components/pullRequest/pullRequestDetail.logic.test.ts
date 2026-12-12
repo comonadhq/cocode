@@ -137,7 +137,7 @@ describe("pull request primary control", () => {
 });
 
 describe("review verdicts", () => {
-  it("keeps each reviewer's last word, whatever order the host returned them in", () => {
+  it("[control:sync-git-53235-review] keeps each reviewer's last word, whatever order the host returned them in", () => {
     const review = (
       id: string,
       login: string,
@@ -160,6 +160,8 @@ describe("review verdicts", () => {
         review("r1", "bilal", "CHANGES_REQUESTED", "2026-07-01T00:00:00Z"),
         review("r2", "octocat", "CHANGES_REQUESTED", "2026-07-02T00:00:00Z"),
         review("r4", "octocat", "COMMENTED", "2026-07-04T00:00:00Z"),
+        review("r5", "Alice", "APPROVED", "2026-07-05T00:00:00Z"),
+        review("r6", "alice", "DISMISSED", "2026-07-06T00:00:00Z"),
       ]).map((entry) => [entry.actor?.login, entry.outcome]),
     ).toEqual([
       ["bilal", "approved"],
