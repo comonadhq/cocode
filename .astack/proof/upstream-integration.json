@@ -3714,6 +3714,14 @@
     {
       "path": "apps/web/src/components/files/epubPreview.ts",
       "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
+      "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/files/DocumentPages.tsx",
+      "obligation": "SYNC-PREVIEW"
     }
   ],
   "domain": {
