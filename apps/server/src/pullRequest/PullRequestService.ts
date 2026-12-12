@@ -2677,7 +2677,7 @@ export const make = Effect.gen(function* () {
         ) {
           return refuse("A review needs a summary or at least one comment.");
         }
-        return viewerPermissionsOf(project, input, "submitReview").pipe(
+        const submit = viewerPermissionsOf(project, input, "submitReview").pipe(
           Effect.flatMap((viewer): Effect.Effect<void, PullRequestError> => {
             if (!viewer.verdicts.includes(input.verdict)) {
               return refuse(
@@ -2706,6 +2706,33 @@ export const make = Effect.gen(function* () {
                   })
                   .pipe(Effect.mapError(toPullRequestError("submitReview"))),
               ),
+            );
+          }),
+        );
+        const expected = input.expectedViewer?.toLowerCase();
+        if (expected === undefined) return submit;
+        const submitAs = (viewer: string) =>
+          viewer.toLowerCase() === expected
+            ? submit
+            : refuse("The signed-in account changed. Refresh the review before submitting.");
+        const verify = project.api.withVerifiedCredential;
+        const target = { cwd: project.project.workspaceRoot, host: project.host };
+        return routingCredential.pipe(
+          Effect.flatMap((credential) => {
+            if (credential !== null) return submitAs(credential.viewer);
+            if (verify === undefined) {
+              return project.api
+                .getViewer(target)
+                .pipe(
+                  Effect.mapError(toPullRequestError("submitReview")),
+                  Effect.flatMap(submitAs),
+                );
+            }
+            return verify({ ...target, repository: project.repository }, ({ viewer }) =>
+              submitAs(viewer).pipe(Effect.result),
+            ).pipe(
+              Effect.mapError(toPullRequestError("submitReview")),
+              Effect.flatMap(Effect.fromResult),
             );
           }),
         );

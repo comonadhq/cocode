@@ -963,6 +963,90 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
   }),
 );
 
+it.effect(
+  "[control:sync-git-53235] pins approval to the selected reviewer and the base repository of a fork",
+  () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const head = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+      const approval = {
+        projectId: ProjectId.make("fork"),
+        host: "github.com",
+        repository: "acme/web",
+        number: 1,
+        expectedViewer: "Alice",
+        expectedHeadSha: head,
+        verdict: "approve",
+        body: "",
+        comments: [],
+      } as const;
+      let viewer = "bob";
+      let allowed = false;
+      const current = {
+        ...hostedChangeRequest("Body"),
+        headRepositoryNameWithOwner: "alice/web",
+        headSha: head,
+      };
+      const service = yield* makeService({
+        projects: [
+          project({ id: "fork", title: "web", workspaceRoot: "/a", repository: "alice/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider("github", {
+            withVerifiedCredential: (input, use) =>
+              Effect.gen(function* () {
+                events.push(`verify ${viewer} ${input.host}/${input.repository}`);
+                return yield* use({ accountId: "101", viewer, credentialFingerprint: "a" });
+              }),
+            getViewerPermissions: () =>
+              Effect.sync(() => {
+                events.push("permissions");
+                return {
+                  ...current.viewerPermissions,
+                  verdicts: allowed ? current.viewerPermissions.verdicts : [],
+                };
+              }),
+            getChangeRequest: () =>
+              Effect.sync(() => {
+                events.push("head");
+                return current;
+              }),
+            submitReview: (input) =>
+              Effect.sync(() => {
+                events.push(
+                  `${input.verdict} ${input.host}/${input.repository}#${input.number} ${input.expectedHeadSha}`,
+                );
+              }),
+          }),
+        ],
+      });
+      const changed = yield* Effect.flip(service.submitReview(approval));
+      assert.include(changed.message, "account changed");
+      viewer = "alice";
+      const denied = yield* Effect.flip(service.submitReview(approval));
+      assert.include(denied.message, "write access");
+      allowed = true;
+      yield* service.submitReview(approval);
+      yield* service.withRoutingCredential(
+        { ...approval, expectedAccountId: "101" },
+        service.submitReview(approval),
+      );
+      assert.deepStrictEqual(events, [
+        "verify bob github.com/acme/web",
+        "verify alice github.com/acme/web",
+        "permissions",
+        "verify alice github.com/acme/web",
+        "permissions",
+        "head",
+        `approve github.com/acme/web#1 ${head}`,
+        "verify alice github.com/acme/web",
+        "permissions",
+        "head",
+        `approve github.com/acme/web#1 ${head}`,
+      ]);
+    }),
+);
+
 it.effect("keeps permission checks and queue removal on the selected repository credential", () =>
   Effect.gen(function* () {
     const events: string[] = [];

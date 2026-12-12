@@ -58,6 +58,7 @@ export function PullRequestReviewForm({
   active,
   reference,
   headSha,
+  viewer,
   completionScope,
   term,
   verdicts,
@@ -73,6 +74,7 @@ export function PullRequestReviewForm({
   reference: PullRequestRef;
   /** The head on screen, which the review is pinned to. */
   headSha: string | undefined;
+  viewer?: string | undefined;
   completionScope: PullRequestCompletionScope | null;
   /** The host's word for a change request, as in "pull request". */
   term: string;
@@ -123,6 +125,7 @@ export function PullRequestReviewForm({
       input: {
         ...reference,
         ...(headSha === undefined ? {} : { expectedHeadSha: headSha }),
+        ...(verdict.value === "approve" && viewer ? { expectedViewer: viewer } : {}),
         verdict: verdict.value,
         body: submittedBody,
         comments: submittedComments,

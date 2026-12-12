@@ -159,6 +159,7 @@ export function PullRequestComposer({
               environmentId={environmentId}
               reference={reference}
               headSha={shownHeadSha}
+              viewer={detail.viewer}
               completionScope={pullRequestCompletionScope(detail, environmentId, reference)}
               term={term}
               verdicts={verdicts}

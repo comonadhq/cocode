@@ -2394,6 +2394,26 @@
     {
       "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
       "obligation": "SYNC-SENDER"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestComposer.tsx",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailActions.tsx",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequestRouting.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-core/src/shared/definition.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/shared/definition.ts",
+      "obligation": "SYNC-GIT"
     }
   ],
   "domain": {

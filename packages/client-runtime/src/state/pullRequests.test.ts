@@ -75,6 +75,8 @@ it.effect.each([
   "keeps a local origin ahead of another local environment",
   "keeps mutations on an old origin server without retrying them",
   "skips an old alternate server before dispatching a mutation",
+  "keeps approval on the origin when the alternate cannot verify the reviewer",
+  "routes approval with the displayed reviewer and revision to a capable alternate",
   "returns a successful mutation when source invalidation stalls",
   "does not dispatch after routing permission is revoked during the probe",
   "keeps mutations on the origin when the alternate is disabled",
@@ -102,6 +104,12 @@ it.effect.each([
       reading;
     const oldOrigin = scenario === "keeps mutations on an old origin server without retrying them";
     const oldAlternate = scenario === "skips an old alternate server before dispatching a mutation";
+    const oldReviewer =
+      scenario === "keeps approval on the origin when the alternate cannot verify the reviewer";
+    const approving =
+      oldReviewer ||
+      scenario ===
+        "routes approval with the displayed reviewer and revision to a capable alternate";
     const failure = new PullRequestOperationError({
       operation: switchedAccount ? "routeIdentity" : "runAction",
       detail: "connection lost after dispatch",
@@ -109,6 +117,17 @@ it.effect.each([
     const clientFor = (local: boolean) => {
       const name = local ? "local" : "origin";
       return {
+        [WS_METHODS.serverGetConfig]: () =>
+          Effect.succeed({
+            environment: {
+              capabilities: local && oldReviewer ? {} : { pullRequestReviewViewer: true },
+            },
+          }),
+        [WS_METHODS.pullRequestsSubmitReview]: (input: unknown) =>
+          Effect.sync(() => {
+            calls.push(`${name}:mutation`);
+            inputs.push(input);
+          }),
         [local ? WS_METHODS.pullRequestsRoutingIdentity : WS_METHODS.pullRequestsRouting]: (
           input: unknown,
         ) =>
@@ -191,10 +210,23 @@ it.effect.each([
       action: "merge" as const,
     };
     const route = createPullRequestRouter();
+    const review = {
+      projectId: input.projectId,
+      host: input.host,
+      repository: input.repository,
+      number: input.number,
+      expectedViewer: "maria-rcks",
+      expectedHeadSha: "0a1b2c3",
+      verdict: "approve",
+      body: "",
+      comments: [],
+    } as const;
     const routed = (
-      reading
-        ? route(WS_METHODS.pullRequestsSummary, input)
-        : route(WS_METHODS.pullRequestsRunAction, input)
+      approving
+        ? route(WS_METHODS.pullRequestsSubmitReview, review)
+        : reading
+          ? route(WS_METHODS.pullRequestsSummary, input)
+          : route(WS_METHODS.pullRequestsRunAction, input)
     ).pipe(
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
       Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
@@ -214,7 +246,13 @@ it.effect.each([
         })
       : yield* routed;
 
-    if (switchedAccount) {
+    if (approving) {
+      expect(result._tag).toBe("Success");
+      expect(calls.filter((call) => call.endsWith(":mutation"))).toEqual([
+        oldReviewer ? "origin:mutation" : "local:mutation",
+      ]);
+      expect(inputs).toEqual([oldReviewer ? review : { ...review, expectedAccountId: "123" }]);
+    } else if (switchedAccount) {
       expect(result).toMatchObject({ _tag: "Failure", failure });
       expect(calls.filter((call) => call.endsWith(":mutation"))).toEqual(["origin:mutation"]);
       expect(inputs).toEqual([{ ...input, expectedAccountId: "123" }]);

@@ -111,6 +111,7 @@ import {
 import { pullRequestDiffQueryInput } from "./pullRequestDiffQuery";
 import { PullRequestActionsMenu } from "./PullRequestActionsMenu";
 import {
+  PullRequestApproveAction,
   PullRequestApproveWorkflowsButton,
   PullRequestCheckoutMenu,
   PullRequestPrimaryAction,
@@ -157,6 +158,7 @@ import {
   readableFailure,
   resolvePullRequestReferenceHost,
   resolvePullRequestPrimaryControl,
+  resolvePullRequestViewerReview,
   allowedPullRequestMergeMethods,
   allowsSinglePullRequestMerge,
   canDeletePullRequestBranch,
@@ -1402,12 +1404,20 @@ export function PullRequestDetailPanel({
     : detail
       ? summarizePullRequestChecks(detail.checks)
       : null;
+  const reviewOutcomes =
+    detail && activity !== null && !detail.commentsTruncated
+      ? latestPullRequestReviewOutcomes(detail.comments, detail.commits)
+      : null;
   const approvalCount =
-    detail && !detail.commentsTruncated
-      ? latestPullRequestReviewOutcomes(detail.comments, detail.commits).filter(
-          (entry) => entry.outcome === "approved" && !entry.stale,
-        ).length
-      : 0;
+    reviewOutcomes?.filter((entry) => entry.outcome === "approved" && !entry.stale).length ?? 0;
+  const viewerReview =
+    detail &&
+    detailQuery.data !== null &&
+    !detailQuery.error &&
+    !activityQuery.error &&
+    environmentConfigs.get(environmentId)?.environment.capabilities.pullRequestReviewViewer === true
+      ? resolvePullRequestViewerReview(detail, shownHeadSha, reviewOutcomes)
+      : null;
 
   const checkoutControl =
     context === "page" ? (
@@ -1538,6 +1548,28 @@ export function PullRequestDetailPanel({
                     refreshDetail();
                     onActed?.();
                   }}
+                />
+              ) : null}
+              {viewerReview !== null ? (
+                <PullRequestApproveAction
+                  key={JSON.stringify([
+                    environmentId,
+                    reference,
+                    viewerReview.viewer,
+                    viewerReview.headSha,
+                  ])}
+                  environmentId={environmentId}
+                  reference={reference}
+                  review={viewerReview}
+                  reviewsReadAt={activityQuery.dataUpdatedAt}
+                  term={terminology.singular}
+                  emphasized={
+                    !stackOwnsMerge &&
+                    primaryAction !== "merge" &&
+                    primaryAction !== "enable-auto-merge"
+                  }
+                  onFinishReview={() => setOpenReviewRequest((count) => count + 1)}
+                  onSettled={refreshDetail}
                 />
               ) : null}
               <PullRequestPrimaryAction

@@ -328,9 +328,14 @@ export function createPullRequestRouter() {
         )
         .pipe(Effect.orElseSucceed(() => Option.none()));
       if (Option.isNone(connected)) continue;
-      if (tag === WS_METHODS.pullRequestsChecks) {
+      const verifiesReviewer =
+        tag === WS_METHODS.pullRequestsSubmitReview &&
+        "expectedViewer" in ref &&
+        ref.expectedViewer !== undefined;
+      if (tag === WS_METHODS.pullRequestsChecks || verifiesReviewer) {
+        const capability = verifiesReviewer ? "pullRequestReviewViewer" : "pullRequestChecks";
         const supported = yield* connected.value.initialConfig.pipe(
-          Effect.map((config) => config.environment.capabilities.pullRequestChecks === true),
+          Effect.map((config) => config.environment.capabilities[capability] === true),
           Effect.timeout("2 seconds"),
           Effect.catchCause((cause) =>
             Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(false),

@@ -1,14 +1,27 @@
+import { capitalizeTerm } from "@cocode/client-runtime/source-control-clients";
+import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   PullRequestAction,
   PullRequestMergeMethod,
+  PullRequestRef,
   PullRequestUpdateMethod,
 } from "@cocode/contracts";
-import { CheckIcon, ChevronDownIcon, FolderGit2Icon, GitBranchIcon, PlayIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  FolderGit2Icon,
+  GitBranchIcon,
+  MessageSquareIcon,
+  PlayIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { AnimatedWidth } from "~/components/AnimatedWidth";
 import { cn } from "~/lib/utils";
+import { pullRequestEnvironment } from "~/state/pullRequests";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -22,10 +35,16 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import type { resolvePullRequestPrimaryControl } from "./pullRequestDetail.logic";
+import { toastManager } from "../ui/toast";
+import {
+  readableFailure,
+  type resolvePullRequestPrimaryControl,
+  type resolvePullRequestViewerReview,
+} from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import type { resolvePullRequestState } from "./pullRequestPresentation";
 import type { PickableEnvironment } from "./pullRequestProjectAssignment.logic";
+import { pullRequestReviewKey, usePullRequestReviewStore } from "./pullRequestReviewStore";
 import { useInlineActionConfirm } from "./useInlineActionConfirm";
 
 export type PerformPullRequestAction = (
@@ -371,6 +390,127 @@ export function PullRequestPrimaryAction({
         </Badge>
       ) : null}
     </>
+  );
+}
+
+export function PullRequestApproveAction({
+  environmentId,
+  reference,
+  review,
+  reviewsReadAt,
+  term,
+  emphasized,
+  onFinishReview,
+  onSettled,
+}: {
+  environmentId: EnvironmentId;
+  reference: PullRequestRef;
+  review: NonNullable<ReturnType<typeof resolvePullRequestViewerReview>>;
+  reviewsReadAt: number;
+  term: string;
+  emphasized: boolean;
+  onFinishReview: () => void;
+  onSettled: () => void;
+}) {
+  const reviewKey = pullRequestReviewKey(reference);
+  const inlineConfirm = useInlineActionConfirm(reviewKey);
+  const canSubmit = useAtomValue(pullRequestEnvironment.submitReview.permissionAtom(environmentId));
+  const submitReview = useAtomCommand(pullRequestEnvironment.submitReview, {
+    reportFailure: false,
+  });
+  const [pending, setPending] = useState(false);
+  const [approvedAt, setApprovedAt] = useState<number | "submitted" | null>(null);
+  if (approvedAt === "submitted") setApprovedAt(reviewsReadAt);
+  else if (approvedAt !== null && approvedAt !== reviewsReadAt) setApprovedAt(null);
+  const hasDraft = usePullRequestReviewStore(
+    (store) =>
+      (store.drafts[reviewKey]?.length ?? 0) > 0 || Boolean(store.summaries[reviewKey]?.trim()),
+  );
+  if (!canSubmit) return null;
+  const variant = emphasized ? "default" : "outline";
+  if (hasDraft) {
+    return (
+      <SharedTooltipTrigger
+        label="Finish review"
+        render={
+          <span className="inline-flex shrink-0">
+            <Button size="xs" variant={variant} onClick={onFinishReview}>
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+              <span className="@max-[30rem]/pr-header:sr-only">Finish review</span>
+            </Button>
+          </span>
+        }
+      />
+    );
+  }
+  if (review.approved || approvedAt !== null) {
+    return (
+      <SharedTooltipTrigger
+        label="Approved"
+        render={
+          <Badge size="control" variant="success" role="img" aria-label="Approved">
+            <CheckIcon aria-hidden className="size-3.5" />
+            <span className="@max-[30rem]/pr-header:hidden">Approved</span>
+          </Badge>
+        }
+      />
+    );
+  }
+
+  const approve = async () => {
+    if (pending) return;
+    setPending(true);
+    const result = await submitReview({
+      environmentId,
+      input: {
+        ...reference,
+        expectedHeadSha: review.headSha,
+        expectedViewer: review.viewer,
+        verdict: "approve",
+        body: "",
+        comments: [],
+      },
+    });
+    setPending(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "The review could not be submitted",
+        description: readableFailure(
+          squashAtomCommandFailure(result),
+          "The host refused the review.",
+        ),
+      });
+    } else {
+      setApprovedAt("submitted");
+      toastManager.add({ type: "success", title: `${capitalizeTerm(term)} approved` });
+    }
+    onSettled();
+  };
+
+  const label = pending
+    ? "Approving..."
+    : inlineConfirm.isArmed("approve")
+      ? "Confirm approval?"
+      : "Approve";
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <span className="inline-flex shrink-0">
+          <Button
+            size="xs"
+            variant={variant}
+            disabled={pending}
+            aria-label={label}
+            {...inlineConfirm.props("approve", () => void approve())}
+          >
+            <CheckIcon aria-hidden className="size-3.5" />
+            <AnimatedWidth className="@max-[30rem]/pr-header:hidden">{label}</AnimatedWidth>
+          </Button>
+        </span>
+      }
+    />
   );
 }
 

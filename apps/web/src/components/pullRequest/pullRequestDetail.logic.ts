@@ -473,6 +473,29 @@ export function latestPullRequestReviewOutcomes(
   return [...latest.values()].filter((entry) => entry.outcome !== "dismissed");
 }
 
+export function resolvePullRequestViewerReview(
+  detail: PullRequestDetail,
+  shownHeadSha: string | undefined,
+  outcomes: ReadonlyArray<PullRequestReviewOutcomeEntry> | null,
+) {
+  const { viewer, headSha } = detail;
+  if (
+    !viewer ||
+    !headSha ||
+    headSha !== shownHeadSha ||
+    detail.state !== "open" ||
+    detail.isDraft ||
+    detail.author?.login.toLowerCase() === viewer.toLowerCase() ||
+    !detail.capabilities.review.verdicts.includes("approve") ||
+    !detail.viewerPermissions.verdicts.includes("approve") ||
+    outcomes === null ||
+    sourceControlClients.get(detail.provider).omitsReviewVerdicts
+  )
+    return null;
+  const own = outcomes.find((entry) => entry.actor?.login.toLowerCase() === viewer.toLowerCase());
+  return { viewer, headSha, approved: own?.outcome === "approved" && !own.stale };
+}
+
 export interface PullRequestTimelineEvent {
   readonly id: string;
   readonly at: string;

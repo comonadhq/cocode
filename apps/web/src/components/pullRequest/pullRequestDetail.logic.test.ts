@@ -40,6 +40,7 @@ import {
   readPullRequestDetailSnapshot,
   resolveDisplayedPullRequestDetail,
   resolvePullRequestPrimaryControl,
+  resolvePullRequestViewerReview,
   allowsSinglePullRequestMerge,
   buildPullRequestTimeline,
   pullRequestLinkSubject,
@@ -1000,7 +1001,7 @@ describe("the compact row's single action slot", () => {
   });
 });
 
-describe("cached pull request detail", () => {
+describe("pull request detail", () => {
   const reference = { projectId: ProjectId.make("project-1"), repository: "acme/web", number: 7 };
   const detail = (overrides: Partial<PullRequestDetail> = {}): PullRequestDetail =>
     ({
@@ -1053,6 +1054,47 @@ describe("cached pull request detail", () => {
       mergeCapabilities: { merge: true, squash: true, rebase: true },
       ...overrides,
     }) as PullRequestDetail;
+
+  it("offers approval only for the displayed head and an eligible reviewer with complete history", () => {
+    const headSha = "1baf7bdcafe";
+    const current = detail({ viewer: "Bilal", headSha });
+    const approval = {
+      ...requirePresent(TIMELINE_SOURCE.comments[0]),
+      kind: "review",
+      reviewState: "APPROVED",
+    } as const;
+    const outcomes = latestPullRequestReviewOutcomes([approval], TIMELINE_SOURCE.commits);
+    const stale = latestPullRequestReviewOutcomes(
+      [{ ...approval, createdAt: "2026-07-01T00:00:00Z" }],
+      TIMELINE_SOURCE.commits,
+    );
+    const expected = { viewer: "Bilal", headSha, approved: true };
+    expect(resolvePullRequestViewerReview(current, headSha, outcomes)).toEqual(expected);
+    expect(resolvePullRequestViewerReview(current, headSha, stale)).toEqual({
+      ...expected,
+      approved: false,
+    });
+    expect(resolvePullRequestViewerReview(current, headSha, null)).toBeNull();
+    expect(resolvePullRequestViewerReview(current, "old", outcomes)).toBeNull();
+    expect(resolvePullRequestViewerReview(detail({ viewer: "Bilal" }), undefined, [])).toBeNull();
+    for (const unavailable of [
+      detail({ headSha }),
+      { ...current, viewer: "OctoCat" },
+      { ...current, isDraft: true },
+      { ...current, state: "closed" as const },
+      { ...current, provider: SourceControlProviderKind.make("gitlab") },
+      { ...current, viewerPermissions: { ...current.viewerPermissions, verdicts: [] } },
+      {
+        ...current,
+        capabilities: {
+          ...current.capabilities,
+          review: { ...current.capabilities.review, verdicts: [] },
+        },
+      },
+    ]) {
+      expect(resolvePullRequestViewerReview(unavailable, headSha, [])).toBeNull();
+    }
+  });
 
   const makeStorage = () => {
     const held = new Map<string, string>();
