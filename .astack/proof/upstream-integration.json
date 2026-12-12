@@ -3070,6 +3070,14 @@
     {
       "path": "apps/web/src/onboarding/firstRun.logic.ts",
       "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/localApi.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/localApi.ts",
+      "obligation": "SYNC-WELCOME"
     }
   ],
   "domain": {
