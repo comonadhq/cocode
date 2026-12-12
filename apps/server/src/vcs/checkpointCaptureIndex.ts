@@ -304,18 +304,45 @@ export const make = (
             ),
           { concurrency: 64, discard: true },
         );
-        const insideRepository = (entryPath: string) => {
-          for (
-            let end = entryPath.lastIndexOf("/");
-            end > 0;
-            end = entryPath.lastIndexOf("/", end - 1)
-          ) {
-            if (repositories.has(entryPath.slice(0, end))) return true;
+        const ignoreCase = lastConfigValue(input.fingerprint, "core.ignorecase");
+        const precompose = lastConfigValue(input.fingerprint, "core.precomposeunicode");
+        const checkNames =
+          (ignoreCase !== undefined && gitBool(ignoreCase)) || precompose !== undefined;
+        const normalize =
+          precompose !== undefined && gitBool(precompose)
+            ? (name: string) => name.normalize("NFC")
+            : (name: string) => name;
+        const listings = new Map<string, Set<string>>();
+        if (checkNames) {
+          yield* Effect.forEach(
+            ["", ...directories],
+            (directory) =>
+              fileSystem.readDirectory(path.join(input.topLevel, directory)).pipe(
+                Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+                Effect.map((names) => {
+                  listings.set(directory, new Set(names.map(normalize)));
+                }),
+              ),
+            { concurrency: 64, discard: true },
+          );
+        }
+        const canKeep = (entryPath: string) => {
+          let end = entryPath.length;
+          while (end > 0) {
+            const slash = entryPath.lastIndexOf("/", end - 1);
+            const directory = slash < 0 ? "" : entryPath.slice(0, slash);
+            if (repositories.has(directory)) return false;
+            if (
+              checkNames &&
+              !listings.get(directory)?.has(normalize(entryPath.slice(slash + 1, end)))
+            )
+              return false;
+            end = slash;
           }
-          return false;
+          return true;
         };
         for (const entry of candidates) {
-          if (ignoredPaths.has(entry.path) || insideRepository(entry.path)) {
+          if (ignoredPaths.has(entry.path) || !canKeep(entry.path)) {
             updates.push(`0 ${entry.oid}\t${entry.path}`);
           } else {
             kept.add(entry.oid);

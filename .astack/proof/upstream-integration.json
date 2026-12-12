@@ -3518,6 +3518,14 @@
     {
       "path": "apps/server/src/orchestration-v2/CheckpointService.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/vcs/checkpointCaptureIndex.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {

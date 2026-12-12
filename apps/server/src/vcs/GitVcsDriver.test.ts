@@ -549,6 +549,20 @@ const makeNestedRepository = ({ git }: CaptureIndexChange) =>
 it.effect.each([
   { name: "nothing changed", reuses: true, change: () => Effect.void },
   {
+    name: "an untracked file changed case",
+    reuses: true,
+    setup: ({ git }: CaptureIndexChange) => git(["config", "core.ignorecase", "true"]),
+    change: ({ fs, path, cwd }: CaptureIndexChange) =>
+      fs.rename(path.join(cwd, "nested/small.txt"), path.join(cwd, "nested/Small.txt")),
+  },
+  {
+    name: "an untracked directory changed case",
+    reuses: true,
+    setup: ({ git }: CaptureIndexChange) => git(["config", "core.ignorecase", "true"]),
+    change: ({ fs, path, cwd }: CaptureIndexChange) =>
+      fs.rename(path.join(cwd, "nested"), path.join(cwd, "Nested")),
+  },
+  {
     name: "an untracked file was rewritten at the same size",
     reuses: true,
     change: ({ write }: CaptureIndexChange) =>
