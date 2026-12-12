@@ -260,8 +260,9 @@ export function resumeRelease(release, receipts) {
   )
     throw new Error("invalid release");
   const required = [...channels];
-  if (release.followUpCommit !== undefined) {
-    if (!revision.test(release.followUpCommit)) throw new Error("invalid follow-up");
+  if (release.followUpCommit !== undefined || release.followUpTree !== undefined) {
+    if (!revision.test(release.followUpCommit) || !revision.test(release.followUpTree))
+      throw new Error("invalid follow-up");
     required.push("followUpModelCatalog", "followUpRelay", "followUpOta");
   }
   for (const channel of required) {
@@ -273,11 +274,13 @@ export function resumeRelease(release, receipts) {
     const name = receipt.channel;
     if (verified.has(name)) throw new Error("duplicate receipt " + name);
     if (!required.includes(name)) throw new Error("unknown channel " + name);
-    const commit = name.startsWith("followUp") ? release.followUpCommit : release.commit;
+    const followUp = name.startsWith("followUp");
+    const commit = followUp ? release.followUpCommit : release.commit;
+    const tree = followUp ? release.followUpTree : release.tree;
     if (
       receipt.commit !== commit ||
       receipt.version !== release.version ||
-      receipt.tree !== release.tree ||
+      receipt.tree !== tree ||
       receipt.artifact !== release.artifacts[name] ||
       typeof receipt.run !== "string" ||
       !receipt.run.trim()

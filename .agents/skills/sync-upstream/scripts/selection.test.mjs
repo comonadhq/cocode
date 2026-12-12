@@ -313,6 +313,7 @@ NodeTest.test(
     const final = {
       ...release,
       followUpCommit: second,
+      followUpTree: "c".repeat(40),
       artifacts: {
         ...release.artifacts,
         followUpModelCatalog: digest("catalog2"),
@@ -330,10 +331,23 @@ NodeTest.test(
       ...receipts[0],
       channel,
       commit: second,
+      tree: final.followUpTree,
       artifact: final.artifacts[channel],
       run: "check-" + channel,
     }));
     NodeAssert.deepEqual(resumeRelease(final, [...receipts, ...checks]), []);
+    NodeAssert.throws(
+      () => resumeRelease(final, [...receipts, { ...checks[0], tree: release.tree }]),
+      /mismatch/,
+    );
+    NodeAssert.throws(
+      () => resumeRelease({ ...final, followUpTree: undefined }, receipts),
+      /invalid follow-up/,
+    );
+    NodeAssert.throws(
+      () => resumeRelease({ ...final, followUpCommit: undefined }, receipts),
+      /invalid follow-up/,
+    );
     NodeAssert.deepEqual(resumeRelease(final, [...receipts, ...checks.slice(1)]), [
       "followUpModelCatalog",
     ]);

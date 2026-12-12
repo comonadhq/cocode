@@ -88,7 +88,9 @@ Check the previous host with a warm cache, a fresh download and the bundled fall
 A correction needs a newer timestamp to replace a cached manifest.
 Check relay, OTA, GitHub release assets, npm, smoke, TestFlight, hosted web and finalization.
 Verify TestFlight independently of npm. Wait for smoke and npm before the web alias.
-If finalization pushes a version commit, set `followUpCommit`. Verify `followUpModelCatalog`, `followUpRelay` and `followUpOta` for that commit.
+If finalization pushes a version commit, record its full ID as `followUpCommit`.
+Use `git rev-parse "$followUpCommit^{tree}"` to get `followUpTree`. Check the version changes against the released files.
+Verify `followUpModelCatalog`, `followUpRelay` and `followUpOta` against that commit and tree. Keep the original release receipts unchanged.
 Stop on a mismatch. Never overwrite a published version. Use the release guide for approved recovery.
 
 Persist receipts after each check. Call `recordShipment` only for the verified candidate after every required channel passes.
