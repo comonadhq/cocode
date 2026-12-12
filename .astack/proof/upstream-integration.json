@@ -3534,6 +3534,14 @@
     {
       "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
+      "obligation": "SYNC-RUN-STATE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
+      "obligation": "SYNC-RUN-STATE"
     }
   ],
   "domain": {

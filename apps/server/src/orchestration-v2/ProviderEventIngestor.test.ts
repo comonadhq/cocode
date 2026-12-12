@@ -14,12 +14,14 @@ import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RawEventId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
@@ -852,6 +854,100 @@ layer("ProviderEventIngestorV2", (it) => {
       assert.equal(persisted?.threadId, threadEvent.threadId);
       assert.equal(persisted?.status, "completed");
     }),
+  );
+
+  it.effect.each(["completed", "interrupted"] as const)(
+    "[control:sync-run-state-53340-48c91c] ends only the root once on a %s terminal and keeps later provider details",
+    (status) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const thread = yield* threadCreatedEvent(now);
+        const { threadId } = thread;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const allocator = yield* IdAllocator.IdAllocatorV2;
+        const providerInstanceId = modelSelection.instanceId;
+        const providerSessionId = yield* allocator.allocate.providerSession({
+          threadId,
+          providerInstanceId,
+        });
+        const input = { threadId, providerInstanceId, providerSessionId };
+        const update = (providerTurn: OrchestrationV2ProviderTurn) =>
+          ingestor.ingestNormalized({
+            ...input,
+            event: { type: "provider_turn.updated", driver: CODEX_DRIVER, providerTurn },
+          });
+        const root = {
+          id: ProviderTurnId.make(`${threadId}:root`),
+          providerThreadId: ProviderThreadId.make(`${threadId}:root`),
+          nodeId: NodeId.make(`${threadId}:root`),
+          runAttemptId: RunAttemptId.make(`${threadId}:attempt`),
+          nativeTurnRef: null,
+          ordinal: 1,
+          startedAt: now,
+          status: "running",
+          completedAt: null,
+        } satisfies OrchestrationV2ProviderTurn;
+        const child = {
+          ...root,
+          id: ProviderTurnId.make(`${threadId}:child`),
+          providerThreadId: ProviderThreadId.make(`${threadId}:child`),
+          nodeId: NodeId.make(`${threadId}:child`),
+          runAttemptId: null,
+        };
+        const usage =
+          status === "completed"
+            ? {}
+            : { tokenUsage: { usedTokens: 12, updatedAt: DateTime.formatIso(now) } };
+        const dropped = status === "interrupted" ? { promptDropped: true as const } : {};
+        yield* (yield* EventSink.EventSinkV2).write({ events: [thread] });
+        yield* update({ ...root, ...usage });
+        yield* update(child);
+        const rawEventId = RawEventId.make(`${threadId}:terminal`);
+        const terminal = {
+          ...input,
+          rawEventId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId: root.providerThreadId,
+            providerTurnId: root.id,
+            runOrdinal: 1,
+            status,
+            ...dropped,
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        } as const;
+        yield* ingestor.ingestNormalized(terminal);
+        const { providerTurns } = yield* projections.getThreadProjection(threadId);
+        const ended = { ...root, status, ...dropped, completedAt: now };
+        assert.deepEqual(
+          providerTurns.find((turn) => turn.id === root.id),
+          { ...ended, ...usage },
+        );
+        assert.deepEqual(
+          providerTurns.find((turn) => turn.id === child.id),
+          child,
+        );
+        yield* ingestor.ingestNormalized(terminal);
+        yield* update({ ...ended, completedAt: DateTime.add(now, { seconds: 1 }) });
+        const eventStore = yield* EventStore.EventStoreV2;
+        const events = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+        assert.deepEqual(
+          events.flatMap(({ event }) =>
+            event.type === "provider-turn.updated" && event.payload.status !== "running"
+              ? [[event.payload.id, event.rawEventId]]
+              : [],
+          ),
+          [[root.id, rawEventId]],
+        );
+        yield* update({ ...ended, model: "gpt-5.4" });
+        yield* update({ ...child, status: "completed", completedAt: now });
+        const final = yield* projections.getThreadProjection(threadId);
+        assert.equal(final.providerTurns.find((turn) => turn.id === child.id)?.status, "completed");
+        assert.equal(final.providerTurns.find((turn) => turn.id === root.id)?.model, "gpt-5.4");
+      }),
   );
 
   it.effect.each(["interrupted", "control"] as const)(
