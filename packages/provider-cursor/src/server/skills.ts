@@ -18,7 +18,7 @@ import { SCRIPT_PUNCTUATION } from "@cocode/shared/markdownLinks";
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const HAS_SKILL_MENTION_PATTERN = new RegExp(SKILL_MENTION_PATTERN.source, "u");
 const SLASH_SKILL_PATTERN = new RegExp(
-  `(?:^|\\s|${SCRIPT_PUNCTUATION.source})\\/([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)${SKILL_TRAILING_BOUNDARY}`,
+  `(?:^|\\s|${SCRIPT_PUNCTUATION.source})[*~]*\\/([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)${SKILL_TRAILING_BOUNDARY}`,
   "gu",
 );
 const MAX_SKILL_DEPTH = 10;

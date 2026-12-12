@@ -30,11 +30,11 @@ export interface CollectComposerInlineTokensOptions {
   readonly findMath?: FindMathRanges;
 }
 
-export const SKILL_TRAILING_PUNCTUATION = `.,;:!?…)]}"'’”»`;
+export const SKILL_TRAILING_PUNCTUATION = `*~.,;:!?…)]}"'’”»`;
 const SKILL_TRAILING_END = String.raw`\s|$|${SCRIPT_PUNCTUATION.source}`;
 export const SKILL_TRAILING_BOUNDARY = String.raw`(?=${SKILL_TRAILING_END}|[${SKILL_TRAILING_PUNCTUATION.replace("]", "\\]")}]+(?=${SKILL_TRAILING_END}))`;
 export const SKILL_AMOUNT = String.raw`[0-9][0-9_]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?`;
-const SKILL_MENTION_SOURCE = String.raw`(^|\s|${SCRIPT_PUNCTUATION.source})\p{Sc}(?!${SKILL_AMOUNT}(?:-${SKILL_AMOUNT})?(?![a-zA-Z0-9_-]|:[a-zA-Z0-9_-]))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)`;
+const SKILL_MENTION_SOURCE = String.raw`((?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}(?!${SKILL_AMOUNT}(?:-${SKILL_AMOUNT})?(?![a-zA-Z0-9_-]|:[a-zA-Z0-9_-]))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)`;
 const SKILL_TOKEN_REGEX = new RegExp(
   `${SKILL_MENTION_SOURCE}(?!(?::)?$)${SKILL_TRAILING_BOUNDARY}`,
   "gu",
@@ -200,7 +200,18 @@ export function composerMathRanges(
   for (const { start, end } of links) {
     masked = masked.slice(0, start) + "x".repeat(end - start) + masked.slice(end);
   }
-  return findMath(masked).map(({ start, end }) => ({
+  masked = masked.replace(SKILL_MENTION_PATTERN, (match, prefix: string, _: string, at: number) => {
+    if (!/^[^ \r\n]/.test(prefix) || match[prefix.length] !== "$") return match;
+    const opener = masked.lastIndexOf("$", at);
+    return opener >= 0 && !/[\r\n]/.test(masked.slice(opener, at)) ? ` ${match.slice(1)}` : match;
+  });
+  const markedSkills = new Set(
+    [...text.matchAll(SKILL_TOKEN_REGEX)]
+      .filter((match) => /[*~]$/.test(match[1] ?? ""))
+      .map((match) => match.index + (match[1] ?? "").length),
+  );
+  const ranges = findMath(masked).filter(({ end }) => !markedSkills.has(end - 1));
+  return ranges.map(({ start, end }) => ({
     start,
     end,
     source: text.slice(start, end),

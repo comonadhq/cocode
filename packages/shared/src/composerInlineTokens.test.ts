@@ -4,6 +4,7 @@ import {
   collectComposerInlineTokens as collectWithoutMath,
   type CollectComposerInlineTokensOptions,
   composerFileLinksToPlainText,
+  composerMathRanges,
   restoreTrailingTokenSpace,
 } from "./composerInlineTokens.ts";
 import { markdownMathRanges } from "./markdownMath.ts";
@@ -56,6 +57,25 @@ describe("collectComposerInlineTokens", () => {
     expect(restoreTrailingTokenSpace("Budget is $50-100k", collectComposerInlineTokens)).toBe(
       "Budget is $50-100k",
     );
+  });
+
+  it("[control:sync-skill-names-52995] reads skills after full-width punctuation or spaces as skills, not as a formula", () => {
+    const sources = (text: string) => collectComposerInlineTokens(text).map(({ source }) => source);
+    expect(sources("请用 $review，$council ")).toEqual(["$review", "$council"]);
+    expect(sources("请用（$review）和（$council） ")).toEqual(["$review", "$council"]);
+    expect(sources("预算$100，$review ")).toEqual(["$review"]);
+    expect(sources("请用 $review\u3000$council ")).toEqual(["$review", "$council"]);
+    const formulas = composerMathRanges(
+      "   （$a + b$）和（$c + d$），$x$，$y$，$（¥z）$",
+      markdownMathRanges,
+    );
+    expect(formulas.map(({ source }) => source)).toEqual([
+      "$a + b$",
+      "$c + d$",
+      "$x$",
+      "$y$",
+      "$（¥z）$",
+    ]);
   });
 
   it("does not convert incomplete trailing tokens", () => {
@@ -198,6 +218,45 @@ describe("collectComposerInlineTokens", () => {
     expect(collectComposerInlineTokens("~~[a.md](a.md)~~ now")).toEqual([
       { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 2, end: 14 },
     ]);
+  });
+
+  it("keeps a skill chip inside bold, italic or strikethrough markers", () => {
+    expect(collectComposerInlineTokens("Look **at $review** now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 10, end: 17 },
+    ]);
+    expect(collectComposerInlineTokens("*$review is new* now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 1, end: 8 },
+    ]);
+    expect(collectComposerInlineTokens("~~$review~~ now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 2, end: 9 },
+    ]);
+  });
+
+  it("does not read an earlier skill through an emphasised one as a formula", () => {
+    for (const text of [
+      "Plain $review ok, italic *$review is new*, strike $review end",
+      "Plain $review ok, italic $review is new, strike ~~$review~~ end",
+    ]) {
+      expect(collectComposerInlineTokens(text).map((token) => token.source)).toEqual([
+        "$review",
+        "$review",
+        "$review",
+      ]);
+    }
+    expect(collectComposerInlineTokens("Sum **$a + b$** now")).toEqual([]);
+  });
+
+  it("reads math once however many emphasised skills follow a stray dollar", () => {
+    let parses = 0;
+    const text = `$review ${"*$review text ".repeat(750)}`;
+    const tokens = collectWithoutMath(text, {
+      findMath: (source) => {
+        parses += 1;
+        return markdownMathRanges(source);
+      },
+    });
+    expect(parses).toBe(1);
+    expect(tokens).toHaveLength(751);
   });
 
   it("keeps a file link chip wrapped in parentheses", () => {
