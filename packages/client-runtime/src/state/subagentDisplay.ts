@@ -1,3 +1,4 @@
+import { graphemePrefix, trimCutPrefix } from "@cocode/shared/String";
 import type {
   ModelSelection,
   OrchestrationV2TurnItemStatus,
@@ -133,15 +134,14 @@ export function subagentDetailPreview(input: {
       if (index === detail.length) break;
       if (compact.length > 0) compact += " ";
     }
-    compact += detail[index];
+    const codePoint = detail.codePointAt(index);
+    if (codePoint === undefined) break;
+    const character = String.fromCodePoint(codePoint);
+    index += character.length - 1;
+    compact += character;
     if (compact.length > 280) {
-      let end = 280;
-      const previous = compact.charCodeAt(end - 1);
-      const next = compact.charCodeAt(end);
-      if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-        end -= 1;
-      }
-      return `${compact.slice(0, end).trimEnd()}…`;
+      const prefix = graphemePrefix(compact, 280);
+      return `${trimCutPrefix(prefix, compact.slice(prefix.length))}…`;
     }
   }
   return compact || null;
