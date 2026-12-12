@@ -680,6 +680,54 @@ describe("document preview contents", () => {
     expect(await styles(malformed)).toEqual([{ css: malformed, media: "" }]);
   });
 
+  const jpeg = Buffer.from(
+    "ffd8ffe000104a46494600010100000100010000ffc0000b080001000101011100ffd9",
+    "hex",
+  );
+  const jpegUrl = `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+
+  it("[control:sync-epub-51489] checks embedded EPUB fonts and images against their bytes", async () => {
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+    const archive = epubArchive(
+      `<img alt="Label" src="data:image/png;charset=utf-8;base64,${png}"/><img alt="Photo" src="${jpegUrl.replace("jpeg", "jpg")}"/><img alt="Generic" src="data:application/octet-stream;base64,${png}"/><img alt="Mismatch" src="data:image/jpg;base64,${png}"/><img alt="Invalid" src="data:application/octet-stream;base64,Zm9v"/><img alt="Cover" src="cover"/><object type="image/jpg" data="cover">Banner</object>`,
+      '<link rel="stylesheet" href="book.css"/>',
+    )
+      .file(
+        "book.opf",
+        '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="cover" media-type="image/jpg"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+      )
+      .file("cover", jpeg)
+      .file(
+        "book.css",
+        '@font-face{src:url("data:application/x-font-woff;charset=utf-8;base64,d09GRgAAAAAAAAAA"),url("data:font/truetype;base64,AAEAAAAAAAAAAAAA"),url("data:application/octet-stream;base64,d09GMgAAAAAAAAAA")}',
+      );
+    const book = await openEpub(archive);
+    const page = await book.page(0);
+    try {
+      expect.soft(page.assets).toHaveLength(4);
+      for (const [i, name] of ["Label", "Photo", "Generic", "Cover", "Banner"].entries()) {
+        expect.soft(page.html).toContain(`alt="${name}" src="${page.assets[Math.min(i, 3)]}"`);
+      }
+      expect.soft(page.html).toContain("MismatchInvalid");
+      expect.soft(page.styles).toEqual([
+        {
+          css: '@font-face{src:url("data:font/woff;base64,d09GRgAAAAAAAAAA"),url("data:font/ttf;base64,AAEAAAAAAAAAAAAA"),url("data:font/woff2;base64,d09GMgAAAAAAAAAA")}',
+          media: "",
+        },
+      ]);
+    } finally {
+      for (const url of page.assets) URL.revokeObjectURL(url);
+    }
+    const image = await book.page(1);
+    try {
+      expect(image.imagePage).toBe(true);
+      expect(image.fixed).toEqual({ width: 1, height: 1 });
+    } finally {
+      for (const url of image.assets) URL.revokeObjectURL(url);
+    }
+  });
+
   it("[control:sync-preview-50399] reads EPUB chapters in spine order and removes active and remote content", async () => {
     const reversedList = '<ol reversed="reversed"><li>First</li><li>Second</li><li>Third</li></ol>';
     const metadata = Buffer.alloc(65_537);

@@ -1,4 +1,5 @@
 import { sha1 } from "@noble/hashes/legacy";
+import { GENERIC_MIME_TYPES } from "@cocode/shared/image";
 import { parseUrl } from "@cocode/shared/url";
 import type JSZip from "jszip";
 import {
@@ -157,7 +158,17 @@ const fontMimeBySignature = new Map([
   ["wOFF", fonts.woff],
   ["wOF2", fonts.woff2],
 ]);
+function imageMime(mime: string | undefined) {
+  return mime?.trim().toLowerCase() === "image/jpg" ? "image/jpeg" : mime;
+}
 const legacyFonts: Record<string, string> = {
+  "application/x-font-opentype": "font/otf",
+  "font/opentype": "font/otf",
+  "application/x-font-ttf": "font/ttf",
+  "application/x-font-truetype": "font/ttf",
+  "font/truetype": "font/ttf",
+  "application/x-font-woff": "font/woff",
+  "application/font-woff2": "font/woff2",
   "application/vnd.ms-opentype": "font/otf",
   "application/font-sfnt": "font/ttf",
   "application/font-woff": "font/woff",
@@ -341,7 +352,7 @@ export async function openEpub(archive: JSZip) {
   >();
   for (const [id, item] of manifest) {
     const path = localPath(archive, rootfile, item.href ?? "");
-    const mime = item["media-type"];
+    const mime = imageMime(item["media-type"]);
     if (path && mime) {
       media.set(path, mime);
       if (
@@ -513,9 +524,10 @@ export async function openEpub(archive: JSZip) {
     }
 
     function embeddedAsset(source: string, kind: "raster" | "font"): string {
-      const header = /^data:([\w.+-]+\/[\w.+-]+)?;base64,/i.exec(source);
+      const header = /^data:([\w.+-]+\/[\w.+-]+)?(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.exec(source);
       if (!header) return "";
-      const declared = header[1]?.toLowerCase();
+      const type = imageMime(header[1]?.toLowerCase());
+      const declared = type && !GENERIC_MIME_TYPES.has(type) ? type : undefined;
       const expectedMime =
         declared && (Object.hasOwn(legacyFonts, declared) ? legacyFonts[declared] : declared);
       if (expectedMime && !Object.values(kind === "font" ? fonts : images).includes(expectedMime))
@@ -791,7 +803,7 @@ export async function openEpub(archive: JSZip) {
       const formTag = namespace === undefined && formTags.has(tag);
       if (tag === "object" && namespace === undefined) {
         const target = localPath(archive, base, node.attrs.data ?? "");
-        const type = node.attrs.type?.trim().toLowerCase();
+        const type = imageMime(node.attrs.type?.trim().toLowerCase());
         const ext = target ? extension(target) : "";
         const imageObject =
           target &&
