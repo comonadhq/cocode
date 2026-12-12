@@ -4,6 +4,7 @@ import { expect, it } from "vite-plus/test";
 
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadRightPanelState } from "../rightPanelStore";
+import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { openSideThread, resolveThreadOpenRoute } from "./sideChatPane";
 
 const environmentId = EnvironmentId.make("environment:test");
@@ -44,7 +45,7 @@ it("routes a side chat to its parent with the side chat tab active", () => {
   ).toBe(mainRef);
 });
 
-it("opens a side thread beside the thread the click was in, or in its place", () => {
+it("[control:sync-panel-routing] opens a side thread beside the thread the click was in, or in its place", () => {
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   const navigated: unknown[] = [];
   const open = (
@@ -67,4 +68,13 @@ it("opens a side thread beside the thread the click was in, or in its place", ()
   expect(open({ threadRef: sideChatRef, panelRef: null, intent: "panel" })).toBe("main");
   expect(navigated).toEqual([sideChatRef, mainRef, elsewhere, sideChatRef]);
   expect(surfaces()).toHaveLength(1);
+
+  const preferences = getClientSettings();
+  using _preferences = { [Symbol.dispose]: () => __setClientSettingsForTests(preferences) };
+  __setClientSettingsForTests({ ...preferences, sideThreadOpenTarget: "main" });
+  const child = scopeThreadRef(environmentId, ThreadId.make("subagent"));
+  expect(open({ threadRef: child, panelRef: mainRef, intent: "primary" })).toBe("main");
+  expect(navigated.at(-1)).toEqual(child);
+  expect(open({ threadRef: child, panelRef: mainRef, intent: "alternate" })).toBe("panel");
+  expect(surfaces().map((surface) => surface.id)).toEqual(["thread:side-chat", "thread:subagent"]);
 });

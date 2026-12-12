@@ -57,7 +57,8 @@
     "apps/mobile/src/lib/threadActivity.test.ts",
     "apps/mobile/src/features/threads/ProviderSubagentBar.test.tsx",
     "packages/client-runtime/src/state/threadSubagents.test.ts",
-    "apps/web/src/components/ChatView.logic.test.ts"
+    "apps/web/src/components/ChatView.logic.test.ts",
+    "apps/web/src/lib/sideChatPane.test.ts"
   ],
   "links": [
     {
@@ -264,7 +265,8 @@
         "sync-panel-voice",
         "sync-panel-core",
         "sync-panel-web",
-        "sync-panel-follow"
+        "sync-panel-follow",
+        "sync-panel-routing"
       ]
     }
   ]
