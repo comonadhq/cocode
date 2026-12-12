@@ -5118,6 +5118,18 @@
     {
       "path": "apps/web/src/worktreeCleanup.ts",
       "obligation": "SYNC-FIX-52039"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.test.ts",
+      "obligation": "SYNC-FIX-52116"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.testkit.ts",
+      "obligation": "SYNC-FIX-52116"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.ts",
+      "obligation": "SYNC-FIX-52116"
     }
   ],
   "domain": {
@@ -5377,7 +5389,8 @@
         "SYNC-FIX-52422",
         "SYNC-FIX-52727",
         "SYNC-FIX-53613",
-        "SYNC-FIX-52039"
+        "SYNC-FIX-52039",
+        "SYNC-FIX-52116"
       ]
     }
   },

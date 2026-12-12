@@ -300,7 +300,8 @@
     "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
     "apps/server/src/entrypoint.test.ts",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
-    "apps/web/src/worktreeCleanup.test.ts"
+    "apps/web/src/worktreeCleanup.test.ts",
+    "apps/server/src/workspace/TaskFolders.test.ts"
   ],
   "links": [
     {
@@ -1601,6 +1602,10 @@
         "sync-fix-52039-descendant",
         "sync-fix-52039-project"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52116",
+      "controls": ["sync-fix-52116"]
     }
   ]
 }

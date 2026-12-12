@@ -427,3 +427,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53613] Highlight scripts inside assignments and arithmetic.
 
 [criterion:SYNC-FIX-52039] Keep worktrees that contain other threads or projects.
+
+[criterion:SYNC-FIX-52116] Keep worktrees that other projects still use.
