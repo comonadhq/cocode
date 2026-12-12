@@ -174,6 +174,20 @@ describe("document preview contents", () => {
     }
   });
 
+  it("[control:sync-rtf-51853] keeps a UTF-8 U+FEFF that starts a formatted run", () => {
+    for (const source of [
+      String.raw`{\rtf1\ansi\ansicpg65001 A{\b \'ef\'bb\'bfB}}`,
+      String.raw`{\rtf1\ansi{\fonttbl{\f0\cpg65001 U;}}\f0 A{\b \'ef\'bb\'bfB}}`,
+      String.raw`{\rtf1\ansi\ansicpg65001{\fonttbl{\f0\fcharset1 U;}}\f0 A{\b \'ef\'bb\'bfB}}`,
+    ]) {
+      const result = openRtf(bytes(source));
+      if (result.type !== "document") throw new Error("Expected document");
+      expect(requirePresent(result.pages[0]).html).toBe(
+        "<p data-rtf-whitespace>A<strong>\uFEFFB</strong></p>",
+      );
+    }
+  });
+
   it("shows RTF footnotes after the page text", () => {
     // LibreOffice Writer marks the footnote destination with \*; Word does not.
     const libreOffice = String.raw`{\rtf1\ansi{\pard The north region}{{\super \chftn{\*\footnote \chftn\pard\plain \s24\fi-340\li340{

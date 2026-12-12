@@ -1070,7 +1070,7 @@
     },
     {
       "criterion": "SYNC-RTF",
-      "controls": ["sync-rtf-50846", "sync-rtf-51667"]
+      "controls": ["sync-rtf-50846", "sync-rtf-51667", "sync-rtf-51853"]
     }
   ]
 }

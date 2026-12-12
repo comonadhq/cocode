@@ -38,7 +38,7 @@ export type RtfDecoder = Pick<InstanceType<typeof TextDecoder>, "decode">;
 
 function decoderFor(label: string | undefined): RtfDecoder | undefined {
   if (!label) return undefined;
-  const decoder = new TextDecoder(label);
+  const decoder = new TextDecoder(label, { ignoreBOM: true });
   if (label !== MAC_CYRILLIC) return decoder;
   return {
     decode: (bytes) =>
