@@ -25,6 +25,7 @@ import {
   workflowRunState,
   workflowStepTime,
   workflowOneLine,
+  workflowSaidStart,
   workflowTriggerLine,
 } from "./workflows.ts";
 
@@ -246,6 +247,16 @@ describe("workflowAgentSummary", () => {
         { label: "surfaces", value: "web, desktop" },
       ],
     });
+  });
+});
+
+describe("workflowSaidStart", () => {
+  it("[control:sync-text-50270] cuts at a paragraph whatever the line endings", () => {
+    const first = "Reproduced on main.";
+    const rest = "The fix normalizes line endings before it splits the reply.";
+    expect(workflowSaidStart(`${first}\n\n${rest}`, 30)).toBe(first);
+    expect(workflowSaidStart(`${first}\r\n\r\n${rest}`, 30)).toBe(first);
+    expect(workflowSaidStart(`${first}\r\r${rest}`, 30)).toBe(first);
   });
 });
 
