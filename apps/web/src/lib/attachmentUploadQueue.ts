@@ -1,12 +1,14 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatFileAttachment,
   type ChatImageAttachment,
   type EnvironmentId,
 } from "@cocode/contracts";
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
+import { fileAttachmentUploadLimit } from "@cocode/client-runtime/connection";
 import { createAttachmentUploadRegistry } from "@cocode/client-runtime/state/attachment-uploads";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import {
@@ -30,11 +32,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
-import { readEnvironmentScope, readPreparedConnection } from "../state/session";
+import { environmentSession, readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
-const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 
 interface AttachmentUploadStore {
   readonly uploadsByImageId: Readonly<Record<string, AttachmentUploadState>>;
@@ -149,9 +151,15 @@ function uploadBytes(input: {
   const xhr = new XMLHttpRequest();
   const done = new Promise<void>((resolve, reject) => {
     xhr.open("POST", input.url, true);
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.timeout = UPLOAD_STALL_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", input.mimeType);
+    const startedAt = performance.now();
+    let bytesSent = 0;
     xhr.upload.addEventListener("progress", (event) => {
+      if (input.file.size > PROVIDER_SEND_TURN_MAX_FILE_BYTES && event.loaded > bytesSent) {
+        bytesSent = event.loaded;
+        xhr.timeout = Math.ceil(performance.now() - startedAt) + UPLOAD_STALL_TIMEOUT_MS;
+      }
       if (event.lengthComputable && event.total > 0) {
         input.onProgress(event.loaded / event.total);
       }
@@ -269,6 +277,27 @@ async function runUpload(job: UploadJob): Promise<void> {
     });
     return;
   }
+  const large = file.size > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+  const routeAcceptsFile = () => {
+    if (!large) return true;
+    const config = appAtomRegistry.get(
+      environmentSession.initialConfigValueAtom(job.environmentId),
+    );
+    const limit = fileAttachmentUploadLimit(
+      config?.environment.capabilities.fileAttachments,
+      readPreparedConnection(job.environmentId),
+    );
+    return limit !== null && file.size <= limit;
+  };
+  const stopForRouteChange = () => {
+    if (job.cancelled || routeAcceptsFile()) return false;
+    cancelAttachmentUpload(job.image.id);
+    if (job.previous) setUploadState(job.image.id, job.previous);
+    else clearUploadState(job.image.id);
+    return true;
+  };
+  if (stopForRouteChange()) return;
+  let stopWatchingRoute = () => {};
   const result = await runAttachmentUploadCycle({
     registry: appAtomRegistry,
     createUploadUrl: attachmentEnvironment.createUploadUrl,
@@ -310,7 +339,10 @@ async function runUpload(job: UploadJob): Promise<void> {
         },
       }),
     onMinted: (attachmentId) => {
-      if (job.cancelled && readEnvironmentScope(job.environmentId, AuthOrchestrationOperateScope)) {
+      if (
+        (job.cancelled || stopForRouteChange()) &&
+        readEnvironmentScope(job.environmentId, AuthOrchestrationOperateScope)
+      ) {
         return "cancel";
       }
       job.attachmentId = attachmentId;
@@ -318,8 +350,14 @@ async function runUpload(job: UploadJob): Promise<void> {
     },
     onTransferStart: (abort) => {
       job.abort = abort;
+      if (large) {
+        stopWatchingRoute = appAtomRegistry.subscribe(
+          environmentSession.preparedConnectionValueAtom(job.environmentId),
+          stopForRouteChange,
+        );
+      }
     },
-  });
+  }).finally(() => stopWatchingRoute());
   job.abort = null;
   if (result.status === "cancelled" || job.cancelled) {
     return;

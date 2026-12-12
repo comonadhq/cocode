@@ -3169,8 +3169,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
-  const resolveFolderTarget = () =>
+  const resolveFolderTarget = (trustSavedLoopback = true) =>
     folderDropTarget({
+      trustSavedLoopback,
       localEnvironmentDisabled: isLocalEnvironmentDisabled(),
       environmentId,
       primaryEnvironmentId,
@@ -3209,10 +3210,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       target,
     });
 
-  const createLocalFileFallbackPathResolver = () =>
-    canUseLocalFileFallback()
-      ? (file: File) => resolveLocalFilePath(file, window.desktopBridge?.getPathForFile)
-      : null;
+  const createLocalFileFallbackPathResolver = () => {
+    if (!canUseLocalFileFallback()) return null;
+    const sharesDisk = resolveFolderTarget(false) !== "remote";
+    return (file: File, replacesUpload: boolean) =>
+      replacesUpload && !sharesDisk
+        ? null
+        : resolveLocalFilePath(file, window.desktopBridge?.getPathForFile);
+  };
 
   const commitLocalFileFallbackPaths = (
     paths: ReadonlyArray<string>,
@@ -3253,13 +3258,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly selection?: { start: number; end: number };
     },
   ) => {
-    if (
-      entries.length === 0 ||
-      !composerMountedRef.current ||
-      attachmentTargetKeyRef.current !== options.originTargetKey
-    ) {
-      return { insertedCount: 0, failedEntries: [] };
-    }
+    const draftLeft = () => ({
+      insertedCount: 0,
+      failedEntries: entries.filter((entry) => "file" in entry),
+      draftLeft: true,
+    });
+    if (!composerMountedRef.current || attachmentTargetKeyRef.current !== options.originTargetKey)
+      return draftLeft();
     const target = resolveFolderTarget();
     if (!canUseLocalFileFallback(target)) {
       return { insertedCount: 0, failedEntries: entries };
@@ -3287,7 +3292,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           !composerMountedRef.current ||
           attachmentTargetKeyRef.current !== options.originTargetKey
         ) {
-          return { insertedCount: 0, failedEntries: [] };
+          return draftLeft();
         }
         const paths = converted.filter((path): path is string => path !== null);
         const failedEntries = entries.filter((_, index) => converted[index] === null);

@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   classifyComposerAttachmentFile,
+  fileAttachmentStagingLimit,
   imagesToAttachBesidePastedText,
   shouldHandleComposerAttachmentPaste,
 } from "./composerAttachmentFiles";
 
 describe("composer attachment files", () => {
+  it("uses a negotiated direct limit and stages only ordinary files before connection", () => {
+    const state = {
+      supportsAttachmentUploads: true,
+      attachmentUploadsCapabilityKnown: true,
+      maxFileAttachmentBytes: 2 * 1024 ** 3,
+    };
+    expect(fileAttachmentStagingLimit(state)).toBe(2_147_483_648);
+    expect(fileAttachmentStagingLimit({ ...state, attachmentUploadsCapabilityKnown: false })).toBe(
+      52_428_800,
+    );
+    expect(fileAttachmentStagingLimit({ ...state, maxFileAttachmentBytes: null })).toBeNull();
+  });
+
   it("keeps previewable images providers cannot accept on the file path", () => {
     expect(classifyComposerAttachmentFile({ name: "diagram.svg", type: "image/svg+xml" })).toBe(
       "file",

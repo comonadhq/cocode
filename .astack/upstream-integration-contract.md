@@ -38,3 +38,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-VOICE] Keep dictation with the original draft. Retain the final frame and cancel recording when disabled. Preserve the selected transcription destination.
 
 [criterion:SYNC-NOTICE] Only a requested launch can queue one notice for its original caller and first run.
+
+[criterion:SYNC-UPLOAD] Web and desktop can upload 2 GiB directly. A relay upload cannot exceed 50 MiB. An invalid file cannot reserve a slot.

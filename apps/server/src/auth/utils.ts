@@ -2,12 +2,18 @@ import type {
   AuthClientMetadata,
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
+  ExecutionEnvironmentCapabilities,
 } from "@cocode/contracts";
+import { PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES } from "@cocode/contracts";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
-import { normalizeHostname } from "@cocode/shared/hostClassification";
+import {
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+  normalizeHostname,
+} from "@cocode/shared/hostClassification";
 import * as Mac from "effect/crypto/Mac";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
@@ -178,6 +184,30 @@ function resolveClientIpAddress(request: AuthRequestMetadata): string | undefine
   }
   const forwarded = normalizeIpAddress(request.headers["x-forwarded-for"]?.split(",").at(-1));
   return forwarded && NodeNet.isIP(forwarded) !== 0 ? forwarded : peer;
+}
+
+export function directUploadCapability(
+  request: AuthRequestMetadata,
+): ExecutionEnvironmentCapabilities["fileAttachments"] {
+  const { headers } = request;
+  if (headers["cf-ray"] !== undefined || headers.forwarded !== undefined) return undefined;
+  const peer = readRemoteAddressFromSource(request.source);
+  if (!peer) return undefined;
+  const local = isLoopbackIpAddress(peer);
+  const forwarded = headers["x-forwarded-for"];
+  const maxUploadBytes = PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
+  if (forwarded !== undefined) {
+    // Tailscale Serve appends its peer to X-Forwarded-For on a loopback connection.
+    const client = normalizeIpAddress(forwarded.split(",").at(-1));
+    if (!local || !client || !NodeNet.isIP(client)) return undefined;
+    return isTailnetHost(client) || isSharedAddressSpaceHost(client)
+      ? { maxUploadBytes }
+      : undefined;
+  }
+  if (local) return { maxUploadBytes };
+  return isTailnetHost(peer) || isSharedAddressSpaceHost(peer)
+    ? { maxUploadBytes, tailscalePeer: true }
+    : undefined;
 }
 
 export function deriveAuthClientMetadata(input: {

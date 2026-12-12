@@ -7,7 +7,13 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ChatAttachmentId } from "@cocode/contracts";
+import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@cocode/contracts";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
+import { layerAttachmentUploadRoute } from "../http.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -22,6 +28,7 @@ import {
 } from "../orchestration-v2/AttachmentClaims.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
+  AvailableUploadSpace,
   deletePendingAttachment,
   issueAttachmentUploadUrl,
   storeAttachmentUpload,
@@ -47,6 +54,98 @@ const uploadInput = {
 } as const;
 
 describe("AttachmentUpload", () => {
+  it.live(
+    "[control:sync-upload] checks the route again when a signed upload arrives and accepts a direct retry",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const services = yield* Layer.build(
+          HttpRouter.serve(layerAttachmentUploadRoute, { disableListenLog: true }).pipe(
+            Layer.provideMerge(NodeHttpServer.layerTest),
+          ),
+        );
+        const client = Context.get(services, HttpClient.HttpClient);
+        const issued = yield* issueAttachmentUploadUrl({
+          type: "file",
+          name: "large.bin",
+          mimeType: "application/octet-stream",
+          sizeBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1,
+        });
+        const request = HttpClientRequest.post(issued.relativeUrl);
+        const relayed = yield* client.execute(
+          request.pipe(
+            HttpClientRequest.setHeader("cf-ray", "relay"),
+            HttpClientRequest.bodyStream(Stream.make(new Uint8Array(1))),
+          ),
+        );
+        expect(relayed.status).toBe(413);
+        expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+        const block = new Uint8Array(1024 ** 2);
+        const direct = yield* client.execute(
+          request.pipe(
+            HttpClientRequest.bodyStream(
+              Stream.fromIterable([
+                ...Array.from({ length: 50 }, () => block),
+                new Uint8Array([42]),
+              ]),
+            ),
+          ),
+        );
+        expect(direct.status).toBe(204);
+        const stored = NodePath.join(config.attachmentsDir, `${issued.attachmentId}.bin`);
+        expect(NodeFS.statSync(stored).size).toBe(52_428_801);
+        yield* deletePendingAttachment(issued.attachmentId);
+        expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect("removes a partial large file on interruption and allows a retry", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const issued = yield* issueAttachmentUploadUrl({
+        type: "file",
+        name: "large.bin",
+        mimeType: "application/octet-stream",
+        sizeBytes: 2 * 1024 ** 3,
+      });
+      const claims = yield* validateAttachmentUploadToken(
+        issued.relativeUrl.slice(ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1),
+      );
+      if (!claims) throw new Error("Expected valid upload claims.");
+      const reading = yield* Deferred.make<void>();
+      const transfer = yield* storeAttachmentUpload(
+        claims,
+        Stream.make(new Uint8Array(1)).pipe(
+          Stream.concat(
+            Stream.fromEffect(Deferred.succeed(reading, undefined)).pipe(
+              Stream.flatMap(() => Stream.never),
+            ),
+          ),
+        ),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([expect.stringMatching(/\.part$/)]);
+      expect(
+        yield* storeAttachmentUpload(claims, Stream.die("Refused uploads must not read the body.")),
+      ).toEqual({
+        ok: false,
+        status: 507,
+        detail: "Not enough disk space for this file.",
+      });
+      yield* Fiber.interrupt(transfer);
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+      expect(yield* storeAttachmentUpload(claims, Stream.make(new Uint8Array(1)))).toEqual({
+        ok: false,
+        status: 400,
+        detail: "Body was 1 bytes, expected 2147483648.",
+      });
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+    }).pipe(
+      Effect.provideService(AvailableUploadSpace, () => Effect.succeed(5 * 1024 ** 3)),
+      Effect.provide(layerTest),
+    ),
+  );
+
   it.effect.each([false, true])(
     "persists and replays immutable uploads (hard links unsupported: %s)",
     (unsupported) =>

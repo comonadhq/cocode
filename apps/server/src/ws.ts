@@ -1,9 +1,11 @@
 import {
   AgentToolsListError,
+  type ExecutionEnvironmentCapabilities,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@cocode/contracts";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import { directUploadCapability } from "./auth/utils.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
@@ -1468,6 +1470,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -1930,7 +1933,16 @@ export const layerWsRpc = (
         });
 
         return {
-          environment,
+          environment:
+            directFileAttachments && environment.capabilities.fileAttachments
+              ? {
+                  ...environment,
+                  capabilities: {
+                    ...environment.capabilities,
+                    fileAttachments: directFileAttachments,
+                  },
+                }
+              : environment,
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
@@ -4036,7 +4048,13 @@ export const layer = Layer.unwrap(
           return httpEffect;
         }).pipe(
           Effect.provide(
-            layerWsRpc(session, serverBrowser, reportProfiles, readSettingsClient(url.value)).pipe(
+            layerWsRpc(
+              session,
+              serverBrowser,
+              reportProfiles,
+              readSettingsClient(url.value),
+              directUploadCapability(request),
+            ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),

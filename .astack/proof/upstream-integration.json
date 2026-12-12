@@ -1838,6 +1838,98 @@
     {
       "path": "apps/server/src/mcp/toolkits/project/tools.ts",
       "obligation": "SYNC-NOTICE"
+    },
+    {
+      "path": "apps/server/src/assets/AttachmentUpload.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/assets/AttachmentUpload.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/auth/utils.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/auth/utils.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/http.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/httpResponseErrorGuard.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/httpResponseErrorGuard.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/input.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/tools.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerAttachmentFiles.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerAttachmentFiles.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/folderDrop.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/folderDrop.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.test.tsx",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/useQueuedRunEdit.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/lib/attachmentUploadQueue.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/lib/attachmentUploadQueue.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/routes.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/routes.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "packages/contracts/src/assets.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "packages/contracts/src/chatAttachment.test.ts",
+      "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "packages/contracts/src/chatAttachment.ts",
+      "obligation": "SYNC-UPLOAD"
     }
   ],
   "domain": {
@@ -1903,7 +1995,8 @@
         "SYNC-COMPACTION",
         "SYNC-GROUP",
         "SYNC-VOICE",
-        "SYNC-NOTICE"
+        "SYNC-NOTICE",
+        "SYNC-UPLOAD"
       ]
     }
   },

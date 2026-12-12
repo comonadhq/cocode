@@ -1,8 +1,10 @@
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@cocode/contracts";
 import { isDevProxiedPath } from "@cocode/shared/devProxy";
 import {
@@ -30,6 +32,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { cast, pipe } from "effect/Function";
 import {
@@ -47,6 +50,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
+import { directUploadCapability } from "./auth/utils.ts";
+import { allowLongUpload } from "./httpResponseErrorGuard.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -613,9 +618,23 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       });
     }
 
-    // Keep the request stream in the route scope until the response is sent.
-    const bodyPull = yield* Stream.toPull(request.stream);
-    const stored = yield* storeAttachmentUpload(claims, Stream.fromPull(Effect.succeed(bodyPull)));
+    const large = claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+    if (large && !directUploadCapability(request)) {
+      return HttpServerResponse.text("This connection accepts files up to 50 MiB.", {
+        status: 413,
+      });
+    }
+
+    const scope = yield* Effect.scope;
+    const stored = yield* storeAttachmentUpload(
+      claims,
+      Stream.fromPull(
+        Effect.suspend(() => {
+          if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+          return Stream.toPull(request.stream);
+        }).pipe(Effect.provideService(Scope.Scope, scope)),
+      ),
+    );
     return stored.ok
       ? HttpServerResponse.empty({ status: 204 })
       : HttpServerResponse.text(stored.detail, { status: stored.status });

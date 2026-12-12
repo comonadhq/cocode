@@ -8,13 +8,19 @@ import {
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  RelayConnectionTarget,
+  SshConnectionTarget,
+} from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabel,
   credentialConnectionId,
   insertRoute,
+  fileAttachmentUploadLimit,
   entryWithRoutes,
   mergeLearnedRoutes,
   routeKeepsItsHost,
@@ -63,6 +69,38 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
+  it("limits uploads to what both the connected server and the current route accept", () => {
+    const local = "http://127.0.0.1:3773/";
+    const base = { environmentId: ENVIRONMENT_ID, label: "Desk" };
+    const primary = new PrimaryConnectionTarget({
+      ...base,
+      httpBaseUrl: local,
+      wsBaseUrl: "ws://127.0.0.1:3773/",
+    });
+    const ssh = new SshConnectionTarget({ ...base, connectionId: "ssh" });
+    const large = { maxUploadBytes: 2 * 1024 ** 3 };
+    const legacy = { maxUploadBytes: 50 * 1024 ** 2 };
+    const limit = (httpBaseUrl: string, target = LAN.target, capability = large) =>
+      fileAttachmentUploadLimit(capability, { target, httpBaseUrl });
+    expect(limit(local, primary)).toBe(2_147_483_648);
+    expect(limit(local, primary, legacy)).toBe(52_428_800);
+    expect(limit(local, primary, { maxUploadBytes: 1024 })).toBe(1024);
+    expect(limit("https://desk.tail1234.ts.net/")).toBe(2_147_483_648);
+    expect(limit("http://100.101.102.103:3773/")).toBe(2_147_483_648);
+    expect(limit("http://[fd7a:115c:a1e0::1]/")).toBe(2_147_483_648);
+    expect(limit("http://192.168.1.10:3773/")).toBe(52_428_800);
+    expect(limit("http://desk:3773/")).toBe(52_428_800);
+    const peer = { ...large, tailscalePeer: true } as const;
+    expect(limit("http://desk:3773/", LAN.target, peer)).toBe(2_147_483_648);
+    expect(limit(local, RELAY.target, peer)).toBe(52_428_800);
+    expect(limit(local, ssh, peer)).toBe(52_428_800);
+    expect(limit(local, primary, { maxUploadBytes: large.maxUploadBytes + 1 })).toBe(2_147_483_648);
+    expect(
+      fileAttachmentUploadLimit(undefined, { target: primary, httpBaseUrl: local }),
+    ).toBeNull();
+    expect(fileAttachmentUploadLimit(large, null)).toBe(52_428_800);
+  });
+
   it("uses the translated label only for HTTPS Tailscale routes", () => {
     expect(connectionRouteLabel(TAILNET, "Tailscale mit HTTPS")).toBe("Tailscale mit HTTPS");
     expect(connectionRouteLabel(TAILNET)).toBe("Tailscale HTTPS");

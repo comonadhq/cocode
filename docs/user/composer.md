@@ -21,7 +21,11 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)** have a limit of 50 MiB each on mobile and over the relay. On web and desktop, you can upload up to 2 GiB per file on this computer or directly over Tailscale. Older servers can set a lower limit.
+
+If a large upload stops after a switch to the relay, reconnect directly to restart it.
+
+Agents receive video attachments as file paths. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos directly to Gemini models.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 

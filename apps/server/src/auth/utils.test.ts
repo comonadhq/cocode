@@ -1,7 +1,34 @@
 import * as Headers from "effect/http/Headers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveAuthClientMetadata, resolveSessionCookieName } from "./utils.ts";
+import {
+  directUploadCapability,
+  deriveAuthClientMetadata,
+  resolveSessionCookieName,
+} from "./utils.ts";
+
+describe("direct upload capability", () => {
+  const direct = { maxUploadBytes: 2 * 1024 ** 3 };
+  const tailnet = { ...direct, tailscalePeer: true };
+  it.each([
+    ["::ffff:127.0.0.1", {}, direct],
+    ["::1", {}, direct],
+    ["100.101.102.103", {}, tailnet],
+    ["fd7a:115c:a1e0::1", {}, tailnet],
+    ["127.0.0.1", { "x-forwarded-for": "100.101.102.103" }, direct],
+    ["127.0.0.1", { "cf-ray": "8f1-SJC" }, undefined],
+    ["127.0.0.1", { "x-forwarded-for": "203.0.113.7" }, undefined],
+    ["127.0.0.1", { "x-forwarded-for": "invalid" }, undefined],
+    ["127.0.0.1", { forwarded: "for=203.0.113.7" }, undefined],
+    ["100.101.102.103", { "x-forwarded-for": "203.0.113.7" }, undefined],
+    ["192.168.1.20", { "x-forwarded-for": "100.101.102.103" }, undefined],
+    ["203.0.113.7", {}, undefined],
+  ] as const)("checks socket %s with headers %j", (remoteAddress, headers, expected) => {
+    expect(
+      directUploadCapability({ headers: Headers.fromInput(headers), source: { remoteAddress } }),
+    ).toEqual(expected);
+  });
+});
 
 describe("deriveAuthClientMetadata", () => {
   it("labels Electron user agents as Electron instead of Chrome", () => {

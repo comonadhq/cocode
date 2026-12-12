@@ -128,7 +128,8 @@ import {
 } from "./preparingComposerImages";
 import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope } from "../../state/session";
+import { fileAttachmentUploadLimit } from "@cocode/client-runtime/connection";
+import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -183,8 +184,10 @@ function liveAttachmentCapabilities(
       files,
       attachmentUploadsCapabilityKnown: config !== null,
       supportsAttachmentUploads,
-      maxFileAttachmentBytes:
-        config?.environment.capabilities.fileAttachments?.maxUploadBytes ?? null,
+      maxFileAttachmentBytes: fileAttachmentUploadLimit(
+        config?.environment.capabilities.fileAttachments,
+        readPreparedConnection(environmentId),
+      ),
     }),
   };
 }

@@ -4,7 +4,12 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@cocode/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@cocode/contracts";
+import {
+  type DesktopSshEnvironmentTarget,
+  type ExecutionEnvironmentCapabilities,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@cocode/contracts";
 import * as Option from "effect/Option";
 
 import {
@@ -15,6 +20,7 @@ import {
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
+  type PreparedConnection,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -121,6 +127,26 @@ function directAddressKind(hostname: string, tailscale = false) {
   if (tailscale || isTailnetHost(hostname)) return "tailnet";
   if (isSharedAddressSpaceHost(hostname)) return "vpn";
   return isPrivateNetworkHost(hostname) ? "lan" : "public";
+}
+
+export function fileAttachmentUploadLimit(
+  advertised: ExecutionEnvironmentCapabilities["fileAttachments"],
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+): number | null {
+  if (!advertised) return null;
+  const ordinary = Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES);
+  if (
+    !connection ||
+    (connection.target._tag !== "PrimaryConnectionTarget" &&
+      connection.target._tag !== "BearerConnectionTarget")
+  )
+    return ordinary;
+  const url = URL.parse(connection.httpBaseUrl);
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return ordinary;
+  const kind = directAddressKind(url.hostname, advertised.tailscalePeer);
+  return kind === "loopback" || kind === "tailnet" || kind === "vpn"
+    ? Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
+    : ordinary;
 }
 
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
