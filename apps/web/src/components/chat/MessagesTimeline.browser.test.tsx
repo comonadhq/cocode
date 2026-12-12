@@ -1,3 +1,6 @@
+import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
+import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
+import { buildFileReviewComment } from "../../reviewCommentContext";
 import { AudioPreview } from "../files/AudioPreview";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -1737,4 +1740,28 @@ it("[control:sync-input-53224] keeps concurrent approvals actionable outside col
   await expect
     .element(screen.getByRole("button", { name: "Open the current tab", exact: true }))
     .toBeVisible();
+});
+
+it("[control:sync-quote-50459-4feb59] shows quoted lines from a patch file in a sent comment", async () => {
+  setup();
+  const lines = "-const retries = 1;\n+const retries = 3;";
+  const comment = reviewCommentContextRecord(
+    buildFileReviewComment({
+      id: "patch",
+      filePath: "patches/fix.diff",
+      startLine: 5,
+      endLine: 6,
+      text: "Is this still needed?",
+      contents: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n" + lines,
+    }),
+  );
+  await using screen = await renderTimeline([
+    message("Please check\n\n" + formatComposerContextReference(comment), {
+      context: { version: 1, records: [comment] },
+    }),
+  ]);
+  await click(screen.button(/^Review comment,/));
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText(comment.text)).toBeVisible();
+  await vi.waitFor(() => expect(dialog.element().textContent).toContain(lines));
 });
