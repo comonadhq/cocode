@@ -364,7 +364,7 @@ const setup = Effect.gen(function* () {
       credentialId: "credential-a",
       endpoint: "http://127.0.0.1:3773/mcp",
       authorizationHeader: "Bearer session-a",
-      tools: agentTools(servers, []),
+      tools: agentTools(servers, [], ["figma"]),
     });
   return { upstream, services, gateway, route, logs, servers };
 });
@@ -418,6 +418,7 @@ it.live("points every agent at the gateway while Labs is on", () =>
     const { route, upstream, gateway } = yield* setup;
     {
       const tools = yield* route();
+      assert.deepEqual(tools.disabledAgentMcpServers, ["figma"]);
       const routed = tools.servers.find((server) => server.name === "logs");
       assert.deepStrictEqual(routed?.transport, {
         type: "http",

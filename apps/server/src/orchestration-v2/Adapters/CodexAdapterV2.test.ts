@@ -67,6 +67,7 @@ import * as Scope from "effect/Scope";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
 import packageJson from "../../../package.json" with { type: "json" };
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@cocode/provider-core/server/ProviderEventLoggers";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
@@ -2946,6 +2947,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         endpoint: "http://127.0.0.1:43123/mcp",
         authorizationHeader: "Bearer secret-codex-token",
         browserToolsAvailable: true,
+        tools: {
+          servers: [],
+          disabledSkills: [],
+          disabledAgentMcpServers: ["absent", "dotted.name", "remote"],
+          fingerprint: "a",
+        },
       });
       const requests: Array<unknown> = [];
       const preamble = codexReplayPreamble({
@@ -3000,6 +3007,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.COCODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.COCODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.remote.enabled": false,
             "mcp_servers.cocode": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
@@ -3042,9 +3050,27 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const emit = (frame: unknown) =>
         Queue.offer(input, new TextEncoder().encode(JSON.stringify(frame) + "\n"));
 
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp"),
+        threadId,
+        providerSessionId: `session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: true,
+        tools: {
+          servers: [],
+          disabledSkills: [],
+          disabledAgentMcpServers: ["off"],
+          fingerprint: "off",
+        },
+      });
+      let unloads = 0;
       let configuredMcpServers: Record<string, unknown> = {
         alpha: { command: "python3" },
         beta: { command: "node" },
+        off: { url: "https://off.example" },
+        other: { url: "https://other.example" },
       };
       let loaded = false;
       let loadedConfig: Record<string, unknown> = {};
@@ -3101,6 +3127,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                     loadConfig(params);
                     return yield* emit({ id: frame.id, result: threadPayload });
                   case "thread/unsubscribe":
+                    unloads += 1;
                     loaded = false;
                     loadedConfig = {};
                     return yield* emit({ id: frame.id, result: { status: "unsubscribed" } });
@@ -3188,11 +3215,24 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         });
 
       yield* turn("attempt-1");
-      configuredMcpServers = { alpha: { command: "python3" } };
+      assert.equal(loadedConfig["mcp_servers.off.enabled"], false);
+      delete configuredMcpServers.other;
       yield* turn("attempt-2");
-
-      assert.equal(turnSeq, 2);
+      assert.equal(unloads, 0);
+      delete configuredMcpServers.off;
+      yield* turn("attempt-3");
+      assert.equal(unloads, 1);
       assert.equal(loadedConfig["mcp_servers.alpha.env.COCODE_THREAD_ID"], threadId);
+      assert.notProperty(loadedConfig, "mcp_servers.off.enabled");
+      configuredMcpServers.beta = { url: "https://beta.example" };
+      yield* turn("attempt-4");
+      assert.notProperty(loadedConfig, "mcp_servers.beta.env.COCODE_THREAD_ID");
+      configuredMcpServers = {};
+      yield* turn("attempt-5");
+      assert.equal(unloads, 3);
+      assert.notProperty(loadedConfig, "mcp_servers.alpha.env.COCODE_THREAD_ID");
+
+      assert.equal(turnSeq, 5);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -4113,6 +4153,21 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             },
           },
+          {
+            type: "emit_inbound",
+            label: "disabled-mcp",
+            frame: {
+              method: "mcpServer/startupStatus/updated",
+              params: {
+                threadId: nativeThreadId,
+                name: "unused_mcp",
+                status: "failed",
+                error:
+                  "The unused_mcp MCP server is not logged in. Run `codex mcp login unused_mcp`.",
+                failureReason: null,
+              },
+            },
+          },
         ];
         const preamble = codexReplayPreamble({
           nativeThreadId,
@@ -4165,6 +4220,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         Effect.provide(
           Layer.mergeAll(
             IdAllocator.layer,
+            ServerSettings.layerTest({ disabledAgentMcpServers: ["unused_mcp"] }),
             McpProviderSessions.layer,
             NodeServices.layer,
             NodeCrypto.layer,
@@ -9635,9 +9691,40 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
             {
               type: "expect_outbound",
-              label: "resume unloaded native thread",
+              label: "read the thread's saved cwd",
               frame: {
                 id: 4,
+                method: "thread/read",
+                params: { threadId: nativeThreadId, includeTurns: false },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "thread's saved cwd",
+              frame: {
+                id: 4,
+                result: { thread: { id: nativeThreadId, cwd: "/weather-project" } },
+              },
+            },
+            {
+              type: "expect_outbound",
+              label: "read that project's MCP servers",
+              frame: {
+                id: 5,
+                method: "config/read",
+                params: { cwd: "/weather-project", includeLayers: false },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "project config",
+              frame: { id: 5, result: { config: {}, origins: {} } },
+            },
+            {
+              type: "expect_outbound",
+              label: "resume unloaded native thread",
+              frame: {
+                id: 6,
                 method: "thread/resume",
                 params: {
                   threadId: nativeThreadId,
@@ -9650,7 +9737,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               type: "emit_inbound",
               label: "native thread resumed",
               frame: {
-                id: 4,
+                id: 6,
                 result: {
                   thread: { id: nativeThreadId, updatedAt: 1782622450 },
                 },
@@ -9660,7 +9747,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               type: "expect_outbound",
               label: "retry MCP resource read",
               frame: {
-                id: 5,
+                id: 7,
                 method: "mcpServer/resource/read",
                 params: {
                   threadId: nativeThreadId,
@@ -9672,15 +9759,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             {
               type: "emit_inbound",
               label: "MCP resource read succeeds",
-              frame: { id: 5, result: resourceResult },
+              frame: { id: 7, result: resourceResult },
             },
           ],
         });
 
         const resumeParams: Array<unknown> = [];
+        const configReads: Array<unknown> = [];
         const harness = yield* makeCodexReplayHarness(transcript, undefined, (method, params) =>
           Effect.sync(() => {
             if (method === "thread/resume") resumeParams.push(params);
+            if (method === "config/read") configReads.push(params);
           }),
         );
         const mcpApps = harness.runtime.mcpApps;
@@ -9699,6 +9788,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(resumeParams.length, 1);
         assert.ok(!Predicate.hasProperty(resumeParams[0], "cwd"), "resume must not send a cwd");
         assert.ok(!Predicate.hasProperty(resumeParams[0], "model"), "resume must not send a model");
+        assert.deepEqual(configReads.at(-1), { cwd: "/weather-project", includeLayers: false });
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -10944,6 +11034,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   id: nativeThreadId,
                   historyMode: "paginated",
                   status: { type: "notLoaded" },
+                  cwd: "/archived-project",
                 },
               },
             },
@@ -10981,7 +11072,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ],
       });
-      const harness = yield* makeCodexReplayHarness(transcript);
+      const configReads: Array<unknown> = [];
+      const harness = yield* makeCodexReplayHarness(transcript, undefined, (method, params) =>
+        Effect.sync(() => {
+          if (method === "config/read") configReads.push(params);
+        }),
+      );
       const now = yield* DateTime.now;
       const firstTurn = codexReplaySourceTurn({
         id: "provider-turn-first",
@@ -11011,6 +11107,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 
       assert.equal(snapshot.providerThread.nativeThreadRef?.nativeId, nativeThreadId);
       assert.deepEqual(snapshot.providerThread.nativeConversationHeadRef, firstTurn.nativeTurnRef);
+      assert.deepEqual(configReads.at(-1), { cwd: "/archived-project", includeLayers: false });
     }).pipe(
       Effect.scoped,
       Effect.provide(

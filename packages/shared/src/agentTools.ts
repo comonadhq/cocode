@@ -1,3 +1,4 @@
+import { canDisableAgentMcpServer } from "@cocode/contracts";
 import type {
   McpServerOAuth,
   ProjectId,
@@ -12,6 +13,17 @@ type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
 export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: string): boolean {
   const lowered = name.toLowerCase();
   return disabledSkills.some((entry) => entry.toLowerCase() === lowered);
+}
+
+export function disabledAgentMcpServers(
+  settings: Pick<
+    ServerSettings,
+    "disabledAgentMcpServers" | "mcpServers" | "projectSettingsOverrides"
+  >,
+): ReadonlyArray<string> {
+  return [...new Set(settings.disabledAgentMcpServers)]
+    .filter((name) => canDisableAgentMcpServer(settings, name))
+    .sort();
 }
 
 function switchesEqual(

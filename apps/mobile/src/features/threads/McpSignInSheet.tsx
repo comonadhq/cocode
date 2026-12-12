@@ -1,3 +1,5 @@
+import type { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
 import {
   type AtomCommandResult,
@@ -13,6 +15,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -30,10 +33,20 @@ export interface McpSignInTarget {
 export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly target: McpSignInTarget;
+  readonly change: ReturnType<typeof agentMcpServerSwitch>;
   readonly onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const { server } = props.target;
+  const { change, environmentId } = props;
+  const canSwitch = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId, change?.input),
+  );
+  const update = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "turn off agent MCP server",
+    reportFailure: false,
+    reportDefect: false,
+  });
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, {
     label: "start MCP sign-in",
     reportFailure: false,
@@ -109,6 +122,13 @@ export function McpSignInSheet(props: {
     else failed(result);
   };
 
+  if (change?.disabled) {
+    return (
+      <Sheet title={`${server} turned off`} onClose={close}>
+        <Button label="Close" onPress={close} />
+      </Sheet>
+    );
+  }
   return (
     <Sheet title={`Sign in to ${server}`} onClose={close}>
       <ScrollView
@@ -117,6 +137,7 @@ export function McpSignInSheet(props: {
         contentContainerClassName="gap-5 p-5"
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
           Approve access in your browser. It then opens a page that may not load: copy that page's
@@ -163,6 +184,29 @@ export function McpSignInSheet(props: {
             onPress={() => void finish()}
             fullWidth
           />
+        ) : null}
+        {change !== null && canSwitch && url === null ? (
+          <>
+            <Button
+              label="Turn off"
+              accessibilityLabel={`Turn off ${server} for agents in CoCode`}
+              tone="secondary"
+              disabled={busy || change.lockedReason !== undefined}
+              onPress={async () => {
+                setBusy(true);
+                setError(null);
+                const result = await update({ environmentId, input: change.input });
+                if (closed.current) return;
+                setBusy(false);
+                if (result._tag === "Success") close();
+                else failed(result);
+              }}
+              fullWidth
+            />
+            {change.lockedReason ? (
+              <Text className="text-sm text-foreground-muted">{change.lockedReason}</Text>
+            ) : null}
+          </>
         ) : null}
         <Button label="Cancel" tone="secondary" onPress={close} fullWidth />
       </ScrollView>

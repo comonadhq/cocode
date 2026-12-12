@@ -886,6 +886,7 @@ function runBrowserAccessScenario(input: {
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly settingsUnreadable?: boolean;
+  readonly disabledAgentMcpServers?: ReadonlyArray<string>;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
   readonly projectMcpServers?: McpServerProjectOverrides;
 }) {
@@ -943,6 +944,7 @@ function runBrowserAccessScenario(input: {
             : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+              disabledAgentMcpServers: input.disabledAgentMcpServers ?? [],
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
               ...(input.enableAgentDeviceAccess === undefined
                 ? {}
@@ -2440,6 +2442,19 @@ it.effect(
     }),
 );
 
+it.effect("ProviderSessionManagerV2 keeps agent MCP servers off if the thread cannot be read", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      createThread: false,
+      disabledAgentMcpServers: ["figma"],
+    });
+    assert.equal(captured?.browserToolsAvailable, false);
+    assert.deepEqual(captured?.tools?.disabledAgentMcpServers, ["figma"]);
+  }),
+);
+
 it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", () =>
   Effect.gen(function* () {
     const captured = yield* runBrowserAccessScenario({
@@ -2458,6 +2473,7 @@ it.effect(
       const captured = yield* runBrowserAccessScenario({
         enableAgentBrowserAccess: true,
         projectOverride: true,
+        disabledAgentMcpServers: ["figma"],
         mcpServers: {
           linear: {
             enabled: true,
@@ -2484,6 +2500,7 @@ it.effect(
         // No login shell to read on Windows, so only the environment counts.
         Effect.provideService(HostProcess.Platform, "win32"),
       );
+      assert.deepEqual(captured?.tools?.disabledAgentMcpServers, ["figma"]);
       assert.deepEqual(captured?.tools?.servers, [
         {
           name: "linear",

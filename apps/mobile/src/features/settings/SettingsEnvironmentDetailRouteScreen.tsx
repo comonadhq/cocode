@@ -11,6 +11,8 @@ import {
   type EnvironmentId,
   type ServerProvider,
 } from "@cocode/contracts";
+import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { disabledAgentMcpServers } from "@cocode/shared/agentTools";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { sessionPermissionsUnavailableMessage } from "@cocode/shared/authScopeOptions";
@@ -116,6 +118,10 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const supportUrl = managedPolicy?.supportUrl;
   const updatesDenial = managedUpdatesDenial(managedPolicy);
   const connectDeviceApproval = connectDeviceApprovalSetting(config);
+  const serversOff =
+    canManageProviders && config?.environment.capabilities.agentMcpServerSwitch
+      ? disabledAgentMcpServers(config.settings)
+      : [];
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -389,6 +395,34 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
+                {serversOff.length > 0 ? (
+                  <SettingsSection title="Tools">
+                    {serversOff.map((server) => {
+                      const change = agentMcpServerSwitch(config, server);
+                      if (!change?.disabled) return null;
+                      const key = `mcp:${server}`;
+                      return (
+                        <SettingsActionRow
+                          key={server}
+                          label={`Turn ${server} back on for agents in CoCode`}
+                          description={change.lockedReason ?? "MCP server"}
+                          disabled={busy || !canWriteSettings || change.lockedReason !== undefined}
+                          loading={pending === key}
+                          onPress={() =>
+                            void run(key, async () => {
+                              const result = await updateSettings({
+                                environmentId,
+                                input: change.input,
+                              });
+                              if (AsyncResult.isFailure(result))
+                                throw squashAtomCommandFailure(result);
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title="Providers">
                   <SettingsActionRow
                     icon="arrow.clockwise"

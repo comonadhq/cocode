@@ -2958,17 +2958,25 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_COCODE_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(tools.disabledSkills.length === 0
+    ...(tools.disabledSkills.length === 0 && !tools.disabledAgentMcpServers?.length
       ? {}
       : {
-          // The flag-settings layer outranks the user's and project's
-          // settings files, so an "off" here hides the skill from both the
-          // model and the slash menu whatever those files say.
           sdkSettings: {
-            skillOverrides: Object.fromEntries(
-              tools.disabledSkills.map((name) => [name, "off" as const]),
-            ),
-          },
+            ...(tools.disabledSkills.length === 0
+              ? {}
+              : {
+                  skillOverrides: Object.fromEntries(
+                    tools.disabledSkills.map((name) => [name, "off" as const]),
+                  ),
+                }),
+            ...(tools.disabledAgentMcpServers === undefined
+              ? {}
+              : {
+                  deniedMcpServers: tools.disabledAgentMcpServers.map((serverName) => ({
+                    serverName,
+                  })),
+                }),
+          } satisfies ClaudeSdkSettings,
         }),
   };
 }
@@ -4044,8 +4052,7 @@ function claudeSdkLaunchArgSettings(settings: ClaudeSdkSettings): ClaudeSdkSetti
     : (claudeSdkBypassSettings(decoded.value) as ClaudeSdkSettings);
 }
 
-/** --settings with the thread's skill switches on top: a skill either one turns off stays off. */
-function withThreadSkillSettings(
+function withThreadToolSettings(
   launch: ClaudeSdkSettings | undefined,
   thread: ClaudeSdkSettings | undefined,
 ): ClaudeSdkSettings | undefined {
@@ -4054,6 +4061,11 @@ function withThreadSkillSettings(
     ...launch,
     ...thread,
     skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
+    ...(thread.deniedMcpServers === undefined
+      ? {}
+      : {
+          deniedMcpServers: [...(launch.deniedMcpServers ?? []), ...thread.deniedMcpServers],
+        }),
   };
 }
 
@@ -9815,6 +9827,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             )
               continue;
             if (announcedMcpSignIns.has(key)) continue;
+            if (yield* ServerSettings.agentMcpServerDisabled(serverSettings, status.name)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
             const now = yield* DateTime.now;
@@ -14716,7 +14729,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
-          const sdkSettings = withThreadSkillSettings(
+          const sdkSettings = withThreadToolSettings(
             launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings),

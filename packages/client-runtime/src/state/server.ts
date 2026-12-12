@@ -1,4 +1,6 @@
 import {
+  canDisableAgentMcpServer,
+  isManagedSettingPath,
   type DesktopUpdateChannel,
   type EnvironmentId,
   type ProviderInstanceId,
@@ -898,6 +900,25 @@ const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
       ? Effect.void
       : baseUsageSummaryPersistence.save(environmentId, key, value),
 };
+
+export function agentMcpServerSwitch(config: ServerConfig | null, server: string) {
+  if (
+    config?.environment.capabilities.agentMcpServerSwitch !== true ||
+    !canDisableAgentMcpServer(config.settings, server)
+  )
+    return null;
+  const disabled = config.settings.disabledAgentMcpServers.includes(server);
+  const policy = config.managedPolicy;
+  const lockedReason =
+    policy && isManagedSettingPath(policy, "disabledAgentMcpServers")
+      ? `Managed by ${policy.organization}.`
+      : undefined;
+  return {
+    disabled,
+    lockedReason,
+    input: { patch: { setAgentMcpServerDisabled: { server, disabled: !disabled } } },
+  };
+}
 
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<

@@ -103,7 +103,8 @@
     "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
     "apps/server/src/preview/ServerBrowser.test.ts",
     "apps/server/src/preview/ServerBrowserPage.test.ts",
-    "scripts/whats-new-clip.test.ts"
+    "scripts/whats-new-clip.test.ts",
+    "apps/server/src/mcp/resolveAgentTools.test.ts"
   ],
   "links": [
     {
@@ -427,6 +428,10 @@
         "sync-clip-52993-ca0db8",
         "sync-clip-52993-a79f39"
       ]
+    },
+    {
+      "criterion": "SYNC-MCP-SWITCH",
+      "controls": ["sync-mcp-switch-52997"]
     }
   ]
 }

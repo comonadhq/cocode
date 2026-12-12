@@ -32,6 +32,10 @@ const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   "cocode-direct",
 ]);
 
+export const AgentMcpServerSwitchName = TrimmedNonEmptyString.check(
+  Schema.makeFilter((name: string) => !name.includes(".") && !RESERVED_MCP_SERVER_NAMES.has(name)),
+);
+
 export const McpServerName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(MCP_SERVER_NAME_MAX_CHARS),
   Schema.isPattern(MCP_SERVER_NAME_PATTERN),

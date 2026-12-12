@@ -69,6 +69,7 @@ import {
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
 import {
+  AgentMcpServerSwitchName,
   DisabledSkills,
   DisabledSkillsProjectOverride,
   McpServerConfig,
@@ -1681,10 +1682,27 @@ export const ServerSettings = Schema.Struct({
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   /** MCP servers CoCode adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  /** Skill names hidden from every agent on this environment. */
+  disabledAgentMcpServers: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
+
+const isSwitchableName = Schema.is(AgentMcpServerSwitchName);
+
+export function canDisableAgentMcpServer(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+  name: string,
+): boolean {
+  return (
+    isSwitchableName(name) &&
+    !Object.hasOwn(settings.mcpServers, name) &&
+    !Object.values(settings.projectSettingsOverrides).some(
+      (project) => project.mcpServers?.[name]?.transport !== undefined,
+    )
+  );
+}
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
@@ -2085,6 +2103,12 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  setAgentMcpServerDisabled: Schema.optionalKey(
+    Schema.Struct({
+      server: AgentMcpServerSwitchName,
+      disabled: Schema.Boolean,
+    }),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2132,7 +2156,8 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  if (containsSecretReference(patch)) changesProviders = true;
+  if (patch.setAgentMcpServerDisabled !== undefined || containsSecretReference(patch))
+    changesProviders = true;
   // A project's own server is a command too. Switching an inherited one on or off is a setting.
   if (
     Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>

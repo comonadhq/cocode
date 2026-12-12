@@ -3406,6 +3406,78 @@
     {
       "path": "scripts/whats-new-clip.ts",
       "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/McpSignInSheet.tsx",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-work-log.tsx",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/mcp/McpGateway.test.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/mcp/McpGateway.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/mcp/resolveAgentTools.test.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/mcp/resolveAgentTools.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/serverSettings.test.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/server/src/serverSettings.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/web/src/components/chat/McpSignInAction.browser.test.tsx",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/web/src/components/chat/McpSignInAction.tsx",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "docs/user/tools.md",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "packages/contracts/src/agentTools.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "packages/provider-core/src/server/mcpSession.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "packages/shared/src/agentTools.ts",
+      "obligation": "SYNC-MCP-SWITCH"
+    },
+    {
+      "path": "packages/shared/src/serverSettings.ts",
+      "obligation": "SYNC-MCP-SWITCH"
     }
   ],
   "domain": {
@@ -3495,7 +3567,8 @@
         "SYNC-DIFF",
         "SYNC-TERMINAL",
         "SYNC-QUOTE",
-        "SYNC-CLIP"
+        "SYNC-CLIP",
+        "SYNC-MCP-SWITCH"
       ]
     }
   },

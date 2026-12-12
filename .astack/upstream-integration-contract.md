@@ -86,3 +86,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-QUOTE] Quote the selected source and preserve text, line endings and language without interpreting a patch as a diff.
 
 [criterion:SYNC-CLIP] Match cursor coordinates to the recorded page. Keep the original recording and any existing output on failure.
+
+[criterion:SYNC-MCP-SWITCH] An authorized user can turn off and restore an agent server. Managed and built-in servers retain their controls.

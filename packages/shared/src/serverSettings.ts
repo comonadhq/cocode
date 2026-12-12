@@ -1,5 +1,6 @@
 import type { ModelPreferences } from "@cocode/contracts/settings";
 import {
+  canDisableAgentMcpServer,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -405,6 +406,7 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    setAgentMcpServerDisabled,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -412,6 +414,14 @@ export function applyServerSettingsPatch(
     projectScriptOverrides: _legacyScripts,
     ...patchForMerge
   } = patch;
+  let disabledAgentMcpServers = current.disabledAgentMcpServers;
+  if (setAgentMcpServerDisabled !== undefined) {
+    const { server, disabled } = setAgentMcpServerDisabled;
+    const names = new Set(disabledAgentMcpServers);
+    if (!disabled) names.delete(server);
+    else if (canDisableAgentMcpServer(current, server)) names.add(server);
+    disabledAgentMcpServers = [...names];
+  }
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -645,6 +655,7 @@ export function applyServerSettingsPatch(
     ...(mcpServersPatch !== undefined
       ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
       : {}),
+    disabledAgentMcpServers,
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }

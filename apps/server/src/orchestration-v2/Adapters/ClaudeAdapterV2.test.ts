@@ -86,6 +86,7 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import { COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@cocode/provider-core/server/orchestrationInstructions";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -621,6 +622,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
           },
         ],
         disabledSkills: ["grill-me"],
+        disabledAgentMcpServers: ["figma"],
         fingerprint: "a",
       },
     };
@@ -647,7 +649,10 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         },
         ...COCODE_MCP_SERVERS,
       },
-      sdkSettings: { skillOverrides: { "grill-me": "off" } },
+      sdkSettings: {
+        skillOverrides: { "grill-me": "off" },
+        deniedMcpServers: [{ serverName: "figma" }],
+      },
     });
 
     const initialKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides);
@@ -7222,6 +7227,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const harness = yield* makeWakeHarnessWithOptions({
         mcp: {
           mcpServerStatus: Effect.succeed([
+            { name: "unused_mcp", status: "needs-auth" },
             { name: "linear", status: "needs-auth" },
             { name: "claude.ai Gmail", status: "needs-auth", scope: "claudeai" },
             { name: "docs", status: "connected" },
@@ -7272,6 +7278,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       Effect.provide(
         Layer.mergeAll(
           IdAllocator.layer,
+          ServerSettings.layerTest({ disabledAgentMcpServers: ["unused_mcp"] }),
           McpProviderSessions.layer,
           NodeServices.layer,
           NodeCrypto.layer,

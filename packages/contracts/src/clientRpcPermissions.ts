@@ -19,7 +19,11 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { PreviewClearProfileInput } from "./preview.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { containsSecretReference } from "./settingsSecretValue.ts";
-import { ListTextGeneratorModelsInput } from "./settings.ts";
+import {
+  ListTextGeneratorModelsInput,
+  requiredScopesForServerSettingsPatch,
+  ServerSettingsPatch,
+} from "./settings.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -141,6 +145,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const isAgentMcpServerUpdate = Schema.is(
+  Schema.Struct({
+    patch: Schema.Struct({
+      setAgentMcpServerDisabled: ServerSettingsPatch.fields.setAgentMcpServerDisabled.schema,
+    }),
+  }),
+);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
@@ -152,6 +163,9 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.serverUpdateSettings && isAgentMcpServerUpdate(input)) {
+    return requiredScopesForServerSettingsPatch(input.patch);
+  }
   if (method === WS_METHODS.previewStageExtension && input !== undefined) {
     const payload = decodeStageExtension(input);
     if (payload.source.kind === "unpacked") {

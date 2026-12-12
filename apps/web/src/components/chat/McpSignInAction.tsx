@@ -1,11 +1,14 @@
+import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { type KeyboardEvent } from "react";
 
 import { formatEnvironmentQueryError } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ManagedControl } from "../ManagedPolicy";
 import { InlineButton } from "../ui/button";
 import { useMcpSignInDialog } from "./McpSignInDialog";
 
@@ -34,6 +37,12 @@ export function McpSignInAction({
   const signedIn = useAtomValue(
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
   );
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const change = agentMcpServerSwitch(config, server);
+  const canSwitch = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId, change?.input),
+  );
+  const update = useAtomCommand(serverEnvironment.updateSettings);
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
   const input = { threadId, providerThreadId, server };
@@ -60,17 +69,38 @@ export function McpSignInAction({
         <span className="shrink-0 text-sm text-success-foreground">
           <T>Signed in</T>
         </span>
+      ) : change?.disabled ? (
+        <span className="shrink-0 text-sm text-muted-foreground">
+          <T>Turned off</T>
+        </span>
       ) : (
-        <InlineButton
-          aria-label={gt("Sign in to {server}", { server })}
-          onClick={(event) => {
-            event.stopPropagation();
-            void begin();
-          }}
-          onKeyDown={stopRowToggle}
-        >
-          <T>Sign in</T>
-        </InlineButton>
+        <>
+          <InlineButton
+            aria-label={gt("Sign in to {server}", { server })}
+            onClick={(event) => {
+              event.stopPropagation();
+              void begin();
+            }}
+            onKeyDown={stopRowToggle}
+          >
+            <T>Sign in</T>
+          </InlineButton>
+          {change !== null && canSwitch ? (
+            <ManagedControl reason={change.lockedReason}>
+              <InlineButton
+                aria-label={gt("Turn off {server} for agents in CoCode", { server })}
+                disabled={change.lockedReason !== undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void update({ environmentId, input: change.input });
+                }}
+                onKeyDown={stopRowToggle}
+              >
+                <T>Turn off</T>
+              </InlineButton>
+            </ManagedControl>
+          ) : null}
+        </>
       )}
       {dialog}
     </>

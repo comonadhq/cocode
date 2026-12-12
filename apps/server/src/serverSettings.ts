@@ -1,4 +1,5 @@
 import {
+  canDisableAgentMcpServer,
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
   type McpServerProjectOverride,
@@ -1429,7 +1430,13 @@ const make = Effect.gen(function* () {
           current,
           withoutRedirectedSecrets(current, yield* update(current)),
         );
-        const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
+        const vetted = managed.vetWrite(
+          current,
+          yield* normalizeServerSettings(updated),
+          patch.setAgentMcpServerDisabled === undefined
+            ? patch
+            : { ...patch, disabledAgentMcpServers: updated.disabledAgentMcpServers },
+        );
         if (vetted._tag === "Locked") {
           return yield* new ServerSettingsError({
             settingsPath,
@@ -1677,3 +1684,18 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ServerSettingsService, make);
+
+export const agentMcpServerDisabled = Effect.fn("ServerSettings.agentMcpServerDisabled")(function* (
+  settings: Option.Option<ServerSettingsService["Service"]>,
+  server: string,
+) {
+  if (Option.isNone(settings)) return false;
+  return yield* settings.value.getSettings.pipe(
+    Effect.map(
+      (current) =>
+        current.disabledAgentMcpServers.includes(server) &&
+        canDisableAgentMcpServer(current, server),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+});

@@ -48,6 +48,7 @@ import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type EnvironmentId,
   type RunId,
+  type ServerConfig,
   type ThreadId,
   type ToolActivityIcon,
 } from "@cocode/contracts";
@@ -55,6 +56,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@cocode/shared/favicon";
@@ -877,6 +880,7 @@ function HighlightedCodeText({
 
 // Rows that aren't sign-in notices read this, so every row reads an atom.
 const NOT_SIGNED_IN = Atom.make(false);
+const NO_MCP_CONFIG = Atom.make<ServerConfig | null>(null);
 
 const ThreadWorkLogRow = function ThreadWorkLogRow(
   props: Omit<
@@ -911,6 +915,16 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         })
       : NOT_SIGNED_IN,
   );
+  const agentServer =
+    signInNotice.type === "system_notice" && !signInNotice.mcpSignIn?.requested
+      ? signInNotice.mcpSignIn?.server
+      : undefined;
+  const noticeConfig = useAtomValue(
+    agentServer === undefined
+      ? NO_MCP_CONFIG
+      : serverEnvironment.configValueAtom(props.environmentId),
+  );
+  const change = agentServer === undefined ? null : agentMcpServerSwitch(noticeConfig, agentServer);
   const streamsOutput =
     useCommandOutputStreaming(props.environmentId) &&
     row.projectedItem.item.type === "command_execution";
@@ -1025,8 +1039,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           server: notice.mcpSignIn.server,
         }
       : null;
-  // Signed in, the notice is an ordinary row again.
-  const opensMcpSignIn = mcpSignInTarget !== null && !mcpSignedIn;
+  const opensMcpSignIn = mcpSignInTarget !== null && !mcpSignedIn && !change?.disabled;
   // A sign-in notice opens its sheet instead; a nested button would be out of VoiceOver's reach.
   const canExpand = row.canExpand && notifiedSubagentThreadId === undefined && !opensMcpSignIn;
   const reasoning = row.projectedItem.item.type === "reasoning" ? row.projectedItem.item : null;
@@ -1111,9 +1124,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         accessibilityLabel={
           failed
             ? `${accessiblePreview}, tool call failed`
-            : mcpSignInTarget !== null && mcpSignedIn
-              ? `${accessiblePreview}, signed in`
-              : accessiblePreview
+            : mcpSignInTarget !== null && change?.disabled
+              ? `${accessiblePreview}, turned off`
+              : mcpSignInTarget !== null && mcpSignedIn
+                ? `${accessiblePreview}, signed in`
+                : accessiblePreview
         }
         accessibilityHint={
           notifiedSubagentThreadId !== undefined
@@ -1210,10 +1225,14 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             <Text
               className={cn(
                 "pr-1 font-cocode-medium text-sm",
-                mcpSignedIn ? "text-adaptive-emerald-600-400" : "text-primary",
+                change?.disabled
+                  ? "text-foreground-muted"
+                  : mcpSignedIn
+                    ? "text-adaptive-emerald-600-400"
+                    : "text-primary",
               )}
             >
-              {mcpSignedIn ? "Signed in" : "Sign in"}
+              {change?.disabled ? "Turned off" : mcpSignedIn ? "Signed in" : "Sign in"}
             </Text>
           ) : null}
           {failed && toolIcon !== undefined ? (
@@ -1246,6 +1265,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         <McpSignInSheet
           environmentId={props.environmentId}
           target={mcpSignInTarget}
+          change={change}
           onClose={() => setMcpSignInOpen(false)}
         />
       ) : null}

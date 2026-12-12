@@ -1,3 +1,4 @@
+import { disabledAgentMcpServers } from "@cocode/shared/agentTools";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
@@ -17,6 +18,7 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   type RunId,
+  type ServerSettings as ServerSettingsValue,
   ThreadId,
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
@@ -533,7 +535,7 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills);
+        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -570,8 +572,10 @@ export const layerWithOptions = (
               configuredTools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
               gatewayEnabled: false,
             };
+          let settingsRead: ServerSettingsValue | undefined;
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
+            settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
             const configuredTools = resolveAgentTools(
               settings,
@@ -619,9 +623,11 @@ export const layerWithOptions = (
                   "Could not resolve agent access; withholding browser, device and user MCP servers.",
                   { threadId, cause },
                 );
-                // Servers can be withheld, but skills belong to the provider: every skill still
-                // known to be off stays off.
-                const lastKnown = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
+                const lastTools = (yield* mcpSessions.read(threadId))?.tools;
+                const serversOff =
+                  settingsRead === undefined
+                    ? lastTools?.disabledAgentMcpServers
+                    : disabledAgentMcpServers(settingsRead);
                 const threadOff = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) =>
                     Object.entries(thread.toolOverrides?.skills ?? {}).flatMap(([name, on]) =>
@@ -633,7 +639,11 @@ export const layerWithOptions = (
                 return {
                   browser: false,
                   device: false,
-                  tools: agentTools([], [...lastKnown, ...threadOff]),
+                  tools: agentTools(
+                    [],
+                    [...(lastTools?.disabledSkills ?? []), ...threadOff],
+                    serversOff,
+                  ),
                   configuredTools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
                   gatewayEnabled: false,
                 };
