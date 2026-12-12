@@ -62,6 +62,10 @@ With unchanged inputs, `selectParts` accepts shipped prerequisites and omits the
 - Record `key`, `input`, `requires`, `kind`, `reason` and `evidence` per decision. Cite the owner choice and verification artifact.
   Use `import`, `adapt`, `covered`, `skip` or `defer`. State when to reconsider a deferral.
   Compare input digests before reuse. Recheck changed dependencies, policy, migrations and downstream callers.
+- During an audit, mark unresolved parts with `kind: "defer"` and `review: "pending"`.
+  Keep these parts out of the draft. Resolve each review before you request release approval.
+  Remove the review field only after you record the disposition and its reason.
+  An approved deferral stays in `remainingParts`. A pending review blocks `selectionDigest`.
 - Call `selectParts(parts, decisions)`. Resolve every error before you apply changes. A returned path permits only the approved hunks.
   Compare the result with the reviewed behavior list. Reject unapproved edits within an accepted file.
 

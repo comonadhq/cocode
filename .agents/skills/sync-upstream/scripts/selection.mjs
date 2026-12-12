@@ -156,6 +156,7 @@ export function selectionDigest(decisions) {
   for (const key of [...choices.keys()].sort()) {
     const choice = choices.get(key);
     checkDecision(choice);
+    if (choice.review === "pending") throw new Error("pending review " + key);
     entries.push([key, choice.input, choice.kind, choice.requires]);
   }
   return digest(JSON.stringify(entries));
@@ -185,6 +186,8 @@ function indexParts(parts) {
 }
 
 function checkDecision(choice) {
+  if (choice.review !== undefined && (choice.review !== "pending" || choice.kind !== "defer"))
+    throw new Error("invalid review " + choice.key);
   if (
     choice.shippedIn !== undefined &&
     (!selected.has(choice.kind) || !revision.test(choice.shippedIn))

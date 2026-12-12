@@ -368,6 +368,23 @@ TestRunner.test(
       () => resumeRelease(final, [...receipts, { ...checks[0], artifact: digest("modelCatalog") }]),
       /mismatch/,
     );
+    const pending = [choices[0], { ...decision(nitro, "defer"), review: "pending" }, choices[2]];
+    NodeAssert.deepEqual(selectParts(parts, pending), [ios, later]);
+    NodeAssert.throws(
+      () => selectParts(parts, [{ ...choices[0], review: "pending" }, ...choices.slice(1)]),
+      /invalid review/,
+    );
+    NodeAssert.throws(() => selectionDigest(pending), /pending review/);
+    NodeAssert.throws(() => recordShipment(parts, pending, release, receipts), /pending review/);
+    const deferred = [choices[0], decision(nitro, "defer"), choices[2]];
+    const approved = selectionDigest(deferred);
+    const partial = recordShipment(
+      parts,
+      deferred,
+      { ...release, selection: approved },
+      receipts.map((receipt) => ({ ...receipt, selection: approved })),
+    );
+    NodeAssert.deepEqual(remainingParts(partial), [deferred[1]]);
     const revised = [choices[0], decision(nitro, "adapt"), choices[2]];
     NodeAssert.throws(() => recordShipment(parts, revised, release, receipts), /selection/);
     NodeAssert.throws(

@@ -6,6 +6,7 @@ The selection relation compares the expected parts with the actual decisions by 
 The vendor check `findTrackingViolations` maps the selected files to a list of findings.
 
 [criterion:SYNC-RELEASE] A part can ship only after all required receipts match the approved release.
+A draft with pending reviews cannot receive a release digest.
 A later exception cannot close a deferred sibling. A stale record cannot overwrite a newer record.
 
 [criterion:SYNC-INSTALLED] The installed registry retains its order, names and file digests.
