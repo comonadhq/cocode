@@ -23,6 +23,9 @@ describe("commandProgramName", () => {
     ["bash -c $'\\x6e\\160m test'", "npm"],
     ['powershell -NoP -exec bypass -c "git status"', "git"],
     ["cmd /c env FOO=1 git status", "git"],
+    ['powershell -Command ".venv\\Scripts\\python.exe -m pytest"', "python.exe"],
+    ['cmd /c "node_modules\\.bin\\vitest run"', "vitest"],
+    ["my\\tool --version", "mytool"],
     ["cmd /c bash -lc 'git status'", "git"],
     ["pwsh -NoProfile -Command Start-Process -FilePath git", "git"],
     ['powershell -Command "git;pwd" > out.txt', "git"],
@@ -154,6 +157,14 @@ describe("commandProgramName", () => {
     "sudo --preserve-env=PATH",
   ])("does not treat shell lookup and commandless wrapper forms as executions: %s", (command) => {
     expect(commandProgramName(command)).toBeNull();
+  });
+
+  it.each([
+    [".venv\\Scripts\\python.exe -m pytest", "python.exe"],
+    ["cd repo && node_modules\\.bin\\vitest run", "vitest"],
+    ["bash -c 'my\\tool --version'", "mytool"],
+  ])("uses Windows paths on a Windows host unless a shell overrides it: %s", (input, program) => {
+    expect(commandProgramName(input, true)).toBe(program);
   });
 
   it("uses the command after leading shell comments", () => {

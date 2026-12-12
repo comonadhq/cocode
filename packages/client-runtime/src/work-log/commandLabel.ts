@@ -1,5 +1,5 @@
 type CommandWrapper = "env" | "sudo";
-type CommandProgramContext = "exec" | "shell";
+type CommandProgramContext = "exec" | "shell" | "windows";
 
 const MAX_COMMAND_SEGMENTS = 64;
 
@@ -1062,7 +1062,7 @@ function windowsShellPayloadProgramName(
         : firstToken;
     const command =
       remainingCommand && separator ? `${payload} ${separator} ${remainingCommand}` : payload;
-    return commandProgramNameInternal(command, depth + 1, "shell", segmentsRemaining);
+    return commandProgramNameInternal(command, depth + 1, "windows", segmentsRemaining);
   };
 
   if (shell === "cmd" || shell === "cmd.exe") {
@@ -1341,9 +1341,13 @@ function parseCommandProgramName(
     segmentsRemaining,
   );
   if (powerShellAssignment.matched) return powerShellAssignment.program;
-  const windowsPath = commandSplit.firstCommand.match(
-    /^\s*((?:\.{1,2}|%[A-Za-z_][A-Za-z0-9_]*%|\$env:[A-Za-z_][A-Za-z0-9_]*)\\\S+)/iu,
-  )?.[1];
+  const windowsPath =
+    commandSplit.firstCommand.match(
+      /^\s*((?:\.{1,2}|%[A-Za-z_][A-Za-z0-9_]*%|\$env:[A-Za-z_][A-Za-z0-9_]*)\\\S+)/iu,
+    )?.[1] ??
+    (context === "windows"
+      ? commandSplit.firstCommand.match(/^[\w.-]+(?:\\[\w.-]+)+(?=\s|[<>]|$)/u)?.[0]
+      : undefined);
   if (windowsPath) return staticProgramName(windowsPath);
   const tokens = tokenizeShellCommand(
     withoutShellLineContinuations(commandSplit.firstCommand),
@@ -1379,7 +1383,7 @@ function parseCommandProgramName(
       index += 1;
       continue;
     }
-    if (executionContext === "shell" && token === ":") {
+    if (executionContext !== "exec" && token === ":") {
       return commandSplit.remainingCommand && commandSplit.separator !== "||"
         ? commandProgramNameInternal(
             commandSplit.remainingCommand,
@@ -1394,7 +1398,7 @@ function parseCommandProgramName(
       !(token.startsWith("$") && token.includes("/"))
     ) {
       const canSkipBracketProbe =
-        (executionContext === "shell" && token.startsWith("[")) ||
+        (executionContext !== "exec" && token.startsWith("[")) ||
         (wrapper === "sudo" &&
           SKIPPABLE_SUDO_PROBES.has(token) &&
           (token !== "[[" || tokens.slice(index + 1).includes("]]")));
@@ -1526,7 +1530,7 @@ function parseCommandProgramName(
       if (startedProgram !== null) return startedProgram;
     }
     if (
-      executionContext === "shell" &&
+      executionContext !== "exec" &&
       isUnqualifiedToken &&
       tokenProgram &&
       SHELL_PRECOMMAND_MODIFIERS.has(tokenProgram)
@@ -1561,7 +1565,7 @@ function parseCommandProgramName(
       );
     }
     if (
-      (executionContext === "shell" ||
+      (executionContext !== "exec" ||
         (wrapper === "sudo" && tokenProgram && SKIPPABLE_SUDO_PROBES.has(tokenProgram))) &&
       isUnqualifiedToken &&
       tokenProgram &&
@@ -1570,7 +1574,7 @@ function parseCommandProgramName(
         (tokenProgram === "false" && commandSplit.separator !== "&&") ||
         isOrGuardExit(tokenProgram, commandSplit.separator, afterOrGuard)) &&
       !(
-        executionContext === "shell" &&
+        executionContext !== "exec" &&
         tokenProgram === "true" &&
         commandSplit.separator === "||"
       ) &&
@@ -1579,13 +1583,13 @@ function parseCommandProgramName(
       return commandProgramNameInternal(
         commandSplit.remainingCommand,
         depth,
-        "shell",
+        context,
         segmentsRemaining - 1,
         tokenProgram !== "false" && commandSplit.separator === "||",
       );
     }
     if (
-      executionContext === "shell" &&
+      executionContext !== "exec" &&
       isUnqualifiedToken &&
       lowerTokenProgram &&
       POWERSHELL_SETUP_PROGRAMS.has(lowerTokenProgram) &&
@@ -1594,7 +1598,7 @@ function parseCommandProgramName(
       return commandProgramNameInternal(
         commandSplit.remainingCommand,
         depth,
-        "shell",
+        "windows",
         segmentsRemaining - 1,
       );
     }
@@ -1617,7 +1621,7 @@ function parseCommandProgramName(
       depth,
       executionContext,
       segmentsRemaining - 1,
-      executionContext === "shell" && commandSplit.separator === "||",
+      executionContext !== "exec" && commandSplit.separator === "||",
     );
   }
   return null;
@@ -1635,12 +1639,12 @@ function commandProgramNameInternal(
   if (calledProgram !== undefined) return calledProgram;
   return (
     parseCommandProgramName(command, depth, context, segmentsRemaining, afterOrGuard) ??
-    (context === "shell" ? literalCommandAliasProgramName(command) : null)
+    (context !== "exec" ? literalCommandAliasProgramName(command) : null)
   );
 }
 
-export function commandProgramName(command: string, depth = 0): string | null {
-  return commandProgramNameInternal(command, depth, "shell", MAX_COMMAND_SEGMENTS);
+export function commandProgramName(command: string, windowsHost = false): string | null {
+  return commandProgramNameInternal(command, 0, windowsHost ? "windows" : "shell");
 }
 
 // Escape bytes and other control characters render as invisible gaps; display
