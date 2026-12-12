@@ -159,6 +159,28 @@ describe("the list of runs", () => {
     );
   });
 
+  it.each([
+    { status: "waiting", detail: "agent review" },
+    { status: "waiting", detail: "sleep night" },
+    { status: "waiting", detail: "queue builders" },
+    { status: "running", detail: null },
+  ] satisfies Partial<WorkflowRun>[])(
+    "[control:sync-fix-51497] shows a child question over $status ($detail)",
+    (fields) => {
+      const groups = groupWorkflowRuns(
+        [],
+        [
+          run("parent", fields),
+          run("child", { workflow: "check", status: "waiting", parentRunId: "parent" }),
+        ],
+        [question("child")],
+      );
+      expect(groups.needsYou.map((node) => [workflowRunState(node), workflowRunNow(node)])).toEqual(
+        [[{ word: "Needs you", tone: "input" }, "child: Asks: Ship?"]],
+      );
+    },
+  );
+
   it("sorts runs into what waits on a person, what is under way, and everything", () => {
     const groups = groupWorkflowRuns(
       [],

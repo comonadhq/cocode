@@ -416,3 +416,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50997] Read zsh option bundles in inline scripts.
 
 [criterion:SYNC-FIX-51447] End a workflow summary at its closing quote.
+
+[criterion:SYNC-FIX-51497] Show child questions on active workflows.
