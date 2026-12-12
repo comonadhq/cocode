@@ -291,7 +291,8 @@
     "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
     "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
     "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
-    "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts"
+    "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts"
   ],
   "links": [
     {
@@ -1495,6 +1496,10 @@
     {
       "criterion": "SYNC-FIX-52368",
       "controls": ["int-own-delegated-background", "sync-fix-52368"]
+    },
+    {
+      "criterion": "SYNC-FIX-52768",
+      "controls": ["int-opencode-scoped-wait", "sync-fix-52768"]
     }
   ]
 }

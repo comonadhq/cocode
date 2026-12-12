@@ -5050,6 +5050,10 @@
     {
       "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
       "obligation": "SYNC-FIX-52368"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+      "obligation": "SYNC-FIX-52768"
     }
   ],
   "domain": {
@@ -5286,7 +5290,8 @@
         "SYNC-FIX-50791",
         "SYNC-FIX-49970",
         "SYNC-FIX-49982",
-        "SYNC-FIX-52368"
+        "SYNC-FIX-52368",
+        "SYNC-FIX-52768"
       ]
     }
   },

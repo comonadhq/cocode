@@ -2175,43 +2175,67 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect("ends the turn when an answer to its request cannot be delivered", () =>
-    Effect.gen(function* () {
-      const failedReply = reply("permission.reply", {
-        status: 500,
-        body: { _tag: "UnknownError", message: "reply failed" },
-      });
-      const replyOut = out("permission.reply", {
-        sessionID: SESSION,
-        requestID: shellAsk.data.id,
-        decision: "once",
-      });
-      const { runtime, thread } = yield* resumed(
-        [
-          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
-          promptAccepted,
-          shellAskEvent,
-          replyOut,
-          failedReply,
-          replyOut,
-          failedReply,
-          out("session.interrupt", { sessionID: SESSION }),
-          reply("session.interrupt", { interrupted: true }),
-        ],
-        { supervised: true },
-      );
-      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
-      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
-      yield* runtime.startTurn(turnInput(thread, bigPickle, "approval-required"));
-      const request = yield* Fiber.join(requested);
-      yield* runtime.respondToRuntimeRequest({ requestId: request!.id, decision: "accept" });
-      const ended = yield* Fiber.join(terminal);
-      assert.equal(ended?.status, "failed");
-      assert.equal(
-        ended?.status === "failed" ? ended.failure.message : undefined,
-        "OpenCode is waiting on a request CoCode couldn't answer.",
-      );
-    }),
+  it.effect.each([
+    {
+      name: "approval",
+      request: shellAskEvent,
+      method: "permission.reply",
+      body: { sessionID: SESSION, requestID: shellAsk.data.id, decision: "once" },
+      response: { decision: "accept" } satisfies Omit<
+        ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+        "requestId"
+      >,
+      outcome: "Success",
+    },
+    {
+      name: "form",
+      request: event("form.created", { form: colorForm }),
+      method: "session.form.reply",
+      body: { sessionID: SESSION, formID: colorForm.id, answer: { q0: "Red" } },
+      response: { answers: { q0: "Red" } },
+      outcome: "Failure",
+    },
+  ])(
+    "[control:sync-fix-52768] ends the turn when the $name response cannot be delivered",
+    (sample) =>
+      Effect.gen(function* () {
+        const failedReply = reply(sample.method, {
+          status: 500,
+          body: { _tag: "UnknownError", message: "reply failed" },
+        });
+        const replyOut = out(sample.method, sample.body);
+        const { runtime, thread } = yield* resumed(
+          [
+            out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+            promptAccepted,
+            sample.request,
+            replyOut,
+            failedReply,
+            replyOut,
+            failedReply,
+            out("session.interrupt", { sessionID: SESSION }),
+            reply("session.interrupt", { interrupted: true }),
+          ],
+          { supervised: true },
+        );
+        const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+        yield* runtime.startTurn(turnInput(thread, bigPickle, "approval-required"));
+        const request = yield* Fiber.join(requested);
+        assert.isDefined(request);
+        const response = yield* runtime
+          .respondToRuntimeRequest({ requestId: request.id, ...sample.response })
+          .pipe(Effect.result);
+        const ended = yield* Fiber.join(terminal);
+        assert.equal(ended?.status, "failed");
+        assert.equal(
+          ended?.status === "failed" ? ended.failure.message : undefined,
+          "OpenCode is waiting on a request CoCode couldn't answer.",
+        );
+        assert.equal(response._tag, sample.outcome);
+        if (response._tag === "Failure")
+          assert.equal(response.failure._tag, "ProviderAdapterRuntimeRequestResponseError");
+      }),
   );
 
   it.effect("declines a form CoCode cannot show with the reason, instead of leaving it open", () =>
