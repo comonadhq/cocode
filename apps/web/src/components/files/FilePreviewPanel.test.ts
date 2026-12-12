@@ -610,6 +610,20 @@ describe("document preview contents", () => {
     expect(html).toBe("<strong><p>Label</p></strong>");
   });
 
+  const emphasis =
+    '<style:style style:name="Emphasis" style:family="text"><style:text-properties fo:font-weight="bold" fo:font-style="italic"/></style:style>';
+
+  it("[control:sync-odf-51496] keeps an ODT text box outside the marks of its span", async () => {
+    const html = await odfPage(
+      "odt",
+      `<text:p><text:span text:style-name="Emphasis">Before${frame}<text:s/>after</text:span></text:p>`,
+      emphasis,
+    );
+    expect(html).toBe(
+      "<p><span><strong><em>Before</em></strong><p>Inside</p><strong><em><span data-odf-whitespace> </span>after</em></strong></span></p>",
+    );
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

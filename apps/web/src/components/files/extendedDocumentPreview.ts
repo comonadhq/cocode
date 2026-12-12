@@ -241,16 +241,12 @@ async function odfHtml(
       : "";
   const paragraph = node.name === "text:p" || node.name === "text:h";
   const drawing = node.name.startsWith("draw:");
-  const resolvedStyle =
-    node.name === "text:span" || paragraph
-      ? odfStyle(
-          styles.definitions,
-          paragraph ? "paragraph" : "text",
-          node.attrs["text:style-name"],
-        )
-      : drawing
-        ? odfStyle(styles.definitions, "graphic", node.attrs["draw:style-name"])
-        : undefined;
+  const inline = node.name === "text:span" || paragraph;
+  const resolvedStyle = inline
+    ? odfStyle(styles.definitions, paragraph ? "paragraph" : "text", node.attrs["text:style-name"])
+    : drawing
+      ? odfStyle(styles.definitions, "graphic", node.attrs["draw:style-name"])
+      : undefined;
   const childHidden = resolvedStyle?.hidden ?? hidden;
   const style = node.name === "text:h" ? undefined : resolvedStyle;
   const inherited = paragraph ? noDecorations : decorations;
@@ -304,7 +300,7 @@ async function odfHtml(
       childHidden,
       childDecorations,
     );
-    if (paragraph && child.name.startsWith("draw:") && html) {
+    if (inline && child.name.startsWith("draw:") && html) {
       content += wrap(run) + html;
       run = "";
     } else run += html;
