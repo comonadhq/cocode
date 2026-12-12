@@ -440,6 +440,13 @@ describe("workflowStepTime", () => {
 });
 
 describe("workflowOneLine", () => {
+  it("[control:sync-fix-50770] ignores sentence endings inside inline code", () => {
+    expect(workflowOneLine("Ran `vp test run a.ts b.ts` and `echo hi! done` once. More.")).toBe(
+      "Ran vp test run a.ts b.ts and echo hi! done once.",
+    );
+    expect(workflowOneLine("Use `。` as the delimiter. More.")).toBe("Use 。 as the delimiter.");
+  });
+
   it("[control:sync-text-50331] reads a reply's first sentence as plain words", () => {
     expect(workflowOneLine("## Done\n\nI added `clamp` next to **sum**. Tests pass.")).toBe(
       "I added clamp next to sum.",
