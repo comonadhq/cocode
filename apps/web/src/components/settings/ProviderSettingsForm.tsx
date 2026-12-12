@@ -231,8 +231,22 @@ const makeCommandArgumentDraftRow = (value: string) => ({
   value,
 });
 
-const toCommandArgumentRows = (args: ReadonlyArray<string>) =>
-  args.map(makeCommandArgumentDraftRow);
+export function toCommandArgumentRows(
+  args: ReadonlyArray<string>,
+  previousRows: ReadonlyArray<{ readonly id: string; readonly value: string }> = [],
+) {
+  const count = (values: ReadonlyArray<string>, value: string) =>
+    values.filter((candidate) => candidate === value).length;
+  const previousValues = previousRows.map((row) => row.value);
+  const unclaimed = previousRows.filter(
+    (row) => count(previousValues, row.value) <= count(args, row.value),
+  );
+  return args.map((value) => {
+    const match = unclaimed.findIndex((row) => row.value === value);
+    const [previous] = match < 0 ? [] : unclaimed.splice(match, 1);
+    return previous === undefined ? makeCommandArgumentDraftRow(value) : { id: previous.id, value };
+  });
+}
 
 function commandArgumentsEqual(left: ReadonlyArray<string>, right: ReadonlyArray<string>) {
   return left.length === right.length && left.every((argument, index) => argument === right[index]);
@@ -257,7 +271,9 @@ function ProviderCommandArguments({
 }) {
   const args = configuredCommandArgs(value);
   const [storedDraft, setDraft] = useState(() => seedRowsDraft(args, toCommandArgumentRows));
-  const draft = reconcileRowsDraft(storedDraft, args, commandArgumentsEqual, toCommandArgumentRows);
+  const draft = reconcileRowsDraft(storedDraft, args, commandArgumentsEqual, (incoming) =>
+    toCommandArgumentRows(incoming, storedDraft.rows),
+  );
   if (draft !== storedDraft) setDraft(draft);
   const rows = draft.rows;
 

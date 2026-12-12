@@ -4546,6 +4546,14 @@
     {
       "path": "apps/web/src/components/workflows/workflowInbox.logic.ts",
       "obligation": "SYNC-INBOX-URL"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsForm.test.ts",
+      "obligation": "SYNC-ARGUMENT-ROW"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsForm.tsx",
+      "obligation": "SYNC-ARGUMENT-ROW"
     }
   ],
   "domain": {
@@ -4699,7 +4707,8 @@
         "SYNC-MINI-PLAYER",
         "SYNC-NESTED-COPY",
         "SYNC-INLINE-CODE",
-        "SYNC-INBOX-URL"
+        "SYNC-INBOX-URL",
+        "SYNC-ARGUMENT-ROW"
       ]
     }
   },

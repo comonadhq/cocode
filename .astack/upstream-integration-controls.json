@@ -229,7 +229,8 @@
     "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
     "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
     "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
-    "apps/web/src/components/workflows/workflowInbox.logic.test.ts"
+    "apps/web/src/components/workflows/workflowInbox.logic.test.ts",
+    "apps/web/src/components/settings/ProviderSettingsForm.test.ts"
   ],
   "links": [
     {
@@ -1004,6 +1005,10 @@
     {
       "criterion": "SYNC-INBOX-URL",
       "controls": ["sync-inbox-url-51581"]
+    },
+    {
+      "criterion": "SYNC-ARGUMENT-ROW",
+      "controls": ["sync-argument-row-52435"]
     }
   ]
 }

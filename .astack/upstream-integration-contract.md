@@ -214,3 +214,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-INLINE-CODE] Keep Markdown literal between matching backtick runs.
 
 [criterion:SYNC-INBOX-URL] Read workflow item links on clients without URL.parse.
+
+[criterion:SYNC-ARGUMENT-ROW] Preserve argument edits when another client changes settings.
