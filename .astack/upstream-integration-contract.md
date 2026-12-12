@@ -431,3 +431,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52116] Keep worktrees that other projects still use.
 
 [criterion:SYNC-FIX-49889] Resolve linked project folders without guessing.
+
+[criterion:SYNC-FIX-50289] Resolve relative worktree links from the Git directory.
