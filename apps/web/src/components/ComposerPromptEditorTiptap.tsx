@@ -1394,7 +1394,7 @@ function ComposerPromptEditorTiptapInner(
             ) {
               return false;
             }
-            const selection = window.getSelection();
+            const selection = view.dom.ownerDocument.getSelection();
             if (
               selection?.anchorNode &&
               view.dom.contains(selection.anchorNode) &&
@@ -1836,7 +1836,7 @@ function ComposerPromptEditorTiptapInner(
     };
     setIsEmpty(value.length === 0);
     const rootElement = editor.view.dom;
-    const isFocused = Boolean(rootElement && document.activeElement === rootElement);
+    const isFocused = rootElement.ownerDocument.activeElement === rootElement;
     if (!initialSelection && previousSnapshot.value === value && !isFocused) return;
 
     isApplyingControlledUpdateRef.current = true;
@@ -2048,7 +2048,7 @@ function ComposerPromptEditorTiptapInner(
           return false;
         }
         const rootElement = editor?.view.dom;
-        const selection = window.getSelection();
+        const selection = rootElement?.ownerDocument.getSelection();
         if (
           !rootElement ||
           !selection ||
@@ -2243,7 +2243,7 @@ function caretLineRect(range: Range, edge: "start" | "end"): DOMRect | null {
         textNode.data.length - 1,
       ),
     );
-    const probeRange = document.createRange();
+    const probeRange = range.cloneRange();
     probeRange.setStart(textNode, probeStart);
     probeRange.setEnd(textNode, probeStart + 1);
     const probeRect = Array.from(probeRange.getClientRects()).find((rect) => rect.height > 0);
@@ -2262,7 +2262,7 @@ function caretLineRect(range: Range, edge: "start" | "end"): DOMRect | null {
   } else if (neighbour instanceof Text && neighbour.data.length > 0) {
     const isBeforeCaret = neighbour === container.childNodes[range.startOffset - 1];
     const probeStart = isBeforeCaret ? neighbour.data.length - 1 : 0;
-    const probeRange = document.createRange();
+    const probeRange = range.cloneRange();
     probeRange.setStart(neighbour, probeStart);
     probeRange.setEnd(neighbour, probeStart + 1);
     const probeRect = Array.from(probeRange.getClientRects()).find((rect) => rect.height > 0);

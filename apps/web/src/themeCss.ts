@@ -46,4 +46,20 @@ export function applyThemeCss(
     ...sheets,
   ];
   applied = { document, common, light, dark, appearance, sheets };
+  for (const listener of themeCssListeners) listener();
+}
+
+const themeCssListeners = new Set<() => void>();
+
+export function readAppliedThemeCss(): string {
+  return (
+    applied?.sheets
+      .flatMap((sheet) => Array.from(sheet.cssRules, (rule) => rule.cssText))
+      .join("\n") ?? ""
+  );
+}
+
+export function subscribeThemeCss(listener: () => void): () => void {
+  themeCssListeners.add(listener);
+  return () => themeCssListeners.delete(listener);
 }

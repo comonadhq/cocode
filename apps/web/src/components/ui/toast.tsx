@@ -33,6 +33,8 @@ import {
   shouldRenderThreadScopedToast,
 } from "./toast.logic";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
+import { useWorkingThreadPopout } from "~/threadPopoutStore";
+import { PortalContainerContext } from "./portal-container";
 import { SharedTooltipTrigger } from "./shared-tooltip";
 
 export type ThreadToastData = {
@@ -482,10 +484,13 @@ function ThreadToastVisibleAutoDismiss({
   toastId: ToastId;
   dismissAfterVisibleMs: number | undefined;
 }) {
+  const workingWindow = useWorkingThreadPopout()?.window;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- dismiss timer that pauses on visibilitychange, focus and blur so it only counts visible time
   useEffect(() => {
     if (!dismissAfterVisibleMs || dismissAfterVisibleMs <= 0) return;
     if (typeof window === "undefined" || typeof document === "undefined") return;
+    const view = workingWindow ?? window;
+    const doc = view.document;
 
     let remainingMs = threadToastVisibleTimeoutRemainingMs.get(toastId) ?? dismissAfterVisibleMs;
     let startedAtMs: number | null = null;
@@ -529,7 +534,7 @@ function ThreadToastVisibleAutoDismiss({
     };
 
     const syncTimer = () => {
-      const shouldRun = document.visibilityState === "visible" && document.hasFocus();
+      const shouldRun = doc.visibilityState === "visible" && doc.hasFocus();
       if (shouldRun) {
         start();
         return;
@@ -538,18 +543,18 @@ function ThreadToastVisibleAutoDismiss({
     };
 
     syncTimer();
-    document.addEventListener("visibilitychange", syncTimer);
-    window.addEventListener("focus", syncTimer);
-    window.addEventListener("blur", syncTimer);
+    doc.addEventListener("visibilitychange", syncTimer);
+    view.addEventListener("focus", syncTimer);
+    view.addEventListener("blur", syncTimer);
 
     return () => {
-      document.removeEventListener("visibilitychange", syncTimer);
-      window.removeEventListener("focus", syncTimer);
-      window.removeEventListener("blur", syncTimer);
+      doc.removeEventListener("visibilitychange", syncTimer);
+      view.removeEventListener("focus", syncTimer);
+      view.removeEventListener("blur", syncTimer);
       pause();
       clearTimer();
     };
-  }, [dismissAfterVisibleMs, toastId]);
+  }, [dismissAfterVisibleMs, toastId, workingWindow]);
 
   return null;
 }
@@ -563,9 +568,22 @@ function ToastProvider({ children, position = "top-right", ...props }: ToastProv
   );
 }
 
+function ToastWindowPortal({
+  container,
+  ...props
+}: Omit<Toast.Portal.Props, "container"> & { container: HTMLElement | undefined }) {
+  return (
+    <PortalContainerContext value={container}>
+      <Toast.Portal container={container} {...props} />
+    </PortalContainerContext>
+  );
+}
+
 function Toasts({ position }: { position: ToastPosition }) {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
-  const activeThreadRef = useActiveThreadRefFromRoute();
+  const workingPopout = useWorkingThreadPopout();
+  const routeThreadRef = useActiveThreadRefFromRoute();
+  const activeThreadRef = workingPopout?.threadRef ?? routeThreadRef;
   const isTop = position.startsWith("top");
   const visibleToasts = toasts.filter((toast) =>
     shouldRenderThreadScopedToast(toast.data, activeThreadRef),
@@ -583,7 +601,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   }, [toasts]);
 
   return (
-    <Toast.Portal data-slot="toast-portal">
+    <ToastWindowPortal data-slot="toast-portal" container={workingPopout?.popups}>
       <Toast.Viewport
         className={cn(
           "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
@@ -708,7 +726,7 @@ function Toasts({ position }: { position: ToastPosition }) {
           );
         })}
       </Toast.Viewport>
-    </Toast.Portal>
+    </ToastWindowPortal>
   );
 }
 
@@ -723,10 +741,12 @@ function AnchoredToastProvider({ children, ...props }: Toast.Provider.Props) {
 
 function AnchoredToasts() {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
-  const activeThreadRef = useActiveThreadRefFromRoute();
+  const workingPopout = useWorkingThreadPopout();
+  const routeThreadRef = useActiveThreadRefFromRoute();
+  const activeThreadRef = workingPopout?.threadRef ?? routeThreadRef;
 
   return (
-    <Toast.Portal data-slot="toast-portal-anchored">
+    <ToastWindowPortal data-slot="toast-portal-anchored" container={workingPopout?.popups}>
       <Toast.Viewport
         aria-label={undefined}
         className="outline-none"
@@ -741,7 +761,10 @@ function AnchoredToasts() {
             const bodyDescriptor = deriveToastBodyDescriptor(toast);
             const { stackedActionLayout, inlineContentEndPad } = bodyDescriptor;
 
-            if (!positionerProps?.anchor) {
+            if (
+              positionerProps?.anchor?.ownerDocument !==
+              (workingPopout?.window.document ?? document)
+            ) {
               return null;
             }
 
@@ -811,7 +834,7 @@ function AnchoredToasts() {
             );
           })}
       </Toast.Viewport>
-    </Toast.Portal>
+    </ToastWindowPortal>
   );
 }
 

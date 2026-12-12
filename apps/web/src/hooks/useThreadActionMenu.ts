@@ -27,6 +27,9 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { popOutThread } from "../threadPopoutActions";
+import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@cocode/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -113,6 +116,7 @@ export function useThreadActionMenu(input: {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast("Failed to copy path", error),
   });
@@ -140,10 +144,13 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const wasPoppedOut = isThreadPoppedOut(threadRef);
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
+      canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+      isPoppedOut: wasPoppedOut,
       canRename: onStartRename !== undefined,
       branch: thread.branch ?? null,
       projectFilter: null,
@@ -207,6 +214,17 @@ export function useThreadActionMenu(input: {
       switch (action) {
         case "find":
           onFind?.(threadRef);
+          return;
+        case "popout":
+          if (!wasPoppedOut) {
+            popOutThread(threadRef);
+            return;
+          }
+          closeThreadPopout(threadRef);
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(threadRef),
+          });
           return;
         case "project-settings": {
           const project = projects.find(

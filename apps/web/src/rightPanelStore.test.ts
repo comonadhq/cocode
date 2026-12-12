@@ -12,6 +12,7 @@ import {
   selectActiveRightPanelSurface,
   selectThreadRightPanelState,
   useRightPanelStore,
+  withoutConversationSurfaces,
 } from "./rightPanelStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
@@ -365,6 +366,20 @@ describe("rightPanelStore", () => {
     const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
     expect(panel.surfaces.map((surface) => surface.id)).toEqual(["thread:child", "diff"]);
     expect(panel.activeSurfaceId).toBe("thread:child");
+    expect(withoutConversationSurfaces(panel)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [{ kind: "diff", id: "diff" }],
+    });
+    store.toggle(refA, "diff", true);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      ...panel,
+      isOpen: false,
+    });
+    store.toggleVisibility(refA);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual(
+      panel,
+    );
   });
 
   it("keeps side chat tabs saved before they became thread surfaces", () => {

@@ -12,27 +12,35 @@ const sideChatRef = scopeThreadRef(environmentId, ThreadId.make("side-chat"));
 
 it("routes a side chat to its parent with the side chat tab active", () => {
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
-  const route = resolveThreadOpenRoute(sideChatRef, {
-    lineage: {
-      rootThreadId: mainRef.threadId,
-      parentThreadId: mainRef.threadId,
-      relationshipToParent: "fork",
-      sideChat: true,
+  const route = resolveThreadOpenRoute(
+    sideChatRef,
+    {
+      lineage: {
+        rootThreadId: mainRef.threadId,
+        parentThreadId: mainRef.threadId,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
     },
-  });
+    false,
+  );
 
   expect(route).toEqual(mainRef);
   expect(
     selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, mainRef)?.id,
   ).toBe("thread:side-chat");
   expect(
-    resolveThreadOpenRoute(mainRef, {
-      lineage: {
-        rootThreadId: mainRef.threadId,
-        parentThreadId: null,
-        relationshipToParent: null,
+    resolveThreadOpenRoute(
+      mainRef,
+      {
+        lineage: {
+          rootThreadId: mainRef.threadId,
+          parentThreadId: null,
+          relationshipToParent: null,
+        },
       },
-    }),
+      false,
+    ),
   ).toBe(mainRef);
 });
 

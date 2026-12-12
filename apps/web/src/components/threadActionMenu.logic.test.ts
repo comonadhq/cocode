@@ -27,6 +27,16 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("offers one local window action to read-only users only when available", () => {
+    const menu = (canPopout: boolean, isPoppedOut: boolean) =>
+      buildThreadActionMenuItems({ ...baseState, canOperate: false, canPopout, isPoppedOut })
+        .filter((item) => item.id === "popout" && !item.disabled)
+        .map((item) => item.label);
+    expect(menu(false, false)).toEqual([]);
+    expect(menu(true, false)).toEqual(["Pop out into window"]);
+    expect(menu(true, true)).toEqual(["Return to main window"]);
+  });
+
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {

@@ -81,6 +81,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Commands with special behavior
 
+- `thread.popout` moves a thread between its [own desktop window](./thread-sidebar.md#open-a-thread-in-its-own-desktop-window) and the main window. Enable the option in Labs before you assign a shortcut.
 - `thread.stop`: Interrupts the running turn (unbound by default).
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.

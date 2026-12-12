@@ -95,6 +95,14 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
+## Open a thread in its own desktop window
+
+In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Choose **Pop out into window** from the thread title menu, sidebar context menu, or command palette.
+
+Files, diffs, and terminals open in the thread window. The main window keeps browser tabs and side chats. You can work in a different thread there.
+
+Choose **Return to main window** from the thread title menu to show that thread in the main window. To keep the current thread on screen instead, close the pop-out. Running turns and terminal sessions continue.
+
 ## Side chats
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.

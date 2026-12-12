@@ -1,4 +1,5 @@
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
+import { eventDocument, isElementOfAnyWindow } from "~/lib/ownerWindow";
 
 export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   "input",
@@ -43,7 +44,7 @@ export function eventPathContainsSelector(event: Event, selector: string): boole
   if (path.length === 0 && event.target) {
     path.push(event.target);
   }
-  return path.some((target) => target instanceof Element && target.closest(selector));
+  return path.some((target) => isElementOfAnyWindow(target) && target.closest(selector));
 }
 
 const SECRET_REQUEST_SELECTOR = '[data-v2-item-type="secret_request"]';
@@ -53,7 +54,7 @@ const SURFACE_LAUNCHER_KEYS_ATTRIBUTE = "data-surface-launcher-keys";
 // mounts. When the panel opens after page load that listener runs after ours,
 // so we must leave its letters alone or the composer takes them first.
 function isSurfaceLauncherKey(event: KeyboardEvent): boolean {
-  const launcherKeys = document
+  const launcherKeys = eventDocument(event)
     .querySelector(`[${SURFACE_LAUNCHER_KEYS_ATTRIBUTE}]`)
     ?.getAttribute(SURFACE_LAUNCHER_KEYS_ATTRIBUTE)
     ?.toLowerCase();
@@ -68,19 +69,20 @@ function isKeyClaimedInPath(event: KeyboardEvent): boolean {
     .composedPath()
     .some(
       (target) =>
-        target instanceof Element &&
+        isElementOfAnyWindow(target) &&
         (target.getAttribute("aria-keyshortcuts")?.split(/\s+/).includes(key) ?? false),
     );
 }
 
-export function shouldRedirectInputToComposer(event: Event): boolean {
+export function shouldRedirectInputToComposer(event: KeyboardEvent | ClipboardEvent): boolean {
   if (event.defaultPrevented) return false;
   // Never persist or send secret-request typing through the composer.
   if (eventPathContainsSelector(event, SECRET_REQUEST_SELECTOR)) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_INTERACTIVE_SELECTOR)) return false;
-  if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
-  if (document.querySelector('[data-chat-column-maximized-away="true"]')) return false;
+  const doc = eventDocument(event);
+  if (doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
+  if (doc.querySelector('[data-chat-column-maximized-away="true"]')) return false;
   return true;
 }
 

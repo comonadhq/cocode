@@ -6,7 +6,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@cocode/contracts";
-import { useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useRouter, type AnyRouter, type useNavigate } from "@tanstack/react-router";
 import {
   formatAssistantCitationHref,
   parseAssistantCitationHref,
@@ -16,6 +16,11 @@ import * as Result from "effect/Result";
 import { useEffect } from "react";
 
 import { useRightPanelStore } from "../rightPanelStore";
+import {
+  isThreadPoppedOut,
+  revealThreadPopout,
+  showThreadPopoutCitation,
+} from "../threadPopoutStore";
 import { useQuietThreadShell } from "~/state/entities";
 import { randomUUID } from "./utils";
 
@@ -62,11 +67,15 @@ function sideChatParentId(sourceThread: SourceThread) {
 }
 
 export function assistantCitationRoute(citation: AssistantCitation, sourceThread: SourceThread) {
+  const parentThreadId = sideChatParentId(sourceThread);
+  const tabOnParent =
+    parentThreadId !== null &&
+    !isThreadPoppedOut(scopeThreadRef(citation.environmentId, parentThreadId));
   return {
     to: "/$environmentId/$threadId" as const,
     params: {
       environmentId: citation.environmentId,
-      threadId: sideChatParentId(sourceThread) ?? citation.threadId,
+      threadId: tabOnParent ? parentThreadId : citation.threadId,
     },
     hash: assistantCitationHash(citation),
     resetScroll: false,
@@ -82,6 +91,19 @@ export function assistantCitationNavigation(
     ...assistantCitationRoute(citation, sourceThread),
     state: { assistantCitationActivation: randomUUID() },
   };
+}
+
+export function openAssistantCitation(
+  navigate: ReturnType<typeof useNavigate>,
+  citation: AssistantCitation,
+  sourceThread: SourceThread,
+) {
+  const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
+  if (revealThreadPopout(threadRef)) {
+    showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });
+    return;
+  }
+  void navigate(assistantCitationNavigation(citation, sourceThread));
 }
 
 export function revealSideChatCitation(
@@ -101,9 +123,9 @@ export function revealSideChatCitation(
   ) {
     return;
   }
-  useRightPanelStore
-    .getState()
-    .openThread(scopeThreadRef(citation.environmentId, parentThreadId), citation.threadId);
+  const parentRef = scopeThreadRef(citation.environmentId, parentThreadId);
+  if (isThreadPoppedOut(parentRef)) return;
+  useRightPanelStore.getState().openThread(parentRef, citation.threadId);
   if (routeThreadRef.threadId === parentThreadId) return;
   return router.navigate({
     to: "/$environmentId/$threadId",

@@ -1,3 +1,4 @@
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@cocode/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -59,10 +60,11 @@ interface ChatShortcutsInput {
  * act on the current render without re-registering on every change.
  */
 export function useChatShortcuts(input: ChatShortcutsInput) {
+  const view = useOwnerWindow();
   const embedded = input.embedded === true;
   const composerElement = embedded ? (input.composerElement ?? null) : null;
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (event.target instanceof Element && event.target.closest("[data-keybinding-capture]")) {
+    if (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]")) {
       return;
     }
     const { keybindings } = input;
@@ -71,13 +73,13 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return;
     }
     if (input.threadFindActive && event.key === "Escape") return;
-    if (isTerminalCloseConfirmPending() && preventTerminalCloseShortcut(event, keybindings)) {
+    if (isTerminalCloseConfirmPending(view) && preventTerminalCloseShortcut(event, keybindings)) {
       event.stopPropagation();
       return;
     }
-    if (!input.enabled || isCommandPaletteOpen()) return;
+    if (!input.enabled || isCommandPaletteOpen(view)) return;
     const inSideChatPane = isInSideChatPane(event.target);
-    const terminalFocusOwner = getTerminalFocusOwner();
+    const terminalFocusOwner = getTerminalFocusOwner(view.document);
     if (event.defaultPrevented && terminalFocusOwner === null) return;
     const shortcutContext = input.getShortcutContext(event.target);
 
@@ -119,7 +121,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
-      isCommandPaletteOpen() ||
+      isCommandPaletteOpen(view) ||
       isInSideChatPane(event.target) !== embedded
     )
       return;
@@ -131,7 +133,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     input.closeThreadFind();
   });
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen()) return;
+    if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       context: input.getShortcutContext(event.target),
     });
@@ -148,7 +150,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   useEffect(() => {
     const target: Pick<HTMLElement, "addEventListener" | "removeEventListener"> | null = embedded
       ? (composerElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null)
-      : window;
+      : view;
     if (!target) return;
     const onKeyDownCapture = (event: KeyboardEvent) =>
       embedded ? handleSideChatShortcut(event) : handleShortcut(event);
@@ -159,5 +161,5 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       target.removeEventListener("keydown", onKeyDownCapture, true);
       target.removeEventListener("keydown", onKeyDown);
     };
-  }, [composerElement, embedded]);
+  }, [composerElement, embedded, view]);
 }

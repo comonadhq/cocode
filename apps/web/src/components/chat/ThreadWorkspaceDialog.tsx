@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
-import { scopedThreadKey, scopeProjectRef } from "@cocode/client-runtime/environment";
+import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { ScopedThreadRef, ThreadWorkspaceDestination } from "@cocode/contracts";
 import { FolderXIcon } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   type ThreadWorkspaceDialogRequest,
 } from "../../state/threadWorkspace";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -88,10 +89,9 @@ export function MissingWorkspaceWarning({
 export function ThreadWorkspaceDialogHost() {
   const request = useAtomValue(threadWorkspaceDialogAtom);
   return request === null ? null : (
-    <ThreadWorkspaceDialog
-      key={`${scopedThreadKey(request.thread)}:${request.mode}`}
-      request={request}
-    />
+    <DialogWindow key={request.id} onWindowClosed={() => closeThreadWorkspaceDialog(request)}>
+      <ThreadWorkspaceDialog request={request} />
+    </DialogWindow>
   );
 }
 

@@ -39,8 +39,10 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
 }
 
 /** True while the palette popup is on screen, including its closing animation. */
-export function isCommandPaletteOpen(): boolean {
+export function isCommandPaletteOpen(view?: Window): boolean {
   return (
-    typeof document !== "undefined" && document.querySelector("[data-command-palette]") !== null
+    (view === undefined || view === window) &&
+    typeof document !== "undefined" &&
+    document.querySelector("[data-command-palette]") !== null
   );
 }

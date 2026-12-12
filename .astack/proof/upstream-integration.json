@@ -566,6 +566,614 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadStop.test.ts",
       "obligation": "SYNC-STOP"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopLifecycle.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendPool.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/ipc/channels.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/window.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/preload.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopWindow.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopWindow.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/desktop/src/window/backgroundThrottling.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/appInit.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserSurfaceSlot.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/commandPaletteBus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.popout.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteThreadActions.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ConfirmDialogHost.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/DialogWindow.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/RightPanelTabs.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadContextChip.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadPopoutHost.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadRouteView.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadTerminalDrawer.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/WorktreeLayoutApprovalDialogHost.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantCitationChip.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantCitationSource.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatHeader.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatOverlayHosts.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatTerminalDrawers.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerCommandMenuLayer.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImageDialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/GuestShareControls.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownFileLink.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelPickerContent.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/OpenInPickerShortcut.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/SideThreadPane.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsBlocks.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsCard.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadHandoffDialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadRelationshipsControl.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadVisitWatermark.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadWorkspaceDialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerFocusRedirect.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/copySnapshot.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/guestShareDialogState.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindStore.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindStore.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadOverlayRetention.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineViewport.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useAssistantCitationTarget.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useChatShortcuts.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useChatTerminalActions.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerFocus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerStash.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/usePasteToFocusComposer.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useRightPanelActions.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useSystemComposerBanners.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadFind.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadLifecycle.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/device/mountDeviceViewer.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/BrowserDocumentFrame.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/ChunkedMarkdown.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/FileBrowserPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/ReadOnlySourcePreview.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/fileEditorDismissal.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSurfaceChrome.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/media/MediaActions.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewView.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/preview/previewActionBus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/useInlineActionConfirm.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.logic.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/threadActionMenu.logic.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/threadActionMenu.logic.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/alert-dialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/autocomplete.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/combobox.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/command.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/dialog.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/menu.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/popover.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/portal-container.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/preview-card.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/select.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/sheet.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/toast.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/ui/tooltip.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowThreadPane.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/confirmDialog.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/confirmDialog.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useCopyToClipboard.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useMediaQuery.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useOpenThreadFamily.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/usePreviewPanelInlineSize.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useResizeDrag.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useRightPanelSurfaceClose.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActionMenu.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActionMenu.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/assistantCitationNavigation.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/desktopPasteAsText.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/documentActivity.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/ownerWindow.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/previewFocus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/sideChatPane.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/sideChatPane.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/terminalCloseConfirm.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/terminalCloseConfirm.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/terminalFocus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/lib/workspaceFocus.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/modelPickerVisibility.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/pierre-icons.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/routes/__root.tsx",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/shortcuts/dispatcher.browser.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/shortcuts/dispatcher.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/state/threadHandoff.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/state/threadWorkspace.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/surface.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/surface.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/themeCss.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/threadPopoutActions.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/threadPopoutStore.browser.test.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/threadPopoutStore.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/src/workspaceTitlebar.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/web/test/fakeEnvironment.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "docs/user/keybindings.md",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "docs/user/thread-sidebar.md",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "packages/contracts/src/ipc.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "packages/contracts/src/keybindings.ts",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "patches/@pierre__diffs@1.7.0-beta.4.patch",
+      "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {
@@ -626,7 +1234,8 @@
         "SYNC-AUDIO",
         "SYNC-WORKFLOW",
         "SYNC-OWNER",
-        "SYNC-STOP"
+        "SYNC-STOP",
+        "SYNC-POPOUT"
       ]
     }
   },

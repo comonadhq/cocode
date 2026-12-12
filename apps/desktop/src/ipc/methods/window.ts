@@ -43,6 +43,7 @@ import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -443,9 +444,9 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
 
 export const pasteAsText = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PASTE_AS_TEXT_CHANNEL,
-  payload: Schema.Undefined,
+  payload: Schema.UndefinedOr(Schema.String),
   result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (_input, event) {
+  handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (threadPopoutName, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const window = yield* electronWindow.main;
     if (
@@ -456,11 +457,16 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
     ) {
       return;
     }
+    const target =
+      threadPopoutName === undefined
+        ? window
+        : yield* (yield* DesktopWindow.DesktopWindow).threadPopout(threadPopoutName);
     const focused = Electron.webContents.getFocusedWebContents();
     if (
       focused &&
       !focused.isDestroyed() &&
-      Electron.BrowserWindow.fromWebContents(focused) === window.value
+      Option.isSome(target) &&
+      Electron.BrowserWindow.fromWebContents(focused) === target.value
     ) {
       focused.paste();
     }
@@ -482,6 +488,24 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const allowThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.allowThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).allowThreadPopout(name);
+  }),
+});
+
+export const revealThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.revealThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).revealThreadPopout(name);
   }),
 });
 

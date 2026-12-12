@@ -1609,8 +1609,9 @@ function useSelectedTimelineRowIds(viewport: HTMLElement | null) {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to document selectionchange to track which timeline rows a native selection covers
   useEffect(() => {
     if (!viewport) return;
+    const viewportDocument = viewport.ownerDocument;
     const update = () => {
-      const selection = document.getSelection();
+      const selection = viewportDocument.getSelection();
       const range =
         selection && !selection.isCollapsed && selection.rangeCount > 0
           ? selection.getRangeAt(0)
@@ -1626,9 +1627,9 @@ function useSelectedTimelineRowIds(viewport: HTMLElement | null) {
         current.length === next.length && current.every((id, i) => id === next[i]) ? current : next,
       );
     };
-    document.addEventListener("selectionchange", update);
+    viewportDocument.addEventListener("selectionchange", update);
     return () => {
-      document.removeEventListener("selectionchange", update);
+      viewportDocument.removeEventListener("selectionchange", update);
       setRowIds([]);
     };
   }, [viewport]);

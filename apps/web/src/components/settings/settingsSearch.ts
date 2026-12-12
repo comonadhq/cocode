@@ -532,6 +532,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["hide fold running monitoring threads inbox sidebar shelf"],
   },
+  {
+    id: "thread-popout-windows",
+    title: "Thread pop-out windows",
+    to: "/settings/labs",
+    searchTerms: ["beta popout pop out detach floating standalone thread window"],
+    desktopOnly: true,
+  },
 
   {
     id: "tool-call-visibility",

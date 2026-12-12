@@ -28,3 +28,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-OWNER] The first committed receipt owns its command ID. A different command cannot replace that receipt or publish effects.
 
 [criterion:SYNC-STOP] Only an authorized outside client may stop the requested run. A later run keeps its session and its work.
+
+[criterion:SYNC-POPOUT] Keep optional desktop windows isolated by environment and thread. Closing one must release only its own stream.

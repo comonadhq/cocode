@@ -22,6 +22,7 @@ vi.mock("electron", async (importOriginal) => ({
     })),
   },
   screen: {
+    getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
     getAllDisplays: vi.fn(() => [
       {
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
@@ -113,7 +114,9 @@ function makeFakeBrowserWindow() {
 
   const window = {
     close: vi.fn(),
+    destroy: vi.fn(() => windowListeners.get("closed")?.()),
     focus: vi.fn(),
+    getBackgroundColor: vi.fn(() => "#000000"),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     isDestroyed: vi.fn(() => false),
@@ -951,6 +954,55 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("admits one named thread window per request and disposes the windows on reload", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+      yield* Effect.gen(function* () {
+        const desktop = yield* DesktopWindow.DesktopWindow;
+        yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const open = vi.mocked(main.window.webContents.setWindowOpenHandler).mock.lastCall?.[0];
+        if (!open) return yield* Effect.die("Missing window open handler");
+        const request: Electron.HandlerDetails = {
+          url: "about:blank",
+          frameName: "cocode-thread-popout:1",
+          disposition: "new-window",
+          features: "popup",
+          referrer: { url: "cocode-dev://app/", policy: "default" },
+        };
+        assert.deepEqual(open(request), { action: "deny" });
+        yield* desktop.allowThreadPopout(request.frameName);
+        assert.deepEqual(open({ ...request, frameName: "other" }), { action: "deny" });
+        const admitted = open(request);
+        assert.strictEqual(admitted.action, "allow");
+        const options = admitted.overrideBrowserWindowOptions;
+        assert.deepEqual(
+          [options?.width, options?.height, options?.titleBarStyle],
+          [1024, 800, "hiddenInset"],
+        );
+        assert.deepEqual(open(request), { action: "deny" });
+        const child = makeFakeBrowserWindow();
+        main.webContentsListeners.get("did-create-window")?.(child.window, request);
+        assert.strictEqual(
+          Option.getOrNull(yield* desktop.threadPopout(request.frameName)),
+          child.window,
+        );
+        assert.deepEqual(main.setBackgroundThrottling.mock.calls, [[false]]);
+        yield* desktop.allowThreadPopout("cocode-thread-popout:2");
+        main.webContentsListeners.get("did-navigate")?.();
+        assert.deepEqual(main.setBackgroundThrottling.mock.calls, [[false], [true]]);
+        assert.isTrue(Option.isNone(yield* desktop.threadPopout(request.frameName)));
+        assert.deepEqual(open({ ...request, frameName: "cocode-thread-popout:2" }), {
+          action: "deny",
+        });
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -1,3 +1,4 @@
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import type { EnvironmentServerConfig } from "@cocode/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import type { Dispatch } from "react";
@@ -54,6 +55,10 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { getClientSettings } from "../../hooks/useSettings";
+import { eventDocument, useOwnerWindow } from "../../lib/ownerWindow";
+import { popOutThread, useReturnToMainWindow } from "../../threadPopoutActions";
+import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -186,8 +191,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     persistThreadSettingsForNextTurn,
   } = input;
   const navigate = useNavigate();
+  const view = useOwnerWindow();
   const router = useRouter();
   const { settleThread, pinThread, confirmAndUnpinThread } = useThreadActions();
+  const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -515,7 +522,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       });
       return;
     }
-    const routeRef = resolveThreadOpenRoute(threadRef, shell);
+    const routeRef = resolveThreadOpenRoute(threadRef, shell, view !== window);
     if (scopedThreadKey(routeRef) === routeThreadKey) return;
     void navigate({
       to: "/$environmentId/$threadId",
@@ -712,6 +719,16 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           activeThreadPinned ? "Failed to unpin thread" : "Failed to pin thread",
         ),
       );
+    },
+    "thread.popout": ({ event }) => {
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!threadPopoutsSupported || !activeThreadShell || !activeThreadRef) return false;
+      if (returnToMainWindow === null && !getClientSettings().threadPopoutWindowsEnabled)
+        return false;
+      if (event.repeat) return;
+      if (returnToMainWindow) returnToMainWindow();
+      else popOutThread(activeThreadRef);
     },
     "thread.regenerateTitle": () => {
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;

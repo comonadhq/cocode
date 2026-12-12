@@ -46,6 +46,7 @@ import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
@@ -1413,10 +1414,13 @@ function keybindingAnchorIds(rows: ReturnType<typeof buildKeybindingRows>) {
 // Cache rows in a separate hook so the compiler does not rebuild them per search keystroke.
 function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const popoutsEnabled = useClientSettings((settings) => settings.threadPopoutWindowsEnabled);
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
   return {
-    commandOptions: buildKeybindingCommandOptions(merged),
+    commandOptions: buildKeybindingCommandOptions(merged).filter(
+      (command) => command !== "thread.popout" || (threadPopoutsSupported && popoutsEnabled),
+    ),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut),
   };
 }

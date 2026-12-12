@@ -1,9 +1,11 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@cocode/contracts";
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { compileResolvedKeybindingsConfig } from "@cocode/shared/keybindings";
+import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { isPreviewFocused } from "~/lib/previewFocus";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { render } from "../../../test/render";
@@ -58,12 +60,13 @@ function Chat(props: {
   composerKeys: string[];
   launcher?: { keys: string; received: string[] };
   finds?: string[];
+  stops?: string[];
   scriptKeybindings?: ResolvedKeybindingsConfig;
   scriptsRan?: string[];
 }) {
   useChatShortcuts({
     enabled: true,
-    keybindings: [ctrl("f", "chat.find")],
+    keybindings: [ctrl("f", "chat.find"), ctrl("x", "thread.stop", true)],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: () => shortcutContext,
     threadFindActive: false,
@@ -78,7 +81,10 @@ function Chat(props: {
     },
     branchToolbarRef: { current: null },
     closeThreadFind: () => {},
-    commands: { "chat.find": () => void props.finds?.push("main") },
+    commands: {
+      "thread.stop": () => void props.stops?.push("stop"),
+      "chat.find": () => void props.finds?.push("main"),
+    },
     fallback: (command) =>
       props.scriptsRan ? () => void props.scriptsRan?.push(command) : undefined,
   });
@@ -239,4 +245,33 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
   await userEvent.keyboard("q");
 
   expect(ran).toEqual(["toggle", "close", "toggle"]);
+});
+
+it("stops only the thread that owns the focused composer window", async () => {
+  const popoutStops: string[] = [];
+  const mainStops: string[] = [];
+  function PopOut() {
+    const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+    const view = frame?.contentWindow;
+    return (
+      <>
+        <Chat composerKeys={[]} stops={mainStops} />
+        <iframe title="Pop-out" sandbox="allow-same-origin" ref={setFrame} />
+        {view &&
+          createPortal(
+            <OwnerWindowContext value={view}>
+              <Chat composerKeys={[]} stops={popoutStops} />
+              <textarea aria-label="Pop-out composer" />
+            </OwnerWindowContext>,
+            view.document.body,
+          )}
+      </>
+    );
+  }
+  await using screen = await render(<PopOut />, options);
+  const frame = screen.getByTitle("Pop-out").element();
+  if (!(frame instanceof HTMLIFrameElement)) throw new Error("Missing pop-out");
+  frame.contentDocument?.querySelector("textarea")?.focus();
+  await userEvent.keyboard("{Control>}{Shift>}X{/Shift}{/Control}");
+  expect([mainStops, popoutStops]).toEqual([[], ["stop"]]);
 });

@@ -20,7 +20,9 @@
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
     "apps/server/src/workflows/WorkflowStore.test.ts",
     "apps/server/src/orchestration-v2/EventSink.test.ts",
-    "apps/server/src/orchestration-v2/ThreadStop.test.ts"
+    "apps/server/src/orchestration-v2/ThreadStop.test.ts",
+    "apps/web/src/threadPopoutStore.browser.test.ts",
+    "apps/web/src/components/ChatView.popout.browser.test.tsx"
   ],
   "links": [
     {
@@ -100,6 +102,10 @@
     {
       "criterion": "SYNC-STOP",
       "controls": ["sync-exact-stop"]
+    },
+    {
+      "criterion": "SYNC-POPOUT",
+      "controls": ["sync-popout", "sync-window-stream"]
     }
   ]
 }

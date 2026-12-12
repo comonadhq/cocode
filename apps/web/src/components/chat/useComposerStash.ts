@@ -1,3 +1,4 @@
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { PendingUserInputProgress } from "../../pendingUserInput";
 import type { ChatComposerProps } from "./ChatComposer";
 import {
@@ -722,12 +723,13 @@ export function useComposerStash(input: {
 
   // Read at event time, so the scope registers once per mounted composer instead of
   // re-registering (and reshuffling capture-scope priority) whenever a guard flips.
+  const view = useOwnerWindow();
   const handleStashShortcut = useStableCallback((event: KeyboardEvent) => {
     // Always claim the shortcut so the browser save dialog never opens,
     // even when the composer is in a state that can't stash.
     event.preventDefault();
     event.stopPropagation();
-    if (isCommandPaletteOpen() || isRevertingCheckpoint()) return;
+    if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
     if (pendingUserInputs.length > 0) {
       toggleOpen();
       return;
@@ -755,12 +757,13 @@ export function useComposerStash(input: {
       { "composer.stash": handleStashShortcut },
       {
         capture: true,
+        view,
         context: readShortcutContext,
         // A side chat's composer takes the keys pressed in its pane; the main one takes the rest.
         when: (event) => isInSideChatPane(event.target) === embedded,
       },
     );
-  }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext]);
+  }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext, view]);
 
   return {
     stashQueue,

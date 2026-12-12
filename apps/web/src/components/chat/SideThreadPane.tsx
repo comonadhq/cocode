@@ -31,9 +31,11 @@ import {
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
 } from "../../threadRoutes";
-import { useOpenThreadFamily } from "../ThreadRouteView";
+import { useOpenThreadFamily } from "../../hooks/useOpenThreadFamily";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useThreadPopout } from "../../threadPopoutStore";
 import ChatView from "../ChatView";
+import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { BackgroundThreadContext } from "./backgroundThread";
@@ -55,8 +57,10 @@ export default function SideThreadPane(props: {
   const { parentRef, surface } = props;
   const { threadId } = surface;
   const threadRef = scopeThreadRef(parentRef.environmentId, threadId);
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
   useEffect(() => {
+    if (poppedOut) return;
     const ref = scopeThreadRef(parentRef.environmentId, threadId);
     const unhost = hostRightPanel(ref, parentRef);
     return () => {
@@ -66,7 +70,7 @@ export default function SideThreadPane(props: {
         if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
       });
     };
-  }, [parentRef, threadId]);
+  }, [parentRef, poppedOut, threadId]);
   const shell = useQuietThreadShell(threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
     useEnvironmentShellStatus(parentRef.environmentId),
@@ -199,7 +203,9 @@ export default function SideThreadPane(props: {
         <p className="p-3 text-xs text-muted-foreground">
           {isSideChat ? "This side chat was deleted." : "This thread is no longer available."}
         </p>
-      ) : renderState === "loading" && thread === null ? null : (
+      ) : renderState === "loading" && thread === null ? null : poppedOut ? (
+        <PoppedOutThreadState threadRef={threadRef} />
+      ) : (
         <BackgroundThreadContext value>
           <ComposerHandleContext value={null}>
             <ChatView

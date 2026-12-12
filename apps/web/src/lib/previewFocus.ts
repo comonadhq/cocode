@@ -1,5 +1,5 @@
-export function isPreviewFocused(): boolean {
-  const activeElement = document.activeElement;
+export function isPreviewFocused(doc: Document = document): boolean {
+  const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return false;
   if (!activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;

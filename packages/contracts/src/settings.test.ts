@@ -192,7 +192,11 @@ describe("ClientSettings from older builds", () => {
         composerCollapseOnScroll: false,
         chatWidth: "wide",
       }),
-    ).toEqual({ ...DEFAULT_CLIENT_SETTINGS, chatWidth: "wide" });
+    ).toEqual({ ...DEFAULT_CLIENT_SETTINGS, chatWidth: "wide", threadPopoutWindowsEnabled: false });
+    const optedIn = decodeClientSettings({ threadPopoutWindowsEnabled: true });
+    expect(decodeClientSettings(encodeClientSettings(optedIn)).threadPopoutWindowsEnabled).toBe(
+      true,
+    );
   });
 });
 

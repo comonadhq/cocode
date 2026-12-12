@@ -24,6 +24,22 @@ function setup() {
 }
 
 describe("thread find store", () => {
+  it("keeps both visible timelines when hosts use the same thread id", () => {
+    const { timeline, navigate } = setup();
+    const remote = { ...timeline, threadKey: "env-2:thread-1", navigate: vi.fn() };
+    using stack = new DisposableStack();
+    stack.defer(attachThreadFindTimeline(timeline));
+    const detachRemote = attachThreadFindTimeline(remote);
+    stack.defer(detachRemote);
+    openThreadFind(threadKey);
+    openThreadFind(remote.threadKey);
+    expect([navigate.mock.calls.length, remote.navigate.mock.calls.length]).toEqual([1, 1]);
+    detachRemote();
+    openThreadFind(threadKey);
+    openThreadFind(remote.threadKey);
+    expect([navigate.mock.calls.length, remote.navigate.mock.calls.length]).toEqual([2, 1]);
+  });
+
   it("restarts an open query from the viewport of the timeline showing the thread", () => {
     const { navigate, readPosition, timeline } = setup();
     const detach = attachThreadFindTimeline(timeline);

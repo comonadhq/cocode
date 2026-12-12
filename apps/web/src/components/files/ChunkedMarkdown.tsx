@@ -179,11 +179,11 @@ export function ChunkedMarkdown(props: {
       onCopy={(event) => {
         // Select All only reaches rendered pieces; copying all of it copies the whole file.
         const list = event.currentTarget.firstElementChild;
-        const selection = window.getSelection();
+        const selection = event.currentTarget.ownerDocument.getSelection();
         if (!list || !selection?.rangeCount) return;
         // Chromium's containsNode says false for a list selected through its parent's children.
         const range = selection.getRangeAt(0);
-        const listRange = document.createRange();
+        const listRange = list.ownerDocument.createRange();
         listRange.selectNode(list);
         if (
           range.compareBoundaryPoints(Range.START_TO_START, listRange) > 0 ||

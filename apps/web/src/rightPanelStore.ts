@@ -268,13 +268,14 @@ interface RightPanelStoreState {
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
-  toggleVisibility: (ref: ScopedThreadRef) => void;
+  toggleVisibility: (ref: ScopedThreadRef, inPopout?: boolean) => void;
   toggle: (
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
       "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
     >,
+    inPopout?: boolean,
   ) => void;
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
@@ -1397,20 +1398,28 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return maximized ? { ...rest, maximized: true } : rest;
           }),
         ),
-      toggleVisibility: (ref) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => ({
-            ...current,
-            isOpen: !current.isOpen,
-          })),
-        ),
-      toggle: (ref, kind) =>
+      toggleVisibility: (ref, inPopout) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
-            const active = current.surfaces.find(
-              (surface) => surface.id === current.activeSurfaceId,
+            if (
+              inPopout &&
+              current.activeSurfaceId !== null &&
+              current.surfaces.every(isConversationSurface)
+            ) {
+              const { maximized: _maximized, ...rest } = current;
+              return { ...rest, isOpen: true, activeSurfaceId: null };
+            }
+            return { ...current, isOpen: !current.isOpen };
+          }),
+        ),
+      toggle: (ref, kind, inPopout) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const visible = inPopout ? withoutConversationSurfaces(current) : current;
+            const active = visible.surfaces.find(
+              (surface) => surface.id === visible.activeSurfaceId,
             );
-            if (current.isOpen && active?.kind === kind) {
+            if (visible.isOpen && active?.kind === kind) {
               return { ...current, isOpen: false };
             }
             if (kind === "preview") {
@@ -1542,6 +1551,23 @@ useRightPanelStore.subscribe((next, previous) => {
     }
   }
 });
+
+function isConversationSurface(surface: RightPanelSurface) {
+  return surface.kind === "thread" || surface.kind === "linked-thread";
+}
+
+export function withoutConversationSurfaces(state: ThreadRightPanelState): ThreadRightPanelState {
+  const surfaces = state.surfaces.filter((surface) => !isConversationSurface(surface));
+  if (surfaces.length === state.surfaces.length) return state;
+  if (
+    state.activeSurfaceId === null ||
+    surfaces.some((surface) => surface.id === state.activeSurfaceId)
+  ) {
+    return { ...state, surfaces };
+  }
+  const fallback = surfaces[0];
+  return fallback ? { ...state, surfaces, activeSurfaceId: fallback.id } : EMPTY_THREAD_STATE;
+}
 
 export function selectThreadRightPanelState(
   byThreadKey: Record<string, ThreadRightPanelState>,

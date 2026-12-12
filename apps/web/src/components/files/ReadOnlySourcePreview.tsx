@@ -81,13 +81,15 @@ export default function ReadOnlySourcePreview(props: {
       const shadowRoot = root();
       if (shadowRoot) selection.release(shadowRoot, source);
     };
-    document.addEventListener("selectionchange", sync);
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", release, true);
+    const doc = wrapper.current?.ownerDocument ?? document;
+    const view = doc.defaultView ?? window;
+    doc.addEventListener("selectionchange", sync);
+    view.addEventListener("pointerup", release, true);
+    view.addEventListener("pointercancel", release, true);
     return () => {
-      document.removeEventListener("selectionchange", sync);
-      window.removeEventListener("pointerup", release, true);
-      window.removeEventListener("pointercancel", release, true);
+      doc.removeEventListener("selectionchange", sync);
+      view.removeEventListener("pointerup", release, true);
+      view.removeEventListener("pointercancel", release, true);
     };
   }, [selection, name, text, cacheKey]);
   const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
@@ -107,7 +109,7 @@ export default function ReadOnlySourcePreview(props: {
     const root = wrapper.current?.querySelector("diffs-container")?.shadowRoot;
     const pre = root?.querySelector("pre");
     if (!root || !pre || pre.childNodes.length === 0) return;
-    window.getSelection()?.selectAllChildren(pre);
+    pre.ownerDocument.getSelection()?.selectAllChildren(pre);
     selection.sync(root, source);
   };
   const drawSelection = (

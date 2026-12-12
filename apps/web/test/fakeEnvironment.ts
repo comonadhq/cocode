@@ -610,6 +610,10 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
   };
 }
 
+export function hasThreadSubscriber(threadId: ThreadId): boolean {
+  return threadSubscribers.has(threadId);
+}
+
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }
