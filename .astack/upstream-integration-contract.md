@@ -176,3 +176,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WORKFLOW-LINE] Report the workflow line from its own stack frame even when a helper has the same suffix.
 
 [criterion:SYNC-DEVICE-HUB] Distinguish SSH destinations by connection settings. Start the correct device host when earlier log text contains multibyte characters.
+
+[criterion:SYNC-RESUME-PROMPT] Resume a stopped Claude turn with a user message. Keep the native session and existing command ownership.

@@ -1521,6 +1521,8 @@ function claudeMessagesBeforeTrailingAborts(messages: ReadonlyArray<ClaudeHistor
   return end;
 }
 
+const CLAUDE_RESUME_PROMPT = "Continue from where you left off.";
+
 export function claudeResumeSessionAt(
   messages: ReadonlyArray<ClaudeHistoryMessage>,
 ): string | undefined {
@@ -15145,12 +15147,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               promptUuid === null
                 ? null
                 : turnInput.resume
-                  ? {
-                      type: "user" as const,
-                      message: { role: "user" as const, content: [] },
+                  ? ({
+                      type: "user",
+                      message: {
+                        role: "user",
+                        content: [{ type: "text", text: CLAUDE_RESUME_PROMPT }],
+                      },
                       parent_tool_use_id: null,
                       uuid: promptUuid,
-                    }
+                    } satisfies SDKUserMessage)
                   : yield* makeClaudeUserMessageWithAttachments({
                       text: promptText,
                       ...(turnInput.inlineContextLength === undefined

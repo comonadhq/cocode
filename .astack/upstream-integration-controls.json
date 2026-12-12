@@ -907,6 +907,10 @@
     {
       "criterion": "SYNC-DEVICE-HUB",
       "controls": ["sync-device-hub-42589"]
+    },
+    {
+      "criterion": "SYNC-RESUME-PROMPT",
+      "controls": ["sync-resume-prompt-51746"]
     }
   ]
 }

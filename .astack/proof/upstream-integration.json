@@ -4568,7 +4568,8 @@
         "SYNC-SKILL-NAMES",
         "SYNC-TERMINAL-LINKS",
         "SYNC-WORKFLOW-LINE",
-        "SYNC-DEVICE-HUB"
+        "SYNC-DEVICE-HUB",
+        "SYNC-RESUME-PROMPT"
       ]
     }
   },
