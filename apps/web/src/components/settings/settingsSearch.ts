@@ -73,6 +73,7 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly backgroundCompactionOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -89,6 +90,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly hasBackgroundCompactionEnvironment?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -600,6 +602,14 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: ["experiments beta tab autocomplete predict next message claude codex ghost text"],
+  },
+  {
+    id: "background-compaction-beta",
+    title: "Background compaction",
+    to: "/settings/labs",
+    scope: "environment",
+    backgroundCompactionOnly: true,
+    searchTerms: ["beta compact compaction context window summarize pause codex"],
   },
   {
     id: "mcp-gateway-beta",
@@ -1704,6 +1714,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.backgroundCompactionOnly ||
+        availability.hasBackgroundCompactionEnvironment === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&

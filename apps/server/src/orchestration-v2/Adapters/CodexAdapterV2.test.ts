@@ -677,6 +677,7 @@ function makeCodexReplayTurn(input: {
 }
 
 function codexReplayPreamble(input: {
+  readonly backgroundCompaction?: boolean;
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly prompt: string;
@@ -728,7 +729,15 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
+        params: {
+          config: input.backgroundCompaction
+            ? {
+                ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                "features.async_compaction": true,
+                suppress_unstable_features_warning: true,
+              }
+            : CodexAdapterV2.CODEX_THREAD_CONFIG,
+        },
       },
     },
     {
@@ -1573,7 +1582,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   });
 
   const makeCodexReplayHarness = (
-    transcript: CodexReplay.CodexAppServerReplayTranscript,
+    transcript: CodexReplay.CodexAppServerReplayTranscript & {
+      readonly backgroundCompaction?: Effect.Effect<boolean>;
+    },
     onEvent: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<unknown> = () =>
       Effect.void,
     onRequest: (method: string, params: unknown) => Effect.Effect<void> = () => Effect.void,
@@ -1670,6 +1681,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         promptSuggestions,
+        ...(transcript.backgroundCompaction === undefined
+          ? {}
+          : { backgroundCompaction: transcript.backgroundCompaction }),
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -1730,6 +1744,33 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         awaitTerminal: (count: number) => changes.until(() => terminalEvents().length >= count),
       };
     });
+
+  it.effect.each([false, true])(
+    "[control:sync-codex-compact] configures native background compaction only on opt-in (%s)",
+    (enabled) =>
+      makeCodexReplayHarness({
+        ...makeCodexReplayTranscript({
+          scenario: `background-compaction-${enabled}`,
+          entries: codexReplayPreamble({
+            nativeThreadId: "compaction-thread",
+            nativeTurnId: "unused",
+            prompt: "unused",
+            backgroundCompaction: enabled,
+          }).slice(0, 5),
+        }),
+        backgroundCompaction: Effect.succeed(enabled),
+      }).pipe(
+        Effect.asVoid,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
 
   it.effect.each([
     { serverName: "cocode", asked: true, expected: { own: true } },

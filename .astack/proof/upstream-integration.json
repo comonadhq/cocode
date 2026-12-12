@@ -1174,6 +1174,22 @@
     {
       "path": "pnpm-lock.yaml",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/useAvailableSettingsSearchItems.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/ProviderAdapter.ts",
+      "obligation": "SYNC-COMPACTION"
     }
   ],
   "domain": {
@@ -1235,7 +1251,8 @@
         "SYNC-WORKFLOW",
         "SYNC-OWNER",
         "SYNC-STOP",
-        "SYNC-POPOUT"
+        "SYNC-POPOUT",
+        "SYNC-COMPACTION"
       ]
     }
   },

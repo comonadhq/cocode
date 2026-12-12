@@ -65,6 +65,13 @@ export function SettingsLabsRouteScreen() {
           </Text>
         </View>
         <MachineBetaSection
+          title="Background compaction"
+          icon="arrow.down.right.and.arrow.up.left"
+          capability="backgroundCompaction"
+          setting="backgroundCompactionEnabled"
+          description="Prepare a shorter context while Codex works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
+        />
+        <MachineBetaSection
           title="MCP gateway"
           icon="link"
           capability="agentMcpSettings"
@@ -283,6 +290,7 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "linkedEnvironmentsEnabled"
   | "fastWorktreeCheckout"
+  | "backgroundCompactionEnabled"
   | "mcpGatewayEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
@@ -295,7 +303,11 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout" | "agentMcpSettings";
+  readonly capability:
+    | "peerLinks"
+    | "fastWorktreeCheckout"
+    | "agentMcpSettings"
+    | "backgroundCompaction";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {

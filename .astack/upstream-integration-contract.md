@@ -30,3 +30,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-STOP] Only an authorized outside client may stop the requested run. A later run keeps its session and its work.
 
 [criterion:SYNC-POPOUT] Keep optional desktop windows isolated by environment and thread. Closing one must release only its own stream.
+
+[criterion:SYNC-COMPACTION] Start background compaction only after explicit selection. Keep active history until the prepared result still matches the session between turns.

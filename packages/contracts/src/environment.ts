@@ -132,6 +132,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Hide the switch when absent; older servers silently drop per-project provider patches. */
   projectProviderInstanceOverrides: Schema.optionalKey(Schema.Boolean),
   agentMcpImport: Schema.optionalKey(Schema.Boolean),
+  backgroundCompaction: Schema.optionalKey(Schema.Boolean),
   agentMcpSettings: Schema.optionalKey(Schema.Boolean),
   /** Serves Settings → Tools gateway and agent MCP server discovery RPCs. */
   mcpGatewayTools: Schema.optionalKey(Schema.Boolean),

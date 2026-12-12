@@ -152,9 +152,15 @@ describe("resolveIdleCompaction", () => {
         claude_personal: { driver: "claudeAgent" },
       },
     });
-    expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_work"))).toBe(
-      "onReturn",
-    );
+    expect(settings.backgroundCompactionEnabled).toBe(false);
+    const optedIn = decodeServerSettings({
+      ...encodeServerSettings(settings),
+      ...encodeServerSettingsPatch(
+        decodeServerSettingsPatch({ backgroundCompactionEnabled: true }),
+      ),
+    });
+    expect(optedIn.backgroundCompactionEnabled).toBe(true);
+    expect(resolveIdleCompaction(optedIn, ProviderInstanceId.make("claude_work"))).toBe("onReturn");
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_personal"))).toBe("off");
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claudeAgent"))).toBe("off");
   });
