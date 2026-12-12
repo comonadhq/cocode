@@ -81,6 +81,9 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     [Symbol.dispose]: () => document.dispatchEvent(pointer("pointercancel", 0, 0)),
   };
   const drop = async () => {
+    await expect
+      .element(row.getByRole("button", { name: "Pin thread", exact: true }))
+      .toBeInTheDocument();
     await vi.waitFor(() => {
       expect(appAtomRegistry.get(canMoveThreadWorkspaceAtom(ENVIRONMENT_ID))).toBe(true);
       const from = row.element().getBoundingClientRect();
@@ -98,6 +101,8 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     const trigger = projects.element().getBoundingClientRect();
     await act(() => {
       row.element().dispatchEvent(pointer("pointerdown", from.x + 10, from.y + 10));
+    });
+    await act(() => {
       document.dispatchEvent(
         pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
       );
