@@ -600,6 +600,16 @@ describe("document preview contents", () => {
     expect(html).toBe("<p><p>Inside</p><strong><u>After</u></strong></p>");
   });
 
+  it("[control:sync-odf-51452] inherits ODP shape text weight from a common graphic style", async () => {
+    const html = await odfPage(
+      "odp",
+      '<draw:custom-shape draw:style-name="Blue"><text:p>Label</text:p></draw:custom-shape>',
+      '<style:style style:name="Blue" style:family="graphic" style:parent-style-name="Filled"/>',
+      '<office:styles><style:style style:name="Filled" style:family="graphic" style:parent-style-name="Shapes"/><style:style style:name="Shapes" style:family="graphic"><style:text-properties fo:font-weight="bold"/></style:style></office:styles>',
+    );
+    expect(html).toBe("<strong><p>Label</p></strong>");
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",

@@ -80,7 +80,11 @@ function odfListStart(node: XmlNode | undefined): number | undefined {
 // parent style, and a span whose styles set nothing inherits from the enclosing span.
 // ODF 1.3 Part 3 §19.510: parent-style-name names a common style, never an automatic one.
 // Paragraph styles hide their paragraph's text the same way, within the paragraph family.
-function odfStyle(styles: Map<string, XmlNode>, family: "text" | "paragraph", name = "") {
+function odfStyle(
+  styles: Map<string, XmlNode>,
+  family: "text" | "paragraph" | "graphic",
+  name = "",
+) {
   if (!name) return undefined;
   const found: Partial<Record<string, string>> = {};
   let style = styles.get(`auto\n${family}\n${name}`) ?? styles.get(`common\n${family}\n${name}`);
@@ -236,6 +240,7 @@ async function odfHtml(
           .join(" ")
       : "";
   const paragraph = node.name === "text:p" || node.name === "text:h";
+  const drawing = node.name.startsWith("draw:");
   const resolvedStyle =
     node.name === "text:span" || paragraph
       ? odfStyle(
@@ -243,7 +248,9 @@ async function odfHtml(
           paragraph ? "paragraph" : "text",
           node.attrs["text:style-name"],
         )
-      : undefined;
+      : drawing
+        ? odfStyle(styles.definitions, "graphic", node.attrs["draw:style-name"])
+        : undefined;
   const childHidden = resolvedStyle?.hidden ?? hidden;
   const style = node.name === "text:h" ? undefined : resolvedStyle;
   const inherited = paragraph ? noDecorations : decorations;
@@ -532,12 +539,15 @@ export async function openDocument(
   const collectStyles = (part: XmlNode, prefix: "common" | "auto") => {
     for (const style of find(part, "text:list-style", "office:body"))
       if (style.attrs["style:name"]) definitions.set(style.attrs["style:name"], style);
-    if (kind === "odt")
-      for (const style of find(part, "style:style", "office:body")) {
-        const family = style.attrs["style:family"];
-        if ((family === "text" || family === "paragraph") && style.attrs["style:name"])
-          definitions.set(`${prefix}\n${family}\n${style.attrs["style:name"]}`, style);
-      }
+    for (const style of find(part, "style:style", "office:body")) {
+      const family = style.attrs["style:family"];
+      const name = style.attrs["style:name"];
+      if (
+        name &&
+        (family === "text" || family === "paragraph" || (kind === "odp" && family === "graphic"))
+      )
+        definitions.set(`${prefix}\n${family}\n${name}`, style);
+    }
   };
   for (const part of named) collectStyles(part, "common");
   collectStyles(root, "auto");
