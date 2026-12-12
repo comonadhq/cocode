@@ -4946,6 +4946,14 @@
     {
       "path": "apps/server/src/orchestration-v2/CommandOutputHub.ts",
       "obligation": "SYNC-TEAR-OUTPUT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/GuestShare.test.ts",
+      "obligation": "SYNC-TEAR-GUESTS"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/GuestShareDecider.ts",
+      "obligation": "SYNC-TEAR-GUESTS"
     }
   ],
   "domain": {
@@ -5160,7 +5168,8 @@
         "SYNC-TEAR-VOICE",
         "SYNC-TEAR-TITLES",
         "SYNC-TEAR-STORAGE",
-        "SYNC-TEAR-OUTPUT"
+        "SYNC-TEAR-OUTPUT",
+        "SYNC-TEAR-GUESTS"
       ]
     }
   },

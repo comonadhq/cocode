@@ -277,7 +277,8 @@
     "packages/shared/src/terminalOutput.test.ts",
     "packages/client-runtime/src/voice-input/controller.test.ts",
     "apps/web/src/browserHistoryStore.test.ts",
-    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts"
+    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+    "apps/server/src/orchestration-v2/GuestShare.test.ts"
   ],
   "links": [
     {
@@ -1385,6 +1386,10 @@
     {
       "criterion": "SYNC-TEAR-OUTPUT",
       "controls": ["sync-tear-output", "int-literal-output"]
+    },
+    {
+      "criterion": "SYNC-TEAR-GUESTS",
+      "controls": ["sync-tear-guests"]
     }
   ]
 }

@@ -106,6 +106,12 @@ export function decideGuestShareCommand(input: {
   readonly now: DateTime.Utc;
 }): Result.Result<OrchestrationV2AppThread, string> {
   const { thread, command, now } = input;
+  if (
+    (command.type === "thread.guest-share.redeem" ||
+      command.type === "thread.guest-message.submit") &&
+    (thread.archivedAt !== null || thread.deletedAt !== null)
+  )
+    return Result.fail(GUEST_FAILURE.inactive);
   const share = thread.guestShare ?? null;
   const withShare = (guestShare: ThreadGuestShare | null) =>
     Result.succeed({ ...thread, guestShare, updatedAt: now });
