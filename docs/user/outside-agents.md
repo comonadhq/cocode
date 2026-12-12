@@ -70,6 +70,20 @@ cocode thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 
+### Answer a question
+
+`cocode thread list` shows `needs input` when a thread needs a response. `thread send` still queues a message behind the current turn.
+
+Run `cocode thread questions "$id"` to find the request ID, question ID, and option values. Add `--json` for scripts.
+For a request with one question, pass the exact option value or your own text if the question allows it.
+
+```sh
+cocode thread answer "$id" "blue-1" --request request-2 --question color
+```
+
+Use CoCode for approvals, structured questionnaires, requests with several questions, and questions that allow multiple selections.
+If a request closes, check the current questions before you answer again.
+
 ## See and revoke agents
 
 **Settings → Outside agents** (and **Settings → Sharing & access**) lists every connected agent and access token for each environment, including its access level, last use, and expiry.

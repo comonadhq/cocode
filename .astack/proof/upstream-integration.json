@@ -98,6 +98,30 @@
     {
       "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
       "obligation": "SYNC-TASK"
+    },
+    {
+      "path": "apps/server/src/cli/thread.test.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/server/src/cli/thread.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "docs/user/outside-agents.md",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "packages/contracts/src/orchestratorMcp.ts",
+      "obligation": "SYNC-INPUT"
     }
   ],
   "domain": {
@@ -146,7 +170,7 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-integration-controls.json",
-      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED", "SYNC-TASK"]
+      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED", "SYNC-TASK", "SYNC-INPUT"]
     }
   },
   "category": {

@@ -1,16 +1,19 @@
 import {
   NonNegativeInt,
+  OrchestrationV2DispatchCommandResult,
+  OrchestrationV2UserInputQuestion,
   OrchestratorMcpFailure,
+  type OrchestratorMcpThreadListItem,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
   type OrchestratorMcpThreadDetail,
-  type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
@@ -127,7 +130,7 @@ export class ThreadNeedsInputError extends Schema.TaggedError<ThreadNeedsInputEr
   override readonly [Runtime.errorExitCode] = 2;
 
   override get message(): string {
-    return `Thread ${this.threadId} is waiting for an answer. Open it in CoCode to respond.`;
+    return `Thread ${this.threadId} needs input. Run "cocode thread questions ${this.threadId}" or open it in CoCode.`;
   }
 }
 
@@ -915,6 +918,10 @@ const decodeThreadId = (value: string) =>
     Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a thread id.` })),
   );
 
+const ThreadPendingCount = Schema.Struct({
+  thread: Schema.Struct({ pendingRequestCount: NonNegativeInt }),
+});
+
 const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
@@ -937,16 +944,31 @@ const threadListCommand = Command.make("list", {
             { projectId: project.id, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
-          threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
-          );
+          for (const thread of page.threads) {
+            if (thread.relationshipToParent === "subagent") continue;
+            if (
+              thread.waitingForInput !== undefined ||
+              thread.status === "idle" ||
+              TERMINAL_RUN_STATUSES.has(thread.status)
+            ) {
+              threads.push(thread);
+              continue;
+            }
+            const detail = yield* tools.call(
+              "cocode_thread_read",
+              { threadId: thread.threadId, limit: 1, runLimit: 1, maxCharsPerItem: 1 },
+              ThreadPendingCount,
+            );
+            threads.push({ ...thread, waitingForInput: detail.thread.pendingRequestCount > 0 });
+          }
           cursor = page.nextCursor;
         }
         if (flags.json) {
           return yield* printJson(threads);
         }
         for (const thread of threads) {
-          yield* Console.log(`${thread.threadId}  ${thread.status.padEnd(11)}  ${thread.title}`);
+          const status = thread.waitingForInput ? "needs input" : thread.status;
+          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${thread.title}`);
         }
       }),
     ).pipe(reportThreadErrors),
@@ -1082,6 +1104,122 @@ const threadSendCommand = Command.make("send", {
   ),
 );
 
+const PendingRequestList = Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) });
+const PendingQuestions = Schema.Struct({
+  requestId: RuntimeRequestId,
+  questions: Schema.Array(OrchestrationV2UserInputQuestion),
+});
+
+const readPendingQuestions = Effect.fn("cli.thread.readPendingQuestions")(function* (
+  tools: ThreadTools,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+) {
+  const request = yield* tools.call(
+    "cocode_pending_request",
+    { action: "read", threadId, requestId },
+    PendingQuestions,
+  );
+  if (request.requestId !== requestId) {
+    return yield* new ThreadToolFailedError({
+      tool: "cocode_pending_request",
+      detail: "The server returned a different request.",
+    });
+  }
+  return request;
+});
+
+const threadQuestionsCommand = Command.make("questions", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "List pending questions, request IDs and option values. Excludes approvals.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.questions")(function* (tools) {
+          const { requestIds } = yield* tools.call(
+            "cocode_pending_request",
+            { action: "list", threadId },
+            PendingRequestList,
+          );
+          const requests = yield* Effect.forEach(requestIds, (id) =>
+            readPendingQuestions(tools, threadId, id),
+          );
+          if (flags.json) return yield* printJson(requests);
+          if (requests.length === 0) return yield* Console.log("No pending questions.");
+          for (const { requestId, questions } of requests) {
+            yield* Console.log(`Request ${requestId}`);
+            for (const question of questions) {
+              yield* Console.log(`  ${question.id}  ${question.question}`);
+              for (const { label, description, value } of question.options) {
+                const wording = label === description ? label : `${label}  ${description}`;
+                yield* Console.log(`    ${encodeJson(value ?? label)}  ${wording}`);
+              }
+            }
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const threadAnswerCommand = Command.make("answer", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  requestId: Flag.String("request").pipe(Flag.withSchema(RuntimeRequestId)),
+  questionId: Flag.String("question").pipe(Flag.withSchema(TrimmedNonEmptyString)),
+  answer: Argument.String("answer").pipe(
+    Argument.withDescription("Option value or answer text. Use - to read from stdin."),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Answer one pending question. Use the IDs from cocode thread questions."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      const { requestId, questionId } = flags;
+      const answer = yield* readMessageArgument(flags.answer);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.answer")(function* (tools) {
+          const { questions } = yield* readPendingQuestions(tools, threadId, requestId);
+          const [question] = questions;
+          if (questions.length !== 1 || question === undefined || question.id !== questionId) {
+            return yield* new ThreadUsageError({
+              detail: "The request must contain only the named question. Review it in CoCode.",
+            });
+          }
+          if (question.multiSelect) {
+            return yield* new ThreadUsageError({
+              detail: "Answer multi-select questions in CoCode.",
+            });
+          }
+          if (
+            question.allowCustomAnswer === false &&
+            !question.options.some((option) => (option.value ?? option.label) === answer)
+          ) {
+            return yield* new ThreadUsageError({ detail: "Use an offered option value." });
+          }
+          yield* tools.call(
+            "cocode_pending_request",
+            { action: "respond", threadId, requestId, answers: { [questionId]: answer } },
+            OrchestrationV2DispatchCommandResult,
+          );
+          yield* flags.json
+            ? printJson({ threadId, requestId, questionId, delivery: "answered" })
+            : Console.log("Answered.");
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const threadShowCommand = Command.make("show", {
   ...projectLocationFlags,
   thread: threadArgument,
@@ -1152,6 +1290,8 @@ export const threadCommand = Command.make("thread").pipe(
     threadListCommand,
     threadStartCommand,
     threadSendCommand,
+    threadQuestionsCommand,
+    threadAnswerCommand,
     threadShowCommand,
   ]),
 );

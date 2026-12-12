@@ -7,7 +7,8 @@
     ".astack/integration-migrations.test.ts",
     "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
     "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
-    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts"
+    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+    "apps/server/src/cli/thread.test.ts"
   ],
   "links": [
     {
@@ -47,6 +48,10 @@
     {
       "criterion": "SYNC-TASK",
       "controls": ["sync-pause"]
+    },
+    {
+      "criterion": "SYNC-INPUT",
+      "controls": ["sync-cli-answer", "sync-cli-input"]
     }
   ]
 }

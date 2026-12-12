@@ -4753,7 +4753,6 @@ describe("OrchestratorMcpService provider resolution", () => {
 
 describe("OrchestratorMcpService thread lookup", () => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
-  const launched = liveThreadShell(ThreadId.make(`mcp:${bareId}`));
   const client: McpInvocationScope = {
     environmentId: EnvironmentId.make("environment:thread-lookup"),
     requestNamespace: "client:thread-lookup",
@@ -4850,7 +4849,14 @@ describe("OrchestratorMcpService thread list", () => {
   });
   const shells = [
     shell("thread:a-snoozed", "project:a", true),
-    shell("thread:a-awake", "project:a", false),
+    {
+      ...shell("thread:a-awake", "project:a", false),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("request:question"),
+        kind: "user_input" as const,
+        createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+      },
+    },
     shell("thread:b-snoozed", "project:b", true, true, true),
     {
       ...shell("thread:a-awaiting-command", "project:a", false),
@@ -4982,6 +4988,21 @@ describe("OrchestratorMcpService thread list", () => {
       assert.deepStrictEqual(
         listed.threads.map((thread) => thread.threadId),
         ["thread:a-awaiting-command"],
+      );
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("reports pending input separately from a wait for background work", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const listed = yield* mcp.listThreads(client, { projectId: ProjectId.make("project:a") });
+      assert.deepStrictEqual(
+        listed.threads.map((thread) => [thread.threadId, thread.waitingForInput]),
+        [
+          [ThreadId.make("thread:a-snoozed"), false],
+          [ThreadId.make("thread:a-awake"), true],
+          [ThreadId.make("thread:a-awaiting-command"), false],
+        ],
       );
     }).pipe(Effect.provide(service)),
   );

@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
@@ -65,101 +66,294 @@ vi.mock("../auth/McpClients.ts", async (importOriginal) => {
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-list-" });
-    yield* persistServerRuntimeState({
-      path: path.join(baseDir, "userdata", "server-runtime.json"),
-      state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
-      }),
-    });
-    const projectId = ProjectId.make("project-1");
-    const item = (id: string) => ({
-      threadId: id,
-      projectId,
-      title: id,
-      createdBy: "user",
-      creationSource: "web",
-      status: "idle",
-      latestRunId: null,
-      providerInstanceId: "codex",
-      model: "test",
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      linkedPullRequest: null,
-      settled: false,
-      settledAt: null,
-      snoozed: false,
-      snoozedUntil: null,
-      parentThreadId: null,
-      relationshipToParent: null,
-      itemCount: 0,
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    });
-    const root = item("root");
-    const delegated = {
-      ...item("delegated"),
-      delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
-    };
-    const subagent = { ...item("child"), parentThreadId: "root", relationshipToParent: "subagent" };
-    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-      Effect.succeed({
-        call: (tool, args) => {
-          if (tool === "cocode_project_list")
+const cliLayer = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+);
+
+const cliBaseDir = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-" });
+  yield* persistServerRuntimeState({
+    path: path.join(baseDir, "userdata", "server-runtime.json"),
+    state: yield* makePersistedServerRuntimeState({
+      config: { host: "127.0.0.1", devUrl: undefined },
+      port: 3_773,
+    }),
+  });
+  return baseDir;
+});
+
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const runThread = Command.runWith(threadCommand, { version: "0.0.0" });
+
+it.effect(
+  "[control:sync-cli-input] list shows pending input across pages and still leaves out subagents",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* cliBaseDir;
+      const projectId = ProjectId.make("project-1");
+      const item = (id: string) => ({
+        threadId: id,
+        projectId,
+        title: id,
+        createdBy: "user",
+        creationSource: "web",
+        status: "idle",
+        latestRunId: null,
+        providerInstanceId: "codex",
+        model: "test",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        linkedPullRequest: null,
+        settled: false,
+        settledAt: null,
+        snoozed: false,
+        snoozedUntil: null,
+        parentThreadId: null,
+        relationshipToParent: null,
+        itemCount: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const root = item("root");
+      const delegated = {
+        ...item("delegated"),
+        status: "running",
+        latestRunId: runId,
+        waitingForInput: true,
+        delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
+      };
+      const older = { ...item("older"), status: "running", latestRunId: runId };
+      const background = { ...item("background"), status: "waiting", waitingForInput: false };
+      const subagent = {
+        ...item("child"),
+        parentThreadId: "root",
+        relationshipToParent: "subagent",
+      };
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            if (tool === "cocode_project_list")
+              return Effect.succeed({
+                structuredContent: {
+                  projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
+                  nextCursor: null,
+                },
+              });
+            if (tool === "cocode_thread_list") {
+              const all = args.includeSubagents
+                ? [root, subagent, delegated, older, background]
+                : [root];
+              const cursor = Number(args.cursor);
+              return Effect.succeed({
+                structuredContent: {
+                  projectId,
+                  currentThreadId: null,
+                  threads: all.slice(cursor, cursor + 2),
+                  nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
+                  total: all.length,
+                },
+              });
+            }
+            if (tool === "cocode_thread_read" && args.threadId === older.threadId) {
+              return Effect.succeed({
+                structuredContent: { thread: { pendingRequestCount: 1 } },
+              });
+            }
+            return Effect.die(`unexpected ${tool} call`);
+          },
+        }),
+      );
+      const args = ["list", "--project", projectId, "--base-dir", baseDir];
+      yield* runThread(args);
+      assert.deepStrictEqual(yield* TestConsole.logLines, [
+        "root  idle         root",
+        "delegated  needs input  delegated",
+        "older  needs input  older",
+        "background  waiting      background",
+      ]);
+      yield* runThread([...args, "--json"]);
+      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), [
+        root,
+        delegated,
+        { ...older, waitingForInput: true },
+        background,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+);
+
+const question = {
+  id: "color",
+  header: "Color",
+  question: "Which color?",
+  options: [{ label: "Blue", description: "Use blue ink.", value: "blue-1" }],
+  allowCustomAnswer: false,
+};
+
+const answerArgs = (baseDir: string, requestId: string, value: string) => [
+  "answer",
+  threadId,
+  value,
+  "--request",
+  requestId,
+  "--question",
+  "color",
+  "--base-dir",
+  baseDir,
+];
+
+it.effect(
+  "questions keeps identical prompts under their own request IDs and handles an empty list",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* cliBaseDir;
+      const requestIds = ["request-1", "request-2"];
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            if (tool !== "cocode_pending_request" || args.threadId !== threadId) {
+              return Effect.die(`unexpected ${tool} call`);
+            }
+            if (args.action === "list")
+              return Effect.succeed({ structuredContent: { requestIds } });
+            if (args.action !== "read") return Effect.die("unexpected write");
             return Effect.succeed({
-              structuredContent: {
-                projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
-                nextCursor: null,
-              },
+              structuredContent: { requestId: args.requestId, questions: [question] },
             });
-          if (tool === "cocode_thread_list") {
-            const all = args.includeSubagents ? [root, subagent, delegated] : [root];
-            const cursor = Number(args.cursor);
+          },
+        }),
+      );
+      const args = ["questions", threadId, "--base-dir", baseDir, "--json"];
+      yield* runThread(args);
+      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), [
+        { requestId: "request-1", questions: [question] },
+        { requestId: "request-2", questions: [question] },
+      ]);
+      requestIds.length = 0;
+      yield* runThread(args);
+      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), []);
+    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+);
+
+it.effect(
+  "[control:sync-cli-answer] send queues a message and only answer responds to the named question",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* cliBaseDir;
+      const requestId = "request-2";
+      const calls: Array<{ tool: string; args: unknown }> = [];
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            calls.push({ tool, args });
+            if (tool === "cocode_thread_send") {
+              return Effect.succeed({
+                structuredContent: {
+                  threadId,
+                  messageId: "msg",
+                  runId,
+                  status: "queued",
+                  delivery: "queued",
+                },
+              });
+            }
+            if (tool !== "cocode_pending_request") return Effect.die(`unexpected ${tool} call`);
             return Effect.succeed({
-              structuredContent: {
-                projectId,
-                currentThreadId: null,
-                threads: all.slice(cursor, cursor + 2),
-                nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
-                total: all.length,
-              },
+              structuredContent:
+                args.action === "read" ? { requestId, questions: [question] } : { sequence: 7 },
             });
-          }
-          return Effect.die(`unexpected ${tool} call`);
+          },
+        }),
+      );
+      yield* runThread(["send", threadId, "blue-1", "--base-dir", baseDir]);
+      assert.strictEqual((yield* TestConsole.logLines).at(-1), "Queued.");
+      yield* runThread([...answerArgs(baseDir, requestId, "blue-1"), "--json"]);
+      assert.deepStrictEqual(calls, [
+        { tool: "cocode_thread_send", args: { threadId, message: "blue-1", mode: "queue" } },
+        { tool: "cocode_pending_request", args: { action: "read", threadId, requestId } },
+        {
+          tool: "cocode_pending_request",
+          args: { action: "respond", threadId, requestId, answers: { color: "blue-1" } },
         },
-      }),
-    );
-    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "list",
-      "--project",
-      projectId,
-      "--json",
-      "--base-dir",
-      baseDir,
-    ]);
-    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
-      threadId: string;
-    }>;
-    assert.deepStrictEqual(
-      listed.map((entry) => entry.threadId),
-      ["root", "delegated"],
-    );
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
-      ),
-    ),
-  ),
+      ]);
+      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), {
+        threadId,
+        requestId,
+        questionId: "color",
+        delivery: "answered",
+      });
+    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+);
+
+it.effect(
+  "answer refuses other requests, other questions and ambiguous choices before writing",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* cliBaseDir;
+      const requestId = "request-1";
+      const size = { ...question, id: "size" };
+      for (const [request, answer, expected] of [
+        [{ requestId: "other", questions: [question] }, "blue-1", "ThreadToolFailedError"],
+        [{ requestId, questions: [size] }, "blue-1", "ThreadUsageError"],
+        [{ requestId, questions: [question, size] }, "blue-1", "ThreadUsageError"],
+        [{ requestId, questions: [question] }, "Blue", "ThreadUsageError"],
+        [
+          { requestId, questions: [{ ...question, multiSelect: true }] },
+          "blue-1",
+          "ThreadUsageError",
+        ],
+      ] as const) {
+        using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+          Effect.succeed({
+            call: (tool, args) =>
+              tool === "cocode_pending_request" && args.action === "read"
+                ? Effect.succeed({ structuredContent: request })
+                : Effect.die(`unexpected ${tool} ${args.action}`),
+          }),
+        );
+        const error = yield* Effect.flip(runThread(answerArgs(baseDir, requestId, answer)));
+        assert.strictEqual(error._tag, expected);
+      }
+    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+);
+
+it.effect("answer never retries an approval ID or an answer cancelled during submission", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* cliBaseDir;
+    for (const [requestId, refused, reason, actions] of [
+      ["approval", "read", "The pending user-input request was not found.", ["read"]],
+      [
+        "request-1",
+        "respond",
+        "The user-input request is no longer pending (cancelled).",
+        ["read", "respond"],
+      ],
+    ] as const) {
+      const attempts: Array<unknown> = [];
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            if (tool !== "cocode_pending_request" || args.requestId !== requestId) {
+              return Effect.die(`unexpected ${tool} call`);
+            }
+            attempts.push(args.action);
+            return Effect.succeed(
+              args.action === refused
+                ? { isError: true, content: [{ type: "text", text: reason }] }
+                : { structuredContent: { requestId, questions: [question] } },
+            );
+          },
+        }),
+      );
+      const error = yield* Effect.flip(runThread(answerArgs(baseDir, requestId, "blue-1")));
+      assert.strictEqual(error.message, reason);
+      assert.deepStrictEqual(attempts, [...actions]);
+    }
+  }).pipe(Effect.scoped, Effect.provide(cliLayer)),
 );
 
 it.effect(
