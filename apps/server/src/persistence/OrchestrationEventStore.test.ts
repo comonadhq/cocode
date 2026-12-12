@@ -204,82 +204,105 @@ layer("OrchestrationEventStore", (it) => {
     }),
   );
 
-  it.effect("stores the full subagent prompt when its hint row was rolled back", () =>
-    Effect.gen(function* () {
-      const store = yield* OrchestrationEventStore.OrchestrationEventStore;
-      const sql = yield* SqlClient.SqlClient;
-      const afterSequence = yield* store.latestApplicationSequence;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("thread:subagent-rollback");
-      const event = {
-        id: EventId.make("event:subagent-rollback"),
-        type: "subagent.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: NodeId.make("node:subagent-rollback"),
+  it.effect(
+    "[control:sync-prompt-53062-388651] stores the full subagent prompt when its hint row was rolled back",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+        const sql = yield* SqlClient.SqlClient;
+        const afterSequence = yield* store.latestApplicationSequence;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:subagent-rollback");
+        const event = {
+          id: EventId.make("event:subagent-rollback"),
+          type: "subagent.updated",
           threadId,
-          runId: null,
-          parentNodeId: NodeId.make("node:subagent-rollback-parent"),
-          origin: "provider_native",
-          createdBy: "agent",
-          driver: ProviderDriverKind.make("claudeAgent"),
-          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-          providerThreadId: null,
-          childThreadId: null,
-          nativeTaskRef: null,
-          prompt: "Audit the repository. ".repeat(200),
-          progress: "Reading files",
-          title: "Audit",
-          model: null,
-          status: "running",
-          result: null,
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-        },
-      } satisfies OrchestrationV2DomainEvent;
-      const rolledBack = yield* sql
-        .withTransaction(
-          store
-            .appendAgentEvents({ events: [event] })
-            .pipe(Effect.andThen(Effect.fail("rollback"))),
-        )
-        .pipe(Effect.flip);
-      assert.equal(rolledBack, "rollback");
-      const rowsAfterRollback = yield* sql`
+          occurredAt: now,
+          payload: {
+            id: NodeId.make("node:subagent-rollback"),
+            threadId,
+            runId: null,
+            parentNodeId: NodeId.make("node:subagent-rollback-parent"),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver: ProviderDriverKind.make("claudeAgent"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "Audit the repository. ".repeat(200),
+            progress: "Reading files",
+            title: "Audit",
+            model: null,
+            status: "running",
+            result: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+          },
+        } satisfies OrchestrationV2DomainEvent;
+        const rolledBack = yield* sql
+          .withTransaction(
+            store
+              .appendAgentEvents({ events: [event] })
+              .pipe(Effect.andThen(Effect.fail("rollback"))),
+          )
+          .pipe(Effect.flip);
+        assert.equal(rolledBack, "rollback");
+        const rowsAfterRollback = yield* sql`
         SELECT sequence FROM orchestration_events WHERE stream_id = ${threadId}
       `;
-      assert.deepEqual(rowsAfterRollback, []);
+        assert.deepEqual(rowsAfterRollback, []);
 
-      const events = [event, { ...event, id: EventId.make("event:subagent-after-rollback") }];
-      const appended = yield* store.appendAgentEvents({ events });
-      assert.deepEqual(
-        appended.map((entry) => entry.event),
-        events,
-      );
-      const stored = yield* sql<{
-        readonly prompt: string | null;
-        readonly prompt_sequence: number | null;
-      }>`
+        const events = [event, { ...event, id: EventId.make("event:subagent-after-rollback") }];
+        const appended = yield* store.appendAgentEvents({ events });
+        assert.deepEqual(
+          appended.map((entry) => entry.event),
+          events,
+        );
+        const stored = yield* sql<{
+          readonly prompt: string | null;
+          readonly prompt_sequence: number | null;
+        }>`
         SELECT json_extract(payload_json, '$.prompt') AS prompt,
           json_extract(payload_json, '$.promptSequence') AS prompt_sequence
         FROM orchestration_events WHERE stream_id = ${threadId} ORDER BY sequence
       `;
-      assert.deepEqual(stored, [
-        { prompt: event.payload.prompt, prompt_sequence: null },
-        { prompt: "", prompt_sequence: appended[0]!.sequence },
-      ]);
-      const replayed = yield* store.readAgentEvents({ threadId }).pipe(Stream.runCollect);
-      assert.deepEqual(replayed, appended);
-      const applicationEvents = yield* store
-        .readApplicationEvents({
-          afterSequence,
-          throughSequence: appended[1]!.sequence,
-        })
-        .pipe(Stream.runCollect);
-      assert.deepEqual(applicationEvents, [...appended]);
-    }),
+        assert.deepEqual(stored, [
+          { prompt: event.payload.prompt, prompt_sequence: null },
+          { prompt: "", prompt_sequence: appended[0]!.sequence },
+        ]);
+        const replayed = yield* store.readAgentEvents({ threadId }).pipe(Stream.runCollect);
+        assert.deepEqual(replayed, appended);
+        const applicationEvents = yield* store
+          .readApplicationEvents({
+            afterSequence,
+            throughSequence: appended[1]!.sequence,
+          })
+          .pipe(Stream.runCollect);
+        assert.deepEqual(applicationEvents, [...appended]);
+        const otherThread = ThreadId.make("thread:other-subagent");
+        const other = {
+          ...event,
+          id: EventId.make("event:other-subagent"),
+          threadId: otherThread,
+          payload: { ...event.payload, threadId: otherThread },
+        };
+        const secondStream = yield* store.appendAgentEvents({
+          events: [other, { ...other, id: EventId.make("event:other-subagent-progress") }],
+        });
+        const anchors = yield* sql<{ readonly anchor: number | null }>`
+        SELECT json_extract(payload_json, '$.promptSequence') AS anchor
+        FROM orchestration_events WHERE stream_id = ${otherThread} ORDER BY sequence
+      `;
+        const [first] = secondStream;
+        assert.isDefined(first);
+        assert.deepEqual(anchors, [{ anchor: null }, { anchor: first.sequence }]);
+        assert.deepEqual(
+          yield* store.readAgentEvents({ threadId: otherThread }).pipe(Stream.runCollect),
+          secondStream,
+        );
+      }),
   );
   it.effect("measures only a bounded thread replay before decoding its payloads", () =>
     Effect.gen(function* () {

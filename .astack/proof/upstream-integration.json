@@ -4210,6 +4210,14 @@
     {
       "path": "apps/server/src/scheduledTasks/Schedule.ts",
       "obligation": "SYNC-WEEKDAY"
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationEventStore.test.ts",
+      "obligation": "SYNC-PROMPT"
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationEventStore.ts",
+      "obligation": "SYNC-PROMPT"
     }
   ],
   "domain": {
@@ -4326,7 +4334,8 @@
         "SYNC-SAVE",
         "SYNC-VERSION",
         "SYNC-PATCH",
-        "SYNC-WEEKDAY"
+        "SYNC-WEEKDAY",
+        "SYNC-PROMPT"
       ]
     }
   },

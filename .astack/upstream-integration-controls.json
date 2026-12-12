@@ -191,7 +191,8 @@
     "packages/shared/src/semver.test.ts",
     "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts",
     "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts",
-    "apps/server/src/scheduledTasks/Schedule.test.ts"
+    "apps/server/src/scheduledTasks/Schedule.test.ts",
+    "apps/server/src/persistence/OrchestrationEventStore.test.ts"
   ],
   "links": [
     {
@@ -771,6 +772,10 @@
     {
       "criterion": "SYNC-WEEKDAY",
       "controls": ["sync-weekday-53062-3446a6"]
+    },
+    {
+      "criterion": "SYNC-PROMPT",
+      "controls": ["sync-prompt-53062-388651"]
     }
   ]
 }
