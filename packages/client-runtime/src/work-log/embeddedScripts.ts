@@ -8,6 +8,8 @@ import {
   type WordPart,
 } from "unbash";
 
+import { isPowerShellValueOption } from "./commandLabel.ts";
+
 /** starts[i]..ends[i] spans the original spelling of text[i], including escapes. */
 export interface EmbeddedScript {
   readonly language: string;
@@ -35,7 +37,7 @@ interface Interpreter {
   readonly language: string;
   readonly inline: (flag: string) => boolean;
   readonly shortFlags?: RegExp;
-  readonly valueOptions?: ReadonlySet<string>;
+  readonly valueOptions?: Pick<ReadonlySet<string>, "has">;
   readonly scriptFileOptions?: ReadonlySet<string>;
   /** A script file named `-` is read from stdin. */
   readonly stdinScriptFile?: boolean;
@@ -121,7 +123,53 @@ const INTERPRETERS: Record<string, Interpreter> = {
     ]),
     stdin: "without-script-file",
   },
-  bun: { language: "typescript", inline: flagIn("-e", "--eval", "-p", "--print"), stdin: "never" },
+  bun: {
+    language: "typescript",
+    inline: flagIn("-e", "--eval", "-p", "--print"),
+    valueOptions: new Set([
+      "-c",
+      "-d",
+      "-l",
+      "-r",
+      "--conditions",
+      "--config",
+      "--console-depth",
+      "--cpu-prof-dir",
+      "--cpu-prof-interval",
+      "--cpu-prof-name",
+      "--cron-period",
+      "--cron-title",
+      "--cwd",
+      "--define",
+      "--dns-result-order",
+      "--drop",
+      "--elide-lines",
+      "--env-file",
+      "--extension-order",
+      "--feature",
+      "--fetch-preconnect",
+      "--heap-prof-dir",
+      "--heap-prof-name",
+      "--import",
+      "--install",
+      "--jsx-factory",
+      "--jsx-fragment",
+      "--jsx-import-source",
+      "--jsx-runtime",
+      "--loader",
+      "--main-fields",
+      "--max-http-header-size",
+      "--port",
+      "--preload",
+      "--require",
+      "--shell",
+      "--title",
+      "--tsconfig-override",
+      "--unhandled-rejections",
+      "--user-agent",
+    ]),
+    stdin: "never",
+  },
   deno: {
     language: "typescript",
     inline: () => false,
@@ -158,7 +206,7 @@ const INTERPRETERS: Record<string, Interpreter> = {
   pwsh: {
     language: "powershell",
     inline: flagIn("-c", "-command"),
-    valueOptions: new Set(["-executionpolicy", "-workingdirectory", "-windowstyle"]),
+    valueOptions: { has: isPowerShellValueOption },
     scriptFileOptions: new Set(["-f", "-file", "-encodedcommand"]),
     stdin: "never",
     ignoreCase: true,
@@ -468,7 +516,7 @@ function interpreterArgs(
     }
     if (shellInline) return { scripts: [whole(arg)], scriptFromFile: false };
     positionals.push(arg);
-    if (interpreter.stdin === "without-script-file" && !interpreter.subcommand) break;
+    if (interpreter.stdin !== "always" && !interpreter.subcommand) break;
   }
   if (shellInline) return { scripts, scriptFromFile: true };
 

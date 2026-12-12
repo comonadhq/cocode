@@ -177,6 +177,9 @@ describe("embeddedScripts", () => {
 
   it.each([
     ["a script file", `python3 build.py <<EOF\ndata\nEOF`],
+    ["Bun script arguments", "bun run dev -p 3000"],
+    ["PowerShell script arguments", "pwsh ./build.ps1 -c Release"],
+    ["a Bun option value", "bun --preload -e file.ts"],
     ["PowerShell input from stdin", "pwsh -c -"],
     ["a module", `python3 -m json.tool <<EOF\n{}\nEOF`],
     ["a SQL file", `psql -f migrate.sql <<EOF\ny\nEOF`],
@@ -235,6 +238,17 @@ describe("embeddedScripts", () => {
     ["a heredoc `cat` sends to stdout while stderr goes to a file", `cat 2>log.ts <<'EOF'\nx\nEOF`],
   ])("[control:sync-command-50338] finds nothing for %s", (_case, command) => {
     expect(scriptsOf(command)).toEqual([]);
+  });
+});
+
+describe("interpreter options before inline scripts", () => {
+  it.each([
+    ['pwsh -NoP -exec bypass -c "Get-Date"', "powershell", "Get-Date"],
+    ['pwsh -SettingsFile s.json -c "Get-Date"', "powershell", "Get-Date"],
+    ["bun --cwd dir -e 'console.log(1)'", "typescript", "console.log(1)"],
+    ["bun -d FOO:3 -l .js:jsx -e 'console.log(FOO)'", "typescript", "console.log(FOO)"],
+  ])("marks exactly the script in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
   });
 });
 
