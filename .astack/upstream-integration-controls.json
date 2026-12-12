@@ -176,7 +176,8 @@
     "apps/web/src/composer-rich-text-doc.test.ts",
     "apps/web/src/workspaceBasenameLookup.test.ts",
     "apps/web/src/lib/assistantTextSelection.test.ts",
-    "apps/web/src/browser/browserTargetResolver.test.ts"
+    "apps/web/src/browser/browserTargetResolver.test.ts",
+    "packages/client-runtime/src/work-log/commandLabel.test.ts"
   ],
   "links": [
     {
@@ -635,7 +636,8 @@
         "compat-composer-list",
         "int-rule-blank-line",
         "sync-text-53304",
-        "sync-text-51029"
+        "sync-text-51029",
+        "sync-text-50376"
       ]
     },
     {

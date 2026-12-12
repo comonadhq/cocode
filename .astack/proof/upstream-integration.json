@@ -4086,6 +4086,14 @@
     {
       "path": "apps/web/src/browser/useOpenInSystemBrowser.ts",
       "obligation": "SYNC-WEB-LINK"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/commandLabel.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/commandLabel.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
