@@ -661,6 +661,13 @@ describe("document preview contents", () => {
     expect.soft(page.html).not.toContain("skip ");
   });
 
+  it("[control:sync-epub-reader-53077] omits hidden MathML from EPUB headings", async () => {
+    const formula = `<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>π</mi><annotation encoding="application/x-tex">\\pi</annotation><annotation-xml>hidden</annotation-xml></semantics></math>`;
+    const { contents, page } = await epubTitles(`Digits of ${formula}`, `Area and ${formula}`);
+    expect.soft(contents).toEqual([{ index: 0, title: "Digits of π" }]);
+    expect.soft(page.title).toBe("Area and π");
+  });
+
   it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
     const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
     const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");

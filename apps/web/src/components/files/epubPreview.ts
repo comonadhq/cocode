@@ -270,6 +270,7 @@ function navLabelText(node: XmlNode): string {
   if (node.name === "epub:switch")
     return switchBranch(node)?.children.map(navLabelText).join("") ?? "";
   if (node.name === "ruby") return rubyText(node, navLabelText);
+  if (node.name === "math:annotation" || node.name === "math:annotation-xml") return "";
   if (node.name === "img")
     return node.attrs.alt?.trim() ? node.attrs.alt : (node.attrs.title ?? "");
   if (node.name === "#text" || node.name === "br") return text(node);
