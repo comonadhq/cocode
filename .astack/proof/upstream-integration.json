@@ -3766,6 +3766,14 @@
     {
       "path": "packages/source-control-forgejo/src/shared/definition.ts",
       "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "packages/shared/src/threadSearch.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/threadSearch.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
