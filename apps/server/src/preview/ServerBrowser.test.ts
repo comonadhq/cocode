@@ -232,6 +232,7 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
     once: (name: string, callback: (...args: unknown[]) => void) => events.once(name, callback),
     off: (name: string, callback: (...args: unknown[]) => void) => events.off(name, callback),
     emit: (name: string, ...args: unknown[]) => events.emit(name, ...args),
+    mouse: { move: async () => {} },
     nativeFileChooser,
     setChooserFiles,
     openFileChooser: () => {
@@ -359,6 +360,7 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
 // Runs the real encoder script against fake canvas and MediaRecorder globals.
 function makeEncoderPage() {
   let paintedFrame = "";
+  const pointers = new Map<string, [number, number]>();
   const canvas = {
     width: 0,
     height: 0,
@@ -367,6 +369,14 @@ function makeEncoderPage() {
         paintedFrame = bitmap.pixels;
       },
       fillRect() {},
+      save() {},
+      restore() {},
+      fill() {},
+      stroke() {},
+      scale() {},
+      translate(x: number, y: number) {
+        pointers.set(paintedFrame, [x, y]);
+      },
     }),
     captureStream: (frameRate?: number) => ({
       frameRate,
@@ -423,6 +433,7 @@ function makeEncoderPage() {
   const context = NodeVM.createContext(sandbox);
   return {
     ...makeContext().page,
+    pointers,
     evaluate: vi.fn(async (script: string | ((arg: unknown) => unknown), arg?: unknown) =>
       typeof script === "string"
         ? NodeVM.runInContext(script, context)
@@ -432,7 +443,7 @@ function makeEncoderPage() {
 }
 
 const contexts: ReturnType<typeof makeContext>[] = [];
-let encoderPageOverride: Page | undefined;
+let encoderPageOverride: Page | ReturnType<typeof makeEncoderPage> | undefined;
 let realContextOverride: BrowserContext | undefined;
 const encoderStreams: Array<{ frameRate: number | undefined; bitsPerSecond: number }> = [];
 let decodeGate: PromiseWithResolvers<void> | null = null;
@@ -1116,6 +1127,52 @@ it.effect.each([{ truncated: false }, { truncated: true }])(
         }
         expect(stagedPath).toBeDefined();
         expect(yield* fs.exists(stagedPath!)).toBe(false);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { desktop: false, initial: [360, 240], resized: [360, 240] },
+  { desktop: true, initial: [120, 80], resized: [240, 160] },
+])(
+  "[control:sync-clip-50644-f7830b] records the cursor at the zoomed page position from start to stop (desktop: $desktop)",
+  ({ desktop, initial, resized }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        desktopRendersNext = desktop;
+        const { broker, tabId } = yield* ready;
+        const context = requirePresent(desktop ? desktopConnections[0]?.context : contexts[0]);
+        const cdp = requirePresent(context.sessions[0]);
+        if (!desktop) {
+          const manager = yield* Manager.PreviewManager;
+          yield* manager.adjust({ threadId: scope.thread.threadId, tabId, zoomFactor: 2 });
+        }
+        const encoder = makeEncoderPage();
+        encoderPageOverride = encoder;
+        yield* broker.invoke({ scope, tabId, operation: "recordingStart", input: {} });
+        yield* broker.invoke({ scope, tabId, operation: "hover", input: { x: 182, y: 122 } });
+        if (desktop) {
+          context.cssViewport.width = 960;
+          yield* Effect.promise(() => cdp.emitAsync("Page.frameResized"));
+        }
+        const session = requirePresent(context.sessions.at(-1));
+        session.emit("Page.screencastFrame", {
+          data: Buffer.from("live").toString("base64"),
+          sessionId: 7,
+          metadata: { deviceWidth: 1280 },
+        });
+        const send = requirePresent(cdp.send.getMockImplementation());
+        cdp.send.mockImplementation((method, input) =>
+          method === "Page.captureScreenshot"
+            ? Promise.resolve({ data: Buffer.from("final").toString("base64") })
+            : send(method, input),
+        );
+        yield* broker.invoke({ scope, tabId, operation: "recordingStop", input: {} });
+        expect([...encoder.pointers]).toEqual([
+          ["frame", initial],
+          ["live", resized],
+          ["final", resized],
+        ]);
       }),
     ).pipe(Effect.provide(layer)),
 );

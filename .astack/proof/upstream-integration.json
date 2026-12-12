@@ -3370,6 +3370,22 @@
     {
       "path": "packages/shared/src/reviewCommentFormat.ts",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/desktop/src/preview/CdpRelay.test.ts",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/desktop/src/preview/CdpRelay.ts",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.test.ts",
+      "obligation": "SYNC-CLIP"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.ts",
+      "obligation": "SYNC-CLIP"
     }
   ],
   "domain": {
@@ -3458,7 +3474,8 @@
         "SYNC-CITE",
         "SYNC-DIFF",
         "SYNC-TERMINAL",
-        "SYNC-QUOTE"
+        "SYNC-QUOTE",
+        "SYNC-CLIP"
       ]
     }
   },

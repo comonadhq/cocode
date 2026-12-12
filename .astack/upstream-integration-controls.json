@@ -100,7 +100,8 @@
     "apps/web/src/terminal/ghostty/surface.test.ts",
     "apps/web/src/reviewCommentContext.test.ts",
     "apps/web/src/components/composerContextPresentation.test.ts",
-    "apps/mobile/src/features/review/reviewCommentSelection.test.ts"
+    "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts"
   ],
   "links": [
     {
@@ -411,6 +412,16 @@
         "sync-quote-50398",
         "sync-quote-52099",
         "s5-ios-review-range-bar"
+      ]
+    },
+    {
+      "criterion": "SYNC-CLIP",
+      "controls": [
+        "sync-clip-50644-f7830b",
+        "int-desktop-tab-unload",
+        "b03-server-profile-resolution",
+        "int-browser-title",
+        "b04-server-cli"
       ]
     }
   ]

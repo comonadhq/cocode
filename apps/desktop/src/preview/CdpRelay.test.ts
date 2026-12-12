@@ -218,6 +218,15 @@ describe("CDP relay extra sessions", () => {
     // Other events still reach a session while its frame is unacknowledged.
     relay.event("Page.loadEventFired", { timestamp: 1 }, undefined);
     expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
+    frame(103);
+    relay.event("Page.frameResized", {}, undefined);
+    expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
+    ack(extra, 102);
+    await settle();
+    expect(delivered()).toEqual([]);
+    frame(104);
+    expect(delivered()).toEqual([[extra, 104]]);
+    expect(nativeAcks.slice(-2)).toEqual([103, 104]);
   });
 });
 

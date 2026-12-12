@@ -343,6 +343,10 @@ export function createCdpRelayConnection(
         else target.ackScreencastFrame(frameId);
         return;
       }
+      if (method === "Page.frameResized") {
+        skippedFrames.clear();
+        releaseHeldFramesWithoutHolders();
+      }
       for (const [id, kind] of sessions) {
         if (kind !== "page") continue;
         if (id !== PAGE_SESSION_ID) {

@@ -84,3 +84,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TERMINAL] Find text across terminal history and preserve the shell shortcut. Commit composed text once.
 
 [criterion:SYNC-QUOTE] Quote the selected source and preserve text, line endings and language without interpreting a patch as a diff.
+
+[criterion:SYNC-CLIP] Match cursor coordinates to the recorded page. Keep the original recording and any existing output on failure.
