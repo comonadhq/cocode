@@ -153,13 +153,14 @@ const WorkflowStopTool = Tool.make("cocode_workflow_stop", {
 
 const BackgroundWaitTool = Tool.make("cocode_background_wait", {
   description:
-    "Keep this thread Working while a background task runs. Pass its task ID after launch. Mark only tasks whose results you need. `waiting=false` clears the wait and keeps the task running.",
+    "Keep this thread Working while a background task runs. Pass its task ID after launch. Use `needsUserAction=true` only when the task needs the user to act, such as signing in. `waiting=false` clears the wait and keeps the task running.",
   parameters: Schema.Struct({
     taskIds: Schema.Array(TrimmedNonEmptyString).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(20),
     ),
     waiting: Schema.optional(Schema.Boolean),
+    needsUserAction: Schema.optional(Schema.Boolean),
   }),
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),

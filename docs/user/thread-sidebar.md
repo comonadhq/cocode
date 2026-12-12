@@ -40,6 +40,9 @@ If CoCode reports a missing workspace, choose **Choose folder** to select a fold
 
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
+A thread can show **Input** when a background task needs you to act outside CoCode.
+For example, open the sign-in link in the thread. The agent resumes when the task finishes.
+
 On web and desktop, drag a thread in **Active** to change its position. Threads in a group stay in **Active** or **Pinned** while they run.
 
 ### Group related threads

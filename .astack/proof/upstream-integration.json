@@ -1934,6 +1934,46 @@
     {
       "path": "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
       "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.test.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/shared/src/agentAwareness.test.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/shared/src/agentAwareness.ts",
+      "obligation": "SYNC-WAIT"
+    },
+    {
+      "path": "packages/shared/src/orchestrationV2PendingBackgroundWork.ts",
+      "obligation": "SYNC-WAIT"
     }
   ],
   "domain": {
@@ -2000,7 +2040,8 @@
         "SYNC-GROUP",
         "SYNC-VOICE",
         "SYNC-NOTICE",
-        "SYNC-UPLOAD"
+        "SYNC-UPLOAD",
+        "SYNC-WAIT"
       ]
     }
   },

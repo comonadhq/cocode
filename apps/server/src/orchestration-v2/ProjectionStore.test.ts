@@ -10985,7 +10985,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("dates a completion released by held background work at the release", () =>
+  it.effect("[control:sync-wait-stamp] dates alerts and completion at release", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:held-completion");
@@ -11085,6 +11085,81 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         held && projectThreadAwarenessV2({ environmentId, project, thread: held })?.phase,
         "running",
       );
+
+      const mark = Effect.fn("test.markMonitor")(function* (at: string, asks: boolean) {
+        const timestamp = DateTime.makeUnsafe(at);
+        yield* store.apply({
+          id: EventId.make(`event:mark:${at}`),
+          type: "provider-thread.updated",
+          threadId,
+          driver,
+          providerInstanceId,
+          occurredAt: timestamp,
+          payload: {
+            ...providerThread,
+            pendingBackgroundTasks: providerThread.pendingBackgroundTasks.map((task) =>
+              asks ? { ...task, needsUserAction: true as const } : task,
+            ),
+            updatedAt: timestamp,
+          },
+        });
+        return (yield* store.getThreadShell(threadId))?.pendingBackgroundTasks?.[0]
+          ?.needsUserActionAt;
+      });
+      const sideId = ThreadId.make("thread:held-completion:side");
+      const sideProvider = ProviderThreadId.make("provider-thread:held-completion:side");
+      yield* store.apply({
+        id: EventId.make("event:held-completion:side"),
+        type: "thread.created",
+        threadId: sideId,
+        occurredAt: completedAt,
+        payload: {
+          ...(yield* store.getThreadProjection(threadId)).thread,
+          id: sideId,
+          activeProviderThreadId: sideProvider,
+          lineage: {
+            rootThreadId: threadId,
+            parentThreadId: threadId,
+            relationshipToParent: "fork",
+            sideChat: true,
+          },
+        },
+      });
+      const sideAlerts = Effect.fn("test.sideAlerts")(function* (asks: boolean) {
+        yield* store.apply({
+          id: EventId.make(`event:held-completion:side:${asks}`),
+          type: "provider-thread.updated",
+          threadId: sideId,
+          driver,
+          providerInstanceId,
+          occurredAt: completedAt,
+          payload: {
+            ...providerThread,
+            id: sideProvider,
+            appThreadId: sideId,
+            pendingBackgroundTasks: [
+              {
+                taskId: "login",
+                kind: "command",
+                awaited: true,
+                ...(asks ? { needsUserAction: true as const } : {}),
+              },
+            ],
+          },
+        });
+        const snapshot = yield* store.getAgentAwarenessSnapshot(undefined, {
+          completedAfter: DateTime.formatIso(completedAt),
+        });
+        return snapshot.threads.filter((thread) => thread.id === sideId).map((thread) => thread.id);
+      });
+      assert.deepEqual(yield* sideAlerts(true), [sideId]);
+      assert.deepEqual(yield* sideAlerts(false), []);
+      const first = "2026-09-28T12:01:00.000Z";
+      assert.equal(yield* mark(first, true), first);
+      assert.equal(yield* mark("2026-09-28T12:02:00.000Z", true), first);
+      assert.equal(yield* mark("2026-09-28T12:03:00.000Z", false), undefined);
+      const next = "2026-09-28T12:04:00.000Z";
+      assert.equal(yield* mark(next, true), next);
 
       yield* store.apply({
         id: EventId.make("event:held-completion:monitor-ended"),

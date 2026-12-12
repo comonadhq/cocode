@@ -36,7 +36,14 @@
     "apps/server/src/assets/AttachmentUpload.test.ts",
     "apps/web/src/lib/attachmentUploadQueue.test.ts",
     "apps/web/src/components/chat/composerAttachmentFiles.test.ts",
-    "apps/web/src/components/chat/useComposerAttachmentIntake.test.tsx"
+    "apps/web/src/components/chat/useComposerAttachmentIntake.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+    "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+    "packages/client-runtime/src/state/threadShell.test.ts",
+    "packages/provider-cursor/src/server/adapter.test.ts",
+    "packages/shared/src/agentAwareness.test.ts"
   ],
   "links": [
     {
@@ -158,6 +165,38 @@
         "sync-upload-route",
         "sync-upload-reuse",
         "sync-upload-slots"
+      ]
+    },
+    {
+      "criterion": "SYNC-WAIT",
+      "controls": [
+        "policy-ceiling-claude-mode",
+        "nightly-native-content",
+        "sco-s3-claude-native-capture",
+        "int-provider-retry-stop",
+        "sync-wait-claude",
+        "int-claude-monitor-wake",
+        "int-active-shell-upgrade",
+        "int-scheduled-run-lookup",
+        "int-bounded-restart-chain",
+        "int-compact-earlier-conversation",
+        "int-agent-awareness-read",
+        "sync-subagent-badge",
+        "int-cold-timeline",
+        "sync-wait-stamp",
+        "sco-s2-guest-expiry-shell",
+        "sync-wait-runtime",
+        "s3-prune-submit-run-output",
+        "sync-wait-alert",
+        "int-agent-awareness-payload",
+        "sync-wait-client",
+        "sync-thread-open-rows",
+        "quality-cursor-history",
+        "int-cursor-checkpoint",
+        "sync-wait-cursor",
+        "int-cursor-sdk-tracking",
+        "int-cursor-settings",
+        "sync-wait-side"
       ]
     }
   ]

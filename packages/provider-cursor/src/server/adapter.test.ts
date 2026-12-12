@@ -2383,7 +2383,7 @@ describe("CursorAdapterV2", () => {
   );
 
   it.effect(
-    "lists background shells, holds for awaited ones, stops them on Stop or rollback and wakes when one exits",
+    "[control:sync-wait-cursor] lists background shells, holds for awaited ones, stops them on Stop or rollback and wakes when one exits",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -2533,7 +2533,8 @@ describe("CursorAdapterV2", () => {
               ? [
                   {
                     tasks: (event.providerThread.pendingBackgroundTasks ?? []).map(
-                      ({ taskId, awaited }) => `${taskId}${awaited === true ? " awaited" : ""}`,
+                      ({ taskId, awaited, needsUserAction }) =>
+                        `${taskId}${awaited === true ? " awaited" : ""}${needsUserAction === true ? " input" : ""}`,
                     ),
                     sessionScoped: event.sessionScoped === true,
                   },
@@ -2555,9 +2556,18 @@ describe("CursorAdapterV2", () => {
             providerThread,
             taskIds: ["70", "missing"],
             awaited: true,
+            needsUserAction: true,
           }),
           { matched: ["70"] },
         );
+        assert.deepStrictEqual(yield* nextUpdate, [
+          { tasks: ["7 awaited input", "8"], sessionScoped: true },
+        ]);
+        const mark = runtime.awaitBackgroundTasks;
+        if (!mark) throw new Error("Cursor cannot mark a background task");
+        assert.deepStrictEqual(yield* mark({ providerThread, taskIds: ["7"], awaited: true }), {
+          matched: ["7"],
+        });
         assert.deepStrictEqual(yield* nextUpdate, [
           { tasks: ["7 awaited", "8"], sessionScoped: true },
         ]);

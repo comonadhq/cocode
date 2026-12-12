@@ -594,8 +594,10 @@ it.effect.each([
   "no-match-clear",
   "no-session",
   "unsupported-runtime",
+  "holds-turn",
+  "clear-held",
 ] as const)(
-  "marks background work awaited on the thread's active provider thread with state %s",
+  "[control:sync-wait-runtime] marks background work awaited on the thread's active provider thread with state %s",
   (state) =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread:background-wait");
@@ -627,6 +629,9 @@ it.effect.each([
       const runtime = {
         driver,
         providerSessionId,
+        ...(state === "holds-turn" || state === "clear-held"
+          ? { holdsTurnForBackgroundWait: true }
+          : {}),
         ...(state === "unsupported-runtime"
           ? {}
           : {
@@ -673,7 +678,8 @@ it.effect.each([
           .awaitBackgroundTasks({
             threadId,
             taskIds: state.startsWith("no-match") ? ["finished"] : ["tests", "finished"],
-            awaited: state !== "no-match-clear",
+            awaited: state !== "no-match-clear" && state !== "clear-held",
+            needsUserAction: state === "holds-turn" || state === "clear-held",
           })
           .pipe(Effect.result);
       }).pipe(Effect.provide(Layer.merge(layerTest, ThreadCommandExecutor.layer)));
@@ -683,6 +689,17 @@ it.effect.each([
           success: { matched: ["tests"], unmatched: ["finished"] },
         });
         expect(calls).toEqual([{ providerThreadId, awaited: true }]);
+      } else if (state === "holds-turn") {
+        expect(result).toMatchObject({
+          failure: {
+            _tag: "ThreadManagementBackgroundWaitError",
+            reason: "user_action_unsupported",
+          },
+        });
+        expect(calls).toEqual([]);
+      } else if (state === "clear-held") {
+        expect(result).toMatchObject({ success: { matched: ["tests"], unmatched: ["finished"] } });
+        expect(calls).toEqual([{ providerThreadId, awaited: false }]);
       } else if (state === "no-match") {
         expect(result).toMatchObject({
           failure: { _tag: "ThreadManagementBackgroundWaitError", reason: "unmatched" },

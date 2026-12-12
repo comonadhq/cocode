@@ -4,13 +4,13 @@ import {
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
   type Project,
-  type RuntimeRequestId,
   type ThreadId,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
   backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
@@ -24,7 +24,7 @@ export type AgentAwarenessPhase =
   | "stale";
 
 export interface SubagentRequestAwareness {
-  readonly requestId: RuntimeRequestId;
+  readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
   /** A card only the user can answer, rather than an approval. */
@@ -39,26 +39,43 @@ export interface SubagentRequestAwareness {
 export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
   item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
 
-/**
- * Provider-native subagents ask on their parent. The coordinator answers child questions,
- * but not a card only the user can answer, such as a secret.
- */
-export function subagentAwaitsUser(
+export function subagentUserWait(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "creationSource" | "lineage" | "pendingRuntimeRequest"
+    | "activityRunStatus"
+    | "creationSource"
+    | "lineage"
+    | "pendingBackgroundTasks"
+    | "pendingRuntimeRequest"
   >,
-): boolean {
-  const kind = thread.pendingRuntimeRequest?.kind;
-  return (
-    kind !== undefined &&
-    kind !== "auth_refresh" &&
-    (kind !== "user_input" || thread.pendingRuntimeRequest?.userOnly === true) &&
-    thread.lineage.relationshipToParent === "subagent" &&
-    !isProviderNativeSubagentThread(thread) &&
+): { readonly id: string; readonly waitsForInput: boolean } | null {
+  const subagent =
+    thread.lineage.relationshipToParent === "subagent" && !isProviderNativeSubagentThread(thread);
+  if (!subagent && thread.lineage.sideChat !== true) return null;
+  const request = thread.pendingRuntimeRequest;
+  if (
+    subagent &&
+    request !== null &&
+    request.kind !== "auth_refresh" &&
+    (request.kind !== "user_input" || request.userOnly === true) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
     thread.activityRunStatus != null
-  );
+  ) {
+    return { id: request.id, waitsForInput: request.kind === "user_input" };
+  }
+  let task: { readonly taskId: string; readonly at: string } | null = null;
+  for (const candidate of thread.pendingBackgroundTasks ?? []) {
+    if (candidate.needsUserAction !== true) continue;
+    const at = candidate.needsUserActionAt ?? "";
+    if (task === null || at > task.at || (at === task.at && candidate.taskId > task.taskId)) {
+      task = { taskId: candidate.taskId, at };
+    }
+  }
+  if (task === null) return null;
+  return {
+    id: task.at === "" ? `background:${task.taskId}` : `background:${task.taskId}@${task.at}`,
+    waitsForInput: true,
+  };
 }
 
 export interface AgentAwarenessState {
@@ -166,6 +183,9 @@ function resolveThreadAwarenessPhaseV2(
     thread.pendingRuntimeRequest.kind !== "auth_refresh"
   ) {
     return "waiting_for_approval";
+  }
+  if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) {
+    return "waiting_for_input";
   }
   // The parent can finish its own turn while a delegated child keeps working,
   // so a child's request outranks the parent's run status.

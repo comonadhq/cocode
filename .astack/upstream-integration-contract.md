@@ -40,3 +40,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-NOTICE] Only a requested launch can queue one notice for its original caller and first run.
 
 [criterion:SYNC-UPLOAD] Web and desktop can upload 2 GiB directly. A relay upload cannot exceed 50 MiB. An invalid file cannot reserve a slot.
+
+[criterion:SYNC-WAIT] Only a wait that needs a person raises an input alert. A fresh mark can wake a snoozed thread. Clearing a mark keeps the task running.
