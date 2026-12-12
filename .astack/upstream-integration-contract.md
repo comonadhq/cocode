@@ -422,3 +422,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52422] Keep quoted punctuation in workflow summaries.
 
 [criterion:SYNC-FIX-52727] Highlight scripts that use arch.
+
+[criterion:SYNC-FIX-53613] Highlight scripts inside assignments and arithmetic.

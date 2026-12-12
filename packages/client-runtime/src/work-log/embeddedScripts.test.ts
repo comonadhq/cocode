@@ -134,7 +134,18 @@ describe("embeddedScripts", () => {
     [`echo "$(node -e 'console.log(1)')"`, "javascript", "console.log(1)"],
     [`python3 <<< 'print(1)'`, "python", "print(1)"],
   ])("finds the inline script in %s", (command, language, script) => {
-    expect(scriptsOf(command)).toEqual([[language, script, expect.any(String)]]);
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
+  });
+
+  it.each([
+    ["FOO=$(python3 -c 'print(1)')", "python", "print(1)"],
+    ["export FOO=$(node -e 'console.log(1)')", "javascript", "console.log(1)"],
+    ["ARR=($(python3 -c 'print(1)'))", "python", "print(1)"],
+    ["a[$(python3 -c 'print(1)')]=2", "python", "print(1)"],
+    ["(( x = $(python3 -c 'print(1)') ))", "python", "print(1)"],
+    ["for (( i = $(python3 -c 'print(0)'); i < 1; i++ )); do :; done", "python", "print(0)"],
+  ])("[control:sync-fix-53613] maps the nested script in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
   });
 
   it.each([
@@ -190,6 +201,7 @@ describe("embeddedScripts", () => {
     ["plain commands", `rg -n "foo" src && git status`],
     ["an unnamed heredoc into a plain command", `git commit -F - <<'EOF'\nfix: x\nEOF`],
     ["an empty script", `bash -lc '   '`],
+    ["a malformed arithmetic substitution", "echo $(( $(python3 -c 'print(1)' | ) ))"],
     ["a perl -i backup suffix of e", `perl -pie 's/foo/bar/' input.txt`],
     ["a ruby -i backup suffix of e", `ruby -ie 'puts 1' input.txt`],
     ["a python -W value of c", `python3 -Wc 'print(1)'`],

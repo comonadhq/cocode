@@ -4,6 +4,7 @@ import {
   type Command,
   type DoubleQuotedChild,
   type HereDoc,
+  type SyntaxNode,
   type Word,
   type WordPart,
 } from "unbash";
@@ -325,7 +326,7 @@ function scriptsIn(source: MappedText, depth: number): EmbeddedScript[] {
   return found;
 }
 
-function isNode(value: unknown): value is { readonly type: string } {
+function isNode(value: unknown): value is SyntaxNode {
   return typeof value === "object" && value !== null && "type" in value;
 }
 
@@ -342,20 +343,21 @@ function forEachCommand(
   seen.add(node);
   switch (node.type) {
     case "Command":
-      visit(node as Command);
+      visit(node);
       break;
     case "CommandExpansion":
-    case "ProcessSubstitution": {
-      const { script } = node as Extract<WordPart, { type: "CommandExpansion" }>;
+    case "ProcessSubstitution":
+    case "ArithmeticCommandExpansion": {
+      const { script } = node;
       if (script && !script.errors?.length && script.source === undefined) {
         forEachCommand(script.commands, visit, seen);
       }
       return;
     }
   }
-  // Word parts are lazy getters, which Object.values skips.
-  if ("parts" in node) forEachCommand(node.parts, visit, seen);
-  for (const value of Object.values(node)) {
+  const fields: object =
+    "toJSON" in node && typeof node.toJSON === "function" ? node.toJSON() : node;
+  for (const value of Object.values(fields)) {
     if (typeof value === "object") forEachCommand(value, visit, seen);
   }
 }
