@@ -231,7 +231,7 @@ describe("scoreThreadSearch", () => {
     expect(scoreThreadSearch("trim lakebed", subject, NOW)).toBeNull();
   });
 
-  it("forgives one typo only when nothing matches exactly", () => {
+  it("[control:sync-text-50377] forgives one typo only when nothing matches exactly", () => {
     const threads = [thread("Hosting alternatives to Railway"), thread("Trim MCP model lists")];
     expect(rankTitles("railwya", threads)).toEqual(["Hosting alternatives to Railway"]);
     expect(rankTitles("trim mpc", threads)).toEqual(["Trim MCP model lists"]);
@@ -263,6 +263,11 @@ describe("scoreThreadSearch", () => {
     expect(rankTitles("the", [thread("Fix sidebar lag")])).toEqual([]);
     // A typed straight apostrophe finds a curly one.
     expect(rankTitles("don't", [thread("Don’t merge yet")])).toEqual(["Don’t merge yet"]);
+    expect(rankTitles("dont", [thread("Don’t merge yet")])).toEqual(["Don’t merge yet"]);
+    expect(rankTitles("vscodesettings", [thread("VS Code's settings")])).toEqual([
+      "VS Code's settings",
+    ]);
+    expect(rankTitles(`${"a".repeat(4500)}b`, [thread(`${"a'a ".repeat(3000)}end`)])).toEqual([]);
     // Typos count across camelCase joins.
     expect(rankTitles("githbu", [thread("GitHub API usage"), thread("Other")])).toEqual([
       "GitHub API usage",
