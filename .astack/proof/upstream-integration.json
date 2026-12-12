@@ -2802,6 +2802,74 @@
     {
       "path": "packages/contracts/src/resourceTelemetry.ts",
       "obligation": "SYNC-DISK"
+    },
+    {
+      "path": "apps/server/integration/wireTransferBenchmark.integration.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityInstallation.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityInstallation.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/CodexInstallation.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityRuntimeHealth.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/localBinaryProbe.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/providerInstallation.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/providerMaintenanceRunner.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/provider/providerMaintenanceRunner.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSetupSection.tsx",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "docs/user/providers-antigravity.md",
+      "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenance.ts",
+      "obligation": "SYNC-SETUP"
     }
   ],
   "domain": {
@@ -2881,7 +2949,8 @@
         "SYNC-SHORTCUT",
         "SYNC-PINS",
         "SYNC-HISTORY",
-        "SYNC-DISK"
+        "SYNC-DISK",
+        "SYNC-SETUP"
       ]
     }
   },

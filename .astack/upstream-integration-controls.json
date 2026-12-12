@@ -72,7 +72,8 @@
     "apps/web/src/questionAttachments.test.ts",
     "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
     "packages/client-runtime/src/state/threadHistoryMerge.test.ts",
-    "apps/server/src/resourceTelemetry/HostResources.test.ts"
+    "apps/server/src/resourceTelemetry/HostResources.test.ts",
+    "apps/server/src/provider/AntigravityInstallation.test.ts"
   ],
   "links": [
     {
@@ -326,6 +327,10 @@
     {
       "criterion": "SYNC-DISK",
       "controls": ["sync-disk-49104"]
+    },
+    {
+      "criterion": "SYNC-SETUP",
+      "controls": ["sync-setup-47244"]
     }
   ]
 }

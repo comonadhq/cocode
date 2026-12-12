@@ -66,3 +66,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-HISTORY] Page older history on upward intent. Stop when the user reverses direction, a page fails or the limit applies.
 
 [criterion:SYNC-DISK] Show each local disk once. Bound optional probes and keep the main storage sample available.
+
+[criterion:SYNC-SETUP] Install only with permission on the selected environment. Keep explicit paths, user consent and the current account.

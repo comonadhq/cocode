@@ -1,16 +1,16 @@
 # Antigravity
 
-CoCode runs Google's official Antigravity ACP agent on your selected environment, with a CoCode-managed CLI installation and sign-in separate from your terminal or IDE.
+CoCode runs Google's official Antigravity ACP agent on your selected environment, with sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 
 1. Open **Settings → Providers** (web or desktop), choose your environment, and enable **Antigravity**.
-2. Install the managed runtime (requires 1.25+ GiB free disk space; supports macOS Apple Silicon/Intel and Linux x64/ARM64 glibc/musl).
+2. If you have no compatible `agy` on `PATH`, install the managed runtime. It needs 1.25 GiB of free space on macOS or Linux.
 3. Click **Sign in** and complete browser sign-in. Wait for CoCode to confirm access and load models. (Once installed, you can also sign in from mobile.)
 
 - **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into CoCode's code field.
-- **Manual binary**: Install [Antigravity CLI](https://antigravity.google/docs/getting-started) and set **Binary path** to `agy`. Leave blank to use the managed runtime (or `PATH`).
-- **Updates**: Click **Update Antigravity** in provider settings. CoCode requires Antigravity **1.5.1+** (1.5.22+ recommended). Running threads finish on their original runtime.
+- **Manual binary**: CoCode prefers a compatible `agy` on `PATH` and falls back to the managed runtime. To pin a specific executable, install [Antigravity CLI](https://antigravity.google/docs/getting-started) and set **Binary path**.
+- **Updates**. Use **Update** in the sidebar or provider settings for managed copies and writable, standalone installations at `~/.local/bin/agy`. Update other installations manually. CoCode requires version 1.5.1 or later and recommends 1.5.22 or later. Running threads keep their managed runtime until they finish.
 
 ### Sign-in methods
 
