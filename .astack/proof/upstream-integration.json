@@ -3982,6 +3982,10 @@
     {
       "path": "packages/client-runtime/src/issueSelection.ts",
       "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "apps/web/src/hooks/useMediaQuery.browser.test.tsx",
+      "obligation": "SYNC-POPOUT"
     }
   ],
   "domain": {

@@ -164,7 +164,8 @@
     "packages/client-runtime/src/pullRequestReviewers.test.ts",
     "apps/web/src/threadSelectionStore.test.ts",
     "apps/web/src/lib/toolCallDiff.test.ts",
-    "packages/client-runtime/src/issueSelection.test.ts"
+    "packages/client-runtime/src/issueSelection.test.ts",
+    "apps/web/src/hooks/useMediaQuery.browser.test.tsx"
   ],
   "links": [
     {
@@ -265,7 +266,8 @@
         "sync-popout",
         "sync-window-stream",
         "sync-popout-51939-56bf9a",
-        "sync-popout-51939-657d6b"
+        "sync-popout-51939-657d6b",
+        "sync-popout-51939-a4914d"
       ]
     },
     {
