@@ -488,11 +488,8 @@ export function PullRequestApproveAction({
     onSettled();
   };
 
-  const label = pending
-    ? "Approving..."
-    : inlineConfirm.isArmed("approve")
-      ? "Confirm approval?"
-      : "Approve";
+  const armed = inlineConfirm.isArmed("approve");
+  const label = pending ? "Approving..." : armed ? "Confirm approval?" : "Approve";
   return (
     <SharedTooltipTrigger
       label={label}
@@ -506,7 +503,9 @@ export function PullRequestApproveAction({
             {...inlineConfirm.props("approve", () => void approve())}
           >
             <CheckIcon aria-hidden className="size-3.5" />
-            <AnimatedWidth className="@max-[30rem]/pr-header:hidden">{label}</AnimatedWidth>
+            <AnimatedWidth className={cn(!armed && !pending && "@max-[30rem]/pr-header:hidden")}>
+              {label}
+            </AnimatedWidth>
           </Button>
         </span>
       }
