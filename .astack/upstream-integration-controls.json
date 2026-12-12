@@ -255,7 +255,8 @@
     "apps/server/src/project/AgentSessionScanner.test.ts",
     "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
     "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
-    "apps/web/src/components/guest/guestStream.logic.test.ts"
+    "apps/web/src/components/guest/guestStream.logic.test.ts",
+    "apps/server/src/serverSettings.test.ts"
   ],
   "links": [
     {
@@ -1203,6 +1204,15 @@
     {
       "criterion": "SYNC-GUEST-QUEUE",
       "controls": ["sync-fix-51773"]
+    },
+    {
+      "criterion": "SYNC-SETTINGS-RESTORE",
+      "controls": [
+        "int-saved-credential-destination",
+        "sync-settings-restore",
+        "policy-locked-setting",
+        "policy-disallowed-provider"
+      ]
     }
   ]
 }

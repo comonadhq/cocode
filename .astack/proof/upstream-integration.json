@@ -4957,7 +4957,8 @@
         "SYNC-INSTANCE-SLOT",
         "SYNC-VARIABLE-EDIT",
         "SYNC-INLINE-IMAGE",
-        "SYNC-GUEST-QUEUE"
+        "SYNC-GUEST-QUEUE",
+        "SYNC-SETTINGS-RESTORE"
       ]
     }
   },
