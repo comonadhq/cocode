@@ -4194,6 +4194,14 @@
     {
       "path": "apps/server/src/pullRequest/pullRequestReviewPosition.ts",
       "obligation": "SYNC-PATCH"
+    },
+    {
+      "path": "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts",
+      "obligation": "SYNC-PATCH"
+    },
+    {
+      "path": "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.ts",
+      "obligation": "SYNC-PATCH"
     }
   ],
   "domain": {

@@ -70,6 +70,21 @@ describe("parseReviewGuideChange", () => {
 });
 
 describe("normalizeReviewGuide", () => {
+  it("[control:sync-patch-53062-e90162] splits review excerpts across gaps in a Windows patch", () => {
+    const request = guide({
+      stops: [stop({ excerpts: [{ ...excerpt("src/a.ts", 42, 13), caption: "Boundary" }] })],
+    });
+    for (const input of [
+      change,
+      parseReviewGuideChange("src/a.ts\0", patch.replaceAll("\n", "\r\n")),
+    ]) {
+      expect(normalizeReviewGuide(request, input).stops[0]?.excerpts).toEqual([
+        { ...excerpt("src/a.ts", 13, 14), caption: "Boundary" },
+        excerpt("src/a.ts", 40, 42),
+      ]);
+    }
+  });
+
   it("clamps excerpts to changed lines, merges touching ones, and caps their length", () => {
     const result = normalizeReviewGuide(
       guide({

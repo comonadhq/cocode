@@ -189,7 +189,8 @@
     "apps/web/src/projectIconOptions.test.ts",
     "packages/client-runtime/src/queuedRunEdit.test.ts",
     "packages/shared/src/semver.test.ts",
-    "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts"
+    "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts",
+    "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts"
   ],
   "links": [
     {
@@ -758,7 +759,7 @@
     },
     {
       "criterion": "SYNC-PATCH",
-      "controls": ["sync-patch-53062-efb40c"]
+      "controls": ["sync-patch-53062-efb40c", "sync-patch-53062-e90162"]
     }
   ]
 }
