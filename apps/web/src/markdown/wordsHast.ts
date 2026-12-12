@@ -102,6 +102,8 @@ const LIST_ITEM_SCOPE = new Set(
   ),
 );
 
+const TABLE_SCOPE = new Set(["table", "tbody", "thead", "tfoot", "tr"]);
+
 type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 
 const decoder = new TextDecoder();
@@ -210,6 +212,18 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
           break;
         }
         if (LIST_ITEM_SCOPE.has(openTag)) break;
+      }
+    }
+    if (!inSvg && (tagName === "td" || tagName === "th" || tagName === "tr")) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        const node = stack[index];
+        if (node?.type !== "element") break;
+        const openTag = node.tagName;
+        if (tagName === "tr" ? openTag === "tr" : openTag === "td" || openTag === "th") {
+          stack.length = index;
+          break;
+        }
+        if (TABLE_SCOPE.has(openTag)) break;
       }
     }
     if (!inSvg && CLOSES_PARAGRAPH.has(tagName)) {
