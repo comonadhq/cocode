@@ -4099,7 +4099,8 @@
         "SYNC-RESULT",
         "SYNC-SELECT",
         "SYNC-ORIGIN",
-        "SYNC-WORKSPACE-SEARCH"
+        "SYNC-WORKSPACE-SEARCH",
+        "SYNC-CLEANUP"
       ]
     }
   },

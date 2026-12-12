@@ -666,6 +666,10 @@
         "sync-workspace-search-52888",
         "sync-workspace-search-53442"
       ]
+    },
+    {
+      "criterion": "SYNC-CLEANUP",
+      "controls": ["sync-cleanup-49928"]
     }
   ]
 }

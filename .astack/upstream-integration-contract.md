@@ -118,3 +118,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ORIGIN] Do not transfer a parent handoff to a new child.
 
 [criterion:SYNC-WORKSPACE-SEARCH] Find whole words across preview boundaries. Preserve case rules and omit large files while the index loads.
+
+[criterion:SYNC-CLEANUP] Retain a worktree with a nested live binding. Check the exact merged head and default branch before cleaning a fork checkout. Keep unavailable shares out of cleanup.

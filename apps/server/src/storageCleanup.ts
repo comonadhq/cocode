@@ -69,7 +69,7 @@ import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
-import { isNetworkPath } from "@cocode/shared/path";
+import { isNetworkPath, isWslSharePath } from "@cocode/shared/path";
 
 const decodeCleanupThread = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJson),
@@ -543,6 +543,7 @@ const make = Effect.gen(function* () {
     for (const project of projects) {
       const projectPath = path.resolve(project.workspaceRoot);
       if (contains(projectPath)) return true;
+      if (isWslSharePath(project.workspaceRoot)) continue;
       const realPath = yield* fs
         .realPath(projectPath)
         .pipe(Effect.orElseSucceed(() => projectPath));
@@ -567,6 +568,7 @@ const make = Effect.gen(function* () {
     for (const row of rows) {
       const resolved = path.resolve(row.worktreePath);
       referenced.add(pathKey(resolved));
+      if (isWslSharePath(row.worktreePath)) continue;
       referenced.add(
         pathKey(yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved))),
       );
@@ -579,8 +581,10 @@ const make = Effect.gen(function* () {
       }
     }
     const resolvedProjects = yield* Effect.forEach(
-      yield* Effect.filter(projects, (project) =>
-        fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
+      yield* Effect.filter(
+        projects.filter((project) => !isWslSharePath(project.workspaceRoot)),
+        (project) =>
+          fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
       ),
       (project) => {
         const resolved = path.resolve(project.workspaceRoot);
@@ -1331,6 +1335,7 @@ const make = Effect.gen(function* () {
     // Keys are only compared, never opened, so they take pathKey's Windows case folding.
     const canonicalPaths = new Map<string, string>();
     const canonical = Effect.fnUntraced(function* (target: string) {
+      if (isWslSharePath(target)) return pathKey(target);
       const resolved = path.resolve(target);
       const cached = canonicalPaths.get(resolved);
       if (cached !== undefined) return cached;
@@ -1419,8 +1424,13 @@ const make = Effect.gen(function* () {
     ];
     for (const thread of candidates) {
       const settings = resolveWorktreeCleanup(serverSettings, thread.projectId);
-      if (!worktreeCleanupEnabled(settings)) continue;
-      const worktreePath = path.resolve(thread.worktreePath!);
+      if (
+        !worktreeCleanupEnabled(settings) ||
+        thread.worktreePath === null ||
+        isWslSharePath(thread.worktreePath)
+      )
+        continue;
+      const worktreePath = path.resolve(thread.worktreePath);
       const worktreeKey = yield* canonical(worktreePath);
       const worktreePaths = [worktreePath, worktreeKey];
       const group = groups.get(worktreeKey) ?? [];
@@ -2101,7 +2111,7 @@ const make = Effect.gen(function* () {
       }
       // A worktree may already be gone; its refs live in the shared repository.
       for (const cwd of [row.cwd, row.worktreePath, row.workspaceRoot]) {
-        if (cwd === null) continue;
+        if (cwd === null || isWslSharePath(cwd)) continue;
         const key = path.resolve(cwd);
         const owned = targets.get(key) ?? new Set<string>();
         for (const prefix of prefixes) owned.add(prefix);
