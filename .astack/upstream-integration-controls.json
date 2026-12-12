@@ -115,7 +115,8 @@
     "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
     "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
     "packages/client-runtime/src/state/wireEfficiency.test.ts",
-    "apps/web/src/rightPanelStore.test.ts"
+    "apps/web/src/rightPanelStore.test.ts",
+    "packages/client-runtime/src/state/shell-sync.test.ts"
   ],
   "links": [
     {
@@ -479,7 +480,13 @@
     },
     {
       "criterion": "SYNC-COST",
-      "controls": ["sync-cost-48443-48bbce", "sync-cost-50149-aef3d6", "sync-cost-52683-716c2a"]
+      "controls": [
+        "sync-cost-48443-48bbce",
+        "sync-cost-50149-aef3d6",
+        "sync-cost-52683-716c2a",
+        "sync-cost-49808-e418d7",
+        "post-140-shell-cursor"
+      ]
     }
   ]
 }

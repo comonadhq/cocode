@@ -3566,6 +3566,18 @@
     {
       "path": "apps/web/src/i18n/translations/en.json",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shell-sync.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shell.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shellReducer.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {
