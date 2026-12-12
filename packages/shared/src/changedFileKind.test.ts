@@ -4,6 +4,7 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["lib/models/user.freezed.dart", "generated"],
     ["proto/user_pb2_grpc.pyi", "generated"],
     ["src/types.pyi", "code"],
     ["App.xcworkspace/xcshareddata/swiftpm/Package.resolved", "generated"],
