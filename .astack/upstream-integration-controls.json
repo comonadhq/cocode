@@ -619,7 +619,7 @@
     },
     {
       "criterion": "SYNC-FIT-PREVIEW",
-      "controls": ["sync-fit-preview-51879", "sync-fit-preview-50891"]
+      "controls": ["sync-fit-preview-51879", "sync-fit-preview-50891", "sync-fit-preview-52107"]
     },
     {
       "criterion": "SYNC-CLOUD-DEVICE",
