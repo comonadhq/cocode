@@ -4510,6 +4510,14 @@
     {
       "path": "apps/web/src/components/settings/deviceHostsSettings.logic.ts",
       "obligation": "SYNC-DEVICE-HUB"
+    },
+    {
+      "path": "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
+      "obligation": "SYNC-MATCH-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/search/ProjectContentSearchDialog.tsx",
+      "obligation": "SYNC-MATCH-COUNT"
     }
   ],
   "domain": {
@@ -4656,7 +4664,8 @@
         "SYNC-MODEL-SEARCH",
         "SYNC-SNAPSHOT",
         "SYNC-MIX-FOLDERS",
-        "SYNC-RELAY-ERROR"
+        "SYNC-RELAY-ERROR",
+        "SYNC-MATCH-COUNT"
       ]
     }
   },

@@ -200,3 +200,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MIX-FOLDERS] Skip dependencies in Mix projects. Keep ordinary repositories in the project list.
 
 [criterion:SYNC-RELAY-ERROR] Distinguish an expired relay request from a rejected reply without exposing request details.
+
+[criterion:SYNC-MATCH-COUNT] Count file matches outside the rendered page.

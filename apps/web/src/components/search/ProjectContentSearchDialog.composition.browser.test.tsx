@@ -72,3 +72,23 @@ it("ignores composing keys in the search", async () => {
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "a.ts", 1);
 });
+
+it("[control:sync-match-count-50256] counts every match of a file across result pages", async () => {
+  const matches = search.matches;
+  search.matches = Array.from({ length: 150 }, (_, index) => ({
+    path: "big.ts",
+    lineNumber: index + 1,
+    lineContent: "計画",
+    matchRanges: [],
+  }));
+  try {
+    await using _screen = await render(<ProjectContentSearchDialog onOpenChange={vi.fn()} />);
+    await page.getByRole("combobox").fill("計画");
+    const file = page.getByText("big.ts", { exact: true });
+    await expect.element(file).toBeVisible();
+    expect(file.element().parentElement?.textContent).toBe("big.ts150");
+    await expect.element(page.getByText("150", { exact: true })).toBeVisible();
+  } finally {
+    search.matches = matches;
+  }
+});
