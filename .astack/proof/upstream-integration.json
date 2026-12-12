@@ -4702,6 +4702,10 @@
     {
       "path": "apps/web/src/markdown-links.ts",
       "obligation": "SYNC-MARKDOWN"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+      "obligation": "SYNC-MARKDOWN"
     }
   ],
   "domain": {

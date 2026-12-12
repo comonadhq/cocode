@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-import { collectThreadFindRanges, useThreadFindHighlights } from "./threadFindHighlights";
+import {
+  collectFindRuns,
+  findRunRange,
+  collectThreadFindRanges,
+  useThreadFindHighlights,
+} from "./threadFindHighlights";
 
 function row(html: string) {
   const container = document.createElement("div");
@@ -35,6 +40,17 @@ describe("collectThreadFindRanges", () => {
       collectThreadFindRanges(container, "first needle").map((match) => match.range.toString()),
     ).toEqual(["first\r\nneedle"]);
   });
+});
+
+it("reads collapsed spaces as shown for file find and highlights the original text", () => {
+  using page = mountTimeline(
+    '<p>The release  checklist <b> is</b>\n  ready.</p><p style="white-space: pre-wrap">a  b</p>',
+  );
+  const runs = collectFindRuns(page.container, "file");
+  expect(runs.map((run) => run.text)).toEqual(["The release checklist is ready.", "a  b"]);
+  expect(findRunRange(requirePresent(runs[0]), 4, 26)?.toString()).toBe(
+    "release  checklist  is\n  ready",
+  );
 });
 
 function Highlights(props: Parameters<typeof useThreadFindHighlights>[0]) {

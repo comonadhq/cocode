@@ -58,7 +58,7 @@ function matchRange(
 }
 
 function indexRowMatches(row: Element, query: string): RowMatches {
-  const runs = collectFindRuns(row);
+  const runs = collectFindRuns(row, "file");
   const found = runs.map((run) => findThreadSearchOccurrences(run.text, query));
   const runStarts = new Int32Array(runs.length);
   let total = 0;
