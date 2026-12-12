@@ -191,7 +191,17 @@ NodeTest.test(
   },
 );
 
-const channels = ["relay", "ota", "release", "npm", "smoke", "testflight", "web", "finalization"];
+const channels = [
+  "modelCatalog",
+  "relay",
+  "ota",
+  "release",
+  "npm",
+  "smoke",
+  "testflight",
+  "web",
+  "finalization",
+];
 const release = {
   commit: first,
   tree: second,
@@ -305,12 +315,32 @@ NodeTest.test(
       followUpCommit: second,
       artifacts: {
         ...release.artifacts,
+        followUpModelCatalog: digest("catalog2"),
         followUpRelay: digest("relay2"),
         followUpOta: digest("ota2"),
       },
     };
-    NodeAssert.deepEqual(resumeRelease(final, receipts), ["followUpRelay", "followUpOta"]);
+    NodeAssert.deepEqual(resumeRelease(final, receipts), [
+      "followUpModelCatalog",
+      "followUpRelay",
+      "followUpOta",
+    ]);
     NodeAssert.throws(() => recordShipment(parts, choices, final, receipts), /incomplete/);
+    const checks = ["followUpModelCatalog", "followUpRelay", "followUpOta"].map((channel) => ({
+      ...receipts[0],
+      channel,
+      commit: second,
+      artifact: final.artifacts[channel],
+      run: "check-" + channel,
+    }));
+    NodeAssert.deepEqual(resumeRelease(final, [...receipts, ...checks]), []);
+    NodeAssert.deepEqual(resumeRelease(final, [...receipts, ...checks.slice(1)]), [
+      "followUpModelCatalog",
+    ]);
+    NodeAssert.throws(
+      () => resumeRelease(final, [...receipts, { ...checks[0], artifact: digest("modelCatalog") }]),
+      /mismatch/,
+    );
     const saved = recordShipment(parts, choices, release, receipts);
     NodeAssert.equal(saved[0].shippedIn, first);
     NodeAssert.equal(saved[1].shippedIn, undefined);

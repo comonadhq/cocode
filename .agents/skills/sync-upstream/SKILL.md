@@ -75,6 +75,7 @@ Report counts, missing evidence, measured changes and remaining parts. Keep inco
 
 Present the candidate tree, commit, version, native fingerprint, rollback evidence and production effects.
 Follow the current grants for a PR, merge, hosted changes and release. A merge can deploy the relay and an iOS update.
+Installed servers also read the [model catalog](../../../apps/server/src/provider/ModelManifest.ts) from main.
 Verify those results before issuing one release trigger. Check the merge tree against the approved tree.
 Read every channel's remote state before retrying work. A lost local receipt does not imply a failed publication.
 
@@ -82,9 +83,12 @@ Use `resumeRelease(release, receipts)` to find missing evidence. The result list
 Use the approved `tree`, published `commit`, `version` and a map of SHA-256 `artifacts` by channel.
 Bind each receipt to those values with `channel`, `artifact` and `run`. Verify fingerprints, digests and run identities independently.
 Use the digest of the recorded workflow result for a deliberate skip or a verification job.
+Compare the SHA-256 of the published model manifest with the approved file. Record this check as `modelCatalog`.
+Check the previous host with a warm cache, a fresh download and the bundled fallback.
+A correction needs a newer timestamp to replace a cached manifest.
 Check relay, OTA, GitHub release assets, npm, smoke, TestFlight, hosted web and finalization.
 Verify TestFlight independently of npm. Wait for smoke and npm before the web alias.
-If finalization pushes a version commit, set `followUpCommit`. Verify its relay and OTA receipts separately.
+If finalization pushes a version commit, set `followUpCommit`. Verify `followUpModelCatalog`, `followUpRelay` and `followUpOta` for that commit.
 Stop on a mismatch. Never overwrite a published version. Use the release guide for approved recovery.
 
 Persist receipts after each check. Call `recordShipment` only for the verified candidate after every required channel passes.

@@ -5,7 +5,17 @@ import * as NodeFS from "node:fs";
 const revision = /^[0-9a-f]{40}$/u;
 const fingerprint = /^[0-9a-f]{64}$/u;
 const selected = new Set(["import", "adapt"]);
-const channels = ["relay", "ota", "release", "npm", "smoke", "testflight", "web", "finalization"];
+const channels = [
+  "modelCatalog",
+  "relay",
+  "ota",
+  "release",
+  "npm",
+  "smoke",
+  "testflight",
+  "web",
+  "finalization",
+];
 
 export function digest(bytes) {
   return NodeCrypto.createHash("sha256").update(bytes).digest("hex");
@@ -252,7 +262,7 @@ export function resumeRelease(release, receipts) {
   const required = [...channels];
   if (release.followUpCommit !== undefined) {
     if (!revision.test(release.followUpCommit)) throw new Error("invalid follow-up");
-    required.push("followUpRelay", "followUpOta");
+    required.push("followUpModelCatalog", "followUpRelay", "followUpOta");
   }
   for (const channel of required) {
     if (!fingerprint.test(release.artifacts[channel]))
