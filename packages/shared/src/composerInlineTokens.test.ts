@@ -87,6 +87,7 @@ describe("collectComposerInlineTokens", () => {
   );
 
   it.each([
+    ['@"AGENTS.md."', "AGENTS.md."],
     [String.raw`@"C:\My Files\notes.md"`, String.raw`C:\My Files\notes.md`],
     [String.raw`@"C:\\My Files\\notes.md"`, String.raw`C:\My Files\notes.md`],
     [String.raw`@"docs/My \"draft\".md"`, 'docs/My "draft".md'],
@@ -110,6 +111,28 @@ describe("collectComposerInlineTokens", () => {
       { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 5, end: 17 },
     ]);
     expect(collectComposerInlineTokens("Check [a.md](a.md).x next")).toEqual([]);
+  });
+
+  it.each([
+    ["Read @AGENTS.md. Thanks", "AGENTS.md", 5],
+    ["see @AGENTS.md, please", "AGENTS.md", 4],
+    ["(see @AGENTS.md). Next", "AGENTS.md", 5],
+    ["Check @dir/file(1). Next", "dir/file(1)", 6],
+    ["看 @AGENTS.md。 谢谢", "AGENTS.md", 2],
+    ["（看 @AGENTS.md）。 谢谢", "AGENTS.md", 3],
+    ["See @AGENTS.md… then", "AGENTS.md", 4],
+    ["看 @文档（旧）。 谢谢", "文档（旧）", 2],
+    ["(see @foo（1) next", "foo（1", 5],
+  ])(
+    "[control:sync-file-chips-50265] drops trailing sentence punctuation from unquoted file mentions in %s",
+    (text, value, start) => {
+      expect(collectComposerInlineTokens(text)).toEqual([
+        { type: "mention", value, source: `@${value}`, start, end: start + 1 + value.length },
+      ]);
+    },
+  );
+  it("rejects punctuation alone and scoped packages after trimming", () => {
+    expect(collectComposerInlineTokens("Ignore @... and @expo/ui, next")).toEqual([]);
   });
 
   it("leaves a context reference link alone", () => {

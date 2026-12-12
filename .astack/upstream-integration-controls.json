@@ -873,6 +873,10 @@
     {
       "criterion": "SYNC-SUGGESTIONS",
       "controls": ["sync-suggestions-52703", "sync-suggestions-52564"]
+    },
+    {
+      "criterion": "SYNC-FILE-CHIPS",
+      "controls": ["sync-file-chips-50265"]
     }
   ]
 }

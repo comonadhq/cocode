@@ -4507,7 +4507,8 @@
         "SYNC-ATTACHMENT-TYPE",
         "SYNC-CSV",
         "SYNC-ENCODING",
-        "SYNC-SUGGESTIONS"
+        "SYNC-SUGGESTIONS",
+        "SYNC-FILE-CHIPS"
       ]
     }
   },
