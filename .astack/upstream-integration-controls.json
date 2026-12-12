@@ -301,7 +301,8 @@
     "apps/server/src/entrypoint.test.ts",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
     "apps/web/src/worktreeCleanup.test.ts",
-    "apps/server/src/workspace/TaskFolders.test.ts"
+    "apps/server/src/workspace/TaskFolders.test.ts",
+    "apps/server/src/cli/project.test.ts"
   ],
   "links": [
     {
@@ -1606,6 +1607,10 @@
     {
       "criterion": "SYNC-FIX-52116",
       "controls": ["sync-fix-52116"]
+    },
+    {
+      "criterion": "SYNC-FIX-49889",
+      "controls": ["sync-fix-49889"]
     }
   ]
 }

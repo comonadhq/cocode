@@ -230,6 +230,39 @@ it.effect(
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect("[control:sync-fix-49889] distinguishes projects linked to the same folder", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-project-links-" });
+    const root = yield* fs.realPath(tmp);
+    const baseDir = NodePath.join(root, "state");
+    const realRoot = NodePath.join(root, "workspace");
+    const linkRoot = NodePath.join(root, "one");
+    const otherLinkRoot = NodePath.join(root, "two");
+    yield* fs.makeDirectory(realRoot);
+    NodeFS.symlinkSync(realRoot, linkRoot, "junction");
+    NodeFS.symlinkSync(realRoot, otherLinkRoot, "junction");
+
+    yield* runCli(["project", "add", linkRoot, "--base-dir", baseDir]);
+    yield* runCli(["project", "add", otherLinkRoot, "--base-dir", baseDir]);
+    const ambiguous = yield* runCli(["project", "remove", realRoot, "--base-dir", baseDir]).pipe(
+      Effect.match({
+        onFailure: (error) => error,
+        onSuccess: () => assert.fail("Two links to one folder must not pick a project."),
+      }),
+    );
+    assert.include(ambiguous.message, "matches several projects");
+    assert.equal((yield* readProjects(baseDir)).projects.length, 2);
+    yield* runCli(["project", "remove", otherLinkRoot, "--base-dir", baseDir]);
+
+    yield* runCli(["project", "rename", realRoot, "Beta", "--base-dir", baseDir]);
+    assert.equal((yield* readProjects(baseDir)).projects[0]?.title, "Beta");
+
+    yield* runCli(["project", "remove", realRoot, "--base-dir", baseDir]);
+    assert.deepEqual((yield* readProjects(baseDir)).projects, []);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("does not send a token to whatever took over a dead server's port", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

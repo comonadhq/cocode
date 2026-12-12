@@ -429,3 +429,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52039] Keep worktrees that contain other threads or projects.
 
 [criterion:SYNC-FIX-52116] Keep worktrees that other projects still use.
+
+[criterion:SYNC-FIX-49889] Resolve linked project folders without guessing.

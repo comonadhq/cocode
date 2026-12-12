@@ -5130,6 +5130,14 @@
     {
       "path": "apps/server/src/workspace/TaskFolders.ts",
       "obligation": "SYNC-FIX-52116"
+    },
+    {
+      "path": "apps/server/src/cli/project.test.ts",
+      "obligation": "SYNC-FIX-49889"
+    },
+    {
+      "path": "apps/server/src/cli/project.ts",
+      "obligation": "SYNC-FIX-49889"
     }
   ],
   "domain": {
@@ -5390,7 +5398,8 @@
         "SYNC-FIX-52727",
         "SYNC-FIX-53613",
         "SYNC-FIX-52039",
-        "SYNC-FIX-52116"
+        "SYNC-FIX-52116",
+        "SYNC-FIX-49889"
       ]
     }
   },

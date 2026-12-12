@@ -8,6 +8,7 @@ import {
   ProjectId,
 } from "@cocode/contracts";
 import { expandHomePath } from "@cocode/provider-core/server/pathExpansion";
+import { isNetworkPath } from "@cocode/shared/path";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
@@ -129,6 +130,19 @@ export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundErro
   }
 }
 
+export class ProjectAmbiguousError extends Schema.TaggedError<ProjectAmbiguousError>()(
+  "ProjectAmbiguousError",
+  {
+    operation: Schema.Literal("resolveProjectTarget"),
+    identifier: Schema.String,
+    workspaceRoots: Schema.Array(Schema.String),
+  },
+) {
+  override get message(): string {
+    return `'${this.identifier}' matches several projects (${this.workspaceRoots.join(", ")}). Use a project id or one of those paths.`;
+  }
+}
+
 export class ProjectAlreadyExistsError extends Schema.TaggedError<ProjectAlreadyExistsError>()(
   "ProjectAlreadyExistsError",
   {
@@ -180,6 +194,7 @@ export const ProjectCommandError = Schema.Union([
   ProjectTitleEmptyError,
   ProjectIdentifierEmptyError,
   ProjectNotFoundError,
+  ProjectAmbiguousError,
   ProjectAlreadyExistsError,
   ProjectTooManyTrackedFoldersError,
   ProjectTrackedFolderEmptyError,
@@ -306,7 +321,27 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
     (project) => project.workspaceRoot === normalizedWorkspaceRoot,
   );
 
-  const resolved = exactWorkspaceMatch;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const realPath = (value: string) =>
+    isNetworkPath(value)
+      ? Effect.succeed(value)
+      : fileSystem.realPath(value).pipe(Effect.orElseSucceed(() => value));
+  const resolved =
+    exactWorkspaceMatch ??
+    (yield* Effect.gen(function* () {
+      const target = yield* realPath(normalizedWorkspaceRoot);
+      const matches = yield* Effect.filter(activeProjects, (project) =>
+        realPath(project.workspaceRoot).pipe(Effect.map((root) => root === target)),
+      );
+      if (matches.length > 1) {
+        return yield* new ProjectAmbiguousError({
+          operation: "resolveProjectTarget",
+          identifier: trimmedIdentifier,
+          workspaceRoots: matches.map((project) => project.workspaceRoot),
+        });
+      }
+      return matches[0];
+    }));
   if (!resolved) {
     return yield* new ProjectNotFoundError({
       operation: "resolveProjectTarget",
