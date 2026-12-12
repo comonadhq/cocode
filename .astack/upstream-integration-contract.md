@@ -154,3 +154,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MENTION] Stop a model mention at the surrounding punctuation. Keep balanced brackets within a model name.
 
 [criterion:SYNC-ENV-NAMES] Show the complete host label. Distinguish environments that share names and addresses.
+
+[criterion:SYNC-EPUB] Keep stylesheet conditions, table attributes and verified embedded media in EPUB previews.

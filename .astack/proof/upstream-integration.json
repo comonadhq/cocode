@@ -4445,7 +4445,8 @@
         "SYNC-CHECK-STATUS",
         "SYNC-STRUCTURED",
         "SYNC-MENTION",
-        "SYNC-ENV-NAMES"
+        "SYNC-ENV-NAMES",
+        "SYNC-EPUB"
       ]
     }
   },

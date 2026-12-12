@@ -588,6 +588,82 @@ describe("document preview contents", () => {
     );
   });
 
+  it("[control:sync-epub-50491] preserves EPUB stylesheet conditions and layer order", async () => {
+    const styles = async (css: string, media = "") => {
+      const archive = new JSZip()
+        .file(
+          "META-INF/container.xml",
+          '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+        )
+        .file(
+          "book.opf",
+          '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>',
+        )
+        .file(
+          "one.xhtml",
+          `<html><head><link rel="stylesheet" href="book.css" media="${media}"/></head><body><p>Text</p></body></html>`,
+        )
+        .file("book.css", css)
+        .file("fonts.css", '@namespace x "urn:x";x|p{color:red}')
+        .file("base.css", "p{color:navy}")
+        .file("grid.css", '@layer/* ; { */cell;@import "cell.css" print;p{display:grid}')
+        .file("cell.css", "p{margin:0}")
+        .file(
+          "nested.css",
+          '@import "cell.css" supports(not (display: flex)) print;p{display:grid}',
+        );
+      return (await (await openEpub(archive)).page(0)).styles;
+    };
+    expect.soft(await styles('@import url("fonts.css") screen;h1{color:blue}', "screen")).toEqual([
+      { css: '@namespace x "urn:x";@media screen{x|p{color:red}}', media: "screen" },
+      { css: "h1{color:blue}", media: "screen" },
+    ]);
+    expect.soft(await styles('@import "nested.css" supports(display: grid) screen;')).toEqual([
+      {
+        css: "@supports (display: grid){@supports (not (display: flex)){@media print{p{margin:0}}}}",
+        media: "screen",
+      },
+      { css: "@supports (display: grid){p{display:grid}}", media: "screen" },
+    ]);
+    expect
+      .soft(await styles('@import "base.css" layer(base);'))
+      .toEqual([{ css: "@layer base{p{color:navy}}", media: "" }]);
+    expect
+      .soft(
+        await styles(
+          '@layer grid, base;\n@import "grid.css" layer supports(display: grid) screen;',
+        ),
+      )
+      .toEqual([
+        { css: "@layer grid, base;", media: "" },
+        {
+          css: "@supports (display: grid){@layer --cocode-epub-anonymous-0{@layer/* ; { */cell;}}",
+          media: "screen",
+        },
+        {
+          css: "@supports (display: grid){@layer --cocode-epub-anonymous-0{@media print{p{margin:0}}}}",
+          media: "screen",
+        },
+        {
+          css: "@supports (display: grid){@layer --cocode-epub-anonymous-0{p{display:grid}}}",
+          media: "screen",
+        },
+      ]);
+    expect
+      .soft(
+        await styles(
+          '@import url("base.css")layer(base)screen;@import "base.css" layer(grid)supports(display: grid);@import "base.css" layer(wide)(min-width: 1px);',
+        ),
+      )
+      .toEqual([
+        { css: "@layer base{p{color:navy}}", media: "screen" },
+        { css: "@supports (display: grid){@layer grid{p{color:navy}}}", media: "" },
+        { css: "@layer wide{p{color:navy}}", media: "(min-width: 1px)" },
+      ]);
+    const malformed = `@namespace x "urn:x";${"/* a */ ".repeat(3000)}@namespace`;
+    expect(await styles(malformed)).toEqual([{ css: malformed, media: "" }]);
+  });
+
   it("[control:sync-preview-50399] reads EPUB chapters in spine order and removes active and remote content", async () => {
     const reversedList = '<ol reversed="reversed"><li>First</li><li>Second</li><li>Third</li></ol>';
     const metadata = Buffer.alloc(65_537);

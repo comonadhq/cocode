@@ -827,6 +827,10 @@
     {
       "criterion": "SYNC-ENV-NAMES",
       "controls": ["sync-env-names-51897", "sync-env-names-52827"]
+    },
+    {
+      "criterion": "SYNC-EPUB",
+      "controls": ["sync-epub-50491"]
     }
   ]
 }
