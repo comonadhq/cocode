@@ -8,6 +8,8 @@ import { combinePullRequestDiffPages } from "../pull-requests/pullRequestDiffPag
 import { createPullRequestDiffHighlightFiles } from "../pull-requests/pullRequestDiffHighlightFiles";
 import {
   buildNativeReviewDiffData,
+  buildReviewCommentPatch,
+  buildNativeReviewSnippetRows,
   getCachedNativeReviewDiffData,
 } from "./nativeReviewDiffAdapter";
 import type { ReviewInlineComment } from "./reviewCommentSelection";
@@ -28,6 +30,15 @@ function makeComment(text: string): ReviewInlineComment {
     diff: "@@ -1,1 +1,0 @@\n-const before = 1;",
   };
 }
+
+it("keeps quoted patch files as source without interpreting change markers", () => {
+  const patch = { ...makeComment(""), fenceLanguage: "diff", diff: "-old\n+new" };
+  const source = { ...patch, sectionId: "file:change.diff", filePath: "change.diff" };
+  expect(buildNativeReviewSnippetRows(patch).map((row) => row.change)).toEqual(["delete", "add"]);
+  expect(buildReviewCommentPatch(patch)).toContain(patch.diff);
+  expect(buildNativeReviewSnippetRows(source)).toEqual([]);
+  expect(buildReviewCommentPatch(source)).toBe("");
+});
 
 function filesPatch(paths: ReadonlyArray<string>) {
   return paths

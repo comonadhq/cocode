@@ -1,3 +1,7 @@
+import {
+  fileReviewSectionTitle,
+  inferReviewCommentFenceLanguage,
+} from "@cocode/shared/reviewCommentFormat";
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
 import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
@@ -72,7 +76,7 @@ export function buildFileReviewComment(input: {
   return {
     id: input.id,
     sectionId: `file:${input.filePath}`,
-    sectionTitle: "File comment",
+    sectionTitle: fileReviewSectionTitle(input.text),
     filePath: input.filePath,
     startIndex: startLine - 1,
     endIndex: endLine - 1,
@@ -81,19 +85,6 @@ export function buildFileReviewComment(input: {
     diff: selectedLines.join("\n"),
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
   };
-}
-
-export function inferReviewCommentFenceLanguage(filePath: string): string {
-  const normalizedPath = filePath.replaceAll("\\", "/");
-  const fileName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1).toLowerCase();
-  const extensionIndex = fileName.lastIndexOf(".");
-  if (extensionIndex > 0 && extensionIndex < fileName.length - 1) {
-    return fileName.slice(extensionIndex + 1);
-  }
-  if (fileName.startsWith(".") && fileName.length > 1) {
-    return fileName.slice(1);
-  }
-  return "text";
 }
 
 function stripTrailingNewline(value: string): string {

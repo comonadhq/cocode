@@ -1,6 +1,11 @@
 import { memo, useMemo, useState } from "react";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 import { ScrollView, StyleSheet, Text as NativeText, View, type ColorValue } from "react-native";
+import {
+  isFileQuoteReviewComment,
+  isFileReviewSectionId,
+  fileReviewSectionTitle,
+} from "@cocode/shared/reviewCommentFormat";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -63,9 +68,16 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
     return rows.length > 0 ? rows : buildNativeReviewSnippetRows(props.comment);
   }, [nativeReviewDiffData.rows, props.comment]);
   const language =
-    props.comment.fenceLanguage && props.comment.fenceLanguage !== "diff"
+    props.comment.fenceLanguage &&
+    props.comment.fenceLanguage !== "diff" &&
+    props.comment.fenceLanguage !== "text"
       ? props.comment.fenceLanguage
       : getFiletypeFromFileName(props.comment.filePath);
+  const isFileQuote = isFileQuoteReviewComment(props.comment);
+  const isFile = isFileReviewSectionId(props.comment.sectionId);
+  const sectionTitle = isFile
+    ? fileReviewSectionTitle(props.comment.text)
+    : props.comment.sectionTitle;
   const addedRows = useMemo(
     () => compactNativeRows.filter((row) => row.kind === "line" && row.change !== "delete"),
     [compactNativeRows],
@@ -86,9 +98,10 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
     enabled: deletedRows.length > 0,
     theme: appearanceScheme,
   });
+  const snippet = isFile ? props.comment.diff : reviewCommentDiffText(props.comment.diff);
   const snippetTokens = useMarkdownCodeHighlight({
-    code: reviewCommentDiffText(props.comment.diff),
-    language: props.comment.fenceLanguage ?? language,
+    code: snippet,
+    language: isFile ? language : (props.comment.fenceLanguage ?? language),
     enabled: compactNativeRows.length === 0,
     theme: appearanceScheme,
   });
@@ -143,7 +156,7 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
           style={{ backgroundColor: props.colors.mutedBackground }}
         >
           <SymbolView
-            name="doc.text"
+            name={isFileQuote ? { ios: "quote.bubble", android: "chat_bubble" } : "doc.text"}
             size={13}
             tintColor={props.colors.mutedText}
             type="monochrome"
@@ -158,7 +171,7 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
             {props.comment.filePath}
           </Text>
           <Text className="text-xs" style={{ color: props.colors.mutedText }}>
-            {props.comment.sectionTitle} · {props.comment.rangeLabel}
+            {sectionTitle} · {props.comment.rangeLabel}
           </Text>
         </View>
       </View>
@@ -234,7 +247,7 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
                     </NativeText>
                   ) /* oxlint-enable react/no-array-index-key */,
                 )
-              : reviewCommentDiffText(props.comment.diff)}
+              : snippet}
           </NativeText>
         </ScrollView>
       ) : null}

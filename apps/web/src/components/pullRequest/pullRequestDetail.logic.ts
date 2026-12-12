@@ -51,7 +51,8 @@ import {
   visibleThreadPullRequests,
 } from "@cocode/client-runtime/thread-pull-requests";
 
-import { inferReviewCommentFenceLanguage, type ReviewCommentContext } from "~/reviewCommentContext";
+import { inferReviewCommentFenceLanguage } from "@cocode/shared/reviewCommentFormat";
+import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 export const PULL_REQUEST_MERGE_METHOD_LABELS: Record<PullRequestMergeMethod, string> = {
   merge: "Merge",

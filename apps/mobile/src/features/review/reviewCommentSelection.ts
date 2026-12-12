@@ -1,7 +1,16 @@
+import { ComposerContextId } from "@cocode/contracts";
+import type { UpgradedLegacyContext } from "@cocode/shared/composerContextLegacy";
+import {
+  boundedReviewCommentRecord,
+  fileReviewSectionTitle,
+  inferReviewCommentFenceLanguage,
+  isFileReviewSectionId,
+} from "@cocode/shared/reviewCommentFormat";
 import { useSyncExternalStore } from "react";
 import type { OrchestrationMessageContext } from "@cocode/contracts";
 import {
   collectComposerContextReferences,
+  formatComposerContextReference,
   replaceComposerContextReferences,
 } from "@cocode/shared/composerContextReferences";
 
@@ -139,6 +148,14 @@ export function startReviewCommentRange(
   setSelection({ scope, target: null, pending });
 }
 
+export function selectReviewCommentAnchor(
+  scope: ReviewCommentSelectionScope,
+  pending: PendingReviewCommentRange,
+  target: ReviewCommentTarget,
+) {
+  setSelection({ scope, target, pending });
+}
+
 export function clearReviewCommentTarget() {
   setSelection(EMPTY_SELECTION);
 }
@@ -205,13 +222,18 @@ export function buildReviewCommentTarget(
 
 export function formatReviewSelectedRangeLabel(target: ReviewCommentTarget): string {
   const lines = getSelectedReviewCommentLines(target);
-  const firstLine = lines[0]!;
-  const lastLine = lines[lines.length - 1]!;
+  const firstLine = lines[0];
+  const lastLine = lines.at(-1);
+  if (!firstLine || !lastLine) return "line";
   const firstNumber = getReviewUnifiedLineNumber(firstLine);
   const lastNumber = getReviewUnifiedLineNumber(lastLine);
 
   if (firstNumber === null || lastNumber === null || firstNumber > lastNumber) {
     return lines.length === 1 ? "line" : `${lines.length} lines`;
+  }
+
+  if (isFileReviewSectionId(target.sectionId)) {
+    return firstNumber === lastNumber ? `L${firstNumber}` : `L${firstNumber} to L${lastNumber}`;
   }
 
   const firstMarker = getReviewChangeMarker(firstLine.change).trim();
@@ -259,12 +281,33 @@ function formatReviewSelectedDiff(target: ReviewCommentTarget): string {
   ].join("\n");
 }
 
-function escapeReviewCommentAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+export function reviewCommentComposerDraft(
+  target: ReviewCommentTarget,
+  comment: string,
+): UpgradedLegacyContext {
+  const isFile = isFileReviewSectionId(target.sectionId);
+  const rangeLabel = formatReviewSelectedRangeLabel(target);
+  const basename = target.filePath.split(/[\\/]/).at(-1) ?? target.filePath;
+  const record = boundedReviewCommentRecord({
+    version: 1,
+    kind: "review-comment",
+    contextId: ComposerContextId.make("legacy_review-comment_1"),
+    sectionId: target.sectionId,
+    sectionTitle: isFile ? fileReviewSectionTitle(comment) : target.sectionTitle,
+    filePath: target.filePath,
+    startIndex: target.startIndex,
+    endIndex: target.endIndex,
+    label: `${basename} ${rangeLabel}`,
+    rangeLabel,
+    text: comment.trim(),
+    diff: isFile
+      ? getSelectedReviewCommentLines(target)
+          .map((line) => line.content)
+          .join("\n")
+      : formatReviewSelectedDiff(target),
+    fenceLanguage: isFile ? inferReviewCommentFenceLanguage(target.filePath) : "diff",
+  });
+  return { text: formatComposerContextReference(record), records: [record] };
 }
 
 function unescapeReviewCommentAttribute(value: string): string {
@@ -346,33 +389,6 @@ function parseReviewInlineComment(
     diff: body.contents,
     fenceLanguage: body.language,
   };
-}
-
-export function formatReviewCommentContext(target: ReviewCommentTarget, comment: string): string {
-  const rangeLabel = formatReviewSelectedRangeLabel(target);
-  const diff = formatReviewSelectedDiff(target);
-  const longestBacktickRun = Math.max(
-    0,
-    ...Array.from(diff.matchAll(/`+/g), (match) => match[0].length),
-  );
-  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
-  return [
-    [
-      "<review_comment",
-      ` sectionId="${escapeReviewCommentAttribute(target.sectionId)}"`,
-      ` sectionTitle="${escapeReviewCommentAttribute(target.sectionTitle)}"`,
-      ` filePath="${escapeReviewCommentAttribute(target.filePath)}"`,
-      ` startIndex="${target.startIndex}"`,
-      ` endIndex="${target.endIndex}"`,
-      ` rangeLabel="${escapeReviewCommentAttribute(rangeLabel)}"`,
-      ">",
-    ].join(""),
-    comment.trim(),
-    `${fence}diff`,
-    diff,
-    fence,
-    "</review_comment>",
-  ].join("\n");
 }
 
 export function parseReviewInlineComments(

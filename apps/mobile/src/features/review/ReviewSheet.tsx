@@ -8,8 +8,15 @@ import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
-import { type Ref, type ReactElement, useImperativeHandle, useRef, useState } from "react";
-import { Pressable, ScrollView, type NativeSyntheticEvent, StyleSheet, View } from "react-native";
+import {
+  type Ref,
+  type ReactElement,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { ScrollView, type NativeSyntheticEvent, StyleSheet, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -19,7 +26,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { SymbolView } from "../../components/ui/AppSymbol";
+import { ReviewSelectionActionBar } from "./ReviewSelectionActionBar";
 import {
   ContentBand,
   ContentStatus,
@@ -28,6 +35,7 @@ import {
 import { PaneListItem } from "../../components/ui/PaneListItem";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetPane } from "../../components/ui/SheetPane";
+import { Toast } from "../../components/ui/Toast";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadDraftForThread } from "../../state/use-thread-composer-state";
 import { EnvironmentConnectionNotice } from "../connection/EnvironmentConnectionNotice";
@@ -53,10 +61,7 @@ import { useReviewFileVisibility } from "./reviewFileVisibility";
 import { useReviewSections } from "./useReviewSections";
 import { useNativeReviewDiffBridge } from "./useNativeReviewDiffBridge";
 import { useReviewCommentSelectionController } from "./useReviewCommentSelectionController";
-import {
-  deriveReviewDiffBottomInset,
-  reviewSelectionBarBottomOffset,
-} from "./reviewCommentSelection";
+import { deriveReviewDiffBottomInset } from "./reviewCommentSelection";
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
 import { buildReviewSectionMenu } from "./review-section-menu";
@@ -199,76 +204,6 @@ const ReviewNotice = function ReviewNotice(props: { readonly notice: string }) {
     </ContentBand>
   );
 };
-
-function ReviewSelectionActionBar(props: {
-  readonly bottomInset: number;
-  readonly title: string | null;
-  readonly onOpenComment: (() => void) | null;
-  readonly onClear: () => void;
-  readonly onHeightChange: (height: number) => void;
-}) {
-  if (!props.title) {
-    return null;
-  }
-
-  const content = (
-    <>
-      <SymbolView
-        name={props.onOpenComment ? "text.bubble" : "line.3.horizontal.decrease.circle"}
-        size={16}
-        tintColorClassName="accent-primary-foreground"
-        type="monochrome"
-      />
-      <Text className="shrink text-center text-base font-cocode-bold text-primary-foreground">
-        {props.title}
-      </Text>
-    </>
-  );
-
-  return (
-    <View
-      pointerEvents="box-none"
-      onLayout={(event) => props.onHeightChange(Math.ceil(event.nativeEvent.layout.height))}
-      style={{
-        position: "absolute",
-        left: 18,
-        right: 18,
-        bottom: reviewSelectionBarBottomOffset(props.bottomInset),
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-      }}
-    >
-      {props.onOpenComment ? (
-        <Pressable
-          className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5"
-          onPress={props.onOpenComment}
-        >
-          {content}
-        </Pressable>
-      ) : (
-        <View className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5">
-          {content}
-        </View>
-      )}
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Clear line selection"
-        className="h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-primary"
-        onPress={props.onClear}
-      >
-        <SymbolView
-          name="xmark"
-          size={16}
-          tintColorClassName="accent-primary-foreground"
-          type="monochrome"
-        />
-      </Pressable>
-    </View>
-  );
-}
 
 interface ReviewNavigatorFile {
   readonly id: string;
@@ -501,11 +436,19 @@ export function ReviewSheet(props: ReviewSheetProps) {
       : undefined,
   });
   const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
+  const [quotedToastCount, setQuotedToastCount] = useState(0);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- auto-dismisses the quote confirmation toast after a short delay
+  useEffect(() => {
+    if (quotedToastCount === 0) return;
+    const timer = setTimeout(() => setQuotedToastCount(0), 2200);
+    return () => clearTimeout(timer);
+  }, [quotedToastCount]);
   const commentSelection = useReviewCommentSelectionController({
     environmentId,
     threadId,
     selectedSection,
     nativeReviewDiffData,
+    onQuoted: () => setQuotedToastCount((count) => count + 1),
   });
   const [selectionBarHeight, setSelectionBarHeight] = useState(0);
   const diffBottomInset = deriveReviewDiffBottomInset({
@@ -857,11 +800,19 @@ export function ReviewSheet(props: ReviewSheetProps) {
           )}
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}
-            title={commentSelection.selectionAction?.title ?? null}
-            onOpenComment={commentSelection.selectionAction?.onOpenComment ?? null}
+            action={commentSelection.selectionAction}
             onClear={commentSelection.clearSelection}
             onHeightChange={setSelectionBarHeight}
           />
+          {quotedToastCount > 0 ? (
+            <View
+              pointerEvents="none"
+              className="absolute inset-x-6 z-50"
+              style={{ bottom: insets.bottom + 12 }}
+            >
+              <Toast message="Quoted in draft" singleLine />
+            </View>
+          ) : null}
         </View>
       </ScreenContent>
     </>

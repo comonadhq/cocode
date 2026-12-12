@@ -3262,6 +3262,114 @@
     {
       "path": "apps/web/src/components/composerContextPresentation.tsx",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/files/SourceFileSurface.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/files/nativeSourceFileAdapter.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewCommentCard.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewSelectionActionBar.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/nativeReviewDiffAdapter.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/nativeReviewDiffAdapter.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/useReviewCommentSelectionController.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/features/review/useReviewDiffData.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-composer-state.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/diffs/AnnotatableCodeView.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/files/FileSelectionToolbar.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/files/LargeFilePreview.tsx",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/files/sourceSelection.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/lib/composerContextRecords.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/lib/selectionActions.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/client-runtime/src/userMessage.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/client-runtime/src/userMessage.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/contracts/src/composerContext.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/shared/src/composerContextLegacy.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "packages/shared/src/reviewCommentFormat.ts",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {

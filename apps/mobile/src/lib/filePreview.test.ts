@@ -272,6 +272,9 @@ vi.mock("@legendapp/list/keyboard", () => ({
     );
   },
 }));
+vi.mock("react-native-nitro-modules", () => ({
+  NitroModules: { hasHybridObject: () => false },
+}));
 vi.mock("@legendapp/list/react-native", () => ({
   useViewabilityAmount: (callback: (token: { sizeVisible: number }) => void) =>
     useEffect(() => callback({ sizeVisible: 1 }), [callback]),

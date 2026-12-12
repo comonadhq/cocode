@@ -1,11 +1,10 @@
+import { boundedReviewCommentRecord, clampContextText } from "@cocode/shared/reviewCommentFormat";
 import {
   capitalizeTerm,
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
 import {
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
 } from "@cocode/contracts";
 import type {
@@ -52,18 +51,6 @@ import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
 const RESPONSE_LABEL_MAX_CHARS = 64;
-
-// Truncate selections to wire bounds before persistence to avoid send-time encoding failures.
-const TRUNCATION_MARKER = "\n… truncated …";
-
-function clampContextText(value: string, max: number): string {
-  if (value.length <= max) return value;
-  let end = Math.max(0, max - TRUNCATION_MARKER.length);
-  // Never end on a lone high surrogate.
-  const last = value.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return `${value.slice(0, end)}${TRUNCATION_MARKER}`;
-}
 
 type ReviewCommentPresentation = ReviewCommentContext | ReviewCommentContextRecord;
 
@@ -252,22 +239,22 @@ export function terminalContextRecord(context: TerminalContextDraft): TerminalCo
 export function reviewCommentContextRecord(
   comment: ReviewCommentContext,
 ): ReviewCommentContextRecord {
-  return {
+  return boundedReviewCommentRecord({
     version: 1,
     contextId: reviewCommentContextId(comment.id),
-    kind: "review-comment",
-    label: sanitizeComposerContextLabel(reviewCommentContextLabel(comment), "review-comment"),
     sectionId: comment.sectionId,
     sectionTitle: comment.sectionTitle,
     filePath: comment.filePath,
     startIndex: comment.startIndex,
     endIndex: comment.endIndex,
     rangeLabel: comment.rangeLabel,
-    text: clampContextText(comment.text, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
-    diff: clampContextText(comment.diff, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-    ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
-    ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
-  };
+    text: comment.text,
+    diff: comment.diff,
+    ...(comment.fenceLanguage === undefined ? {} : { fenceLanguage: comment.fenceLanguage }),
+    ...(comment.pullRequest === undefined ? {} : { pullRequest: comment.pullRequest }),
+    kind: "review-comment",
+    label: reviewCommentContextLabel(comment),
+  });
 }
 
 function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): string {

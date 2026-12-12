@@ -4,7 +4,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentType } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Platform, ScrollView, Text as NativeText, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  Text as NativeText,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +47,11 @@ interface SourceFileSurfaceProps {
   readonly initialLine?: number | null;
   readonly headerInsetTop?: number;
   readonly selectable?: boolean;
+  readonly selectedRowIds?: ReadonlyArray<string>;
+  readonly onPressLine?: (input: {
+    readonly rowId: string;
+    readonly gesture: "tap" | "longPress";
+  }) => void;
   readonly onRefresh?: () => Promise<void> | void;
 }
 
@@ -52,8 +64,11 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly tokens: ReadonlyArray<HighlightedToken> | null;
   readonly highlighted: boolean;
   readonly wordBreak: boolean;
+  readonly onPress?: () => void;
+  readonly onLongPress?: () => void;
 }) {
-  return (
+  const selectable = props.onPress === undefined && props.onLongPress === undefined;
+  const row = (
     <View
       className={cn("flex-row", props.highlighted && "bg-primary/10")}
       style={{ minHeight: props.codeSurface.rowHeight }}
@@ -69,7 +84,7 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
         {props.index + 1}
       </NativeText>
       <NativeText
-        selectable
+        selectable={selectable}
         selectionColorClassName={Platform.OS === "android" ? "accent-focus/32" : undefined}
         numberOfLines={props.wordBreak ? undefined : 1}
         className="flex-1 font-mono font-normal text-foreground"
@@ -98,7 +113,7 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
                 return (
                   <NativeText
                     key={`${start}:${token.content.length}:${token.color ?? ""}`}
-                    selectable
+                    selectable={selectable}
                     selectionColorClassName={
                       Platform.OS === "android" ? "accent-focus/32" : undefined
                     }
@@ -116,6 +131,26 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
           : renderVisibleWhitespace(props.line || " ")}
       </NativeText>
     </View>
+  );
+  const onPress = props.onPress;
+  const onLongPress = props.onLongPress;
+  return onPress || onLongPress ? (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityActions={[
+        ...(onPress ? [{ name: "activate", label: "Select line" }] : []),
+        ...(onLongPress ? [{ name: "longpress", label: "Select line range" }] : []),
+      ]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "activate") onPress?.();
+        if (event.nativeEvent.actionName === "longpress") onLongPress?.();
+      }}
+    >
+      {row}
+    </Pressable>
+  ) : (
+    row
   );
 };
 
@@ -178,7 +213,7 @@ function NativeSourceFileSurface(
     readonly NativeView: ComponentType<NativeReviewDiffViewProps>;
   },
 ) {
-  const { NativeView, onRefresh } = props;
+  const { NativeView, onPressLine, onRefresh, selectedRowIds } = props;
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
   const safeArea = columnMetrics?.safeArea ?? insets;
@@ -189,8 +224,9 @@ function NativeSourceFileSurface(
   const { rowsJson, status, targetIndex, tokens } = useSourceFileModel(props);
   const { isPullRefreshing, handlePullToRefresh } = useSourceFileRefresh(onRefresh);
   const tokensJson = JSON.stringify(buildNativeSourceTokens(tokens));
+  const hasSelection = (selectedRowIds?.length ?? 0) > 0;
   const selectedRowIdsJson = JSON.stringify(
-    targetIndex === null ? [] : [nativeSourceRowId(targetIndex)],
+    hasSelection ? selectedRowIds : targetIndex === null ? [] : [nativeSourceRowId(targetIndex)],
   );
   const themeJson = JSON.stringify(createNativeReviewDiffTheme(themeAppearance, themeId, appTheme));
   const styleJson = JSON.stringify(nativeSourceStyle);
@@ -209,7 +245,7 @@ function NativeSourceFileSurface(
         contentResetKey={props.path}
         contentWidth={contentWidth}
         contentInsetTop={props.embedded ? 0 : (props.headerInsetTop ?? safeArea.top)}
-        contentInsetBottom={props.embedded ? 0 : safeArea.bottom + 8}
+        contentInsetBottom={props.embedded ? 0 : safeArea.bottom + (hasSelection ? 128 : 8)}
         initialRowIndex={targetIndex ?? -1}
         rowHeight={nativeSourceStyle.rowHeight ?? codeSurface.rowHeight}
         rowsJson={rowsJson}
@@ -217,6 +253,11 @@ function NativeSourceFileSurface(
         styleJson={styleJson}
         themeJson={themeJson}
         tokensJson={tokensJson}
+        onPressLine={({ nativeEvent }) => {
+          if (nativeEvent.rowId && nativeEvent.gesture) {
+            onPressLine?.({ rowId: nativeEvent.rowId, gesture: nativeEvent.gesture });
+          }
+        }}
         {...(onRefresh
           ? {
               refreshing: isPullRefreshing,
@@ -230,6 +271,7 @@ function NativeSourceFileSurface(
 
 function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const usesAutomaticInsets = Platform.OS === "ios" && !props.embedded;
+  const insets = useSafeAreaInsets();
   const foreground = useUniwindTheme()["--color-foreground"];
   const { codeSurface, codeWordBreak, monoFontFamily } = useAppearanceCodeSurface();
   const { normalizedContents, lines, status, targetIndex, tokens } = useSourceFileModel(props);
@@ -257,16 +299,24 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Opening another file at the same line index, or leaving selection mode, scrolls the remounted list to it.
   }, [props.path, targetIndex]);
 
-  const renderLine = ({ item, index }: { item: string; index: number }) => (
-    <HighlightedSourceLine
-      codeSurface={codeSurface}
-      index={index}
-      line={item}
-      tokens={tokens?.[index] ?? null}
-      highlighted={index === targetIndex}
-      wordBreak={codeWordBreak}
-    />
-  );
+  const { onPressLine, selectedRowIds } = props;
+  const selectedRowIdSet = new Set(selectedRowIds ?? []);
+  const hasSelection = selectedRowIdSet.size > 0;
+  const renderLine = ({ item, index }: { item: string; index: number }) => {
+    const rowId = nativeSourceRowId(index);
+    return (
+      <HighlightedSourceLine
+        codeSurface={codeSurface}
+        index={index}
+        line={item}
+        tokens={tokens?.[index] ?? null}
+        highlighted={hasSelection ? selectedRowIdSet.has(rowId) : index === targetIndex}
+        wordBreak={codeWordBreak}
+        onPress={onPressLine ? () => onPressLine({ rowId, gesture: "tap" }) : undefined}
+        onLongPress={onPressLine ? () => onPressLine({ rowId, gesture: "longPress" }) : undefined}
+      />
+    );
+  };
 
   // One native text view permits document-wide selection; virtualized rows cannot.
   const selectableBlock = props.selectable ? (
@@ -329,14 +379,16 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
       refreshControl={refreshControl}
       data={lines}
       keyExtractor={(_line, index) => String(index)}
-      extraData={{ tokens, targetIndex, codeSurface, codeWordBreak }}
+      extraData={{ tokens, targetIndex, codeSurface, codeWordBreak, selectedRowIds, onPressLine }}
       estimatedItemSize={codeSurface.rowHeight}
       getFixedItemSize={codeWordBreak ? undefined : () => codeSurface.rowHeight}
       drawDistance={codeSurface.rowHeight * 40}
       recycleItems
       contentContainerStyle={{
         minWidth: codeWordBreak ? undefined : "100%",
-        paddingBottom: codeSurface.rowHeight,
+        paddingBottom:
+          codeSurface.rowHeight +
+          (hasSelection ? 128 + (usesAutomaticInsets ? 0 : insets.bottom) : 0),
         paddingTop: 8,
       }}
       renderItem={renderLine}

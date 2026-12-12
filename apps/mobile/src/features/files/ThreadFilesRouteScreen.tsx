@@ -3,7 +3,7 @@ import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import { resolveFilesystemReadAccess } from "@cocode/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -60,7 +60,11 @@ import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FileTreeBrowser } from "./FileTreeBrowser";
 import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
+import { buildNativeSourceCommentData } from "./nativeSourceFileAdapter";
+import { prepareSourceFileDocument } from "./source-file-document";
 import { SourceFileSurface } from "./SourceFileSurface";
+import { ReviewSelectionActionBar } from "../review/ReviewSelectionActionBar";
+import { useReviewCommentSelectionController } from "../review/useReviewCommentSelectionController";
 import { ThreadFileNavigatorPane } from "./thread-file-navigator-pane";
 import { AppBar } from "../../components/ui/AppBar";
 import { Toast } from "../../components/ui/Toast";
@@ -238,6 +242,11 @@ function FileContent(props: {
   readonly truncated: boolean;
   /** Renders Markdown in lazily parsed chunks; set for files past the 1 MB preview. */
   readonly selectable: boolean;
+  readonly selectedRowIds?: ReadonlyArray<string>;
+  readonly onPressLine?: (input: {
+    readonly rowId: string;
+    readonly gesture: "tap" | "longPress";
+  }) => void;
   readonly onRefresh?: () => Promise<void> | void;
 }) {
   // Reopening a mutable host file must not reuse a poster from an earlier visit.
@@ -348,6 +357,8 @@ function FileContent(props: {
           initialLine={props.initialLine}
           headerInsetTop={props.truncated ? 0 : undefined}
           selectable={props.selectable}
+          selectedRowIds={props.selectedRowIds}
+          onPressLine={props.onPressLine}
           onRefresh={props.onRefresh}
         />
       )}
@@ -800,7 +811,6 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const handleRetryPreview = () => {
     void assetPreview.refresh().finally(() => setPreviewRevision((current) => current + 1));
   };
-  // iOS only: Android lays out a whole-file selectable TextView on the UI thread, which stalls.
   const canSelectText =
     Platform.OS === "ios" &&
     resolvedActiveMode === "source" &&
@@ -808,6 +818,51 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     // One selectable view lays out the whole text; past the 1 MB preview that stalls.
     fileContents.length <= 1024 * 1024;
   const selectingText = canSelectText && textSelectionPath === relativePath;
+  const canQuoteLines =
+    Platform.OS === "ios" &&
+    threadId !== null &&
+    resolvedActiveMode === "source" &&
+    relativePath !== null &&
+    fileContents !== null &&
+    !selectingText;
+  const sourceCommentData = useMemo(() => {
+    if (!canQuoteLines || relativePath === null || fileContents === null) {
+      return {
+        commentTargetsByRowId: new Map(),
+        rowIdByCommentLineId: new Map(),
+      };
+    }
+    return buildNativeSourceCommentData(
+      relativePath,
+      prepareSourceFileDocument(fileContents).lines,
+    );
+  }, [canQuoteLines, fileContents, relativePath]);
+  const fileSelectionSection = useMemo(
+    () =>
+      canQuoteLines && relativePath !== null && fileContents !== null
+        ? {
+            id: `file:${relativePath}`,
+            title: "File comment",
+            diff: fileContents,
+          }
+        : null,
+    [canQuoteLines, fileContents, relativePath],
+  );
+  const [quotedToastCount, setQuotedToastCount] = useState(0);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- auto-dismisses the quote confirmation toast after a short delay
+  useEffect(() => {
+    if (quotedToastCount === 0) return;
+    const timer = setTimeout(() => setQuotedToastCount(0), 2200);
+    return () => clearTimeout(timer);
+  }, [quotedToastCount]);
+  const commentSelection = useReviewCommentSelectionController({
+    environmentId: environmentId ?? undefined,
+    threadId: threadId ?? undefined,
+    selectedSection: fileSelectionSection,
+    nativeReviewDiffData: sourceCommentData,
+    selectionMode: "file",
+    onQuoted: () => setQuotedToastCount((count) => count + 1),
+  });
 
   const handleSelectFile = (path: string) => {
     const targetPath =
@@ -1116,17 +1171,38 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           threadId={threadId}
           truncated={fileTruncated}
           selectable={selectingText}
+          selectedRowIds={canQuoteLines ? commentSelection.selectedRowIds : undefined}
+          onPressLine={
+            canQuoteLines
+              ? ({ rowId, gesture }) => commentSelection.pressLine(rowId, gesture)
+              : undefined
+          }
           onRefresh={() => {
             setFileRefreshCount((count) => count + 1);
             return fileQuery.refresh();
           }}
         />
+        {canQuoteLines ? (
+          <ReviewSelectionActionBar
+            bottomInset={insets.bottom}
+            action={commentSelection.selectionAction}
+            onClear={commentSelection.clearSelection}
+          />
+        ) : null}
       </ScreenContent>
       <FilePreviewModal
         source={fullScreenPreview}
         onRequestClose={() => setFullScreenPreview(null)}
       />
-      {Platform.OS === "ios" && mediaActions.saved ? (
+      {quotedToastCount > 0 ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-x-6 z-50"
+          style={{ bottom: insets.bottom + 12 }}
+        >
+          <Toast message="Quoted in draft" singleLine />
+        </View>
+      ) : Platform.OS === "ios" && mediaActions.saved ? (
         <View
           pointerEvents="none"
           className="absolute inset-x-6 z-50"

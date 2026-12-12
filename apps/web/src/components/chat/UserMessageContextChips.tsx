@@ -1,3 +1,5 @@
+import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
+import { fileQuotePreview } from "@cocode/client-runtime/user-message";
 import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { documentChipKindForFileName } from "~/pierre-icons";
@@ -8,7 +10,7 @@ import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { COMPOSER_CONTEXT_KINDS } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
-import { use, type ReactNode } from "react";
+import { Suspense, use, type ReactNode } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
@@ -26,7 +28,18 @@ import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
-import { ResponseReplyCard } from "./AssistantCitationChip";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
+import { HighlightedTokens } from "./HighlightedTokens";
+import {
+  CitationCardTitle,
+  citationCardClassName,
+  ResponseReplyCard,
+} from "./AssistantCitationChip";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { cn } from "~/lib/utils";
+import { isFileQuoteReviewComment } from "@cocode/shared/reviewCommentFormat";
+
 import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@cocode/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
@@ -64,6 +77,59 @@ import {
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+function FileQuoteCard(props: {
+  record: Extract<KnownComposerContextRecord, { kind: "review-comment" }>;
+  label: string;
+  title: string;
+  copyMarkdown: string;
+  children: ReactNode;
+}) {
+  const theme = useRenderedAppearance();
+  const language = getFiletypeFromFileName(props.record.filePath);
+  const { lines, code } = fileQuotePreview(props.record);
+  const plain = lines.map((line) => <span key={line.number}>{line.text}</span>);
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={`${props.title}. Show details`}
+        data-markdown-copy={props.copyMarkdown}
+        render={
+          <button type="button" className={cn(citationCardClassName, "w-full cursor-pointer")} />
+        }
+      >
+        <CitationCardTitle>{props.label}</CitationCardTitle>
+        <span
+          dir="ltr"
+          className={cn(fileToolResultGridClassName, "mt-0.5 text-left font-mono text-xs")}
+        >
+          <span
+            aria-hidden
+            className={cn(fileToolResultLineNumberClassName, "whitespace-pre opacity-80")}
+          >
+            {lines.map((line) => line.number).join("\n")}
+          </span>
+          <span className="min-w-0 opacity-90 saturate-65 *:block *:min-h-lh *:truncate *:whitespace-pre">
+            {code && language !== "text" ? (
+              <RenderErrorBoundary fallback={plain} resetKeys={[code, language, theme]}>
+                <Suspense fallback={plain}>
+                  <HighlightedTokens code={code} language={language} theme={theme} />
+                </Suspense>
+              </RenderErrorBoundary>
+            ) : (
+              plain
+            )}
+          </span>
+        </span>
+      </PopoverTrigger>
+      <PopoverPopup side="top" width="lg" padding="compact">
+        <PopoverTitle className="sr-only">{props.title}</PopoverTitle>
+        {props.children}
+      </PopoverPopup>
+    </Popover>
+  );
+}
 
 function UserMessageMentionChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "mention" }>;
@@ -468,7 +534,12 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         }
         const isPullRequest = isPullRequestSummaryContext(record);
         const label = reviewCommentContextLabel(record);
-        const kindLabel = isPullRequest ? pullRequestContextKindLabel(record) : "Review comment";
+        const isFileQuote = !isPullRequest && isFileQuoteReviewComment(record);
+        const kindLabel = isPullRequest
+          ? pullRequestContextKindLabel(record)
+          : isFileQuote
+            ? "File excerpt"
+            : "Review comment";
         const pullRequestState = pullRequestContextDisplayState(record) ?? "unknown";
         if (isPullRequest && record.pullRequest !== undefined) {
           return (
@@ -479,6 +550,21 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             />
           );
         }
+        const details = (
+          <UserMessageReviewCommentCard comment={{ ...record, id: record.contextId }} />
+        );
+        if (isFileQuote) {
+          return (
+            <FileQuoteCard
+              record={record}
+              label={label}
+              title={`${kindLabel}, ${label}`}
+              copyMarkdown={context.copyMarkdown}
+            >
+              {details}
+            </FileQuoteCard>
+          );
+        }
         return (
           <UserMessageContextPopover
             copyMarkdown={context.copyMarkdown}
@@ -487,23 +573,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             icon={isPullRequest ? <PullRequestGlyph.pullRequest /> : <MessageCircleIcon />}
             label={label}
           >
-            <UserMessageReviewCommentCard
-              comment={{
-                id: record.contextId,
-                sectionId: record.sectionId,
-                sectionTitle: record.sectionTitle,
-                filePath: record.filePath,
-                startIndex: record.startIndex,
-                endIndex: record.endIndex,
-                rangeLabel: record.rangeLabel,
-                text: record.text,
-                diff: record.diff,
-                ...(record.fenceLanguage !== undefined
-                  ? { fenceLanguage: record.fenceLanguage }
-                  : {}),
-                ...(record.pullRequest !== undefined ? { pullRequest: record.pullRequest } : {}),
-              }}
-            />
+            {details}
           </UserMessageContextPopover>
         );
       },

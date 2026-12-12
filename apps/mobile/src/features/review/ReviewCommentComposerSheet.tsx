@@ -21,7 +21,7 @@ import { setPendingConnectionError } from "../../state/use-remote-environment-re
 import { appendReviewCommentToDraft } from "../../state/use-thread-composer-state";
 import {
   clearReviewCommentTarget,
-  formatReviewCommentContext,
+  reviewCommentComposerDraft,
   getReviewUnifiedLineNumber,
   getSelectedReviewCommentLines,
   useReviewCommentTarget,
@@ -93,12 +93,8 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
   const lastLine = selectedLines[selectedLines.length - 1] ?? null;
   const firstNumber = firstLine ? getReviewUnifiedLineNumber(firstLine) : null;
   const lastNumber = lastLine ? getReviewUnifiedLineNumber(lastLine) : null;
-  const canSubmit =
-    !pickingImages &&
-    commentText.trim().length > 0 &&
-    target !== null &&
-    !!environmentId &&
-    !!threadId;
+  const canQuote = !pickingImages && target !== null && !!environmentId && !!threadId;
+  const canSubmit = commentText.trim().length > 0 && canQuote;
   const selectionLabel =
     selectedLines.length === 1
       ? firstNumber !== null
@@ -148,20 +144,28 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       .finally(() => setPickingImages(false));
   }
 
-  const handleSubmit = () => {
-    if (!target || !canSubmit) {
+  const handleQuote = () => {
+    if (!canQuote) {
       return;
     }
 
-    appendReviewCommentToDraft({
-      environmentId,
-      threadId,
-      text: formatReviewCommentContext(target, commentText),
-      attachments: attachmentsRef.current,
-    });
+    if (
+      !appendReviewCommentToDraft({
+        environmentId,
+        threadId,
+        draft: reviewCommentComposerDraft(target, commentText),
+        attachments: attachmentsRef.current,
+      })
+    ) {
+      return;
+    }
     scheduleUnusedComposerAttachmentCleanup(attachmentsRef.current);
     replaceAttachments([]);
     dismissComposer();
+  };
+
+  const handleSubmit = () => {
+    if (canSubmit) handleQuote();
   };
 
   return (
@@ -187,6 +191,13 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                 />
               </ComposerAttachmentButton>
               <View className="flex-1" />
+              <ControlPill
+                accessibilityLabel="Quote"
+                icon={{ ios: "quote.bubble", android: "chat_bubble" }}
+                label="Quote"
+                disabled={!canQuote}
+                onPress={handleQuote}
+              />
               <ControlPill
                 accessibilityLabel="Comment"
                 icon="arrow.up"

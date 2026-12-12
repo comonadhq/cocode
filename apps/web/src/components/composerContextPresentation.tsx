@@ -1,3 +1,7 @@
+import {
+  isFileQuoteReviewComment,
+  isFileReviewSectionId,
+} from "@cocode/shared/reviewCommentFormat";
 import ChatMarkdown from "./ChatMarkdown";
 import { isSvgAttachment } from "@cocode/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
@@ -11,7 +15,7 @@ import type {
 } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { videoMimeType } from "@cocode/shared/video";
-import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
+import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { ComposerContextActionsContext } from "./composerContextActions";
 
@@ -340,7 +344,7 @@ export function reviewPreviewName(
   comment: Pick<ReviewCommentContext, "sectionId" | "filePath" | "fenceLanguage">,
 ): string {
   const previewName =
-    comment.sectionId.startsWith("file:") || (comment.fenceLanguage ?? "diff") !== "diff"
+    isFileReviewSectionId(comment.sectionId) || (comment.fenceLanguage ?? "diff") !== "diff"
       ? comment.filePath || `review.${comment.fenceLanguage || "txt"}`
       : "review.diff";
   return previewName;
@@ -478,6 +482,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
           return <UnresolvedContextChip label={context.label} />;
         }
         const isPullRequest = isPullRequestSummaryContext(entry.record);
+        const isFileQuote = !isPullRequest && isFileQuoteReviewComment(entry.record);
         const pullRequestState = pullRequestContextDisplayState(entry.record) ?? "unknown";
         if (isPullRequest && entry.record.pullRequest !== undefined) {
           return (
@@ -489,9 +494,23 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
         }
         return (
           <ContextChip
-            icon={isPullRequest ? <PullRequestGlyph.pullRequest /> : <MessageCircleIcon />}
+            icon={
+              isPullRequest ? (
+                <PullRequestGlyph.pullRequest />
+              ) : isFileQuote ? (
+                <QuoteIcon />
+              ) : (
+                <MessageCircleIcon />
+              )
+            }
             label={reviewCommentContextLabel(entry.record)}
-            kindLabel={isPullRequest ? pullRequestContextKindLabel(entry.record) : "Review comment"}
+            kindLabel={
+              isPullRequest
+                ? pullRequestContextKindLabel(entry.record)
+                : isFileQuote
+                  ? "File excerpt"
+                  : "Review comment"
+            }
             details={<ComposerReviewCommentDetails comment={entry.record} />}
             detailsMode={definition.capabilities.details}
             kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}

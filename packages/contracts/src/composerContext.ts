@@ -70,7 +70,10 @@ const ContextAttachmentId = TrimmedNonEmptyString.check(
 );
 const ContextLabel = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_LABEL_MAX_CHARS));
 const BoundedString = (max: number) => Schema.String.check(Schema.isMaxLength(max));
-const ShortString = BoundedString(2_048);
+export const COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS = 2_048;
+export const COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS = 255;
+export const COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS = 64;
+const ShortString = BoundedString(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS);
 const NullableShortString = Schema.NullOr(ShortString);
 
 export const PullRequestContextMetadata = Schema.Struct({
@@ -182,15 +185,17 @@ export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextReco
 export const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("review-comment"),
-  sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+  sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS)),
   sectionTitle: ShortString,
-  filePath: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
+  filePath: Schema.NonEmptyString.check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
+  ),
   startIndex: NonNegativeInt,
   endIndex: NonNegativeInt,
   rangeLabel: ShortString,
   text: BoundedString(COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
   diff: BoundedString(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-  fenceLanguage: Schema.optionalKey(BoundedString(64)),
+  fenceLanguage: Schema.optionalKey(BoundedString(COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS)),
   pullRequest: Schema.optionalKey(PullRequestContextMetadata),
 }).check(Schema.makeFilter((record) => record.endIndex >= record.startIndex));
 export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
