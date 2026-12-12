@@ -1,3 +1,4 @@
+import { resolveSubagentStopTarget } from "@cocode/client-runtime/state/thread-subagents";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deriveWorkflowGroups,
@@ -12,11 +13,7 @@ import {
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
-import {
-  resolveSubagentRowPresentation,
-  resolveSubagentStopTarget,
-  workflowRail,
-} from "./threadAgentsPresentation";
+import { resolveSubagentRowPresentation, workflowRail } from "./threadAgentsPresentation";
 
 const base = {
   title: null,

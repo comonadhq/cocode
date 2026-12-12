@@ -2206,6 +2206,50 @@
     {
       "path": "apps/mobile/vite.config.ts",
       "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/SubagentStopButton.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAgentsSheet.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadBackgroundWorkSheet.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-subagent-group.tsx",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadAgentsPresentation.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadDetail.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadFamilies.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRelationships.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSubagents.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSubagents.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {

@@ -1,6 +1,7 @@
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
+  type ScopedThreadRef,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
@@ -14,7 +15,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
-import { arrayElementsEqual } from "./entities.ts";
+import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
 import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./runtime.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 
@@ -172,6 +173,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
     return () => {
       if (released) return;
       released = true;
+      if (!registry.getNodes().has(atom)) return;
       const next = new Map(registry.get(atom));
       const entry = next.get(key);
       if (entry !== undefined && entry.count > 1)
@@ -195,6 +197,15 @@ export function createThreadFamilyAtoms<R, ER, E>(
     }
     return release;
   };
+
+  const mountAtom = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get) => {
+      const release = mount(get.registry, environmentId, threadId);
+      get.addFinalizer(release);
+      return null;
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-family-mount:${key}`));
+  });
 
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: {
@@ -250,6 +261,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
     /** The current generation's family read, for decisions that need a settled answer. */
     familyAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       familyAtom(familyKey(environmentId, threadId)),
+    mountAtom: (ref: ScopedThreadRef) => mountAtom(threadKey(ref)),
     mount,
     mountRows,
     refresh,

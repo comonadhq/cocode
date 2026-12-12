@@ -1,3 +1,4 @@
+import { resolveSubagentStopTarget } from "@cocode/client-runtime/state/thread-subagents";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@cocode/contracts";
 import { useState } from "react";
@@ -8,10 +9,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  resolveSubagentRowPresentation,
-  resolveSubagentStopTarget,
-} from "./threadAgentsPresentation";
+import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 
 export function SubagentStopButton(props: {
   readonly environmentId: EnvironmentId;

@@ -517,6 +517,14 @@ describe("v2 thread shell lists", () => {
       threads: [root, child, grandchild],
     });
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
+    const descendants = (host: EnvironmentId) =>
+      registry.get(threads.descendantSubagentsAtom({ environmentId: host, threadId: root.id }));
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, { ...child, title: "Remote child" }],
+    });
+    expect(descendants(environmentId).map((row) => row.id)).toEqual([child.id, grandchild.id]);
+    expect(descendants(remoteEnvironmentId).map((row) => row.title)).toEqual(["Remote child"]);
 
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,

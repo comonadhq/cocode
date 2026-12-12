@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -9,7 +10,12 @@ import {
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { deriveThreadTurnSubagents, resolveSubagentPillSegment } from "./threadSubagents.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import {
+  deriveThreadSubagentsOverview,
+  deriveThreadTurnSubagents,
+  resolveSubagentPillSegment,
+} from "./threadSubagents.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
@@ -208,4 +214,57 @@ describe("deriveThreadTurnSubagents", () => {
     expect(turn?.subagents.map((entry) => entry.id)).toEqual(["latest"]);
     expect(resolveSubagentPillSegment(turn)?.label).toBe("1 done");
   });
+});
+
+it("[control:sync-panel-core] keeps active descendants and remote hosts distinct while hiding rolled-back children and superseded follow-ups", () => {
+  const root = ThreadId.make("thread-1");
+  const child = ThreadId.make("thread-child");
+  const nested = ThreadId.make("nested");
+  const reverted = ThreadId.make("reverted");
+  const shell = (id: ThreadId, parentThreadId: ThreadId) => ({
+    ...v2ThreadShell,
+    id,
+    lineage: { rootThreadId: root, parentThreadId, relationshipToParent: "subagent" as const },
+  });
+  const remote = (host: string) =>
+    subagent({
+      id: host,
+      childThreadId: null,
+      status: "completed",
+      remoteChild: { environmentId: EnvironmentId.make(host), threadId: child, label: host },
+    });
+  const overview = deriveThreadSubagentsOverview({
+    currentThreadId: root,
+    projection: {
+      runs: [finishedRun, run("run-2", "rolled_back")],
+      subagents: [
+        subagent({ id: "active" }),
+        subagent({ id: "queued", status: "pending", startedAt: at("2026-06-20T00:00:03.000Z") }),
+        subagent({ id: "undo", childThreadId: reverted, runId: RunId.make("run-2") }),
+        remote("a"),
+        remote("b"),
+      ],
+    },
+    shells: [
+      shell(child, root),
+      { ...shell(nested, child), creationSource: "provider", status: "running" },
+      shell(reverted, root),
+    ],
+    reopenedRemoteTaskIds: new Set([NodeId.make("a")]),
+  });
+  expect(
+    overview.rows.map(({ key, depth, subagent, active, stopTarget }) => [
+      key,
+      depth,
+      subagent?.id,
+      active,
+      stopTarget?.kind,
+    ]),
+  ).toEqual([
+    ["remote:a:thread-child", 0, "a", true, undefined],
+    ["thread:thread-child", 0, "active", true, "subagent"],
+    ["thread:nested", 1, undefined, true, undefined],
+    ["remote:b:thread-child", 0, "b", false, undefined],
+  ]);
+  expect(overview.liveCount).toBe(3);
 });
