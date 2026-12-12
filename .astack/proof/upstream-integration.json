@@ -4310,6 +4310,10 @@
     {
       "path": "apps/server/src/environment/ServerEnvironmentLabel.ts",
       "obligation": "SYNC-ENV-NAMES"
+    },
+    {
+      "path": "apps/server/src/speech/customWords.ts",
+      "obligation": "SYNC-VOICE"
     }
   ],
   "domain": {
