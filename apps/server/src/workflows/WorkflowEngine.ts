@@ -480,11 +480,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const millisOf = (at: string) =>
     Option.match(DateTime.make(at), { onNone: () => undefined, onSome: DateTime.toEpochMillis });
   const openedPoll = yield* Semaphore.make(1);
-  /**
-   * Pull request listings put the most recently updated first, so a new one can sit behind any
-   * number of older ones updated since. One is never updated before it was created: read on until
-   * a row was last updated before the mark, and every one opened since has been read.
-   */
   const pullRequestsUpdatedSince = Effect.fnUntraced(function* (
     trigger: { readonly project: string; readonly query?: string | undefined },
     sinceMillis: number,
@@ -500,10 +495,14 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         cursors,
       });
       read.push(...page.entries);
-      const oldest = Math.min(
-        ...page.entries.map((entry) => millisOf(entry.updatedAt) ?? Number.POSITIVE_INFINITY),
-      );
-      cursors = page.entries.length === 0 || oldest < sinceMillis ? undefined : page.cursors;
+      const oldestByRepository = new Map<string, number>();
+      for (const entry of page.entries) {
+        const key = `${entry.host} ${entry.repository.toLowerCase()}`;
+        const updated = millisOf(entry.updatedAt) ?? Number.POSITIVE_INFINITY;
+        oldestByRepository.set(key, Math.min(oldestByRepository.get(key) ?? updated, updated));
+      }
+      const readOn = [...oldestByRepository.values()].some((oldest) => oldest >= sinceMillis);
+      cursors = readOn ? page.cursors : undefined;
     } while (cursors !== undefined);
     return read;
   });
