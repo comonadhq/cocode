@@ -4226,6 +4226,14 @@
     {
       "path": "packages/client-runtime/src/promptLinks.ts",
       "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/web/src/fileContextMenu.test.ts",
+      "obligation": "SYNC-FILE-POSITION"
+    },
+    {
+      "path": "apps/web/src/fileContextMenu.ts",
+      "obligation": "SYNC-FILE-POSITION"
     }
   ],
   "domain": {
@@ -4343,7 +4351,8 @@
         "SYNC-VERSION",
         "SYNC-PATCH",
         "SYNC-WEEKDAY",
-        "SYNC-PROMPT"
+        "SYNC-PROMPT",
+        "SYNC-FILE-POSITION"
       ]
     }
   },

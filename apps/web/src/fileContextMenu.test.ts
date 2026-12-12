@@ -82,7 +82,7 @@ describe("useFileContextMenu", () => {
     ]);
   });
 
-  it("opens files on the server host when remote open is local-exec", async () => {
+  it("[control:sync-file-position-51955] opens files on the server host when remote open is local-exec", async () => {
     state.remoteOpen = { state: { mode: "local-exec" }, isResolved: true };
     state.openInEditor.mockClear();
     const menu = useFileContextMenu(BASE_TARGET.environmentId);
@@ -93,9 +93,20 @@ describe("useFileContextMenu", () => {
       "open-with",
     ]);
     await menu.activate("open", BASE_TARGET);
-    expect(state.openInEditor).toHaveBeenCalledWith({
-      environmentId: BASE_TARGET.environmentId,
-      input: { cwd: "/workspace/project/src/index.ts", editor: "file-manager" },
-    });
+    await menu.activate("editor:cursor", { ...BASE_TARGET, filePath: "report.txt:12" });
+    expect(state.openInEditor.mock.calls).toEqual([
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/src/index.ts", editor: "file-manager", position: {} },
+        },
+      ],
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/report.txt:12", editor: "cursor", position: {} },
+        },
+      ],
+    ]);
   });
 });

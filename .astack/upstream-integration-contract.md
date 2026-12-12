@@ -142,3 +142,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WEEKDAY] Honor the requested weekday when daylight saving time moves a scheduled hour across midnight. Run it once.
 
 [criterion:SYNC-PROMPT] Use prompt references from the same thread. Preserve replay after a rollback and when another thread uses the same agent ID.
+
+[criterion:SYNC-FILE-POSITION] Open an explicit file name literally. Parse a line number only where the caller intends a location.

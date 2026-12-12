@@ -194,7 +194,8 @@
     "apps/server/src/scheduledTasks/Schedule.test.ts",
     "apps/server/src/persistence/OrchestrationEventStore.test.ts",
     "apps/web/src/components/chat/threadFindStore.test.ts",
-    "packages/client-runtime/src/promptLinks.test.ts"
+    "packages/client-runtime/src/promptLinks.test.ts",
+    "apps/web/src/fileContextMenu.test.ts"
   ],
   "links": [
     {
@@ -780,6 +781,10 @@
     {
       "criterion": "SYNC-PROMPT",
       "controls": ["sync-prompt-53062-388651"]
+    },
+    {
+      "criterion": "SYNC-FILE-POSITION",
+      "controls": ["sync-file-position-51955"]
     }
   ]
 }
