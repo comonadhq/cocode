@@ -3218,6 +3218,10 @@
     {
       "path": "packages/client-runtime/src/state/threadCheckpoints.ts",
       "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.tsx",
+      "obligation": "SYNC-DIFF"
     }
   ],
   "domain": {

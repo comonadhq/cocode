@@ -1,9 +1,10 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
+import { CheckpointScopeId, EnvironmentId, RunId, ThreadId, TurnItemId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  resolveFileLinkDiffTarget,
   resolveToolCallDiffTarget,
   selectThreadDiffPanelSelection,
   useDiffPanelSessionStore,
@@ -18,6 +19,45 @@ describe("diffPanelStore", () => {
       branchBaseRefByThreadKey: {},
     });
     useDiffPanelSessionStore.setState({ collapsedFileKeysByScopeKey: {} });
+  });
+
+  it("[control:sync-diff-53194] finds the latest file change without guessing past a partial or ambiguous turn", () => {
+    const file = (path: string) => ({ path, kind: "modified", additions: 1, deletions: 0 });
+    const old = { runId: RunId.make("old"), files: [file("src/app.ts")] };
+    const latest = {
+      runId: RunId.make("latest"),
+      files: [file("other.ts")],
+      repositories: [
+        {
+          scopeId: CheckpointScopeId.make("api"),
+          name: "api",
+          repositoryPath: "/work/api",
+          cwd: "/work/api",
+          relativePath: "api",
+          baselineMissing: false,
+          files: [file("src/app.ts")],
+        },
+      ],
+    };
+    const changes = [old, latest];
+    expect(resolveFileLinkDiffTarget(changes, "app.ts")).toEqual({
+      runId: "latest",
+      path: "api/src/app.ts",
+    });
+    expect(resolveFileLinkDiffTarget(changes, "src/app.ts")).toEqual({
+      runId: "old",
+      path: "src/app.ts",
+    });
+    expect(
+      resolveFileLinkDiffTarget([old, { ...latest, files: [file("lib/app.ts")] }], "app.ts"),
+    ).toBeNull();
+    const partial = { ...latest, filesTotal: { count: 99, additions: 99, deletions: 0 } };
+    expect(resolveFileLinkDiffTarget([old, partial], "app.ts")).toBeNull();
+    expect(resolveFileLinkDiffTarget([old, partial], "src/app.ts")).toBeNull();
+    expect(resolveFileLinkDiffTarget([old, partial], "other.ts")).toEqual({
+      runId: "latest",
+      path: "other.ts",
+    });
   });
 
   it("keeps a tool call selection independent of checkpoints and allows returning to Git changes", () => {

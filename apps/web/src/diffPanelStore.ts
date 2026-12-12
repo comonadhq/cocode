@@ -1,3 +1,6 @@
+import type { ThreadCheckpointSummary } from "@cocode/client-runtime/state/thread-checkpoints";
+import { repositoryFilePath } from "@cocode/client-runtime/state/thread-repositories";
+import { needsWorkspaceBasenameLookup } from "@cocode/client-runtime/workspace-basename-lookup";
 import type { ThreadStructureVisibleTurnItem } from "@cocode/client-runtime/state/shell";
 import { turnItemDetailRevision } from "@cocode/client-runtime/work-log/item-detail";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
@@ -271,6 +274,39 @@ export function selectThreadBranchBaseRef(
   ref: ScopedThreadRef | null | undefined,
 ): string | null {
   return ref ? branchBaseRef(state, scopedThreadKey(ref)) : null;
+}
+
+export function resolveFileLinkDiffTarget(
+  summaries: ReadonlyArray<
+    Pick<ThreadCheckpointSummary, "runId" | "files" | "filesTotal" | "repositories">
+  >,
+  linkPath: string,
+) {
+  const basename = needsWorkspaceBasenameLookup(linkPath);
+  for (let i = summaries.length - 1; i >= 0; i--) {
+    const summary = summaries[i];
+    if (!summary) continue;
+    const paths = new Set(summary.files.map((file) => file.path));
+    let partial = summary.filesTotal !== undefined;
+    for (const repository of summary.repositories ?? []) {
+      const { relativePath, files } = repository;
+      if (relativePath === undefined || relativePath === ".." || relativePath.startsWith("../"))
+        continue;
+      partial ||= repository.filesTotal !== undefined;
+      for (const file of files) paths.add(repositoryFilePath(relativePath, file.path));
+    }
+    if (paths.has(linkPath)) return { runId: summary.runId, path: linkPath };
+    if (partial) return null;
+    if (!basename) continue;
+    let match: string | undefined;
+    for (const path of paths) {
+      if (!path.endsWith(`/${linkPath}`)) continue;
+      if (match !== undefined) return null;
+      match = path;
+    }
+    if (match !== undefined) return { runId: summary.runId, path: match };
+  }
+  return null;
 }
 
 export function resolveToolCallDiffTarget(
