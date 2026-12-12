@@ -83,7 +83,8 @@
     "apps/web/src/onboarding/firstRun.logic.test.ts",
     "apps/web/src/localApi.test.ts",
     "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
-    "apps/web/src/onboarding/welcomePage.logic.test.ts"
+    "apps/web/src/onboarding/welcomePage.logic.test.ts",
+    "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx"
   ],
   "links": [
     {
@@ -357,7 +358,8 @@
         "sync-welcome-49783",
         "sync-welcome-53637",
         "sync-welcome-51777",
-        "sync-welcome-51065"
+        "sync-welcome-51065",
+        "sync-welcome-52364"
       ]
     }
   ]

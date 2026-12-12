@@ -406,6 +406,23 @@ it("reads no agent history until Find my projects is pressed, which can also all
   await vi.waitFor(() => button("Import 2 projects and start"));
 });
 
+it("[control:sync-welcome-52364] keeps new projects unselected after Select none until the user opts in", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  await click("Review all 2");
+  await click("Select none");
+  await act(async () => {
+    appAtomRegistry.set(candidatesAtom(), [
+      candidate("/projects/first"),
+      candidate("/projects/second"),
+      candidate("/projects/third"),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("0 of 3 selected"));
+  await click("Select all");
+  expect(pageText()).toContain("3 of 3 selected");
+});
+
 it("completes accepted imports when permission is revoked after the final server write", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
