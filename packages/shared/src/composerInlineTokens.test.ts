@@ -4,6 +4,7 @@ import {
   collectComposerInlineTokens as collectWithoutMath,
   type CollectComposerInlineTokensOptions,
   composerFileLinksToPlainText,
+  restoreTrailingTokenSpace,
 } from "./composerInlineTokens.ts";
 import { markdownMathRanges } from "./markdownMath.ts";
 import { serializeComposerFileLink } from "./composerTrigger.ts";
@@ -289,4 +290,25 @@ describe("composerFileLinksToPlainText", () => {
       "See [WIP and app.ts please",
     );
   });
+});
+
+it.each([
+  "看 @AGENTS.md。",
+  "See @AGENTS.md…",
+  "See [a.md](a.md)…",
+  "Review [package.json](package.json).",
+  "Check **[a.md](a.md)**",
+  "Check *[a.md](a.md)*",
+  "Check ~~[a.md](a.md)~~",
+])(
+  "[control:sync-file-chips-50350] restores the trailing separator for a formatted file chip in %s",
+  (prompt) => {
+    const restored = restoreTrailingTokenSpace(prompt, collectComposerInlineTokens);
+    expect(restored).toBe(`${prompt} `);
+    expect(restoreTrailingTokenSpace(restored, collectComposerInlineTokens)).toBe(restored);
+  },
+);
+it("keeps prose after the last chip intact", () => {
+  const prompt = "Review [a.md](a.md) later.";
+  expect(restoreTrailingTokenSpace(prompt, collectComposerInlineTokens)).toBe(prompt);
 });

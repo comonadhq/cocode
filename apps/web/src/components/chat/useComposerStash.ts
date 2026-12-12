@@ -30,6 +30,7 @@ import {
 import { type PendingUserInput } from "../../session-logic";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
+import { restoreTrailingTokenSpace } from "@cocode/shared/composerInlineTokens";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { compressImageForStash } from "../../lib/imageCompression";
 import { formatInlineContextReference } from "~/lib/composerContextReferences";
@@ -505,10 +506,7 @@ export function useComposerStash(input: {
     const draft = getComposerDraft(composerDraftTarget);
     const replyTo = draft?.replyTo;
     const trimmedPrompt = promptRef.current.trim();
-    const endsWithChip =
-      collectComposerPromptInlineTokens(promptRef.current).at(-1)?.end ===
-      promptRef.current.trimEnd().length;
-    const prompt = endsWithChip ? `${trimmedPrompt} ` : trimmedPrompt;
+    const prompt = restoreTrailingTokenSpace(trimmedPrompt, collectComposerPromptInlineTokens);
     const attachmentDraft = readAttachmentDraft();
     const images = [...attachmentDraft.images];
     const files = [...attachmentDraft.files];

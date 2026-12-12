@@ -260,6 +260,19 @@ export function collectComposerInlineTokens(
   return resolved;
 }
 
+const TRAILING_TOKEN_DELIMITER_REGEX = new RegExp(
+  `^(?:[${FILE_LINK_TRAILING_CHARS}]|${SCRIPT_PUNCTUATION.source})*$`,
+  "u",
+);
+export function restoreTrailingTokenSpace(
+  text: string,
+  collect: (text: string) => ReadonlyArray<{ readonly end: number }>,
+): string {
+  const endsInToken = (value: string) =>
+    collect(value).some((token) => TRAILING_TOKEN_DELIMITER_REGEX.test(text.slice(token.end)));
+  return !endsInToken(text) && endsInToken(`${text} `) ? `${text} ` : text;
+}
+
 /** Shows each `@`-file link by its file name, as its composer chip does, for one-line previews. */
 export function composerFileLinksToPlainText(text: string): string {
   let result = "";
