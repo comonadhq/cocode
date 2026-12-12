@@ -837,6 +837,10 @@
         "sync-epub-52637",
         "sync-epub-52797"
       ]
+    },
+    {
+      "criterion": "SYNC-EPUB-READER",
+      "controls": ["sync-epub-reader-52962"]
     }
   ]
 }

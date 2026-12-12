@@ -4446,7 +4446,8 @@
         "SYNC-STRUCTURED",
         "SYNC-MENTION",
         "SYNC-ENV-NAMES",
-        "SYNC-EPUB"
+        "SYNC-EPUB",
+        "SYNC-EPUB-READER"
       ]
     }
   },

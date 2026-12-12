@@ -156,3 +156,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ENV-NAMES] Show the complete host label. Distinguish environments that share names and addresses.
 
 [criterion:SYNC-EPUB] Keep stylesheet conditions, table attributes and verified embedded media in EPUB previews.
+
+[criterion:SYNC-EPUB-READER] Show readable playback controls, captions, complete chapter names and the selected EPUB content.

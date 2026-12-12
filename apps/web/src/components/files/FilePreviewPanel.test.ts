@@ -603,6 +603,49 @@ describe("document preview contents", () => {
         `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`,
       );
 
+  it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
+    const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
+    const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");
+    const m4a = Buffer.from("00000010667479704d34412000000000", "hex").toString("base64");
+    const ogg = Buffer.from("4f67675300020000", "hex").toString("base64");
+    const webm = Buffer.from("1a45dfa39f42868101", "hex").toString("base64");
+    const mp3 = Buffer.from("49443303000000000000", "hex").toString("base64");
+    const mp3Frame = Buffer.from("fffb9000", "hex").toString("base64");
+    const webp = Buffer.from("524946462400000057454250", "hex").toString("base64");
+    const archive = epubArchive(`
+          <audio id="direct" src="data:audio/wav;base64,${wav}#t=1,2"></audio>
+          <audio id="source"><source src="data:audio/x-wav;base64,${wav}" type="audio/wave"/><source src='data:audio/ogg; codecs="opus";base64,${ogg}'/><source src="data:audio/webm;base64,${webm}"/><source src="data:audio/mp3;base64,${mp3}"/><source src="data:audio/mpeg;base64,${mp3Frame}"/><source src="data:audio/x-m4a;base64,${m4a}"/><source src="data:audio/wav;base64,${webp}"/><source src="data:audio/wav;base64,${mp4}"/><source src="data:text/html;base64,PGI+eDwvYj4="/><source src="data:audio/wav,RIFF0000WAVE"/><source src="data:audio/mpeg;base64,/////w=="/><source src="data:video/mp4;base64,AAAAGGZ0eXA="/></audio>
+          <video id="clip" src="data:video/mp4;codecs=avc1.42E01E%2Cmp4a.40.2;base64,${mp4}"><source src="data:video/webm;base64,${webm}"/></video>`);
+    const page = await (await openEpub(archive)).page(0);
+    try {
+      expect(page.assets).toHaveLength(9);
+      expect(page.html).toContain(
+        `<audio id="direct" src="${page.assets[0]}#t=1,2" controls></audio>`,
+      );
+      expect(page.html).toContain(`<source type="audio/wav" src="${page.assets[1]}">`);
+      expect(page.html).toContain(
+        `<video id="clip" src="${page.assets[7]}" controls playsinline><source src="${page.assets[8]}"></video>`,
+      );
+      expect(page.html.match(/<source\b/g)).toHaveLength(7);
+      const types = await Promise.all(
+        page.assets.map(async (url) => (await fetch(url)).headers.get("Content-Type")),
+      );
+      expect(types).toEqual([
+        "audio/wav",
+        "audio/wav",
+        "audio/ogg",
+        "audio/webm",
+        "audio/mpeg",
+        "audio/mpeg",
+        "audio/mp4",
+        "video/mp4",
+        "video/webm",
+      ]);
+    } finally {
+      for (const url of page.assets) URL.revokeObjectURL(url);
+    }
+  });
+
   it("[control:sync-epub-52934] preserves EPUB column spans and table borders", async () => {
     const archive = epubArchive(
       '<table border="1" frame="hsides" rules="groups"><colgroup><col span="2"/></colgroup><colgroup span="3"/><tbody><tr><td>a</td></tr></tbody></table>',
