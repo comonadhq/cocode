@@ -141,6 +141,19 @@ describe("extractTerminalLinks", () => {
     },
   );
 
+  it.each([
+    ["GET https://registry.npmjs.org/left-pad: 404", "https://registry.npmjs.org/left-pad"],
+    ["see http://localhost:8080/a:b", "http://localhost:8080/a:b"],
+  ])(
+    "[control:sync-terminal-links-51540] drops only a colon that ends the URL in %s",
+    (line, text) => {
+      const start = line.indexOf(text);
+      expect(extractTerminalLinks(line)).toEqual([
+        { kind: "url", text, start, end: start + text.length },
+      ]);
+    },
+  );
+
   it("trims trailing punctuation from links", () => {
     const line = "(https://example.com/docs), ./src/main.ts:12.";
     expect(extractTerminalLinks(line)).toEqual([
@@ -163,16 +176,21 @@ describe("extractTerminalLinks", () => {
     ["https://example.com/a(b)c)", "https://example.com/a(b)c"],
     ["https://example.com/(docs)", "https://example.com/(docs)"],
     ["https://example.com/wiki/Dune_(2021)", "https://example.com/wiki/Dune_(2021)"],
-    ["https://example.com/docs)}])", "https://example.com/docs)"],
-    ["https://example.com/docs):", "https://example.com/docs):"],
+    ["https://example.com/docs)}])", "https://example.com/docs"],
+    ["https://example.com/docs):", "https://example.com/docs"],
     ["/tmp/a[b]c]", "/tmp/a[b]c"],
-    ["/tmp/docs)}])", "/tmp/docs)"],
+    ["/tmp/docs)}])", "/tmp/docs"],
     ["/tmp/docs):", "/tmp/docs"],
     ["/(60)", "/(60)"],
     ["/tmp/:[60]", "/tmp/:[60]"],
+    ["[(https://example.com/docs).]", "https://example.com/docs"],
+    ["(note: (./src/app.ts).)", "./src/app.ts"],
+    ["[https://example.com/a)b(c).]", "https://example.com/a)b(c)"],
   ])("trims only unbalanced closing delimiters from %s", (raw, text) => {
-    expect(extractTerminalLinks(`see ${raw}`)).toEqual([
-      { kind: isTerminalUrl(text) ? "url" : "path", text, start: 4, end: 4 + text.length },
+    const line = `see ${raw}`;
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: isTerminalUrl(text) ? "url" : "path", text, start, end: start + text.length },
     ]);
   });
 
