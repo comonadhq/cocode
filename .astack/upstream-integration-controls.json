@@ -203,7 +203,8 @@
     "packages/client-runtime/src/composerModelMentions.test.ts",
     "apps/server/src/workspace/WorkspaceEntries.test.ts",
     "packages/provider-acp/src/server/elicitationForm.test.ts",
-    "apps/web/src/components/settings/settingsScopeAxis.test.ts"
+    "apps/web/src/components/settings/settingsScopeAxis.test.ts",
+    "apps/web/src/lib/diffRendering.test.ts"
   ],
   "links": [
     {
@@ -538,7 +539,13 @@
     },
     {
       "criterion": "SYNC-DIFF",
-      "controls": ["sync-diff-53158", "sync-diff-51090", "sync-diff-53194", "sync-diff-52565"]
+      "controls": [
+        "sync-diff-53158",
+        "sync-diff-51090",
+        "sync-diff-53194",
+        "sync-diff-52565",
+        "sync-diff-50392"
+      ]
     },
     {
       "criterion": "SYNC-TERMINAL",

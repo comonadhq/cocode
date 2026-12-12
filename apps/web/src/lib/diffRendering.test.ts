@@ -121,6 +121,29 @@ describe("getRenderablePatch", () => {
     expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
   });
 
+  it("[control:sync-diff-50392] keeps a pure insertion where git placed it when hiding whitespace", () => {
+    const patch = [
+      "diff --git a/example.ts b/example.ts",
+      "--- a/example.ts",
+      "+++ b/example.ts",
+      "@@ -1,5 +1,8 @@",
+      " function f() {",
+      "   if (a) {",
+      "     b();",
+      "+    if (c) {",
+      "+      d();",
+      "+    }",
+      "   }",
+      " }",
+    ].join("\n");
+    const shown = getRenderablePatch(patch, "pr");
+    const hidden = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
+    if (shown?.kind !== "files" || hidden?.kind !== "files") throw new Error("expected files");
+    const hunk = shown.files[0]?.hunks[0];
+    if (!hunk) throw new Error("Missing insertion hunk");
+    expect(hidden.files[0]?.hunks[0]?.hunkContent).toEqual(hunk.hunkContent);
+  });
+
   it.each([
     ["a/example.ts", "a/example.ts", "change"],
     ["b/example.ts", "b/example.ts", "change"],

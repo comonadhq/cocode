@@ -4294,6 +4294,14 @@
     {
       "path": "apps/web/src/components/settings/settingsScopeAxis.ts",
       "obligation": "SYNC-ENV-NAMES"
+    },
+    {
+      "path": "apps/web/src/lib/diffRendering.test.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "apps/web/src/lib/diffRendering.ts",
+      "obligation": "SYNC-DIFF"
     }
   ],
   "domain": {
