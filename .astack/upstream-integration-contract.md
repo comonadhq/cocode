@@ -238,3 +238,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ARCHIVED] Hide threads restored on another client of the same host.
 
 [criterion:SYNC-REWIND-TERMINAL] Restore terminal excerpts when editing an earlier message.
+
+[criterion:SYNC-READ-NOTICE] Close notifications after another client reads a completed thread.

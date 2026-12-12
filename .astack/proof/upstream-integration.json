@@ -4626,6 +4626,10 @@
     {
       "path": "apps/web/src/components/chat/chatViewSend.ts",
       "obligation": "SYNC-REWIND-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
+      "obligation": "SYNC-READ-NOTICE"
     }
   ],
   "domain": {
@@ -4791,7 +4795,8 @@
         "SYNC-AGENT-DEFAULT",
         "SYNC-PR-TAB",
         "SYNC-ARCHIVED",
-        "SYNC-REWIND-TERMINAL"
+        "SYNC-REWIND-TERMINAL",
+        "SYNC-READ-NOTICE"
       ]
     }
   },

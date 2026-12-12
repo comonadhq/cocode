@@ -239,7 +239,8 @@
     "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
     "apps/web/src/providerModels.test.ts",
     "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
-    "packages/client-runtime/src/state/archivedThreads.test.ts"
+    "packages/client-runtime/src/state/archivedThreads.test.ts",
+    "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts"
   ],
   "links": [
     {
@@ -1062,6 +1063,10 @@
     {
       "criterion": "SYNC-REWIND-TERMINAL",
       "controls": ["sync-rewind-terminal-52358"]
+    },
+    {
+      "criterion": "SYNC-READ-NOTICE",
+      "controls": ["sync-read-notice-50205"]
     }
   ]
 }

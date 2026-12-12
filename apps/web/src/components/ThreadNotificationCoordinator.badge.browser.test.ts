@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
@@ -388,3 +389,31 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it("[control:sync-read-notice-50205] closes a completion notification once the thread is read on another client", async () => {
+  await using app = setup();
+  app.start();
+  const completedAt = "2026-09-13T07:05:00.000Z";
+  const completed = (lastVisitedAt: string | null) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({
+            ...thread,
+            latestTurn: { turnId: "turn", state: "completed", completedAt },
+          }),
+          lastVisitedAt: lastVisitedAt === null ? null : DateTime.makeUnsafe(lastVisitedAt),
+        },
+      ],
+    }),
+  });
+  state.shells.set("one", completed(null));
+  const notification = requirePresent(TestNotification.sent[0]);
+  expect(notification.title).toBe("Thread completed");
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+
+  state.shells.set("one", completed("2026-09-13T07:06:00.000Z"));
+  expect(notification.close).toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
