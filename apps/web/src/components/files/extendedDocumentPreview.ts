@@ -82,7 +82,7 @@ function odfListStart(node: XmlNode | undefined): number | undefined {
 // Paragraph styles hide their paragraph's text the same way, within the paragraph family.
 function odfStyle(
   styles: Map<string, XmlNode>,
-  family: "text" | "paragraph" | "graphic",
+  family: "text" | "paragraph" | "graphic" | "presentation",
   name = "",
 ) {
   if (!name) return undefined;
@@ -90,7 +90,8 @@ function odfStyle(
   let style = styles.get(`auto\n${family}\n${name}`) ?? styles.get(`common\n${family}\n${name}`);
   for (const seen = new Set<XmlNode>(); style && !seen.has(style);) {
     seen.add(style);
-    const properties = find(style, "style:text-properties")[0]?.attrs ?? {};
+    const properties =
+      style.children.find((child) => child.name === "style:text-properties")?.attrs ?? {};
     for (const key of [
       "text:display",
       "fo:font-weight",
@@ -244,9 +245,11 @@ async function odfHtml(
   const inline = node.name === "text:span" || paragraph;
   const resolvedStyle = inline
     ? odfStyle(styles.definitions, paragraph ? "paragraph" : "text", node.attrs["text:style-name"])
-    : drawing
+    : drawing && node.attrs["draw:style-name"]
       ? odfStyle(styles.definitions, "graphic", node.attrs["draw:style-name"])
-      : undefined;
+      : drawing
+        ? odfStyle(styles.definitions, "presentation", node.attrs["presentation:style-name"])
+        : undefined;
   const childHidden = resolvedStyle?.hidden ?? hidden;
   const style = node.name === "text:h" ? undefined : resolvedStyle;
   const inherited = paragraph ? noDecorations : decorations;
@@ -540,7 +543,9 @@ export async function openDocument(
       const name = style.attrs["style:name"];
       if (
         name &&
-        (family === "text" || family === "paragraph" || (kind === "odp" && family === "graphic"))
+        (family === "text" ||
+          family === "paragraph" ||
+          (kind === "odp" && (family === "graphic" || family === "presentation")))
       )
         definitions.set(`${prefix}\n${family}\n${name}`, style);
     }

@@ -624,6 +624,16 @@ describe("document preview contents", () => {
     );
   });
 
+  it("[control:sync-odf-51545] uses the ODP title style and ignores its bullet properties", async () => {
+    const html = await odfPage(
+      "odp",
+      '<draw:frame presentation:style-name="Title"><draw:text-box><text:p>Results</text:p></draw:text-box></draw:frame>',
+      '<style:style style:name="Title" style:family="presentation" style:parent-style-name="Base"/>',
+      '<office:styles><style:style style:name="Base" style:family="presentation"><style:graphic-properties><text:list-style><text:list-level-style-bullet text:level="1"><style:text-properties fo:font-style="italic"/></text:list-level-style-bullet></text:list-style></style:graphic-properties><style:text-properties fo:font-weight="bold"/></style:style></office:styles>',
+    );
+    expect(html).toBe("<strong><p>Results</p></strong>");
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",
