@@ -649,7 +649,11 @@
     },
     {
       "criterion": "SYNC-WORKSPACE-SEARCH",
-      "controls": ["sync-workspace-search-50252", "sync-workspace-search-50293"]
+      "controls": [
+        "sync-workspace-search-50252",
+        "sync-workspace-search-50293",
+        "sync-workspace-search-50329"
+      ]
     }
   ]
 }

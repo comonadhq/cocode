@@ -285,9 +285,23 @@ function buildContentSearchQuery(input: Omit<ProjectSearchContentsInput, "cwd">)
   if (input.caseSensitive) {
     return { searchQuery: input.query, regexMode: input.useRegex };
   }
-  return input.useRegex
-    ? { searchQuery: `(?i)${input.query}`, regexMode: true }
+  if (input.useRegex) return { searchQuery: `(?i)${input.query}`, regexMode: true };
+  return hasNonAsciiCapital(input.query) && !/(?:^|\s)!|[*?{]/.test(input.query)
+    ? { searchQuery: foldAsciiAndCapitals(input.query), regexMode: true }
     : { searchQuery: input.query.toLowerCase(), regexMode: false };
+}
+
+const hasNonAsciiCapital = (query: string) =>
+  Array.from(query).some((letter) => letter > "\x7f" && letter.toLowerCase() !== letter);
+
+function foldAsciiAndCapitals(query: string): string {
+  return Array.from(query, (letter) => {
+    if (/[a-z]/i.test(letter)) return `[${letter.toLowerCase()}${letter.toUpperCase()}]`;
+    const lower = letter.toLowerCase();
+    if (lower === letter) return escapeRegExp(letter);
+    const forms = letter === "Σ" ? [letter, lower, "ς"] : [letter, lower];
+    return `(?:${forms.map(escapeRegExp).join("|")})`;
+  }).join("");
 }
 
 const ASCII_WORD = /^\w+$/;
@@ -352,12 +366,12 @@ function buildWholeWordPrefilter(
       exact: `${WORD_START}(?${flags}:${input.query})${WORD_END}`,
     };
   }
+  if (!BARE_WORD.test(input.query)) return undefined;
   const { searchQuery } = buildContentSearchQuery(input);
-  if (!BARE_WORD.test(searchQuery)) return undefined;
   // As plain search does: fff folds ASCII letters only, and not at all while an uppercase
   // character is left in the lowercased query.
   const word =
-    input.caseSensitive || /\p{Uppercase}/u.test(searchQuery)
+    input.caseSensitive || hasNonAsciiCapital(input.query) || /\p{Uppercase}/u.test(searchQuery)
       ? searchQuery
       : searchQuery.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
   const pattern = `${WORD_START}${word}${WORD_END}`;
