@@ -3882,6 +3882,14 @@
     {
       "path": "apps/web/src/composer-rich-text.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/paletteSearch.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/paletteSearch.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

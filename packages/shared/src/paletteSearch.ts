@@ -1064,8 +1064,10 @@ export function findSearchTokenRanges(text: string, query: string): SearchRange[
         ? !startsWordAt(text, start) || !endsWordAt(end)
         : needsWordStart && !ownBoundary && !field.wordStarts[start];
       if (skipped || isInteriorHexHit(start, end)) continue;
-      ranges.push({ start, end });
-      lit = end;
+      const matchEnd =
+        end > start && ALPHANUMERIC.test(text[end - 1] ?? "") ? skipAccents(text, end) : end;
+      ranges.push({ start, end: matchEnd });
+      lit = matchEnd;
     }
   }
   return exact ? separateExactRanges(ranges) : mergeRanges(ranges);
