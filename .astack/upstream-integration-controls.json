@@ -161,7 +161,8 @@
     "packages/shared/src/toolOutput.test.ts",
     "packages/shared/src/htmlRender.test.ts",
     "packages/contracts/src/composerContext.test.ts",
-    "packages/client-runtime/src/pullRequestReviewers.test.ts"
+    "packages/client-runtime/src/pullRequestReviewers.test.ts",
+    "apps/web/src/threadSelectionStore.test.ts"
   ],
   "links": [
     {
@@ -627,6 +628,10 @@
     {
       "criterion": "SYNC-RESULT",
       "controls": ["sync-result-50533"]
+    },
+    {
+      "criterion": "SYNC-SELECT",
+      "controls": ["sync-select-51936"]
     }
   ]
 }

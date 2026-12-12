@@ -3954,6 +3954,14 @@
     {
       "path": "packages/client-runtime/src/pullRequestReviewers.ts",
       "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "apps/web/src/threadSelectionStore.test.ts",
+      "obligation": "SYNC-SELECT"
+    },
+    {
+      "path": "apps/web/src/threadSelectionStore.ts",
+      "obligation": "SYNC-SELECT"
     }
   ],
   "domain": {
@@ -4056,7 +4064,8 @@
         "SYNC-FIT-PREVIEW",
         "SYNC-CLOUD-DEVICE",
         "SYNC-HANDOFF-GIT",
-        "SYNC-RESULT"
+        "SYNC-RESULT",
+        "SYNC-SELECT"
       ]
     }
   },

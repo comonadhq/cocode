@@ -112,3 +112,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-HANDOFF-GIT] Move a clean submodule with a stash and preserve uncommitted work and repository settings.
 
 [criterion:SYNC-RESULT] Retain a reported command failure at the end of long output.
+
+[criterion:SYNC-SELECT] A range cannot restore a thread removed from the selection through its anchor.
