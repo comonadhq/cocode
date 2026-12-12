@@ -3866,6 +3866,14 @@
     {
       "path": "apps/server/src/peer/handoff/HandoffGit.ts",
       "obligation": "SYNC-HANDOFF-GIT"
+    },
+    {
+      "path": "apps/server/src/htmlRender/HtmlRender.test.ts",
+      "obligation": "SYNC-FIT-PREVIEW"
+    },
+    {
+      "path": "apps/server/src/htmlRender/HtmlRender.ts",
+      "obligation": "SYNC-FIT-PREVIEW"
     }
   ],
   "domain": {
