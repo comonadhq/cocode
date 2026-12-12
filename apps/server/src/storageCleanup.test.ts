@@ -956,106 +956,131 @@ const submoduleCleanupFixture = () =>
     return { ...fixture, submodule, child, recordSubmodules };
   });
 
-it.live("removes a task folder's clean worktrees and keeps the one with uncommitted work", () =>
-  runCleanupTest(
-    Effect.gen(function* () {
-      const { service, fs, repo, command, setTaskFolders, setThreads } = yield* cleanupFixture();
-      const trackedRepository = Effect.fnUntraced(function* (name: string) {
-        const folder = `${repo}/dist/${name}`;
-        yield* fs.makeDirectory(folder, { recursive: true });
-        yield* command(folder, ["init", "-b", "main"]);
-        yield* command(folder, ["config", "user.email", "cleanup@example.test"]);
-        yield* command(folder, ["config", "user.name", "Cleanup test"]);
-        yield* fs.writeFileString(`${folder}/tracked.txt`, "original\n");
-        yield* command(folder, ["add", "."]);
-        yield* command(folder, ["commit", "-m", "initial"]);
-        return { name, path: folder };
-      });
-      const api = yield* trackedRepository("api");
-      const web = yield* trackedRepository("web");
-      const context = yield* Layer.build(
-        layerTaskFoldersWithGit({
-          workspaceRoot: repo,
-          trackedFolders: [api, web],
-          thread: null,
-        }).pipe(Layer.provide(NodeCrypto.layer)),
-      );
-      const taskFolders = Context.get(context, TaskFolders.TaskFolders);
-      const plan = yield* taskFolders.plan({ projectId: ProjectId.make("project-1") });
-      const { taskFolder } = yield* taskFolders.create({
-        plan: plan!,
-        branch: "task",
-        projectStart: { refName: "main", baseRefName: "main" },
-        startFromOrigin: false,
-        projectCommands: "permitted",
-      });
-      const root = taskFolder.root;
-      // A nested worktree's uncommitted work must survive its thread's cleanup.
-      yield* fs.writeFileString(`${root}/dist/api/tracked.txt`, "uncommitted\n");
-      setTaskFolders(taskFolders);
-      setThreads([shell({ branch: "task", worktreePath: root })]);
-
-      const report = yield* service.runNow;
-
-      expect(
-        report.entries
-          .filter((entry) => entry.path?.startsWith(root))
-          .map(({ path, outcome, reason }) => ({ path, outcome, reason }))
-          .toSorted((left, right) => left.path!.localeCompare(right.path!)),
-      ).toEqual([
-        { path: root, outcome: "kept", reason: "Holds a repository that was kept" },
-        {
-          path: `${root}/dist/api`,
+it.live(
+  "[control:sync-cleanup-49939] removes a task folder's clean worktrees and keeps the one with uncommitted work",
+  () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, repo, command, setTaskFolders, setThreads } = yield* cleanupFixture();
+        const trackedRepository = Effect.fnUntraced(function* (name: string) {
+          const folder = `${repo}/dist/${name}`;
+          yield* fs.makeDirectory(folder, { recursive: true });
+          yield* command(folder, ["init", "-b", "main"]);
+          yield* command(folder, ["config", "user.email", "cleanup@example.test"]);
+          yield* command(folder, ["config", "user.name", "Cleanup test"]);
+          yield* fs.writeFileString(`${folder}/tracked.txt`, "original\n");
+          yield* command(folder, ["add", "."]);
+          yield* command(folder, ["commit", "-m", "initial"]);
+          return { name, path: folder };
+        });
+        const api = yield* trackedRepository("api");
+        const web = yield* trackedRepository("web");
+        const context = yield* Layer.build(
+          layerTaskFoldersWithGit({
+            workspaceRoot: repo,
+            trackedFolders: [api, web],
+            thread: null,
+          }).pipe(Layer.provide(NodeCrypto.layer)),
+        );
+        const taskFolders = Context.get(context, TaskFolders.TaskFolders);
+        const plan = yield* taskFolders.plan({ projectId: ProjectId.make("project-1") });
+        const { taskFolder } = yield* taskFolders.create({
+          plan: plan!,
+          branch: "task",
+          projectStart: { refName: "main", baseRefName: "main" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        });
+        const root = taskFolder.root;
+        setTaskFolders(taskFolders);
+        setThreads([
+          shell({ branch: "task", worktreePath: root }),
+          shell({
+            id: ThreadId.make("thread-recent-checkout"),
+            branch: "task",
+            worktreePath: `${root}/dist/api`,
+            lineage: {
+              rootThreadId: ThreadId.make("thread-recent-checkout"),
+              parentThreadId: null,
+              relationshipToParent: null,
+            },
+            createdAt: at(-DAY_MS),
+            updatedAt: at(-DAY_MS),
+          }),
+        ]);
+        const shared = yield* service.runNow;
+        expect(shared.entries.find((entry) => entry.path === root)).toMatchObject({
           outcome: "kept",
-          reason: "Has uncommitted changes (1 file)",
-        },
-        { path: `${root}/dist/web`, outcome: "removed", reason: expect.any(String) },
-      ]);
-      expect(
-        report.entries.find((entry) => entry.path === `${root}/dist/web`)?.bytes,
-      ).toBeGreaterThan(0);
-      expect(yield* fs.readFileString(`${root}/dist/api/tracked.txt`)).toBe("uncommitted\n");
-      expect(yield* fs.exists(`${root}/dist/web`)).toBe(false);
-      // The thread is alive, so the record keeps the whole layout for when it resumes.
-      expect((yield* taskFolders.find(root))?.repositories).toHaveLength(2);
+          reason: "Shared by 2 threads",
+        });
+        expect(yield* fs.exists(`${root}/dist/api/tracked.txt`)).toBe(true);
 
-      yield* command(`${root}/dist/api`, ["checkout", "--", "tracked.txt"]);
-      // Git deletes the checkout, then fails on metadata it cannot delete.
-      const adminDir = (yield* command(`${root}/dist/api`, [
-        "rev-parse",
-        "--absolute-git-dir",
-      ])).stdout.trim();
-      const stuck = `${adminDir}/scratch`;
-      yield* fs.makeDirectory(stuck);
-      yield* fs.writeFileString(`${stuck}/f`, "x\n");
-      yield* fs.chmod(stuck, 0o555);
-      yield* Effect.addFinalizer(() => fs.chmod(stuck, 0o755).pipe(Effect.ignore));
-      const second = yield* service.runNow;
+        // A nested worktree's uncommitted work must survive its thread's cleanup.
+        yield* fs.writeFileString(`${root}/dist/api/tracked.txt`, "uncommitted\n");
+        setTaskFolders(taskFolders);
+        setThreads([shell({ branch: "task", worktreePath: root })]);
 
-      expect(second.entries.filter((entry) => entry.path?.startsWith(root))).toEqual(
-        [`${root}/dist/api`, root].map((path) =>
-          expect.objectContaining({ path, outcome: "kept" }),
-        ),
-      );
-      expect(yield* fs.exists(`${root}/dist/api`)).toBe(false);
-      // The checkout is gone, so the folder goes and only the record keeps the metadata in view.
-      expect(
-        (yield* service.runNow).entries.filter((entry) => entry.path?.startsWith(root)),
-      ).toEqual(
-        [
-          { path: `${root}/dist/api`, outcome: "failed" },
-          { path: root, outcome: "removed" },
-        ].map((entry) => expect.objectContaining(entry)),
-      );
-      expect(yield* fs.exists(root)).toBe(false);
-      yield* fs.chmod(stuck, 0o755);
-      expect((yield* service.runNow).entries).toEqual([
-        expect.objectContaining({ path: `${root}/dist/api`, outcome: "removed" }),
-      ]);
-      expect(yield* fs.exists(adminDir)).toBe(false);
-      expect(yield* fs.readFileString(`${api.path}/tracked.txt`)).toBe("original\n");
-    }),
-  ),
+        const report = yield* service.runNow;
+
+        expect(
+          report.entries
+            .filter((entry) => entry.path?.startsWith(root))
+            .map(({ path, outcome, reason }) => ({ path, outcome, reason }))
+            .toSorted((left, right) => left.path!.localeCompare(right.path!)),
+        ).toEqual([
+          { path: root, outcome: "kept", reason: "Holds a repository that was kept" },
+          {
+            path: `${root}/dist/api`,
+            outcome: "kept",
+            reason: "Has uncommitted changes (1 file)",
+          },
+          { path: `${root}/dist/web`, outcome: "removed", reason: expect.any(String) },
+        ]);
+        expect(
+          report.entries.find((entry) => entry.path === `${root}/dist/web`)?.bytes,
+        ).toBeGreaterThan(0);
+        expect(yield* fs.readFileString(`${root}/dist/api/tracked.txt`)).toBe("uncommitted\n");
+        expect(yield* fs.exists(`${root}/dist/web`)).toBe(false);
+        // The thread is alive, so the record keeps the whole layout for when it resumes.
+        expect((yield* taskFolders.find(root))?.repositories).toHaveLength(2);
+
+        yield* command(`${root}/dist/api`, ["checkout", "--", "tracked.txt"]);
+        // Git deletes the checkout, then fails on metadata it cannot delete.
+        const adminDir = (yield* command(`${root}/dist/api`, [
+          "rev-parse",
+          "--absolute-git-dir",
+        ])).stdout.trim();
+        const stuck = `${adminDir}/scratch`;
+        yield* fs.makeDirectory(stuck);
+        yield* fs.writeFileString(`${stuck}/f`, "x\n");
+        yield* fs.chmod(stuck, 0o555);
+        yield* Effect.addFinalizer(() => fs.chmod(stuck, 0o755).pipe(Effect.ignore));
+        const second = yield* service.runNow;
+
+        expect(second.entries.filter((entry) => entry.path?.startsWith(root))).toEqual(
+          [`${root}/dist/api`, root].map((path) =>
+            expect.objectContaining({ path, outcome: "kept" }),
+          ),
+        );
+        expect(yield* fs.exists(`${root}/dist/api`)).toBe(false);
+        // The checkout is gone, so the folder goes and only the record keeps the metadata in view.
+        expect(
+          (yield* service.runNow).entries.filter((entry) => entry.path?.startsWith(root)),
+        ).toEqual(
+          [
+            { path: `${root}/dist/api`, outcome: "failed" },
+            { path: root, outcome: "removed" },
+          ].map((entry) => expect.objectContaining(entry)),
+        );
+        expect(yield* fs.exists(root)).toBe(false);
+        yield* fs.chmod(stuck, 0o755);
+        expect((yield* service.runNow).entries).toEqual([
+          expect.objectContaining({ path: `${root}/dist/api`, outcome: "removed" }),
+        ]);
+        expect(yield* fs.exists(adminDir)).toBe(false);
+        expect(yield* fs.readFileString(`${api.path}/tracked.txt`)).toBe("original\n");
+      }),
+    ),
 );
 
 it.live("removes clean submodules recursively, including deinitialized repositories", () =>

@@ -669,7 +669,7 @@
     },
     {
       "criterion": "SYNC-CLEANUP",
-      "controls": ["sync-cleanup-49928"]
+      "controls": ["sync-cleanup-49928", "sync-cleanup-49939"]
     }
   ]
 }
