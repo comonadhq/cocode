@@ -139,7 +139,8 @@
     "packages/shared/src/cloneUrl.test.ts",
     "apps/web/src/markdown/wordsHast.test.ts",
     "packages/shared/src/threadSearch.test.ts",
-    "packages/client-runtime/src/workflows.test.ts"
+    "packages/client-runtime/src/workflows.test.ts",
+    "apps/web/src/components/settings/settingsSearch.test.ts"
   ],
   "links": [
     {
@@ -436,7 +437,12 @@
     },
     {
       "criterion": "SYNC-WRITING",
-      "controls": ["sync-writing-52401"]
+      "controls": [
+        "sync-writing-52401",
+        "sc-entry-search-any-scope",
+        "sc-entry-old-links",
+        "sync-writing-50172"
+      ]
     },
     {
       "criterion": "SYNC-CITE",

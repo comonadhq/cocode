@@ -298,4 +298,13 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/connections", "")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });
+
+  it("[control:sync-writing-50172] opens commit and pull request writing targets from project and checkout scopes", () => {
+    for (const id of ["source-control-writing-style", "follow-change-request-templates"]) {
+      const scope = getSettingsSearchTargetScope(id)?.scope;
+      if (!scope) throw new Error(id);
+      expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
+      expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
+    }
+  });
 });
