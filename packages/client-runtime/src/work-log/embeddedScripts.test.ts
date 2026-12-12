@@ -246,6 +246,15 @@ describe("embeddedScripts", () => {
 
 describe("interpreter options before inline scripts", () => {
   it.each([
+    ["zsh +bc 'echo hi'", [["shellscript", "echo hi", "echo hi"]]],
+    ["zsh -b -c 'echo hi'", []],
+    ["zsh +b -c 'echo hi'", []],
+    ["bash +c 'echo hi'", []],
+  ])("[control:sync-fix-50997] respects the shell option bundle in %s", (command, expected) => {
+    expect(scriptsOf(command)).toEqual(expected);
+  });
+
+  it.each([
     ['pwsh -NoP -exec bypass -c "Get-Date"', "powershell", "Get-Date"],
     ['powershell.exe -NoProfile -CoMm "Get-Date"', "powershell", "Get-Date"],
     ["fish -C 'set -x CI 1' --debug-output log -c 'git status'", "fish", "git status"],

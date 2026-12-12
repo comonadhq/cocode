@@ -499,9 +499,11 @@ function interpreterArgs(
           return { scripts, scriptFromFile: true };
         }
         // zsh and ksh attach `-o` names (`-oshwordsplit`).
-        const opts = program === "zsh" || program === "ksh" ? flag.split("o", 1)[0]! : flag;
-        // `-c` makes the first operand the script, so more options may follow it.
-        if (interpreter.inline(opts)) shellInline = true;
+        const opts =
+          program === "zsh" || program === "ksh" ? (flag.split("o", 1)[0] ?? flag) : flag;
+        const zshBundle = program === "zsh" && /^[+-][a-zA-Z]+$/u.test(opts);
+        if (interpreter.inline(opts) || (zshBundle && opts.includes("c"))) shellInline = true;
+        if (zshBundle && opts.includes("b")) optionsEnded = true;
         // `-s` reads the script from stdin even with operands.
         if (/^[+-][a-zA-Z]*s[a-zA-Z]*$/u.test(opts)) useStdin = opts[0] === "-";
         if (value === undefined) index += shellOptionValues(program, flag);
