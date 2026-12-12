@@ -672,6 +672,32 @@ it("[control:sync-markdown-53815] returns focus to the header after stepping thr
   expect(CSS.highlights.get("cocode-file-find")?.size).toBe(0);
 });
 
+it("[control:sync-markdown-54004] starts at the first visible result around hidden Mermaid source", async () => {
+  const block = "needle ".repeat(32);
+  const file = new Blob([block, "\n\n```mermaid\nflowchart LR\nneedle-->B\n```\n\n", block], {
+    type: "text/markdown",
+  });
+  await using screen = await render(
+    <div data-preview-panel-mode="inline" className="flex h-80 flex-col">
+      <AttachmentFilePreview
+        name="flow.md"
+        mimeType={file.type}
+        sizeBytes={file.size}
+        file={file}
+      />
+    </div>,
+  );
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
+  );
+  const button = screen.getByRole("button", { name: "Show markdown source" }).element();
+  if (button instanceof HTMLElement) button.focus();
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await userEvent.keyboard("needle");
+  const status = screen.getByRole("search").getByRole("status");
+  await vi.waitFor(() => expect(status.element().textContent).toBe("1/65"));
+});
+
 it.each(["archive", "sqlite"] as const)(
   "reauthorizes and retries a failed %s attachment",
   async (kind) => {
