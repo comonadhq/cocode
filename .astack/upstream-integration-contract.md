@@ -324,3 +324,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50839] Report available memory for the agent process group.
 
 [criterion:SYNC-FIX-51120] Show the model behind a Claude family alias.
+
+[criterion:SYNC-FIX-50682] Stop activity updates for a revoked Connect link.

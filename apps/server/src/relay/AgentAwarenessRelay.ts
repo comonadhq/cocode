@@ -9,6 +9,7 @@ import {
 } from "@cocode/contracts";
 import {
   RelayApi,
+  RelayAuthInvalidError,
   type RelayAgentActivityPublishProofPayload,
   type RelayAgentActivityState,
 } from "@cocode/contracts/relay";
@@ -31,6 +32,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -204,6 +206,7 @@ function resolveAgentActivityPublishingStartupState(input: {
 const RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH = 160;
 const REDACTED_RELAY_AGENT_FAILURE_DETAIL = "The agent run failed.";
 const RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
+const isRelayAuthInvalidError = Schema.is(RelayAuthInvalidError);
 // Nothing else re-queues a thread when the network returns, so a lost terminal state is retried until it lands.
 const RELAY_AGENT_ACTIVITY_STEADY_RETRY_DELAY_MS = 60_000;
 
@@ -496,6 +499,7 @@ export const make = Effect.gen(function* () {
     Effect.forEach([...publishRetries.keys()], cancelPublishRetry, { discard: true }),
   );
   let schedulePublishRetry: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
+  let linkRejected = false;
   let enqueueTopLevelPublish: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   const resetPublishedConnection = Effect.gen(function* () {
     publishedRelayConfig = undefined;
@@ -531,7 +535,9 @@ export const make = Effect.gen(function* () {
     ) {
       yield* resetPublishedConnection;
       publishedRelayConfig = relayConfig;
+      linkRejected = false;
     }
+    if (linkRejected) return;
     const environmentId = yield* serverEnvironment.getEnvironmentId;
 
     const publishState = Effect.fn("relay.agent_activity.publish")(function* (input: {
@@ -807,6 +813,18 @@ export const make = Effect.gen(function* () {
       Effect.tap(() => cancelPublishRetry(threadId)),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+        const error = Cause.findErrorOption(cause);
+        if (
+          publishedRelayConfig !== undefined &&
+          Option.isSome(error) &&
+          isRelayAuthInvalidError(error.value) &&
+          error.value.reason === "not_authorized"
+        ) {
+          linkRejected = true;
+          return Effect.logWarning(
+            "CoCode Connect rejected this link. Link the environment again to publish agent activity.",
+          ).pipe(Effect.andThen(cancelPublishRetries));
+        }
         return Effect.logWarning("agent activity publish failed", {
           threadId,
           cause: Cause.pretty(cause),
