@@ -184,7 +184,6 @@ export class VoiceInputSession {
       },
       getMicrophoneId: chooseRecordingMicrophone,
       onLevel: (level: number) => this.publishActivity({ ...this.activity, level }),
-      onDurationLimit: () => void this.stop(),
       onError: (message: string) => {
         if (!this.disposed) void this.controller.interruptRecording(message, null);
       },

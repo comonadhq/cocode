@@ -47,3 +47,23 @@ it("uploads normalized mono samples only after the recording is finished", async
   expect(upload).not.toHaveBeenCalled();
   await expect(recording.transcribe("file:///draft.m4a", options)).resolves.toBe("hello");
 });
+
+it("keeps the final sample when decoding a recording past five minutes", async () => {
+  const pcm = new Int16Array(16_000 * 300 + 1);
+  pcm[pcm.length - 1] = 16384;
+  const transcriber = createEnvironmentTranscriber({
+    canSend: () => true,
+    prepare: async () => "en",
+    decode: async () => new Uint8Array(pcm.buffer),
+    upload: async (bytes) => {
+      expect(bytes.length).toBe(19_200_004);
+      expect(new DataView(bytes.buffer, bytes.byteOffset).getFloat32(bytes.length - 4, true)).toBe(
+        0.5,
+      );
+      return "last word";
+    },
+  });
+  const options = { signal: new AbortController().signal };
+  const recording = await transcriber.prepare(options);
+  await expect(recording.transcribe("file:///draft.m4a", options)).resolves.toBe("last word");
+});

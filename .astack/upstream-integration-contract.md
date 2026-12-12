@@ -34,3 +34,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-COMPACTION] Start background compaction only after explicit selection. Keep active history until the prepared result still matches the session between turns.
 
 [criterion:SYNC-GROUP] Thread groups require explicit selection on each host. Keep group membership when disabled and use scoped thread IDs for every action.
+
+[criterion:SYNC-VOICE] Keep dictation with the original draft. Retain the final frame and cancel recording when disabled. Preserve the selected transcription destination.

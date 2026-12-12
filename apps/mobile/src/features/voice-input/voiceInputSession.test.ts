@@ -181,7 +181,7 @@ describe("global voice input", () => {
     },
   );
 
-  it("finishes the original draft at the recording limit while it is off screen", async () => {
+  it("finishes the original draft on native stop while it is off screen", async () => {
     const { session, recorder } = createSession();
     const commit = vi.fn();
     await session.start(
@@ -215,9 +215,9 @@ describe("global voice input", () => {
       // Silence on a silent history publishes nothing.
       expect(publishAudioLevels).not.toHaveBeenCalled();
 
-      sample = { durationMillis: 2_400, metering: 0 };
+      sample = { durationMillis: 361_400, metering: 0 };
       vi.advanceTimersByTime(80);
-      expect(session.getSnapshot().elapsedSeconds).toBe(2);
+      expect(session.getSnapshot().elapsedSeconds).toBe(361);
       expect(publishAudioLevels).toHaveBeenLastCalledWith(expect.arrayContaining([1]));
 
       await session.controller.stop();
@@ -228,7 +228,7 @@ describe("global voice input", () => {
       expect(publishAudioLevels).toHaveBeenCalledTimes(publishedLevels);
       expect(snapshots).toHaveLength(publishedSnapshots);
       // The finished recording's time stays readable until the next one starts.
-      expect(session.getSnapshot().elapsedSeconds).toBe(2);
+      expect(session.getSnapshot().elapsedSeconds).toBe(361);
 
       sample = { durationMillis: 0, metering: -100 };
       await session.start(
