@@ -647,6 +647,20 @@ describe("document preview contents", () => {
     expect.soft(page.title).toBe("東京(とうきょう)と京都(きょうと)(Kyoto)");
   });
 
+  it("[control:sync-epub-reader-52791] uses the same supported EPUB branch for the title and the page", async () => {
+    const math = "http://www.w3.org/1998/Math/MathML";
+    const svg = "http://www.w3.org/2000/svg";
+    const pi = `<epub:switch><epub:case required-namespace="${math}"><math xmlns="${math}"><mi>π</mi></math></epub:case><epub:case required-namespace="${svg}">skip second</epub:case><epub:default>skip fallback</epub:default></epub:switch>`;
+    const fallback = `<epub:switch><epub:case required-namespace="${svg}" required-modules="unsupported">skip module</epub:case><epub:default><span>Area</span></epub:default></epub:switch>`;
+    const { contents, page } = await epubTitles(`Digits of ${pi}`, `${fallback} and ${pi}`);
+    expect.soft(contents).toEqual([{ index: 0, title: "Digits of π" }]);
+    expect.soft(page.title).toBe("Area and π");
+    expect
+      .soft(page.html)
+      .toContain(`<span>Area</span> and <math xmlns="${math}"><mi>π</mi></math>`);
+    expect.soft(page.html).not.toContain("skip ");
+  });
+
   it("[control:sync-epub-reader-52962] keeps EPUB audio and video sources given as data URLs", async () => {
     const wav = Buffer.from("524946462400000057415645", "hex").toString("base64");
     const mp4 = Buffer.from("000000106674797069736f6d00000000", "hex").toString("base64");
