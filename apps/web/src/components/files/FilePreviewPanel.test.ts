@@ -661,6 +661,31 @@ describe("document preview contents", () => {
     );
   });
 
+  it("[control:sync-odf-52778] continues ODT numbering past nested list wrappers", async () => {
+    const nested = "<text:list><text:list-item><text:p>Sub</text:p></text:list-item></text:list>";
+    const html = await odfPage(
+      "odt",
+      `<text:list text:style-name="Steps"><text:list-item>${nested}</text:list-item><text:list-item><text:p>Three</text:p></text:list-item><text:list-item>${nested}</text:list-item><text:list-item><text:p>Four</text:p></text:list-item></text:list>` +
+        `<text:list text:style-name="Steps" text:continue-numbering="true" xml:id="second"><text:list-item text:start-value="19">${nested}</text:list-item><text:list-item><text:p>Five</text:p></text:list-item></text:list>` +
+        `<text:list text:style-name="Steps" text:continue-list="second"><text:list-item><text:p>Six</text:p></text:list-item><text:list-item text:start-value="7"><text:p>Seven</text:p>${nested}</text:list-item></text:list>`,
+      '<text:list-style style:name="Steps"><text:list-level-style-number text:level="1" text:start-value="2" style:num-format="1"/><text:list-level-style-number text:level="2" style:num-format="a"/></text:list-style>',
+    );
+    const sublist = '<ol type="a"><li><p>Sub</p></li></ol>';
+    expect(html).toBe(
+      `<ol start="3">${sublist}<li><p>Three</p></li>${sublist}<li><p>Four</p></li></ol>` +
+        `<ol start="5">${sublist}<li><p>Five</p></li></ol>` +
+        `<ol start="6"><li><p>Six</p></li><li value="7"><p>Seven</p>${sublist}</li></ol>`,
+    );
+  });
+
+  it("keeps indented ODP bullets at their own list level", async () => {
+    const html = await odfPage(
+      "odp",
+      "<text:list><text:list-item><text:soft-page-break/><text:list><text:list-item><text:p>Indented</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>Top</text:p></text:list-item></text:list>",
+    );
+    expect(html).toBe("<ul><ul><li><p>Indented</p></li></ul><li><p>Top</p></li></ul>");
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",
