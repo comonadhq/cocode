@@ -210,3 +210,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MINI-PLAYER] Fit the default player between search and the composer.
 
 [criterion:SYNC-NESTED-COPY] Omit unselected parent markers from copied lists.
+
+[criterion:SYNC-INLINE-CODE] Keep Markdown literal between matching backtick runs.

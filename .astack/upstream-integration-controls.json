@@ -995,6 +995,10 @@
     {
       "criterion": "SYNC-NESTED-COPY",
       "controls": ["sync-nested-copy-52658"]
+    },
+    {
+      "criterion": "SYNC-INLINE-CODE",
+      "controls": ["sync-inline-code-53330"]
     }
   ]
 }

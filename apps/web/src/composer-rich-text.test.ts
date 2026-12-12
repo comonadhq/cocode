@@ -94,9 +94,13 @@ describe("composer rich text markdown", () => {
     ]);
   });
 
-  it("keeps code span contents literal", () => {
+  it("[control:sync-inline-code-53330] keeps code span contents literal", () => {
     expect(parseInlineMarkdown("`**not bold**`")).toEqual([
       { text: "**not bold**", marks: ["code"] },
+    ]);
+    expect(parseInlineMarkdown("``a ` **b** `` **c**")).toEqual([
+      { text: "``a ` **b** `` ", marks: [] },
+      { text: "c", marks: ["bold"] },
     ]);
   });
 });

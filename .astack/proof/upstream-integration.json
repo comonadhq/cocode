@@ -4689,7 +4689,8 @@
         "SYNC-THEME-JSONC",
         "SYNC-STOP-CLICK",
         "SYNC-MINI-PLAYER",
-        "SYNC-NESTED-COPY"
+        "SYNC-NESTED-COPY",
+        "SYNC-INLINE-CODE"
       ]
     }
   },
