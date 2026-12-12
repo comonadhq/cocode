@@ -233,7 +233,8 @@
     "apps/web/src/components/settings/ProviderSettingsForm.test.ts",
     "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx",
     "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx",
-    "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx"
+    "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
+    "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx"
   ],
   "links": [
     {
@@ -1024,6 +1025,10 @@
     {
       "criterion": "SYNC-VIEWPORT-EDIT",
       "controls": ["sync-viewport-edit-51332"]
+    },
+    {
+      "criterion": "SYNC-WEB-LINK-HOST",
+      "controls": ["sync-web-link-host-51812"]
     }
   ]
 }

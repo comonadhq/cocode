@@ -222,3 +222,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SETTINGS-SEARCH] Keep search results available in the wide settings sidebar.
 
 [criterion:SYNC-VIEWPORT-EDIT] Preserve remote resizes when a field only received focus.
+
+[criterion:SYNC-WEB-LINK-HOST] Open desktop web links in the active environment when available.

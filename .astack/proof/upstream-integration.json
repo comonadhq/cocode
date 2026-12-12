@@ -4578,6 +4578,10 @@
     {
       "path": "apps/web/src/browser/BrowserDeviceToolbar.tsx",
       "obligation": "SYNC-VIEWPORT-EDIT"
+    },
+    {
+      "path": "apps/web/src/components/desktop/DesktopWebLinkCoordinator.tsx",
+      "obligation": "SYNC-WEB-LINK-HOST"
     }
   ],
   "domain": {
@@ -4735,7 +4739,8 @@
         "SYNC-ARGUMENT-ROW",
         "SYNC-VIDEO-CLOSE",
         "SYNC-SETTINGS-SEARCH",
-        "SYNC-VIEWPORT-EDIT"
+        "SYNC-VIEWPORT-EDIT",
+        "SYNC-WEB-LINK-HOST"
       ]
     }
   },
