@@ -5002,6 +5002,14 @@
     {
       "path": "apps/desktop/src/preview/PickPreload.test.ts",
       "obligation": "SYNC-FIX-52876"
+    },
+    {
+      "path": "packages/client-runtime/src/projectFaviconCache.test.ts",
+      "obligation": "SYNC-FIX-51825"
+    },
+    {
+      "path": "packages/client-runtime/src/projectFaviconCache.ts",
+      "obligation": "SYNC-FIX-51825"
     }
   ],
   "domain": {
@@ -5229,7 +5237,8 @@
         "SYNC-FIX-52385",
         "SYNC-FIX-53566",
         "SYNC-FIX-51730",
-        "SYNC-FIX-52876"
+        "SYNC-FIX-52876",
+        "SYNC-FIX-51825"
       ]
     }
   },

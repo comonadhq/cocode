@@ -284,7 +284,8 @@
     "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts",
     "packages/client-runtime/src/pullRequestMarkdown.test.ts",
     "apps/web/src/lib/assistantCitationNavigation.test.ts",
-    "apps/desktop/src/preview/PickPreload.test.ts"
+    "apps/desktop/src/preview/PickPreload.test.ts",
+    "packages/client-runtime/src/projectFaviconCache.test.ts"
   ],
   "links": [
     {
@@ -1444,6 +1445,10 @@
     {
       "criterion": "SYNC-FIX-52876",
       "controls": ["sync-fix-52876"]
+    },
+    {
+      "criterion": "SYNC-FIX-51825",
+      "controls": ["sync-fix-51825"]
     }
   ]
 }
