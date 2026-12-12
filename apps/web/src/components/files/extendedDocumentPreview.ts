@@ -235,7 +235,6 @@ async function odfHtml(
           .filter(Boolean)
           .join(" ")
       : "";
-  let children = "";
   const paragraph = node.name === "text:p" || node.name === "text:h";
   const resolvedStyle =
     node.name === "text:span" || paragraph
@@ -276,8 +275,17 @@ async function odfHtml(
               !!level.attrs["style:num-format"],
           )
       : undefined;
-  for (const child of node.children)
-    children += await odfHtml(
+  const marks = node.name === "text:span" && childHidden ? [] : (style?.marks ?? []);
+  const wrap = (run: string) => {
+    if (!run || !marks.length) return run;
+    const marked = marks.reduceRight((html, mark) => `<${mark}>${html}</${mark}>`, run);
+    reserveMarkup(marked.length - run.length);
+    return marked;
+  };
+  let content = "";
+  let run = "";
+  for (const child of node.children) {
+    const html = await odfHtml(
       child,
       archive,
       styles,
@@ -289,7 +297,13 @@ async function odfHtml(
       childHidden,
       childDecorations,
     );
-  if (paragraph && childHidden && !children) return "";
+    if (paragraph && child.name.startsWith("draw:") && html) {
+      content += wrap(run) + html;
+      run = "";
+    } else run += html;
+  }
+  content += wrap(run);
+  if (paragraph && childHidden && !content) return "";
   const tags: Record<string, string> = {
     "text:p": "p",
     "text:h": "h2",
@@ -305,9 +319,7 @@ async function odfHtml(
   const level = node.name === "text:h" ? Number(node.attrs["text:outline-level"]) : NaN;
   const tag =
     Number.isSafeInteger(level) && level >= 1 ? `h${Math.min(level, 6)}` : tags[node.name];
-  if (!tag || (tag === "span" && childHidden)) return children;
-  const marks = style?.marks ?? [];
-  const content = marks.reduceRight((html, mark) => `<${mark}>${html}</${mark}>`, children);
+  if (!tag || (tag === "span" && childHidden)) return content;
   const count =
     tag === "tr"
       ? repeat(node.attrs["table:number-rows-repeated"], TABLE_PREVIEW_MAX_ROWS)
@@ -347,7 +359,7 @@ async function odfHtml(
         attributes += ` ${name}="${Math.min(span, max)}"`;
     }
   const markup = `<${tag}${attributes}>${content}</${tag}>`;
-  reserveMarkup(count * markup.length - children.length);
+  reserveMarkup(count * markup.length - content.length);
   return markup.repeat(count);
 }
 // A drawing can contain paragraphs of its own, even when anchored inside cell text.

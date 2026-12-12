@@ -1074,7 +1074,7 @@
     },
     {
       "criterion": "SYNC-ODF",
-      "controls": ["sync-odf-50214", "sync-odf-50536", "sync-odf-50952"]
+      "controls": ["sync-odf-50214", "sync-odf-50536", "sync-odf-50952", "sync-odf-50928"]
     }
   ]
 }

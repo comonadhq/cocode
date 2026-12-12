@@ -587,6 +587,19 @@ describe("document preview contents", () => {
     );
   });
 
+  const frame = "<draw:frame><draw:text-box><text:p>Inside</text:p></draw:text-box></draw:frame>";
+  const boldParagraph =
+    '<style:style style:name="Bold" style:family="paragraph"><style:text-properties fo:font-weight="bold" style:text-underline-style="solid"/></style:style>';
+
+  it("[control:sync-odf-50928] keeps a text box outside the marks of its ODT paragraph", async () => {
+    const html = await odfPage(
+      "odt",
+      `<text:p text:style-name="Bold">${frame}After</text:p>`,
+      boldParagraph,
+    );
+    expect(html).toBe("<p><p>Inside</p><strong><u>After</u></strong></p>");
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",
