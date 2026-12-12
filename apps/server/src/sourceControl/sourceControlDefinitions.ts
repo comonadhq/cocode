@@ -41,12 +41,21 @@ const SHELL_WORD =
 // hosts' close commands only Azure's selects one with a flag, so `--subject=2026` and
 // `--body=<pull request URL>` are option text.
 const NAMED_CHANGE_REQUEST = /^(?:--id=)?#?(\d+)$|^(?!-)\S*\/(?:pulls?|merge_requests)\/(\d+)\/?$/u;
+const SHELL_WRAPPER = /^\S+ -l?c ((?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')+)$/u;
 
 /**
  * The change request numbers a merge or close command names, or "any" when one names none, as a
  * bare `gh pr merge` on the checked-out branch or `gh stack merge` does.
  */
-export function changeRequestsClosedBy(command: string): ReadonlySet<number> | "any" {
+export function changeRequestsClosedBy(input: string): ReadonlySet<number> | "any" {
+  const [, script] = SHELL_WRAPPER.exec(input) ?? [];
+  const command =
+    script === undefined
+      ? input
+      : Array.from(
+          script.matchAll(SHELL_WORD),
+          ([, double, single]) => double?.replace(/\\([\\"$`])/gu, "$1") ?? single,
+        ).join("");
   const named = new Set<number>();
   for (const { changeRequestCloseCommand: close } of sourceControlDefinitions.definitions) {
     if (close === undefined) continue;
@@ -55,7 +64,13 @@ export function changeRequestsClosedBy(command: string): ReadonlySet<number> | "
       const args = command.slice(match.index).split(/[;&|\n]/u, 1)[0] ?? "";
       // Every host's merge and close takes one change request, so any later one is option text.
       let target: string | undefined;
-      for (const [, double, single, bare] of args.matchAll(SHELL_WORD)) {
+      let end = -1;
+      for (const { 0: fragment, 1: double, 2: single, 3: bare, index } of args.matchAll(
+        SHELL_WORD,
+      )) {
+        const continues = index === end;
+        end = index + fragment.length;
+        if (continues) continue;
         // A comment ends the command.
         if (bare !== undefined && /^#(?!\d+$)/u.test(bare)) break;
         const word = double ?? single ?? bare?.replace(/\\([\s\S])|["']/gu, "$1") ?? "";

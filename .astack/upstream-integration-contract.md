@@ -188,3 +188,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-GUEST-CLOSE] End each waiting guest request once when the host archives or deletes the thread.
 
 [criterion:SYNC-PACKAGE-VERSION] Read the installed SDK version and available package updates from the corresponding provider or package manager.
+
+[criterion:SYNC-MERGE-ID] Read explicit pull request numbers from merge arguments. Preserve quoted text in a shell command.

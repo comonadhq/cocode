@@ -4474,6 +4474,14 @@
     {
       "path": "packages/provider-cursor/src/server/status.ts",
       "obligation": "SYNC-PACKAGE-VERSION"
+    },
+    {
+      "path": "apps/server/src/sourceControl/sourceControlDefinitions.test.ts",
+      "obligation": "SYNC-MERGE-ID"
+    },
+    {
+      "path": "apps/server/src/sourceControl/sourceControlDefinitions.ts",
+      "obligation": "SYNC-MERGE-ID"
     }
   ],
   "domain": {
@@ -4614,7 +4622,8 @@
         "SYNC-SETUP-PASTE",
         "SYNC-EFFORT",
         "SYNC-GUEST-CLOSE",
-        "SYNC-PACKAGE-VERSION"
+        "SYNC-PACKAGE-VERSION",
+        "SYNC-MERGE-ID"
       ]
     }
   },

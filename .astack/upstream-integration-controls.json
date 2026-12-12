@@ -219,7 +219,8 @@
     "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
     "packages/client-runtime/src/handoff.test.ts",
     "apps/server/src/milestones/OrchestrationMilestones.test.ts",
-    "packages/provider-cursor/src/server/status.test.ts"
+    "packages/provider-cursor/src/server/status.test.ts",
+    "apps/server/src/sourceControl/sourceControlDefinitions.test.ts"
   ],
   "links": [
     {
@@ -936,6 +937,10 @@
     {
       "criterion": "SYNC-PACKAGE-VERSION",
       "controls": ["sync-package-version-53936", "sync-package-version-53679"]
+    },
+    {
+      "criterion": "SYNC-MERGE-ID",
+      "controls": ["sync-merge-id-50255"]
     }
   ]
 }
