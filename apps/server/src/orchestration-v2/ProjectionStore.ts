@@ -400,6 +400,7 @@ const RollbackTargetAttempts = Schema.Array(
 const decodeRollbackTargetAttempts = Schema.decodeUnknownEffect(RollbackTargetAttempts);
 
 export interface ProjectionCheckpointRollbackContext {
+  readonly hasActiveRun: boolean;
   readonly thread: OrchestrationV2AppThread;
   readonly providerThread: OrchestrationV2ProviderThread | undefined;
   readonly providerSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
@@ -6984,6 +6985,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ? undefined
                 : yield* decodeCheckpointScopePayload(scopeRows[0].payload_json);
             const context: ProjectionCheckpointRollbackContext = {
+              hasActiveRun: false,
               thread,
               providerThread,
               checkpoint,
@@ -7007,6 +7009,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               providerThread.providerInstanceId !== thread.modelSelection.instanceId
             )
               return context;
+
+            const activeRuns = yield* sql`SELECT 1 FROM orchestration_v2_projection_runs
+              WHERE thread_id = ${threadId} AND status IN ('running', 'waiting') LIMIT 1`;
+            if (activeRuns.length > 0) return { ...context, hasActiveRun: true };
 
             const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
             const [attemptRows, runRows, sessionRows, rolledBackAttempts, staleRows] =

@@ -874,6 +874,30 @@ const layerProjections = ProjectionStore.layer.pipe(
 );
 
 it.layer(layerProjections)("rollback history reads", (it) => {
+  it.effect.each(["running", "waiting"] as const)(
+    "[control:sync-recovery-53062-e55f25] refuses a pending rollback when a later run is %s at execution",
+    (status) =>
+      Effect.gen(function* () {
+        const history = yield* seedRollbackHistory;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE orchestration_v2_projection_runs
+          SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
+          WHERE run_id = ${history.runId(6)}`;
+
+        const result = yield* history.rollback(2).pipe(Effect.result);
+
+        assert.deepEqual(history.rollbackCounts, []);
+        assert.equal(
+          result._tag === "Failure" &&
+            result.failure._tag === "CheckpointRollbackExecutionError" &&
+            result.failure.reason,
+          "rollback-target-invalid",
+        );
+        assert.deepEqual(history.restored, []);
+        assert.deepEqual(history.committed, []);
+      }),
+  );
+
   it.effect("rolls back later terminal runs despite obsolete unrelated SQLite payloads", () =>
     Effect.gen(function* () {
       const history = yield* seedRollbackHistory;

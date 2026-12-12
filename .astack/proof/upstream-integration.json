@@ -3502,6 +3502,14 @@
     {
       "path": "apps/desktop/src/backend/DesktopBackendManager.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRollbackService.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRollbackService.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {
