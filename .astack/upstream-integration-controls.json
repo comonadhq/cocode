@@ -272,7 +272,8 @@
         "sync-panel-routing",
         "sync-panel-ios",
         "sync-panel-markdown",
-        "sync-panel-tree"
+        "sync-panel-tree",
+        "sync-panel-identity"
       ]
     }
   ]

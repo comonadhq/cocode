@@ -75,7 +75,11 @@ export function ThreadInspectorPreview(props: {
           />
         ) : target.type === "linkedThread" && target.linked ? (
           <LinkedThread
-            key={`${target.linked.viaEnvironmentId}:${target.environmentId}:${target.threadId}`}
+            key={JSON.stringify([
+              target.linked.viaEnvironmentId,
+              target.environmentId,
+              target.threadId,
+            ])}
             thread={target}
             linked={target.linked}
             onBack={props.onBack}

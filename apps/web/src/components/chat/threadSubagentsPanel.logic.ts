@@ -2,6 +2,7 @@ import type { ThreadStructure } from "@cocode/client-runtime/state/models";
 import type { RuntimeSubagent } from "@cocode/client-runtime/state/subagentRuntime";
 import {
   isSubagentShellActive,
+  remoteSubagentKey,
   resolveOverviewSubagentStopTarget,
   resolveShellReconciledSubagentTiming,
   type OverviewSubagentStopTarget,
@@ -159,15 +160,16 @@ export function deriveProactiveSubagentsKey(input: {
       shellActive ||
       input.reopenedRemoteTaskIds?.has(subagent.id) === true;
     const childKey = subagentChildKey(subagent);
-    const groupKey = childKey ?? subagent.id;
+    const recordId = encodeURIComponent(subagent.id);
+    const groupKey = childKey ?? recordId;
     const records = childRecords.get(groupKey);
     if (records === undefined) {
       childRecords.set(groupKey, {
-        ids: childKey === null ? [subagent.id] : [childKey, subagent.id],
+        ids: childKey === null ? [recordId] : [childKey, recordId],
         active,
       });
     } else {
-      records.ids.push(subagent.id);
+      records.ids.push(recordId);
       records.active ||= active;
     }
   }
@@ -178,7 +180,7 @@ export function deriveProactiveSubagentsKey(input: {
   }
   for (const shell of input.childSubagentShells) {
     if (!projectedChildThreadIds.has(shell.id) && activeShellIds.has(shell.id)) {
-      const shellKey = `thread:${shell.id}`;
+      const shellKey = `thread:${encodeURIComponent(shell.id)}`;
       keys.add(shellKey);
       activeIds.add(shellKey);
     }
@@ -192,7 +194,8 @@ export function deriveProactiveSubagentsKey(input: {
 function subagentChildKey(
   subagent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">,
 ): string | null {
-  if (subagent.childThreadId !== null) return `thread:${subagent.childThreadId}`;
+  if (subagent.childThreadId !== null)
+    return `thread:${encodeURIComponent(subagent.childThreadId)}`;
   const remote = subagent.remoteChild;
-  return remote === undefined ? null : `remote:${remote.environmentId}:${remote.threadId}`;
+  return remote === undefined ? null : remoteSubagentKey(remote);
 }

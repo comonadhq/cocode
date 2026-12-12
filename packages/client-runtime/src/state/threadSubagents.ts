@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
+  type ScopedThreadRef,
   ThreadId,
 } from "@cocode/contracts";
 import { copySorted } from "@cocode/shared/Array";
@@ -133,6 +134,10 @@ export interface SubagentThreadTarget {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly linked?: { readonly viaEnvironmentId: EnvironmentId; readonly label: string };
+}
+
+export function remoteSubagentKey(ref: ScopedThreadRef): string {
+  return `remote:${encodeURIComponent(ref.environmentId)}:${encodeURIComponent(ref.threadId)}`;
 }
 
 export function subagentThreadTarget(
@@ -524,7 +529,7 @@ export function deriveThreadSubagentsOverview(input: {
           result: null,
         };
       }
-      const key = `${subagent.remoteChild.environmentId}:${subagent.remoteChild.threadId}`;
+      const key = remoteSubagentKey(subagent.remoteChild);
       const existing = latestByRemoteKey.get(key);
       if (existing === undefined || isPreferredRemoteSubagent(candidate, existing)) {
         latestByRemoteKey.set(key, candidate);
@@ -686,7 +691,7 @@ export function deriveThreadSubagentsOverview(input: {
   for (const [remoteKey, remoteSubagent] of latestByRemoteKey.entries()) {
     rootNodes.push(
       buildNode({
-        key: `remote:${remoteKey}`,
+        key: remoteKey,
         depth: 0,
         parentThreadId: input.currentThreadId,
         childThreadId: null,

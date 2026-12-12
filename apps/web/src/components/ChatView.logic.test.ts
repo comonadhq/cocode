@@ -1038,6 +1038,24 @@ describe("deriveProactiveSubagentsKey", () => {
     ).toEqual({ key: "thread:grandchild-active,wf-1", activeKey: "thread:grandchild-active,wf-1" });
   });
 
+  it("treats a new remote destination as a new agent even when the IDs contain separators", () => {
+    const remote = (host: string, thread: string, id: string) => ({
+      id: NodeId.make(id),
+      childThreadId: null,
+      status: "running" as const,
+      remoteChild: {
+        environmentId: EnvironmentId.make(host),
+        threadId: ThreadId.make(thread),
+        label: host,
+      },
+    });
+    const { key } = deriveProactiveSubagentsKey({
+      subagents: [remote("host:a", "b", "one"), remote("host", "a:b", "two")],
+      childSubagentShells: [],
+    });
+    expect(key).toBe("one|remote:host%3Aa:b,remote:host:a%3Ab|two");
+  });
+
   it("[control:sync-panel-follow] groups follow-ups with their child's spawn record so they do not look like new subagents", () => {
     const childThreadId = ThreadId.make("child-1");
     const remoteChild = {

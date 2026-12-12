@@ -268,3 +268,26 @@ it("[control:sync-panel-core] keeps active descendants and remote hosts distinct
   ]);
   expect(overview.liveCount).toBe(3);
 });
+
+it("[control:sync-panel-identity] keeps remote agents separate when a separator occurs in either part of the thread reference", () => {
+  const remote = (environment: string, thread: string) =>
+    subagent({
+      id: environment,
+      childThreadId: null,
+      remoteChild: {
+        environmentId: EnvironmentId.make(environment),
+        threadId: ThreadId.make(thread),
+        label: environment,
+      },
+    });
+  const overview = deriveThreadSubagentsOverview({
+    currentThreadId: ThreadId.make("thread-1"),
+    projection: {
+      runs: [finishedRun],
+      subagents: [remote("host:a", "b"), remote("host", "a:b")],
+    },
+    shells: [],
+  });
+  expect(overview.rows.map((row) => row.subagent?.id).sort()).toEqual(["host", "host:a"]);
+  expect(new Set(overview.rows.map((row) => row.key)).size).toBe(2);
+});
