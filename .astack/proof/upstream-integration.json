@@ -1678,6 +1678,18 @@
     {
       "path": "packages/shared/src/speech.ts",
       "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/web/src/speech/useDictationShortcut.browser.test.tsx",
+      "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "apps/web/src/speech/useDictationShortcut.ts",
+      "obligation": "SYNC-VOICE"
     }
   ],
   "domain": {

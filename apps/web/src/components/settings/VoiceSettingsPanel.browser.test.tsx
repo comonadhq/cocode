@@ -335,6 +335,7 @@ it("tests the selected model after download and preserves its transcript across 
             input.commitDraft(transcript, { start: transcript.length, end: transcript.length });
           },
           submitAfterDictation: () => {},
+          bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
           stop: async () => {},
           cancel: () => {},
           skipPostProcessing: () => {},
