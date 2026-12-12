@@ -4990,6 +4990,48 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
   });
 
   describe("worktree operations", () => {
+    it.effect(
+      "[control:sync-recovery-53503-3567d1] gives simultaneous checkouts of one commit distinct worktrees",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          yield* initRepoWithCommit(cwd);
+          const refName = yield* git(cwd, ["rev-parse", "HEAD"]);
+          const worktreesDirectory = yield* makeTmpDir("git-worktrees-");
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const ready = yield* Deferred.make<void>();
+          let reads = 0;
+          const spawner = ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (
+                ChildProcess.isStandardCommand(command) &&
+                command.args.includes("checkout.workers")
+              ) {
+                reads += 1;
+                if (reads === 2) yield* Deferred.succeed(ready, undefined);
+                yield* Deferred.await(ready);
+              }
+              return yield* delegate.spawn(command);
+            }),
+          );
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provide(layerServerConfig),
+          );
+          const create = driver.createWorktree(
+            { cwd, path: null, refName },
+            { worktreesDirectory },
+          );
+          const [first, second] = yield* Effect.all([create, create], { concurrency: 2 });
+
+          assert.notEqual(first.worktree.path, second.worktree.path);
+          for (const { worktree } of [first, second]) {
+            assert.equal(yield* git(worktree.path, ["rev-parse", "HEAD"]), refName);
+            assert.equal(yield* git(worktree.path, ["status", "--porcelain"]), "");
+          }
+        }),
+    );
+
     it.effect.each(["main", "linked"] as const)(
       "removes its worktree and branch when cancelled before the claim (%s)",
       (checkout) =>

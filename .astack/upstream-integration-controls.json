@@ -109,7 +109,8 @@
     "packages/shared/src/atomicWrite.test.ts",
     "apps/desktop/src/backend/DesktopBackendManager.test.ts",
     "apps/server/src/orchestration-v2/CheckpointRollbackService.test.ts",
-    "apps/server/src/orchestration-v2/CheckpointService.test.ts"
+    "apps/server/src/orchestration-v2/CheckpointService.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts"
   ],
   "links": [
     {
@@ -446,7 +447,13 @@
         "wsl-scoped-readiness",
         "sync-recovery-53503-57d0af",
         "sync-recovery-53062-e55f25",
-        "sync-recovery-53062-7fa3f2"
+        "sync-recovery-53062-7fa3f2",
+        "current-review-root",
+        "sync-git-fetch-packs",
+        "sync-recovery-53503-3567d1",
+        "int-git-submodule-siblings",
+        "int-sparse-hidden-submodule-manifest",
+        "int-git-clean-status"
       ]
     }
   ]

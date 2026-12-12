@@ -3526,6 +3526,14 @@
     {
       "path": "apps/server/src/vcs/checkpointCaptureIndex.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {
