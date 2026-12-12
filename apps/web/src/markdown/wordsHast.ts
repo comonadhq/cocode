@@ -179,8 +179,9 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
   for (const match of html.matchAll(TAG)) {
     text(match.index);
     last = match.index + match[0].length;
-    const tagName = match[2]?.toLowerCase();
-    if (!tagName) continue;
+    const originalName = match[2];
+    if (!originalName) continue;
+    const tagName = originalName.toLowerCase();
     if (match[1]) {
       if (tagName === "a") anchors.pop();
       if (tagName === "p" && openParagraph(stack) < 0) {
@@ -233,7 +234,7 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
     }
     const element: Element = {
       type: "element",
-      tagName: inSvg ? match[2]! : tagName,
+      tagName: inSvg && tagName !== "svg" ? originalName : tagName,
       properties: properties(match[3], inSvg),
       children: [],
     };
