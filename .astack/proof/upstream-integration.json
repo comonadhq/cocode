@@ -2082,6 +2082,30 @@
     {
       "path": "packages/client-runtime/src/issueList.ts",
       "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/home/ThreadListFilters.tsx",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/home/home-list-filter-menu.test.ts",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/home/home-list-filter-menu.ts",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/ListFilterMenu.tsx",
+      "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-list-header-items.ts",
+      "obligation": "SYNC-IOS-FILTER"
     }
   ],
   "domain": {

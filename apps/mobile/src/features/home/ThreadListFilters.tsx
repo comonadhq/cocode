@@ -32,6 +32,7 @@ export function ThreadListFilters(props: {
       <ListFilterMenu
         label={selectedEnvironment?.label ?? "All environments"}
         accessibilityLabel="Filter threads by environment"
+        selectionIcon={selectedEnvironment?.icon}
         active={selectedEnvironment !== undefined}
         actions={[
           {
@@ -42,6 +43,7 @@ export function ThreadListFilters(props: {
           ...props.environments.map((environment) => ({
             id: JSON.stringify(environment.environmentId),
             title: environment.label,
+            image: environment.icon,
             state:
               environment.environmentId === props.selectedEnvironmentId
                 ? ("on" as const)
