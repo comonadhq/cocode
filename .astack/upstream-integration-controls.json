@@ -1376,6 +1376,10 @@
     {
       "criterion": "SYNC-TEAR-TITLES",
       "controls": ["sync-tear-titles"]
+    },
+    {
+      "criterion": "SYNC-TEAR-STORAGE",
+      "controls": ["sync-tear-storage"]
     }
   ]
 }

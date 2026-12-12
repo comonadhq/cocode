@@ -4934,6 +4934,10 @@
     {
       "path": "apps/web/src/browserHistoryStore.ts",
       "obligation": "SYNC-TEAR-TITLES"
+    },
+    {
+      "path": "apps/web/src/lib/storage.ts",
+      "obligation": "SYNC-TEAR-STORAGE"
     }
   ],
   "domain": {
@@ -5146,7 +5150,8 @@
         "SYNC-FIX-50682",
         "SYNC-TEAR-TERMINAL",
         "SYNC-TEAR-VOICE",
-        "SYNC-TEAR-TITLES"
+        "SYNC-TEAR-TITLES",
+        "SYNC-TEAR-STORAGE"
       ]
     }
   },

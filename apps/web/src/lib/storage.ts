@@ -39,7 +39,37 @@ function isStateStorage(
 }
 
 export function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
-  return isStateStorage(storage) ? storage : createMemoryStorage();
+  if (!isStateStorage(storage)) return createMemoryStorage();
+  const pending = new Map<string, string | null>();
+  return {
+    getItem(name) {
+      const value = pending.get(name);
+      if (value !== undefined) return value;
+      try {
+        return storage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem(name, value) {
+      try {
+        const result = storage.setItem(name, value);
+        pending.delete(name);
+        return result;
+      } catch {
+        pending.set(name, value);
+      }
+    },
+    removeItem(name) {
+      try {
+        const result = storage.removeItem(name);
+        pending.delete(name);
+        return result;
+      } catch {
+        pending.set(name, null);
+      }
+    },
+  };
 }
 
 export function createDeferredStorage<TValue>(

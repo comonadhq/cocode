@@ -332,3 +332,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TEAR-VOICE] Release the recording session after a cancelled start.
 
 [criterion:SYNC-TEAR-TITLES] Match the exact browser visit before a similar address.
+
+[criterion:SYNC-TEAR-STORAGE] Keep a local copy when the browser rejects storage writes.

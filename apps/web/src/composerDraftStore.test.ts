@@ -1769,6 +1769,41 @@ describe("createDeferredStorage", () => {
     vi.useRealTimers();
   });
 
+  it("[control:sync-tear-storage] retains a new value and removal when the browser rejects writes", () => {
+    const values = new Map([
+      ["draft", "old"],
+      ["other", "unaffected"],
+    ]);
+    let available = false;
+    const storage = createDeferredStorage(
+      {
+        getItem: (name) => values.get(name) ?? null,
+        setItem: (name, value) => {
+          if (!available) throw new Error("Storage full");
+          values.set(name, value);
+        },
+        removeItem: (name) => {
+          if (!available) throw new Error("Storage disabled");
+          values.delete(name);
+        },
+      },
+      serialize,
+    );
+    storage.setItem("draft", "new");
+    storage.flush();
+    expect(storage.getItem("draft")).toBe("s:new");
+    expect(storage.getItem("other")).toBe("unaffected");
+    storage.removeItem("draft");
+    expect(storage.getItem("draft")).toBeNull();
+    expect(values.get("draft")).toBe("old");
+    available = true;
+    storage.setItem("draft", "saved");
+    storage.flush();
+    expect(values.get("draft")).toBe("s:saved");
+    values.set("draft", "newer");
+    expect(storage.getItem("draft")).toBe("newer");
+  });
+
   it("flush serializes and writes the pending value immediately", () => {
     const base = createMockStorage();
     const storage = createDeferredStorage(base, serialize);
