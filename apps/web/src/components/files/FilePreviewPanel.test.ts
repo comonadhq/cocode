@@ -728,6 +728,20 @@ describe("document preview contents", () => {
     }
   });
 
+  it("[control:sync-epub-52637] shows a verified EPUB poster supplied as image data", async () => {
+    const archive = epubArchive(
+      `<video src="movie.mp4" poster="${jpegUrl}"></video><video poster="data:image/jpeg;base64,Zm9v"></video>`,
+    ).file("movie.mp4", new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70]));
+    const page = await (await openEpub(archive)).page(0);
+    try {
+      const matches = Array.from(page.html.matchAll(/poster="([^"]+)"/g), (m) => m[1]);
+      expect(matches).toHaveLength(1);
+      expect(page.assets).toContain(matches[0]);
+    } finally {
+      for (const url of page.assets) URL.revokeObjectURL(url);
+    }
+  });
+
   it("[control:sync-preview-50399] reads EPUB chapters in spine order and removes active and remote content", async () => {
     const reversedList = '<ol reversed="reversed"><li>First</li><li>Second</li><li>Third</li></ol>';
     const metadata = Buffer.alloc(65_537);
