@@ -125,6 +125,9 @@ describe("commandProgramName", () => {
     ["true && git --version", "git"],
     ["[ -d /tmp ] || exit 1; make", "make"],
     ["work=$(mktemp -d) || exit 1; make", "make"],
+    ["command -v pnpm >/dev/null && pnpm install", "pnpm"],
+    ["command -pv node && npm test", "npm"],
+    ["command -V rg >/dev/null 2>&1 || exit 1; rg TODO", "rg"],
   ])("skips shell setup commands and uses the next useful program: %s", (command, program) => {
     expect(commandProgramName(command)).toBe(program);
   });
@@ -157,6 +160,7 @@ describe("commandProgramName", () => {
 
   it.each([
     "command -v git",
+    "command -v rg || exit 1",
     "pwsh -NoProfile -Command -",
     "powershell -c -",
     "powershell.exe -File -",

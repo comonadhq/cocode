@@ -1316,6 +1316,7 @@ function wrappedShellCommandProgramName(
   let index = start;
 
   if (wrapper === "command") {
+    let lookup = false;
     while (index < tokens.length) {
       const option = tokens[index]!;
       if (option === "--") {
@@ -1323,8 +1324,20 @@ function wrappedShellCommandProgramName(
         break;
       }
       if (!option.startsWith("-") || option === "-") break;
-      if (option !== "-p") return null;
+      if (!/^-[pvV]+$/u.test(option)) return null;
+      if (/[vV]/u.test(option)) lookup = true;
       index += 1;
+    }
+    if (lookup) {
+      return remainingCommand && tokens[index] !== undefined
+        ? commandProgramNameInternal(
+            remainingCommand,
+            depth,
+            "shell",
+            segmentsRemaining - 1,
+            separator === "||",
+          )
+        : null;
     }
   } else if (wrapper === "builtin") {
     if (tokens[index] === "--") index += 1;
