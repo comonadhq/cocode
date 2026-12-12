@@ -68,7 +68,8 @@
     "packages/client-runtime/src/changeRequestLinks.test.ts",
     "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
     "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
-    "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx"
+    "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
+    "apps/web/src/questionAttachments.test.ts"
   ],
   "links": [
     {
@@ -111,7 +112,12 @@
     },
     {
       "criterion": "SYNC-INPUT",
-      "controls": ["sync-cli-answer", "sync-cli-input"]
+      "controls": [
+        "sync-cli-answer",
+        "sync-cli-input",
+        "int-question-web-files",
+        "sync-input-53093"
+      ]
     },
     {
       "criterion": "SYNC-PROVIDER",

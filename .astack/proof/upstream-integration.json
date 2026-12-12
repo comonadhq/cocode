@@ -2514,6 +2514,14 @@
     {
       "path": "packages/shared/src/keybindings.ts",
       "obligation": "SYNC-SHORTCUT"
+    },
+    {
+      "path": "apps/web/src/questionAttachments.test.ts",
+      "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/web/src/questionAttachments.ts",
+      "obligation": "SYNC-INPUT"
     }
   ],
   "domain": {

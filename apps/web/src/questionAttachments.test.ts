@@ -2,14 +2,29 @@ import {
   makeThreadRequestsResolvedAnnouncer,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
-import { ApprovalRequestId, EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
+import { scopedThreadKey, scopeProjectRef } from "@cocode/client-runtime/environment";
+import {
+  ApprovalRequestId,
+  EnvironmentId,
+  ProjectId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  RuntimeRequestId,
+  ThreadId,
+} from "@cocode/contracts";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
-import { useComposerDraftStore } from "./composerDraftStore";
+import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+  addPreparingComposerImages,
+  cancelPreparingComposerImages,
+  countPreparingComposerImages,
+} from "./components/chat/preparingComposerImages";
+import { DraftId, queuedRunEditDraftId, useComposerDraftStore } from "./composerDraftStore";
 import { formatInlineContextReference } from "./lib/composerContextReferences";
 import { threadContextReference } from "./lib/composerContextRecords";
 import {
   questionAttachmentDraftId,
+  setQuestionAttachmentsAside,
+  restoreQuestionAttachments,
   changeQuestionAttachmentPreparation,
   clearQuestionAttachmentDraft,
   usePendingUserInputAnswers,
@@ -159,5 +174,71 @@ it.each(["cancelled", "expired"] as const)(
     });
     expect(store.getComposerDraft(first)).toBeNull();
     expect(usePendingUserInputAnswers.getState()).toEqual({});
+  },
+);
+
+it.each([
+  { target: "queued edit", full: "queued edit", ready: 1, preparing: 1, setAside: true },
+  { target: "queued edit", full: "thread", ready: 2, preparing: 0, setAside: true },
+  { target: "draft thread", full: "draft thread", ready: 1, preparing: 1, setAside: false },
+] as const)(
+  "[control:sync-input-53093] answering from a $target while the $full is one short of the limit sets aside: $setAside",
+  ({ target, full, ready, preparing, setAside }) => {
+    const store = useComposerDraftStore.getState();
+    const thread = { environmentId, threadId };
+    const key = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
+    onTestFinished(() => {
+      cancelPreparingComposerImages(key);
+      cancelPreparingComposerImages(scopedThreadKey(thread));
+    });
+    const draftThread = DraftId.make("draft-1");
+    if (target === "draft thread") {
+      store.setProjectDraftThreadId(
+        scopeProjectRef(environmentId, ProjectId.make("project-1")),
+        draftThread,
+        { threadId },
+      );
+    }
+    const drafts = {
+      thread,
+      "queued edit": queuedRunEditDraftId(thread, "run-1"),
+      "draft thread": draftThread,
+    };
+    const file = (id: string) => ({
+      type: "file" as const,
+      id,
+      name: `${id}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      file: new File(["x"], `${id}.txt`, { type: "text/plain" }),
+    });
+    const filler = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 }, (_, i) =>
+      file(`filler-${i}`),
+    );
+    store.addFiles(drafts[full], filler);
+    const readyIds = Array.from({ length: ready }, (_, i) => `ready-${i}`);
+    store.addFiles(key, readyIds.map(file));
+    const preparingIds = Array.from({ length: preparing }, (_, i) => `preparing-${i}`);
+    addPreparingComposerImages(
+      key,
+      preparingIds.map((id) => ({
+        id,
+        name: `${id}.png`,
+        file: new File(["p"], id),
+        hidden: false,
+      })),
+    );
+
+    expect(setQuestionAttachmentsAside(key, drafts[target], thread)).toEqual(
+      setAside ? [...readyIds, ...preparingIds] : null,
+    );
+    const landed = store.getComposerDraft(drafts[target])?.files.map(({ id }) => id) ?? [];
+    expect(landed.filter((id) => id.startsWith("ready-"))).toEqual(setAside ? readyIds : []);
+    expect(countPreparingComposerImages(scopedThreadKey(thread))).toBe(setAside ? preparing : 0);
+    if (setAside) {
+      restoreQuestionAttachments(key, drafts[target], thread, [...readyIds, ...preparingIds]);
+    }
+    expect(store.getComposerDraft(key)?.files.map(({ id }) => id)).toEqual(readyIds);
+    expect(countPreparingComposerImages(key)).toBe(preparing);
   },
 );

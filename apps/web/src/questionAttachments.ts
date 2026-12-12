@@ -20,6 +20,7 @@ import {
   composerTargetKey,
   type ComposerThreadTarget,
   DraftId,
+  resolveComposerDraftKey,
   useComposerDraftStore,
 } from "./composerDraftStore";
 import {
@@ -154,18 +155,22 @@ export function setQuestionAttachmentsAside(
   thread: ScopedThreadRef,
 ): ReadonlyArray<string> | null {
   const moving = countDraftAttachments(key);
+  const preparing = getPreparingComposerImages(key);
+  const store = useComposerDraftStore.getState();
+  const sameDraft =
+    resolveComposerDraftKey(store, target) === resolveComposerDraftKey(store, thread);
+  const toComposer = sameDraft ? moving : moving - preparing.length;
+  const toThread = sameDraft ? moving : preparing.length;
   if (
-    moving > 0 &&
-    [target, thread].some(
-      (draft) => countDraftAttachments(draft) + moving > PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-    )
+    (toComposer > 0 &&
+      countDraftAttachments(target) + toComposer > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) ||
+    (toThread > 0 && countDraftAttachments(thread) + toThread > PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
   ) {
     return null;
   }
-  const preparing = getPreparingComposerImages(key);
   movePreparingComposerImagesToThread(key, thread);
   clearQuestionAttachmentPreparation(key);
-  const moved = useComposerDraftStore.getState().moveAttachments(key, target);
+  const moved = store.moveAttachments(key, target);
   return [...moved, ...preparing.map(({ id }) => id)];
 }
 
