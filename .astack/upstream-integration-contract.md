@@ -116,3 +116,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SELECT] A range cannot restore a thread removed from the selection through its anchor.
 
 [criterion:SYNC-ORIGIN] Do not transfer a parent handoff to a new child.
+
+[criterion:SYNC-WORKSPACE-SEARCH] Find whole words across preview boundaries. Preserve case rules and omit large files while the index loads.

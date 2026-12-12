@@ -3986,6 +3986,14 @@
     {
       "path": "apps/web/src/hooks/useMediaQuery.browser.test.tsx",
       "obligation": "SYNC-POPOUT"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+      "obligation": "SYNC-WORKSPACE-SEARCH"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+      "obligation": "SYNC-WORKSPACE-SEARCH"
     }
   ],
   "domain": {
@@ -4090,7 +4098,8 @@
         "SYNC-HANDOFF-GIT",
         "SYNC-RESULT",
         "SYNC-SELECT",
-        "SYNC-ORIGIN"
+        "SYNC-ORIGIN",
+        "SYNC-WORKSPACE-SEARCH"
       ]
     }
   },

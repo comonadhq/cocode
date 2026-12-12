@@ -165,7 +165,8 @@
     "apps/web/src/threadSelectionStore.test.ts",
     "apps/web/src/lib/toolCallDiff.test.ts",
     "packages/client-runtime/src/issueSelection.test.ts",
-    "apps/web/src/hooks/useMediaQuery.browser.test.tsx"
+    "apps/web/src/hooks/useMediaQuery.browser.test.tsx",
+    "apps/server/src/workspace/WorkspaceSearchIndex.test.ts"
   ],
   "links": [
     {
@@ -645,6 +646,10 @@
     {
       "criterion": "SYNC-ORIGIN",
       "controls": ["sync-origin-53532"]
+    },
+    {
+      "criterion": "SYNC-WORKSPACE-SEARCH",
+      "controls": ["sync-workspace-search-50252"]
     }
   ]
 }
