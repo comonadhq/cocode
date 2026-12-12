@@ -3210,6 +3210,14 @@
     {
       "path": "apps/web/src/lib/openPullRequestLink.ts",
       "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCheckpoints.test.ts",
+      "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCheckpoints.ts",
+      "obligation": "SYNC-DIFF"
     }
   ],
   "domain": {

@@ -94,7 +94,8 @@
     "packages/contracts/src/keybindings.test.ts",
     "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts",
     "apps/web/src/components/chat/assistantCitationCommentActions.test.ts",
-    "apps/mobile/src/features/review/reviewModel.test.ts"
+    "apps/mobile/src/features/review/reviewModel.test.ts",
+    "packages/client-runtime/src/state/threadCheckpoints.test.ts"
   ],
   "links": [
     {
@@ -391,7 +392,7 @@
     },
     {
       "criterion": "SYNC-DIFF",
-      "controls": ["sync-diff-53158"]
+      "controls": ["sync-diff-53158", "sync-diff-51090"]
     }
   ]
 }
