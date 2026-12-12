@@ -108,6 +108,9 @@ const TABLE_SCOPE = new Set(["table", ...TABLE_SECTIONS, "tr"]);
 
 const HEADING = /^h[1-6]$/;
 
+const RUBY_READINGS = new Set(["rb", "rp", "rt"]);
+const RUBY_PARTS = new Set([...RUBY_READINGS, "rtc"]);
+
 type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 
 const decoder = new TextDecoder();
@@ -244,6 +247,18 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
           stack.length = index;
           break;
         }
+      }
+    }
+    if (
+      !inSvg &&
+      RUBY_PARTS.has(tagName) &&
+      stack.some((node) => node.type === "element" && node.tagName === "ruby")
+    ) {
+      const parts = tagName === "rb" || tagName === "rtc" ? RUBY_PARTS : RUBY_READINGS;
+      let current = stack.at(-1);
+      while (current?.type === "element" && parts.has(current.tagName)) {
+        stack.pop();
+        current = stack.at(-1);
       }
     }
     if (!inSvg && CLOSES_PARAGRAPH.has(tagName)) {
