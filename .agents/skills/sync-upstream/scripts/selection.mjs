@@ -150,8 +150,20 @@ export function bindParts(history, pins, split) {
   return split.map((part) => bind(part.key));
 }
 
+export function selectionDigest(decisions) {
+  const choices = indexParts(decisions);
+  const entries = [];
+  for (const key of [...choices.keys()].sort()) {
+    const choice = choices.get(key);
+    checkDecision(choice);
+    entries.push([key, choice.input, choice.kind, choice.requires]);
+  }
+  return digest(JSON.stringify(entries));
+}
+
 export function recordShipment(parts, decisions, release, receipts) {
   const accepted = selectParts(parts, decisions);
+  if (selectionDigest(decisions) !== release.selection) throw new Error("selection changed");
   if (resumeRelease(release, receipts).length) throw new Error("incomplete release");
   const included = new Set(accepted.map((part) => part.key));
   return decisions.map((choice) =>
@@ -254,6 +266,7 @@ export function remainingParts(record) {
 
 export function resumeRelease(release, receipts) {
   if (
+    !fingerprint.test(release.selection) ||
     !revision.test(release.tree) ||
     !revision.test(release.commit) ||
     !/^v\d+\.\d+\.\d+$/u.test(release.version)
@@ -278,6 +291,7 @@ export function resumeRelease(release, receipts) {
     const commit = followUp ? release.followUpCommit : release.commit;
     const tree = followUp ? release.followUpTree : release.tree;
     if (
+      receipt.selection !== release.selection ||
       receipt.commit !== commit ||
       receipt.version !== release.version ||
       receipt.tree !== tree ||

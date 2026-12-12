@@ -73,7 +73,9 @@ Report counts, missing evidence, measured changes and remaining parts. Keep inco
 
 ## Release and resume
 
-Present the candidate tree, commit, version, native fingerprint, rollback evidence and production effects.
+Before approval, run `selectParts(parts, decisions)`. Record `selectionDigest(decisions)` as `release.selection`.
+Present this digest with the candidate tree, commit, version, native fingerprint, rollback evidence and production effects.
+If a decision changes, verify the new candidate and obtain approval for its selection before publication.
 Follow the current grants for a PR, merge, hosted changes and release. A merge can deploy the relay and an iOS update.
 Installed servers also read the [model catalog](../../../apps/server/src/provider/ModelManifest.ts) from main.
 Verify those results before issuing one release trigger. Check the merge tree against the approved tree.
@@ -81,7 +83,8 @@ Read every channel's remote state before retrying work. A lost local receipt doe
 
 Use `resumeRelease(release, receipts)` to find missing evidence. The result lists outstanding checks, never commands to repeat.
 Use the approved `tree`, published `commit`, `version` and a map of SHA-256 `artifacts` by channel.
-Bind each receipt to those values with `channel`, `artifact` and `run`. Verify fingerprints, digests and run identities independently.
+Bind each receipt to those values with `selection`, `channel`, `artifact` and `run`.
+Copy `selection` from the approved release record. Verify fingerprints, digests and run identities independently.
 Use the digest of the recorded workflow result for a deliberate skip or a verification job.
 Compare the SHA-256 of the published model manifest with the approved file. Record this check as `modelCatalog`.
 Check the previous host with a warm cache, a fresh download and the bundled fallback.

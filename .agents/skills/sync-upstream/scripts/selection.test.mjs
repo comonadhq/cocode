@@ -7,6 +7,7 @@ import * as TestRunner from "vite-plus/test";
 import {
   readRange,
   selectParts,
+  selectionDigest,
   resumeRelease,
   remainingParts,
   saveRecord,
@@ -203,6 +204,7 @@ const channels = [
   "finalization",
 ];
 const release = {
+  selection: selectionDigest(choices),
   commit: first,
   tree: second,
   version: "v1.2.3",
@@ -212,6 +214,7 @@ const receipts = channels.map((channel) => ({
   commit: first,
   tree: second,
   version: release.version,
+  selection: release.selection,
   channel,
   artifact: digest(channel),
   run: "run-" + channel,
@@ -355,7 +358,23 @@ TestRunner.test(
       () => resumeRelease(final, [...receipts, { ...checks[0], artifact: digest("modelCatalog") }]),
       /mismatch/,
     );
+    const revised = [choices[0], decision(nitro, "adapt"), choices[2]];
+    NodeAssert.throws(() => recordShipment(parts, revised, release, receipts), /selection/);
+    NodeAssert.throws(
+      () =>
+        recordShipment(
+          parts,
+          revised,
+          { ...release, selection: selectionDigest(revised) },
+          receipts,
+        ),
+      /receipt mismatch/,
+    );
     const saved = recordShipment(parts, choices, release, receipts);
+    NodeAssert.deepEqual(
+      recordShipment(parts, saved.toReversed(), release, receipts),
+      saved.toReversed(),
+    );
     NodeAssert.equal(saved[0].shippedIn, first);
     NodeAssert.equal(saved[1].shippedIn, undefined);
     NodeAssert.deepEqual(remainingParts(saved), []);
