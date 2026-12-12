@@ -2063,6 +2063,20 @@ it.layer(
     }),
   );
 
+  it.effect(
+    "[control:sync-shell-state-52317] gives terminal shells a UTF-8 character locale when the server has none",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: { PATH: "/usr/bin:/bin", TEST_TERMINAL_KEEP: "keep-me" },
+        });
+        yield* manager.open(openInput());
+        const env = ptyAdapter.spawnInputs[0]?.env;
+        const characterLocale = env?.LC_ALL || env?.LC_CTYPE || env?.LANG;
+        expect(characterLocale).toBe("en_US.UTF-8");
+      }).pipe(Effect.provide(layerWithHostPlatform("darwin"))),
+  );
+
   it.effect("strips AppImage runtime env from terminal sessions", () =>
     Effect.gen(function* () {
       const appDir = "/tmp/.mount_CoCodeabc123";

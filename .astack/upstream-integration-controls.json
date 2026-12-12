@@ -724,7 +724,7 @@
     },
     {
       "criterion": "SYNC-SHELL-STATE",
-      "controls": ["sync-shell-state-50597"]
+      "controls": ["sync-shell-state-50597", "sync-shell-state-52317"]
     }
   ]
 }
