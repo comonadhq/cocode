@@ -180,7 +180,8 @@
     "packages/client-runtime/src/work-log/commandLabel.test.ts",
     "packages/shared/src/markdownLinks.test.ts",
     "packages/provider-core/src/server/failure.test.ts",
-    "apps/web/src/composer-list-continuation.test.ts"
+    "apps/web/src/composer-list-continuation.test.ts",
+    "apps/server/src/terminal/Manager.test.ts"
   ],
   "links": [
     {
@@ -720,6 +721,10 @@
     {
       "criterion": "SYNC-POLICY-ERROR",
       "controls": ["sync-policy-error-53854"]
+    },
+    {
+      "criterion": "SYNC-SHELL-STATE",
+      "controls": ["sync-shell-state-50597"]
     }
   ]
 }

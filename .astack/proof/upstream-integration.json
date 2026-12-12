@@ -4118,6 +4118,10 @@
     {
       "path": "apps/web/src/composer-list-continuation.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/server/src/terminal/Manager.test.ts",
+      "obligation": "SYNC-SHELL-STATE"
     }
   ],
   "domain": {
@@ -4226,7 +4230,8 @@
         "SYNC-WORKSPACE-SEARCH",
         "SYNC-CLEANUP",
         "SYNC-WEB-LINK",
-        "SYNC-POLICY-ERROR"
+        "SYNC-POLICY-ERROR",
+        "SYNC-SHELL-STATE"
       ]
     }
   },

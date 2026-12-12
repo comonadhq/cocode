@@ -124,3 +124,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WEB-LINK] A link to an environment address must use its reachable host or fail if there is no route.
 
 [criterion:SYNC-POLICY-ERROR] Identify a managed permission restriction and suggest a permitted mode without changing the policy.
+
+[criterion:SYNC-SHELL-STATE] Preserve running nested shells on Windows. Use a UTF-8 character locale for a macOS terminal that lacks a locale.

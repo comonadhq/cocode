@@ -899,6 +899,7 @@ function deriveSubprocessInspectResult(
     ? terminalPid
     : (snapshot.childrenByParent.get(terminalPid) ?? []).find(
         (pid) =>
+          platform === "win32" ||
           shellName === null ||
           commandName(pid) !== shellName ||
           (snapshot.childrenByParent.get(pid)?.length ?? 0) > 0 ||
