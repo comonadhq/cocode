@@ -5170,7 +5170,8 @@
         "SYNC-TEAR-STORAGE",
         "SYNC-TEAR-OUTPUT",
         "SYNC-TEAR-GUESTS",
-        "SYNC-TEAR-CLOSE"
+        "SYNC-TEAR-CLOSE",
+        "SYNC-FIX-53150"
       ]
     }
   },

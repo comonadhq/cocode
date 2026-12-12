@@ -1394,6 +1394,10 @@
     {
       "criterion": "SYNC-TEAR-CLOSE",
       "controls": ["sync-tear-close"]
+    },
+    {
+      "criterion": "SYNC-FIX-53150",
+      "controls": ["sync-fix-53150"]
     }
   ]
 }
