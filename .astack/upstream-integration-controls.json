@@ -634,6 +634,10 @@
     {
       "criterion": "SYNC-SELECT",
       "controls": ["sync-select-51936"]
+    },
+    {
+      "criterion": "SYNC-ORIGIN",
+      "controls": ["sync-origin-53532"]
     }
   ]
 }

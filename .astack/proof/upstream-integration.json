@@ -3970,6 +3970,10 @@
     {
       "path": "apps/web/src/lib/toolCallDiff.ts",
       "obligation": "SYNC-DIFF"
+    },
+    {
+      "path": "packages/provider-core/src/server/subagentProjection.ts",
+      "obligation": "SYNC-ORIGIN"
     }
   ],
   "domain": {
@@ -4073,7 +4077,8 @@
         "SYNC-CLOUD-DEVICE",
         "SYNC-HANDOFF-GIT",
         "SYNC-RESULT",
-        "SYNC-SELECT"
+        "SYNC-SELECT",
+        "SYNC-ORIGIN"
       ]
     }
   },

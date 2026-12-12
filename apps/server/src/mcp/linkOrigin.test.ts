@@ -489,7 +489,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       }),
   );
 
-  it.effect("is stamped, and so is the work it derives", () =>
+  it.effect("[control:sync-origin-53532] is stamped, and so is the work it derives", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const launched = yield* launch(laptop, "Started from the laptop");
@@ -505,7 +505,16 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         Effect.flatMap((threads) => threads.getThreadProjection(launched)),
       )).thread;
       const child = makeSubagentChildThread({
-        parentThread: thread,
+        parentThread: {
+          ...thread,
+          handoff: {
+            state: "failed",
+            handoffId: "handoff:parent",
+            environmentId: EnvironmentId.make("environment-box"),
+            label: "Box",
+            lastError: "The project folder is not a Git checkout with a commit.",
+          },
+        },
         childThreadId: ThreadId.make("thread:child"),
         parentNodeId: NodeId.make("node:child"),
         activeProviderThreadId: null,
@@ -517,6 +526,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         creationSource: "mcp",
       });
       assert.deepEqual(child.linkOrigin, shell?.linkOrigin);
+      assert.isUndefined(child.handoff);
       const fork = yield* ThreadForkService.ThreadForkServiceV2.pipe(
         Effect.flatMap((forks) =>
           forks.plan({

@@ -114,3 +114,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-RESULT] Retain a reported command failure at the end of long output.
 
 [criterion:SYNC-SELECT] A range cannot restore a thread removed from the selection through its anchor.
+
+[criterion:SYNC-ORIGIN] Do not transfer a parent handoff to a new child.
