@@ -46,3 +46,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PAIR] An approved device can explicitly pair with a compatible host. Route removal and account changes cannot revive a saved session.
 
 [criterion:SYNC-IOS-FILTER] Filters keep separate projects and machine identities, including older environments.
+
+[criterion:SYNC-IOS-CAMERA] The active composer owns the permission request, capture and draft copy. Cancellation releases the camera.

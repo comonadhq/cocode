@@ -102,6 +102,7 @@ import {
   pickComposerFiles,
   pickComposerImages,
   pickComposerMedia,
+  requestComposerCameraAccess,
   removePersistedComposerAttachmentFile,
 } from "./composerImages";
 import { isForegroundHandoffActive } from "./foreground-handoff";
@@ -144,6 +145,43 @@ describe("composer file attachments", () => {
     });
     imageFiles.clear();
     sizeOtherFilesAs(42);
+  });
+
+  it("[control:sync-ios-camera] asks for camera access only while the composer is active and iOS permits a prompt", async () => {
+    const denied = { granted: false, canAskAgain: false };
+    const prompt = { granted: false, canAskAgain: true };
+    const granted = { granted: true, canAskAgain: true };
+    const camera = {
+      getCameraPermissionsAsync: vi.fn(async () => prompt),
+      requestCameraPermissionsAsync: vi.fn(async () => granted),
+    };
+    expect(await requestComposerCameraAccess(camera, () => false)).toBe("cancelled");
+    camera.getCameraPermissionsAsync.mockResolvedValueOnce(denied);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("settings");
+    camera.getCameraPermissionsAsync.mockResolvedValueOnce(granted);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("granted");
+    expect(camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("granted");
+    camera.requestCameraPermissionsAsync.mockResolvedValueOnce(denied);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("settings");
+    expect(camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases the foreground handoff on camera cancellation and failure", async () => {
+    const takePhoto = vi.fn(async () => {
+      expect(isForegroundHandoffActive()).toBe(true);
+      return null;
+    });
+    const input = { existingCount: 0, source: { takePhoto } };
+    expect(await pickComposerMedia(input)).toEqual({ attachments: [], error: null });
+    expect(isForegroundHandoffActive()).toBe(false);
+    takePhoto.mockRejectedValueOnce(new Error("capture failed"));
+    expect(await pickComposerMedia(input)).toEqual({
+      attachments: [],
+      error: "Could not open the camera.",
+    });
+    expect(isForegroundHandoffActive()).toBe(false);
+    expect(mocks.pickMedia).not.toHaveBeenCalled();
   });
 
   describe("photo library image conversion", () => {
@@ -193,6 +231,25 @@ describe("composer file attachments", () => {
         };
         return context;
       });
+    });
+
+    it("keeps only the draft copy and deletes a photo if the selection goes stale", async () => {
+      const uri = "file:///cache/capture.jpg";
+      const takePhoto = async () => ({
+        canceled: false as const,
+        assets: [{ ...photo, uri, fileName: "photo.jpg", mimeType: "image/jpeg" }],
+      });
+      const input = { existingCount: 0, source: { takePhoto } };
+      imageFiles.set(uri, rendered.base64);
+      expect(await pickComposerMedia({ ...input, acceptSelection: () => false })).toEqual({
+        attachments: [],
+        error: null,
+      });
+      expect(mocks.copy).not.toHaveBeenCalled();
+      const result = await pickComposerImages(input);
+      expect(result.images.map((image) => image.fileUri)).toEqual([STORED + "-photo.jpg"]);
+      expect(imageFiles.get(STORED + "-photo.jpg")).toBe(rendered.base64);
+      expect(mocks.delete.mock.calls).toEqual([[uri], [uri]]);
     });
 
     it.each(["image/heic"])(

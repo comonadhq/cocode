@@ -2106,6 +2106,18 @@
     {
       "path": "apps/mobile/src/features/layout/workspace/workspace-list-header-items.ts",
       "obligation": "SYNC-IOS-FILTER"
+    },
+    {
+      "path": "apps/mobile/app.config.ts",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerFiles.test.ts",
+      "obligation": "SYNC-IOS-CAMERA"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.ts",
+      "obligation": "SYNC-IOS-CAMERA"
     }
   ],
   "domain": {
@@ -2175,7 +2187,8 @@
         "SYNC-UPLOAD",
         "SYNC-WAIT",
         "SYNC-PAIR",
-        "SYNC-IOS-FILTER"
+        "SYNC-IOS-FILTER",
+        "SYNC-IOS-CAMERA"
       ]
     }
   },

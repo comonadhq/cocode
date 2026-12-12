@@ -49,7 +49,8 @@
     "packages/client-runtime/src/connection/registry.test.ts",
     "packages/client-runtime/src/authorization/layer.test.ts",
     "packages/client-runtime/src/issueList.test.ts",
-    "apps/mobile/src/features/home/home-list-filter-menu.test.ts"
+    "apps/mobile/src/features/home/home-list-filter-menu.test.ts",
+    "apps/mobile/src/lib/composerFiles.test.ts"
   ],
   "links": [
     {
@@ -227,6 +228,10 @@
     {
       "criterion": "SYNC-IOS-FILTER",
       "controls": ["sync-ios-project", "sync-ios-icon"]
+    },
+    {
+      "criterion": "SYNC-IOS-CAMERA",
+      "controls": ["sync-ios-camera", "sync-picker-cache"]
     }
   ]
 }
