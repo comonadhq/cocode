@@ -308,3 +308,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49962] Collect linked turns beyond the recent run list.
 
 [criterion:SYNC-FIX-53072] Apply the workflow retry policy to thrown errors.
+
+[criterion:SYNC-FIX-50668] Keep whole characters in saved workflow text.
