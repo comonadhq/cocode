@@ -560,12 +560,15 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     }),
   };
 
-  const startUsageCheck = Effect.fn("startUsageCheck")(function* (allow?: boolean) {
+  const startUsageCheck = Effect.fn("startUsageCheck")(function* (
+    options: {
+      readonly usageAccess?: Effect.Effect<boolean>;
+      readonly config?: Partial<AntigravitySettings>;
+    } = {},
+  ) {
     const ready = yield* Deferred.make<void>();
     const host = yield* ProviderHost.ProviderHost;
-    const h = yield* makeHarness(
-      allow === undefined ? {} : { usageAccess: Effect.succeed(allow) },
-    ).pipe(
+    const h = yield* makeHarness(options).pipe(
       Effect.provideService(ProviderHost.ProviderHost, {
         ...host,
         awaitServerReady: Deferred.await(ready),
@@ -590,7 +593,9 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     "[control:sync-agy-usage] reads limits with `agy usage` in a private home once usage access is allowed",
     () =>
       Effect.gen(function* () {
-        const { h, usageHome, snapshot } = yield* startUsageCheck(true);
+        const { h, usageHome, snapshot } = yield* startUsageCheck({
+          usageAccess: Effect.succeed(true),
+        });
         expect(snapshot?.usageLimits?.windows).toEqual([
           {
             id: "gemini-5h",
@@ -613,6 +618,24 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             h.path.join(usageHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
           ),
         ).toBe(false);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "[control:sync-agy-key-limits] reports unsupported API key limits without a request for usage access",
+    () =>
+      Effect.gen(function* () {
+        const { h, usageHome, snapshot } = yield* startUsageCheck({
+          config: { authMethod: "gemini-api-key", apiKey: "test-key" },
+          usageAccess: Effect.succeed(false),
+        });
+        expect(snapshot?.usageLimits).toEqual({
+          checkedAt: expect.any(String),
+          windows: [],
+          unavailable: { reason: "unsupported" },
+        });
+        expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+        expect(yield* h.fs.exists(usageHome)).toBe(false);
       }),
   );
 

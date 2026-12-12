@@ -25,6 +25,7 @@ import {
 } from "@cocode/provider-core/server/usageLimits";
 
 import {
+  antigravityAuthUsesBrowser,
   antigravityUsageEnvironment,
   resolveAntigravityCaBundle,
 } from "./antigravityAuthSupport.ts";
@@ -140,7 +141,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
 
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+    if (!antigravityAuthUsesBrowser(input.authMethod)) {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
     if (!(yield* fs.exists(tokenPath))) {

@@ -1083,7 +1083,9 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       probe,
-      probeUsage: withUsageAccess(usageAccess, usage.probe),
+      probeUsage: antigravityAuthUsesBrowser(auth.authMethod)
+        ? withUsageAccess(usageAccess, usage.probe)
+        : usage.probe,
       clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),

@@ -1244,6 +1244,10 @@
     {
       "criterion": "SYNC-FIND-53478",
       "controls": ["sync-find-53478-offsets", "sync-find-53478-citation", "sync-find-53478"]
+    },
+    {
+      "criterion": "SYNC-USAGE-PROFILE",
+      "controls": ["sync-agy-key-limits"]
     }
   ]
 }

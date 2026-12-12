@@ -288,3 +288,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIND-51477] Select the full search phrase across spaces.
 
 [criterion:SYNC-FIND-53478] Distinguish file citations in footnotes.
+
+[criterion:SYNC-USAGE-PROFILE] Request usage access only for sign-ins that support quota reads.
