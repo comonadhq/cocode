@@ -15,3 +15,10 @@ export function retainedModelWhileProviderLocked(
   if (entry.driverKind === "opencode" || entry.driverKind === "antigravity") return undefined;
   return entry.models.find((candidate) => candidate.slug === model) ?? { slug: model, name: model };
 }
+
+export function canAddProviderFromPicker(
+  canManageProviders: boolean,
+  allowedDrivers: ReadonlyArray<ProviderDriverKind> | undefined,
+) {
+  return canManageProviders && allowedDrivers?.length !== 0;
+}

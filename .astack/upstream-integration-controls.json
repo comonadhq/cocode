@@ -81,7 +81,8 @@
     "apps/web/src/onboarding/welcomeSetup.logic.test.ts",
     "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
     "apps/web/src/onboarding/firstRun.logic.test.ts",
-    "apps/web/src/localApi.test.ts"
+    "apps/web/src/localApi.test.ts",
+    "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts"
   ],
   "links": [
     {
@@ -350,7 +351,12 @@
     },
     {
       "criterion": "SYNC-WELCOME",
-      "controls": ["sync-welcome-49783", "sync-welcome-53637", "sync-welcome-51777"]
+      "controls": [
+        "sync-welcome-49783",
+        "sync-welcome-53637",
+        "sync-welcome-51777",
+        "sync-welcome-51065"
+      ]
     }
   ]
 }

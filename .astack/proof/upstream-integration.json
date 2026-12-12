@@ -3078,6 +3078,30 @@
     {
       "path": "apps/web/src/localApi.ts",
       "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerAddProviderDialog.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerControlsBar.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelPickerSidebar.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderModelPicker.logic.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderModelPicker.tsx",
+      "obligation": "SYNC-WELCOME"
     }
   ],
   "domain": {

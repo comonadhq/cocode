@@ -365,6 +365,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Right at the end of the search text moves into the popup's effort column. */
   onFocusEffort?: () => void;
   listFooter?: ReactNode;
+  onAddProvider?: () => void;
 }) {
   const {
     searchInputRef,
@@ -974,6 +975,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
             showFavorites
+            {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
               ? {
