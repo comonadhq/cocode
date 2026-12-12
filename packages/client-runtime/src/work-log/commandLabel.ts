@@ -1137,9 +1137,10 @@ function windowsShellPayloadProgramName(
 
   if (shell === "cmd" || shell === "cmd.exe") {
     for (let index = start; index < tokens.length; index += 1) {
-      const option = tokens[index]!.toLowerCase();
-      if (option !== "/c" && option !== "/k") continue;
-      const raw = textAfter(index);
+      const option = tokens[index];
+      if (!option || !/^\/[ck]/iu.test(option)) continue;
+      const attached = option.length > 2;
+      const raw = attached ? textAfter(index - 1).slice(2) : textAfter(index);
       const lastQuote = raw.lastIndexOf('"');
       if (raw.startsWith('""') && lastQuote > 1) {
         const payload = raw.slice(1, lastQuote) + raw.slice(lastQuote + 1);
@@ -1147,7 +1148,7 @@ function windowsShellPayloadProgramName(
       }
       return {
         matched: true,
-        program: parsePayload(index + 1),
+        program: attached ? parsePayload(index, option.slice(2)) : parsePayload(index + 1),
       };
     }
     return { matched: false, program: null };
@@ -1771,22 +1772,30 @@ function withoutShellWrapper(command: string): string {
     tokens = tokenizeShellCommand(trimmed);
     if (!tokens || tokens[0]?.split(/[\\/]/u).at(-1)?.toLowerCase() !== executable) return trimmed;
   }
-  const scriptIndex = SHELL_PROGRAMS.has(program)
+  const argument = SHELL_PROGRAMS.has(program)
     ? shellCommandArgumentIndex(program, tokens, 1)
     : WINDOWS_SHELL_PROGRAMS.has(executable)
-      ? windowsShellScriptIndex(program, tokens)
+      ? windowsShellScriptArgument(program, tokens)
       : null;
   // Positional arguments can affect the script; keep those invocations intact.
-  if (scriptIndex === null || scriptIndex !== tokens.length - 1) return trimmed;
-  return tokens[scriptIndex]?.trim() || trimmed;
+  if (argument === null) return trimmed;
+  const { index, offset } =
+    typeof argument === "number" ? { index: argument, offset: 0 } : argument;
+  return index === tokens.length - 1 ? tokens[index]?.slice(offset).trim() || trimmed : trimmed;
 }
 
-function windowsShellScriptIndex(shell: string, tokens: ReadonlyArray<string>): number | null {
+type ShellScriptArgument = number | { readonly index: number; readonly offset: number };
+
+function windowsShellScriptArgument(
+  shell: string,
+  tokens: ReadonlyArray<string>,
+): ShellScriptArgument | null {
   for (let index = 1; index < tokens.length; index += 1) {
     const option = tokens[index]!.toLowerCase();
     if (shell === "cmd") {
       if (option === "/c") return index + 1;
-      if (!option.startsWith("/")) return null;
+      if (option.startsWith("/c")) return { index, offset: 2 };
+      if (option.startsWith("/k") || !option.startsWith("/")) return null;
       continue;
     }
     const parameter = powerShellParameter(option);
