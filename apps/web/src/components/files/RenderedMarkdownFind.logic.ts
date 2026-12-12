@@ -22,9 +22,10 @@ export const findCountAt = (search: FindSearch, row: number) => knownCountAt(sea
 
 function firstMatchFrom(search: FindSearch, from: FindMatch, rowCount: number): FindMatch | null {
   if (rowCount === 0) return null;
+  const start = from.row < rowCount ? from : { row: 0, occurrence: 0 };
   for (let step = 0; step <= rowCount; step++) {
-    const row = (from.row + step) % rowCount;
-    const occurrence = step === 0 && from.row < rowCount ? from.occurrence : 0;
+    const row = (start.row + step) % rowCount;
+    const occurrence = step === 0 ? start.occurrence : 0;
     if (occurrence < findCountAt(search, row)) return { row, occurrence };
   }
   return null;
@@ -60,7 +61,7 @@ export function withActiveFindMatch(
     return counted ? { ...search, active: firstMatchFrom(search, from, rowCount) } : search;
   }
   const count = active.row < rowCount ? knownCountAt(search, active.row) : 0;
-  if (count === undefined || active.occurrence < count) return search;
+  if (count === undefined || active.occurrence < count || (count === 0 && !counted)) return search;
   return {
     ...search,
     active:
