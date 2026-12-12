@@ -384,6 +384,10 @@ function buildWholeWordRegex(searchQuery: string): string {
 
 const FFF_LINE_PREVIEW_BYTES = 512;
 
+function mayHaveMoreLineContent(line: string): boolean {
+  return Buffer.byteLength(line) > FFF_LINE_PREVIEW_BYTES - 4;
+}
+
 // The JS word check decides, on every hit in the line.
 function findWordRanges(
   line: string,
@@ -417,10 +421,11 @@ const readRawLinesForMatches = Effect.fn("WorkspaceSearchIndex.readRawLinesForMa
   cwd: string,
   path: Path.Path,
   items: ReadonlyArray<GrepMatch>,
+  byteLimit = FFF_LINE_PREVIEW_BYTES,
 ) {
   return yield* Effect.promise(async (signal) => {
     const rawLines = new Map<GrepMatch, Buffer>();
-    const buffer = Buffer.allocUnsafe(CONTENT_LINE_MAX_LENGTH);
+    const buffer = Buffer.allocUnsafe(byteLimit);
     for (const [relativePath, fileMatches] of Map.groupBy(items, (match) => match.relativePath)) {
       if (signal.aborted) break;
       try {
@@ -445,8 +450,11 @@ const readRawLinesForMatches = Effect.fn("WorkspaceSearchIndex.readRawLinesForMa
             let raw = lf === -1 ? slice : slice.subarray(0, lf);
             if (atLineEnd) while (raw.at(-1) === 0x0d) raw = raw.subarray(0, -1);
             const decoded = raw.toString("utf8");
+            const mayBeTruncated = !atLineEnd || byteLimit > FFF_LINE_PREVIEW_BYTES;
             if (
-              (atLineEnd ? decoded === match.lineContent : decoded.startsWith(match.lineContent)) &&
+              (mayBeTruncated
+                ? decoded.startsWith(match.lineContent)
+                : decoded === match.lineContent) &&
               match.matchRanges.every(([, end]) => end <= raw.length)
             ) {
               rawLines.set(match, Buffer.from(raw));
@@ -1825,14 +1833,36 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           : mapContentMatchRanges(match.lineContent, match.matchRanges, rawLines?.get(match))
         ).filter((range) => !input.wholeWord || isWholeWordRange(match.lineContent, range)),
       }));
+      if (input.wholeWord) {
+        const edgeMatches = hits.filter(
+          ({ match, matchRanges }) =>
+            mayHaveMoreLineContent(match.lineContent) &&
+            matchRanges.some((range) => range.end === match.lineContent.length),
+        );
+        if (edgeMatches.length > 0) {
+          const extendedLines = yield* readRawLinesForMatches(
+            cwd,
+            path,
+            edgeMatches.map(({ match }) => match),
+            FFF_LINE_PREVIEW_BYTES + 4,
+          );
+          for (const hit of edgeMatches) {
+            const line = extendedLines.get(hit.match)?.toString("utf8");
+            hit.matchRanges = hit.matchRanges.filter(
+              (range) =>
+                range.end < hit.match.lineContent.length ||
+                (line !== undefined && isWholeWordRange(line, range)),
+            );
+          }
+        }
+      }
       const confirmedLines = new Set<string>();
       if (
         input.wholeWord &&
         result.regexFallbackError === undefined &&
         hits.some(
           ({ match, matchRanges }) =>
-            matchRanges.length === 0 &&
-            Buffer.byteLength(match.lineContent) > FFF_LINE_PREVIEW_BYTES - 4,
+            matchRanges.length === 0 && mayHaveMoreLineContent(match.lineContent),
         )
       ) {
         const confirmationQuery =
