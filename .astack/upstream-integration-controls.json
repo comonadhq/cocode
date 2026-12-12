@@ -205,7 +205,8 @@
     "packages/provider-acp/src/server/elicitationForm.test.ts",
     "apps/web/src/components/settings/settingsScopeAxis.test.ts",
     "apps/web/src/lib/diffRendering.test.ts",
-    "apps/server/src/environment/ServerEnvironmentLabel.test.ts"
+    "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
+    "packages/provider-core/src/server/textGenerationUtils.test.ts"
   ],
   "links": [
     {
@@ -686,7 +687,8 @@
         "sync-text-50428",
         "sync-text-50461",
         "sync-text-52523",
-        "sync-text-50765"
+        "sync-text-50765",
+        "sync-text-52450"
       ]
     },
     {

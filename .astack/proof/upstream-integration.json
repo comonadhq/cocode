@@ -4314,6 +4314,14 @@
     {
       "path": "apps/server/src/speech/customWords.ts",
       "obligation": "SYNC-VOICE"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationUtils.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationUtils.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
