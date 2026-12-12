@@ -250,7 +250,8 @@
     "apps/server/src/ws.test.ts",
     "apps/server/src/project/ProjectCloneTracker.test.ts",
     "apps/web/src/state/server.test.ts",
-    "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts"
+    "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
+    "apps/server/src/project/ProjectFaviconResolver.test.ts"
   ],
   "links": [
     {
@@ -1174,6 +1175,10 @@
     {
       "criterion": "SYNC-GENERATION-REASON",
       "controls": ["sync-fix-53277"]
+    },
+    {
+      "criterion": "SYNC-PROJECT-ICON",
+      "controls": ["sync-fix-52058"]
     }
   ]
 }

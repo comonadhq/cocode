@@ -4742,6 +4742,14 @@
     {
       "path": "packages/provider-opencode/src/server/v2/textGeneration.ts",
       "obligation": "SYNC-GENERATION-REASON"
+    },
+    {
+      "path": "apps/server/src/project/ProjectFaviconResolver.test.ts",
+      "obligation": "SYNC-PROJECT-ICON"
+    },
+    {
+      "path": "apps/server/src/project/ProjectFaviconResolver.ts",
+      "obligation": "SYNC-PROJECT-ICON"
     }
   ],
   "domain": {
@@ -4919,7 +4927,8 @@
         "SYNC-LOCAL-KEYS",
         "SYNC-SHEET-ROWS",
         "SYNC-PR-TRIGGER",
-        "SYNC-GENERATION-REASON"
+        "SYNC-GENERATION-REASON",
+        "SYNC-PROJECT-ICON"
       ]
     }
   },

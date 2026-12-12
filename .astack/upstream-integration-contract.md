@@ -262,3 +262,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PR-TRIGGER] Follow pull request pages for each active repository.
 
 [criterion:SYNC-GENERATION-REASON] Explain the reason for a failed text request.
+
+[criterion:SYNC-PROJECT-ICON] Resolve project icons under a Vite web root.
