@@ -33,6 +33,8 @@ interface ProviderSetupSectionProps {
   readonly enabled: boolean;
   readonly readOnly: boolean;
   readonly onEnable: () => void;
+  readonly displayName: string;
+  readonly managedRuntime?: boolean;
 }
 
 export function readAntigravityAuthMethod(config: unknown): AntigravityAuthMethod {
@@ -46,9 +48,10 @@ export function readAntigravityAuthMethod(config: unknown): AntigravityAuthMetho
 }
 
 export function ProviderSetupSection(props: ProviderSetupSectionProps) {
+  const name = props.displayName;
   return (
     <section
-      aria-label="Antigravity setup"
+      aria-label={`${name} setup`}
       className="@container/setup divide-y divide-border/50 text-xs [&_[data-slot=settings-row]]:rounded-none"
     >
       <SettingsRow
@@ -62,7 +65,7 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
             </span>
             {!props.enabled && !props.readOnly ? (
               <Button size="sm" variant="outline" onClick={props.onEnable}>
-                Enable Antigravity
+                {`Enable ${name}`}
               </Button>
             ) : null}
           </div>
@@ -72,8 +75,8 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
         <SettingsRow title="Setup unavailable" description="Provider setup is read-only." />
       ) : props.provider?.setup === undefined ? (
         <SettingsRow
-          title="Update required"
-          description="Update this environment to manage Antigravity."
+          title={`Update required`}
+          description={`Update this environment to manage ${name}.`}
         />
       ) : (
         <ProviderSetupActions
@@ -85,6 +88,8 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
           binaryPath={props.binaryPath}
           authMethod={props.authMethod ?? "oauth-personal"}
           enabled={props.enabled}
+          name={name}
+          managedRuntime={props.managedRuntime ?? false}
         />
       )}
     </section>
@@ -98,12 +103,16 @@ function ProviderSetupActions({
   provider,
   enabled,
   binaryPath,
+  name,
+  managedRuntime,
 }: Pick<
   ProviderSetupSectionProps,
   "environmentId" | "environmentLabel" | "instanceId" | "enabled" | "binaryPath"
 > & {
   readonly provider: ServerProvider;
   readonly authMethod: AntigravityAuthMethod;
+  readonly name: string;
+  readonly managedRuntime: boolean;
 }) {
   const target = { environmentId, input: { instanceId } };
   const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target));
@@ -133,19 +142,19 @@ function ProviderSetupActions({
   const actionsDisabled = pendingLabel !== null || queryError !== null;
   const installationStatusMessage =
     installation === null
-      ? "Checking the Antigravity runtime."
+      ? `Checking ${name}.`
       : installation?.phase === "downloading"
         ? `Downloading ${(installation.downloadedBytes / 1_000_000).toFixed(1)} MB${installation.totalBytes === null ? "" : ` of ${(installation.totalBytes / 1_000_000).toFixed(1)} MB`}.`
         : installation?.phase === "extracting"
-          ? "Extracting Antigravity."
+          ? `Extracting ${name}.`
           : installation?.phase === "verifying"
-            ? "Checking the downloaded runtime."
+            ? `Checking ${name}.`
             : installed
               ? "Installed."
               : usesCustomBinary
                 ? enabled
-                  ? "The configured Antigravity runtime is unavailable."
-                  : "The configured Antigravity runtime has not been checked."
+                  ? `The configured ${name} binary is unavailable.`
+                  : `The configured ${name} binary has not been checked.`
                 : installation?.totalBytes
                   ? `${Math.ceil(installation.totalBytes / 1_000_000)} MB download.`
                   : "Not installed.";
@@ -195,7 +204,7 @@ function ProviderSetupActions({
       <SettingsRow
         title="Runtime"
         className="@max-lg/setup:[&>div:first-child]:flex @max-lg/setup:[&>div:first-child]:items-stretch @max-lg/setup:[&>div:first-child]:gap-3"
-        description="Install and manage Antigravity."
+        description={`Install and manage ${name}.`}
         status={
           <div className="space-y-2">
             {usesCustomBinary ? (
@@ -220,7 +229,7 @@ function ProviderSetupActions({
               installation.totalBytes !== null &&
               installation.totalBytes > 0 ? (
                 <progress
-                  aria-label="Antigravity download"
+                  aria-label={`${name} download`}
                   // Forced-colors mode repaints the track and fill as Canvas, and
                   // appearance:auto cannot bring the native widget back: the
                   // preflight border reset marks every <progress> as author-styled,
@@ -255,7 +264,14 @@ function ProviderSetupActions({
                   >
                     Cancel installation
                   </Button>
-                ) : !installActive && provider.setup?.canInstall && !usesCustomBinary ? (
+                ) : !installActive &&
+                  provider.setup?.canInstall &&
+                  !usesCustomBinary &&
+                  (managedRuntime ||
+                    !installed ||
+                    (installation?.installedVersion &&
+                      provider.driver !== "claudeAgent" &&
+                      provider.driver !== "codex")) ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -267,13 +283,13 @@ function ProviderSetupActions({
                     {installation?.installedVersion
                       ? installation.version &&
                         installation.version !== installation.installedVersion
-                        ? "Update Antigravity"
-                        : "Reinstall Antigravity"
+                        ? `Update ${name}`
+                        : `Reinstall ${name}`
                       : installation?.phase === "failed" || installation?.phase === "cancelled"
                         ? "Retry installation"
                         : installed
-                          ? "Install managed runtime"
-                          : "Install Antigravity"}
+                          ? `Install managed runtime`
+                          : `Install ${name}`}
                   </Button>
                 ) : null}
               </div>

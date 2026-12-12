@@ -1,6 +1,6 @@
 # Claude
 
-CoCode drives your Claude Code installation, login, skills, and plugins. See [provider setup](./install.md#providers) for initial installation.
+CoCode drives your Claude Code installation, login, skills, and plugins. Select **Set up** for Claude Code on the [Welcome page](./welcome-page.md#agents). For remote sign-in, paste the code from Claude into CoCode.
 
 ## Multiple accounts and presets
 

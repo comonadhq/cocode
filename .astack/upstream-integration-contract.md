@@ -68,3 +68,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-DISK] Show each local disk once. Bound optional probes and keep the main storage sample available.
 
 [criterion:SYNC-SETUP] Install only with permission on the selected environment. Keep explicit paths, user consent and the current account.
+
+[criterion:SYNC-WELCOME] Welcome asks for approval before installing any missing CLI. A managed account retains its policy.

@@ -4,6 +4,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
+  AuthProvidersManageScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -381,7 +382,8 @@ function setup() {
 
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+  appAtomRegistry.set(requirePresent(state.config), {
+    environment: { platform: { os: "darwin" } },
     settings: { providerInstances: {} },
   });
   await using _screen = await mountWelcome({ findProjects: false });
@@ -464,7 +466,9 @@ it("checks an agent again once its install command finishes in the setup termina
   using _now = setup();
   appAtomRegistry.set(
     sessionAtom(primaryId),
-    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
+    AsyncResult.success(
+      session([AuthOrchestrationOperateScope, AuthTerminalOperateScope, AuthProvidersManageScope]),
+    ),
   );
   appAtomRegistry.set(requirePresent(state.config), {
     cwd: "/Users/dev",
@@ -476,8 +480,10 @@ it("checks an agent again once its install command finishes in the setup termina
     { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
   ]);
   await using _screen = await mountWelcome();
-  await vi.waitFor(() => button("Install"));
-  await click("Install");
+  await vi.waitFor(() => button("Set up"));
+  await click("Set up");
+  expect(state.writeTerminal).not.toHaveBeenCalled();
+  await click("Open terminal");
   await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
   const { terminalId } = requirePresent(state.openTerminal.mock.calls[0])[0].input;
   const runningTerminalIds = requirePresent(state.runningTerminalIds);

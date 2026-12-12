@@ -77,7 +77,8 @@
     "apps/server/src/provider/CodexInstallation.test.ts",
     "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
     "packages/provider-core/src/server/maintenanceResolver.test.ts",
-    "apps/server/src/provider/ClaudeAuth.test.ts"
+    "apps/server/src/provider/ClaudeAuth.test.ts",
+    "apps/web/src/onboarding/welcomeSetup.logic.test.ts"
   ],
   "links": [
     {
@@ -342,6 +343,10 @@
         "sync-setup-54049",
         "sync-setup-49783"
       ]
+    },
+    {
+      "criterion": "SYNC-WELCOME",
+      "controls": ["sync-welcome-49783"]
     }
   ]
 }

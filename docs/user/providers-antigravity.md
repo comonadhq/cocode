@@ -5,7 +5,7 @@ CoCode runs Google's official Antigravity ACP agent on your selected environment
 ## Set up Antigravity
 
 1. Open **Settings → Providers** (web or desktop), choose your environment, and enable **Antigravity**.
-2. If you have no compatible `agy` on `PATH`, install the managed runtime. It needs 1.25 GiB of free space on macOS or Linux.
+2. If you need `agy`, select **Install Antigravity**. CoCode tries the official installer first. If that fails, CoCode can install its managed runtime. The managed runtime needs 1.25 GiB of free space on macOS or Linux.
 3. Click **Sign in** and complete browser sign-in. Wait for CoCode to confirm access and load models. (Once installed, you can also sign in from mobile.)
 
 - **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into CoCode's code field.

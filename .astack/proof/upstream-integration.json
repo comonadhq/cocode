@@ -2974,6 +2974,90 @@
     {
       "path": "packages/shared/src/vendorCliInstall.ts",
       "obligation": "SYNC-SETUP"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderStatusBanner.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderStatusBanner.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomeAgentSetup.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomePage.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceDialog.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/CodexSetupSection.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderAuthenticationSection.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSetupSection.browser.test.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderWizardAuthenticationStep.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/components/settings/providerSignInRouting.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/providerReadiness.logic.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomePage.logic.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomePage.logic.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomeSetup.logic.test.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomeSetup.logic.ts",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/web/src/routes/welcome.tsx",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "docs/user/install.md",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "docs/user/providers-claude.md",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "docs/user/providers-codex.md",
+      "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "docs/user/welcome-page.md",
+      "obligation": "SYNC-WELCOME"
     }
   ],
   "domain": {
@@ -3054,7 +3138,8 @@
         "SYNC-PINS",
         "SYNC-HISTORY",
         "SYNC-DISK",
-        "SYNC-SETUP"
+        "SYNC-SETUP",
+        "SYNC-WELCOME"
       ]
     }
   },

@@ -26,6 +26,7 @@ import {
   ProviderDriverKind,
   ThreadId,
   withProviderUsageAccess,
+  isManagedDriverAllowed,
 } from "@cocode/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -59,14 +60,9 @@ import {
   type OnboardingProjectGroup,
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
+import { resolveOnboardingProviderLoginCommand } from "../../onboarding/providerReadiness.logic";
 import {
-  resolveOnboardingProviderInstallCommand,
-  resolveOnboardingProviderLoginCommand,
-} from "../../onboarding/providerReadiness.logic";
-import {
-  cliTerminalStep,
-  codexCardProvider,
-  codexNeedsSetup,
+  isFirstClassAgentDriver,
   groupWelcomeAgents,
   isBrokenVersion,
   turnedOnInstance,
@@ -82,7 +78,7 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useManagedPolicy } from "../../state/managedPolicy";
+import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -97,8 +93,22 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { CodexSetupSection } from "../settings/CodexSetupSection";
+import {
+  openSetupAgent,
+  setUpInstance,
+  welcomeSetupStep,
+} from "../../onboarding/welcomeSetup.logic";
+import { vendorCliInstallCommand } from "@cocode/shared/vendorCliInstall";
+import { ensureLocalApi } from "../../localApi";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  AgentRowLayout,
+  ReadyMark,
+  RowIcon,
+  SetupAgentRow,
+  useWelcomeSetup,
+} from "./WelcomeAgentSetup";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ACPRegistryIcon } from "../Icons";
@@ -124,10 +134,12 @@ export function WelcomePage({
   environmentId,
   onDone,
   reviewProjects = false,
+  setupInstanceId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
   readonly reviewProjects?: boolean;
+  readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
   const { environments } = useEnvironments();
   const label =
@@ -283,6 +295,7 @@ export function WelcomePage({
             </p>
             <div className="mt-10 border-t border-border/60">
               <AgentsSection
+                setupInstanceId={setupInstanceId}
                 environmentId={environmentId}
                 label={label}
                 isPrimary={isPrimary}
@@ -367,58 +380,60 @@ function WelcomeSection({
   );
 }
 
-// Rows share one icon column, so names, checkboxes, and steps line up down the page.
-function RowIcon({ children }: { readonly children: ReactNode }) {
-  return (
-    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
-const INSTALLABLE_DRIVERS = ["codex", "claudeAgent"] as const;
-type OnboardingAgentDriver = (typeof INSTALLABLE_DRIVERS)[number];
-const isInstallableDriver = (driver: string): driver is OnboardingAgentDriver =>
-  (INSTALLABLE_DRIVERS as ReadonlyArray<string>).includes(driver);
-
 interface AgentTerminalSession {
   readonly environmentId: EnvironmentId;
-  readonly driver: OnboardingAgentDriver;
   readonly providerInstanceId: ServerProvider["instanceId"];
+  readonly agent: string;
   readonly cwd: string;
   readonly command: string;
   readonly keybindings: ServerConfig["keybindings"];
+}
+
+function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
+  if (serverConfig === null) return null;
+  const os = serverConfig.environment.platform.os;
+  if (provider.installed) {
+    return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
+  }
+  return isFirstClassAgentDriver(provider.driver)
+    ? vendorCliInstallCommand(provider.driver, os)
+    : null;
 }
 
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
 function useWelcomeAgents(environmentId: EnvironmentId) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const managedPolicy = serverConfig?.managedPolicy;
   return {
     providers,
     serverConfig,
-    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName),
+    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
+      isManagedDriverAllowed(managedPolicy, provider.driver),
+    ),
   };
 }
 
 const isImportSource = Schema.is(AgentSessionSource);
 
-// The setup card opens below a long list, so bring it into view once.
-const revealOnMount = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
 function AgentsSection({
   environmentId,
   label,
   isPrimary,
+  setupInstanceId,
   onImportSourceEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPrimary: boolean;
+  readonly setupInstanceId: ProviderInstanceId | undefined;
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { providers, serverConfig, checking, found, available } = useWelcomeAgents(environmentId);
+  const { serverConfig, checking, firstClass, found, available } = useWelcomeAgents(environmentId);
+  const managedPolicy = useManagedPolicy(environmentId);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -428,92 +443,79 @@ function AgentsSection({
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
-  const [codexSetupId, setCodexSetupId] = useState<ProviderInstanceId | null>(null);
-  const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
-
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
-  useEffect(() => {
-    void refreshProviders({ environmentId, input: {} });
-  }, [environmentId, refreshProviders]);
 
   // Opened once the finished checks find nothing, since adding an agent is then the task. A first
   // status can be wrong, so this waits for the checks, and a later check never closes it.
-  if (moreOpen === null && !checking && found.length === 0) setMoreOpen(true);
+  if (moreOpen === null && !checking && found.length === 0 && firstClass.length === 0) {
+    setMoreOpen(true);
+  }
   const showMore = moreOpen ?? false;
-  const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
-  const needsInstallOrSignIn = (provider: ServerProvider) => {
-    const state = stateOf(provider);
-    return (
-      isInstallableDriver(provider.driver) &&
-      !isBrokenVersion(provider) &&
-      (state === "install" || state === "signIn")
-    );
+  const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const settings = serverConfig?.settings;
+  const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
+  const setupModeLocked = (provider: ServerProvider) =>
+    managedInstanceLocks(managedPolicy, provider.driver)?.configKeys.has("setupMode") ?? false;
+  const stepOf = (provider: ServerProvider) => {
+    const step = welcomeSetupStep(provider, settings, setupModeLocked(provider));
+    return step === "terminalSignIn" &&
+      serverConfig !== null &&
+      terminalCommandFor(provider, serverConfig) === null
+      ? "done"
+      : step;
   };
-  // Codex's card also offers ChatGPT sign-in, which still works when the CLI check failed.
-  // Codex setup stays mounted by instance while its status changes, so a sign-in that starts
-  // after an install is not lost when the agent moves between groups or briefly leaves the list.
-  const [lastCodex, setLastCodex] = useState<ServerProvider | null>(null);
-  const listedCodex =
-    codexSetupId === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === codexSetupId);
-  if (listedCodex !== undefined && listedCodex !== lastCodex) setLastCodex(listedCodex);
-  const codexSetupProvider = codexCardProvider({
-    providers,
-    instanceId: codexSetupId,
-    last: lastCodex,
-    settings: serverConfig?.settings,
-  });
-  // Once the card closes, a later status change does not reopen it and move the page.
-  if (listedCodex !== undefined && codexSetupProvider === null) setCodexSetupId(null);
+  const terminalStepOf = (provider: ServerProvider) => {
+    const step = welcomeSetupStep(provider, settings, true);
+    return (step === "terminalInstall" || step === "terminalSignIn") &&
+      terminalCommandFor(provider, serverConfig) !== null
+      ? step
+      : null;
+  };
+  const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
 
   const openTerminal = (provider: ServerProvider) => {
+    const config = readConfig();
+    const command = terminalCommandFor(provider, config);
     if (
-      !isInstallableDriver(provider.driver) ||
-      serverConfig === null ||
+      command === null ||
+      config === null ||
       !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-    )
+    ) {
       return;
+    }
     setTerminalSession({
       environmentId,
-      driver: provider.driver,
       providerInstanceId: provider.instanceId,
-      cwd: serverConfig.cwd,
-      command: provider.installed
-        ? resolveOnboardingProviderLoginCommand(
-            provider,
-            serverConfig.settings,
-            serverConfig.environment.platform.os,
-          )
-        : resolveOnboardingProviderInstallCommand(
-            provider.driver,
-            serverConfig.environment.platform.os,
-          ),
-      keybindings: serverConfig.keybindings,
+      agent: agentName(provider),
+      cwd: config.cwd,
+      command,
+      keybindings: config.keybindings,
     });
   };
 
-  // "Use existing CLI" opens the CLI's terminal once Codex has checked the CLI.
-  const cliProvider =
-    cliTerminalFor === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === cliTerminalFor);
-  const cliStep =
-    cliProvider === undefined ? "done" : cliTerminalStep(cliProvider, serverConfig?.settings);
-  if (cliProvider !== undefined && cliStep !== "wait") {
-    setCliTerminalFor(null);
-    if (cliStep === "open") openTerminal(cliProvider);
-  }
-
-  const turnOn = async (provider: ServerProvider) => {
-    if (serverConfig === null) return;
-    const instance = serverConfig.settings.providerInstances[provider.instanceId] ?? {
+  const turnOn = async (provider: ServerProvider, setUp: boolean) => {
+    const config = readConfig();
+    if (config === null) return false;
+    const instance = config.settings.providerInstances[provider.instanceId] ?? {
       driver: provider.driver,
     };
+    const next = setUp
+      ? setUpInstance(instance, setupModeLocked(provider))
+      : turnedOnInstance(instance);
+    if (
+      provider.driver === "codex" &&
+      readCodexSetupMode(instance.config) === "managed" &&
+      readCodexSetupMode(next.config) === "existing"
+    ) {
+      const confirmed = await ensureLocalApi().dialogs.confirm(
+        `Use the Codex CLI on ${label}? This switches this provider from its managed ChatGPT account to the CLI.`,
+      );
+      if (!confirmed || readConfig()?.settings.providerInstances[provider.instanceId] !== instance)
+        return false;
+    }
     const result = await persistProviderInstance({
       operation: "upsert",
       instanceId: provider.instanceId,
-      instance: turnedOnInstance(instance),
+      instance: next,
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
@@ -524,31 +526,58 @@ function AgentsSection({
           ...(cause instanceof Error ? { description: cause.message } : {}),
         });
       }
-      return;
+      return false;
     }
     void refreshProviders({ environmentId, input: { instanceId: provider.instanceId } });
     if (isImportSource(provider.driver)) onImportSourceEnabled();
+    return true;
   };
+
+  const closeTerminalFor = (instanceId: ProviderInstanceId) => {
+    if (terminalSession?.providerInstanceId !== instanceId) return;
+    setTerminalSession(null);
+    void refreshProviders({ environmentId, input: {} });
+  };
+
+  const setup = useWelcomeSetup({
+    environmentId,
+    setupModeLocked,
+    turnOn: (provider) => turnOn(provider, true),
+    finished: (instanceId) =>
+      firstClass.some(
+        (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
+      ),
+    onCancel: closeTerminalFor,
+  });
+  const canInstall = useAtomValue(
+    serverEnvironment.startProviderInstall.permissionAtom(environmentId),
+  );
+  const canSetUp = canManageProviders && canInstall && serverConfig !== null;
+  const toSetUp = firstClass.filter((provider) => stepOf(provider) !== "done");
+  const needsWork = (instanceId: ProviderInstanceId) =>
+    toSetUp.some((provider) => provider.instanceId === instanceId);
+  const openId = openSetupAgent(setup.queue, needsWork);
+
+  const settingsAction = (provider: ServerProvider, actionLabel: string) => (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-label={`${actionLabel}: ${agentName(provider)}`}
+      render={
+        <Link
+          to="/settings/providers"
+          search={{ environmentId, instanceId: provider.instanceId }}
+        />
+      }
+    >
+      {actionLabel}
+    </Button>
+  );
 
   // One action per agent, the same in the list and in the grid.
   const actionFor = (provider: ServerProvider) => {
     const state = stateOf(provider);
     const name = agentName(provider);
-    const settingsAction = (actionLabel: string) => (
-      <Button
-        size="xs"
-        variant="outline"
-        aria-label={`${actionLabel}: ${name}`}
-        render={
-          <Link
-            to="/settings/providers"
-            search={{ environmentId, instanceId: provider.instanceId }}
-          />
-        }
-      >
-        {actionLabel}
-      </Button>
-    );
     if (state === "disabled") {
       return (
         <Button
@@ -556,33 +585,20 @@ function AgentsSection({
           variant="outline"
           aria-label={`Turn on: ${name}`}
           disabled={!canManageProviders || serverConfig === null}
-          onClick={() => void turnOn(provider)}
+          onClick={() => void turnOn(provider, false)}
         >
           Turn on
         </Button>
       );
     }
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
-    if (isBrokenVersion(provider)) return settingsAction("Update");
-    if (serverConfig !== null && codexNeedsSetup(provider, serverConfig.settings)) {
-      const open = codexSetupId === provider.instanceId;
-      return (
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`Set up: ${name}`}
-          aria-expanded={open}
-          onClick={() => setCodexSetupId(open ? null : provider.instanceId)}
-        >
-          Set up
-        </Button>
-      );
-    }
-    if (needsInstallOrSignIn(provider)) {
+    if (isBrokenVersion(provider)) return settingsAction(provider, `Update`);
+    const terminalStep = terminalStepOf(provider);
+    if (terminalStep !== null) {
       return (
         <TerminalAction
           name={name}
-          signIn={state === "signIn"}
+          signIn={terminalStep === "terminalSignIn"}
           disabled={
             terminalSession?.providerInstanceId === provider.instanceId ||
             serverConfig === null ||
@@ -593,23 +609,68 @@ function AgentsSection({
       );
     }
     return settingsAction(
-      state === "signIn" ? "Sign in" : state === "attention" ? "Details" : "Set up",
+      provider,
+      state === "signIn" ? `Sign in` : state === "attention" ? `Details` : `Set up`,
     );
   };
 
+  const everyAgent = [...firstClass, ...found, ...available];
+  const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
-    !canOperateTerminal &&
-    [...found, ...available].some(
-      (provider) =>
-        needsInstallOrSignIn(provider) || codexNeedsSetup(provider, serverConfig?.settings),
-    )
-      ? "This connection cannot control terminals."
+    !canOperateTerminal && everyAgent.some((provider) => terminalStepOf(provider) !== null)
+      ? `This connection cannot control terminals.`
       : null,
-    !canManageProviders ? "This connection cannot manage agents." : null,
+    !canManageProviders &&
+    (acpAllowed ||
+      toSetUp.length > 0 ||
+      everyAgent.some((provider) => stateOf(provider) === "disabled"))
+      ? `This connection cannot manage agents.`
+      : null,
   ].filter((note) => note !== null);
 
   return (
     <WelcomeSection title="Agents">
+      {toSetUp.length > 1 ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={
+            !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
+          }
+          onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+        >
+          Set up all
+        </Button>
+      ) : null}
+      {firstClass.map((provider) => (
+        <SetupAgentRow
+          key={provider.instanceId}
+          environmentId={environmentId}
+          provider={provider}
+          settings={settings}
+          phase={stepOf(provider)}
+          open={openId === provider.instanceId}
+          waiting={
+            openId !== provider.instanceId &&
+            setup.queue.includes(provider.instanceId) &&
+            needsWork(provider.instanceId)
+          }
+          primary={
+            openId === null &&
+            (setupInstanceId !== undefined && needsWork(setupInstanceId)
+              ? setupInstanceId === provider.instanceId
+              : toSetUp[0] === provider)
+          }
+          canSetUp={canSetUp}
+          terminalAvailable={
+            canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
+          }
+          platform={serverConfig?.environment.platform.os ?? "unknown"}
+          setup={setup}
+          onOpenTerminal={() => openTerminal(provider)}
+          settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
+        />
+      ))}
       {found.map((provider) => (
         <AgentRow
           key={provider.instanceId}
@@ -618,7 +679,7 @@ function AgentsSection({
           action={actionFor(provider)}
         />
       ))}
-      {checking && found.length === 0 ? (
+      {checking && firstClass.length === 0 && found.length === 0 ? (
         <p className="text-sm leading-10 text-muted-foreground">Checking {label}…</p>
       ) : null}
       {notes.map((note) => (
@@ -634,12 +695,12 @@ function AgentsSection({
           <span
             className={cn(
               "text-sm group-hover:text-foreground",
-              found.length > 0 ? "text-muted-foreground" : "text-foreground",
+              listsAgents ? "text-muted-foreground" : "text-foreground",
             )}
           >
-            {found.length > 0 ? "Add more agents" : "Set up an agent"}
+            {listsAgents ? `Add more agents` : `Set up an agent`}
           </span>
-          {showMore ? null : <AgentLogoStack providers={available} />}
+          {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
           <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
         </CollapsibleTrigger>
         <CollapsiblePanel>
@@ -654,40 +715,30 @@ function AgentsSection({
               />
             ))}
           </div>
-          <div className="flex min-h-9 items-center gap-3">
-            <RowIcon>
-              <ACPRegistryIcon className="size-4" />
-            </RowIcon>
-            <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-              More agents in the ACP Registry
-            </span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!canManageProviders}
-              onClick={() => setAddingProvider(true)}
-            >
-              Browse
-            </Button>
-          </div>
+          {acpAllowed ? (
+            <div className="flex min-h-9 items-center gap-3">
+              <RowIcon>
+                <ACPRegistryIcon className="size-4" />
+              </RowIcon>
+              <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+                More agents in the ACP Registry
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canManageProviders}
+                onClick={() => setAddingProvider(true)}
+              >
+                Browse
+              </Button>
+            </div>
+          ) : null}
         </CollapsiblePanel>
       </Collapsible>
-      {codexSetupProvider !== null && serverConfig !== null ? (
-        <div key={codexSetupProvider.instanceId} ref={revealOnMount} className="mt-2">
-          <OnboardingCodexSetup
-            environmentId={environmentId}
-            provider={codexSetupProvider}
-            serverConfig={serverConfig}
-            onUseCliChange={(useCli) =>
-              setCliTerminalFor(useCli ? codexSetupProvider.instanceId : null)
-            }
-          />
-        </div>
-      ) : null}
       {isPrimary ? <CliPathSetup /> : null}
       {terminalSession !== null ? (
         <AgentInstallTerminal
-          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
+          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
           session={terminalSession}
           onCommandFinished={() =>
             void refreshProviders({
@@ -695,10 +746,7 @@ function AgentsSection({
               input: { instanceId: terminalSession.providerInstanceId },
             })
           }
-          onClose={() => {
-            setTerminalSession(null);
-            void refreshProviders({ environmentId, input: {} });
-          }}
+          onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
         />
       ) : null}
       {addingProvider ? (
@@ -720,7 +768,14 @@ function AgentsSection({
 }
 
 // A quiet preview of what the fold holds; the names are inside it.
-function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<ServerProvider> }) {
+function AgentLogoStack({
+  providers,
+  acp,
+}: {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly acp: boolean;
+}) {
+  if (providers.length === 0 && !acp) return null;
   return (
     <span className="flex items-center gap-2 opacity-60 grayscale" aria-hidden>
       {providers.slice(0, 6).map((provider) => (
@@ -731,7 +786,7 @@ function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<Serve
           iconClassName="size-3.5"
         />
       ))}
-      <ACPRegistryIcon className="size-3.5" />
+      {acp ? <ACPRegistryIcon className="size-3.5" /> : null}
     </span>
   );
 }
@@ -1081,69 +1136,6 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
 }
 
 // The ChatGPT card and the CLI card stay one card, so either choice can be undone here.
-function OnboardingCodexSetup({
-  environmentId,
-  provider,
-  serverConfig,
-  onUseCliChange,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: ServerProvider;
-  readonly serverConfig: ServerConfig;
-  // True asks for the CLI's install or sign-in terminal once Codex has checked the CLI.
-  readonly onUseCliChange: (useCli: boolean) => void;
-}) {
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const instanceId = provider.instanceId;
-  const instance = serverConfig.settings.providerInstances[instanceId] ?? {
-    driver: provider.driver,
-    config: {},
-  };
-  const config =
-    instance.config !== null && typeof instance.config === "object" ? instance.config : {};
-  const mode = readCodexSetupMode(config);
-  const changeMode = (setupMode: "managed" | "existing") => {
-    // "Use existing CLI" also opens a terminal to install or sign in to the CLI.
-    onUseCliChange(setupMode === "existing");
-    const unchanged = mode === setupMode && provider.enabled;
-    if (unchanged || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-    // One-instance upsert keeps a provider another client added in the meantime.
-    void persistProviderInstance({
-      operation: "upsert",
-      instanceId,
-      instance: { ...instance, enabled: true, config: { ...config, enabled: true, setupMode } },
-    }).then((result) => {
-      if (result._tag === "Failure") {
-        onUseCliChange(false);
-        if (!isAtomCommandInterrupted(result)) {
-          const cause = squashAtomCommandFailure(result);
-          toastManager.add({
-            type: "error",
-            title: "Could not save Codex setup",
-            ...(cause instanceof Error ? { description: cause.message } : {}),
-          });
-        }
-      }
-    });
-  };
-  return (
-    <CodexSetupSection
-      presentation="onboarding"
-      environmentId={environmentId}
-      instanceId={instanceId}
-      provider={provider}
-      mode={mode}
-      enabled={provider.enabled}
-      readOnly={!canManageProviders}
-      existingCliDisabled={!canOperateTerminal}
-      displayName={agentName(provider)}
-      onModeChange={changeMode}
-    />
-  );
-}
-
 function TerminalAction({
   name,
   signIn,
@@ -1182,56 +1174,33 @@ function AgentRow({
   // A row in the "Add more agents" grid: the button carries the state, so no detail line.
   readonly compact?: boolean;
 }) {
-  const name = agentName(provider);
-  // Claude Code and Codex tiles show Install or Set up; other agents that are on say why not.
   const brokenMessage = isBrokenVersion(provider)
     ? (provider.compatibilityAdvisory?.message ?? null)
     : null;
   const detail =
-    state === "install"
-      ? isInstallableDriver(provider.driver)
-        ? null
-        : "Not installed"
-      : compact || state === "ready" || state === "checking"
-        ? null
-        : state === "attention"
-          ? (provider.unavailableReason ??
-            brokenMessage ??
-            provider.message ??
-            getProviderSummary(provider).headline)
-          : (brokenMessage ?? getProviderSummary(provider).headline);
+    compact || state === "ready" || state === "checking"
+      ? null
+      : state === "attention"
+        ? (provider.unavailableReason ??
+          brokenMessage ??
+          provider.message ??
+          getProviderSummary(provider).headline)
+        : (brokenMessage ?? getProviderSummary(provider).headline);
   return (
-    <div className={cn("flex items-center gap-3", compact ? "min-h-9" : "min-h-10 py-1")}>
-      <RowIcon>
-        <ProviderInstanceIcon
-          driverKind={provider.driver}
-          displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
-        />
-      </RowIcon>
-      <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
-          {name}
-        </span>
-        {detail ? (
-          <p className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
-            {detail}
-          </p>
-        ) : null}
-      </div>
-      <div className="shrink-0">
-        {state === "ready" ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
-            <CheckIcon className="size-3.5" />
-            Ready
-          </span>
+    <AgentRowLayout
+      provider={provider}
+      compact={compact}
+      detail={detail}
+      trailing={
+        state === "ready" ? (
+          <ReadyMark />
         ) : state === "checking" ? (
           <span className="text-xs text-muted-foreground">Checking…</span>
         ) : (
           action
-        )}
-      </div>
-    </div>
+        )
+      }
+    />
   );
 }
 
@@ -1244,7 +1213,7 @@ function AgentInstallTerminal({
   readonly onCommandFinished: () => void;
   readonly onClose: () => void;
 }) {
-  const { command, cwd, driver, environmentId, keybindings, providerInstanceId } = session;
+  const { command, cwd, agent, environmentId, keybindings, providerInstanceId } = session;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
@@ -1257,7 +1226,7 @@ function AgentInstallTerminal({
   const setupQueueRef = useRef(Promise.resolve());
   const setupGenerationRef = useRef(0);
   const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${driver}-${randomUUID()}`);
+  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
   const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
   const [setupAttempt, setSetupAttempt] = useState(0);
   const [setupState, setSetupState] = useState<
@@ -1399,7 +1368,7 @@ function AgentInstallTerminal({
             threadRef={threadRef}
             threadId={AGENT_ONBOARDING_THREAD_ID}
             terminalId={terminalId}
-            terminalLabel={`Install ${driver}`}
+            terminalLabel={`Set up ${agent}`}
             cwd={cwd}
             providerInstanceId={providerInstanceId}
             advancedTypography={advancedTypography}
