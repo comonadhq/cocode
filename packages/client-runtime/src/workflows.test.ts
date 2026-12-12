@@ -251,6 +251,11 @@ describe("workflowAgentSummary", () => {
 });
 
 describe("workflowSaidStart", () => {
+  it("[control:sync-text-50879] cuts long replies before an entire joined emoji or flag", () => {
+    expect(workflowSaidStart("abc🇩🇪moretext", 5)).toBe("abc…");
+    expect(workflowSaidStart("abc👨‍👩‍👧moretext", 5)).toBe("abc…");
+    expect(workflowSaidStart("abc🇩🇪moretextmore", 7)).toBe("abc🇩🇪…");
+  });
   it("[control:sync-text-50270] cuts at a paragraph whatever the line endings", () => {
     const first = "Reproduced on main.";
     const rest = "The fix normalizes line endings before it splits the reply.";
