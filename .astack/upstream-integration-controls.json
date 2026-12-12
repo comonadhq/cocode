@@ -121,7 +121,13 @@
     },
     {
       "criterion": "SYNC-GIT",
-      "controls": ["int-withheld-file-head", "sync-pr-refresh", "sync-queue", "sync-git-53235"]
+      "controls": [
+        "int-withheld-file-head",
+        "sync-pr-refresh",
+        "sync-queue",
+        "sync-git-53235",
+        "sync-git-52076"
+      ]
     },
     {
       "criterion": "SYNC-USAGE",

@@ -2414,6 +2414,26 @@
     {
       "path": "packages/source-control-gitlab/src/shared/definition.ts",
       "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/graphql.config.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestBatches.graphql",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestBatches.graphql.ts",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestListings.graphql",
+      "obligation": "SYNC-GIT"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestListings.graphql.ts",
+      "obligation": "SYNC-GIT"
     }
   ],
   "domain": {
