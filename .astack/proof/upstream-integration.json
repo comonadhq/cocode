@@ -3058,6 +3058,10 @@
     {
       "path": "docs/user/welcome-page.md",
       "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
+      "obligation": "SYNC-SETUP"
     }
   ],
   "domain": {

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - cleanup uses Node's retrying rm, which the FileSystem service does not expose.
+import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ClaudeSettings, type ServerProvider } from "@cocode/contracts";
 import { vi } from "vite-plus/test";
@@ -53,15 +54,23 @@ it.effect("reports a deleted worktree's scan as finished, not pending", () =>
 );
 
 it.effect.each(["linux", "win32"] as const)(
-  "keeps the %s probe subprocess alive while gateway model discovery can finish",
+  "[control:sync-setup-53015] keeps the %s probe subprocess alive while gateway model discovery can finish",
   (platform) =>
     Effect.gen(function* () {
       let abortSignal: AbortSignal | undefined;
+      let probeFile: string | undefined;
+      let contents: unknown;
+      let permissions: number | undefined;
       let spawnProbe: ClaudeSdk.Options["spawnClaudeCodeProcess"];
       const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(({ options }) => {
         abortSignal = options?.abortController?.signal;
+        if (typeof options?.settings === "string") {
+          probeFile = options.settings;
+          contents = JSON.parse(NodeFS.readFileSync(probeFile, "utf8"));
+          permissions = NodeFS.statSync(probeFile).mode & 0o777;
+        }
         spawnProbe = options?.spawnClaudeCodeProcess;
-        return {
+        const response = {
           initializationResult: async () => ({
             account: { email: "dev@example.com", subscriptionType: "pro", tokenSource: "oauth" },
             commands: [{ name: "review", description: "Review changes", argumentHint: "[path]" }],
@@ -70,6 +79,14 @@ it.effect.each(["linux", "win32"] as const)(
           usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
             new Promise((_, reject) => reject(new Error("usage unavailable"))),
         } as ReturnType<typeof ClaudeSdk.query>;
+        return Object.assign(response, {
+          getSettings: () =>
+            platform === "linux"
+              ? Promise.resolve({
+                  effective: { env: { ANTHROPIC_BASE_URL: "https://managed.example" } },
+                })
+              : Promise.reject(new Error("unsupported")),
+        });
       });
       yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
       const fileSystem = yield* FileSystem.FileSystem;
@@ -84,9 +101,22 @@ it.effect.each(["linux", "win32"] as const)(
           },
         }),
       );
+      const env = {
+        ANTHROPIC_AUTH_TOKEN: "fixture-token",
+        ANTHROPIC_BASE_URL: "https://launch.example",
+      };
+      const launchArgs = `--settings '${JSON.stringify({ env: { ...env, PATH: "/ignored" }, apiKeyHelper: "/ignored", hooks: {} })}'`;
       const capabilities = yield* probeClaudeCapabilities(
-        yield* decodeClaudeSettings({ binaryPath: "claude" }),
-        { PATH: (yield* HostProcess.Environment).PATH, CLAUDE_CONFIG_DIR: configDir },
+        yield* decodeClaudeSettings({ binaryPath: "claude", launchArgs }),
+        { HOME: configDir, PATH: configDir, CLAUDE_CONFIG_DIR: configDir },
+        configDir,
+      );
+      assert.deepEqual(contents, { disableAllHooks: true, env });
+      assert.strictEqual(permissions, 0o600);
+      assert.isFalse(probeFile === undefined || (yield* fileSystem.exists(probeFile)));
+      assert.strictEqual(
+        capabilities.settingsBaseUrl,
+        platform === "linux" ? "https://managed.example" : "https://launch.example",
       );
       assert.isFunction(spawnProbe);
       assert.deepEqual(

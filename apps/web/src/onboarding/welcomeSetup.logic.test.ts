@@ -97,9 +97,14 @@ describe("welcomeSetupStep", () => {
     expect(step({ ...notInstalled, setup: { canInstall: false, canAuthenticate: true } })).toBe(
       "done",
     );
-    expect(step({ status: "error", auth: { status: "unknown" }, setup: CAN_SET_UP })).toBe(
-      "signIn",
-    );
+    const unverified = {
+      status: "warning",
+      auth: { status: "unknown" },
+      setup: CAN_SET_UP,
+    } as const;
+    expect(step(unverified)).toBe("done");
+    expect(step({ ...unverified, driver: ProviderDriverKind.make("claudeAgent") })).toBe("done");
+    expect(step({ ...unverified, driver: ProviderDriverKind.make("antigravity") })).toBe("signIn");
     expect(step({ installed: false, status: "error", setup: CAN_SET_UP })).toBe("install");
   });
 

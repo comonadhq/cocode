@@ -18,6 +18,7 @@ const INSTALL_RUNNING = new Set<ProviderInstallState["phase"]>([
   "extracting",
   "verifying",
 ]);
+const REPORTS_SIGNED_OUT = new Set<string>(["claudeAgent", "codex"]);
 const AUTH_RUNNING = new Set<ProviderAuthState["phase"]>(["starting", "waiting", "verifying"]);
 
 export const isInstallRunning = (state: ProviderInstallState | null | undefined) =>
@@ -69,7 +70,8 @@ export function welcomeSetupStep(
     state === "signIn" ||
     (state === "attention" &&
       isProviderAvailable(provider) &&
-      provider.auth.status !== "authenticated");
+      provider.auth.status !== "authenticated" &&
+      !REPORTS_SIGNED_OUT.has(provider.driver));
   if (needsSignIn && managed) return "done";
   if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "terminalSignIn";
   return "done";
