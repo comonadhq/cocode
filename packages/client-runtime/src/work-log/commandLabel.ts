@@ -1023,8 +1023,8 @@ function leadingPowerShellLiteral(command: string): string | null {
 }
 
 function powerShellCallOperatorProgramName(command: string): string | null | undefined {
-  const match = command.match(/^\s*&\s+([\s\S]*)$/u);
-  return match ? leadingPowerShellLiteral(match[1]!) : undefined;
+  const call = /^\s*&(?:\s+|(?=["']))/u.exec(command);
+  return call ? leadingPowerShellLiteral(command.slice(call[0].length)) : undefined;
 }
 
 type PowerShellAssignment = {
