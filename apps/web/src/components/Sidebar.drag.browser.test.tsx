@@ -43,7 +43,8 @@ const pointer = (type: string, x: number, y: number) =>
   new PointerEvent(type, {
     bubbles: true,
     cancelable: true,
-    pointerId: 1,
+    pointerId: 2,
+    pointerType: "pen",
     isPrimary: true,
     button: 0,
     buttons: type === "pointerup" ? 0 : 1,
@@ -105,6 +106,16 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     await act(() => {
       document.dispatchEvent(
         pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
+      );
+    });
+    await act(() => {
+      document.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          pointerType: "mouse",
+          buttons: 0,
+          bubbles: true,
+        }),
       );
     });
     const folder = page.getByText("Destination", { exact: true });
