@@ -8314,6 +8314,14 @@
     {
       "path": "apps/web/src/lib/videoFirstFrame.ts",
       "obligation": "SYNC-FIX-53191"
+    },
+    {
+      "path": "apps/web/src/browser/hostedBrowserWebviewStyle.test.ts",
+      "obligation": "SYNC-FIX-53270"
+    },
+    {
+      "path": "apps/web/src/browser/hostedBrowserWebviewStyle.ts",
+      "obligation": "SYNC-FIX-53270"
     }
   ],
   "domain": {
@@ -9204,7 +9212,8 @@
         "SYNC-FIX-51212-WIRE",
         "SYNC-FIX-49834",
         "SYNC-FIX-52021",
-        "SYNC-FIX-53191"
+        "SYNC-FIX-53191",
+        "SYNC-FIX-53270"
       ]
     }
   },

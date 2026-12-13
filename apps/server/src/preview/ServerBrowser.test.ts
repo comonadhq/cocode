@@ -179,7 +179,8 @@ function makeSession(
         "contextId" in input &&
         input.contextId === 11
       ) {
-        return new Promise(() => {});
+        if ("awaitPromise" in input && input.awaitPromise) return new Promise(() => {});
+        return { result: { type: "undefined" } };
       }
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 1) {
         return { result: { value: [] } };
@@ -2181,7 +2182,7 @@ it.effect.each([false, true])(
     ).pipe(Effect.provide(layer)),
 );
 
-it.effect("a long emoji title is cut without splitting an emoji and watched as reported", () =>
+it.effect("[control:sync-fix-53270-title] watches a clipped emoji title", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { tabId } = yield* ready;
@@ -2214,6 +2215,23 @@ it.effect("a long emoji title is cut without splitting an emoji and watched as r
       expect(title.isWellFormed()).toBe(true);
 
       const watch = yield* Effect.promise(() => watched.promise);
+      const binding = "__cocodePreviewTitleChanged";
+      expect(send).toHaveBeenCalledWith("Runtime.addBinding", {
+        name: binding,
+        executionContextName: "cocode-preview-title",
+      });
+      expect(send).toHaveBeenCalledWith("Runtime.evaluate", { contextId: 11, expression: watch });
+      const cdp = requirePresent(sessions[0]);
+      page.title.mockClear();
+      const changedIn = (name: string, executionContextId: number) =>
+        Effect.promise(() =>
+          cdp.emitAsync("Runtime.bindingCalled", { name, executionContextId, payload: "" }),
+        );
+      yield* changedIn(binding, 10);
+      yield* changedIn("unrelated", 11);
+      expect(page.title).not.toHaveBeenCalled();
+      yield* changedIn(binding, 11);
+      expect(page.title).toHaveBeenCalledOnce();
       const changed = /const changed = \(\) => (.*);\n/.exec(watch)![1]!;
       const titleChanged = new Function("document", `return ${changed};`) as (document: {
         title: string;

@@ -1689,3 +1689,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52021] Keep the panel layout through fullscreen video.
 
 [criterion:SYNC-FIX-53191] Show the first video frame without advancing playback.
+
+[criterion:SYNC-FIX-53270] Let idle desktop previews stop drawing.

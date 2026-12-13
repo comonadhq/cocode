@@ -626,7 +626,9 @@
     "apps/server/integration/wireTransferBenchmark.integration.test.ts",
     "apps/web/src/components/RightPanelTabs.browser.test.tsx",
     "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx",
-    "apps/web/src/lib/videoFirstFrame.test.ts"
+    "apps/web/src/lib/videoFirstFrame.test.ts",
+    "apps/web/src/browser/hostedBrowserWebviewStyle.test.ts",
+    "apps/desktop/src/preview/CdpRelay.test.ts"
   ],
   "links": [
     {
@@ -4670,6 +4672,10 @@
     {
       "criterion": "SYNC-FIX-53191",
       "controls": ["sync-fix-53191"]
+    },
+    {
+      "criterion": "SYNC-FIX-53270",
+      "controls": ["sync-fix-53270-idle", "sync-fix-53270", "sync-fix-53270-title"]
     }
   ]
 }
