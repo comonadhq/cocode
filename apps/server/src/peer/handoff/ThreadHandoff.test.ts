@@ -745,6 +745,9 @@ it.live(
         });
         const child = yield* delegate(threadId, "SUBAGENT_TASK: bisect the flake");
         const grandchild = yield* delegate(child, "NESTED_TASK: reproduce the flake");
+        yield* until(a.orchestrator, grandchild, (projection) =>
+          projection.runs.some((run) => run.status === "running"),
+        );
         yield* Queue.offer(releases, undefined);
         yield* Fiber.join(seeding);
         const refused = yield* a.handoff
@@ -756,6 +759,8 @@ it.live(
           threadId,
           commandId: CommandId.make("command:delegate:laptop-login:stop"),
         });
+        yield* idle(a.orchestrator, child);
+        yield* idle(a.orchestrator, grandchild);
         const nested = path.join(root, "nested");
         yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "sub/nested", nested]);
         yield* fileSystem.writeFileString(path.join(nested, "note.txt"), "staged");
