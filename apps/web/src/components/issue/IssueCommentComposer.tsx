@@ -116,7 +116,8 @@ export function IssueCommentComposer({
                   if (
                     event.key === "Enter" &&
                     (event.metaKey || event.ctrlKey) &&
-                    !event.shiftKey
+                    !event.shiftKey &&
+                    !event.altKey
                   ) {
                     event.preventDefault();
                     if (!event.repeat) submitAfterDictation();

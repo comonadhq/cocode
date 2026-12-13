@@ -6154,7 +6154,8 @@
         "SYNC-FIX-50575",
         "SYNC-FIX-50755",
         "SYNC-FIX-47724",
-        "SYNC-FIX-40280"
+        "SYNC-FIX-40280",
+        "SYNC-FIX-50027"
       ]
     }
   },

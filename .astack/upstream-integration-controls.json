@@ -2228,6 +2228,10 @@
     {
       "criterion": "SYNC-FIX-40280",
       "controls": ["int-devin-approval", "sync-fix-40280-prompt", "sync-fix-40280"]
+    },
+    {
+      "criterion": "SYNC-FIX-50027",
+      "controls": ["sync-fix-50027"]
     }
   ]
 }

@@ -175,6 +175,7 @@ vi.mock(import("~/state/issues"), async (original) => {
   };
 });
 
+import { issueEnvironment } from "~/state/issues";
 import { sharedContextAccount } from "~/cloud/sharedContextState";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { IssueDetailPanel } from "./IssueDetailPanel";
@@ -322,6 +323,29 @@ describe("IssueDetailPanel", () => {
     await expect
       .element(screen.getByRole("link", { name: /Fix the parser/ }))
       .toHaveAttribute("href", linkUrl);
+  });
+
+  it("[control:sync-fix-50027] posts a comment with Ctrl+Enter but keeps the draft when Alt is held", async () => {
+    setDetail({
+      ...defaultDetail,
+      capabilities: { ...defaultDetail.capabilities, comment: true },
+      viewerPermissions: { ...defaultDetail.viewerPermissions, comment: true },
+    });
+    using post = vi.spyOn(issueEnvironment.comment, "run").mockReturnValue(Effect.void);
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    const comment = screen.getByRole("textbox", { name: "Add a comment" });
+    await comment.fill("Keep this draft");
+    await userEvent.keyboard("{Control>}{Alt>}{Enter}{/Alt}{/Control}");
+    expect(post).not.toHaveBeenCalled();
+    await expect.element(comment).toHaveValue("Keep this draft");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      input: { ...reference, body: "Keep this draft" },
+    });
+    await expect.element(comment).toHaveValue("");
   });
 
   it("[control:sync-fix-54012] reads a right-to-left issue title in its own direction", async () => {
