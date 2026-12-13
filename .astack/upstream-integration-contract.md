@@ -791,3 +791,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52965] Keep modified Enter from confirming workflow answers.
 
 [criterion:SYNC-FIX-50216] Keep navigation keys separate from letter shortcuts.
+
+[criterion:SYNC-FIX-50258] Leave browser shortcuts to the app outside the browser panel.

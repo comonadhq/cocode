@@ -409,7 +409,8 @@
     "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
     "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
     "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
-    "packages/shared/src/keybindingMatching.test.ts"
+    "packages/shared/src/keybindingMatching.test.ts",
+    "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts"
   ],
   "links": [
     {
@@ -2493,6 +2494,10 @@
     {
       "criterion": "SYNC-FIX-50216",
       "controls": ["sync-fix-50216"]
+    },
+    {
+      "criterion": "SYNC-FIX-50258",
+      "controls": ["sync-fix-50258"]
     }
   ]
 }
