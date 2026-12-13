@@ -2169,6 +2169,7 @@ export const layerWsRpc = (
           observability: {
             logsDirectoryPath: config.logsDir,
             localTracingEnabled: true,
+            browserTraceUpload: { gzip: true, sampleRoutineSpans: false },
             ...(config.otlpTracesUrl !== undefined
               ? {
                   otlpTracesUrl: config.otlpTracesUrl,

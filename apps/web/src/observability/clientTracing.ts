@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -9,6 +10,9 @@ import { settleAsyncResult, squashAtomCommandFailure } from "@cocode/client-runt
 import { safeErrorLogAttributes } from "@cocode/client-runtime/errors";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { releaseChannelOf, releaseResourceAttributes } from "@cocode/shared/releaseResource";
+import { browserTraceGzipAtom } from "../state/browserTraceUpload";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { encodeBrowserTraceRequest } from "./browserTraceExporter";
 import * as ClientTracer from "./clientTracer";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import { isElectron } from "../env";
@@ -62,7 +66,16 @@ const CLIENT_TRACING_RESOURCE = {
 } as const;
 
 const layerDelegateRuntime = Layer.mergeAll(
-  PrimaryEnvironmentHttpLayer.layer,
+  Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(HttpClient.HttpClient, (client) =>
+      client.pipe(
+        HttpClient.mapRequestEffect((request) =>
+          encodeBrowserTraceRequest(request, () => appAtomRegistry.get(browserTraceGzipAtom)),
+        ),
+      ),
+    ),
+  ).pipe(Layer.provideMerge(PrimaryEnvironmentHttpLayer.layer)),
   OtlpExporter.layerFlusher,
   OtlpSerialization.layerJson,
   Layer.succeed(HttpClient.TracerDisabledWhen, () => true),

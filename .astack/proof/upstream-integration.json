@@ -9838,6 +9838,26 @@
     {
       "path": "packages/client-runtime/src/state/runtime.ts",
       "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/server/src/httpCors.ts",
+      "obligation": "SYNC-FIX-50503"
+    },
+    {
+      "path": "apps/web/src/observability/browserTraceExporter.test.ts",
+      "obligation": "SYNC-FIX-50503"
+    },
+    {
+      "path": "apps/web/src/observability/browserTraceExporter.ts",
+      "obligation": "SYNC-FIX-50503"
+    },
+    {
+      "path": "apps/web/src/observability/clientTracing.ts",
+      "obligation": "SYNC-FIX-50503"
+    },
+    {
+      "path": "apps/web/src/state/browserTraceUpload.ts",
+      "obligation": "SYNC-FIX-50503"
     }
   ],
   "domain": {
@@ -10958,7 +10978,8 @@
         "SYNC-FIX-53062-HANDOFF",
         "SYNC-FIX-53062-RENEW",
         "SYNC-FIX-53062-DESCRIPTOR",
-        "SYNC-FIX-48490"
+        "SYNC-FIX-48490",
+        "SYNC-FIX-50503"
       ]
     }
   },

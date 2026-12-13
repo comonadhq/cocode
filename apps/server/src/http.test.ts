@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { describe } from "vite-plus/test";
+import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -136,7 +137,7 @@ describe("workspace page preview responses", () => {
 });
 
 describe("browser API CORS", () => {
-  it("accepts protocol negotiation with authenticated browser headers", async () => {
+  it("[control:sync-fix-50503-cors] accepts compressed browser uploads", async () => {
     const layerRoute = Layer.effectDiscard(
       Effect.gen(function* () {
         const router = yield* HttpRouter.HttpRouter;
@@ -174,6 +175,7 @@ describe("browser API CORS", () => {
       );
       expect(allowedHeaders.has(ORCHESTRATION_PROTOCOL_HEADER)).toBe(true);
       expect(allowedHeaders.has("authorization")).toBe(true);
+      expect(allowedHeaders.has("content-encoding")).toBe(true);
       expect(allowedHeaders.has("dpop")).toBe(true);
     } finally {
       await dispose();
@@ -731,6 +733,60 @@ describe("browser trace export", () => {
         method: "bearer-access-token",
         scopes: [AuthOrchestrationOperateScope],
       }),
+  });
+
+  it("[control:sync-fix-50503] reads plain and gzip OTLP within the same size limit", async () => {
+    const names: Array<string> = [];
+    const layer = ServerHttp.layerOtlpTracesProxyRoute.pipe(
+      Layer.provideMerge([
+        ServerConfig.layerTest(process.cwd(), { prefix: "http-otlp-test-" }),
+        authenticated,
+        Layer.mock(BrowserTraceCollector.BrowserTraceCollector, {
+          record: (records) =>
+            Effect.sync(() => {
+              for (const record of records) names.push(record.name);
+            }),
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected export")),
+        ),
+        layerOtlpSerialization("http/json"),
+      ]),
+      Layer.provide(NodeServices.layer),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(layer, { disableLogger: true });
+    const post = (body: string | Uint8Array<ArrayBuffer>) =>
+      handler(
+        new Request("https://backend.example/api/observability/v1/traces", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(typeof body === "string" ? {} : { "content-encoding": "gzip" }),
+          },
+          body,
+        }),
+      );
+    const json = JSON.stringify({
+      resourceSpans: [
+        {
+          scopeSpans: [
+            { spans: [{ name: "browser.work", startTimeUnixNano: "0", endTimeUnixNano: "1000" }] },
+          ],
+        },
+      ],
+    });
+    try {
+      expect((await post(json)).status).toBe(204);
+      expect((await post(NodeZlib.gzipSync(json))).status).toBe(204);
+      expect(
+        (await post(NodeZlib.gzipSync(json + " ".repeat(ServerHttp.API_MAX_BODY_BYTES)))).status,
+      ).toBe(413);
+      expect((await post(new Uint8Array([1, 2, 3]))).status).toBe(400);
+      expect(names).toEqual(["browser.work", "browser.work"]);
+    } finally {
+      await dispose();
+    }
   });
 
   it.effect(

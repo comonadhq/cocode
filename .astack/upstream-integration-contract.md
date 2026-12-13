@@ -2149,3 +2149,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-DESCRIPTOR] Check the relay environment again when the cached address changes.
 
 [criterion:SYNC-FIX-48490] Skip duplicate frames and report only dispatched terminal writes.
+
+[criterion:SYNC-FIX-50503] Compress browser traces for compatible servers.

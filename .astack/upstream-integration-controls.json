@@ -777,7 +777,8 @@
     "apps/server/src/resourceTelemetry/ResourceTelemetryHistory.test.ts",
     "apps/server/src/usage/UsageService.test.ts",
     "apps/mobile/src/widgets/useSubscriptionUsage.test.ts",
-    "packages/client-runtime/src/state/runtime.test.ts"
+    "packages/client-runtime/src/state/runtime.test.ts",
+    "apps/web/src/observability/browserTraceExporter.test.ts"
   ],
   "links": [
     {
@@ -5913,6 +5914,10 @@
     {
       "criterion": "SYNC-FIX-48490",
       "controls": ["sync-fix-48490-write", "sync-fix-48490"]
+    },
+    {
+      "criterion": "SYNC-FIX-50503",
+      "controls": ["sync-fix-50503-client", "sync-fix-50503-cors", "sync-fix-50503"]
     }
   ]
 }
