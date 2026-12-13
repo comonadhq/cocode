@@ -1073,3 +1073,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51541] Verify detached review commits before cleanup.
 
 [criterion:SYNC-FIX-52078] Handle large Git output and offer cleanup for archived threads.
+
+[criterion:SYNC-FIX-53840] Keep ignored files when rollback recreates a checkout.

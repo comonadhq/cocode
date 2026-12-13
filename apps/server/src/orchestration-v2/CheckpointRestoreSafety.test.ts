@@ -32,23 +32,28 @@ import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 
-it.effect.each([
-  "nested",
-  "ancestor",
-  "provider",
-  "sibling",
-  "shared-provider",
-  "conversation",
-] as const)("[control:sync-recovery-49931] preserves shared files, owner=%s", (owner) =>
+const runFileRestore = (
+  owner:
+    | "recreated"
+    | "nested"
+    | "ancestor"
+    | "provider"
+    | "sibling"
+    | "shared-provider"
+    | "conversation",
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const parent = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-v2-restore-" });
-    const cwd = path.join(parent, "worktree");
+    const worktreesDir = path.join(parent, "worktrees");
+    const cwd = path.join(worktreesDir, "repo", "worktree");
     const nested = path.join(cwd, "nested");
     const sibling = path.join(parent, "worktree2");
     yield* fs.makeDirectory(nested, { recursive: true });
     yield* fs.makeDirectory(sibling);
+    const ignored = path.join(nested, ".env.local");
+    if (owner === "recreated") yield* fs.writeFileString(ignored, "local settings");
     const otherFile = path.join(nested, "other-thread.txt");
     yield* fs.writeFileString(otherFile, "other thread's uncommitted work");
     const threadId = ThreadId.make("restore-current");
@@ -82,6 +87,7 @@ it.effect.each([
         id: threadId,
         projectId,
         worktreePath: cwd,
+        branch: owner === "recreated" ? "feature" : null,
         activeProviderThreadId: providerThreadId,
         modelSelection: { instanceId, model: "test" },
         deletedAt: null,
@@ -115,13 +121,22 @@ it.effect.each([
         Layer.mergeAll(
           NodeServices.layer,
           Layer.mock(ServerConfig.ServerConfig)({
-            worktreesDir: "/synthetic-worktrees",
+            worktreesDir,
           } as never),
           ServerSettings.layerTest(),
           ThreadCommandExecutor.layer,
           IdAllocator.layer,
           layerNoTaskFolders,
-          Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+          Layer.mock(GitWorkflowService.GitWorkflowService)({
+            pruneWorktrees: () => Effect.void,
+            createWorktree: ({ refName }) =>
+              Effect.gen(function* () {
+                yield* fs.makeDirectory(nested, { recursive: true });
+                yield* fs.writeFileString(path.join(cwd, ".git"), "gitdir: test");
+                yield* fs.writeFileString(otherFile, "new worktree");
+                return { worktree: { path: cwd, refName } };
+              }).pipe(Effect.orDie),
+          }),
           Layer.mock(ProjectStore.ProjectStoreV2)({
             get: () => Effect.succeedSome({ workspaceRoot: parent } as never),
           }),
@@ -189,7 +204,7 @@ it.effect.each([
       Effect.provide(layerTest),
     );
     const restoreFiles = owner !== "conversation";
-    const rejected = !["sibling", "shared-provider", "conversation"].includes(owner);
+    const rejected = !["sibling", "shared-provider", "conversation", "recreated"].includes(owner);
     if (rejected) {
       const error = yield* service
         .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles })
@@ -201,8 +216,25 @@ it.effect.each([
       yield* service.execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles });
       assert.deepEqual(calls, restoreFiles ? ["provider", "files"] : ["provider"]);
       assert.equal(yield* fs.exists(otherFile), !restoreFiles);
+      if (owner === "recreated") {
+        assert.equal(yield* fs.readFileString(path.join(cwd, ".git")), "gitdir: test");
+        assert.equal(yield* fs.readFileString(ignored), "local settings");
+      }
     }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.effect.each([
+  "nested",
+  "ancestor",
+  "provider",
+  "sibling",
+  "shared-provider",
+  "conversation",
+] as const)("[control:sync-recovery-49931] preserves shared files, owner=%s", runFileRestore);
+
+it.effect(
+  "[control:sync-fix-53840] keeps nested ignored files when rollback recreates a checkout",
+  () => runFileRestore("recreated"),
 );
 
 it.effect("lets rollback recreate a worktree storage cleanup removed", () =>

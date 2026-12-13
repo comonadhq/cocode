@@ -3149,6 +3149,10 @@
         "sync-fix-52078-remove",
         "sync-fix-52078-dirty"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53840",
+      "controls": ["sync-fix-53840"]
     }
   ]
 }
