@@ -8446,6 +8446,22 @@
     {
       "path": "apps/web/src/modelSelection.ts",
       "obligation": "SYNC-FIX-52773"
+    },
+    {
+      "path": "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
+      "obligation": "SYNC-FIX-53973"
+    },
+    {
+      "path": "apps/web/src/components/ProviderUpdateLaunchNotification.logic.ts",
+      "obligation": "SYNC-FIX-53973"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/updateEverything.logic.ts",
+      "obligation": "SYNC-FIX-53973"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/useUpdateEverything.ts",
+      "obligation": "SYNC-FIX-53973"
     }
   ],
   "domain": {
@@ -9350,7 +9366,8 @@
         "SYNC-FIX-52134",
         "SYNC-FIX-48472",
         "SYNC-FIX-50456",
-        "SYNC-FIX-52773"
+        "SYNC-FIX-52773",
+        "SYNC-FIX-53973"
       ]
     }
   },

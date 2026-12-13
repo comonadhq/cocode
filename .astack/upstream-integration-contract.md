@@ -1717,3 +1717,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50456] Explain limits for ChatGPT connections and keep links with their provider.
 
 [criterion:SYNC-FIX-52773] Retain the saved hidden model when a thread has started.
+
+[criterion:SYNC-FIX-53973] Count provider updates once across machines.
