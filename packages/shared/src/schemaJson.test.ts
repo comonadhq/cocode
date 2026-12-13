@@ -6,7 +6,7 @@ import { extractJsonObject, fromLenientJson } from "./schemaJson.ts";
 const decodeLenientJson = Schema.decodeUnknownSync(fromLenientJson(Schema.Unknown));
 
 describe("schemaJson helpers", () => {
-  it("[control:sync-structured-51937] extracts a balanced JSON object from surrounding text", () => {
+  it("[control:sync-structured-51937] [control:sync-fix-53152] extracts JSON from prose", () => {
     expect(
       extractJsonObject(`Sure, here is the JSON:
 \`\`\`json
@@ -25,6 +25,21 @@ Done.`),
     ).toBe('{"subject":"fix(web): ok","body":""}');
     expect(extractJsonObject('Use the "{key}" placeholder, then {"subject":"x"}')).toBe(
       '{"subject":"x"}',
+    );
+    expect(extractJsonObject('Use the "{" placeholder, then {"subject":"x"}')).toBe(
+      '{"subject":"x"}',
+    );
+    expect(extractJsonObject('Use the "{" placeholder, then {"subject":"x","body":"}"}')).toBe(
+      '{"subject":"x","body":"}"}',
+    );
+    expect(extractJsonObject('Wrap with "{" then {"subject":"x","body":"a \\"b\\" c"}')).toBe(
+      '{"subject":"x","body":"a \\"b\\" c"}',
+    );
+    expect(extractJsonObject('The 5" screen: {"subject":"x","body":"{}"}')).toBe(
+      '{"subject":"x","body":"{}"}',
+    );
+    expect(extractJsonObject(`${"{".repeat(8_000)}{ /* value */ "ok": true, }`)).toBe(
+      '{ /* value */ "ok": true, }',
     );
     expect(extractJsonObject("loaded nvm {default}\n{oops} {")).toBe("{default}");
   });

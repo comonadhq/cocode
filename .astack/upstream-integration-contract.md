@@ -643,3 +643,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53092] Distinguish preview tabs in local incident history.
 
 [criterion:SYNC-FIX-52925] Keep unfinished display math as text while messages stream.
+
+[criterion:SYNC-FIX-53152] Extract JSON after quoted braces in prose.
