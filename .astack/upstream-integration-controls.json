@@ -671,7 +671,8 @@
     "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx",
     "apps/web/src/components/settings/EasDeviceHostEditor.browser.test.tsx",
     "apps/web/src/components/settings/TextGeneratorsSettings.browser.test.tsx",
-    "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx"
+    "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx",
+    "apps/web/src/components/CustomSnoozeForm.browser.test.tsx"
   ],
   "links": [
     {
@@ -4984,6 +4985,10 @@
     {
       "criterion": "SYNC-FIX-52335",
       "controls": ["sync-fix-52335"]
+    },
+    {
+      "criterion": "SYNC-FIX-52872",
+      "controls": ["sync-fix-52872"]
     }
   ]
 }

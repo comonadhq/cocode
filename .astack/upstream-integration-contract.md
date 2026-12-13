@@ -1805,3 +1805,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52921] Update existing text generators when the server supports it.
 
 [criterion:SYNC-FIX-52335] Keep snooze drafts on unchanged rows.
+
+[criterion:SYNC-FIX-52872] Reject invalid snooze durations on submit.
