@@ -120,7 +120,8 @@ function McpServerForm({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const taken = new Set([...names].filter((name) => mode.kind !== "edit" || name !== mode.name));
-  const removed = mode.kind === "edit" && !names.has(mode.name);
+  const [removed, setRemoved] = useState(false);
+  if (!removed && mode.kind === "edit" && !names.has(mode.name)) setRemoved(true);
   const problem = attempted ? draftProblem(draft, taken) : undefined;
 
   const update = (patch: Partial<McpServerDraft>) =>
