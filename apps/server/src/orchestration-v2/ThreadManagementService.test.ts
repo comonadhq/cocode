@@ -407,7 +407,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
   }),
 );
 
-it.effect("waitForThread can wait past an ended run for the thread's delegated work", () =>
+it.effect("[control:sync-fix-50237-wait] a wait follows only its own task results", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:thread-management:wait-delegated");
     const threadId = ThreadId.make("thread:thread-management:wait-delegated");
@@ -425,6 +425,8 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
         completedAt: status === "running" ? null : at(end),
       }) as unknown as OrchestrationV2Run;
     // The run ended, but a task it delegated still runs and will wake the thread.
+    const laterId = RunId.make("run:thread-management:unrelated");
+    const laterWakeId = RunId.make("run:thread-management:unrelated-wake");
     let runs = [run(runId, 1, "completed", 1)];
     let subagents = [{ status: "running" }];
     const stored = (sequence: number, event: object) =>
@@ -443,13 +445,28 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
                   Stream.concat(Stream.fromQueue(events)),
                 )
               : Stream.never,
-          getThreadRecords: () =>
+          getThreadRecords: (_id, _kinds, filter) =>
             Effect.sync(
               () =>
                 ({
                   thread: { id: threadId, projectId, deletedAt: null },
                   runs,
-                  messages: [],
+                  messages:
+                    filter?.messageRunIds === undefined
+                      ? []
+                      : [
+                          { role: "user", runId: laterId, createdBy: "agent" },
+                          {
+                            role: "user",
+                            runId: laterWakeId,
+                            delegatedCompletion: { parentRunId: laterId },
+                          },
+                          {
+                            role: "user",
+                            runId: wakeRunId,
+                            delegatedCompletion: { parentRunId: runId },
+                          },
+                        ],
                   subagents,
                   providerThreads: [],
                 }) as unknown as OrchestrationV2ThreadProjection,
@@ -492,6 +509,13 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
       run: { id: runId, status: "completed" },
       resultRun: { id: wakeRunId, status: "completed" },
     });
+    runs.push(run(laterId, 3, "completed", 4), run(laterWakeId, 4, "completed", 5));
+    const wait = { projectId, threadId, timeoutMs: 1000, untilDelegatedWorkSettled: true };
+    expect((yield* service.waitForThread(wait)).resultRun?.id).toBe(laterWakeId);
+    expect((yield* service.waitForThread({ ...wait, runId })).resultRun?.id).toBe(wakeRunId);
+    expect((yield* service.waitForThread({ ...wait, runId: laterId })).resultRun?.id).toBe(
+      laterWakeId,
+    );
   }),
 );
 

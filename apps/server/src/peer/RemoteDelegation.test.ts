@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
@@ -150,6 +151,7 @@ interface BoxThread {
   readonly releaseStop: Deferred.Deferred<void>;
   /** Messages sent to the thread there after its launch, each starting a later run. */
   readonly sent: Ref.Ref<ReadonlyArray<string>>;
+  readonly queuedStarted: Deferred.Deferred<void>;
   /** Runs as the launch there is answered, before the laptop hears back. */
   readonly afterLaunch: Ref.Ref<Effect.Effect<void>>;
   /** Once set, the box's thread calls go to this real orchestration. */
@@ -195,6 +197,7 @@ const makeBoxThread = Effect.gen(function* () {
     stopStarted: yield* Deferred.make<void>(),
     releaseStop: yield* Deferred.make<void>(),
     sent: yield* Ref.make<ReadonlyArray<string>>([]),
+    queuedStarted: yield* Deferred.make<void>(),
     afterLaunch: yield* Ref.make<Effect.Effect<void>>(Effect.void),
     real: yield* Ref.make<ThreadManagement.ThreadManagementService["Service"] | null>(null),
   } satisfies BoxThread;
@@ -320,6 +323,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
         threads === null ? fake : real(threads),
       ),
     );
+  let queuedStartSeen = false;
   const mocked = {
     getThreadShell: shellOf,
     getProjectThreadRecords: (input) => projectionOf(input.threadId),
@@ -341,7 +345,16 @@ const boxToolkitLayer = (thread: BoxThread) => {
             threadId: input.threadId,
           });
         }
-        if (input.runId === boxQueuedRunId) return yield* Effect.never;
+        if (input.runId === boxQueuedRunId) {
+          if (queuedStartSeen) return yield* Effect.never;
+          yield* Deferred.await(thread.queuedStarted);
+          queuedStartSeen = true;
+          return {
+            threadId: input.threadId,
+            run: { ...runOf("running"), id: boxQueuedRunId },
+            timedOut: true,
+          };
+        }
         if (input.runId === boxLaterRunId) {
           const laterDone = yield* Deferred.await(thread.laterFinished).pipe(
             Effect.timeoutOption(input.timeoutMs),
@@ -2346,4 +2359,95 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
       expect(yield* taskResult(after, delegated.taskId)).toMatchObject({ status: "cancelled" });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const decodeTask = Schema.decodeUnknownEffect(Schema.Struct({ taskId: NodeId }));
+const startFollowUp = Effect.fn("test.startFollowUp")(function* () {
+  const thread = yield* makeBoxThread;
+  const b = yield* serveBox(thread);
+  const offers = yield* SubscriptionRef.make<
+    ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+  >([]);
+  const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+  const a = yield* makeLaptop(database, offers);
+  yield* a.remote.start();
+  yield* linkTo(a.links, b, "full-access");
+  yield* seedParent(a);
+  const delegated = yield* delegateToBox(a);
+  yield* Ref.set(thread.reply, "All green.");
+  yield* Ref.set(thread.status, "completed");
+  yield* Deferred.succeed(thread.finished, undefined);
+  yield* taskResult(a, delegated.taskId);
+  const remoteThreadId = delegated.remoteChild.threadId;
+  const send = (message: string, mode?: "queue") =>
+    a
+      .call("cocode_thread_send", {
+        environmentId: box.environmentId,
+        threadId: remoteThreadId,
+        message,
+        ...(mode === undefined ? {} : { mode }),
+      })
+      .pipe(
+        Effect.flatMap((sent) => {
+          expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
+          return decodeTask(sent.structuredContent).pipe(Effect.map((task) => task.taskId));
+        }),
+      );
+  const started = yield* send("Now run the slow suite too.");
+  return { thread, a, b, started, send, remoteThreadId };
+});
+
+it.effect(
+  "[control:sync-fix-50237] a queued follow-up stays pending until its own run starts",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a, started, send } = yield* startFollowUp();
+        const queued = yield* send("Then the e2e suite.", "queue");
+        const before = yield* a.orchestrator.getThreadProjection(parentThreadId);
+        expect(before.subagents.find((task) => task.id === queued)).toMatchObject({
+          runId: parentRunId,
+          status: "pending",
+          remoteChild: { runId: boxQueuedRunId },
+        });
+        expect(before.nodes.find((node) => node.id === queued)?.status).toBe("pending");
+        expect(
+          before.turnItems.find((item) => item.type === "subagent" && item.subagentId === queued)
+            ?.status,
+        ).toBe("pending");
+        yield* Ref.set(thread.laterReply, "The slow suite passes too.");
+        yield* Deferred.succeed(thread.laterFinished, undefined);
+        expect(yield* taskResult(a, started)).toMatchObject({
+          status: "completed",
+          result: "The slow suite passes too.",
+        });
+        yield* Deferred.succeed(thread.queuedStarted, undefined);
+        yield* a.orchestrator
+          .streamStoredEventsFrom({
+            threadId: parentThreadId,
+            afterSequence: 0,
+            eventType: "subagent.updated",
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "subagent.updated" &&
+                event.payload.id === queued &&
+                event.payload.status === "running",
+            ),
+            Stream.runHead,
+          );
+        const after = yield* a.orchestrator.getThreadProjection(parentThreadId);
+        expect(after.subagents.find((task) => task.id === queued)).toMatchObject({
+          status: "running",
+          remoteChild: { runId: boxQueuedRunId },
+          result: null,
+        });
+        expect(after.nodes.find((node) => node.id === queued)?.status).toBe("running");
+        expect(
+          after.turnItems.find((item) => item.type === "subagent" && item.subagentId === queued)
+            ?.status,
+        ).toBe("running");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

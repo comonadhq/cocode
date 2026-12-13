@@ -6862,6 +6862,14 @@
     {
       "path": "apps/web/src/components/pullRequest/usePullRequestListView.ts",
       "obligation": "SYNC-FIX-53076"
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.test.ts",
+      "obligation": "SYNC-FIX-50237"
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.ts",
+      "obligation": "SYNC-FIX-50237"
     }
   ],
   "domain": {
@@ -7515,7 +7523,8 @@
         "SYNC-FIX-53768",
         "SYNC-FIX-49833",
         "SYNC-STARTUP-51386-WEB",
-        "SYNC-FIX-53076"
+        "SYNC-FIX-53076",
+        "SYNC-FIX-50237"
       ]
     }
   },
