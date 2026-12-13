@@ -1861,9 +1861,10 @@ const make = Effect.gen(function* () {
           0,
         );
       }
-      const ignoredEntries = snapshotHasFiles
-        ? yield* stagedIgnoredEntries(input.worktreePath)
-        : [];
+      const ignoredEntries =
+        snapshotHasFiles && stagedCommit === null
+          ? yield* stagedIgnoredEntries(input.worktreePath)
+          : [];
       const addedSnapshotPaths = new Set<string>();
       if (ignoredEntries.length > 0) {
         yield* streamNullRecords(
