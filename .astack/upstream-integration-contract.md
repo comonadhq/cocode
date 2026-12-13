@@ -1679,3 +1679,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53414] Report newer edits only while the saved edit is still open.
 
 [criterion:SYNC-FIX-53506] Place punctuation beside its word in table PNGs.
+
+[criterion:SYNC-FIX-53799] Use fallback fonts for chart labels in slides.

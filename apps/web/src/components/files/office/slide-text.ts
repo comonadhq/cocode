@@ -118,6 +118,7 @@ const Inspected = Schema.Struct({
       }),
     ),
   ),
+  charts: Schema.optional(Schema.Array(Schema.Struct({ chart: Schema.optional(Schema.Unknown) }))),
 });
 
 const decodeInspected = Schema.decodeUnknownOption(Inspected);
@@ -193,6 +194,7 @@ export function deckText(bytes: Uint8Array, snapshot: DeckSnapshot): DeckText {
           (family) => (family?.startsWith("+") ? "" : (family ?? "")),
           minor,
           inspected.slides.map((slide) => slide.hidden ?? false),
+          (inspected.charts ?? []).flatMap((chart) => chartStrings(chart.chart)).join(""),
         );
       },
     }),
@@ -374,6 +376,7 @@ function summarize(
   resolve: (family: string | null | undefined) => string,
   theme: string,
   hidden: readonly boolean[],
+  chartText = "",
 ): DeckText {
   const families = new Map<
     string,
@@ -409,9 +412,21 @@ function summarize(
           (left, right) => styleRank(left) - styleRank(right),
         ),
       })),
-    scripts: scripts(text),
+    scripts: scripts(text + chartText),
     hidden,
   };
+}
+
+const undrawnChartKeys = new Set(["font", "categoryFormula", "valueFormula"]);
+
+function chartStrings(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(chartStrings);
+  if (typeof value !== "object" || value === null) return [];
+
+  return Object.entries(value).flatMap(([key, entry]) =>
+    undrawnChartKeys.has(key) ? [] : chartStrings(entry),
+  );
 }
 
 function rank(entry: readonly [string, { readonly weight: number }], body: string) {

@@ -8274,6 +8274,14 @@
     {
       "path": "apps/web/src/components/chat/ThreadContextDragGhost.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/files/office/slide-text.test.ts",
+      "obligation": "SYNC-FIX-53799"
+    },
+    {
+      "path": "apps/web/src/components/files/office/slide-text.ts",
+      "obligation": "SYNC-FIX-53799"
     }
   ],
   "domain": {
@@ -9159,7 +9167,8 @@
         "SYNC-FIX-53764",
         "SYNC-FIX-52810",
         "SYNC-FIX-53414",
-        "SYNC-FIX-53506"
+        "SYNC-FIX-53506",
+        "SYNC-FIX-53799"
       ]
     }
   },
