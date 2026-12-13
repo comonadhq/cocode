@@ -228,7 +228,7 @@ const LINK_TITLE_START = /^[ \t]*(["'(])/;
 const SHARED_DEFINITIONS_MAX_CHARS = 16 * 1024;
 const SHARED_FOOTNOTES_MAX_CHARS = 64 * 1024;
 const FOOTNOTE_DEFINITION_START = /^ {0,3}\[\^([^\s[\]]+)\]:/;
-const FOOTNOTE_CONTINUATION_INDENT = /^(?: {4}| {0,3}\t)/;
+const CODE_INDENT = /^(?: {4}| {0,3}\t)/;
 // Narrower than continuations: inside a list, spaces then a tab stay list content.
 const BODY_CODE_INDENT = /^(?: {4}|\t)/;
 const LIST_ITEM_START = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$)/;
@@ -899,6 +899,9 @@ function splitMarkdownBlocks(
   // Prose after a quote line may be its lazy continuation, which an underline cannot end.
   let afterQuote = false;
   let afterClosedQuoteLeaf = false;
+  let afterQuotedTextDepth = 0;
+  let afterQuotedList = false;
+  let afterQuotedDefinition = false;
   let quotedFence: { marker: string; depth: number } | undefined;
   let quotedMath = false;
   let definitionChars = 0;
@@ -997,6 +1000,9 @@ function splitMarkdownBlocks(
     let closedBlock = false;
     let plainProse = false;
     let closedQuoteLeaf = false;
+    let quotedTextDepth = 0;
+    let quotedList = false;
+    let quotedDefinition = false;
     let setextHeading = false;
 
     if (closes !== null) {
@@ -1026,7 +1032,7 @@ function splitMarkdownBlocks(
           pendingFootnoteBlanks.push(line);
           handledAsFootnote = true;
         } else if (pendingFootnoteBlanks.length > 0) {
-          if (FOOTNOTE_CONTINUATION_INDENT.test(line)) {
+          if (CODE_INDENT.test(line)) {
             if (activeFootnoteLines !== null) {
               activeFootnoteLines.push(...pendingFootnoteBlanks, line);
             }
@@ -1036,7 +1042,7 @@ function splitMarkdownBlocks(
             finishFootnoteDef();
             afterBlankLine = true;
           }
-        } else if (FOOTNOTE_CONTINUATION_INDENT.test(line) || !interruptsFootnoteDefinition(line)) {
+        } else if (CODE_INDENT.test(line) || !interruptsFootnoteDefinition(line)) {
           if (activeFootnoteLines !== null) activeFootnoteLines.push(line);
           handledAsFootnote = true;
         } else {
@@ -1070,7 +1076,7 @@ function splitMarkdownBlocks(
         else if (cutPoint) heldCut = lineIndex;
 
         if (isBodyLine !== null && !BLANK_LINE.test(line)) {
-          if (!(inList ? BODY_CODE_INDENT : FOOTNOTE_CONTINUATION_INDENT).test(line)) {
+          if (!(inList ? BODY_CODE_INDENT : CODE_INDENT).test(line)) {
             inIndentedCode = false;
             inList = LIST_ITEM_START.test(line) || (inList && !afterBlankLine);
           } else if (!inList && (first || afterBlankLine || afterHeading)) {
@@ -1366,7 +1372,8 @@ function splitMarkdownBlocks(
           const quoted = QUOTE_MARKERS.exec(line)?.[0];
           const quotedContent = quoted === undefined ? "" : line.slice(quoted.length);
           const depth = quoted?.split(">").length ?? 0;
-          if (quotedFence?.depth === depth) {
+          const inQuotedFence = quotedFence?.depth === depth;
+          if (inQuotedFence && quotedFence) {
             const closer = QUOTED_FENCE_CLOSE.exec(quotedContent)?.[1];
             if (
               closer !== undefined &&
@@ -1383,12 +1390,46 @@ function splitMarkdownBlocks(
             quotedFence = marker === undefined ? undefined : { marker, depth };
             quotedMath ||= DISPLAY_MATH_OPEN.test(quotedContent);
           }
+          const quotedProse =
+            quoted !== undefined &&
+            !inQuotedFence &&
+            !quotedMath &&
+            !BLANK_LINE.test(quotedContent);
           closedQuoteLeaf =
             quoted !== undefined &&
             !quotedMath &&
             (ATX_HEADING.test(quotedContent) ||
               THEMATIC_BREAK.test(quotedContent) ||
-              FENCE_OPEN.test(quotedContent));
+              FENCE_OPEN.test(quotedContent) ||
+              (quotedProse &&
+                depth === afterQuotedTextDepth &&
+                SETEXT_UNDERLINE.test(quotedContent)));
+          const lazyQuoteLine =
+            quoted === undefined &&
+            afterQuote &&
+            !BLANK_LINE.test(line) &&
+            !LIST_ITEM.test(line) &&
+            !opensNonParagraph(line);
+          quotedList =
+            quoted === undefined
+              ? lazyQuoteLine && afterQuotedList
+              : afterQuotedList || LIST_ITEM.test(quotedContent);
+          const quotedParagraphLine =
+            quotedProse &&
+            !closedQuoteLeaf &&
+            !quotedList &&
+            (depth === afterQuotedTextDepth || !CODE_INDENT.test(quotedContent)) &&
+            !opensNonParagraph(quotedContent);
+          quotedDefinition =
+            (quotedParagraphLine &&
+              (afterQuotedDefinition ||
+                (depth !== afterQuotedTextDepth && LINK_DEFINITION_START.test(quotedContent)))) ||
+            (lazyQuoteLine && afterQuotedDefinition);
+          if (quotedParagraphLine && !quotedDefinition) {
+            quotedTextDepth = depth;
+          } else if (lazyQuoteLine) {
+            quotedTextDepth = afterQuotedTextDepth;
+          }
           if (
             isBodyLine !== null &&
             closes === null &&
@@ -1433,6 +1474,9 @@ function splitMarkdownBlocks(
       resetFlow(lineIndex + 1);
     }
     afterClosedQuoteLeaf = closedQuoteLeaf;
+    afterQuotedTextDepth = quotedTextDepth;
+    afterQuotedList = quotedList;
+    afterQuotedDefinition = quotedDefinition;
     afterHeading =
       !handledAsFootnote &&
       closes === null &&

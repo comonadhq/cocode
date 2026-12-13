@@ -243,7 +243,7 @@ describe("splitMarkdown", () => {
   });
 
   it.each(["", " ", "  ", "   "])(
-    "[control:sync-fix-50867] collects link definitions outside code with fence indent %j",
+    "[control:sync-fix-50867] [control:sync-fix-51468] collects link definitions outside code with fence indent %j",
     (indent) => {
       const text = [
         "[![badge][b]][site]",
@@ -298,6 +298,21 @@ describe("splitMarkdown", () => {
         "> > # Note",
         "[qdollar]: /continues-the-quoted-math-paragraph",
         "",
+        "> Quoted heading",
+        "with a lazy line",
+        "> ===",
+        "[qs]: /after-a-quoted-setext-heading",
+        "",
+        "> - quoted item",
+        "with a lazy line",
+        "> continued",
+        "> ===",
+        "[ql]: /continues-the-quoted-list-item",
+        "",
+        "> [qd]: /a-quoted-definition",
+        "> ===",
+        "[qx]: /continues-the-quoted-paragraph",
+        "",
         "===",
         "[p]: /paragraph-text",
         "",
@@ -342,7 +357,7 @@ describe("splitMarkdown", () => {
         "  ```",
       ].join("\n");
       expect(splitMarkdown(text).definitions).toBe(
-        "[site]: https://example.com\n[b]: https://example.com/badge.svg 'Badge'\n[h]: /after-heading\n[t]: /after-break\n[qh]: /after-a-quoted-heading\n[qf]: /after-a-quoted-fence\n[qfm]: /after-a-quoted-fence-with-dollars\n[qt]: /after-a-quoted-break\n[fence]: /after-fence\n[comment]: /after-a-closed-comment\n[html]: /after-an-html-block\n[one-line]: /after-a-one-line-comment\n[pre]: /after-a-one-line-html-block",
+        "[site]: https://example.com\n[b]: https://example.com/badge.svg 'Badge'\n[h]: /after-heading\n[t]: /after-break\n[qh]: /after-a-quoted-heading\n[qf]: /after-a-quoted-fence\n[qfm]: /after-a-quoted-fence-with-dollars\n[qt]: /after-a-quoted-break\n[qs]: /after-a-quoted-setext-heading\n[fence]: /after-fence\n[comment]: /after-a-closed-comment\n[html]: /after-an-html-block\n[one-line]: /after-a-one-line-comment\n[pre]: /after-a-one-line-html-block",
       );
       const frontmatter = ["---", "title: x", "...", "[fm]: /after-frontmatter", "", "# A"];
       expect(splitMarkdown(frontmatter.join("\n")).definitions).toBe("[fm]: /after-frontmatter");
