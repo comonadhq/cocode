@@ -525,6 +525,23 @@ describe("chunked Markdown footnotes", () => {
       expect(splitMarkdown(text, 100, { math: false }).footnotes?.chunkRefs.flat()).toEqual(refs);
     },
   );
+  it.each([
+    [
+      "multiline TeX math in prose",
+      "See \\( x\n[^1] \\) and \\[\ny[^1]\n\\] plus[^2].",
+      ["2"],
+      true,
+    ],
+    ["escaped backslash before TeX paren", "See \\\\( x[^1] \\) and real[^2].", ["1", "2"], true],
+    ["TeX math in prose", "See \\( x[^1] \\) and \\[ y[^2] \\].", ["1", "2"], false],
+  ] as const)(
+    "[control:sync-fix-50751] counts prose references in %s",
+    (_name, body, refs, math) => {
+      const text =
+        body + "\n\n" + "filler paragraph text.\n\n".repeat(10) + "[^1]: first\n[^2]: second\n";
+      expect(splitMarkdown(text, 100, { math }).footnotes?.chunkRefs.flat()).toEqual(refs);
+    },
+  );
   it("keeps task list offsets exact when footnote seed prefix is prepended", () => {
     const filler = Array.from({ length: 40 }, (_, i) => `Section ${i} ${"x".repeat(120)}`).join(
       "\n\n",
