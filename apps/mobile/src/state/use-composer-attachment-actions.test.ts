@@ -51,7 +51,7 @@ const serverConfig: ServerConfig = {
   settings: DEFAULT_SERVER_SETTINGS,
 };
 
-it("[control:sync-fix-53533-mobile] reserves pending file names and reuses them when the draft no longer holds them", async () => {
+it("[control:sync-fix-53533-mobile] [control:sync-fix-53878-mobile] reserves pending file names and reuses them when the draft no longer holds them", async () => {
   state.attachments.length = 0;
   const pending = Promise.withResolvers<void>();
   state.write
@@ -62,11 +62,15 @@ it("[control:sync-fix-53533-mobile] reserves pending file names and reuses them 
     })
     .mockImplementation(async (name) => ({ name }));
   let actions: ReturnType<typeof useComposerAttachmentActions> | undefined;
-  function Composer() {
-    actions = useComposerAttachmentActions({ draftKey: "draft", serverConfig });
+  function Composer({ existingAttachmentNames }: { existingAttachmentNames: string[] }) {
+    actions = useComposerAttachmentActions({
+      draftKey: "draft",
+      serverConfig,
+      existingAttachmentNames,
+    });
     return null;
   }
-  renderToString(createElement(Composer));
+  renderToString(createElement(Composer, { existingAttachmentNames: [] }));
   const paste = () =>
     requirePresent(actions).onNativePasteText({
       value: "",
@@ -88,4 +92,8 @@ it("[control:sync-fix-53533-mobile] reserves pending file names and reuses them 
   state.attachments.length = 0;
   await paste();
   expect(state.attachments).toEqual([{ name: "pasted-text.txt" }]);
+  state.attachments.length = 0;
+  renderToString(createElement(Composer, { existingAttachmentNames: ["pasted-text.txt"] }));
+  await paste();
+  expect(state.attachments).toEqual([{ name: "pasted-text-2.txt" }]);
 });

@@ -1495,3 +1495,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51660] Replace a selection with an attachment reference.
 
 [criterion:SYNC-FIX-53795] Stop drawing when the image fails to load.
+
+[criterion:SYNC-FIX-53878] Reserve queued attachment names for folded pastes.

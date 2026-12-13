@@ -374,7 +374,7 @@ it.each(["thread", "session"] as const)(
   },
 );
 
-it("[control:sync-fix-53533] names folded pastes from the draft's current files", async () => {
+it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from the draft's current files", async () => {
   const target = DraftId.make("intake-folded-paste-names");
   const store = useComposerDraftStore.getState();
   using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
@@ -436,6 +436,20 @@ it("[control:sync-fix-53533] names folded pastes from the draft's current files"
   store.clearComposerContent(target);
   await fold();
   expect(added).toEqual(["pasted-text.txt", "pasted-text.txt", "pasted-text.txt"]);
+
+  store.clearComposerContent(target);
+  added.length = 0;
+  let editIntake: Intake | undefined;
+  await using _editScreen = await render(
+    <Harness
+      input={{ ...input, existingAttachmentNames: ["pasted-text.txt"] }}
+      ready={(value) => {
+        editIntake = value;
+      }}
+    />,
+  );
+  await act(async () => void requirePresent(editIntake).foldPastedText(largeText, false));
+  expect(added).toEqual(["pasted-text-2.txt"]);
 });
 
 function oversizedFile(name: string, sizeBytes: number, type = "application/x-7z-compressed") {

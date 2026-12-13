@@ -82,6 +82,7 @@ export function useComposerAttachmentIntake(input: {
   readonly projectSelectionRequired: boolean;
   readonly questionAttachmentTarget: DraftId | null;
   readonly attachmentDraftTarget: ChatComposerProps["composerDraftTarget"];
+  readonly existingAttachmentNames?: ReadonlyArray<string> | undefined;
   readonly fileStagingLimit: number | null;
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerImagesRef: ChatComposerProps["composerImagesRef"];
@@ -122,6 +123,7 @@ export function useComposerAttachmentIntake(input: {
     projectSelectionRequired,
     questionAttachmentTarget,
     attachmentDraftTarget,
+    existingAttachmentNames,
     fileStagingLimit,
     promptRef,
     composerImagesRef,
@@ -568,7 +570,10 @@ export function useComposerAttachmentIntake(input: {
     }
 
     const draftFiles = getComposerDraft(attachmentDraftTarget)?.files ?? [];
-    const foldedFileName = nextPastedTextFileName(draftFiles.map((file) => file.name));
+    const foldedFileName = nextPastedTextFileName([
+      ...(existingAttachmentNames ?? []),
+      ...draftFiles.map((file) => file.name),
+    ]);
     const foldedFile = new File([plainText], foldedFileName, {
       type: "text/plain;charset=utf-8",
     });
