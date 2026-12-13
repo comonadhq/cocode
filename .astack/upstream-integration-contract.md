@@ -1925,3 +1925,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53332] Find settings by section heading.
 
 [criterion:SYNC-FIX-53477] Resolve settings paths with trailing slashes.
+
+[criterion:SYNC-FIX-53497] Close Usage after loading a trailing slash URL.

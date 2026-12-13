@@ -54,6 +54,15 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
+  it("[control:sync-fix-53497] closes Usage loaded with a trailing slash", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/usage/" });
+    const router = requirePresent(screen.router);
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    expect(router.state.location.pathname).toBe("/usage/");
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
   it("closes Usage without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;
