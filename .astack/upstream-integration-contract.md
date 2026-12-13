@@ -929,3 +929,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53822] Show one minute until the usage limit resets.
 
 [criterion:SYNC-FIX-52384] Keep the query and fragment in Codex web citations.
+
+[criterion:SYNC-FIX-51146] Highlight CUDA sources and headers on both clients.

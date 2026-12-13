@@ -6322,6 +6322,14 @@
     {
       "path": "packages/shared/src/codexFileCitations.ts",
       "obligation": "SYNC-FIX-52384"
+    },
+    {
+      "path": "apps/web/src/lib/syntaxHighlighting.test.ts",
+      "obligation": "SYNC-FIX-51146"
+    },
+    {
+      "path": "packages/client-runtime/src/assemblyHighlighting.ts",
+      "obligation": "SYNC-FIX-51146"
     }
   ],
   "domain": {
@@ -6832,7 +6840,8 @@
         "SYNC-FIX-50611",
         "SYNC-FIX-51562",
         "SYNC-FIX-53822",
-        "SYNC-FIX-52384"
+        "SYNC-FIX-52384",
+        "SYNC-FIX-51146"
       ]
     }
   },

@@ -4,10 +4,12 @@ import "./syntaxHighlighting";
 
 describe("dialect file types", () => {
   it.each([
+    ["src/kernel.cu", "cuda"],
+    ["include/kernel.cuh", "cuda"],
     ["src/init.luau", "lua"],
     ["styles/page.xsl", "xml"],
     ["styles/page.xslt", "xml"],
-  ])("%s highlights as %s", (path, language) => {
+  ])("[control:sync-fix-51146] %s highlights as %s", (path, language) => {
     expect(getFiletypeFromFileName(path)).toBe(language);
   });
 });
