@@ -10,7 +10,7 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
-it("keeps the touch keyboard down while choosing a provider", async () => {
+it("[control:sync-fix-53237] names model search and keeps the touch keyboard down while choosing a provider", async () => {
   const entries = deriveProviderInstanceEntries(
     ["Codex", "Claude"].map((name) => ({
       instanceId: ProviderInstanceId.make(name.toLowerCase()),
@@ -59,6 +59,7 @@ it("keeps the touch keyboard down while choosing a provider", async () => {
   );
   await screen.getByRole("button", { name: "Choose model" }).click();
   const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).toHaveAccessibleName("Search models...");
   const popup = search.element().closest('[data-slot="popover-popup"]');
   await vi.waitFor(() => expect(document.activeElement).toBe(popup));
 

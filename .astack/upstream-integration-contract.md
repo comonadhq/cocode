@@ -667,3 +667,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52912] Remember subagent expansion separately for each fork.
 
 [criterion:SYNC-FIX-53178] Include the horizontal scrollbar in notebook output height.
+
+[criterion:SYNC-FIX-53237] Name search fields when the combobox has no visible label.

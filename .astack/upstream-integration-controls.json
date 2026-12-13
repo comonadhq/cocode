@@ -364,7 +364,8 @@
     "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
     "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
     "packages/shared/src/promptLinks.test.ts",
-    "apps/web/src/components/promptLinks/copyPromptLink.test.ts"
+    "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
+    "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx"
   ],
   "links": [
     {
@@ -2180,6 +2181,10 @@
     {
       "criterion": "SYNC-FIX-53178",
       "controls": ["sync-fix-53178"]
+    },
+    {
+      "criterion": "SYNC-FIX-53237",
+      "controls": ["sync-fix-53237"]
     }
   ]
 }

@@ -5702,6 +5702,10 @@
     {
       "path": "apps/web/src/components/chat/TimelineV2EventRow.tsx",
       "obligation": "SYNC-FIX-52912"
+    },
+    {
+      "path": "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
+      "obligation": "SYNC-FIX-53237"
     }
   ],
   "domain": {
@@ -6081,7 +6085,8 @@
         "SYNC-FIX-54097",
         "SYNC-FIX-50660",
         "SYNC-FIX-52912",
-        "SYNC-FIX-53178"
+        "SYNC-FIX-53178",
+        "SYNC-FIX-53237"
       ]
     }
   },
