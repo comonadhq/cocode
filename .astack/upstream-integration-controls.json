@@ -792,7 +792,8 @@
     "apps/web/src/components/chat/citationProcedure.test.ts",
     "packages/client-runtime/src/state/terminalSession.test.ts",
     "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
-    "apps/desktop/scripts/main-process-bundle.test.mjs"
+    "apps/desktop/scripts/main-process-bundle.test.mjs",
+    "apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx"
   ],
   "links": [
     {
@@ -6016,6 +6017,10 @@
     {
       "criterion": "SYNC-FIX-48480-REFS",
       "controls": ["sync-fix-48480-refs", "sync-fix-48480-hidden"]
+    },
+    {
+      "criterion": "SYNC-FIX-49874-SWITCH",
+      "controls": ["sync-fix-49874-cursor", "sync-fix-49874-focus", "sync-fix-49874-switch"]
     }
   ]
 }

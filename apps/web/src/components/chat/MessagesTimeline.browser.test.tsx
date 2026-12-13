@@ -23,7 +23,13 @@ import {
   type OrchestrationV2Subagent,
 } from "@cocode/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
-import { createRef, Profiler, type ComponentProps, type ReactElement } from "react";
+import {
+  createRef,
+  Profiler,
+  useLayoutEffect,
+  type ComponentProps,
+  type ReactElement,
+} from "react";
 import * as DateTime from "effect/DateTime";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -33,6 +39,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
+import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
+import { useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
@@ -2160,4 +2168,48 @@ it("[control:sync-fix-49935-timeline] releases closed timelines from the next li
   const first = await measure("first-");
   const second = await measure("second-");
   expect([...second].filter((key) => first.has(key))).toEqual([]);
+});
+
+it("[control:sync-fix-49874-switch] reuses retained thread rows until a streaming update replaces them", async () => {
+  setup();
+  const a = makeStreamingTimelineFixture("first").visibleTurnItems;
+  const b = makeStreamingTimelineFixture("second").visibleTurnItems;
+  const changed = makeStreamingTimelineFixture("updated").visibleTurnItems;
+  const retained = new Map<string, ReturnType<typeof useIncrementalTimelineEntries>>();
+  const committed: ReturnType<typeof useStableRows>[] = [];
+  const summaries: never[] = [];
+  function Probe({ name, items }: { name: string; items: typeof a }) {
+    const projected = useIncrementalTimelineEntries(
+      name,
+      { visibleTurnItems: items, optimisticMessages: [] },
+      retained.get(name) ?? null,
+    );
+    const raw = useIncrementalTimelineRows(name, {
+      timelineEntries: projected,
+      isWorking: true,
+      turnDiffSummaries: summaries,
+      supportsConversationRollback: false,
+    });
+    const stable = useStableRows(raw, name);
+    useLayoutEffect(() => {
+      retained.set(name, projected);
+      committed.push(stable);
+    }, [name, projected, stable]);
+    return (
+      <div>
+        {projected.map((entry) => (entry.kind === "message" ? entry.message.text : "")).join("|")}
+      </div>
+    );
+  }
+  await using screen = await render(<Probe name="A" items={a} />);
+  const initial = committed.at(-1);
+  expect(screen.container.textContent).toContain("first");
+  await screen.rerender(<Probe name="B" items={b} />);
+  expect(screen.container.textContent).toContain("second");
+  await screen.rerender(<Probe name="A" items={a} />);
+  expect(screen.container.textContent).toContain("first");
+  expect(committed.at(-1)).toBe(initial);
+  await screen.rerender(<Probe name="A" items={changed} />);
+  expect(screen.container.textContent).toContain("updated");
+  expect(committed.at(-1)).not.toBe(initial);
 });

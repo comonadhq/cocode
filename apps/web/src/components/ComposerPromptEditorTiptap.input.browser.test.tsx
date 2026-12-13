@@ -801,3 +801,24 @@ it("[control:sync-fix-50146] shows the folder name and retains the original Wind
   await vi.waitFor(() => expect(chip.element().textContent).toBe("Café"));
   expect(serializeEditorDoc(screen.editor.state.doc).value).toBe(value);
 });
+
+it("[control:sync-fix-49874-cursor] expands the cursor again when literal text becomes a skill chip", async () => {
+  const composerFor = (literalText: boolean) => (
+    <Composer
+      value="x $babysit tail"
+      richTextEnabled
+      skills={[babysit]}
+      literalText={literalText}
+    />
+  );
+  await using screen = await render(composerFor(true));
+  await act(async () => {
+    editorIn(screen.container).commands.setTextSelection(6);
+  });
+  await screen.rerender(composerFor(false));
+  const editor = editorIn(screen.container);
+  await act(async () => {
+    editor.commands.insertContent("!");
+  });
+  expect(serializeEditorDoc(editor.state.doc).value).toBe("x $babysit t!ail");
+});

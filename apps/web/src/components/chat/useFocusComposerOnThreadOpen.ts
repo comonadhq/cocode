@@ -13,20 +13,14 @@ export function useFocusComposerOnThreadOpen(
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- restores DOM focus on thread entry and after the drawer opens or closes
   useEffect(() => {
     if (!threadRef || !enabled || !root) return;
-    let frame: number | undefined;
-    const leave = restoreFocusOnThreadEnter(threadRef, {
+    return restoreFocusOnThreadEnter(threadRef, {
       root,
       focusComposer: () => {
-        frame = window.requestAnimationFrame(() => {
-          if (document.activeElement?.matches("[data-sidebar-row] input")) return;
-          focusComposer();
-        });
+        const active = root.ownerDocument.activeElement;
+        if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
+        focusComposer();
       },
     });
-    return () => {
-      leave();
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-    };
   }, [
     threadRef,
     root,
