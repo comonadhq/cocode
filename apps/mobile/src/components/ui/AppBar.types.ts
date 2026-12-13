@@ -81,7 +81,6 @@ export interface AppBarProps {
   readonly onBack?: () => void;
   readonly guardBack?: boolean;
   readonly onBackToList?: () => void;
-  readonly onCompose?: () => void;
   readonly onClose?: () => void;
   readonly closeAccessibilityLabel?: string;
   readonly confirm?: AppBarConfirm;

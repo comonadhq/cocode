@@ -1,3 +1,4 @@
+import type { DeviceType } from "../../../lib/device-type";
 import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
@@ -175,4 +176,17 @@ export function workspaceTabForNativeSlot(order: readonly WorkspaceTab[], slot: 
   if (slot === "settings") return "settings";
   const index = NATIVE_WORKSPACE_TAB_SLOTS.findIndex((candidate) => candidate === slot);
   return order[index] ?? null;
+}
+
+export function workspaceComposePlacement(input: {
+  readonly device: DeviceType;
+  readonly floating: boolean;
+  readonly sidebarPicker: boolean;
+  readonly split: boolean;
+  readonly page: boolean;
+}) {
+  if (input.floating || input.sidebarPicker || (input.device === "pad" && input.split))
+    return "dock";
+  if (input.device === "duo-unfolded" && !input.page) return "search";
+  return "header";
 }

@@ -7414,6 +7414,42 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
       "obligation": "SYNC-FIX-51205"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeControlsModule.swift",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeSidebarTabBarView.swift",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceTabDock.ios.tsx",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/useSystemWorkspaceTabBar.ts",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.ts",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/DraftThreadHeader.tsx",
+      "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/native/V5StackHeader.ios.tsx",
+      "obligation": "SYNC-SIDEBAR-49673"
     }
   ],
   "domain": {
@@ -8180,7 +8216,8 @@
         "SYNC-FIX-53025",
         "SYNC-FIX-51205",
         "SYNC-FIX-50780",
-        "SYNC-FIX-51118"
+        "SYNC-FIX-51118",
+        "SYNC-SIDEBAR-49673"
       ]
     }
   },

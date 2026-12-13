@@ -3,6 +3,7 @@ import {
   duoSidebarBottomClearance,
   initialWorkspaceTabsState,
   workspaceTabsReducer,
+  workspaceComposePlacement,
 } from "./workspace-tabs-state";
 
 describe("Duo list clearance", () => {
@@ -50,4 +51,20 @@ describe("workspace root navigation", () => {
       searchMode: "active",
     });
   });
+});
+
+it("[control:sync-sidebar-49673] keeps compose with the list on either side of a fold or split", () => {
+  const regular = { floating: false, sidebarPicker: false, split: true, page: false };
+  const duo = { ...regular, device: "duo-unfolded" } as const;
+  expect(workspaceComposePlacement({ ...duo, sidebarPicker: true })).toBe("dock");
+  expect(workspaceComposePlacement(duo)).toBe("search");
+  expect(workspaceComposePlacement({ ...duo, page: true })).toBe("header");
+  expect(workspaceComposePlacement({ ...regular, device: "pad" })).toBe("dock");
+  expect(workspaceComposePlacement({ ...regular, device: "duo-folded", split: false })).toBe(
+    "header",
+  );
+  expect(
+    workspaceComposePlacement({ ...regular, device: "phone", split: false, floating: true }),
+  ).toBe("dock");
+  expect(workspaceComposePlacement({ ...regular, device: "phone", split: false })).toBe("header");
 });

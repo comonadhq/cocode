@@ -1441,3 +1441,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50780] Preserve the selected message while checkpoint capture defers its start.
 
 [criterion:SYNC-FIX-51118] End busy sessions when a queued user message starts fresh.
+
+[criterion:SYNC-SIDEBAR-49673] Keep the new chat action with the workspace list in split view.

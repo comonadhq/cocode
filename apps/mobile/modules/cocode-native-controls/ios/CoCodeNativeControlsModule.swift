@@ -50,6 +50,7 @@ public final class CoCodeNativeControlsModule: Module {
       Prop("tabs") { (view: CoCodeSidebarTabBarView, value: [String]) in view.tabs = value }
       Prop("selectedTab") { (view: CoCodeSidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: CoCodeSidebarTabBarView, value: UIColor) in view.selectedColor = value }
+      Prop("composeLabel") { (view: CoCodeSidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("showsCompose") { (view: CoCodeSidebarTabBarView, value: Bool) in view.showsCompose = value }
       Prop("compact") { (view: CoCodeSidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: CoCodeSidebarTabBarView, value: String) in view.appearance = value }
