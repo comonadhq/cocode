@@ -459,7 +459,9 @@
     "apps/web/src/lib/addProjectToMachine.test.ts",
     "apps/server/src/project/ProjectService.test.ts",
     "apps/mobile/src/features/threads/useHandoffProject.test.tsx",
-    "apps/web/src/components/chat/FileSearchResults.browser.test.tsx"
+    "apps/web/src/components/chat/FileSearchResults.browser.test.tsx",
+    "apps/web/src/components/CommandPalette.logic.test.ts",
+    "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts"
   ],
   "links": [
     {
@@ -3053,6 +3055,10 @@
     {
       "criterion": "SYNC-FIX-53242",
       "controls": ["sync-fix-53242"]
+    },
+    {
+      "criterion": "SYNC-FIX-50269",
+      "controls": ["sync-fix-50269", "sync-fix-50269-web", "sync-fix-50269-mobile"]
     }
   ]
 }

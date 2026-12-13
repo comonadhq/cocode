@@ -1037,3 +1037,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52786] Preserve text selection with Shift+Home and Shift+End in the palette.
 
 [criterion:SYNC-FIX-53242] Keep Unicode characters whole in file result highlights.
+
+[criterion:SYNC-FIX-50269] Rank exact message phrases between whole names and partial matches.

@@ -10,6 +10,7 @@ import {
   resolveAddProjectEntry,
   createCommandPaletteSearchState,
   reduceCommandPaletteSearchState,
+  type CommandPaletteActionItem,
   type CommandPaletteUiState,
 } from "./CommandPalette.logic";
 
@@ -77,15 +78,44 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
+  const action = (value: string, title: string): CommandPaletteActionItem => ({
+    kind: "action",
+    value,
+    searchTerms: [title],
+    title,
+    icon: null,
+    run: async () => undefined,
+  });
+  const messageHit = (query: string): CommandPaletteActionItem => ({
+    ...action("phrase", "New build notes"),
+    threadContentMatch: { source: "assistant", snippet: "New build", query, quality: 1.25 },
+  });
+  it("[control:sync-fix-50269-web] promotes a current phrase above partial titles once and leaves stale results in place", () => {
+    const listed = (query: string) =>
+      filterCommandPaletteGroups({
+        activeGroups: [],
+        projectSearchItems: [],
+        isInSubmenu: false,
+        query: "new build",
+        threadSearchItems: [
+          action("exact", "New build"),
+          action("partial", "New build notes"),
+          action("phrase", "New build notes"),
+        ],
+        threadMessageItems: [messageHit(query), action("words", "Summary")],
+      }).map((group) => [group.label, group.items.map((item) => item.value)]);
+    expect(listed("new build")).toEqual([
+      ["Threads", ["exact"]],
+      ["In messages", ["phrase"]],
+      ["Threads", ["partial"]],
+      ["In messages", ["words"]],
+    ]);
+    expect(listed("new")).toEqual([
+      ["Threads", ["exact", "partial", "phrase"]],
+      ["In messages", ["words"]],
+    ]);
+  });
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
-    const action = (value: string, title: string) => ({
-      kind: "action" as const,
-      value,
-      searchTerms: [title],
-      title,
-      icon: null,
-      run: async () => undefined,
-    });
     const threadSearchItems = buildThreadActionItems({
       threads: [makeThread({ title: "Upgrade to pnpm 12" })],
       projectByKey: new Map(),
