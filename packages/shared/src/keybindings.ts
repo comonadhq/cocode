@@ -14,6 +14,7 @@ export {
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
   matchesKeybindingShortcut,
+  matchingShortcutKeys,
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
   resolveEventKeys,

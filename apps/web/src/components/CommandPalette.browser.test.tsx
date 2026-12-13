@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { openCommandPalette } from "../commandPaletteBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
@@ -140,8 +140,17 @@ describe("CommandPalette open intents", () => {
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
+    expect(isCommandPaletteOpen()).toBe(false);
     openCommandPalette({ query: "Acme" });
-    await page.getByRole("option", { name: /Acme/ }).first().click();
+    const acme = page.getByRole("option", { name: /Acme/ }).first();
+    await expect.element(acme).toBeVisible();
+    {
+      using query = vi.spyOn(document, "querySelector");
+      expect(isCommandPaletteOpen()).toBe(true);
+      expect(query).not.toHaveBeenCalled();
+    }
+    await acme.click();
+    await vi.waitFor(() => expect(isCommandPaletteOpen()).toBe(false));
 
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });

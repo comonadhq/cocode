@@ -531,7 +531,8 @@
     "apps/web/src/components/files/PdfViewer.browser.test.tsx",
     "apps/web/src/components/files/AttachmentFilePreview.office.browser.test.tsx",
     "apps/web/src/components/DiffPanel.browser.test.tsx",
-    "apps/web/src/components/chat/pageScrollController.test.ts"
+    "apps/web/src/components/chat/pageScrollController.test.ts",
+    "apps/web/src/shortcuts/dispatcher.browser.test.ts"
   ],
   "links": [
     {
@@ -3780,6 +3781,10 @@
     {
       "criterion": "SYNC-FIX-51869",
       "controls": ["sync-fix-51869"]
+    },
+    {
+      "criterion": "SYNC-PERF-50074",
+      "controls": ["sync-perf-50074"]
     }
   ]
 }

@@ -146,21 +146,26 @@ export function matchesKeybindingShortcutModifiers(
   );
 }
 
+export function matchingShortcutKeys(
+  event: ShortcutEventLike,
+  platform: string,
+  keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
+): ReadonlySet<string> {
+  const mac = isMacPlatform(platform);
+  if (!mac && event.getModifierState?.("AltGraph") && !/^[a-z0-9]$/i.test(event.key)) {
+    return new Set();
+  }
+  return resolveEventKeys(event, mac && event.altKey ? keyboardLayoutMap : undefined);
+}
+
 export function matchesKeybindingShortcut(
   event: ShortcutEventLike,
   shortcut: KeybindingShortcut,
   platform: string,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): boolean {
-  if (
-    !isMacPlatform(platform) &&
-    event.getModifierState?.("AltGraph") &&
-    !/^[a-z0-9]$/i.test(event.key)
-  )
-    return false;
-  if (!matchesKeybindingShortcutModifiers(event, shortcut, platform)) return false;
-  return resolveEventKeys(
-    event,
-    isMacPlatform(platform) && event.altKey ? keyboardLayoutMap : undefined,
-  ).has(shortcut.key);
+  return (
+    matchesKeybindingShortcutModifiers(event, shortcut, platform) &&
+    matchingShortcutKeys(event, platform, keyboardLayoutMap).has(shortcut.key)
+  );
 }

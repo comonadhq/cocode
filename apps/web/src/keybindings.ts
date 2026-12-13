@@ -12,7 +12,7 @@ import {
 import {
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
-  matchesKeybindingShortcut,
+  matchingShortcutKeys,
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
   resolveEventKeys,
@@ -57,6 +57,10 @@ interface ShortcutMatchOptions {
   platform?: string;
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap;
   context?: Partial<ShortcutMatchContext>;
+}
+
+interface ShortcutResolveOptions extends ShortcutMatchOptions {
+  readContext?: () => Partial<ShortcutMatchContext>;
 }
 
 interface ResolvedShortcutLabelOptions extends ShortcutMatchOptions {
@@ -197,14 +201,61 @@ function matchesCommandShortcut(
 
 const shortcutSymbols: ReadonlySet<string> = new Set(Object.values(EVENT_CODE_SHORTCUT_KEYS));
 
+interface IndexedBinding {
+  readonly binding: ResolvedKeybindingRule;
+  readonly index: number;
+}
+
+const bindingsByKey = new WeakMap<ResolvedKeybindingsConfig, Map<string, IndexedBinding[]>>();
+
+function indexBindings(keybindings: ResolvedKeybindingsConfig) {
+  const cached = bindingsByKey.get(keybindings);
+  if (cached) return cached;
+
+  const byKey = new Map<string, IndexedBinding[]>();
+  keybindings.forEach((binding, index) => {
+    const key = binding.shortcut.key;
+    const entries = byKey.get(key);
+    if (entries) entries.push({ binding, index });
+    else byKey.set(key, [{ binding, index }]);
+  });
+  bindingsByKey.set(keybindings, byKey);
+  return byKey;
+}
+
 export function resolveShortcutCommand(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
-  options?: ShortcutMatchOptions,
+  options?: ShortcutResolveOptions,
 ): KeybindingCommand | null {
   const platform = resolvePlatform(options);
-  const context = resolveContext(options);
-  if (options?.context?.editableFocus === undefined && typeof document !== "undefined") {
+  const keys = matchingShortcutKeys(
+    event,
+    platform,
+    options?.keyboardLayoutMap ?? getKeyboardLayoutMap(),
+  );
+  if (keys.size === 0) return null;
+  const byKey = indexBindings(keybindings);
+  const candidates: IndexedBinding[] = [];
+  for (const key of keys) {
+    const entries = byKey.get(key);
+    if (!entries) continue;
+    for (const entry of entries) {
+      const { binding } = entry;
+      if (matchesKeybindingShortcutModifiers(event, binding.shortcut, platform)) {
+        candidates.push(entry);
+      } else if (event.shiftKey && key === "enter") {
+        const alternate = shortcutForContext(binding, { composerRequiresModifier: true });
+        if (matchesKeybindingShortcutModifiers(event, alternate, platform)) candidates.push(entry);
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  const supplied = options?.readContext
+    ? { ...options.context, ...options.readContext() }
+    : options?.context;
+  const context = resolveContext({ platform, ...(supplied && { context: supplied }) });
+  if (supplied?.editableFocus === undefined && typeof document !== "undefined") {
     context.editableFocus = isEditableFocused(event.target ?? document.activeElement);
   }
 
@@ -213,17 +264,12 @@ export function resolveShortcutCommand(
   const preferSymbol = bracket !== undefined || shortcutSymbols.has(typedKey);
   let bracketCommand: KeybindingCommand | null = null;
   let fallback: KeybindingCommand | null = null;
-  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
-    const binding = keybindings[index];
-    if (!binding) continue;
+  candidates.sort((a, b) => b.index - a.index);
+  for (const { binding } of candidates) {
     if (!matchesWhenClause(binding.whenAst, context)) continue;
     if (
-      !matchesKeybindingShortcut(
-        event,
-        shortcutForContext(binding, context),
-        platform,
-        options?.keyboardLayoutMap ?? getKeyboardLayoutMap(),
-      )
+      binding.shortcut.key === "enter" &&
+      !matchesKeybindingShortcutModifiers(event, shortcutForContext(binding, context), platform)
     )
       continue;
     if (!preferSymbol || binding.shortcut.key === typedKey) return binding.command;

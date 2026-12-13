@@ -35,6 +35,40 @@ function press(key: string): KeyboardEvent {
 }
 
 describe("command dispatcher", () => {
+  it("[control:sync-perf-50074] skips binding and context reads for unbound letters after the first lookup", () => {
+    let shortcutReads = 0;
+    const rules = keybindings().map((rule) => ({
+      ...rule,
+      get shortcut() {
+        shortcutReads += 1;
+        return rule.shortcut;
+      },
+    }));
+    const context = vi.fn(() => ({ editableFocus: false }));
+    const actions: string[] = [];
+    using stack = new DisposableStack();
+    stack.defer(
+      registerCommands(
+        { "chat.new": () => void actions.push("new") },
+        {
+          keybindings: () => rules,
+          context,
+        },
+      ),
+    );
+    press("k");
+    expect(actions).toEqual(["new"]);
+    expect(context).toHaveBeenCalledOnce();
+    shortcutReads = 0;
+    context.mockClear();
+    for (const key of "abcdef") press(key);
+    expect(actions).toEqual(["new"]);
+    expect({ shortcutReads, contexts: context.mock.calls.length }).toEqual({
+      shortcutReads: 0,
+      contexts: 0,
+    });
+  });
+
   it("runs the newest scope's handler and nothing below it", () => {
     const global = vi.fn();
     const outer = vi.fn();

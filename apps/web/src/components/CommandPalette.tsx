@@ -181,6 +181,7 @@ import { resolvePastedPath } from "@cocode/shared/path";
 import {
   dispatchCommandPalette,
   getCommandPaletteReturnFocus,
+  registerCommandPalettePopup,
   useCommandPaletteMount,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
@@ -403,6 +404,7 @@ function CommandPaletteDialog(props: {
             : "Command palette"
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
+      render={<div ref={registerCommandPalettePopup} />}
       data-command-palette="true"
       data-palette-mode={props.mode}
       data-testid="command-palette"

@@ -1331,3 +1331,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51641] Let the pull request Code tab keep keyboard paging.
 
 [criterion:SYNC-FIX-51869] Keep held page keys moving in the requested direction.
+
+[criterion:SYNC-PERF-50074] Index shortcuts and track the command palette popup.

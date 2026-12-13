@@ -7178,6 +7178,10 @@
     {
       "path": "apps/web/src/components/chat/pageScrollController.ts",
       "obligation": "SYNC-FIX-51869"
+    },
+    {
+      "path": "apps/web/src/commandPaletteStore.ts",
+      "obligation": "SYNC-PERF-50074"
     }
   ],
   "domain": {
@@ -7889,7 +7893,8 @@
         "SYNC-FIX-50803",
         "SYNC-FIX-51427",
         "SYNC-FIX-51641",
-        "SYNC-FIX-51869"
+        "SYNC-FIX-51869",
+        "SYNC-PERF-50074"
       ]
     }
   },
