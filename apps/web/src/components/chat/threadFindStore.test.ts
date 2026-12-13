@@ -82,6 +82,11 @@ describe("thread find store", () => {
 });
 
 describe("findForMessageMatch", () => {
+  it("[control:sync-fix-50949] selects the accented phrase instead of the first separate word", () => {
+    const snippet = "First deploy the test build. Then deploy Café after approval.";
+    expect(findForMessageMatch({ snippet }, "deploy cafe").query).toBe("deploy Café");
+  });
+
   it("[control:sync-text-50461] keeps the last word's decomposed accent in the find a phrase result opens", () => {
     const find = findForMessageMatch({ snippet: "Le Cafe\u0301 ouvert" }, "le cafe");
     expect(find.query).toBe("Le Cafe\u0301");

@@ -5,8 +5,8 @@ import type {
 } from "@cocode/contracts";
 import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
+  findMessagePhrase,
   findSearchTokenRanges,
-  messagePhrase,
   messageSearchTokens,
 } from "@cocode/shared/paletteSearch";
 import { create, useStore } from "zustand";
@@ -214,14 +214,8 @@ export function findForMessageMatch(
     const range = findSearchTokenRanges(match.snippet, query)[0];
     if (range) return { query: match.snippet.slice(range.start, range.end), ...start };
   }
-  // Apostrophes are straight in the query; straightening keeps offsets.
-  const together = messagePhrase(query)?.exec(match.snippet.replace(/[\u2018\u2019]/g, "'"));
-  if (together) {
-    return {
-      query: match.snippet.slice(together.index, together.index + together[0].length),
-      ...start,
-    };
-  }
+  const together = findMessagePhrase(match.snippet, query);
+  if (together) return { query: match.snippet.slice(together.start, together.end), ...start };
   const word =
     messageSearchTokens(query).long.reduce(
       (longest, token) => (token.length > longest.length ? token : longest),
