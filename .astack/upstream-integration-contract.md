@@ -537,3 +537,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52489] Count running children after delegation results arrive.
 
 [criterion:SYNC-FIX-50425] Match separate accents in project filters.
+
+[criterion:SYNC-FIX-50605] Select the named option when two options share a value.
