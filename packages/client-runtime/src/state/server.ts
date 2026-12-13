@@ -1,5 +1,6 @@
 import {
   canDisableAgentMcpServer,
+  canDismissMcpSignIn,
   isManagedSettingPath,
   type DesktopUpdateChannel,
   type EnvironmentId,
@@ -940,6 +941,25 @@ const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
       ? Effect.void
       : baseUsageSummaryPersistence.save(environmentId, key, value),
 };
+
+export function mcpSignInNoticeChange(config: ServerConfig | null, server: string) {
+  if (
+    config?.environment.capabilities.mcpSignInNotices !== true ||
+    !canDismissMcpSignIn(config.settings, server)
+  )
+    return null;
+  const dismissed = config.settings.dismissedMcpSignIns.includes(server);
+  const policy = config.managedPolicy;
+  const lockedReason =
+    policy && isManagedSettingPath(policy, "dismissedMcpSignIns")
+      ? `Managed by ${policy.organization}.`
+      : undefined;
+  return {
+    dismissed,
+    lockedReason,
+    input: { patch: { setMcpSignInNoticeDismissed: { server, dismissed: !dismissed } } },
+  };
+}
 
 export function agentMcpServerSwitch(config: ServerConfig | null, server: string) {
   if (

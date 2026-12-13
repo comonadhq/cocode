@@ -1685,6 +1685,9 @@ export const ServerSettings = Schema.Struct({
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   /** MCP servers CoCode adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  dismissedMcpSignIns: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   disabledAgentMcpServers: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -1704,6 +1707,18 @@ export function canDisableAgentMcpServer(
     !Object.values(settings.projectSettingsOverrides).some(
       (project) => project.mcpServers?.[name]?.transport !== undefined,
     )
+  );
+}
+
+const isConfiguredMcpServerName = Schema.is(McpServerName);
+
+export function canDismissMcpSignIn(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+  name: string,
+): boolean {
+  return (
+    name.includes(".") ||
+    (isConfiguredMcpServerName(name) && !canDisableAgentMcpServer(settings, name))
   );
 }
 
@@ -2109,6 +2124,9 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  setMcpSignInNoticeDismissed: Schema.optionalKey(
+    Schema.Struct({ server: TrimmedNonEmptyString, dismissed: Schema.Boolean }),
+  ),
   setAgentMcpServerDisabled: Schema.optionalKey(
     Schema.Struct({
       server: AgentMcpServerSwitchName,
@@ -2162,7 +2180,11 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  if (patch.setAgentMcpServerDisabled !== undefined || containsSecretReference(patch))
+  if (
+    patch.setAgentMcpServerDisabled !== undefined ||
+    patch.setMcpSignInNoticeDismissed !== undefined ||
+    containsSecretReference(patch)
+  )
     changesProviders = true;
   // A project's own server is a command too. Switching an inherited one on or off is a setting.
   if (

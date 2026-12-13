@@ -57,7 +57,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { agentMcpServerSwitch, mcpSignInNoticeChange } from "@cocode/client-runtime/state/server";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1341,6 +1341,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           environmentId={props.environmentId}
           target={mcpSignInTarget}
           change={change}
+          notice={
+            agentServer === undefined ? null : mcpSignInNoticeChange(noticeConfig, agentServer)
+          }
           onClose={() => setMcpSignInOpen(false)}
         />
       ) : null}

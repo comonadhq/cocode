@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
@@ -29,8 +30,10 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const announce = Effect.fn("McpSignInNotices.announce")(
     function* (threadId: ThreadId, server: string, requested?: boolean) {
+      if (!requested && (yield* ServerSettings.mcpSignInNoticeDismissed(settings, server))) return;
       const records = yield* projections.getThreadRecords(threadId, ["runs"]);
       const run = records.runs.findLast(
         (candidate) =>

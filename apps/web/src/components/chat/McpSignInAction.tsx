@@ -1,4 +1,4 @@
-import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { agentMcpServerSwitch, mcpSignInNoticeChange } from "@cocode/client-runtime/state/server";
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
@@ -39,8 +39,10 @@ export function McpSignInAction({
   );
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const change = agentMcpServerSwitch(config, server);
+  const notice = mcpSignInNoticeChange(config, server);
+  const action = change ?? notice;
   const canSwitch = useAtomValue(
-    serverEnvironment.updateSettings.permissionAtom(environmentId, change?.input),
+    serverEnvironment.updateSettings.permissionAtom(environmentId, action?.input),
   );
   const update = useAtomCommand(serverEnvironment.updateSettings);
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
@@ -85,18 +87,32 @@ export function McpSignInAction({
           >
             <T>Sign in</T>
           </InlineButton>
-          {change !== null && canSwitch ? (
-            <ManagedControl reason={change.lockedReason}>
+          {action !== null && canSwitch ? (
+            <ManagedControl reason={action.lockedReason}>
               <InlineButton
-                aria-label={gt("Turn off {server} for agents in CoCode", { server })}
-                disabled={change.lockedReason !== undefined}
+                aria-label={
+                  notice
+                    ? notice.dismissed
+                      ? gt("Ask to sign in to {server} again", { server })
+                      : gt("Don't ask to sign in to {server} again", { server })
+                    : gt("Turn off {server} for agents in CoCode", { server })
+                }
+                disabled={action.lockedReason !== undefined}
                 onClick={(event) => {
                   event.stopPropagation();
-                  void update({ environmentId, input: change.input });
+                  void update({ environmentId, input: action.input });
                 }}
                 onKeyDown={stopRowToggle}
               >
-                <T>Turn off</T>
+                {notice ? (
+                  notice.dismissed ? (
+                    <T>Ask again</T>
+                  ) : (
+                    <T>Don't ask again</T>
+                  )
+                ) : (
+                  <T>Turn off</T>
+                )}
               </InlineButton>
             </ManagedControl>
           ) : null}

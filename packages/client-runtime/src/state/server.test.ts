@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  DEFAULT_SERVER_SETTINGS,
   ServerSelfUpdateError,
   ProviderInstanceId,
   type ServerConfig,
@@ -43,6 +44,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   createServerEnvironmentAtoms,
+  mcpSignInNoticeChange,
   type FetchedMachineCatalog,
   makeEnvironmentServerWelcomeState,
   makeEnvironmentServerConfigState,
@@ -70,6 +72,51 @@ const CONFIG = {
   settings: {},
   environment: { capabilities: { environmentThemes: true } },
 } as unknown as ServerConfig;
+
+it("[control:sync-fix-51141-mcp-client] preserves old hosts, server controls and managed notice policy", () => {
+  const config: ServerConfig = {
+    ...CONFIG,
+    environment: {
+      ...CONFIG.environment,
+      capabilities: {
+        ...CONFIG.environment.capabilities,
+        mcpSignInNotices: true,
+      },
+    },
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        logs: {
+          enabled: true,
+          transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+        },
+      },
+    },
+  };
+  expect(mcpSignInNoticeChange(CONFIG, "logs")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "cocode")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "cocode-direct")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "agent")).toBeNull();
+  const change = mcpSignInNoticeChange(config, "logs");
+  expect(change?.input.patch).toEqual({
+    setMcpSignInNoticeDismissed: { server: "logs", dismissed: true },
+  });
+  expect(
+    mcpSignInNoticeChange(
+      { ...config, settings: { ...config.settings, dismissedMcpSignIns: ["logs"] } },
+      "logs",
+    )?.input.patch,
+  ).toEqual({ setMcpSignInNoticeDismissed: { server: "logs", dismissed: false } });
+  expect(
+    mcpSignInNoticeChange(
+      {
+        ...config,
+        managedPolicy: { organization: "Acme", lockedSettings: ["dismissedMcpSignIns"] },
+      },
+      "logs",
+    )?.lockedReason,
+  ).toBe("Managed by Acme.");
+});
 
 const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
   version: 1,

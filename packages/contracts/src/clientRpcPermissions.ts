@@ -147,9 +147,14 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const isAgentMcpServerUpdate = Schema.is(
   Schema.Struct({
-    patch: Schema.Struct({
-      setAgentMcpServerDisabled: ServerSettingsPatch.fields.setAgentMcpServerDisabled.schema,
-    }),
+    patch: Schema.Union([
+      Schema.Struct({
+        setAgentMcpServerDisabled: ServerSettingsPatch.fields.setAgentMcpServerDisabled.schema,
+      }),
+      Schema.Struct({
+        setMcpSignInNoticeDismissed: ServerSettingsPatch.fields.setMcpSignInNoticeDismissed.schema,
+      }),
+    ]),
   }),
 );
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);

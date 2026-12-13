@@ -70,6 +70,34 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
+  it.effect(
+    "[control:sync-fix-51141-mcp-permissions] requires both grants to silence a sign-in notice on its destination",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const update = createCommandPermissions(runtime, WS_METHODS.serverUpdateSettings);
+        const input = {
+          patch: { setMcpSignInNoticeDismissed: { server: "logs", dismissed: true } },
+        };
+        const both = [AuthSettingsWriteScope, AuthProvidersManageScope];
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes: both, permissions: both }),
+        );
+        expect(registry.get(update.permissionAtom(env, input))).toBe(true);
+        yield* update.authorize(registry, env, input);
+        for (const scope of both) {
+          registry.set(
+            sessions(other),
+            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+          );
+          expect(registry.get(update.permissionAtom(other, input))).toBe(false);
+          expect((yield* update.authorize(registry, other, input).pipe(Effect.flip))._tag).toBe(
+            "EnvironmentAuthorizationError",
+          );
+        }
+      }),
+  );
   it.effect("switches agent MCP servers only with both grants on the destination", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

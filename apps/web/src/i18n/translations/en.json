@@ -873,5 +873,9 @@
   "d768f193962513be": "A project checkout or a fresh worktree, with the model you chose.",
   "66be824f6ea2b6d4": "As a thread",
   "8405edde436944ce": "It lands in the sidebar as a thread, like any other run.",
-  "0e2626eeac35b5a0": "How a run works"
+  "0e2626eeac35b5a0": "How a run works",
+  "4a31db14935aac47": "Ask to sign in to {server} again",
+  "a31c6109b93b8215": "Don't ask to sign in to {server} again",
+  "08b2a7e156b013a7": "Ask again",
+  "7833bb766b06f6d4": "Don't ask again"
 }

@@ -281,6 +281,72 @@ const ids = Layer.mock(IdAllocator.IdAllocatorV2)({
   } as never,
 });
 
+it.effect(
+  "[control:sync-fix-51141-mcp-gateway] mutes only automatic requests and keeps updates to other servers",
+  () =>
+    Effect.gen(function* () {
+      const events: Array<OrchestrationV2DomainEvent> = [];
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const notices = yield* McpSignInNotices.McpSignInNotices.pipe(
+        Effect.provide(
+          McpSignInNotices.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                projections,
+                ids,
+                Layer.mock(EventSink.EventSinkV2)({
+                  write: (input) =>
+                    Effect.sync(() => {
+                      events.push(...input.events);
+                      return [];
+                    }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const change = (server: string, dismissed: boolean) =>
+        settings.updateSettings({ setMcpSignInNoticeDismissed: { server, dismissed } });
+      yield* change("logs", true);
+      yield* change("other.logs", true);
+      yield* change("logs", true);
+      yield* notices.announce(threadA, "logs");
+      yield* notices.announce(threadB, "logs");
+      yield* notices.announce(threadA, "logs", true);
+      yield* notices.announce(threadB, "other.logs");
+      yield* notices.announce(threadB, "status");
+      yield* change("logs", false);
+      yield* notices.announce(threadB, "logs");
+      assert.deepStrictEqual(
+        events.flatMap((event) =>
+          event.type === "turn-item.updated" && event.payload.type === "system_notice"
+            ? [[event.threadId, event.payload.mcpSignIn]]
+            : [],
+        ),
+        [
+          [threadA, { server: "logs", requested: true }],
+          [threadB, { server: "status" }],
+          [threadB, { server: "logs" }],
+        ],
+      );
+      const current = yield* settings.getSettings;
+      assert.deepStrictEqual(current.dismissedMcpSignIns, ["other.logs"]);
+      assert.deepStrictEqual(current.disabledAgentMcpServers, []);
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          mcpServers: {
+            logs: {
+              enabled: true,
+              transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+            },
+          },
+        }),
+      ),
+    ),
+);
+
 const shared = McpGateway.layer.pipe(
   Layer.provideMerge(McpClientOAuth.layer),
   Layer.provide(ServerSecretStore.layer),

@@ -10019,7 +10019,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             )
               continue;
             if (announcedMcpSignIns.has(key)) continue;
-            if (yield* ServerSettings.agentMcpServerDisabled(serverSettings, status.name)) continue;
+            if (yield* ServerSettings.mcpSignInNoticeDismissed(serverSettings, status.name))
+              continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
             const now = yield* DateTime.now;

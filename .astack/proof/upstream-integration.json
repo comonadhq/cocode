@@ -9478,6 +9478,22 @@
     {
       "path": "packages/contracts/src/rpc.ts",
       "obligation": "SYNC-FIX-51141-HANDOFF"
+    },
+    {
+      "path": "apps/server/src/mcp/McpSignInNotices.ts",
+      "obligation": "SYNC-FIX-51141-MCP-GATEWAY"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpSignIn.test.ts",
+      "obligation": "SYNC-FIX-51141-MCP-GATEWAY"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpSignIn.ts",
+      "obligation": "SYNC-FIX-51141-MCP-GATEWAY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.test.ts",
+      "obligation": "SYNC-FIX-51141-MCP-GATEWAY"
     }
   ],
   "domain": {
@@ -10567,7 +10583,8 @@
         "SYNC-FIX-51706",
         "SYNC-FIX-53110",
         "SYNC-FIX-52141",
-        "SYNC-FIX-51141-HANDOFF"
+        "SYNC-FIX-51141-HANDOFF",
+        "SYNC-FIX-51141-MCP-GATEWAY"
       ]
     }
   },

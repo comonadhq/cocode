@@ -1,4 +1,7 @@
-import type { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import type {
+  agentMcpServerSwitch,
+  mcpSignInNoticeChange,
+} from "@cocode/client-runtime/state/server";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
 import {
@@ -34,16 +37,18 @@ export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly target: McpSignInTarget;
   readonly change: ReturnType<typeof agentMcpServerSwitch>;
+  readonly notice: ReturnType<typeof mcpSignInNoticeChange>;
   readonly onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const { server } = props.target;
-  const { change, environmentId } = props;
+  const { change, notice, environmentId } = props;
+  const action = change ?? notice;
   const canSwitch = useAtomValue(
-    serverEnvironment.updateSettings.permissionAtom(environmentId, change?.input),
+    serverEnvironment.updateSettings.permissionAtom(environmentId, action?.input),
   );
   const update = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "turn off agent MCP server",
+    label: "change MCP sign-in notice",
     reportFailure: false,
     reportDefect: false,
   });
@@ -185,17 +190,23 @@ export function McpSignInSheet(props: {
             fullWidth
           />
         ) : null}
-        {change !== null && canSwitch && url === null ? (
+        {action !== null && canSwitch && url === null ? (
           <>
             <Button
-              label="Turn off"
-              accessibilityLabel={`Turn off ${server} for agents in CoCode`}
+              label={notice ? (notice.dismissed ? "Ask again" : "Don't ask again") : "Turn off"}
+              accessibilityLabel={
+                notice
+                  ? notice.dismissed
+                    ? `Ask to sign in to ${server} again`
+                    : `Don't ask to sign in to ${server} again`
+                  : `Turn off ${server} for agents in CoCode`
+              }
               tone="secondary"
-              disabled={busy || change.lockedReason !== undefined}
+              disabled={busy || action.lockedReason !== undefined}
               onPress={async () => {
                 setBusy(true);
                 setError(null);
-                const result = await update({ environmentId, input: change.input });
+                const result = await update({ environmentId, input: action.input });
                 if (closed.current) return;
                 setBusy(false);
                 if (result._tag === "Success") close();
@@ -203,8 +214,8 @@ export function McpSignInSheet(props: {
               }}
               fullWidth
             />
-            {change.lockedReason ? (
-              <Text className="text-sm text-foreground-muted">{change.lockedReason}</Text>
+            {action.lockedReason ? (
+              <Text className="text-sm text-foreground-muted">{action.lockedReason}</Text>
             ) : null}
           </>
         ) : null}

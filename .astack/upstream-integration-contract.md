@@ -2087,3 +2087,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52141] Copy the active panel reference from shortcuts and the command palette.
 
 [criterion:SYNC-FIX-51141-HANDOFF] Dismiss only the failed move the user saw.
+
+[criterion:SYNC-FIX-51141-MCP-GATEWAY] Let users silence and restore automatic MCP sign-in notices.

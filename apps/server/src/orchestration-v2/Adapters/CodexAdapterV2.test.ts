@@ -4253,7 +4253,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   it.effect.each(["before", "during"] as const)(
-    "surfaces a user MCP server that fails to start %s the turn, with a sign-in when it needs one",
+    "[control:sync-fix-51141-mcp-codex] keeps ordinary failures and skips silenced sign-ins %s the turn",
     (timing) =>
       Effect.gen(function* () {
         const nativeThreadId = "mcp-startup-failed-thread";
@@ -4320,6 +4320,21 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             },
           },
+          {
+            type: "emit_inbound",
+            label: "muted-mcp",
+            frame: {
+              method: "mcpServer/startupStatus/updated",
+              params: {
+                threadId: nativeThreadId,
+                name: "muted.logs",
+                status: "failed",
+                error:
+                  "The muted.logs MCP server is not logged in. Run `codex mcp login muted.logs`.",
+                failureReason: null,
+              },
+            },
+          },
         ];
         const preamble = codexReplayPreamble({
           nativeThreadId,
@@ -4372,7 +4387,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         Effect.provide(
           Layer.mergeAll(
             IdAllocator.layer,
-            ServerSettings.layerTest({ disabledAgentMcpServers: ["unused_mcp"] }),
+            ServerSettings.layerTest({
+              disabledAgentMcpServers: ["unused_mcp"],
+              dismissedMcpSignIns: ["muted.logs", "example_mcp"],
+            }),
             McpProviderSessions.layer,
             NodeServices.layer,
             NodeCrypto.layer,

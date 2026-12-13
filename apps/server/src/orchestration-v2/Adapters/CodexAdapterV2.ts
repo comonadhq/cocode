@@ -2974,7 +2974,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ?.gatewaySignInRequired;
               const signIn =
                 failure.signIn || (yield* gatewayNeedsSignIn?.(name) ?? Effect.succeed(false));
-              if (signIn && (yield* ServerSettings.agentMcpServerDisabled(serverSettings, name)))
+              if (signIn && (yield* ServerSettings.mcpSignInNoticeDismissed(serverSettings, name)))
                 continue;
               shown.set(name, failure.message);
               const nativeItemId = `mcp-startup-failed:${context.providerTurnId}:${name}`;

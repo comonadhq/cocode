@@ -7280,12 +7280,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("asks to sign in to a configured MCP server, but not to a claude.ai connector", () =>
+  it.effect("[control:sync-fix-51141-mcp-claude] skips muted and claude.ai sign-ins", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
         mcp: {
           mcpServerStatus: Effect.succeed([
             { name: "unused_mcp", status: "needs-auth" },
+            { name: "muted.logs", status: "needs-auth" },
             { name: "linear", status: "needs-auth" },
             { name: "claude.ai Gmail", status: "needs-auth", scope: "claudeai" },
             { name: "docs", status: "connected" },
@@ -7336,7 +7337,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       Effect.provide(
         Layer.mergeAll(
           IdAllocator.layer,
-          ServerSettings.layerTest({ disabledAgentMcpServers: ["unused_mcp"] }),
+          ServerSettings.layerTest({
+            disabledAgentMcpServers: ["unused_mcp"],
+            dismissedMcpSignIns: ["muted.logs"],
+          }),
           McpProviderSessions.layer,
           NodeServices.layer,
           NodeCrypto.layer,

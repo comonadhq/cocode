@@ -140,6 +140,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   backgroundCompaction: Schema.optionalKey(Schema.Boolean),
   agentMcpSettings: Schema.optionalKey(Schema.Boolean),
   agentMcpServerSwitch: Schema.optionalKey(Schema.Boolean),
+  mcpSignInNotices: Schema.optionalKey(Schema.Boolean),
   /** Serves Settings → Tools gateway and agent MCP server discovery RPCs. */
   mcpGatewayTools: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
