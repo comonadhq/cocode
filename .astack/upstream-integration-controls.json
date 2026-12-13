@@ -4697,6 +4697,10 @@
     {
       "criterion": "SYNC-FIX-49993-VIEW",
       "controls": ["post-140-missing-thread", "sync-fix-49993-view"]
+    },
+    {
+      "criterion": "SYNC-FIX-51628-VIEW",
+      "controls": ["sync-fix-51628-view"]
     }
   ]
 }

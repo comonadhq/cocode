@@ -18,6 +18,8 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { isMacPlatform } from "@cocode/shared/keybindings";
+import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { render } from "../../test/render";
 
 vi.mock("~/environments/primary/auth", { spy: true });
@@ -116,4 +118,34 @@ it("[control:sync-fix-51877] keeps the selected project and keyboard focus in a 
   await expect.element(selected).toBeVisible();
   expect(openCount).toBeLessThan(40);
   expect(draftCount).toBeLessThan(40);
+});
+
+vi.mock("./sidebar/SidebarThreadRow", { spy: true });
+vi.mock(import("../state/server"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const { compileResolvedKeybindingsConfig } = await import("@cocode/shared/keybindings");
+  return {
+    ...(await original()),
+    primaryServerKeybindingsAtom: Atom.make(
+      compileResolvedKeybindingsConfig([{ key: "mod+1", command: "thread.jump.1" }]),
+    ),
+  };
+});
+it("[control:sync-fix-51628-view] keeps rows without jump hints idle while the modifier is held", async () => {
+  const { app, screen } = await openProjectMenuApp();
+  await using _app = app;
+  await expect.element(screen.getByText("Thread search-first").first()).toBeVisible();
+  await expect.element(screen.getByText("Thread search-second").first()).toBeVisible();
+  const renders = vi.mocked(SortableThreadRow).mock.calls;
+  const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+  const start = renders.length;
+  await userEvent.keyboard(`{${modifier}>}`);
+  try {
+    await vi.waitFor(() =>
+      expect(renders.slice(start).filter(([props]) => props.jumpLabel !== null)).toHaveLength(1),
+    );
+    expect(renders.slice(start)).toHaveLength(1);
+  } finally {
+    await userEvent.keyboard(`{/${modifier}}`);
+  }
 });

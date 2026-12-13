@@ -9253,7 +9253,8 @@
         "SYNC-FIX-50492",
         "SYNC-FIX-52075",
         "SYNC-FIX-53920",
-        "SYNC-FIX-49993-VIEW"
+        "SYNC-FIX-49993-VIEW",
+        "SYNC-FIX-51628-VIEW"
       ]
     }
   },
