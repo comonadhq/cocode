@@ -85,7 +85,7 @@ function inhibitorCommand(
           // systemd-inhibit starts this only after logind grants the lock.
           "sh",
           "-c",
-          'echo && exec tail --pid="$0" -f /dev/null',
+          'echo && while kill -0 "$0" 2>/dev/null; do sleep 5; done',
           String(serverPid),
         ],
         stdin: "ignore",

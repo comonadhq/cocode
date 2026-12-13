@@ -1,3 +1,9 @@
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as Settings from "../serverSettings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -87,5 +93,45 @@ it.effect(
 
       yield* insertThread("checks-running", { checksPending: true });
       expect(yield* KeepAwake.hasActiveWork).toBe(true);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "[control:sync-fix-51700] ties the Linux sleep inhibitor to the server without watching device writes",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TEMP TABLE orchestration_v2_projection_runs (status TEXT)`;
+      yield* sql`INSERT INTO orchestration_v2_projection_runs VALUES ('running')`;
+      const commands = yield* Queue.unbounded<ChildProcess.Command>();
+      const spawner = ChildProcessSpawner.make((command) =>
+        Queue.offer(commands, command).pipe(Effect.andThen(Effect.never)),
+      );
+      const dependencies = Layer.mergeAll(
+        FileSystem.layerNoop({}),
+        Layer.succeed(HostProcess.Platform, "linux"),
+        Layer.succeed(HostProcess.Environment, {}),
+        Settings.layerTest({ keepAwakeWhileAgentsWork: true }),
+        Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
+          latestApplicationSequence: Effect.succeed(0),
+          streamApplicationEvents: () => Stream.never,
+        }),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* Layer.build(KeepAwake.layer.pipe(Layer.provide(dependencies)));
+      expect(yield* Queue.take(commands)).toMatchObject({
+        command: "systemd-inhibit",
+        args: [
+          "--what=sleep",
+          "--who=CoCode",
+          "--why=Agents are working",
+          "--mode=block",
+          "sh",
+          "-c",
+          'echo && while kill -0 "$0" 2>/dev/null; do sleep 5; done',
+          String(process.pid),
+        ],
+        options: { stdin: "ignore", shell: false, detached: false },
+      });
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

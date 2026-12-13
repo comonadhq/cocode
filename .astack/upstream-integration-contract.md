@@ -1355,3 +1355,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50726] Explain why agent scopes are unavailable.
 
 [criterion:SYNC-FIX-51107] Read memory pressure from the server control group without an agent slice.
+
+[criterion:SYNC-FIX-51700] Avoid device notifications in the Linux sleep inhibitor.
