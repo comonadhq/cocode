@@ -142,3 +142,36 @@ it("[control:sync-fix-50581] finds an assignee by email when the tracker offers 
   await person.click();
   expect(onAssignee.mock.calls).toEqual([["a-l"]]);
 });
+
+it("[control:sync-fix-52141-issue] copies the active issue once and ignores repeated key events", async () => {
+  setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await using _screen = await render(<IssuesPage />);
+  const url = "https://github.com/owner/repo/issues/8";
+  await act(() => {
+    useRightPanelStore.getState().openIssue(ISSUES_PANEL_REF, {
+      environmentId: selectedIssue.selectedEnvironmentId,
+      projectId: selectedIssue.selectedProjectId,
+      tracker: selectedIssue.tracker,
+      scope: selectedIssue.scope,
+      key: "8",
+      url,
+    });
+  });
+  await act(() => {
+    for (const repeat of [false, true]) {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "C",
+          ctrlKey: true,
+          shiftKey: true,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  });
+  expect(write.mock.calls).toEqual([[url]]);
+});

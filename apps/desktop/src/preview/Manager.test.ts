@@ -927,74 +927,91 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("keeps editing and forwarded shortcuts in whichever tab holds focus", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const send = vi.fn();
-        const focus = vi.fn();
-        const host = { isDestroyed: () => false, send, focus };
-        const older = makeFaviconWebContents({ id: 42 });
-        const newer = makeFaviconWebContents({ id: 43 });
-        for (const tab of [older, newer]) Object.assign(tab.webContents, { hostWebContents: host });
-        getFocusedWebContents.mockReturnValue(newer.webContents as never);
-        fromId.mockReturnValue(older.webContents);
-        yield* manager.createTab("tab_older");
-        yield* manager.registerWebview("tab_older", 42);
-        fromId.mockReturnValue(newer.webContents);
-        yield* manager.createTab("tab_newer");
-        yield* manager.registerWebview("tab_newer", 43);
-        const shortcut = parseKeybindingShortcut("mod+shift+t")!;
-        yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
+  effectIt.effect(
+    "[control:sync-fix-52141-desktop] keeps editing and forwarded shortcuts in whichever tab holds focus",
+    () =>
+      withManager((manager) =>
+        Effect.gen(function* () {
+          const send = vi.fn();
+          const focus = vi.fn();
+          const host = { isDestroyed: () => false, send, focus };
+          const older = makeFaviconWebContents({ id: 42 });
+          const newer = makeFaviconWebContents({ id: 43 });
+          for (const tab of [older, newer])
+            Object.assign(tab.webContents, { hostWebContents: host });
+          getFocusedWebContents.mockReturnValue(newer.webContents as never);
+          fromId.mockReturnValue(older.webContents);
+          yield* manager.createTab("tab_older");
+          yield* manager.registerWebview("tab_older", 42);
+          fromId.mockReturnValue(newer.webContents);
+          yield* manager.createTab("tab_newer");
+          yield* manager.registerWebview("tab_newer", 43);
+          const shortcut = parseKeybindingShortcut("mod+shift+t")!;
+          yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
-        const beforeInput = older.listeners.get("before-input-event")!;
-        const key = { type: "keyDown", meta: true, control: false, alt: false };
-        beforeInput(
-          { preventDefault: vi.fn() } as never,
-          { ...key, key: "v", shift: false } as never,
-        );
-        expect(
-          (older.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
-        ).toHaveBeenLastCalledWith(false);
+          const beforeInput = older.listeners.get("before-input-event")!;
+          const key = { type: "keyDown", meta: true, control: false, alt: false };
+          beforeInput(
+            { preventDefault: vi.fn() } as never,
+            { ...key, key: "v", shift: false } as never,
+          );
+          expect(
+            (older.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
+          ).toHaveBeenLastCalledWith(false);
 
-        const preventDefault = vi.fn();
-        beforeInput({ preventDefault } as never, { ...key, key: "T", shift: true } as never);
-        expect(preventDefault).toHaveBeenCalledOnce();
-        expect(send).toHaveBeenCalledExactlyOnceWith("desktop:menu-action", "view.reopenClosed");
+          const preventDefault = vi.fn();
+          beforeInput({ preventDefault } as never, { ...key, key: "T", shift: true } as never);
+          expect(preventDefault).toHaveBeenCalledOnce();
+          expect(send).toHaveBeenCalledExactlyOnceWith("desktop:menu-action", "view.reopenClosed");
 
-        yield* manager.setForwardedShortcuts([
-          { command: "preview.focusUrl", shortcut: parseKeybindingShortcut("mod+l")! },
-        ]);
-        beforeInput({ preventDefault } as never, { ...key, key: "l", shift: false } as never);
-        expect(focus).toHaveBeenCalledOnce();
-        expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "preview.focusUrl");
-        expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[1]!);
-        beforeInput(
-          { preventDefault } as never,
-          { ...key, key: "l", shift: false, isAutoRepeat: true } as never,
-        );
-        expect(focus).toHaveBeenCalledOnce();
-        expect(send).toHaveBeenCalledTimes(2);
-        send.mockClear();
-        yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
+          yield* manager.setForwardedShortcuts([
+            { command: "preview.focusUrl", shortcut: parseKeybindingShortcut("mod+l")! },
+          ]);
+          beforeInput({ preventDefault } as never, { ...key, key: "l", shift: false } as never);
+          expect(focus).toHaveBeenCalledOnce();
+          expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "preview.focusUrl");
+          expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[1]!);
+          beforeInput(
+            { preventDefault } as never,
+            { ...key, key: "l", shift: false, isAutoRepeat: true } as never,
+          );
+          expect(focus).toHaveBeenCalledOnce();
+          expect(send).toHaveBeenCalledTimes(2);
+          send.mockClear();
+          focus.mockClear();
+          yield* manager.setForwardedShortcuts([
+            {
+              command: "thread.copyReference",
+              shortcut: requirePresent(parseKeybindingShortcut("mod+shift+c")),
+            },
+          ]);
+          beforeInput({ preventDefault }, { ...key, key: "C", shift: true });
+          expect(focus).toHaveBeenCalledOnce();
+          expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "thread.copyReference");
+          expect(focus.mock.invocationCallOrder[0]).toBeLessThan(
+            requirePresent(send.mock.invocationCallOrder[0]),
+          );
+          send.mockClear();
+          yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
-        Object.assign(newer.webContents, { focusedFrame: null });
-        const agentInput = newer.listeners.get("before-input-event")!;
-        const agentPreventDefault = vi.fn();
-        agentInput(
-          { preventDefault: agentPreventDefault } as never,
-          { ...key, key: "v", shift: false } as never,
-        );
-        expect(
-          (newer.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
-        ).toHaveBeenLastCalledWith(true);
-        agentInput(
-          { preventDefault: agentPreventDefault } as never,
-          { ...key, key: "T", shift: true } as never,
-        );
-        expect(agentPreventDefault).not.toHaveBeenCalled();
-        expect(send).not.toHaveBeenCalled();
-      }),
-    ),
+          Object.assign(newer.webContents, { focusedFrame: null });
+          const agentInput = newer.listeners.get("before-input-event")!;
+          const agentPreventDefault = vi.fn();
+          agentInput(
+            { preventDefault: agentPreventDefault } as never,
+            { ...key, key: "v", shift: false } as never,
+          );
+          expect(
+            (newer.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
+          ).toHaveBeenLastCalledWith(true);
+          agentInput(
+            { preventDefault: agentPreventDefault } as never,
+            { ...key, key: "T", shift: true } as never,
+          );
+          expect(agentPreventDefault).not.toHaveBeenCalled();
+          expect(send).not.toHaveBeenCalled();
+        }),
+      ),
   );
 
   effectIt.effect.each([

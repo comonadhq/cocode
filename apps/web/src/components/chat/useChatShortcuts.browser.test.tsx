@@ -80,6 +80,7 @@ function Chat(props: {
   findCloses?: string[];
   composerKeys: string[];
   launcher?: { keys: string; received: string[] };
+  copied?: string[];
   finds?: string[];
   stops?: string[];
   keybindings?: ResolvedKeybindingsConfig;
@@ -93,6 +94,7 @@ function Chat(props: {
       ...stopBindings,
       ctrl("f", "chat.find"),
       ctrl("x", "thread.stop", true),
+      ctrl("c", "thread.copyReference", true),
     ],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: (target) => {
@@ -124,6 +126,7 @@ function Chat(props: {
     commands: {
       "thread.stop": () => void props.stops?.push("stop"),
       "chat.find": () => void props.finds?.push("main"),
+      "thread.copyReference": () => void props.copied?.push("main"),
     },
     fallback: (command) =>
       props.scriptsRan && command.startsWith("script.")
@@ -298,6 +301,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
   ...stopBindings,
   ctrl("m", "modelPicker.toggle", true),
   ctrl("x", "thread.stop", true),
+  ctrl("c", "thread.copyReference", true),
   // The default find rule, with ctrl for mod so it matches on every platform.
   ...compileResolvedKeybindingsConfig([
     { key: "ctrl+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
@@ -309,6 +313,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
 function SideChat(props: {
   toggles: string[];
   stops: string[];
+  copied?: string[];
   finds?: string[];
   findCloses?: string[];
 }) {
@@ -331,6 +336,7 @@ function SideChat(props: {
     commands: {
       "thread.stop": () => void props.stops.push("stop"),
       "chat.find": () => void props.finds?.push("side"),
+      "thread.copyReference": () => void props.copied?.push("side"),
     },
     fallback: () => undefined,
   });
@@ -607,4 +613,22 @@ it("consumes bare Escape when dismissing a live citation before stopping the run
   expect(stops).toEqual([]);
   await userEvent.keyboard("{Escape}");
   expect(stops).toEqual(["stop"]);
+});
+
+it("[control:sync-fix-52141] runs thread.copyReference for the side chat when focus is inside the side chat pane", async () => {
+  const copied: string[] = [];
+  await using screen = await render(
+    <>
+      <Chat composerKeys={[]} copied={copied} />
+      <SideChat toggles={[]} stops={[]} copied={copied} />
+    </>,
+    options,
+  );
+
+  await userEvent.click(screen.getByLabelText("Side chat timeline"));
+  await userEvent.keyboard("{Control>}{Shift>}C{/Shift}{/Control}");
+  await userEvent.click(screen.getByLabelText("Main composer"));
+  await userEvent.keyboard("{Control>}{Shift>}C{/Shift}{/Control}");
+
+  expect(copied).toEqual(["side", "main"]);
 });

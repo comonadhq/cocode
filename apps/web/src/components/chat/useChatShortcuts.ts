@@ -194,11 +194,14 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       matchCommand: (candidate) =>
-        candidate === "chat.find" || COMPOSER_SHORTCUT_COMMANDS.has(candidate),
+        candidate === "chat.find" ||
+        candidate === "thread.copyReference" ||
+        COMPOSER_SHORTCUT_COMMANDS.has(candidate),
       readContext: () => input.getShortcutContext(event.target),
     });
     let run: ChatShortcutHandler | undefined;
-    if (command === "chat.find") run = input.commands[command];
+    if (command === "chat.find" || command === "thread.copyReference")
+      run = input.commands[command];
     else if (command && event.target instanceof Node && composerElement?.contains(event.target)) {
       run = composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command];
     }

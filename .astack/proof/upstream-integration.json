@@ -9438,6 +9438,30 @@
     {
       "path": "apps/web/src/lib/pinchZoom.ts",
       "obligation": "SYNC-FIX-52630"
+    },
+    {
+      "path": "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
+      "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssuesPage.tsx",
+      "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/web/src/hooks/useActiveCopyReferenceTarget.ts",
+      "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/web/src/hooks/useCopyToClipboard.test.ts",
+      "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/web/src/hooks/useOpenPanelPullRequestUrl.ts",
+      "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/web/src/lib/copyThreadReference.ts",
+      "obligation": "SYNC-FIX-52141"
     }
   ],
   "domain": {
@@ -10525,7 +10549,8 @@
         "SYNC-FIX-52630",
         "SYNC-FIX-53972",
         "SYNC-FIX-51706",
-        "SYNC-FIX-53110"
+        "SYNC-FIX-53110",
+        "SYNC-FIX-52141"
       ]
     }
   },
