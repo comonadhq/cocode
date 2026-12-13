@@ -183,7 +183,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
-import { composerRequiresModifier } from "../composer-logic";
+import { composerRequiresModifier, formatAssistantCitationForComposer } from "../composer-logic";
 import {
   derivePhase,
   deriveActiveWorkStartedAt,
@@ -3269,6 +3269,10 @@ export default function ChatView(props: ChatViewProps) {
                   ? "Available once the thread's worktree is set up."
                   : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
+  const askInSideChatStable = useStableCallback(
+    (citation: AssistantCitation) =>
+      void sideChat.openDraft(formatAssistantCitationForComposer(citation)),
+  );
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
@@ -3959,6 +3963,9 @@ export default function ChatView(props: ChatViewProps) {
                     detailLoading={threadDetailLoading}
                     citationRequest={citationRequest}
                     citationHistory={citationHistory}
+                    {...(sideChat.available && sideChatDisabledReason === null
+                      ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                      : {})}
                     onCiteAssistantText={citeAssistantTextStable}
                     onReplyToResponse={replyToResponseStable}
                     {...(activeProject && !runsOutsideHostCheckout

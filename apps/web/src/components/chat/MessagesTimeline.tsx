@@ -252,6 +252,7 @@ interface MessagesTimelineProps {
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
+  onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
   onCiteAssistantText?: (
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
@@ -384,6 +385,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onRespondToApproval,
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
+  onAskAssistantTextInSideChat,
   onCiteAssistantText,
   onReplyToResponse,
   isWorking,
@@ -1566,6 +1568,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
+                {...(onAskAssistantTextInSideChat
+                  ? { onAskInSideChat: onAskAssistantTextInSideChat }
+                  : {})}
                 onCite={onCiteAssistantText}
               />
             ) : null}

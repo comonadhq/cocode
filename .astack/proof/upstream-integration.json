@@ -7938,6 +7938,14 @@
     {
       "path": "apps/web/src/components/DiffWorkerPoolProvider.tsx",
       "obligation": "SYNC-FIX-53262-WARM"
+    },
+    {
+      "path": "apps/web/src/components/chat/useSideChat.browser.test.tsx",
+      "obligation": "SYNC-FIX-50871"
+    },
+    {
+      "path": "apps/web/src/components/chat/useSideChat.ts",
+      "obligation": "SYNC-FIX-50871"
     }
   ],
   "domain": {
@@ -8768,7 +8776,8 @@
         "SYNC-FIX-53135",
         "SYNC-FIX-53138",
         "SYNC-FIX-53157",
-        "SYNC-FIX-51103"
+        "SYNC-FIX-51103",
+        "SYNC-FIX-50871"
       ]
     }
   },

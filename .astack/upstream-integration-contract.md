@@ -1569,3 +1569,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53157] Group completed child notifications with the launching turn.
 
 [criterion:SYNC-FIX-51103] Release scroll follow during a text selection drag.
+
+[criterion:SYNC-FIX-50871] Start an unsent side chat from a stable selection toolbar.
