@@ -8150,6 +8150,10 @@
     {
       "path": "apps/web/src/components/settings/ProviderAccentColorPicker.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
