@@ -12,7 +12,7 @@ import {
   type IssueListResult,
   type IssueMemoryDraftInput,
   type IssueRef,
-  IssueScopeRef,
+  IssueCandidatesInput,
 } from "@cocode/contracts";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -503,7 +503,7 @@ export function createMergedIssueListAtoms<E>(
 
 const IssueCandidatesTargetSchema = Schema.Struct({
   environmentId: EnvironmentId,
-  input: IssueScopeRef,
+  input: IssueCandidatesInput,
 });
 export type IssueCandidatesTarget = typeof IssueCandidatesTargetSchema.Type;
 const decodeIssueCandidatesTargets = Schema.decodeUnknownSync(
@@ -517,6 +517,7 @@ export interface MergedIssueCandidates {
   readonly error: string | null;
   readonly isPending: boolean;
   readonly truncated: boolean;
+  readonly assigneeSearch: ReadonlyArray<IssueCandidatesTarget>;
 }
 
 const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
@@ -525,6 +526,7 @@ const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
   error: null,
   isPending: false,
   truncated: false,
+  assigneeSearch: [],
 };
 
 /** Fans out like the merged listing: a scope that fails leaves the others' answers in place. */
@@ -543,6 +545,7 @@ export function createMergedIssueCandidatesAtoms<E>(
       let error: string | null = null;
       let isPending = false;
       let truncated = false;
+      const assigneeSearch: Array<IssueCandidatesTarget> = [];
       for (const target of targets) {
         const result = get(candidates(target));
         isPending ||= result.waiting;
@@ -550,6 +553,7 @@ export function createMergedIssueCandidatesAtoms<E>(
         const value = Option.getOrNull(AsyncResult.value(result));
         if (value === null) continue;
         truncated ||= value.truncated;
+        if (value.assigneeSearch === true) assigneeSearch.push(target);
         for (const label of value.labels)
           if (!labels.has(label.name)) labels.set(label.name, label);
         for (const actor of value.assignees)
@@ -561,6 +565,7 @@ export function createMergedIssueCandidatesAtoms<E>(
         error,
         isPending,
         truncated,
+        assigneeSearch,
       };
     }).pipe(Atom.withLabel(`issues:candidates:${key}`));
   });

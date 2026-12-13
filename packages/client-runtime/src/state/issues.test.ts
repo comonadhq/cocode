@@ -145,7 +145,7 @@ describe("createIssueCommentPager", () => {
   });
 });
 
-it("[control:issue-retry] retries failed repositories and keeps active reads", () => {
+it("[control:issue-retry] [control:sync-fix-50581-merge] retries failed repositories and keeps active reads", () => {
   const registry = AtomRegistry.make();
   const target = (scope: string) => ({
     environmentId: EnvironmentId.make("issues"),
@@ -165,7 +165,12 @@ it("[control:issue-retry] retries failed repositories and keeps active reads", (
       Effect.suspend(() => {
         requests.push(scope);
         if (scope === healthy) {
-          return Effect.succeed({ labels: [], assignees: [], truncated: false });
+          return Effect.succeed({
+            labels: [],
+            assignees: [],
+            truncated: false,
+            assigneeSearch: true,
+          });
         }
         return requests.filter((entry) => entry === failed).length === 1
           ? Effect.fail("Repository unavailable")
@@ -174,7 +179,12 @@ it("[control:issue-retry] retries failed repositories and keeps active reads", (
     ),
   );
   const merged = createMergedIssueCandidatesAtoms(
-    (scope) => candidates(scope.input.scope),
+    (scope) =>
+      candidates(
+        "query" in scope.input && typeof scope.input.query === "string"
+          ? scope.input.query
+          : scope.input.scope,
+      ),
     () => "Repository unavailable",
   );
   const view = merged.atom(targets);
@@ -192,6 +202,11 @@ it("[control:issue-retry] retries failed repositories and keeps active reads", (
   merged.retry(registry, targets);
 
   expect(requests).toEqual([healthy, failed, failed]);
+  const project = target(healthy);
+  const query = "ada@example.com";
+  registry.get(merged.atom([{ ...project, input: { ...project.input, query } }]));
+  expect(requests).toEqual([healthy, failed, failed, query]);
+  expect(registry.get(view).assigneeSearch).toEqual([target(healthy)]);
 });
 
 describe("createMergedIssueListAtoms", () => {

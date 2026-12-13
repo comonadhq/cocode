@@ -1,5 +1,6 @@
 import type { IssueCandidatesTarget } from "@cocode/client-runtime/state/issues";
 import {
+  ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
   EnvironmentId,
   type IssueInvolvement,
   type IssueListState,
@@ -25,6 +26,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useIssueFilterCandidates } from "~/state/issues";
+import { useDebouncedValue } from "~/state/queries";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 
@@ -273,12 +275,32 @@ function AssigneeChoices(props: {
 }) {
   const [query, setQuery] = useState("");
   const known = useIssueFilterCandidates(props.scopes);
-  const visible = issueFilterAssigneeChoices(known.assignees, props.value, query);
+  const trimmed = query.trim();
+  const searchQuery = trimmed.length <= ISSUE_CANDIDATES_QUERY_MAX_LENGTH ? trimmed : "";
+  const debouncedQuery = useDebouncedValue(searchQuery, 250);
+  const searched = useIssueFilterCandidates(
+    searchQuery.length > 0 && debouncedQuery.length > 0
+      ? known.assigneeSearch.map((target) => ({
+          ...target,
+          input: { ...target.input, query: debouncedQuery },
+        }))
+      : [],
+  );
+  const current = searchQuery.length > 0 && searchQuery === debouncedQuery;
+  const visible = issueFilterAssigneeChoices(
+    known.assignees,
+    props.value,
+    query,
+    current ? searched.assignees : [],
+  );
+  const searching =
+    searchQuery.length > 0 && known.assigneeSearch.length > 0 && (!current || searched.isPending);
+  const error = known.error ?? (current ? searched.error : null);
   return (
     <>
       <MenuSearchInput
         autoFocus
-        busy={known.isPending}
+        busy={known.isPending || searching}
         value={query}
         onChange={(event) => setQuery(event.currentTarget.value)}
         placeholder="Search people"
@@ -303,7 +325,7 @@ function AssigneeChoices(props: {
           </MenuRadioItem>
         ))}
       </MenuRadioGroup>
-      {visible.length === 0 && !known.isPending && known.error !== null ? (
+      {visible.length === 0 && !known.isPending && !searching && error !== null ? (
         <MenuItem disabled>The people could not be read</MenuItem>
       ) : null}
       {known.truncated ? (
