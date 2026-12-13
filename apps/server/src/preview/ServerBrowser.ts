@@ -3579,6 +3579,7 @@ const make = Effect.gen(function* () {
       }
       case "wheel":
         viewer.scrolledAt = Date.now();
+        withdrawSelectMenu(viewer);
         await session.send("Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: num(message.x),

@@ -2322,7 +2322,7 @@ const realSelectPage = (html: string) =>
     return { page, viewer, click, output, evaluate };
   });
 
-it.live("a click on a native select offers its options to the viewer and takes its choice", () =>
+it.live("[control:sync-fix-50091] scroll closes the select menu", () =>
   Effect.scoped(
     Effect.gen(function* () {
       // Chromium draws the select popup outside the page, so the screencast never shows it.
@@ -2365,7 +2365,14 @@ it.live("a click on a native select offers its options to the viewer and takes i
         );
       yield* viewer.input({ type: "selectMenu", id: "unknown", index: 0 });
       expect(yield* chosen()).toEqual({ value: "Three", events: "" });
-      yield* viewer.input({ type: "selectMenu", id: offers[0]!.id, index: 0 });
+      yield* viewer.input({ type: "selectMenu", id: requirePresent(offers[0]).id, index: 0 });
+      expect(yield* chosen()).toEqual({ value: "One", events: "input change " });
+
+      yield* click(140, 75);
+      const { id } = requirePresent((yield* output("selectMenu"))[0]);
+      yield* viewer.input({ type: "wheel", x: 140, y: 75, deltaY: 40 });
+      expect(yield* output("selectMenuClosed")).toEqual([{ _tag: "selectMenuClosed", id }]);
+      yield* viewer.input({ type: "selectMenu", id, index: 2 });
       expect(yield* chosen()).toEqual({ value: "One", events: "input change " });
     }),
   ).pipe(Effect.provide(layer)),
