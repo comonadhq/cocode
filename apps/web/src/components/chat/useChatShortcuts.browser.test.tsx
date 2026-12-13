@@ -189,6 +189,42 @@ it("[control:sync-perf-50077] skips chat context for typing in an editor and kee
   expect({ typingReads, total: read.mock.calls.length }).toEqual({ typingReads: 0, total: 1 });
 });
 
+it("[control:sync-perf-52080] skips unrelated context with project scripts and keeps app shortcuts first", async () => {
+  const read = vi.fn();
+  const scriptsRan: string[] = [];
+  const finds: string[] = [];
+  const primary = compileResolvedKeybindingsConfig([
+    { key: "ctrl+u", command: "usage.cost" },
+    { key: "ctrl+f", command: "chat.find" },
+  ]);
+  const active = compileResolvedKeybindingsConfig([
+    { key: "ctrl+u", command: "usage.cost" },
+    { key: "ctrl+f", command: "script.build.run" },
+    { key: "ctrl+r", command: "script.build.run" },
+  ]);
+  await using screen = await render(
+    <>
+      <Chat
+        composerKeys={[]}
+        keybindings={primary}
+        scriptKeybindings={active}
+        scriptsRan={scriptsRan}
+        onContextRead={read}
+        finds={finds}
+      />
+      <textarea aria-label="Editor" />
+    </>,
+    options,
+  );
+  await screen.getByLabelText("Editor").click();
+  await userEvent.keyboard("{Control>}u{/Control}");
+  const unrelated = read.mock.calls.length;
+  await userEvent.keyboard("{Control>}fr{/Control}");
+  expect(finds).toEqual(["main"]);
+  expect(scriptsRan).toEqual(["script.build.run"]);
+  expect({ unrelated, total: read.mock.calls.length }).toEqual({ unrelated: 0, total: 2 });
+});
+
 const sideChatKeybindings: ResolvedKeybindingsConfig = [
   ...stopBindings,
   ctrl("m", "modelPicker.toggle", true),

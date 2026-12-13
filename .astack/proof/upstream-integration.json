@@ -7194,6 +7194,10 @@
     {
       "path": "apps/web/src/components/chat/composerShortcuts.ts",
       "obligation": "SYNC-PERF-50077"
+    },
+    {
+      "path": "apps/web/src/projectScripts.ts",
+      "obligation": "SYNC-PERF-52080"
     }
   ],
   "domain": {
@@ -7907,7 +7911,8 @@
         "SYNC-FIX-51641",
         "SYNC-FIX-51869",
         "SYNC-PERF-50074",
-        "SYNC-PERF-50077"
+        "SYNC-PERF-50077",
+        "SYNC-PERF-52080"
       ]
     }
   },

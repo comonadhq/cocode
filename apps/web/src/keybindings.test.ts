@@ -442,6 +442,19 @@ describe("cross-command precedence", () => {
   });
 });
 
+it("keeps a primary app binding ahead of a project script even when the caller ignores the app command", () => {
+  const primary = compile([{ shortcut: modShortcut("k"), command: "commandPalette.toggle" }]);
+  const active = compile([{ shortcut: modShortcut("k"), command: "script.setup.run" }]);
+  const options = {
+    platform: "Linux",
+    matchCommand: (command: KeybindingCommand) => command === "script.setup.run",
+  };
+  assert.strictEqual(
+    resolveChatShortcutCommand(event({ key: "k", ctrlKey: true }), primary, active, options),
+    "commandPalette.toggle",
+  );
+});
+
 describe("resolveChatShortcutCommand", () => {
   it("runs the active environment's script shortcut instead of the primary environment's", () => {
     const primary = compile([{ shortcut: modShortcut("r"), command: "script.setup.run" }]);

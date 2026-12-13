@@ -94,7 +94,6 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     };
     const command = resolveChatShortcutCommand(event, keybindings, input.scriptKeybindings, {
       matchCommand: (candidate) =>
-        input.scriptKeybindings.length > 0 ||
         candidate === "chat.citeSelection" ||
         (inSideChatPane
           ? SIDE_CHAT_PANE_COMMANDS.has(candidate)
@@ -195,9 +194,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       matchCommand: (candidate) =>
-        input.scriptKeybindings.length > 0 ||
-        candidate === "chat.find" ||
-        COMPOSER_SHORTCUT_COMMANDS.has(candidate),
+        candidate === "chat.find" || COMPOSER_SHORTCUT_COMMANDS.has(candidate),
       readContext: () => input.getShortcutContext(event.target),
     });
     let run: ChatShortcutHandler | undefined;
