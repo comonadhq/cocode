@@ -4173,6 +4173,98 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }).pipe(Effect.provide(layerServerConfig)),
     );
 
+    it.effect.each(["signal", "taskkill"])(
+      "[control:sync-fix-52517] stops the partial preview at the first oversized chunk (%s)",
+      (exitKind) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const untracked = Array.from({ length: 5001 }, (_, i) => `u-${i}.txt\0`).join("");
+          const chunk = new TextEncoder().encode(`+${"x".repeat(1023)}`);
+          const finished = yield* Deferred.make<void>();
+          const effects: string[] = [];
+          let emitted = 0;
+          let stopped = false;
+          const spawner = ChildProcessSpawner.make((command) => {
+            if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+            const args = command.args;
+            if (args.includes("--show-toplevel")) {
+              effects.push("root");
+              return Effect.succeed(makeSuccessfulHandle(`.git\n${cwd}\n`));
+            }
+            if (args.includes("ls-files") && args.includes("--others")) {
+              effects.push("untracked");
+              return Effect.succeed(makeSuccessfulHandle(untracked));
+            }
+            if (args.includes("--numstat")) {
+              effects.push("stats");
+              return Effect.succeed(makeSuccessfulHandle("1\t1\tREADME.md\0"));
+            }
+            if (!args.includes("--patch"))
+              return Effect.die(`Unexpected command ${args.join(" ")}`);
+            effects.push("patch");
+            return Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                ...makeSuccessfulHandle(""),
+                exitCode: Deferred.await(finished).pipe(
+                  Effect.flatMap(() => {
+                    effects.push("exit");
+                    if (!stopped) return Effect.succeed(ChildProcessSpawner.ExitCode(0));
+                    return exitKind === "taskkill"
+                      ? Effect.succeed(ChildProcessSpawner.ExitCode(1))
+                      : Effect.fail(
+                          PlatformError.systemError({
+                            _tag: "Unknown",
+                            module: "ChildProcess",
+                            method: "exitCode",
+                          }),
+                        );
+                  }),
+                ),
+                kill: () =>
+                  Effect.gen(function* () {
+                    stopped = true;
+                    effects.push("stop");
+                    yield* Deferred.succeed(finished, undefined);
+                  }),
+                stdout: Stream.fromEffectRepeat(
+                  Effect.gen(function* () {
+                    if (!stopped && emitted < 256) {
+                      emitted++;
+                      return chunk;
+                    }
+                    yield* Deferred.succeed(finished, undefined);
+                    return null;
+                  }),
+                ).pipe(Stream.takeWhile((value) => value !== null)),
+              }),
+            );
+          });
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provide(layerServerConfig),
+          );
+          const preview = yield* driver.getReviewDiffPreview({
+            cwd,
+            metadataOnly: true,
+            sourceKind: "working-tree",
+          });
+          const source = preview.sources.find((entry) => entry.kind === "working-tree");
+          if (!source) return yield* Effect.die("Missing working tree preview");
+          assert.isUndefined(source.files);
+          assert.isUndefined(source.patchesDeferred);
+          assert.isUndefined(preview.incomplete);
+          assert.isTrue(source.truncated);
+          assert.strictEqual(
+            source.diff,
+            new TextDecoder().decode(chunk).repeat(118).slice(0, 120_000),
+          );
+          assert.deepStrictEqual(
+            { effects, emitted },
+            { effects: ["root", "untracked", "patch", "stop", "exit"], emitted: 118 },
+          );
+        }),
+    );
+
     it.effect("keeps an oversized untracked file out of the review diff", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
