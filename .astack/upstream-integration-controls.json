@@ -4155,6 +4155,10 @@
     {
       "criterion": "SYNC-FIX-52434",
       "controls": ["sync-fix-52434", "sync-fix-52434-fallback", "sync-fix-52434-popup"]
+    },
+    {
+      "criterion": "SYNC-FIX-53149",
+      "controls": ["sync-fix-53149", "sync-fix-53149-close"]
     }
   ]
 }
