@@ -1795,3 +1795,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52147] Show pending checkout settings in save order.
 
 [criterion:SYNC-FIX-52803] Show saved project icons outside the preset list.
+
+[criterion:SYNC-FIX-52870] Keep custom emoji and preset selections in sync.
