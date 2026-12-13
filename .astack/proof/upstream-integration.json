@@ -6090,6 +6090,18 @@
     {
       "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts",
       "obligation": "SYNC-FIX-53373"
+    },
+    {
+      "path": "apps/server/src/cloud/serviceProtocol.ts",
+      "obligation": "SYNC-FIX-54027"
+    },
+    {
+      "path": "apps/server/src/serverOwnership.ts",
+      "obligation": "SYNC-FIX-54027"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeState.test.ts",
+      "obligation": "SYNC-FIX-54027"
     }
   ],
   "domain": {
@@ -6526,7 +6538,8 @@
         "SYNC-FIX-51462",
         "SYNC-FIX-52014",
         "SYNC-FIX-52714",
-        "SYNC-FIX-53373"
+        "SYNC-FIX-53373",
+        "SYNC-FIX-54027"
       ]
     }
   },

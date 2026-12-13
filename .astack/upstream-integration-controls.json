@@ -404,7 +404,8 @@
     "packages/provider-pi/src/server/driver.test.ts",
     "apps/server/src/provider/EventNdjsonLogger.test.ts",
     "apps/server/src/device/LocalDeviceHost.test.ts",
-    "apps/server/src/cloud/pinnedRuntime.test.ts"
+    "apps/server/src/cloud/pinnedRuntime.test.ts",
+    "apps/server/src/serverRuntimeState.test.ts"
   ],
   "links": [
     {
@@ -2463,6 +2464,10 @@
     {
       "criterion": "SYNC-FIX-53373",
       "controls": ["sync-fix-53373"]
+    },
+    {
+      "criterion": "SYNC-FIX-54027",
+      "controls": ["sync-fix-54027"]
     }
   ]
 }

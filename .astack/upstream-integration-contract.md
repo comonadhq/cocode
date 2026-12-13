@@ -781,3 +781,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52714] Isolate terminal fixtures from host processes.
 
 [criterion:SYNC-FIX-53373] Avoid a redundant wake after the agent merges a pull request.
+
+[criterion:SYNC-FIX-54027] Reserve the service home during a legacy update.
