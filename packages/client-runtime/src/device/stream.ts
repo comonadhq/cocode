@@ -753,6 +753,10 @@ export function createDeviceStreamClient(
           return;
         }
       }
+      if (serveSimOnly && response.status === 404) {
+        await response.body?.cancel();
+        return fail("This device is no longer available. Open it again to continue.");
+      }
       if (target.panelId && [400, 404, 405, 410].includes(response.status)) {
         await response.body?.cancel();
         setStatus("error", "This Device Hub does not provide fixed Duo display feeds.");

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -108,12 +109,14 @@ const fakePool = (
         return json({}, 404);
       }),
     );
+    const closing = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
     const runner = ProcessRunner.ProcessRunner.of({
       run: (input) =>
         Effect.gen(function* () {
           const args = input.args.slice(1);
           commands.push({ args, ...(input.cwd ? { cwd: input.cwd } : {}) });
           const command = args[0];
+          if (command === "close") yield* Deferred.succeed(closing, yield* Effect.fiber);
           const session = args[args.indexOf("--session") + 1]!;
           const configFile = args[args.indexOf("--config") + 1]!;
           const stateDir = (
@@ -161,6 +164,7 @@ const fakePool = (
     const ran = (command: string) => commands.filter(({ args }) => args[0] === command);
     return {
       http,
+      closing,
       runner,
       requests,
       ran,
@@ -198,10 +202,12 @@ const makeHost = (
   pool: Effect.Success<ReturnType<typeof fakePool>>,
   hostConfig: SimlockDeviceHostConfig,
   scope: Scope.Scope,
+  onLeaseEnded: Effect.Effect<void> = Effect.void,
 ) =>
   SimlockDeviceHost.make(
     hostConfig,
     Effect.succeed({ nodePath: "node", entryPath: "/tools/agent-device.mjs" }),
+    onLeaseEnded,
   ).pipe(
     Effect.provideService(HttpClient.HttpClient, pool.http),
     Effect.provideService(ProcessRunner.ProcessRunner, pool.runner),
@@ -476,19 +482,32 @@ describe("Simlock device host", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect("holds a lease for its full maximum age, then returns it", () =>
-    Effect.gen(function* () {
-      const pool = yield* fakePool();
-      const host = yield* makeHost(pool, config({ maxLeaseMinutes: 5 }), yield* Scope.make());
-      const ready = yield* host.ensureReady(() => Effect.void);
-      const [iphone] = (yield* ready.devices.list).devices;
-      yield* ready.devices.boot(iphone!);
+  it.effect(
+    "[control:sync-fix-51951] holds a lease for its full maximum age, then returns it and reports it ended",
+    () =>
+      Effect.gen(function* () {
+        const pool = yield* fakePool();
+        const ended = yield* Deferred.make<void>();
+        const host = yield* makeHost(
+          pool,
+          config({ maxLeaseMinutes: 5 }),
+          yield* Scope.make(),
+          Deferred.succeed(ended, undefined),
+        );
+        const ready = yield* host.ensureReady(() => Effect.void);
+        const [iphone] = (yield* ready.devices.list).devices;
+        if (!iphone) throw new Error("Missing test device");
+        yield* ready.devices.boot(iphone);
 
-      yield* TestClock.adjust("299 seconds");
-      expect(pool.ran("close")).toHaveLength(0);
-      yield* TestClock.adjust("1 second");
-      expect(pool.ran("close")).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+        yield* TestClock.adjust("299 seconds");
+        expect(pool.ran("close")).toHaveLength(0);
+        expect(yield* Deferred.isDone(ended)).toBe(false);
+        yield* TestClock.adjust("1 second");
+        const release = yield* Fiber.await(yield* Deferred.await(pool.closing));
+        expect(Exit.isSuccess(release)).toBe(true);
+        expect(pool.ran("close")).toHaveLength(1);
+        expect(yield* Deferred.isDone(ended)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect("[control:sync-fix-51711] finds only a unique device lease by its pool model", () =>

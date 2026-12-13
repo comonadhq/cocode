@@ -9098,6 +9098,14 @@
     {
       "path": "packages/client-runtime/src/state/terminal.ts",
       "obligation": "SYNC-FIX-51807"
+    },
+    {
+      "path": "apps/server/src/device/DeviceHubProxy.ts",
+      "obligation": "SYNC-FIX-51951"
+    },
+    {
+      "path": "apps/server/src/device/SimlockDeviceHost.ts",
+      "obligation": "SYNC-FIX-51951"
     }
   ],
   "domain": {
@@ -10131,7 +10139,8 @@
         "SYNC-FIX-52831",
         "SYNC-FIX-30055",
         "SYNC-FIX-50907",
-        "SYNC-FIX-51807"
+        "SYNC-FIX-51807",
+        "SYNC-FIX-51951"
       ]
     }
   },
