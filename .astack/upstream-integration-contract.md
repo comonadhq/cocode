@@ -1133,3 +1133,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52096] Limit boot log growth for older service launchers.
 
 [criterion:SYNC-FIX-52836] Use the selected CoCode home for macOS service commands.
+
+[criterion:SYNC-QUOTE-KEYBOARD] Keep keyboard selections after a late browser caret event.

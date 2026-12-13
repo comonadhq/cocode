@@ -1124,9 +1124,12 @@ describe("source file quotes", () => {
     };
   }
 
-  it("[control:sync-quote-editor] adds the exact lines to the draft from the toolbar and the comment form", async () => {
+  it("[control:sync-quote-editor] [control:sync-quote-keyboard] adds the exact lines to the draft from the toolbar and the comment form", async () => {
     await using file = await openSelection();
     const toolbar = await file.select("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
+    document.dispatchEvent(new Event("selectionchange"));
+    const root = requirePresent(file.screen.container.querySelector("diffs-container")?.shadowRoot);
+    expect(root.querySelector("[data-selection-range]")).not.toBeNull();
     await userEvent.click(
       requirePresent(
         toolbar.querySelector<HTMLButtonElement>(

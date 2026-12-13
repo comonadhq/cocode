@@ -3293,6 +3293,10 @@
     {
       "criterion": "SYNC-FIX-52836",
       "controls": ["sync-fix-52836"]
+    },
+    {
+      "criterion": "SYNC-QUOTE-KEYBOARD",
+      "controls": ["sync-quote-keyboard"]
     }
   ]
 }
