@@ -337,6 +337,8 @@ interface TerminalSessionState {
   pid: number | null;
   history: BoundedTerminalHistory;
   pendingHistoryControlSequence: string;
+  queryGeneration: symbol;
+  omittedQueries: Array<{ readonly sequence: number; readonly data: string }>;
   pendingProcessEvents: Array<PendingProcessEvent | undefined>;
   pendingProcessEventIndex: number;
   processEventDrainRunning: boolean;
@@ -370,6 +372,12 @@ interface TerminalViewer {
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
   behindStreams: number;
+  delivered?: DeliveredOutput | undefined;
+}
+
+interface DeliveredOutput {
+  readonly sequence: number;
+  readonly generation: symbol;
 }
 
 interface PersistHistoryRequest {
@@ -1477,6 +1485,7 @@ const NEXT_HISTORY_SEQUENCE_START = new RegExp(HISTORY_SEQUENCE_START.source, "g
 const MAX_HELD_SEQUENCE_LENGTH = DEFAULT_MAX_TERMINAL_BUFFER_BYTES;
 // ESC and four intermediates: libghostty ignores every intermediate past the fourth.
 const MAX_HELD_ESCAPE_LENGTH = 5;
+const MAX_OMITTED_QUERIES_LENGTH = 4096;
 // Leads the held text of a string or CSI that outgrew its limit and stays out of history. Only its
 // introducer is still held, with a final ESC or high surrogate that may begin its end. Other held
 // text starts with ESC.
@@ -1538,6 +1547,7 @@ function snapshotHistory(session: TerminalSessionState, supportsSnapshotSequence
 export function sanitizeTerminalHistoryChunk(
   pendingControlSequence: string,
   data: string,
+  omitted?: string[],
 ): { visibleText: string; pendingControlSequence: string } {
   if (pendingControlSequence.length === 0 && !HISTORY_SEQUENCE_START.test(data)) {
     return { visibleText: data, pendingControlSequence: "" };
@@ -1587,6 +1597,9 @@ export function sanitizeTerminalHistoryChunk(
             if (!oversized && (cancelled || !shouldStripCsiSequence(body, input[cursor] ?? ""))) {
               append(prefix + input.slice(index, cursor + 1));
             } else {
+              if (!oversized && omitted) {
+                omitted.push(`\x1b[${body}${String.fromCharCode(cursorCodePoint)}`);
+              }
               append(executedControls());
             }
             index = cursor + 1;
@@ -1662,15 +1675,12 @@ export function sanitizeTerminalHistoryChunk(
         const content = stripStringTerminator(
           prefix.slice(2) + input.slice(contentStart, c1?.index ?? end),
         );
+        const hasTerminator = () => /[\x07\x18\x1a]$|\x1b\\$/.test(input.slice(index, end));
         // ST ends what the query's ESC cut short and leaves ground state, as the query does when it
         // has its own terminator. Without one, the query ends at the next ESC, which history may
         // strip, so ST would not replay the same and the query stays.
-        if (
-          !oversized &&
-          nextCodePoint === 0x5d &&
-          isOscPaletteQuery(content) &&
-          /[\x07\x18\x1a]$|\x1b\\$/.test(input.slice(index, end))
-        ) {
+        if (!oversized && nextCodePoint === 0x5d && isOscPaletteQuery(content) && hasTerminator()) {
+          omitted?.push(prefix + input.slice(index, end));
           append("\u001b\\");
           index = end;
           continue;
@@ -1682,6 +1692,12 @@ export function sanitizeTerminalHistoryChunk(
         if (c1 === undefined || (!strip && c1.effect.next.length === 0 && !c1.effect.query)) {
           if (!strip) {
             append(prefix + input.slice(index, end));
+          } else if (
+            !oversized &&
+            (nextCodePoint === 0x50 || content.includes("?")) &&
+            hasTerminator()
+          ) {
+            omitted?.push(prefix + input.slice(index, end));
           }
         } else {
           // ST stands in for a code point that cannot be replayed as it came.
@@ -1703,6 +1719,8 @@ export function sanitizeTerminalHistoryChunk(
       // ESC Z (DECID) is the legacy primary device attributes query.
       if (nextCodePoint !== 0x5a) {
         append(input.slice(index, escapeSequenceEndIndex));
+      } else {
+        omitted?.push(input.slice(index, escapeSequenceEndIndex));
       }
       index = escapeSequenceEndIndex;
       continue;
@@ -2831,15 +2849,29 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         if (nextEvent.type === "output") {
+          const omitted: string[] = [];
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
             nextEvent.data,
+            omitted,
           );
           session.pendingHistoryControlSequence = sanitized.pendingControlSequence;
           if (sanitized.visibleText.length > 0) {
             session.history.append(sanitized.visibleText);
           }
           const eventStamp = advanceEventSequence(session);
+          if (omitted.length > 0) {
+            const queries = session.omittedQueries;
+            queries.push({ sequence: eventStamp.sequence, data: omitted.join("") });
+            let length = 0;
+            for (let i = queries.length - 1; i >= 0; i--) {
+              length += queries[i]?.data.length ?? 0;
+              if (length > MAX_OMITTED_QUERIES_LENGTH) {
+                queries.splice(0, i + 1);
+                break;
+              }
+            }
+          }
 
           return {
             type: "output",
@@ -2860,6 +2892,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.childCommandLabel = null;
         session.status = "exited";
         session.pendingHistoryControlSequence = "";
+        session.omittedQueries = [];
         session.pendingProcessEvents = [];
         session.pendingProcessEventIndex = 0;
         session.processEventDrainRunning = false;
@@ -2933,6 +2966,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.childCommandLabel = null;
       session.status = "exited";
       session.pendingHistoryControlSequence = "";
+      session.omittedQueries = [];
       session.pendingProcessEvents = [];
       session.pendingProcessEventIndex = 0;
       session.processEventDrainRunning = false;
@@ -3160,6 +3194,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             };
             yield* modifyManagerState((state) => {
               session.process = ptyProcess;
+              session.queryGeneration = Symbol();
               session.shell = spawnResult.shell;
               session.pid = processPid;
               session.status = "running";
@@ -3564,6 +3599,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         pid: null,
         history,
         pendingHistoryControlSequence: "",
+        queryGeneration: Symbol(),
+        omittedQueries: [],
         pendingProcessEvents: [],
         pendingProcessEventIndex: 0,
         processEventDrainRunning: false,
@@ -3976,6 +4013,55 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         stop();
         setBehind(true);
       });
+    let delivered: DeliveredOutput | undefined;
+    const checkpoints = new WeakMap<TerminalAttachStreamEvent, DeliveredOutput>();
+    const withMissedQueries =
+      (listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>) =>
+      (event: TerminalAttachStreamEvent) => {
+        if (!("snapshot" in event)) return listener(event);
+        const through = event.snapshot.sequence;
+        if (through === undefined) return listener(event);
+        return getSession(input.threadId, input.terminalId).pipe(
+          Effect.flatMap((current) => {
+            if (Option.isNone(current)) return listener(event);
+            const { queryGeneration: generation, omittedQueries } = current.value;
+            const from = delivered?.generation === generation ? delivered.sequence : through;
+            const missed = omittedQueries
+              .filter(({ sequence }) => sequence > from && sequence <= through)
+              .map(({ data }) => data)
+              .join("");
+            const checkpoint = { generation, sequence: through };
+            if (missed.length === 0) {
+              checkpoints.set(event, checkpoint);
+              return listener(event);
+            }
+            const replay: TerminalAttachStreamEvent = {
+              type: "output",
+              threadId: input.threadId,
+              terminalId: input.terminalId,
+              data: missed,
+            };
+            checkpoints.set(replay, checkpoint);
+            return listener(event).pipe(Effect.andThen(() => listener(replay)));
+          }),
+        );
+      };
+    const trackDelivered = (event: TerminalAttachStreamEvent) => {
+      const checkpoint = checkpoints.get(event);
+      if (checkpoint) delivered = checkpoint;
+      else if (event.type === "closed" || event.type === "exited") delivered = undefined;
+      else if (
+        delivered &&
+        "sequence" in event &&
+        event.sequence !== undefined &&
+        event.sequence > delivered.sequence
+      ) {
+        delivered = { ...delivered, sequence: event.sequence };
+      }
+      const viewer = terminalViewers.get(sessionKey)?.get(viewerId);
+      if (viewer) viewer.delivered = delivered;
+      return event;
+    };
     return Stream.unwrap(
       Effect.acquireRelease(
         Effect.sync(() => retainViewerOnce(input, viewerId, null)),
@@ -3987,15 +4073,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           }),
       ).pipe(
         Effect.as(
-          terminalOutputStream(
+          terminalOutputStream<TerminalAttachStreamEvent, TerminalError>(
             (listener, registerCleanup) =>
-              attachStream(input, listener, stopsBehind(registerCleanup), viewerId),
+              attachStream(
+                input,
+                withMissedQueries(listener),
+                stopsBehind(registerCleanup),
+                viewerId,
+              ),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
-                return resyncStream(input, listener, stopsBehind(registerCleanup));
+                return resyncStream(
+                  input,
+                  withMissedQueries(listener),
+                  stopsBehind(registerCleanup),
+                );
               }),
-          ),
+          ).pipe(Stream.map(trackDelivered)),
         ),
       ),
     );
@@ -4098,9 +4193,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         terminalId,
       });
     }
-    if (input.reply && !acceptsQueryReply(toSessionKey(input.threadId, terminalId), viewerId)) {
-      return;
-    }
+    const sessionKey = toSessionKey(input.threadId, terminalId);
+    if (input.reply && !acceptsQueryReply(sessionKey, viewerId)) return;
+    const delivered =
+      viewerId === undefined
+        ? undefined
+        : terminalViewers.get(sessionKey)?.get(viewerId)?.delivered;
     const writeError = (cause: unknown) =>
       new TerminalWriteError({
         threadId: input.threadId,
@@ -4113,6 +4211,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         try: () => {
           session.inputCount += 1;
           process.write(PtyAdapter.ptyInput(data, binary));
+          if (
+            delivered?.generation === session.queryGeneration &&
+            session.omittedQueries.length > 0
+          ) {
+            session.omittedQueries = session.omittedQueries.filter(
+              ({ sequence }) => sequence > delivered.sequence,
+            );
+          }
         },
         catch: writeError,
       });
@@ -4275,6 +4381,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           );
         }
         session.history.clear();
+        session.omittedQueries = [];
         session.pendingProcessEvents = queuedExit ? [queuedExit] : [];
         session.pendingProcessEventIndex = 0;
         const eventStamp = advanceEventSequence(session);

@@ -1019,3 +1019,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49836] List terminal sessions before project scripts.
 
 [criterion:SYNC-FIX-51096] Open terminals during a Git action in the same checkout.
+
+[criterion:SYNC-FIX-50648] Replay missed terminal queries after a viewer catches up.

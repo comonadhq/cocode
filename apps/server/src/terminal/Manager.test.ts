@@ -433,6 +433,19 @@ it("preserves line and byte limits across arbitrary chunks, Unicode, ANSI sequen
   }
 });
 
+it("[control:sync-fix-50648-controls] omits executed controls from a split terminal query", () => {
+  const queries: string[] = [];
+  const first = TerminalManager.sanitizeTerminalHistoryChunk("", "a\x1b[6", queries);
+  expect(queries).toEqual([]);
+  expect(
+    TerminalManager.sanitizeTerminalHistoryChunk(first.pendingControlSequence, "\nnb", queries),
+  ).toEqual({
+    visibleText: "\nb",
+    pendingControlSequence: "",
+  });
+  expect(queries).toEqual(["\x1b[6n"]);
+});
+
 it("stops holding a control sequence that outgrows its limit", () => {
   const limit = DEFAULT_MAX_TERMINAL_BUFFER_BYTES;
   // No final byte for a CSI and no terminator for a string.
@@ -829,6 +842,76 @@ it.layer(
       yield* write(DEFAULT_TERMINAL_ID, "first", modeReply, true);
       expect(requirePresent(shared).writes).toEqual([modeReply, "iHELLO", modeReply]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-50648] resends only unanswered queries after a stalled stream receives its snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        const input = openInput();
+        const mobile = yield* Stream.toPull(manager.attachOutputStream(input, "mobile"));
+        const web = yield* Stream.toPull(
+          manager.attachOutputStream({ ...input, maxHistoryBytes: 1024 }, "web"),
+        );
+        yield* mobile;
+        yield* web;
+        const process = requirePresent(ptyAdapter.processes[0]);
+        const answered = "\x1b]11;?\x1b\\";
+        process.emitData(answered);
+        expect(yield* mobile).toMatchObject([{ type: "output", data: answered }]);
+        yield* manager.write(
+          {
+            threadId: input.threadId,
+            terminalId: input.terminalId,
+            data: "\x1b]11;rgb:0/0/0\x1b\\",
+          },
+          "mobile",
+        );
+        const missed = "\x1b[6n\x1b]10;?\x07";
+        process.emitData(missed);
+        yield* publishPastOutputBudget(manager, process);
+        expect(yield* web).toMatchObject([{ type: "snapshot" }, { type: "output", data: missed }]);
+        process.emitData("done");
+        expect(yield* web).toMatchObject([{ type: "output", data: "done" }]);
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-50648-detach] excludes queries from before attachment and from an earlier process",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        const input = openInput();
+        yield* manager.open(input);
+        const process = requirePresent(ptyAdapter.processes[0]);
+        const query = "\x1b[6n";
+        const observed = yield* Deferred.make<void>();
+        const stop = yield* manager.subscribe((event) =>
+          event.type === "output" && event.data === query
+            ? Deferred.succeed(observed, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        );
+        process.emitData(query);
+        yield* Deferred.await(observed).pipe(Effect.ensuring(Effect.sync(stop)));
+        const web = yield* Stream.toPull(
+          manager.attachOutputStream({ ...input, maxHistoryBytes: 1024 }, "web"),
+        );
+        expect(yield* web).toMatchObject([{ type: "snapshot" }]);
+        yield* publishPastOutputBudget(manager, process);
+        expect(yield* web).toMatchObject([{ type: "snapshot" }]);
+        process.emitData(query);
+        yield* publishPastOutputBudget(manager, process);
+        yield* manager.close(input);
+        yield* manager.open(input);
+        const replacement = requirePresent(ptyAdapter.processes[1]);
+        for (let index = 0; index < 16; index++) replacement.emitData("ready");
+        replacement.emitData(query);
+        yield* publishPastOutputBudget(manager, replacement);
+        expect(yield* web).toMatchObject([
+          { type: "snapshot", snapshot: { pid: replacement.pid } },
+        ]);
+      }),
   );
 
   it.effect("moves query replies off a viewer that falls behind until it catches up", () =>
