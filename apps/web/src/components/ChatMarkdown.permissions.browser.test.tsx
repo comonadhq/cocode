@@ -390,3 +390,22 @@ it("opens a remote environment's localhost link in the system browser through a 
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
 });
+
+it("[control:sync-fix-52413] copies a file path without the async clipboard", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  using _restore = { [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard") };
+  const copied: string[] = [];
+  using command = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    const target = document.activeElement;
+    if (target instanceof HTMLTextAreaElement) copied.push(target.value);
+    return true;
+  });
+
+  state.choose.mockResolvedValue("copy-full");
+  await screen.openContextMenu();
+  await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+  expect(command).toHaveBeenCalledWith("copy");
+});

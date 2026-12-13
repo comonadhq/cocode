@@ -1603,3 +1603,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51570] Ask before leaving a page with unsaved changes.
 
 [criterion:SYNC-FIX-52379] Copy page selections over plain HTTP.
+
+[criterion:SYNC-FIX-52413] Copy file paths over plain HTTP.

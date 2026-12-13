@@ -29,6 +29,7 @@ import {
 } from "./MarkdownFileLink.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { focusedClipboard } from "../../threadPopoutStore";
 
 interface MarkdownFileLinkProps {
@@ -215,27 +216,18 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
 
   const handleCopy = (resolveValue: () => Promise<string>, title: string) => {
-    if (typeof window === "undefined" || !focusedClipboard()?.writeText) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: `Failed to copy ${title.toLowerCase()}`,
-          description: "Clipboard API unavailable.",
-        }),
-      );
-      return;
-    }
-
     const value = resolveValue().then((text) => formatFilePathForClipboard(text, targetPath));
     // Start the write before workspace lookup finishes so Safari retains the user gesture.
-    const write =
-      typeof focusedClipboard().write === "function" && typeof ClipboardItem !== "undefined"
-        ? focusedClipboard().write([
+    const clipboard = focusedClipboard();
+    const write = !clipboard?.writeText
+      ? value.then((text) => writeTextToClipboard(text))
+      : typeof clipboard.write === "function" && typeof ClipboardItem !== "undefined"
+        ? clipboard.write([
             new ClipboardItem({
               "text/plain": value.then((text) => new Blob([text], { type: "text/plain" })),
             }),
           ])
-        : value.then((text) => focusedClipboard().writeText(text));
+        : value.then((text) => clipboard.writeText(text));
     void Promise.all([write, value]).catch((error) => {
       reportMarkdownActionFailure(
         { operation: "copy-file-path", target: targetPath, copyTarget: title },
