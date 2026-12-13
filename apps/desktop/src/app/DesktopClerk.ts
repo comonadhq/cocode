@@ -225,6 +225,7 @@ export const make = Effect.gen(function* () {
         void runPromise(flushAuthCallbacks);
       });
       handleSecondInstance = (argv) => {
+        if (environment.isDevelopment && argv?.includes("--cocode-dev-supervised")) return;
         for (const value of argv ?? []) deliverAuthCallback(value);
         if (
           argv?.some(

@@ -1695,3 +1695,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50492] Copy images without focus and allow dragging loaded images.
 
 [criterion:SYNC-FIX-52075] Hide unavailable desktop checks and keep other updates.
+
+[criterion:SYNC-FIX-53920] Bound development restarts and preserve window focus.

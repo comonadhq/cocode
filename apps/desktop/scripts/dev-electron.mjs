@@ -48,6 +48,11 @@ const watchedDirectories = [
 ];
 const forcedShutdownTimeoutMs = 1_500;
 const restartDebounceMs = 120;
+const quickExitWindowMs = 10_000;
+const maxQuickExits = 3;
+const quickExitBackoffMs = 1_000;
+const devSupervisedLaunchFlag = "--cocode-dev-supervised";
+const devRelaunchExitCode = 75;
 const childTreeGracePeriodMs = 1_200;
 const remoteDebuggingPort = process.env.COCODE_DESKTOP_REMOTE_DEBUGGING_PORT?.trim();
 // oxlint-disable-next-line cocode/no-global-process-runtime -- Standalone dev script has no Effect runtime.
@@ -84,6 +89,7 @@ if (devProtocolClient) {
 let shuttingDown = false;
 let restartTimer = null;
 let currentApp = null;
+let quickExits = 0;
 let restartQueue = Promise.resolve();
 const expectedExits = new WeakSet();
 const watchers = [];
@@ -96,29 +102,15 @@ function killChildTreeByPid(pid, signal) {
   NodeChildProcess.spawnSync("pkill", [`-${signal}`, "-P", String(pid)], { stdio: "ignore" });
 }
 
-function cleanupStaleDevApps() {
-  if (hostPlatform === "win32") {
-    return;
-  }
-
-  const escapedDesktopDir = desktopDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  NodeChildProcess.spawnSync(
-    "pkill",
-    ["-f", "--", `(^| )--cocode-dev-root=${escapedDesktopDir}( |$)`],
-    {
-      stdio: "ignore",
-    },
-  );
-}
-
 function startApp() {
   if (shuttingDown || currentApp !== null) {
     return;
   }
 
-  const electronArgs = remoteDebuggingPort
-    ? [`--remote-debugging-port=${remoteDebuggingPort}`]
-    : [];
+  const electronArgs = [
+    devSupervisedLaunchFlag,
+    ...(remoteDebuggingPort ? [`--remote-debugging-port=${remoteDebuggingPort}`] : []),
+  ];
   const launchArgs = devProtocolClient
     ? electronArgs
     : [...electronArgs, `--cocode-dev-root=${desktopDir}`, "dist-electron/main.cjs"];
@@ -130,26 +122,49 @@ function startApp() {
   });
 
   currentApp = app;
+  let settled = false;
+  const stableTimer = setTimeout(() => {
+    quickExits = 0;
+  }, quickExitWindowMs);
 
-  app.once("error", () => {
+  const onUnexpectedEnd = (reason) => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    clearTimeout(stableTimer);
     if (currentApp === app) {
       currentApp = null;
     }
-
-    if (!shuttingDown) {
-      scheduleRestart();
+    if (shuttingDown || expectedExits.has(app) || reason === null) {
+      return;
     }
+    quickExits += 1;
+    if (quickExits >= maxQuickExits) {
+      console.error(
+        `[dev-electron] CoCode ${reason} after ${quickExits} quick exits. Waiting for a rebuild.`,
+      );
+      return;
+    }
+    scheduleRestart(quickExitBackoffMs * 2 ** (quickExits - 1));
+  };
+
+  app.once("error", (error) => {
+    onUnexpectedEnd(`failed to start (${error?.message ?? error})`);
   });
 
   app.once("exit", (code, signal) => {
-    if (currentApp === app) {
-      currentApp = null;
+    if (settled) return;
+    if (code === devRelaunchExitCode) {
+      onUnexpectedEnd(null);
+      if (!shuttingDown && !expectedExits.has(app)) {
+        quickExits = 0;
+        scheduleRestart();
+      }
+      return;
     }
-
     const exitedAbnormally = signal !== null || code !== 0;
-    if (!shuttingDown && !expectedExits.has(app) && exitedAbnormally) {
-      scheduleRestart();
-    }
+    onUnexpectedEnd(exitedAbnormally ? `exited (${signal ?? `code ${code}`})` : null);
   });
 }
 
@@ -160,39 +175,24 @@ async function stopApp() {
   }
 
   currentApp = null;
+
   expectedExits.add(app);
-
-  await new Promise((resolve) => {
-    let settled = false;
-
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-
-      settled = true;
-      resolve();
-    };
-
-    app.once("exit", finish);
-    app.kill("SIGTERM");
-    killChildTreeByPid(app.pid, "TERM");
-    cleanupStaleDevApps();
-
-    setTimeout(() => {
-      if (settled) {
-        return;
-      }
-
-      app.kill("SIGKILL");
-      killChildTreeByPid(app.pid, "KILL");
-      cleanupStaleDevApps();
-      finish();
-    }, forcedShutdownTimeoutMs).unref();
-  });
+  const exited =
+    app.exitCode !== null || app.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => app.once("exit", resolve));
+  app.kill("SIGTERM");
+  killChildTreeByPid(app.pid, "TERM");
+  const timer = setTimeout(() => {
+    if (app.exitCode !== null || app.signalCode !== null) return;
+    killChildTreeByPid(app.pid, "KILL");
+    app.kill("SIGKILL");
+  }, forcedShutdownTimeoutMs);
+  await exited;
+  clearTimeout(timer);
 }
 
-function scheduleRestart() {
+function scheduleRestart(delayMs = restartDebounceMs) {
   if (shuttingDown) {
     return;
   }
@@ -211,7 +211,7 @@ function scheduleRestart() {
           startApp();
         }
       });
-  }, restartDebounceMs);
+  }, delayMs);
 }
 
 function startWatchers() {
@@ -224,6 +224,7 @@ function startWatchers() {
           return;
         }
 
+        quickExits = 0;
         scheduleRestart();
       },
     );
@@ -265,9 +266,8 @@ async function shutdown(exitCode) {
   process.exit(exitCode);
 }
 
-startWatchers();
-cleanupStaleDevApps();
 startApp();
+startWatchers();
 
 process.once("SIGINT", () => {
   void shutdown(130);

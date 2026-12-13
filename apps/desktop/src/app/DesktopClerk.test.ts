@@ -141,11 +141,12 @@ describe("DesktopClerk", () => {
   );
 
   it.effect.each(["before configure", "after configure"] as const)(
-    "reveals the running window when a second instance launches %s",
+    "[control:sync-fix-53920-focus] only a manual second launch reveals the running window %s",
     (entry) => {
       const quit = vi.fn();
       const listeners = new Map<string, (...args: unknown[]) => void>();
       const revealed = Promise.withResolvers<unknown>();
+      const reveal = vi.fn((value: unknown) => revealed.resolve(value));
       const window = { id: 1 };
       const electronApp = {
         quit: Effect.sync(quit),
@@ -156,17 +157,24 @@ describe("DesktopClerk", () => {
       } as unknown as ElectronApp.ElectronApp["Service"];
       const electronWindow = {
         currentMainOrFirst: Effect.succeedSome(window),
-        reveal: (value: unknown) => Effect.sync(() => revealed.resolve(value)),
+        reveal: (value: unknown) => Effect.sync(() => reveal(value)),
       } as unknown as ElectronWindow.ElectronWindow["Service"];
 
       return Effect.gen(function* () {
         const clerk = yield* DesktopClerk.DesktopClerk;
-        if (entry === "before configure") listeners.get("second-instance")?.({}, ["cocode"]);
+        const launch = () => {
+          const request = listeners.get("second-instance");
+          if (!request) throw new Error("Missing second instance listener");
+          request({}, ["cocode", "--cocode-dev-supervised"]);
+          request({}, ["cocode"]);
+        };
+        if (entry === "before configure") launch();
         yield* clerk.configure;
 
         assert.equal(quit.mock.calls.length, 0);
-        if (entry === "after configure") listeners.get("second-instance")!({}, ["cocode"]);
+        if (entry === "after configure") launch();
         assert.strictEqual(yield* Effect.promise(() => revealed.promise), window);
+        assert.equal(reveal.mock.calls.length, 1);
       }).pipe(
         Effect.scoped,
         Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),

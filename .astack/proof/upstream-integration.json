@@ -8338,6 +8338,22 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
       "obligation": "SYNC-FIX-52075"
+    },
+    {
+      "path": "apps/desktop/scripts/dev-electron.mjs",
+      "obligation": "SYNC-FIX-53920"
+    },
+    {
+      "path": "apps/desktop/scripts/electron-launcher.test.mjs",
+      "obligation": "SYNC-FIX-53920"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopClerk.test.ts",
+      "obligation": "SYNC-FIX-53920"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopClerk.ts",
+      "obligation": "SYNC-FIX-53920"
     }
   ],
   "domain": {
@@ -9231,7 +9247,8 @@
         "SYNC-FIX-53191",
         "SYNC-FIX-53270",
         "SYNC-FIX-50492",
-        "SYNC-FIX-52075"
+        "SYNC-FIX-52075",
+        "SYNC-FIX-53920"
       ]
     }
   },
