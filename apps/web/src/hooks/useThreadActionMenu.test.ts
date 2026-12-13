@@ -35,7 +35,9 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/CustomSnoozeDialog", () => ({
+  requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
+}));
 vi.mock("../components/ThreadGroupDialog", () => ({
   joinableGroups: () => [],
   openThreadGroupDialog: vi.fn(),
@@ -125,6 +127,8 @@ vi.mock("../components/Sidebar.snooze", () => ({
   resolveSnoozePresets: () => [
     { id: "hour", label: "In 1 hour", whenLabel: "3 PM", snoozedUntil: "2099-01-01T00:00:00Z" },
   ],
+  pickSnoozePreset: (presets: ReadonlyArray<{ readonly id: string }>, id: string) =>
+    presets.find((preset) => preset.id === id),
   snoozeWakeDescription: () => "later",
 }));
 vi.mock("./useCopyToClipboard", () => ({
@@ -165,7 +169,7 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
-import { registerSettleAndAdvance } from "../settleAndAdvance";
+import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
 
 const target = {
@@ -237,5 +241,28 @@ it.each([true, false])(
     await state.completed.promise;
     expect(state.effects).toEqual([mounted ? "settle-and-advance" : "settleThread"]);
     expect(settled).toEqual(mounted ? [target] : []);
+  },
+);
+
+it.each([
+  ["snooze:hour", "2099-01-01T00:00:00Z", true],
+  ["snooze:custom", "2099-01-02T00:00:00Z", true],
+  ["snooze:hour", "2099-01-01T00:00:00Z", false],
+] as const)(
+  "[control:sync-fix-52810] routes %s at %s with sidebar mounted (%s)",
+  async (action, snoozedUntil, mounted) => {
+    state.granted.add("secondary");
+    const snoozed: unknown[] = [];
+    const unregister = registerSnoozeAndAdvance((threadRef, choice) => {
+      snoozed.push([threadRef, choice.snoozedUntil]);
+      recordEffect("snooze-and-advance");
+    });
+    using _registration = { [Symbol.dispose]: unregister };
+    if (!mounted) unregister();
+    state.show.mockResolvedValue(action);
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual([mounted ? "snooze-and-advance" : "snoozeThread"]);
+    expect(snoozed).toEqual(mounted ? [[target, snoozedUntil]] : []);
   },
 );

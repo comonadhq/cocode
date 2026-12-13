@@ -1673,3 +1673,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52363] Retain a stashed thread mention until the destination can read it.
 
 [criterion:SYNC-FIX-53764] Hide moved copies only after the live destination confirms removal.
+
+[criterion:SYNC-FIX-52810] Advance through the sidebar when snoozing from the thread menu.

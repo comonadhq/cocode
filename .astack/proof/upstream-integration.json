@@ -8230,6 +8230,10 @@
     {
       "path": "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
       "obligation": "SYNC-FIX-52363"
+    },
+    {
+      "path": "apps/web/src/settleAndAdvance.ts",
+      "obligation": "SYNC-FIX-52810"
     }
   ],
   "domain": {
@@ -9112,7 +9116,8 @@
         "SYNC-FIX-51717",
         "SYNC-FIX-52297",
         "SYNC-FIX-52363",
-        "SYNC-FIX-53764"
+        "SYNC-FIX-53764",
+        "SYNC-FIX-52810"
       ]
     }
   },
