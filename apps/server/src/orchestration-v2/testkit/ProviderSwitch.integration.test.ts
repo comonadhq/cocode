@@ -2566,9 +2566,10 @@ describe("orchestration v2 provider switching", () => {
       }),
   );
 
+  const acpRollback = "[control:sync-fix-51694] an ACP rollback that starts a fresh agent session";
   it.live.each([
     {
-      name: "an ACP rollback that starts a fresh agent session",
+      name: acpRollback,
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
       capabilities: AcpProviderCapabilitiesV2,
@@ -2649,6 +2650,7 @@ describe("orchestration v2 provider switching", () => {
           const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
           const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
           const failResumeOnce = yield* Ref.make(false);
+          const runtimeStarts = yield* Ref.make<ReadonlyArray<string>>([]);
           const nativeThreadGeneration = yield* Ref.make(0);
           const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
             makeTestAdapter({
@@ -2661,6 +2663,7 @@ describe("orchestration v2 provider switching", () => {
               injectedHistory,
               failResumeOnce,
               nativeThreadGeneration,
+              runtimeStarts,
               rollback: scenario.rollback,
             }),
           ]);
@@ -2856,7 +2859,8 @@ describe("orchestration v2 provider switching", () => {
               assert.notInclude(delivered, withheld, "the session holds it or it was rewound");
             }
             assert.notInclude(delivered, "removed-image.png");
-            if (scenario.name === "an ACP rollback that starts a fresh agent session") {
+            if (scenario.name === acpRollback) {
+              assert.notInclude(yield* Ref.get(runtimeStarts), "replacement");
               const recovered = yield* orchestrator.getThreadProjection(threadId);
               assert.deepEqual(
                 recovered.messages

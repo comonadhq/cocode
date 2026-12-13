@@ -1431,3 +1431,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49964] Retire plans and tasks from discarded runs.
 
 [criterion:SYNC-FIX-50794] Exclude discarded provider turns from context usage after rollback.
+
+[criterion:SYNC-FIX-51694] Reuse the empty native session created by rollback.
