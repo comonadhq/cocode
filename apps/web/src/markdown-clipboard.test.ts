@@ -291,6 +291,9 @@ describe("serializeRenderedMarkdownFragment", () => {
   });
 
   it.each([
+    [String.raw`C:\work\[id]\page.tsx`, "https://example.com"] as const,
+    ["C:/work/a]b", "https://example.com"] as const,
+    ["C:]", "https://example.com"] as const,
     ["array[index]", "https://example.com"] as const,
     ["C:\\repo\\file[1].ts", "https://example.com"] as const,
     ...[
@@ -301,7 +304,7 @@ describe("serializeRenderedMarkdownFragment", () => {
       "support@example.com-",
       "first_last@example.com",
     ].map((label) => [label, `mailto:${label}`] as const),
-  ])("keeps the link label and destination: %s", (label, href) => {
+  ])("[control:sync-fix-50458] keeps the link label and destination: %s", (label, href) => {
     const anchor = new FakeElement("A", [], { href }).append(new FakeText(label));
     const container = new FakeElement("DIV").append(anchor);
     const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
