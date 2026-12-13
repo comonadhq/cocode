@@ -9,7 +9,7 @@ import {
   type ComposerDraftContextRecords,
 } from "./composerContextPresentation";
 import { ComposerContextActionsContext } from "./composerContextActions";
-import { FileChip } from "./contextChipParts";
+import { FileChip, ImageChipButton } from "./contextChipParts";
 
 describe("FileChip", () => {
   it("[control:sync-fix-53032] includes the upload failure in a local SVG label", async () => {
@@ -113,5 +113,20 @@ describe("FileChip", () => {
     expect(button.element().getAttribute("aria-label")).toBe(
       "Retry upload for notes.txt, upload failed",
     );
+  });
+});
+
+describe("ImageChipButton", () => {
+  it("[control:sync-fix-53713] keeps the upload status in its accessible label", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ImageChipButton name="photo.png" size="1 KB" suffix="upload failed" onClick={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(
+        screen.getByRole("button", { name: "Image attachment, photo.png, 1 KB, upload failed" }),
+      )
+      .toBeInTheDocument();
   });
 });
