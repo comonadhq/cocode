@@ -9,7 +9,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
-import { removeEmptyDirectory } from "./removeEmptyDirectory.ts";
 
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 2000;
@@ -52,7 +51,7 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
   );
 });
 
-const removeContentsExceptGit = Effect.fn("WorktreeRemoval.removeContentsExceptGit")(function* (
+const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (
   worktreePath: string,
   adminDir: string,
 ) {
@@ -93,12 +92,6 @@ const removeContentsExceptGit = Effect.fn("WorktreeRemoval.removeContentsExceptG
     : stderr.trim().slice(-STDERR_TAIL_CHARS) || `exited with code ${exitCode}`;
 }, Effect.scoped);
 
-/**
- * Git drops a worktree's metadata even when it fails to delete the folder partway, leaving a
- * folder no repository lists; Git for Windows before 2.54 also follows NTFS junctions. So mirror
- * Git's removal checks, delete with Node's `rm`, which unlinks junctions without following them,
- * and only then let Git remove the metadata.
- */
 export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorktree")(function* <
   A,
   E,
@@ -275,25 +268,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       );
   }
 
-  const gitFileContents = yield* fileSystem
-    .readFileString(gitFile)
-    .pipe(Effect.mapError(() => notAWorktree));
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
-  const contentsFailure = yield* removeContentsExceptGit(worktreePath, adminDir).pipe(
+  const folderFailure = yield* removeFolder(worktreePath, adminDir).pipe(
     Effect.mapError(failedToDelete),
     Effect.catchDefect((cause) => Effect.fail(failedToDelete(cause))),
   );
-  if (contentsFailure !== undefined) return yield* failedToDelete(contentsFailure);
-  yield* fileSystem.remove(gitFile).pipe(Effect.mapError(failedToDelete));
-  const restoreGitFile = fileSystem.writeFileString(gitFile, gitFileContents).pipe(Effect.ignore);
-  const emptied = yield* removeEmptyDirectory(worktreePath).pipe(
-    Effect.tapError(() => restoreGitFile),
-    Effect.mapError(failedToDelete),
-  );
-  if (!emptied) {
-    yield* restoreGitFile;
-    return yield* failedToDelete("files were written into it while it was deleted");
-  }
+  if (folderFailure !== undefined) return yield* failedToDelete(folderFailure);
   // The folder is gone, so Git only drops the worktree's metadata. The caller's `cwd` may
   // have been inside it; the common Git directory survives, and is named explicitly
   // because `safe.bareRepository=explicit` refuses to discover it.

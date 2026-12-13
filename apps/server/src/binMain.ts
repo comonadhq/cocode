@@ -20,7 +20,12 @@ export async function runCliCommand() {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
     const [, , , worktreePath, adminDir] = process.argv;
     if (!worktreePath || !adminDir) throw new Error("Missing linked worktree paths.");
-    removeWorktreeContents(worktreePath, adminDir);
+    try {
+      removeWorktreeContents(worktreePath, adminDir);
+    } catch (error) {
+      process.stderr.write(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
   } else if (command === "__document-text") {
     const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
     try {

@@ -46,6 +46,7 @@ import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames
 import * as ServerConfig from "../config.ts";
 import { isNonRepositoryGitStderr, makeGitVcsDriverCore } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { removeWorktreeContents } from "./worktreeContentsWorker.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
@@ -6458,6 +6459,75 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             yield* git(cwd, ["worktree", "list", "--porcelain"]),
             "refs/heads/feature/keep",
           );
+        }),
+    );
+
+    it.effect.each([false, true])(
+      "[control:sync-fix-53508] preserves ignored files after a late failure (concurrent write: %s)",
+      (concurrentWrite) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* writeTextFile(cwd, ".gitignore", ".env.local\nnode_modules/\n");
+          yield* git(cwd, ["add", ".gitignore"]);
+          yield* git(cwd, ["commit", "-m", "ignore local files"]);
+          const path = yield* Path.Path;
+          const parent = yield* makeTmpDir("git-worktrees-");
+          const worktreePath = path.join(parent, "busy");
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/busy",
+          });
+          yield* writeTextFile(worktreePath, ".env.local", "local\n");
+          yield* writeTextFile(worktreePath, "node_modules/pkg/index.js", "module\n");
+          const adminDir = (yield* git(worktreePath, ["rev-parse", "--absolute-git-dir"])).trim();
+          const fs = process.getBuiltinModule("node:fs");
+          const rmdir = fs.rmdirSync;
+          const blocked = new Error("busy checkout");
+          const before = fs.readdirSync(worktreePath).toSorted();
+          {
+            using _blocked = vi.spyOn(fs, "rmdirSync").mockImplementation((folder, options) => {
+              if (folder === worktreePath) {
+                if (concurrentWrite)
+                  fs.writeFileSync(path.join(worktreePath, ".env.local"), "new\n");
+                throw blocked;
+              }
+              return rmdir(folder, options);
+            });
+            if (concurrentWrite) {
+              const result = Result.try(() => removeWorktreeContents(worktreePath, adminDir));
+              if (Result.isSuccess(result) || !(result.failure instanceof Error)) {
+                return assert.fail("Expected a recovery error");
+              }
+              const staged = fs
+                .readdirSync(parent)
+                .find((name) => name.startsWith(".cocode-removing-"));
+              assert.isDefined(staged);
+              const folder = path.join(parent, staged);
+              assert.equal(
+                result.failure.message,
+                `busy checkout. Recover remaining files from '${folder}'.`,
+              );
+              assert.equal(fs.readFileSync(path.join(folder, ".env.local"), "utf8"), "local\n");
+              assert.equal(fs.readFileSync(path.join(worktreePath, ".env.local"), "utf8"), "new\n");
+              assert.isTrue(fs.existsSync(path.join(worktreePath, ".git")));
+              return;
+            }
+            assert.throws(() => removeWorktreeContents(worktreePath, adminDir), blocked);
+          }
+          assert.deepEqual(fs.readdirSync(worktreePath).toSorted(), before);
+          assert.deepEqual(fs.readdirSync(parent), ["busy"]);
+          assert.equal(fs.readFileSync(path.join(worktreePath, ".env.local"), "utf8"), "local\n");
+          assert.equal(
+            fs.readFileSync(path.join(worktreePath, "node_modules/pkg/index.js"), "utf8"),
+            "module\n",
+          );
+          assert.equal(yield* git(worktreePath, ["status", "--porcelain"]), "");
+          yield* driver.removeWorktree({ cwd, path: worktreePath });
+          assert.deepEqual(fs.readdirSync(parent), []);
         }),
     );
 
