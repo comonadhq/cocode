@@ -88,11 +88,19 @@ export function V2LifecycleRow(props: {
   const { item } = props;
   if (item.type === "run_interrupt_result") {
     return (
-      <TimelineSystemDivider
-        label="Run interrupted"
-        detail={item.message}
-        icon={CircleStopIcon}
-        wrapDetail
+      <WorkLogRow
+        wrapLabel
+        icon={
+          <CircleStopIcon aria-hidden className="block size-4 shrink-0 stroke-2 text-icon-muted" />
+        }
+        label={
+          <span className="wrap-anywhere">
+            Run interrupted
+            {item.message ? (
+              <span className="whitespace-pre-wrap opacity-70"> {item.message}</span>
+            ) : null}
+          </span>
+        }
       />
     );
   }

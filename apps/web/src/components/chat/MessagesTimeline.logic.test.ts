@@ -3618,4 +3618,9 @@ describe("stopped turn transcript", () => {
       expect(rows.some((row) => row.kind === "work")).toBe(false);
     },
   );
+  it("[control:sync-fix-53135] continues the work log through the interrupt result", () => {
+    const rows = rowsFor([command, stop]);
+    expect(rows.map((row) => row.kind)).toEqual(["work", "event"]);
+    expect(rows[0]).toMatchObject({ continuesWorkLog: true });
+  });
 });

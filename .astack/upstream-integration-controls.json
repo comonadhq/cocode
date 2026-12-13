@@ -4347,6 +4347,10 @@
     {
       "criterion": "SYNC-FIX-52794",
       "controls": ["sync-fix-52794", "sync-fix-52794-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-53135",
+      "controls": ["sync-fix-53135"]
     }
   ]
 }

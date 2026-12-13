@@ -1561,3 +1561,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49837] Keep failed turns collapsible and their errors visible.
 
 [criterion:SYNC-FIX-52794] Count work through the stop or cancellation.
+
+[criterion:SYNC-FIX-53135] Show an interrupt result with the preceding work.
