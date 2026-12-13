@@ -1325,3 +1325,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50672] Let documents and slides keep keyboard paging.
 
 [criterion:SYNC-FIX-50803] Let diffs and read-only source keep keyboard paging.
+
+[criterion:SYNC-FIX-51427] Send with Ctrl or Cmd plus Enter when a composer menu is open.

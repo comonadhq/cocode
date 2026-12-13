@@ -140,3 +140,34 @@ describe.each([false, true])("composer list keys (rich text: %s)", (richText) =>
     expect(submitComposer).not.toHaveBeenCalled();
   });
 });
+
+it("[control:sync-fix-51427] sends with the configured modifier and keeps plain Enter for menu selection", () => {
+  for (const modifier of ["ctrlKey", "metaKey"]) {
+    const { input, submitComposer } = setup("/", true);
+    const onKey = composerCommandKeyHandler({
+      ...input,
+      sendShortcut: "mod-enter",
+      routeKind: "server",
+      composerMenuItemsRef: {
+        current: [
+          {
+            id: "model",
+            type: "slash-command",
+            command: "model",
+            label: "/model",
+            description: "",
+          },
+        ],
+      },
+      resolveActiveComposerTrigger: () => ({
+        trigger: { kind: "slash-command", query: "", rangeStart: 0, rangeEnd: 1 },
+      }),
+    });
+    expect(onKey("Enter", { ...keyEvent("Enter", false), [modifier]: true })).toBe(true);
+    expect(input.onSelectComposerItem).not.toHaveBeenCalled();
+    expect(submitComposer).toHaveBeenCalledWith(undefined, "auto", "foreground");
+    expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+    expect(input.onSelectComposerItem).toHaveBeenCalledTimes(1);
+    expect(submitComposer).toHaveBeenCalledTimes(1);
+  }
+});
