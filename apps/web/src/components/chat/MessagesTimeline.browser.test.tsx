@@ -1151,6 +1151,23 @@ describe("MessagesTimeline agent messages", () => {
 });
 
 describe("MessagesTimeline attachments", () => {
+  it("[control:sync-fix-53121-cards] opens and closes extra file cards on a message with text", async () => {
+    setup();
+    const attachments = Array.from({ length: 5 }, (_, index) => ({
+      type: "file" as const,
+      id: `attachment-${index}`,
+      name: `notes-${index}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 7,
+    }));
+    await using screen = await renderTimeline([message("Review these notes.", { attachments })]);
+    await vi.waitFor(() => expect(screen.text()).toContain("Review these notes."));
+    expect(screen.buttons(/^Download notes-/)).toHaveLength(3);
+    await click(screen.button("Show 2 more"));
+    expect(screen.buttons(/^Download notes-/)).toHaveLength(5);
+    await click(screen.button("Show less"));
+    expect(screen.buttons(/^Download notes-/)).toHaveLength(3);
+  });
   it.each(["loadedmetadata", "loadeddata", "canplay"])(
     "plays audio with unknown duration after %s and updates the total later",
     async (readyEvent) => {

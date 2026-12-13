@@ -6,7 +6,6 @@ import {
   reviewCommentSectionTitle,
 } from "@cocode/shared/reviewCommentFormat";
 import ChatMarkdown from "./ChatMarkdown";
-import { isSvgAttachment } from "@cocode/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
 import type {
   ChatAttachment,
@@ -255,7 +254,6 @@ function ImageContextChip(props: {
       render={
         <ImageChipButton
           name={props.record.name}
-          previewUrl={props.record.previewUrl}
           size={formatAttachmentSize(props.record.sizeBytes)}
           suffix={suffix}
           onClick={() => actions.expandImage(props.record.id)}
@@ -278,30 +276,28 @@ function FileContextChip(props: {
   const suffix = needsReattach ? "attach again" : uploadSuffix;
   const size = formatAttachmentSize(props.record.sizeBytes);
   const isVideo = videoMimeType(props.record) !== null;
+  const retry =
+    !needsReattach && props.upload?.status === "failed" ? actions.retryFileUpload : undefined;
   return (
     <FileChip
       name={props.record.name}
-      svgPreview={
-        isSvgAttachment(props.record)
-          ? {
-              file: props.record.file,
-              environmentId: props.record.uploadEnvironmentId,
-              attachmentId: props.record.uploadedAttachmentId,
-            }
-          : undefined
-      }
-      size={size}
       isVideo={isVideo}
       theme={resolvedTheme}
       error={props.upload?.status === "failed"}
       unresolved={needsReattach}
       suffix={suffix}
-      accessibleLabel={`${isVideo && !needsReattach ? "Preview video" : "File"} attachment, ${props.record.name}, ${size}`}
+      accessibleLabel={
+        retry
+          ? `Retry upload for ${props.record.name}`
+          : `${isVideo && !needsReattach ? "Preview video" : "File"} attachment, ${props.record.name}, ${size}`
+      }
       onOpen={
-        !needsReattach
-          ? () =>
-              isVideo ? actions.expandVideo(props.record.id) : actions.openFile(props.record.id)
-          : undefined
+        retry
+          ? () => retry(props.record.id)
+          : !needsReattach
+            ? () =>
+                isVideo ? actions.expandVideo(props.record.id) : actions.openFile(props.record.id)
+            : undefined
       }
       tooltip={
         needsReattach

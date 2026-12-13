@@ -4222,6 +4222,10 @@
     {
       "criterion": "SYNC-FIX-53877",
       "controls": ["sync-fix-53877-unit", "sync-fix-53877"]
+    },
+    {
+      "criterion": "SYNC-FIX-53121",
+      "controls": ["sync-fix-53121", "sync-fix-53121-retry", "sync-fix-53121-cards"]
     }
   ]
 }

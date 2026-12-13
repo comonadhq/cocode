@@ -5,7 +5,6 @@ import { fileQuotePreview } from "@cocode/client-runtime/user-message";
 import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { documentChipKindForFileName } from "~/pierre-icons";
-import { isSvgAttachment } from "@cocode/shared/image";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
@@ -447,7 +446,6 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         return (
           <ImageChipButton
             name={record.name}
-            previewUrl={attachment.previewUrl}
             size={formatAttachmentSize(record.sizeBytes)}
             data-markdown-copy={context.copyMarkdown}
             onClick={() => context.onExpandImage(attachment)}
@@ -477,12 +475,6 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         return (
           <FileChip
             name={label}
-            svgPreview={
-              isSvgAttachment(attachment)
-                ? { environmentId: context.environmentId, attachmentId: attachment.id }
-                : undefined
-            }
-            size={size}
             isVideo={isVideo}
             theme={context.resolvedTheme}
             disabled={disabled}
