@@ -70,4 +70,35 @@ describe("attachTimelineViewport", () => {
       { source: "key", key: " ", direction: "down" },
     ]);
   });
+  it("[control:sync-fix-51103] reports an upward selection drag only until the mouse is released", async () => {
+    await using screen = await render(
+      <div data-testid="timeline" style={{ height: 200, overflowY: "auto" }}>
+        <p style={{ height: 1200 }}>Select this text</p>
+      </div>,
+    );
+    const timeline = requirePresent(
+      screen.container.querySelector<HTMLElement>('[data-testid="timeline"]'),
+    );
+    const paragraph = requirePresent(timeline.querySelector("p"));
+    timeline.scrollTop = timeline.scrollHeight;
+    const viewport = attachTimelineViewport(timeline);
+    using _cleanup = { [Symbol.dispose]: viewport.dispose };
+    const events: TimelineNavigation[] = [];
+    viewport.subscribe((event) => events.push(event));
+    const selection = requirePresent(timeline.ownerDocument.getSelection());
+    using _clear = { [Symbol.dispose]: () => selection.removeAllRanges() };
+    paragraph.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
+    );
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    timeline.scrollTop -= 400;
+    timeline.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "mouse" }));
+    timeline.scrollTop -= 300;
+    timeline.dispatchEvent(new Event("scroll"));
+    expect(events).toEqual([{ source: "pointer", onScrollbar: false }, { source: "scroll" }]);
+  });
 });
