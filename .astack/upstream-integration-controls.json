@@ -1785,7 +1785,7 @@
     },
     {
       "criterion": "SYNC-FIX-50630",
-      "controls": ["sync-fix-50630", "policy-ios-ceiling"]
+      "controls": ["sync-fix-50630", "policy-ios-ceiling", "sync-model-draft"]
     }
   ]
 }

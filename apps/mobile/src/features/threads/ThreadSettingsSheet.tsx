@@ -119,6 +119,8 @@ import {
   favoriteCatalogModels,
   modelFavoriteKey,
   pendingModelAfterPress,
+  pendingPromptForDraft,
+  type StagedModelPrompt,
   providerSectionIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
@@ -515,7 +517,8 @@ function ThreadSettingsSessionProvider(
     () => new Set(),
   );
   const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [stagedPrompt, setStagedPrompt] = useState<StagedModelPrompt | null>(null);
+  const pendingPrompt = pendingPromptForDraft(stagedPrompt, props.prompt);
   const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
 
   const isApplied = (option: ModelOption) =>
@@ -595,7 +598,7 @@ function ThreadSettingsSessionProvider(
       if (!change) return;
       if (change.prompt !== displayedPrompt) {
         if (pendingModel) {
-          setPendingPrompt(change.prompt);
+          setStagedPrompt({ source: props.prompt, prompt: change.prompt });
         } else {
           props.onPromptChange(change.prompt);
         }
@@ -630,7 +633,7 @@ function ThreadSettingsSessionProvider(
   const pressModel = (option: ModelOption) => {
     void Haptics.selectionAsync();
     if (isApplied(option) || option.key !== pendingModel?.key) {
-      setPendingPrompt(null);
+      setStagedPrompt(null);
     }
     setPendingModel((current) =>
       pendingModelAfterPress({
@@ -1603,6 +1606,7 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
+      key={draftKey}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}

@@ -12,6 +12,7 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
+  pendingPromptForDraft,
   modelMatchesCatalogQuery,
   canCommitPendingModel,
   pendingModelAfterPress,
@@ -79,6 +80,13 @@ describe("thread settings sheet state", () => {
       true,
     );
     expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe Pro" })).toBe(false);
+  });
+
+  it("[control:sync-model-draft] discards a staged prompt rewrite after the draft recovers a message", () => {
+    const staged = { source: "Review", prompt: "ultrathink Review" };
+    expect(pendingPromptForDraft(staged, "Review")).toBe("ultrathink Review");
+    expect(pendingPromptForDraft(staged, "Review\nRecovered")).toBeNull();
+    expect(pendingPromptForDraft(null, "Review")).toBeNull();
   });
 
   it("previews remembered options before Save when switching models", () => {

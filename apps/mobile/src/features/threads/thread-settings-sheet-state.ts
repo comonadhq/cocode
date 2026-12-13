@@ -84,6 +84,18 @@ export function visibleCatalogModels(input: {
   );
 }
 
+export interface StagedModelPrompt {
+  readonly source: string;
+  readonly prompt: string;
+}
+
+export function pendingPromptForDraft(
+  staged: StagedModelPrompt | null,
+  prompt: string,
+): string | null {
+  return staged?.source === prompt ? staged.prompt : null;
+}
+
 export function pendingModelAfterPress(input: {
   readonly current: ModelOption | null;
   readonly pressed: ModelOption;
