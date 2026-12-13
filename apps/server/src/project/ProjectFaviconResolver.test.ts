@@ -114,7 +114,7 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
       }),
     );
 
-    it.effect("resolves icon hrefs from project source files", () =>
+    it.effect("[control:sync-fix-51607] resolves icon hrefs from project source files", () =>
       Effect.gen(function* () {
         const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
         const cwd = yield* makeTempDir;
@@ -250,6 +250,27 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
         yield* writeTextFile(jsxCwd, "public/brand/a&amp-b.svg", "<svg>brand</svg>");
         expect(yield* resolver.resolvePath(jsxCwd)).toBe(
           (yield* Path.Path).join(jsxCwd, "public", "brand", "a&amp-b.svg"),
+        );
+
+        const commentedCwd = yield* makeTempDir;
+        yield* writeTextFile(
+          commentedCwd,
+          "app/root.tsx",
+          `const message = \`https://example.test/*\`;
+const special = /[/*]/;
+if (import.meta.env.DEV) /[/*]/.test("x");
+// { rel: "icon", href: "/retired.svg" },
+export const links = () => [
+  { rel: "icon", href: "/active.svg" /* selected icon */ },
+  { rel: "icon", href: "/secondary.svg" },
+];
+export const Head = () => <head>{/* <link rel="icon" href="/retired.svg" /> */}</head>;`,
+        );
+        yield* writeTextFile(commentedCwd, "public/retired.svg", "<svg>old</svg>");
+        yield* writeTextFile(commentedCwd, "public/active.svg", "<svg>current</svg>");
+        yield* writeTextFile(commentedCwd, "public/secondary.svg", "<svg>secondary</svg>");
+        expect(yield* resolver.resolvePath(commentedCwd)).toBe(
+          (yield* Path.Path).join(commentedCwd, "public", "active.svg"),
         );
 
         const malformedCwd = yield* makeTempDir;

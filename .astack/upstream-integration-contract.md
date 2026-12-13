@@ -731,3 +731,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52916] Protect a replacement device host at the same SSH destination.
 
 [criterion:SYNC-FIX-52334] Keep text generator edits from restoring removed generators.
+
+[criterion:SYNC-FIX-51607] Ignore retired project icons inside source comments.
