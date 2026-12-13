@@ -1,6 +1,14 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@cocode/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
@@ -9,9 +17,9 @@ import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -148,28 +156,47 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
-  const ownerDocument = useOwnerWindow().document;
+  const view = useOwnerWindow();
+  const ownerDocument = view.document;
+  const isMac = isMacPlatform(view.navigator.platform);
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)
       : 0;
 
+  const answerBoxFocused = useSyncExternalStore(
+    (notify) => {
+      ownerDocument.addEventListener("focusin", notify);
+      ownerDocument.addEventListener("focusout", notify);
+      return () => {
+        ownerDocument.removeEventListener("focusin", notify);
+        ownerDocument.removeEventListener("focusout", notify);
+      };
+    },
+    () => shortcutOptionCount > 0 && isAnswerBox(ownerDocument.activeElement),
+  );
+  const shortcutBadgePrefix = answerBoxFocused ? (isMac ? "⌥" : "Alt+") : "";
+
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
   useEffect(() => {
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
-      if (isInSideChatPane(target) || isEditableFocused(target)) return;
+      if (event.defaultPrevented || event.isComposing || isInSideChatPane(target)) return;
       if (
-        target instanceof HTMLElement &&
+        isElementOfAnyWindow(target) &&
         target.closest(
           '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
         )
-      ) {
+      )
         return;
+      let digit: number;
+      if (isAnswerBox(target)) {
+        digit = answerBoxShortcutDigit(event, isMac);
+      } else {
+        if (event.metaKey || event.ctrlKey || event.altKey || isEditableFocused(target)) return;
+        digit = Number.parseInt(event.key, 10);
       }
-      const digit = Number.parseInt(event.key, 10);
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const optionIndex = digit - 1;
       if (optionIndex >= activeQuestion.options.length) return;
@@ -180,7 +207,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     };
     ownerDocument.addEventListener("keydown", handler);
     return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
+  }, [activeQuestion, shortcutOptionCount, ownerDocument, isMac]);
 
   if (!activeQuestion) {
     return null;
@@ -315,8 +342,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       ) : null}
                     </div>
                     {index < 9 ? (
-                      <span className="flex h-5 w-7 shrink-0 items-center justify-center sm:w-6">
-                        <Kbd>{index + 1}</Kbd>
+                      <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
+                        <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
                     ) : null}
                   </>
@@ -371,4 +398,22 @@ function OptionRadio({ checked }: { checked: boolean }) {
       ) : null}
     </span>
   );
+}
+
+function isAnswerBox(target: EventTarget | null): boolean {
+  return (
+    isElementOfAnyWindow(target) &&
+    !isInSideChatPane(target) &&
+    target.closest('[data-testid="composer-editor"]') !== null
+  );
+}
+
+function answerBoxShortcutDigit(event: globalThis.KeyboardEvent, isMac: boolean): number {
+  if (event.metaKey || event.shiftKey) return Number.NaN;
+  const optionDigit = event.altKey && !event.ctrlKey;
+  const controlDigit = event.ctrlKey && !event.altKey && isMac;
+  if (!optionDigit && !controlDigit) return Number.NaN;
+  if (optionDigit && isMac && /^[!-/:-~]$/.test(event.key)) return Number.NaN;
+  const match = /^Digit([1-9])$/.exec(event.code);
+  return match ? Number(match[1]) : Number.NaN;
 }

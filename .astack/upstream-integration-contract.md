@@ -1413,3 +1413,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52085] Hold agent steering while a provider turn waits for a question.
 
 [criterion:SYNC-FIX-50222] Reserve visible answer digits before the composer handles them.
+
+[criterion:SYNC-FIX-37353] Select an option with a modifier while typing an answer.
