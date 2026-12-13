@@ -735,6 +735,67 @@ describe("ChatMarkdown copy", () => {
       await checkImageCopy(source);
   });
 
+  it("[control:sync-fix-52666] keeps image paths after copying references and backslashes", async () => {
+    setup();
+    const PIXEL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    const imageSourceCases: ReadonlyArray<{
+      readonly markdown: string;
+      readonly copy: string;
+      readonly pastedCopy?: string;
+      readonly target: string;
+      readonly theme?: "dark";
+    }> = [
+      {
+        markdown: "See ![Shot](Q&amp;amp;A.png) now.",
+        copy: "![Shot](Q&amp;amp;A.png)",
+        target: "/tmp/project/Q&amp;A.png",
+      },
+      {
+        markdown: "See ![Shot](chart.png?a=1&b=2) now.",
+        copy: "![Shot](chart.png?a=1&b=2)",
+        target: "/tmp/project/chart.png",
+      },
+      {
+        markdown: String.raw`See ![Shot](<C:\My (Shots)\a.png>) now.`,
+        copy: String.raw`![Shot](<C:\My%20(Shots)\a.png>)`,
+        target: "C:/My (Shots)/a.png",
+      },
+      {
+        theme: "dark",
+        markdown: String.raw`See <picture><source media="(prefers-color-scheme: dark)" srcset="dir\.cocode\shot.png"><img src="fallback.png" alt="Shot"></picture> now.`,
+        copy: String.raw`![Shot](dir\\.cocode\\shot.png)`,
+        pastedCopy: "![Shot](dir%5C.cocode%5Cshot.png)",
+        target: String.raw`/tmp/project/dir\.cocode\shot.png`,
+      },
+    ];
+
+    for (const { markdown, copy, pastedCopy = copy, target, theme } of imageSourceCases) {
+      appearance.value = theme ?? "light";
+      const paths = new Set<string>();
+      const renderImage = (text: string) =>
+        render(
+          <HostImageUrlContext
+            value={(path) => {
+              paths.add(path);
+              return PIXEL;
+            }}
+          >
+            <ChatMarkdown cwd="/tmp/project" text={text} />
+          </HostImageUrlContext>,
+        );
+      await using screen = await renderImage(markdown);
+      const copied = copyParagraph(screen.container);
+      expect(copied).toBe(`See ${copy} now.`);
+      expect([...paths]).toEqual([target]);
+      paths.clear();
+      await using pasted = await renderImage(copied);
+      expect(copyParagraph(pasted.container)).toBe(`See ${pastedCopy} now.`);
+      expect([...paths]).toEqual([target]);
+    }
+  });
+
   it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
     setup();
     await using screen = await renderText(

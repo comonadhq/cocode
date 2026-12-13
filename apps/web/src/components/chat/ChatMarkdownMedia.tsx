@@ -2,6 +2,7 @@ import { DRIVE_COLON } from "../../markdown-clipboard";
 import { MISSING_FILE_ACCESS_MESSAGE } from "@cocode/client-runtime/state/assets";
 import { mediaFileReference, mediaUrlReference } from "@cocode/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@cocode/contracts";
+import { isWindowsAbsolutePath } from "@cocode/shared/path";
 import { TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
@@ -58,14 +59,15 @@ export function markdownImageSource(altSource: string, src: string, titleSuffix 
 
 // Raw HTML sources keep spaces and parentheses that a bare Markdown destination cannot hold.
 export function markdownDestination(src: string): string {
-  if (!/[\s<>()]/.test(src)) return src;
-  const escaped = src
-    .replaceAll("\\", "\\\\")
-    .replaceAll("<", "\\<")
-    .replaceAll(">", "\\>")
-    .replaceAll("\n", "%0A")
-    .replaceAll("\r", "%0D");
-  return `<${escaped}>`;
+  const windowsPath = isWindowsAbsolutePath(src);
+  const referenced = src.replace(CHARACTER_REFERENCE, "&amp;");
+  const escaped = windowsPath
+    ? referenced.replaceAll("<", "&#60;").replaceAll(">", "&#62;")
+    : referenced.replaceAll("\\", "\\\\").replaceAll("<", "\\<").replaceAll(">", "\\>");
+  const destination = escaped.replaceAll("\n", "%0A").replaceAll("\r", "%0D");
+  const closed =
+    windowsPath && destination.endsWith("\\") ? `${destination.slice(0, -1)}&#92;` : destination;
+  return /[\s<>()]/.test(src) ? `<${closed}>` : closed;
 }
 
 function parseImageDimension(value: string | number | undefined): number {
