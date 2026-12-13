@@ -633,3 +633,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50617] Preserve catalog order for equal provider matches.
 
 [criterion:SYNC-FIX-51611] Prefer whole accented words in message results.
+
+[criterion:SYNC-FIX-51665] Find accented shortcuts with plain letters.

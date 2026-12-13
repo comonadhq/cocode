@@ -20,11 +20,12 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
-  it("finds a shortcut by the label its row shows", () => {
+  it("[control:sync-fix-51665] finds displayed shortcuts with or without accents", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([
         { command: "commandPalette.toggle", key: "mod+k" },
         { command: "chat.new", key: "mod+shift+o" },
+        { command: "chat.find", key: "mod+é" },
       ]),
       "Linux x86_64",
     );
@@ -34,6 +35,11 @@ describe("KeybindingsSettings.logic", () => {
     expect(
       filterKeybindingRows(rows, "ctrl+shift+o", "Linux x86_64").map((row) => row.command),
     ).toEqual(["chat.new"]);
+    for (const query of ["Ctrl+e", "Ctrl+E\u0301", "mod+e"]) {
+      expect(filterKeybindingRows(rows, query, "Linux x86_64").map((row) => row.command)).toEqual([
+        "chat.find",
+      ]);
+    }
   });
 
   it("captures platform-specific mod shortcuts", () => {

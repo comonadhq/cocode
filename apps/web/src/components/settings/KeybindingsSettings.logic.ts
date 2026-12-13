@@ -13,6 +13,7 @@ import {
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@cocode/shared/keybindings";
+import { foldSearchText } from "@cocode/shared/path";
 
 import {
   formatShortcutLabel,
@@ -370,19 +371,18 @@ export function filterKeybindingRows(
   query: string,
   platform = navigator.platform,
 ): ReadonlyArray<KeybindingRow> {
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   if (normalizedQuery.length === 0) return rows;
-  return rows.filter((row) => {
-    return (
-      row.command.toLowerCase().includes(normalizedQuery) ||
-      commandLabel(row.command).toLowerCase().includes(normalizedQuery) ||
-      row.key.toLowerCase().includes(normalizedQuery) ||
-      // The row shows the platform label ("Ctrl+K"), not the stored "mod+k".
-      formatShortcutLabel(row.binding.shortcut, platform).toLowerCase().includes(normalizedQuery) ||
-      row.when.toLowerCase().includes(normalizedQuery) ||
-      row.source.toLowerCase().includes(normalizedQuery)
-    );
-  });
+  const matches = (text: string) => foldSearchText(text).includes(normalizedQuery);
+  return rows.filter(
+    (row) =>
+      matches(row.command) ||
+      matches(commandLabel(row.command)) ||
+      matches(row.key) ||
+      matches(formatShortcutLabel(row.binding.shortcut, platform)) ||
+      matches(row.when) ||
+      matches(row.source),
+  );
 }
 
 function collectWhenIdentifiersFromNode(
