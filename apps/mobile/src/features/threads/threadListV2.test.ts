@@ -72,46 +72,61 @@ const NOW = "2026-06-02T00:00:00.000Z";
 describe("layoutThreadListV2RowMenuActions", () => {
   const actions = (...ids: string[]): MenuAction[] => ids.map((id) => ({ id, title: id }));
   const leafIds = (items: readonly MenuAction[]): string[] =>
-    items.flatMap((item) => (item.subactions ? leafIds(item.subactions) : [item.id!]));
+    items.flatMap((item) => (item.subactions ? leafIds(item.subactions) : [item.id ?? ""]));
 
-  it("keeps every action once while nesting iOS secondary actions under More", () => {
+  it("[control:sync-fix-53370] keeps primary actions and Delete visible and groups each secondary action once", () => {
     const full = {
-      direct: actions("new-thread-on-branch", "copy-thread", "copy-thread-id", "settle", "snooze"),
-      reorder: actions("arrange", "move-up", "move-down"),
-      pin: actions("unpin"),
-      secondary: actions("rename", "regenerate-title", "turn-into-project", "archive", "delete"),
+      direct: actions("settle", "snooze", "pin", "select", "rename"),
+      secondary: actions("mark-unread", "regenerate-title"),
+      organize: actions("move-workspace", "turn-into-project", "move-up", "move-down"),
+      handOff: actions("share-guest", "continue-elsewhere"),
+      trailing: actions("copy-thread", "copy-thread-id", "auto-settle", "archive"),
+      destructive: actions("delete"),
     };
-    const flat = layoutThreadListV2RowMenuActions({ ...full, nested: false });
     const nested = layoutThreadListV2RowMenuActions({ ...full, nested: true });
-
-    expect(flat.map((action) => action.id)).toEqual(
-      [...full.direct, ...full.reorder, ...full.pin, ...full.secondary].map((action) => action.id),
-    );
     expect(nested.map((action) => action.id)).toEqual([
-      "new-thread-on-branch",
-      "copy-thread",
-      "copy-thread-id",
       "settle",
       "snooze",
-      "unpin",
-      "more",
-    ]);
-    expect(nested.at(-1)?.subactions?.map((action) => action.id)).toEqual([
-      "arrange-menu",
+      "pin",
+      "select",
       "rename",
-      "regenerate-title",
-      "turn-into-project",
-      "archive",
+      "more",
       "delete",
     ]);
-    expect(leafIds(nested).toSorted()).toEqual(leafIds(flat).toSorted());
-
-    const slim = layoutThreadListV2RowMenuActions({
+    const more = nested.at(-2)?.subactions;
+    expect(more?.map((action) => action.id)).toEqual([
+      "mark-unread",
+      "regenerate-title",
+      "organize-menu",
+      "hand-off-menu",
+      "copy-thread",
+      "copy-thread-id",
+      "auto-settle",
+      "archive",
+    ]);
+    expect(more?.[2]?.subactions).toEqual(full.organize);
+    expect(more?.[3]?.subactions).toEqual(full.handOff);
+    const flat = layoutThreadListV2RowMenuActions({ ...full, nested: false });
+    expect(flat).toEqual(Object.values(full).flat());
+    expect(leafIds(nested)).toEqual(leafIds(flat));
+    const slim = {
       ...full,
-      reorder: actions("arrange"),
+      direct: actions("unsettle"),
+      secondary: [],
+      trailing: [],
+      organize: actions("arrange"),
+      handOff: actions("share-guest"),
       nested: true,
-    });
-    expect(slim.at(-1)?.subactions?.[0]?.id).toBe("arrange");
+    };
+    expect(layoutThreadListV2RowMenuActions(slim)[1]?.subactions).toEqual(
+      actions("arrange", "share-guest"),
+    );
+    expect(layoutThreadListV2RowMenuActions({ ...slim, handOff: [] })).toEqual(
+      actions("unsettle", "arrange", "delete"),
+    );
+    expect(layoutThreadListV2RowMenuActions({ ...slim, handOff: [], organize: [] })).toEqual(
+      actions("unsettle", "delete"),
+    );
   });
 });
 

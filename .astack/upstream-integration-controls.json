@@ -3793,6 +3793,10 @@
     {
       "criterion": "SYNC-PERF-52080",
       "controls": ["sync-perf-52080"]
+    },
+    {
+      "criterion": "SYNC-FIX-53370",
+      "controls": ["sync-fix-53370"]
     }
   ]
 }

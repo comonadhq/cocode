@@ -7912,7 +7912,8 @@
         "SYNC-FIX-51869",
         "SYNC-PERF-50074",
         "SYNC-PERF-50077",
-        "SYNC-PERF-52080"
+        "SYNC-PERF-52080",
+        "SYNC-FIX-53370"
       ]
     }
   },

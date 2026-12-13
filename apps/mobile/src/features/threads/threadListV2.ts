@@ -135,39 +135,42 @@ export function resolveThreadListV2SwipeActions(input: {
   };
 }
 
-// Nested keeps iOS menus short: UIKit scrolls a taller menu, and that scroll
-// cancels press-drag-release selection.
+function submenuOrSingle(group: MenuAction, children: readonly MenuAction[]): MenuAction[] {
+  return children.length < 2 ? [...children] : [{ ...group, subactions: [...children] }];
+}
+
 export function layoutThreadListV2RowMenuActions(input: {
   readonly nested: boolean;
   readonly direct: readonly MenuAction[];
-  readonly reorder: readonly MenuAction[];
-  readonly pin: readonly MenuAction[];
   readonly secondary: readonly MenuAction[];
+  readonly organize: readonly MenuAction[];
+  readonly handOff: readonly MenuAction[];
+  readonly trailing: readonly MenuAction[];
+  readonly destructive: readonly MenuAction[];
 }): MenuAction[] {
   if (!input.nested) {
-    return [...input.direct, ...input.reorder, ...input.pin, ...input.secondary];
+    return [
+      ...input.direct,
+      ...input.secondary,
+      ...input.organize,
+      ...input.handOff,
+      ...input.trailing,
+      ...input.destructive,
+    ];
   }
+  const more = [
+    ...input.secondary,
+    ...submenuOrSingle({ id: "organize-menu", title: "Organize", image: "folder" }, input.organize),
+    ...submenuOrSingle(
+      { id: "hand-off-menu", title: "Hand off", image: "arrow.up.right" },
+      input.handOff,
+    ),
+    ...input.trailing,
+  ];
   return [
     ...input.direct,
-    ...input.pin,
-    {
-      id: "more",
-      title: "More",
-      image: "ellipsis.circle",
-      subactions: [
-        ...(input.reorder.length > 1
-          ? [
-              {
-                id: "arrange-menu",
-                title: "Arrange",
-                image: "arrow.up.arrow.down",
-                subactions: [...input.reorder],
-              },
-            ]
-          : input.reorder),
-        ...input.secondary,
-      ],
-    },
+    ...submenuOrSingle({ id: "more", title: "More", image: "ellipsis.circle" }, more),
+    ...input.destructive,
   ];
 }
 

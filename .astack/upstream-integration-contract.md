@@ -1337,3 +1337,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PERF-50077] Defer shortcut context until a handler needs it.
 
 [criterion:SYNC-PERF-52080] Skip unused script bindings and preserve primary app shortcuts.
+
+[criterion:SYNC-FIX-53370] Keep primary thread actions visible and group related commands.
