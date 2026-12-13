@@ -9062,6 +9062,14 @@
     {
       "path": "apps/web/src/components/chat/V2ItemInspector.logic.ts",
       "obligation": "SYNC-FIX-53252"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx",
+      "obligation": "SYNC-FIX-52883"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerBannerStack.tsx",
+      "obligation": "SYNC-FIX-52883"
     }
   ],
   "domain": {
@@ -10085,7 +10093,8 @@
         "SYNC-FIX-53460",
         "SYNC-FIX-53631",
         "SYNC-FIX-53252",
-        "SYNC-FIX-53271"
+        "SYNC-FIX-53271",
+        "SYNC-FIX-52883"
       ]
     }
   },
