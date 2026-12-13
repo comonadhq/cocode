@@ -645,6 +645,7 @@ type SidebarThreadRowProps = {
 // Mounted only while renaming, so each rename starts uncommitted.
 function ThreadRenameInput(props: {
   title: string;
+  card: boolean;
   onTitleChange: (title: string) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -678,7 +679,11 @@ function ThreadRenameInput(props: {
       }}
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
-      className="-mx-1 min-w-0 flex-1 rounded-sm bg-card px-1 text-sm font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground"
+      className={cn(
+        "rounded-sm bg-card px-1 text-sm font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground",
+        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, true),
+        !props.card && "-mx-1",
+      )}
     />
   );
 }
@@ -1051,6 +1056,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
+  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1145,6 +1151,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       onTitleChange={onRenameTitleChange}
       onCommit={() => onCommitRename(threadRef, renamingTitle)}
       onCancel={onCancelRename}
+      card={variant === "card"}
     />
   ) : (
     <span
@@ -1494,7 +1501,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         );
       case "spacer":
-        return <span className={sidebarRowItemFlexClassName(token, titleStretches)} />;
+        return (
+          <span
+            className={cn(
+              sidebarRowItemFlexClassName(token, titleStretches),
+              variant === "card" && "-ml-1.5",
+            )}
+          />
+        );
       case "time":
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
@@ -1942,17 +1956,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
-                  // Room for the time or status only when the slot shows one.
-                  statusInSlot && "min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
               >
                 <span
                   className={cn(
-                    isWokeStatus && statusInSlot && !pendingSync
-                      ? "pointer-events-auto"
-                      : "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                    !hasStatusSlotControls
+                      ? undefined
+                      : isWokeStatus && statusInSlot && !pendingSync
+                        ? "pointer-events-auto"
+                        : "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
@@ -1963,7 +1977,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>
-                {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
+                {hasStatusSlotControls ? (
                   <span
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
