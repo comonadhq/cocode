@@ -15,12 +15,13 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  dispatchedCommands,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { isMacPlatform } from "@cocode/shared/keybindings";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", async () => {
@@ -149,4 +150,43 @@ it("[control:sync-fix-51628-view] keeps rows without jump hints idle while the m
   } finally {
     await userEvent.keyboard(`{/${modifier}}`);
   }
+});
+
+it("[control:sync-fix-53972] cancels a settle sweep when it leaves the sidebar", async () => {
+  const { app, screen } = await openProjectMenuApp();
+  await using _app = app;
+  const controls = screen.getByRole("button", { name: "Settle thread", exact: true });
+  await expect.element(controls).toHaveLength(2);
+  const button = controls.first().element();
+  const start = button.getBoundingClientRect();
+  const row = button.closest("[data-sidebar-row]");
+  if (!row) throw new Error("Missing sidebar row");
+  const outside = row.getBoundingClientRect().right + 400;
+  const pointer = (type: string, x: number, buttons: number) =>
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      isPrimary: true,
+      pointerId: 1,
+      button: 0,
+      buttons,
+      clientX: x,
+      clientY: start.y + 4,
+    });
+  const settled = () =>
+    Array.from(row.querySelectorAll('[role="status"]'), (badge) => badge.textContent);
+  await act(() => {
+    button.dispatchEvent(pointer("pointerdown", start.x + 4, 1));
+    document.dispatchEvent(pointer("pointermove", start.x - 20, 1));
+  });
+  expect(settled()).toContain("Settle");
+  await act(() => {
+    document.dispatchEvent(pointer("pointermove", outside, 1));
+  });
+  const pending = settled();
+  await act(() => {
+    document.dispatchEvent(pointer("pointerup", outside, 0));
+  });
+  expect(pending).not.toContain("Settle");
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("thread.settle");
 });
