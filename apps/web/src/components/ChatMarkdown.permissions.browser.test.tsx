@@ -340,28 +340,37 @@ it.each(["darwin", "win32"] as const)(
     appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <ChatMarkdown cwd="/work" threadRef={threadRef} text="[Readme](docs/readme.md)" />
+        <ChatMarkdown
+          cwd="/work"
+          threadRef={threadRef}
+          text="[Readme](docs/readme.md) and [readme.md](docs/readme.md)"
+        />
       </AppAtomRegistryProvider>,
     );
-    const source = () => requirePresent(screen.container.querySelector(".chat-markdown-file-link"));
-    expect(source().getAttribute("draggable")).toBe("true");
-    await act(() => {
-      source().dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
-    });
+    const sources = () => [
+      requirePresent(screen.container.querySelector(".chat-markdown-file-link")),
+      screen.getByRole("link", { name: "Readme", exact: true }).element(),
+    ];
+    for (const source of sources()) {
+      expect(source.getAttribute("draggable")).toBe("true");
+      await act(() => {
+        source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+      });
+    }
     expect(startFileDrag).not.toHaveBeenCalled();
 
     await act(() => {
       state.fileReadAllowed = false;
       for (const listener of state.listeners) listener();
     });
-    expect(source().hasAttribute("draggable")).toBe(false);
+    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
 
     await act(() => {
       state.fileReadAllowed = true;
       appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
       for (const listener of state.listeners) listener();
     });
-    expect(source().hasAttribute("draggable")).toBe(false);
+    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
   },
 );
 

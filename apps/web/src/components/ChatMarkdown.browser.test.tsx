@@ -443,7 +443,20 @@ describe("ChatMarkdown workspace file opens", () => {
     threadId: ThreadId.make("thread"),
   };
 
-  it("opens a path from markdown rendered in another checkout under that checkout", async () => {
+  it("[control:sync-fix-53085-label] keeps code and image labels inside one file link", async () => {
+    setup();
+    await using screen = await renderText(
+      "[Get `src/index.ts` and ![the manifest](./manifest.json)](/repo/cases.zip)",
+      { cwd: "/repo", threadRef },
+    );
+    expect(
+      [...screen.container.querySelectorAll("a")].map((a) => [
+        a.textContent,
+        a.getAttribute("href"),
+      ]),
+    ).toEqual([["Get src/index.ts and the manifest", "/repo/cases.zip"]]);
+  });
+  it("[control:sync-fix-53085] opens a named file in its original checkout", async () => {
     setup();
     const scratchThread = { ...threadRef, threadId: ThreadId.make("scratch-thread") };
     threadWorktrees.set(scratchThread.threadId, "/scratch/thread");
@@ -453,7 +466,10 @@ describe("ChatMarkdown workspace file opens", () => {
       cwd: "/repo-a",
       threadRef: scratchThread,
     });
-    await act(async () => screen.container.querySelector("a")!.click());
+    expect([...screen.container.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+      "State",
+    ]);
+    await act(async () => requirePresent(screen.container.querySelector("a")).click());
 
     await vi.waitFor(() =>
       expect(openFile).toHaveBeenCalledExactlyOnceWith(

@@ -173,6 +173,15 @@ describe("parseMarkdownFileLink", () => {
     expect(parseMarkdownFileLink("資料.備份")?.path).toBe("資料.備份");
   });
 
+  it("[control:sync-fix-53085-path] ignores a zero-width prefix before an absolute path", () => {
+    for (const href of [
+      "\u200C/home/user/reports/cases.zip",
+      "%E2%80%8C/home/user/reports/cases.zip",
+    ]) {
+      expect(resolveMarkdownFileLinkTarget(href, "/repo")).toBe("/home/user/reports/cases.zip");
+    }
+  });
+
   it("reads line ranges and opens them at their first line", () => {
     expect(parseMarkdownFileLink("/repo/src/http.ts:42-64")).toEqual({
       path: "/repo/src/http.ts",

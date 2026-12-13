@@ -20,6 +20,7 @@ import { documentChipKindForFileName } from "../../pierre-icons";
 import { ContextChip } from "../ContextChip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger, useSharedTooltip, withSharedTooltip } from "../ui/shared-tooltip";
+import { MarkdownLinkContext } from "./ChatMarkdownMedia";
 import { FileTagChipContent } from "./FileTagChip";
 import {
   hasMarkdownFilePrimaryAction,
@@ -54,6 +55,7 @@ interface MarkdownFileLinkProps {
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
   onDownload?: (() => void) | undefined;
+  children?: React.ReactNode;
 }
 
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
@@ -82,6 +84,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   onDownload,
   resolveCopyPaths,
   resolveDragPath,
+  children,
 }: MarkdownFileLinkProps) {
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
@@ -343,6 +346,22 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInPanel,
   });
   const chipKind = documentChipKindForFileName(iconPath) ?? "mention";
+  const handlePrimaryClick = (event: ReactMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
+      handleOpenInEditor();
+      return;
+    }
+    if (useBrowserPrimaryAction) {
+      handleOpenInBrowser();
+      return;
+    }
+    handleOpenInFilePreview();
+  };
+  const preventMiddleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.button === 1) event.preventDefault();
+  };
 
   const tooltipContent = (
     <WorkspaceEntryTooltip path={iconPath} label={targetPath} environmentId={environmentId} />
@@ -360,19 +379,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       render={<a href={href} />}
       className={MARKDOWN_FILE_LINK_CLASS_NAME}
       data-markdown-copy={copyMarkdown}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
-          handleOpenInEditor();
-          return;
-        }
-        if (useBrowserPrimaryAction) {
-          handleOpenInBrowser();
-          return;
-        }
-        handleOpenInFilePreview();
-      }}
+      onClick={handlePrimaryClick}
+      onAuxClick={preventMiddleClick}
       onContextMenu={handleContextMenu}
       onKeyDown={openContextMenuFromKeyboard}
     >
@@ -411,10 +419,28 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       />
     </ContextChip>
   );
-  if (sharedTooltip) return withSharedTooltip(chip, sharedTooltip);
+  const trigger =
+    children === undefined ? (
+      chip
+    ) : (
+      <a
+        {...nativeDrag}
+        href={href}
+        className="select-text"
+        aria-haspopup={hasPrimaryAction ? undefined : "menu"}
+        data-markdown-copy={copyMarkdown}
+        onClick={hasPrimaryAction ? handlePrimaryClick : handleContextMenu}
+        onAuxClick={preventMiddleClick}
+        onContextMenu={handleContextMenu}
+        onKeyDown={openContextMenuFromKeyboard}
+      >
+        <MarkdownLinkContext value>{children}</MarkdownLinkContext>
+      </a>
+    );
+  if (sharedTooltip) return withSharedTooltip(trigger, sharedTooltip);
   return (
     <SharedTooltipTrigger
-      render={chip}
+      render={trigger}
       label={tooltipContent}
       variant="path"
       className="pointer-events-auto"
@@ -449,7 +475,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveCopyPaths === next.resolveCopyPaths &&
     previous.resolveDragPath === next.resolveDragPath &&
     previous.revealLabel === next.revealLabel &&
-    previous.onDownload === next.onDownload
+    previous.onDownload === next.onDownload &&
+    previous.children === next.children
   );
 }
 

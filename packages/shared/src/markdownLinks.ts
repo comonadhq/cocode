@@ -481,6 +481,9 @@ export function parseMarkdownSandboxFileLink(href: string): FilePathPosition | n
   return ELIDED_PATH_SEGMENT_PATTERN.test(position.path) ? null : position;
 }
 
+const STRAY_INVISIBLE_ABSOLUTE_PATH_PREFIX =
+  /^[\u200B-\u200D\u2060\uFEFF]+(?=\/(?![\\/])|[A-Za-z]:[\\/])/;
+
 export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   const normalized = normalizeMarkdownLinkDestination(href);
   if (normalized.length === 0 || normalized.startsWith("#") || normalized.startsWith("//")) {
@@ -494,7 +497,12 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
     ? parseFileUrlHref(normalized)
     : null;
   const source = fileUrl ?? splitMarkdownLinkSearchAndHash(normalized);
-  const path = stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(trimAscii(source.path)));
+  const path = stripSlashPrefixedWindowsDrive(
+    safeDecodeURIComponent(trimAscii(source.path)).replace(
+      STRAY_INVISIBLE_ABSOLUTE_PATH_PREFIX,
+      "",
+    ),
+  );
   const hash = safeDecodeURIComponent(trimAscii(source.hash));
   if (path.length === 0 || hasExternalScheme(path)) return null;
 

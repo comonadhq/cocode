@@ -3208,6 +3208,16 @@
     {
       "criterion": "SYNC-FIX-53186",
       "controls": ["sync-fix-53186"]
+    },
+    {
+      "criterion": "SYNC-FIX-53085",
+      "controls": [
+        "sync-fix-53085-path",
+        "sync-fix-53085-find",
+        "sync-fix-53085-label",
+        "sync-fix-53085",
+        "sync-fix-53085-chunk"
+      ]
     }
   ]
 }

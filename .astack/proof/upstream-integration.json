@@ -6606,6 +6606,10 @@
     {
       "path": "packages/shared/src/proposedPlanText.ts",
       "obligation": "SYNC-FIX-52664"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
+      "obligation": "SYNC-FIX-53085"
     }
   ],
   "domain": {
@@ -7202,7 +7206,8 @@
         "SYNC-FIX-53852",
         "SYNC-FIX-52819",
         "SYNC-FIX-52927",
-        "SYNC-FIX-53186"
+        "SYNC-FIX-53186",
+        "SYNC-FIX-53085"
       ]
     }
   },

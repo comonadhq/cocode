@@ -1101,3 +1101,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52927] Number repeated headings across virtual rows.
 
 [criterion:SYNC-FIX-53186] Reserve explicit identifiers before assigning heading slugs.
+
+[criterion:SYNC-FIX-53085] Open descriptive file links from their visible labels.
