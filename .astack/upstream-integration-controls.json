@@ -4712,6 +4712,10 @@
     {
       "criterion": "SYNC-FIX-53616",
       "controls": ["sync-fix-53616", "int-claude-text-routing", "sync-fix-53616-claude"]
+    },
+    {
+      "criterion": "SYNC-FIX-53894",
+      "controls": ["sync-fix-53894"]
     }
   ]
 }

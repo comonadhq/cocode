@@ -32,6 +32,7 @@ export type VoiceInputPhase =
 export type VoiceInputState = {
   readonly phase: VoiceInputPhase;
   readonly error: string | null;
+  readonly errorCode?: "microphone-missing";
   readonly errorAction: "retry" | "settings" | null;
 };
 
@@ -379,13 +380,16 @@ export class VoiceInputController {
       this.dependencies.recorder.record();
       this.setState({ phase: "recording", error: null, errorAction: null });
     } catch (error) {
-      if (this.isCurrent(operationToken))
-        this.setError(
-          isMicrophonePermissionError(error)
-            ? MICROPHONE_PERMISSION_ERROR
-            : "Could not start voice recording.",
-          "retry",
-        );
+      if (!this.isCurrent(operationToken)) return;
+      if (isMicrophonePermissionError(error)) this.setError(MICROPHONE_PERMISSION_ERROR, "retry");
+      else if (
+        typeof error === "object" &&
+        error !== null &&
+        "name" in error &&
+        error.name === "NotFoundError"
+      )
+        this.setError("No microphone found.", "settings", "microphone-missing");
+      else this.setError("Could not start voice recording.", "retry");
     } finally {
       if (sessionToken && this.sessionToken === sessionToken) {
         if (
@@ -691,8 +695,12 @@ export class VoiceInputController {
     return operationToken === this.operationToken;
   }
 
-  private setError(error: string, errorAction: VoiceInputState["errorAction"]): void {
-    this.setState({ phase: "error", error, errorAction });
+  private setError(
+    error: string,
+    errorAction: VoiceInputState["errorAction"],
+    code?: VoiceInputState["errorCode"],
+  ): void {
+    this.setState({ phase: "error", error, errorAction, ...(code ? { errorCode: code } : {}) });
   }
 
   private setState(state: VoiceInputState): void {

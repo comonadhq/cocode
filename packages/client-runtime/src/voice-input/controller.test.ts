@@ -507,4 +507,27 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState.error).toBe("Audio route changed");
     expect(harness.deleted).toEqual(["file:///voice.m4a", "file:///reset-empty.m4a"]);
   });
+
+  it("[control:sync-fix-53894] offers settings for a missing microphone and retry for a busy device", async () => {
+    const missing = createHarness();
+    missing.recorder.prepareToRecordAsync.mockRejectedValueOnce(
+      new DOMException("Device absent", "NotFoundError"),
+    );
+    await missing.controller.start();
+    expect(missing.controller.currentState).toEqual({
+      phase: "error",
+      error: "No microphone found.",
+      errorAction: "settings",
+      errorCode: "microphone-missing",
+    });
+    expect(missing.recorder.record).not.toHaveBeenCalled();
+    const busy = createHarness();
+    busy.recorder.prepareToRecordAsync.mockRejectedValueOnce(new Error("device busy"));
+    await busy.controller.start();
+    expect(busy.controller.currentState).toEqual({
+      phase: "error",
+      error: "Could not start voice recording.",
+      errorAction: "retry",
+    });
+  });
 });

@@ -8390,6 +8390,10 @@
     {
       "path": "packages/provider-core/src/server/textGenerationOperations.test.ts",
       "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "apps/web/src/components/chat/VoiceInputErrorPill.tsx",
+      "obligation": "SYNC-FIX-53894"
     }
   ],
   "domain": {
@@ -9288,7 +9292,8 @@
         "SYNC-FIX-49993-VIEW",
         "SYNC-FIX-51628-VIEW",
         "SYNC-FIX-52677",
-        "SYNC-FIX-53616"
+        "SYNC-FIX-53616",
+        "SYNC-FIX-53894"
       ]
     }
   },
