@@ -1303,3 +1303,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49915] Round exact half steps up in compact line counts.
 
 [criterion:SYNC-FIX-49960] Use the selected decimal separator for compact diff counts.
+
+[criterion:SYNC-FIX-50182] Format fractional agent hours in the selected locale.

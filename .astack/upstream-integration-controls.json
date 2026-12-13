@@ -522,7 +522,8 @@
     "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
     "packages/source-control-github/src/server/GitHubRest.test.ts",
     "apps/server/src/background/KeepAwake.test.ts",
-    "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx"
+    "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx",
+    "apps/web/src/components/chat/AgentElapsed.browser.test.tsx"
   ],
   "links": [
     {
@@ -3715,6 +3716,10 @@
     {
       "criterion": "SYNC-FIX-49960",
       "controls": ["sync-fix-49960"]
+    },
+    {
+      "criterion": "SYNC-FIX-50182",
+      "controls": ["sync-fix-50182"]
     }
   ]
 }

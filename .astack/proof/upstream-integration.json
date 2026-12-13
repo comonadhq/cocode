@@ -7098,6 +7098,14 @@
     {
       "path": "apps/web/src/lib/formatFraction.ts",
       "obligation": "SYNC-FIX-49960"
+    },
+    {
+      "path": "apps/web/src/components/chat/AgentElapsed.browser.test.tsx",
+      "obligation": "SYNC-FIX-50182"
+    },
+    {
+      "path": "apps/web/src/components/chat/AgentElapsed.tsx",
+      "obligation": "SYNC-FIX-50182"
     }
   ],
   "domain": {
@@ -7795,7 +7803,8 @@
         "SYNC-FIX-53574",
         "SYNC-FIX-51155",
         "SYNC-FIX-49915",
-        "SYNC-FIX-49960"
+        "SYNC-FIX-49960",
+        "SYNC-FIX-50182"
       ]
     }
   },
