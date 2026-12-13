@@ -1153,3 +1153,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50729] Hold a queued task if deletion begins during checkout.
 
 [criterion:SYNC-FIX-50863] Return to the last chat when switching tabs on iPhone.
+
+[criterion:SYNC-FIX-51193] Hide stale offline pull requests after a live repository answer.
