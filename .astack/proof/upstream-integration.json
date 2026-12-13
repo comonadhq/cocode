@@ -8054,6 +8054,10 @@
     {
       "path": "apps/web/src/components/chat/useThreadFindPositionReader.ts",
       "obligation": "SYNC-FIX-52127"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadFind.browser.test.tsx",
+      "obligation": "SYNC-FIX-52522"
     }
   ],
   "domain": {
@@ -8913,7 +8917,8 @@
         "SYNC-FIX-51349",
         "SYNC-FIX-52235",
         "SYNC-FIX-52127",
-        "SYNC-FIX-52499"
+        "SYNC-FIX-52499",
+        "SYNC-FIX-52522"
       ]
     }
   },

@@ -1627,3 +1627,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52127] Start thread find at the earliest reply in view.
 
 [criterion:SYNC-FIX-52499] Align the top of a match taller than the available space.
+
+[criterion:SYNC-FIX-52522] Keep the selected occurrence when the theme changes.

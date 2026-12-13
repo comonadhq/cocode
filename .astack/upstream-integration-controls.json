@@ -607,7 +607,8 @@
     "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
     "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
     "apps/web/src/threadRoutes.test.ts",
-    "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx"
+    "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx",
+    "apps/web/src/components/chat/useThreadFind.browser.test.tsx"
   ],
   "links": [
     {
@@ -4503,6 +4504,10 @@
     {
       "criterion": "SYNC-FIX-52499",
       "controls": ["sync-fix-52499"]
+    },
+    {
+      "criterion": "SYNC-FIX-52522",
+      "controls": ["sync-fix-52522"]
     }
   ]
 }
