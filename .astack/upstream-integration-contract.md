@@ -829,3 +829,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50623] Ignore backtick fences with an invalid info string.
 
 [criterion:SYNC-FIX-50769] Replace multiple typed authors when the user selects an author.
+
+[criterion:SYNC-FIX-53046] Search for quoted pull request phrases as literal text.

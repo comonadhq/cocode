@@ -415,7 +415,8 @@
     "apps/web/src/terminal/ghostty/core.test.ts",
     "apps/web/src/keybindings.test.ts",
     "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
-    "packages/client-runtime/src/pullRequestQuery.test.ts"
+    "packages/client-runtime/src/pullRequestQuery.test.ts",
+    "packages/client-runtime/src/state/pullRequests.test.ts"
   ],
   "links": [
     {
@@ -2575,6 +2576,10 @@
     {
       "criterion": "SYNC-FIX-50769",
       "controls": ["sync-fix-50769"]
+    },
+    {
+      "criterion": "SYNC-FIX-53046",
+      "controls": ["sync-fix-53046", "sync-fix-53046-list", "int-pull-request-rejected-overlay"]
     }
   ]
 }

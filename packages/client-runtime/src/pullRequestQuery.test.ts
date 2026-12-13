@@ -13,6 +13,19 @@ describe("reading qualifiers out of a typed query", () => {
     });
   });
 
+  it("[control:sync-fix-53046] unwraps quoted search phrases without changing embedded quotes", () => {
+    expect(
+      ['"fix bug"', '"" docs', 'label:ui "say \\"hi\\"" now', 'role="button"'].map((query) =>
+        parsePullRequestQuery(query),
+      ),
+    ).toEqual([
+      { text: "fix bug", filters: {} },
+      { text: "docs", filters: {} },
+      { text: 'say "hi" now', filters: { labels: [["ui"]] } },
+      { text: 'role="button"', filters: {} },
+    ]);
+  });
+
   it("makes each label qualifier its own group, so the groups are an AND", () => {
     expect(parsePullRequestQuery("label:bug label:a,b").filters.labels).toEqual([
       ["bug"],

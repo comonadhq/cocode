@@ -935,7 +935,7 @@ function actionReplyClient(overrides: Record<string, unknown> = {}) {
   } as unknown as WsRpcProtocolClient;
 }
 
-it.effect("shows an action's reply in loaded readers and moves list rows without reads", () =>
+it.effect("[control:sync-fix-53046-list] patches readers and filtered lists without reads", () =>
   Effect.gen(function* () {
     const reads: string[] = [];
     const open = { ...actionReference, state: "open", isDraft: true, observedAt: 100 };
@@ -988,7 +988,8 @@ it.effect("shows an action's reply in loaded readers and moves list rows without
     const all = list({ state: "all" });
     const openDrafts = list({ state: "open", filters: { draft: "only" } });
     const merged = list({ state: "merged" });
-    for (const atom of [...readers, all, openDrafts, merged]) {
+    const literal = list({ state: "all", query: "draft:true" });
+    for (const atom of [...readers, all, openDrafts, merged, literal]) {
       registry.mount(atom);
       yield* Effect.promise(() => executeAtomQuery(registry, atom));
     }
@@ -1010,6 +1011,9 @@ it.effect("shows an action's reply in loaded readers and moves list rows without
       { state: "merged", isDraft: false, observedAt: 100 },
     ]);
     expect(Option.getOrThrow(AsyncResult.value(registry.get(openDrafts))).entries).toEqual([]);
+    expect(Option.getOrThrow(AsyncResult.value(registry.get(literal))).entries).toMatchObject([
+      { state: "merged", isDraft: false },
+    ]);
     expect(replies).toEqual([{ target, reply: actionReply }]);
     const summaryKey = queryPersistenceKey(
       "environment-data:pull-requests:linked-summary",

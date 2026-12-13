@@ -16,7 +16,9 @@ const CHECKS_VALUES: Record<string, PullRequestListFilters["checks"]> = {
   failing: "failing",
 };
 
-const QUERY_TOKEN = /(?:[^\s"]|"[^"]*")+/g;
+const QUOTED = String.raw`"((?:[^"\\]|\\"(?![\s,]|$)|\\)*)"`;
+const QUERY_TOKEN = new RegExp(String.raw`(?:[^\s"]|${QUOTED})+`, "g");
+const QUOTED_PHRASE = new RegExp(String.raw`^${QUOTED}$`);
 const MAX_QUALIFIER_VALUES = 10;
 const MAX_QUALIFIER_LENGTH = 200;
 const MAX_TEXT_LENGTH = 200;
@@ -129,7 +131,9 @@ export function parsePullRequestQuery(raw: string): {
           continue;
         }
     }
-    text.push(token);
+    const phrase = QUOTED_PHRASE.exec(token)?.[1];
+    const words = phrase?.replaceAll('\\"', '"').trim() ?? token;
+    if (words.length > 0) text.push(words);
   }
   return {
     text: boundedText(text.join(" "), MAX_TEXT_LENGTH),

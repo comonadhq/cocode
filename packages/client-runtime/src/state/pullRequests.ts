@@ -55,7 +55,6 @@ import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { isStalePullRequestReply } from "../pullRequestReply.ts";
-import { parsePullRequestQuery } from "../pullRequestQuery.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 import type { RpcSession } from "../rpc/session.ts";
@@ -443,7 +442,7 @@ function pickDefined<T extends object, K extends keyof T>(
 }
 
 function listAccepts(input: PullRequestListInput, state: string, isDraft: boolean | undefined) {
-  const draft = parsePullRequestQuery(input.query ?? "").filters.draft ?? input.filters?.draft;
+  const draft = input.filters?.draft;
   return (
     (input.state === "all" || input.state === state) &&
     (draft !== "only" || isDraft !== false) &&
