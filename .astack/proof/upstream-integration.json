@@ -7458,6 +7458,10 @@
     {
       "path": "apps/mobile/src/lib/layout.ts",
       "obligation": "SYNC-OVERLAY-49673"
+    },
+    {
+      "path": "patches/@react-native-menu__menu@2.0.0.patch",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
