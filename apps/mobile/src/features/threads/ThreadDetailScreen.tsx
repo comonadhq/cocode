@@ -4,6 +4,11 @@ import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import {
+  leaveWorkspaceThreadPosition,
+  workspaceThreadKeepsPosition,
+  workspaceThreadReturnPosition,
+} from "../layout/workspace/workspace-selection-store";
+import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
@@ -581,6 +586,27 @@ function ThreadDetailBody(
     return () => cancelAnimationFrame(frame);
   }, [editingRunId, composerEditorRef]);
   const listRef = useRef<LegendListRef>(null);
+  const { environmentId } = props;
+  const threadId = props.selectedThread.id;
+  const [resumePosition] = useState(() => workspaceThreadReturnPosition(environmentId, threadId));
+  const leaveReadingPosition = useCallback(
+    (list: LegendListRef) => {
+      if (!workspaceThreadKeepsPosition(environmentId, threadId)) return;
+      const state = list.getState();
+      const first =
+        state.isFollowingEnd || state.isAtEnd
+          ? undefined
+          : list.anchorVisibleContent({ hold: false });
+      leaveWorkspaceThreadPosition(
+        environmentId,
+        threadId,
+        first
+          ? { rowId: first.key, offsetWithinRow: first.offset, scrollOffset: state.scroll }
+          : undefined,
+      );
+    },
+    [environmentId, threadId],
+  );
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   // Aborted when this thread's body unmounts, so async work started for it
   // stops touching a list or composer that now shows another thread.
@@ -1766,6 +1792,8 @@ function ThreadDetailBody(
                     listRef={listRef}
                     freeze={freeze}
                     anchorMessageId={anchorMessageId}
+                    resumePosition={resumePosition}
+                    onListDetached={leaveReadingPosition}
                     jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
                     onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}

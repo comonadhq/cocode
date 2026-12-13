@@ -472,7 +472,8 @@
     "apps/server/src/cloud/serviceLauncherClient.test.ts",
     "apps/server/src/cli/update.test.ts",
     "apps/server/src/cli/install.test.ts",
-    "apps/server/src/cloud/bootService.test.ts"
+    "apps/server/src/cloud/bootService.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts"
   ],
   "links": [
     {
@@ -3329,6 +3330,10 @@
     {
       "criterion": "SYNC-FIX-50729",
       "controls": ["sync-fix-50729"]
+    },
+    {
+      "criterion": "SYNC-FIX-50863",
+      "controls": ["sync-fix-50863"]
     }
   ]
 }

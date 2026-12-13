@@ -6654,6 +6654,22 @@
     {
       "path": "apps/server/src/serviceLauncher.ts",
       "obligation": "SYNC-FIX-52096"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx",
+      "obligation": "SYNC-FIX-50863"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-selection-store.ts",
+      "obligation": "SYNC-FIX-50863"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
+      "obligation": "SYNC-FIX-50863"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.ts",
+      "obligation": "SYNC-FIX-50863"
     }
   ],
   "domain": {
@@ -7275,7 +7291,8 @@
         "SYNC-FIX-53783",
         "SYNC-FIX-52509",
         "SYNC-FIX-53834",
-        "SYNC-FIX-50729"
+        "SYNC-FIX-50729",
+        "SYNC-FIX-50863"
       ]
     }
   },

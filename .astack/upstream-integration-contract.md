@@ -1151,3 +1151,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53834] Recover an accepted Codex prompt from a late websocket interrupt.
 
 [criterion:SYNC-FIX-50729] Hold a queued task if deletion begins during checkout.
+
+[criterion:SYNC-FIX-50863] Return to the last chat when switching tabs on iPhone.
