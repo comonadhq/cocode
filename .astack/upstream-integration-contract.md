@@ -1619,3 +1619,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49924] Show a load failure when an older thread is unavailable.
 
 [criterion:SYNC-FIX-51093] Open a thread from an MCP app in the same environment.
+
+[criterion:SYNC-FIX-51349] Keep the browser choice through the thread link redirect.

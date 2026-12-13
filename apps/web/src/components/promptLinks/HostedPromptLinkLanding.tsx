@@ -87,12 +87,15 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
   const href = useLocation({ select: (location) => location.href });
   const { environments, isReady } = useEnvironments();
   const [opener, setOpener] = useLocalStorage(OPENER_STORAGE_KEY, null, Opener);
-  const [continuedHref, setContinuedHref] = useState<string | null>(null);
+  const [continuedLink, setContinuedLink] = useState<string | null>(null);
   const appPath =
     enabled && isHostedStaticApp()
       ? promptLinkAppPath(new URL(href, window.location.origin).href, window.location.origin)
       : null;
-  if (appPath === null || continuedHref === href) return null;
+  const appUrl = appPath === null ? null : new URL(appPath, window.location.origin);
+  const link = appUrl ? appUrl.pathname + "?" + appUrl.searchParams.toString() : null;
+  if (continuedLink !== null && continuedLink !== link) setContinuedLink(null);
+  if (appPath === null || continuedLink === link) return null;
   const canContinue = isReady && environments.length > 0;
   if (opener === "browser") {
     if (canContinue) return null;
@@ -105,7 +108,7 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
       openInAppRemembered={opener === "app"}
       onChoose={(choice, remember) => {
         if (remember) setOpener(choice);
-        if (choice === "browser") setContinuedHref(href);
+        if (choice === "browser") setContinuedLink(link);
       }}
     />
   );

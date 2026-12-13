@@ -8042,6 +8042,10 @@
     {
       "path": "apps/mobile/src/features/threads/McpAppWebView.tsx",
       "obligation": "SYNC-FIX-51093"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx",
+      "obligation": "SYNC-FIX-51349"
     }
   ],
   "domain": {
@@ -8897,7 +8901,8 @@
         "SYNC-FIX-53431",
         "SYNC-FIX-54101",
         "SYNC-FIX-49924",
-        "SYNC-FIX-51093"
+        "SYNC-FIX-51093",
+        "SYNC-FIX-51349"
       ]
     }
   },
