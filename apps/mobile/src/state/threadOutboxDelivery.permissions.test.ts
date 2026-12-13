@@ -190,7 +190,11 @@ import { appAtomRegistry } from "./atom-registry";
 import { usePendingTaskListActions } from "../features/home/usePendingTaskListActions";
 import { buildPendingNewTasks } from "./pending-new-tasks-model";
 import { environmentSession } from "./session";
-import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import {
+  dispatchingQueuedMessageIdsAtom,
+  editingQueuedMessageIdsAtom,
+  holdEditingQueuedMessage,
+} from "./use-thread-outbox";
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
 
 const message = (overrides: Partial<QueuedThreadMessage> = {}): QueuedThreadMessage => ({
@@ -316,6 +320,22 @@ describe("queued PR checkout", () => {
     worktreePath: "/repo/.cocode/worktrees/pr-123",
     isOnPullRequestHead: true,
   };
+
+  it("[control:sync-fix-50729] holds a pending task when deletion begins during PR checkout", async () => {
+    const queued = queuedPullRequest();
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(queued);
+    state.checkout.mockImplementationOnce(() => {
+      holdEditingQueuedMessage(queued.messageId);
+      return AsyncResult.success(preparedCheckout);
+    });
+
+    await runDrain();
+
+    expect(state.checkout).toHaveBeenCalledOnce();
+    expect(state.start).not.toHaveBeenCalled();
+    expect(remaining()).toEqual([queued]);
+  });
 
   it("waits for the provider's PR checkout and launches in that worktree", async () => {
     setOperateGrant("secondary", true);
