@@ -701,3 +701,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53190] Exclude binary file contents from review patches and line totals.
 
 [criterion:SYNC-FIX-53272] Preserve indentation in typed commit messages.
+
+[criterion:SYNC-FIX-53288] Omit binary content from commit and pull request context.

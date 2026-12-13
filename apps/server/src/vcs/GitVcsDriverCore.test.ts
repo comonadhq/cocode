@@ -3442,7 +3442,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("reads raw range context regardless of Git display configuration", () =>
+    it.effect("[control:sync-fix-53288] omits binary content from commit and PR context", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         const { initialBranch } = yield* initRepoWithCommit(cwd);
@@ -3455,6 +3455,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* writeTextFile(cwd, ".gitattributes", "*.doc diff=probe\n");
         yield* writeTextFile(cwd, "notes.doc", "source line\n");
         yield* writeTextFile(cwd, "plain.txt", "plain line\n");
+        yield* writeTextFile(cwd, "Watch Later.pdf", "%PDF-1.4\n");
         yield* writeTextFile(cwd, "binary.dat", "binary\0data");
         yield* git(cwd, ["add", "."]);
         const signingKey = `${yield* makeTmpDir("git-vcs-driver-signing-key-")}/key`;
@@ -3487,6 +3488,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.notInclude(context.diffPatch, "converted");
         assert.include(context.diffPatch, "+plain line");
         assert.include(context.diffPatch, "Binary files /dev/null and b/binary.dat differ");
+        assert.include(context.diffPatch, "Binary files /dev/null and b/Watch Later.pdf differ");
+        assert.notInclude(context.diffPatch, "%PDF-1.4");
         assert.include(context.diffSummary, "notes.doc");
         for (const output of [context.commitSummary, context.diffSummary, context.diffPatch]) {
           assert.notInclude(output, "\u001b[");
@@ -3494,7 +3497,16 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.isFalse(yield* fileSystem.exists(`${cwd}/textconv-ran`));
 
         yield* writeTextFile(cwd, "notes.doc", "updated source line\n");
-        const staged = yield* driver.prepareCommitContext(projectCwd, ["notes.doc"]);
+        yield* writeTextFile(cwd, "Watch Later.pdf", "%PDF-1.5\n");
+        const staged = yield* driver.prepareCommitContext(projectCwd, [
+          "notes.doc",
+          "Watch Later.pdf",
+        ]);
+        assert.include(
+          staged?.stagedPatch ?? "",
+          "Binary files a/Watch Later.pdf and b/Watch Later.pdf differ",
+        );
+        assert.notInclude(staged?.stagedPatch ?? "", "%PDF-");
         assert.include(staged?.stagedPatch ?? "", "+updated source line");
         assert.notInclude(staged?.stagedPatch ?? "", "converted");
         assert.notInclude(staged?.stagedPatch ?? "", "\u001b[");
