@@ -7794,6 +7794,10 @@
     {
       "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
       "obligation": "SYNC-FIX-51819"
+    },
+    {
+      "path": "apps/web/src/components/diffs/useReviewFilePatches.ts",
+      "obligation": "SYNC-FIX-53262"
     }
   ],
   "domain": {
@@ -8611,7 +8615,8 @@
         "SYNC-FIX-51568",
         "SYNC-FIX-51572",
         "SYNC-FIX-49993",
-        "SYNC-FIX-51819"
+        "SYNC-FIX-51819",
+        "SYNC-FIX-53262"
       ]
     }
   },

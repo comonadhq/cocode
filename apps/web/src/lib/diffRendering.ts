@@ -34,9 +34,14 @@ export function fnv1a32(
 }
 
 function buildPatchCacheKey(patch: string, scope = "diff-panel"): string {
-  const primary = fnv1a32(patch, FNV_OFFSET_BASIS_32, FNV_PRIME_32).toString(36);
-  const secondary = fnv1a32(patch, SECONDARY_HASH_SEED, SECONDARY_HASH_MULTIPLIER).toString(36);
-  return `${scope}:${patch.length}:${primary}:${secondary}`;
+  let primary = FNV_OFFSET_BASIS_32 >>> 0;
+  let secondary = SECONDARY_HASH_SEED >>> 0;
+  for (let index = 0; index < patch.length; index += 1) {
+    const code = patch.charCodeAt(index);
+    primary = Math.imul(primary ^ code, FNV_PRIME_32) >>> 0;
+    secondary = Math.imul(secondary ^ code, SECONDARY_HASH_MULTIPLIER) >>> 0;
+  }
+  return `${scope}:${patch.length}:${primary.toString(36)}:${secondary.toString(36)}`;
 }
 
 export type RenderablePatch =
@@ -161,12 +166,84 @@ function compactPartialHunkOffsets(file: FileDiffMetadata): FileDiffMetadata {
   };
 }
 
+const RENDERABLE_PATCH_CACHE_MAX_ENTRIES = 8;
+const RENDERABLE_PATCH_CACHE_MAX_BYTES = 1024 * 1024;
+const RENDERABLE_PATCH_CACHE_MAX_ENTRY_BYTES = RENDERABLE_PATCH_CACHE_MAX_BYTES / 4;
+
+interface CachedRenderablePatch {
+  readonly patch: string;
+  readonly cacheScope: string;
+  readonly ignoreWhitespace: boolean;
+  readonly compactPartialHunkOffsets: boolean;
+  readonly result: Extract<RenderablePatch, { kind: "files" }>;
+  readonly bytes: number;
+}
+
+const renderablePatchCache: CachedRenderablePatch[] = [];
+let renderablePatchCacheBytes = 0;
+
+function cloneCachedRenderablePatch(
+  result: Extract<RenderablePatch, { kind: "files" }>,
+): Extract<RenderablePatch, { kind: "files" }> {
+  return {
+    kind: "files",
+    files: result.files.map((file) => ({ ...file })),
+    sourceFiles: result.sourceFiles,
+  };
+}
+
+function lookupCachedRenderablePatch(
+  patch: string,
+  cacheScope: string,
+  ignoreWhitespace: boolean,
+  compactPartialHunkOffsets: boolean,
+): Extract<RenderablePatch, { kind: "files" }> | null {
+  for (const [index, entry] of renderablePatchCache.entries()) {
+    if (
+      entry.cacheScope === cacheScope &&
+      entry.ignoreWhitespace === ignoreWhitespace &&
+      entry.compactPartialHunkOffsets === compactPartialHunkOffsets &&
+      entry.patch === patch
+    ) {
+      if (index > 0) {
+        renderablePatchCache.splice(index, 1);
+        renderablePatchCache.unshift(entry);
+      }
+      return cloneCachedRenderablePatch(entry.result);
+    }
+  }
+  return null;
+}
+
+function storeCachedRenderablePatch(entry: CachedRenderablePatch): boolean {
+  if (entry.bytes > RENDERABLE_PATCH_CACHE_MAX_ENTRY_BYTES) return false;
+  while (
+    renderablePatchCache.length > 0 &&
+    (renderablePatchCache.length >= RENDERABLE_PATCH_CACHE_MAX_ENTRIES ||
+      renderablePatchCacheBytes + entry.bytes > RENDERABLE_PATCH_CACHE_MAX_BYTES)
+  ) {
+    const evicted = renderablePatchCache.pop();
+    if (evicted === undefined) break;
+    renderablePatchCacheBytes -= evicted.bytes;
+  }
+  renderablePatchCache.unshift(entry);
+  renderablePatchCacheBytes += entry.bytes;
+  return true;
+}
+
 export function getRenderablePatch(
   patch: string | undefined,
   cacheScope = "diff-panel",
   options: RenderablePatchOptions = {},
 ): RenderablePatch | null {
-  if (!patch?.trim()) return null;
+  if (!patch) return null;
+
+  const ignoreWhitespace = options.ignoreWhitespace === true;
+  const compactPartial = options.compactPartialHunkOffsets === true;
+  const cached = lookupCachedRenderablePatch(patch, cacheScope, ignoreWhitespace, compactPartial);
+  if (cached !== null) return cached;
+
+  if (!patch.trim()) return null;
 
   try {
     const parsedPatches = parsePatchFiles(patch, {
@@ -174,11 +251,24 @@ export function getRenderablePatch(
     });
     const sourceFiles = parsedPatches.flatMap((parsedPatch) => parsedPatch.files);
     const files = sourceFiles.map((file) => {
-      const filtered = options.ignoreWhitespace ? hideWhitespaceChanges(file) : file;
-      return options.compactPartialHunkOffsets ? compactPartialHunkOffsets(filtered) : filtered;
+      const filtered = ignoreWhitespace ? hideWhitespaceChanges(file) : file;
+      return compactPartial ? compactPartialHunkOffsets(filtered) : filtered;
     });
     if (files.length > 0) {
-      return { kind: "files", files, sourceFiles };
+      const result: Extract<RenderablePatch, { kind: "files" }> = {
+        kind: "files",
+        files,
+        sourceFiles,
+      };
+      const stored = storeCachedRenderablePatch({
+        patch,
+        cacheScope,
+        ignoreWhitespace,
+        compactPartialHunkOffsets: compactPartial,
+        result,
+        bytes: patch.length * 2,
+      });
+      return stored ? cloneCachedRenderablePatch(result) : result;
     }
 
     return {

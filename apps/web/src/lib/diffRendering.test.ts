@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { hydratePartialDiff } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveDiffReviewPosition } from "../reviewCommentContext";
@@ -221,6 +222,48 @@ describe("getRenderablePatch", () => {
     expect(parsed?.kind).toBe("files");
     if (parsed?.kind !== "files") return;
     expect(parsed.files[0]?.hunks[0]?.unifiedLineStart).toBe(47);
+  });
+  it("[control:sync-fix-53262] caches parsed file patches by scope and options without caching raw fallbacks", () => {
+    const patch = [
+      "diff --git a/cached.ts b/cached.ts",
+      "--- a/cached.ts",
+      "+++ b/cached.ts",
+      "@@ -1 +1 @@",
+      "-const a = 1;",
+      "+const a = 2;",
+    ].join("\n");
+
+    const first = getRenderablePatch(patch, "cache-scope");
+    const second = getRenderablePatch(patch, "cache-scope");
+    const differentScope = getRenderablePatch(patch, "other-scope");
+    const differentOption = getRenderablePatch(patch, "cache-scope", { ignoreWhitespace: true });
+
+    expect(first?.kind).toBe("files");
+    expect(second).toEqual(first);
+    expect(differentScope).not.toEqual(first);
+    expect(differentOption).not.toEqual(first);
+
+    if (first?.kind === "files" && second?.kind === "files") {
+      expect(second.sourceFiles).toBe(first.sourceFiles);
+      expect(second.files[0]).not.toBe(first.files[0]);
+      const originalCacheKey = first.files[0]?.cacheKey;
+      requirePresent(first.files[0]).cacheKey = "mutated:hydrated";
+      expect(second.files[0]?.cacheKey).toBe(originalCacheKey);
+      const third = getRenderablePatch(patch, "cache-scope");
+      expect(third?.kind === "files" ? third.files[0]?.cacheKey : null).toBe(originalCacheKey);
+    }
+
+    const changed = getRenderablePatch(patch.replace("a = 2", "a = 3"), "cache-scope");
+    expect(changed?.kind === "files" ? changed.files[0]?.additionLines : null).toEqual([
+      "const a = 3;",
+    ]);
+    const raw = getRenderablePatch("not a diff", "raw-scope");
+    expect(raw).toMatchObject({ kind: "raw", text: "not a diff" });
+    expect(getRenderablePatch("not a diff", "raw-scope")).not.toBe(raw);
+    for (let i = 0; i < 32; i++) getRenderablePatch(patch, `evict-${i}`);
+    const expired = getRenderablePatch(patch, "cache-scope");
+    if (first?.kind === "files" && expired?.kind === "files")
+      expect(expired.sourceFiles).not.toBe(first.sourceFiles);
   });
 });
 

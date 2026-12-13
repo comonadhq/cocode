@@ -223,6 +223,32 @@ function setup(failedBaseRef: string | null) {
   };
 }
 
+it("[control:sync-fix-53262-menu] reads commits only when the user opens the diff scope menu", async () => {
+  using context = setup("origin/orphan");
+  let commitReads = 0;
+  state.commits = Atom.make(() => {
+    commitReads += 1;
+    return AsyncResult.success({ commits: [], truncated: false });
+  });
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  const scope = screen.getByRole("button", { name: /^Diff scope:/ });
+  await expect.element(scope).toBeVisible();
+  const beforeOpen = commitReads;
+  await userEvent.click(scope);
+  await vi.waitFor(() => expect(commitReads).toBeGreaterThan(0));
+  expect([beforeOpen, commitReads]).toEqual([0, 1]);
+});
+
 it("[control:selected-diff-path] opens the literal nested POSIX filename", async () => {
   using context = setup("origin/orphan");
   state.thread = { ...requirePresent(state.thread), worktreePath: null };
@@ -263,9 +289,10 @@ it("[control:selected-diff-path] opens the literal nested POSIX filename", async
 });
 
 it.each([false, true])(
-  "expands an unloaded file on the first click with default collapse %s",
+  "[control:sync-fix-53262-observer] expands an unloaded file on the first click with default collapse %s",
   async (collapsed) => {
     using context = setup("origin/orphan");
+    using observe = vi.spyOn(IntersectionObserver.prototype, "observe");
     state.diffFilesCollapsed = collapsed;
     const path = `pending-${collapsed}.txt`;
     const metadata = preview();
@@ -290,6 +317,23 @@ it.each([false, true])(
     const toggle = screen.getByRole("button", { name: `Expand ${path}`, exact: true });
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
+    const observed = () =>
+      observe.mock.calls.filter(([node]) => node.hasAttribute("data-diff-file-key")).length;
+    expect(observed()).toBeGreaterThan(0);
+    const beforeRender = observed();
+    await screen.rerender(
+      <RegistryContext.Provider value={context.registry}>
+        <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+          <DiffPanel
+            threadRef={context.threadRef}
+            composerDraftTarget={context.threadRef}
+            workspaceMutationId={null}
+            visible
+          />
+        </div>
+      </RegistryContext.Provider>,
+    );
+    expect(observed() - beforeRender).toBe(0);
     await act(() =>
       context.registry.set(
         context.patch,
