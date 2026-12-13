@@ -8306,6 +8306,14 @@
     {
       "path": "apps/web/src/hooks/useRightPanelSheetLayout.ts",
       "obligation": "SYNC-FIX-52021"
+    },
+    {
+      "path": "apps/web/src/lib/videoFirstFrame.test.ts",
+      "obligation": "SYNC-FIX-53191"
+    },
+    {
+      "path": "apps/web/src/lib/videoFirstFrame.ts",
+      "obligation": "SYNC-FIX-53191"
     }
   ],
   "domain": {
@@ -9195,7 +9203,8 @@
         "SYNC-FIX-53799",
         "SYNC-FIX-51212-WIRE",
         "SYNC-FIX-49834",
-        "SYNC-FIX-52021"
+        "SYNC-FIX-52021",
+        "SYNC-FIX-53191"
       ]
     }
   },

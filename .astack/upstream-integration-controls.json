@@ -625,7 +625,8 @@
     "apps/web/src/components/files/office/slide-text.test.ts",
     "apps/server/integration/wireTransferBenchmark.integration.test.ts",
     "apps/web/src/components/RightPanelTabs.browser.test.tsx",
-    "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx"
+    "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx",
+    "apps/web/src/lib/videoFirstFrame.test.ts"
   ],
   "links": [
     {
@@ -4665,6 +4666,10 @@
     {
       "criterion": "SYNC-FIX-52021",
       "controls": ["sync-fix-52021"]
+    },
+    {
+      "criterion": "SYNC-FIX-53191",
+      "controls": ["sync-fix-53191"]
     }
   ]
 }
