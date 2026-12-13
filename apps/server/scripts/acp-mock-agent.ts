@@ -1410,6 +1410,15 @@ const program = Effect.gen(function* () {
           },
           {
             sessionUpdate: "tool_call_update",
+            toolCallId: "structured-search-single-file",
+            title: "Grep",
+            kind: "search",
+            status: "completed",
+            rawInput: { pattern: "name", path: "package.json" },
+            rawOutput: '2:  "name": "cocode",\n3:  "version": "0.0.0",\n',
+          },
+          {
+            sessionUpdate: "tool_call_update",
             toolCallId: "structured-search-query-no-output",
             title: "Grep",
             kind: "search",

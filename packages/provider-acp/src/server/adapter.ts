@@ -41,6 +41,7 @@ import {
 import { imageMimeTypeFromBytes } from "@cocode/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@cocode/shared/AgentScope";
 import { parseGrepOutput } from "@cocode/shared/grepOutput";
+import { isAbsolutePath, resolveWorkspaceFilePath } from "@cocode/shared/path";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
 import { modelSelectionsEqual } from "@cocode/shared/model";
@@ -2411,6 +2412,7 @@ function buildAcpStandardToolTurnItem(input: {
   readonly rawOutput: unknown;
   readonly changes: ReturnType<typeof structuredFileChanges>;
   readonly path: string | undefined;
+  readonly searchedFile: boolean;
   readonly diffText: string | undefined;
   readonly monitorCommand: string | undefined;
   readonly projectAsCommandExecution: boolean;
@@ -2426,6 +2428,7 @@ function buildAcpStandardToolTurnItem(input: {
     rawOutput,
     changes,
     path,
+    searchedFile,
     diffText,
     monitorCommand,
     projectAsCommandExecution,
@@ -2482,7 +2485,7 @@ function buildAcpStandardToolTurnItem(input: {
       const grepResults =
         path === undefined || searchOutput === undefined
           ? undefined
-          : parseGrepOutput(searchOutput, path);
+          : parseGrepOutput(searchOutput, path, { searchedFile });
       const pattern = searchToolLabelParts({ input: rawInputRecord }).query ?? path;
       return {
         ...base,
@@ -2675,6 +2678,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 ) {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
+  const isSearchedFile = Effect.fn("AcpAdapterV2.isSearchedFile")(function* (
+    toolCall: AcpToolCallState,
+    path: string | undefined,
+    output: string | undefined,
+    cwd?: string,
+  ) {
+    if (toolCall.kind !== "search" || path === undefined || !/^\s*\d+:/.test(output ?? ""))
+      return false;
+    if (resolvedPathInfo(toolCall)?.fromQuery || (cwd === undefined && !isAbsolutePath(path)))
+      return false;
+    return yield* fileSystem
+      .stat(cwd === undefined ? path : resolveWorkspaceFilePath(path, cwd))
+      .pipe(
+        Effect.map((info) => info.type === "File"),
+        Effect.orElseSucceed(() => false),
+      );
+  });
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const agentScope = yield* AgentScope;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -5101,6 +5121,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       rawOutput,
                       changes,
                       path,
+                      searchedFile: yield* isSearchedFile(toolCall, path, diffText),
                       diffText,
                       monitorCommand,
                       projectAsCommandExecution,
@@ -6881,6 +6902,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               rawOutput,
               changes,
               path,
+              searchedFile: yield* isSearchedFile(
+                toolCall,
+                path,
+                diffText,
+                context.input.runtimePolicy.cwd ?? process.cwd(),
+              ),
               diffText,
               monitorCommand,
               projectAsCommandExecution,

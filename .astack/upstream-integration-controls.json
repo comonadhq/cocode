@@ -368,7 +368,8 @@
     "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
     "packages/effect-acp/src/protocol.test.ts",
-    "packages/provider-acp-registry/src/server/auth.test.ts"
+    "packages/provider-acp-registry/src/server/auth.test.ts",
+    "packages/shared/src/grepOutput.test.ts"
   ],
   "links": [
     {
@@ -2213,6 +2214,10 @@
     {
       "criterion": "SYNC-FIX-50575",
       "controls": ["sync-fix-50575"]
+    },
+    {
+      "criterion": "SYNC-FIX-50755",
+      "controls": ["sync-fix-50755", "sync-fix-50755-adapter"]
     }
   ]
 }

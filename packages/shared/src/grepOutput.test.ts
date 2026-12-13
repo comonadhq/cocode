@@ -31,7 +31,7 @@ describe("parseGrepOutput", () => {
     ).toEqual([{ fileName: "/tmp/a:12:b.txt", line: 2, preview: "needle second" }]);
   });
 
-  it("reads ripgrep's inline and heading forms", () => {
+  it("[control:sync-fix-50755] reads ripgrep output with and without file names", () => {
     expect(parseGrepOutput("src/a.ts:4:const a = 1;\nC:\\w\\b.ts:9:b: 2", ".")).toEqual([
       { fileName: "src/a.ts", line: 4, preview: "const a = 1;" },
       { fileName: "C:\\w\\b.ts", line: 9, preview: "b: 2" },
@@ -81,6 +81,17 @@ describe("parseGrepOutput", () => {
       { fileName: "a.ts", line: 1, preview: "first" },
       { fileName: "a.ts", line: 2, preview: "second" },
       { fileName: "2026:notes.md", line: 3, preview: "third" },
+    ]);
+    expect(parseGrepOutput("2026:3:needle", ".")).toEqual([
+      { fileName: "2026", line: 3, preview: "needle" },
+    ]);
+    const searchedFile = { searchedFile: true };
+    expect(parseGrepOutput("12:const foo = 1;\n13:foo();\n", "src/a.ts", searchedFile)).toEqual([
+      { fileName: "src/a.ts", line: 12, preview: "const foo = 1;" },
+      { fileName: "src/a.ts", line: 13, preview: "foo();" },
+    ]);
+    expect(parseGrepOutput("2026:notes.md\n3:needle", "2026:notes.md", searchedFile)).toEqual([
+      { fileName: "2026:notes.md", line: 3, preview: "needle" },
     ]);
   });
 

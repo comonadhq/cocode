@@ -5730,6 +5730,18 @@
     {
       "path": "packages/provider-core/src/server/providerAuthFlow.ts",
       "obligation": "SYNC-FIX-50575"
+    },
+    {
+      "path": "apps/server/scripts/acp-mock-agent.ts",
+      "obligation": "SYNC-FIX-50755"
+    },
+    {
+      "path": "packages/shared/src/grepOutput.test.ts",
+      "obligation": "SYNC-FIX-50755"
+    },
+    {
+      "path": "packages/shared/src/grepOutput.ts",
+      "obligation": "SYNC-FIX-50755"
     }
   ],
   "domain": {
@@ -6115,7 +6127,8 @@
         "SYNC-FIX-49923",
         "SYNC-FIX-49863",
         "SYNC-FIX-40426",
-        "SYNC-FIX-50575"
+        "SYNC-FIX-50575",
+        "SYNC-FIX-50755"
       ]
     }
   },
