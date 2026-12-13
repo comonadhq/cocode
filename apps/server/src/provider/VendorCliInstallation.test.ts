@@ -119,7 +119,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${home}/ready`]));
       const started = yield* service.start({ driver: "antigravity", env });
       const pid = Number((yield* fs.readFileString(`${home}/ready`)).trim());
-      const cancelled = yield* service.cancel("antigravity", started.operationId!);
+      assert.isNotNull(started.operationId);
+      const cancelled = yield* service.cancel("antigravity", started.operationId);
       assert.strictEqual(cancelled.phase, "cancelled");
       assert.strictEqual((yield* finished("antigravity", started.operationId)).phase, "cancelled");
       assert.throws(() => process.kill(pid, 0));
@@ -244,7 +245,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
         refused.message,
         "Another Claude Code install is running on this computer. Try again when it finishes.",
       );
-      yield* Effect.flip(service.cancel("codex", first.operationId!));
+      assert.isNotNull(first.operationId);
+      yield* Effect.flip(service.cancel("codex", first.operationId));
       const firstDone = yield* finished("claudeAgent", first.operationId).pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
