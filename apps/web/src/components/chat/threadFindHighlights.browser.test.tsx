@@ -1,6 +1,9 @@
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { createRef } from "react";
+import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { render } from "../../../test/render";
 
 import {
@@ -286,4 +289,41 @@ it("[control:sync-fix-53233] respects a manual collapse until Find navigates aga
   await screen.rerender(highlights(3, 0));
   await shown();
   expect(reveals).toBe(3);
+});
+
+it("[control:sync-fix-52499] aligns the top of a tall match above the composer", async () => {
+  using page = mountTimeline(
+    '<div data-timeline-row-id="reply" style="padding-top:24px"><div data-thread-find-text style="font-size:84px">Hit</div></div>',
+  );
+  const listRef = createRef<LegendListRef>();
+  await using _list = await render(
+    <LegendList ref={listRef} data={["item"]} renderItem={({ item }) => <div>{item}</div>} />,
+  );
+  const list = requirePresent(listRef.current);
+  using _position = vi.spyOn(list, "scrollToIndex").mockResolvedValue(undefined);
+  using scroll = vi.spyOn(list, "scrollToOffset").mockResolvedValue(undefined);
+  const range = requirePresent(
+    collectThreadFindRanges(page.container, "Hit")[0],
+  ).range.getBoundingClientRect();
+  const viewport = page.container.getBoundingClientRect();
+  const inset = 150;
+  expect(range.height).toBeGreaterThan(viewport.height - inset);
+  const expected = list.getState().scroll + range.top - viewport.top;
+  function Find() {
+    useThreadFindNavigation({
+      container: page.container,
+      query: "Hit",
+      match: { entryId: "reply", occurrence: 0, runId: null },
+      navigationId: 1,
+      rowIndex: 0,
+      entries: [{ id: "reply" }],
+      listRef,
+      contentInsetEndAdjustment: inset,
+      listReady: true,
+    });
+    return null;
+  }
+  await using _screen = await render(<Find />);
+  await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
+  expect(scroll.mock.calls).toEqual([[{ offset: expected, animated: false }]]);
 });
