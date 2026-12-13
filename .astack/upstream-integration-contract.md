@@ -1491,3 +1491,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51341] Retain the file prompt after an upload fails.
 
 [criterion:SYNC-FIX-51343] Preserve the locked viewport ratio across rounded resizes.
+
+[criterion:SYNC-FIX-51660] Replace a selection with an attachment reference.

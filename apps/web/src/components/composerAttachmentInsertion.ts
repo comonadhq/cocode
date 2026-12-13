@@ -70,18 +70,20 @@ export function captureComposerAttachmentInsertion(editor: Editor) {
         },
         references,
       );
+      const { parent } = editor.state.doc.resolve(from);
       const acceptsReference =
-        editor.state.doc.resolve(from).parent.type.contentMatch.matchType(nodeType) !== null;
+        !parent.isTextblock || parent.type.contentMatch.matchType(nodeType) !== null;
       const content = acceptsReference
         ? references.flatMap((reference) => [
             nodeType.create({ ...reference, source: formatInlineContextReference(reference) }),
             editor.schema.text(" "),
           ])
         : [editor.schema.text(edit.text)];
-      if (acceptsReference && edit.text.startsWith(" ")) content.unshift(editor.schema.text(" "));
+      if (parent.isTextblock && acceptsReference && edit.text.startsWith(" "))
+        content.unshift(editor.schema.text(" "));
       const replacedEnd = flatToPm(map, markdownToFlat(map, edit.end));
       const tr = editor.state.tr;
-      if (acceptsReference && edit.text.startsWith("\n")) tr.split(from);
+      if (parent.isTextblock && acceptsReference && edit.text.startsWith("\n")) tr.split(from);
       tr.replaceWith(tr.mapping.map(from), tr.mapping.map(replacedEnd), content);
       completedInsertions.set(tr, {
         order,
