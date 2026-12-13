@@ -2125,3 +2125,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-APPROVAL] Approve only active requests and serialize removal with approval.
 
 [criterion:SYNC-FIX-53062-EMPTY] Reject empty proof headers during pairing.
+
+[criterion:SYNC-FIX-53062-RESOURCE] Validate the complete resource URI for agent access.

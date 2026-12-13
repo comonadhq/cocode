@@ -768,7 +768,8 @@
     "packages/client-runtime/src/connection/supervisor.test.ts",
     "apps/server/src/usage/UsageLimitSources.test.ts",
     "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
-    "apps/server/src/auth/PairingGrantStore.test.ts"
+    "apps/server/src/auth/PairingGrantStore.test.ts",
+    "apps/server/src/auth/McpOAuth.test.ts"
   ],
   "links": [
     {
@@ -5835,6 +5836,15 @@
     {
       "criterion": "SYNC-FIX-53062-EMPTY",
       "controls": ["sync-fix-53062-empty"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-RESOURCE",
+      "controls": [
+        "sync-fix-53062-resource",
+        "int-mcp-callback-registry",
+        "int-mcp-session-scopes",
+        "int-mcp-hosted-route"
+      ]
     }
   ]
 }

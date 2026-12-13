@@ -9670,6 +9670,14 @@
     {
       "path": "apps/server/src/persistence/AuthConnectDevices.ts",
       "obligation": "SYNC-FIX-53062-APPROVAL"
+    },
+    {
+      "path": "apps/server/src/auth/McpOAuth.test.ts",
+      "obligation": "SYNC-FIX-53062-RESOURCE"
+    },
+    {
+      "path": "apps/server/src/auth/McpOAuth.ts",
+      "obligation": "SYNC-FIX-53062-RESOURCE"
     }
   ],
   "domain": {
@@ -10778,7 +10786,8 @@
         "SYNC-FIX-48486",
         "SYNC-FIX-48446",
         "SYNC-FIX-53062-APPROVAL",
-        "SYNC-FIX-53062-EMPTY"
+        "SYNC-FIX-53062-EMPTY",
+        "SYNC-FIX-53062-RESOURCE"
       ]
     }
   },

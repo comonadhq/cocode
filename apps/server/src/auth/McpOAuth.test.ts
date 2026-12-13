@@ -243,89 +243,99 @@ it.effect("answers 413 to a body over the API limit", () =>
   ),
 );
 
-it.live("registers loopback and https clients and never redirects for an unverified client", () =>
-  withRoutes((handler) =>
-    Effect.gen(function* () {
-      for (const refused of [
-        "http://bot.example/callback",
-        "https://user:pass@bot.example/callback",
-        "https://bot.example/callback#",
-        "http://localhost/callback#",
-        "javascript:alert(1)",
-      ]) {
-        const response = yield* register(handler, refused);
-        expect(response.status).toBe(400);
-        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
-      }
+it.live(
+  "[control:sync-fix-53062-resource] registers loopback and https clients and never redirects for an unverified client",
+  () =>
+    withRoutes((handler) =>
+      Effect.gen(function* () {
+        for (const refused of [
+          "http://bot.example/callback",
+          "https://user:pass@bot.example/callback",
+          "https://bot.example/callback#",
+          "http://localhost/callback#",
+          "javascript:alert(1)",
+        ]) {
+          const response = yield* register(handler, refused);
+          expect(response.status).toBe(400);
+          expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+        }
 
-      for (const malformed of [
-        { client_name: 42, redirect_uris: [REDIRECT] },
-        { redirect_uris: REDIRECT },
-      ]) {
-        const response = yield* handler(postJson("/oauth/mcp/register", malformed));
-        expect(response.status).toBe(400);
-        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
-        expect(yield* json<{ error: string }>(response)).toMatchObject({
-          error: "invalid_client_metadata",
-          error_description: "The client registration metadata is invalid.",
-        });
-      }
+        for (const malformed of [
+          { client_name: 42, redirect_uris: [REDIRECT] },
+          { redirect_uris: REDIRECT },
+        ]) {
+          const response = yield* handler(postJson("/oauth/mcp/register", malformed));
+          expect(response.status).toBe(400);
+          expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+          expect(yield* json<{ error: string }>(response)).toMatchObject({
+            error: "invalid_client_metadata",
+            error_description: "The client registration metadata is invalid.",
+          });
+        }
 
-      const registered = yield* register(handler);
-      expect(registered.status).toBe(201);
-      const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
+        const registered = yield* register(handler);
+        expect(registered.status).toBe(201);
+        const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
 
-      const forged = yield* handler(
-        at(
-          `/oauth/mcp/authorize?${new URLSearchParams(authorizeParams(`${clientId.split(".")[0]}.forged`))}`,
-        ),
-      );
-      expect(forged.status).toBe(400);
-      expect(forged.headers.get("location")).toBeNull();
-
-      const unregistered = yield* handler(
-        at(
-          `/oauth/mcp/authorize?${new URLSearchParams(
-            authorizeParams(clientId, "http://localhost:51234/elsewhere"),
-          )}`,
-        ),
-      );
-      expect(unregistered.status).toBe(400);
-      expect(unregistered.headers.get("location")).toBeNull();
-
-      for (const resource of [`${ORIGIN}/mcp#section`, `${ORIGIN}/mcp#`]) {
-        const wrongTarget = yield* handler(
+        const forged = yield* handler(
           at(
-            `/oauth/mcp/authorize?${new URLSearchParams({ ...authorizeParams(clientId), resource })}`,
+            `/oauth/mcp/authorize?${new URLSearchParams(authorizeParams(`${clientId.split(".")[0]}.forged`))}`,
           ),
         );
-        expect(wrongTarget.status).toBe(302);
-        const location = new URL(requirePresent(wrongTarget.headers.get("location")), ORIGIN);
-        expect(location.searchParams.get("error"), resource).toBe("invalid_target");
-      }
+        expect(forged.status).toBe(400);
+        expect(forged.headers.get("location")).toBeNull();
 
-      const query = new URLSearchParams(authorizeParams(clientId)).toString();
-      const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));
-      expect(handoff.status).toBe(302);
-      expect(handoff.headers.get("location")).toBe(`/connect-agent?${query}`);
-      const details = yield* handler(
-        postJson("/oauth/mcp/approval", authorizeParams(clientId)),
-      ).pipe(Effect.flatMap(json<Record<string, unknown>>));
-      expect(details).toEqual({
-        clientName: "Claude Code",
-        clientId,
-        redirectHost: "localhost:51234",
-        environmentHost: "box.example.ts.net",
-        grantDays: 90,
-      });
+        const unregistered = yield* handler(
+          at(
+            `/oauth/mcp/authorize?${new URLSearchParams(
+              authorizeParams(clientId, "http://localhost:51234/elsewhere"),
+            )}`,
+          ),
+        );
+        expect(unregistered.status).toBe(400);
+        expect(unregistered.headers.get("location")).toBeNull();
 
-      const forgedDetails = yield* handler(
-        postJson("/oauth/mcp/approval", authorizeParams(`${clientId.split(".")[0]}.forged`)),
-      );
-      expect(forgedDetails.status).toBe(400);
-      expect(yield* json<Record<string, unknown>>(forgedDetails)).not.toHaveProperty("redirectTo");
-    }),
-  ),
+        for (const resource of [
+          `${ORIGIN}/mcp#section`,
+          `${ORIGIN}/mcp#`,
+          `${ORIGIN}/mcp?`,
+          `${ORIGIN}/mcp?a=1`,
+          "https://name@box.example.ts.net/mcp",
+        ]) {
+          const wrongTarget = yield* handler(
+            at(
+              `/oauth/mcp/authorize?${new URLSearchParams({ ...authorizeParams(clientId), resource })}`,
+            ),
+          );
+          expect(wrongTarget.status).toBe(302);
+          const location = new URL(requirePresent(wrongTarget.headers.get("location")), ORIGIN);
+          expect(location.searchParams.get("error"), resource).toBe("invalid_target");
+        }
+
+        const query = new URLSearchParams(authorizeParams(clientId)).toString();
+        const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));
+        expect(handoff.status).toBe(302);
+        expect(handoff.headers.get("location")).toBe(`/connect-agent?${query}`);
+        const details = yield* handler(
+          postJson("/oauth/mcp/approval", authorizeParams(clientId)),
+        ).pipe(Effect.flatMap(json<Record<string, unknown>>));
+        expect(details).toEqual({
+          clientName: "Claude Code",
+          clientId,
+          redirectHost: "localhost:51234",
+          environmentHost: "box.example.ts.net",
+          grantDays: 90,
+        });
+
+        const forgedDetails = yield* handler(
+          postJson("/oauth/mcp/approval", authorizeParams(`${clientId.split(".")[0]}.forged`)),
+        );
+        expect(forgedDetails.status).toBe(400);
+        expect(yield* json<Record<string, unknown>>(forgedDetails)).not.toHaveProperty(
+          "redirectTo",
+        );
+      }),
+    ),
 );
 
 it.live("the approval details give a peer link its 30-day lifetime", () =>
