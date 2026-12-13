@@ -142,16 +142,19 @@ export function resolveChatCanvasModel({
     detailsCardMeasurement.threadRef.threadId === threadRef.threadId
       ? detailsCardMeasurement
       : null;
+  const measuredHeight =
+    detailsCardMeasured?.width === preferredDetailsCard?.width
+      ? detailsCardMeasured?.fullContentHeight
+      : undefined;
   const detailsCard =
+    threadRef !== null &&
     preferredDetailsCard &&
-    detailsCardMeasured?.width === preferredDetailsCard.width &&
-    detailsCardMeasured.fullContentHeight > 0
+    (measuredHeight === undefined ? detailsCardInlineOpen && preview === null : measuredHeight > 0)
       ? {
           left: preferredDetailsCard.x,
           right: preferredDetailsCard.x + preferredDetailsCard.width,
           bottom:
-            preferredDetailsCard.y +
-            Math.min(detailsCardMeasured.fullContentHeight, preferredDetailsCard.height),
+            preferredDetailsCard.y + Math.min(measuredHeight ?? 0, preferredDetailsCard.height),
         }
       : null;
   const resolveLayout = (card: typeof detailsCard) =>
@@ -169,9 +172,7 @@ export function resolveChatCanvasModel({
   const layout = resolveLayout(detailsCardInlineOpen ? detailsCard : null);
   const openCard =
     detailsCard ??
-    (threadRef !== null &&
-    preferredDetailsCard &&
-    detailsCardMeasured?.width !== preferredDetailsCard.width
+    (threadRef !== null && preferredDetailsCard && measuredHeight === undefined
       ? {
           left: preferredDetailsCard.x,
           right: preferredDetailsCard.x + preferredDetailsCard.width,

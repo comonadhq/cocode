@@ -5956,6 +5956,10 @@
     {
       "criterion": "SYNC-FIX-49935-SIDEBAR",
       "controls": ["sync-fix-49935-sidebar"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-LANE",
+      "controls": ["sync-fix-49935-lane"]
     }
   ]
 }

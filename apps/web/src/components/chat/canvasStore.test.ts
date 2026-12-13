@@ -45,6 +45,23 @@ describe("chat canvas model", () => {
     expect(resolve(1400, 900)).toBe("popover");
   });
 
+  it("[control:sync-fix-49935-lane] keeps chat width stable before measuring an open inline card", () => {
+    const width = (ref: typeof threadRef | null, height: number | null, open = true) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1050),
+        threadRef: ref,
+        preview: null,
+        detailsCardInlineOpen: open,
+        detailsCardMeasurement:
+          height === null ? null : { threadRef, width: 280, fullContentHeight: height },
+      }).layout.chat.width;
+    expect(width(threadRef, 320)).toBe(678);
+    expect(width(threadRef, null)).toBe(678);
+    expect(width(null, 320)).toBe(768);
+    expect(width(threadRef, 0)).toBe(768);
+    expect(width(threadRef, null, false)).toBe(768);
+  });
+
   it("moves the card into a popover when a preview below it leaves too little height", () => {
     const resolve = (fullContentHeight: number) =>
       resolveChatCanvasModel({

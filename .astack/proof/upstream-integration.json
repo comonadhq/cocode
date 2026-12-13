@@ -11063,7 +11063,8 @@
         "SYNC-FIX-48474",
         "SYNC-FIX-48483-WAKE",
         "SYNC-FIX-49935-SOCKET",
-        "SYNC-FIX-49935-SIDEBAR"
+        "SYNC-FIX-49935-SIDEBAR",
+        "SYNC-FIX-49935-LANE"
       ]
     }
   },

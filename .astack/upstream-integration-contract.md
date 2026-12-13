@@ -2159,3 +2159,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49935-SOCKET] Let other services start during socket discovery.
 
 [criterion:SYNC-FIX-49935-SIDEBAR] Keep stationary sidebar rows clickable when the empty message changes.
+
+[criterion:SYNC-FIX-49935-LANE] Reserve space for the open details card before measuring it.
