@@ -616,10 +616,6 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.asVoid);
 
-  /**
-   * Stops the task there. A follow-up whose run there is still queued shares the thread with
-   * other runs, so only that run is cancelled; anything else is stopped as `stopThere` does.
-   */
   const stopTaskThere = (
     scope: ThreadScope,
     remote: OrchestrationV2RemoteTaskChild,
@@ -638,7 +634,6 @@ const make = Effect.gen(function* () {
         Effect.map((read) =>
           read.recentRuns.some((run) => run.runId === runId && run.status === "queued"),
         ),
-        Effect.orElseSucceed(() => false),
         Effect.flatMap((queued) =>
           queued
             ? forwarding

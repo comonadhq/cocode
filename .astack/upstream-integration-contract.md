@@ -1217,3 +1217,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53076] Keep conflicting typed authors from restoring a saved filter.
 
 [criterion:SYNC-FIX-50237] Track each queued remote follow-up through its own result.
+
+[criterion:SYNC-FIX-50618] Keep other runs safe when a queued cancellation loses its status read.
