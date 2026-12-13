@@ -857,5 +857,8 @@
   "391aceb550d45a50": "Use template: {title}",
   "a36c546f930bd744": "Start from an example",
   "6175dd43131634a3": "Use template",
-  "855607404c76363d": "Turn {server} back on for agents in CoCode"
+  "855607404c76363d": "Turn {server} back on for agents in CoCode",
+  "2a2a42b92a143046": "This device host no longer exists.",
+  "ef9d2fa913e924e7": "This MCP server no longer exists.",
+  "ab87d14b862648c5": "This text generator no longer exists."
 }
