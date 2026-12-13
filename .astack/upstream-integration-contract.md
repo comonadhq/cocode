@@ -659,3 +659,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49907] Release comment drafts when a reload removes their line.
 
 [criterion:SYNC-FIX-50102] Preserve comment drafts on lines separated by carriage returns.
+
+[criterion:SYNC-FIX-54097] Keep unchanged workspace images mounted across commands.

@@ -1120,3 +1120,26 @@ it("[control:sync-fix-49907] [control:sync-fix-50102] keeps a draft on a CR line
     .element(screen.getByRole("textbox", { name: "Comment on lines L1" }))
     .toBeInTheDocument();
 });
+
+describe("workspace image previews", () => {
+  it("[control:sync-fix-54097] keeps an unchanged image loaded across commands and reloads it on refresh", async () => {
+    using _settings = setup();
+    localStorage.setItem("cocode.fileExplorerOpen", "true");
+    state.assetUrl = {
+      _tag: "Success",
+      url: "/favicon-16x16.png",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      fileRevision: "revision-1",
+    };
+    const image = () => screen.container.querySelector("img[src^='/favicon-16x16.png']");
+    await using screen = await render(filePreview("diagram.png", "mutation-1"));
+    await vi.waitFor(() => expect(image()).not.toBeNull());
+    const loaded = image();
+
+    await screen.rerender(filePreview("diagram.png", "mutation-2"));
+    expect(image(), "an unchanged image was remounted").toBe(loaded);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
+    await vi.waitFor(() => expect(requirePresent(image())).not.toBe(loaded));
+  });
+});
