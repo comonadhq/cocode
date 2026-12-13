@@ -175,15 +175,23 @@ export function makeSubagentConversationArtifacts(input: {
   return { message, turnItem };
 }
 
+const THINKING_LEVEL_SUFFIXES = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
 /** A delegated result, led by a note when the provider reported running another model than requested. */
 export function withExecutedModelNote(
   result: string,
   requestedModel: string,
   executedModel: string | null | undefined,
 ): string {
-  return executedModel == null || executedModel === requestedModel
-    ? result
-    : `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
+  if (executedModel == null || executedModel === requestedModel) return result;
+  const prefix = `${requestedModel}-`;
+  if (
+    executedModel.startsWith(prefix) &&
+    THINKING_LEVEL_SUFFIXES.has(executedModel.slice(prefix.length))
+  ) {
+    return result;
+  }
+  return `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
 }
 
 /** Run signal of the notice that carries a provider's stop reason on a completed run. */

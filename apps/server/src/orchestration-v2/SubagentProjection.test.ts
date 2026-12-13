@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import {
   delegatedTaskProgress,
   subagentResultForRun,
+  withExecutedModelNote,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@cocode/provider-core/server/subagentProjection";
@@ -409,5 +410,16 @@ it("orders a task's assistant messages by turn item, not by timestamps", () => {
       run,
     ).text,
     "Requested model gpt-5.4; the provider reported running gpt-5.4-mini.\n\nAll steps passed.",
+  );
+});
+
+it("[control:sync-fix-53097] keeps the requested model when the transcript adds a thinking level", () => {
+  const model = "gemini-4-neon";
+  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"]) {
+    assert.equal(withExecutedModelNote("PONG", model, model + "-" + level), "PONG");
+  }
+  assert.equal(
+    withExecutedModelNote("PONG", model, "gemini-4-neon-pro-high"),
+    "Requested model gemini-4-neon; the provider reported running gemini-4-neon-pro-high.\n\nPONG",
   );
 });

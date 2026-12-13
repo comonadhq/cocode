@@ -621,3 +621,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-THREAD-TITLE] Keep joined characters together in child thread titles.
 
 [criterion:SYNC-FIX-51320] Track active children and unread wakes in long sessions.
+
+[criterion:SYNC-FIX-53097] Distinguish thinking levels from a different model.
