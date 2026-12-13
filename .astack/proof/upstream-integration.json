@@ -8734,6 +8734,14 @@
     {
       "path": "apps/web/src/components/usage/usagePriceTable.ts",
       "obligation": "SYNC-FIX-50685"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx",
+      "obligation": "SYNC-FIX-50692"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsagePriceOverrides.tsx",
+      "obligation": "SYNC-FIX-50692"
     }
   ],
   "domain": {
@@ -9686,7 +9694,8 @@
         "SYNC-FIX-52872",
         "SYNC-FIX-51962",
         "SYNC-FIX-51636",
-        "SYNC-FIX-50685"
+        "SYNC-FIX-50685",
+        "SYNC-FIX-50692"
       ]
     }
   },
