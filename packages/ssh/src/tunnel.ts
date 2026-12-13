@@ -191,6 +191,7 @@ export interface SshEnvironmentManagerShape {
 
 const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
+  remoteHost: Schema.optional(Schema.Literals(["127.0.0.1", "::1"])),
   serverKind: Schema.optional(Schema.Literals(["external", "managed"])),
 });
 
@@ -321,6 +322,7 @@ const REMOTE_WAIT_READY_SCRIPT = `const http = require("node:http");
 const port = Number.parseInt(process.argv[2] ?? "", 10);
 const timeoutMs = Number.parseInt(process.argv[3] ?? "", 10);
 const probeTimeoutMs = Number.parseInt(process.argv[4] ?? "", 10);
+const host = process.argv[5] || "127.0.0.1";
 if (!Number.isInteger(port) || !Number.isInteger(timeoutMs) || !Number.isInteger(probeTimeoutMs)) {
   process.exit(1);
 }
@@ -334,7 +336,7 @@ function probe() {
   return new Promise((resolve) => {
     const request = http.get(
       {
-        hostname: "127.0.0.1",
+        hostname: host,
         port,
         path: "/",
         timeout: probeTimeoutMs,
@@ -718,10 +720,10 @@ NODE
 }
 wait_ready() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@"
+    "$PROBE_RUNNER" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
     return
   fi
-  node - "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" <<'NODE'
+  node - "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" <<'NODE'
 @@COCODE_WAIT_READY_SCRIPT@@
 NODE
 }
@@ -806,11 +808,17 @@ try {
 	    process.exit(1);
 	  }
   const origin = new URL(String(runtime.origin ?? ""));
-  if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
+  const host =
+    origin.hostname === "[::1]"
+      ? "::1"
+      : ["127.0.0.1", "localhost"].includes(origin.hostname)
+        ? "127.0.0.1"
+        : "";
+  if (origin.protocol !== "http:" || !host) {
     process.exit(1);
   }
   process.kill(pid, 0);
-  process.stdout.write(\`\${pid} \${port}\`);
+  process.stdout.write(\`\${pid} \${port} \${host}\`);
 } catch {
   process.exit(1);
 }
@@ -838,14 +846,22 @@ NODE
 REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
 REMOTE_MANAGED="$(cat "$MANAGED_FILE" 2>/dev/null || true)"
+REMOTE_HOST="127.0.0.1"
 adopt_default_server() {
 DEFAULT_RUNTIME_INFO="$(resolve_default_runtime_port 2>/dev/null || true)"
 DEFAULT_RUNTIME_PID=""
 DEFAULT_REMOTE_PORT=""
 ADOPTED_PID=""
+REMOTE_HOST="127.0.0.1"
 if [ -n "$DEFAULT_RUNTIME_INFO" ]; then
   DEFAULT_RUNTIME_PID="\${DEFAULT_RUNTIME_INFO%% *}"
   DEFAULT_REMOTE_PORT="\${DEFAULT_RUNTIME_INFO#* }"
+  case "$DEFAULT_REMOTE_PORT" in
+    *" "*)
+      REMOTE_HOST="\${DEFAULT_REMOTE_PORT#* }"
+      DEFAULT_REMOTE_PORT="\${DEFAULT_REMOTE_PORT%% *}"
+      ;;
+  esac
 fi
 # The managed server runs on the default home, so it writes the default
 # runtime file too. When that file names the PID this launcher recorded as
@@ -880,6 +896,7 @@ elif [ -n "$DEFAULT_REMOTE_PORT" ]; then
     REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
     REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
     REMOTE_MANAGED="$(cat "$MANAGED_FILE" 2>/dev/null || true)"
+    REMOTE_HOST="127.0.0.1"
   fi
 fi
 return 1
@@ -970,6 +987,7 @@ if [ -z "$REMOTE_PORT" ] && [ -z "$DEFAULT_RUNTIME_INFO" ]; then
     [ "$SIBLING_DIR" != "$STATE_DIR" ] && [ "$(cat "$SIBLING_DIR/managed" 2>/dev/null || true)" = "managed" ] || continue
     managed_server_running "$(cat "$SIBLING_DIR/pid" 2>/dev/null || true)" || continue
     REMOTE_PORT="$(cat "$SIBLING_DIR/port" 2>/dev/null || true)"
+    REMOTE_HOST="127.0.0.1"
     if [ -n "$REMOTE_PORT" ] && wait_ready "@@COCODE_REUSE_READY_TIMEOUT_MS@@"; then
       REMOTE_MANAGED="external"
       rm -f "$PID_FILE"
@@ -1022,6 +1040,7 @@ if [ -z "$REMOTE_PORT" ]; then
   done
 fi
 if [ -z "$REMOTE_PORT" ]; then
+  REMOTE_HOST="127.0.0.1"
   REMOTE_PORT="$(pick_port)" || true
   if [ -z "$REMOTE_PORT" ]; then
     if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
@@ -1068,7 +1087,8 @@ if [ -z "$REMOTE_PORT" ]; then
     [ "\${DEFAULT_RUNTIME_INFO%% *}" = "$REMOTE_PID" ] && break
     # A host wrapper can spawn the server instead of replacing itself.
     RUNTIME_PID="\${DEFAULT_RUNTIME_INFO%% *}"
-    if [ "\${DEFAULT_RUNTIME_INFO#* }" = "$REMOTE_PORT" ] && managed_server_running "$RUNTIME_PID"; then
+    RUNTIME_PORT="\${DEFAULT_RUNTIME_INFO#* }"
+    if [ "\${RUNTIME_PORT%% *}" = "$REMOTE_PORT" ] && managed_server_running "$RUNTIME_PID"; then
       RUNTIME_ANCESTOR="$RUNTIME_PID"
       while [ -n "$RUNTIME_ANCESTOR" ] && [ "$RUNTIME_ANCESTOR" != "1" ] && [ "$RUNTIME_ANCESTOR" != "$REMOTE_PID" ]; do
         RUNTIME_ANCESTOR="$(ps -o ppid= -p "$RUNTIME_ANCESTOR" 2>/dev/null | tr -d '[:space:]')"
@@ -1089,7 +1109,11 @@ if [ -n "$MANAGED_SIBLING" ] && [ "$REMOTE_MANAGED" = "managed" ]; then
   printf 'external\\n' >"$MANAGED_SIBLING/managed"
   rm -f "$MANAGED_SIBLING/pid"
 fi
-printf '{"remotePort":%s,"serverKind":"%s"}\\n' "$REMOTE_PORT" "\${REMOTE_MANAGED:-managed}"
+REMOTE_HOST_FIELD=""
+if [ "$REMOTE_HOST" = "::1" ]; then
+  REMOTE_HOST_FIELD='"remoteHost":"::1",'
+fi
+printf '{"remotePort":%s,%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}"
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
@@ -1279,7 +1303,11 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     runner?: RemoteCoCodeRunnerOptions,
     launcherId?: string | null,
   ): Effect.fn.Return<
-    { readonly remotePort: number; readonly remoteServerKind: "external" | "managed" | null },
+    {
+      readonly remotePort: number;
+      readonly remoteHost: "127.0.0.1" | "::1";
+      readonly remoteServerKind: "external" | "managed" | null;
+    },
     SshCommandError | SshInvalidTargetError | SshLaunchError,
     ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
   > {
@@ -1331,6 +1359,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     });
     return {
       remotePort: parsed.remotePort,
+      remoteHost: parsed.remoteHost ?? "127.0.0.1",
       remoteServerKind: parsed.serverKind ?? null,
     };
   },
@@ -1540,6 +1569,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly key: string;
   readonly resolvedTarget: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
+  readonly remoteHost: "127.0.0.1" | "::1";
   readonly localPort: number;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
@@ -1578,6 +1608,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         }),
     ),
   );
+  const remoteForwardTarget = `${input.remoteHost === "::1" ? "[::1]" : input.remoteHost}:${input.remotePort}`;
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
@@ -1597,13 +1628,13 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-n",
     "-N",
     "-L",
-    `${input.localPort}:127.0.0.1:${input.remotePort}`,
+    `${input.localPort}:${remoteForwardTarget}`,
     "--",
     hostSpec,
   ];
   const { controlPath, scope } = input;
   // The master's own GatewayPorts would otherwise decide the bind address.
-  const controlMasterForward = `127.0.0.1:${input.localPort}:127.0.0.1:${input.remotePort}`;
+  const controlMasterForward = `127.0.0.1:${input.localPort}:${remoteForwardTarget}`;
   const { args, stdin } =
     controlPath === null
       ? { args: directArgs, stdin: { stream: Stream.empty, endOnDone: true } }
@@ -2069,6 +2100,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             key: input.key,
             resolvedTarget: input.resolvedTarget,
             remotePort,
+            remoteHost: remoteLaunch.remoteHost,
             localPort,
             httpBaseUrl,
             wsBaseUrl,

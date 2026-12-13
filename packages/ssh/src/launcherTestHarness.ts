@@ -69,6 +69,7 @@ export function runLauncher(
   script: string,
   options: {
     readonly marker?: unknown;
+    readonly ipv6Runtime?: boolean;
     readonly archive?: boolean;
     readonly clearMarkerOnReady?: boolean;
     readonly recordedKind?: "managed" | "external";
@@ -128,6 +129,9 @@ case "\${2:-}" in
       printf '%s 5999' "$(cat "$HOME/started-server")"
       exit 0
     fi
+    if [ "$TEST_IPV6_RUNTIME" = 1 ]; then
+      exec "$TEST_REAL_NODE" "$@"
+    fi
     NOW="$(cat "$HOME/clock")"
     printf 'runtime %s\\n' "$NOW" >> "$HOME/events"
     if [ "$NOW" -ge "$TEST_READY_AT" ] || [ -e "$2" ]; then printf '%s %s' "$TEST_SERVER_PID" 4888
@@ -145,6 +149,7 @@ case "\${2:-}" in
   [0-9]*)
     NOW="$(cat "$HOME/clock")"
     printf 'probe %s %s\\n' "$2" "$NOW" >> "$HOME/events"
+    if [ "$TEST_IPV6_RUNTIME" = 1 ] && [ "$2" = 4888 ]; then [ "$5" = "::1" ]; exit; fi
     [ "$2" = 5999 ] || { [ "$2" = 4888 ] && { [ "$NOW" -ge "$TEST_READY_AT" ] || [ -e "$HOME/.cocode/userdata/server-runtime.json" ]; }; } ;;
   */desktop-update-in-progress)
     printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"
@@ -210,6 +215,13 @@ PATH=/usr/bin:/bin exec ps "$@"`,
         }),
       );
     }
+    if (options.ipv6Runtime) {
+      NodeFS.mkdirSync(NodePath.dirname(runtimeRecord), { recursive: true });
+      NodeFS.writeFileSync(
+        runtimeRecord,
+        JSON.stringify({ version: 1, pid: process.pid, port: 4888, origin: "http://[::1]:4888" }),
+      );
+    }
     if (options.archive) {
       executable("node", 'printf "unexpected host node invocation\\n" >&2; exit 1');
       NodeFS.writeFileSync(
@@ -249,7 +261,8 @@ case "$2" in
     if [ '${archiveVersion}' = 1.2.3 ]; then exit 1; fi
     shift
     exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$@" ;;
-  pick-port | wait-ready | home-owned) exec "$HOME/bin/test-node" - "$3" ;;
+  wait-ready) exec "$HOME/bin/test-node" - "$3" "$4" "$5" "\${6:-}" ;;
+  pick-port | home-owned) exec "$HOME/bin/test-node" - "$3" ;;
   *) exit 1 ;;
 esac
 `,
@@ -287,7 +300,9 @@ ${source}`,
           TEST_READY_AT: String(options.readyAt ?? 1_000_000),
           TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
           TEST_OWNER_UNTIL: options.ownerUntil === undefined ? "" : String(options.ownerUntil),
-          TEST_ARCHIVE_RECORD: options.runningArchiveVersion === undefined ? "0" : "1",
+          TEST_ARCHIVE_RECORD:
+            options.runningArchiveVersion === undefined && !options.ipv6Runtime ? "0" : "1",
+          TEST_IPV6_RUNTIME: options.ipv6Runtime ? "1" : "0",
           TEST_ALLOW_REPLACEMENT: options.allowReplacement ? "1" : "0",
           TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
         },

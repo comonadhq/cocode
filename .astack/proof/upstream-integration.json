@@ -9022,6 +9022,14 @@
     {
       "path": "packages/ssh/src/tunnel.test.ts",
       "obligation": "SYNC-FIX-51648"
+    },
+    {
+      "path": "apps/server/src/cli/sshHelper.ts",
+      "obligation": "SYNC-FIX-52455"
+    },
+    {
+      "path": "packages/ssh/src/launcherTestHarness.ts",
+      "obligation": "SYNC-FIX-52455"
     }
   ],
   "domain": {
@@ -10036,7 +10044,8 @@
         "SYNC-FIX-53311",
         "SYNC-FIX-49995",
         "SYNC-FIX-51116",
-        "SYNC-FIX-51648"
+        "SYNC-FIX-51648",
+        "SYNC-FIX-52455"
       ]
     }
   },

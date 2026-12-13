@@ -288,6 +288,7 @@ describe("ssh tunnel scripts", () => {
     return Effect.gen(function* () {
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
       assert.equal(result.remotePort, 3774);
+      assert.equal(result.remoteHost, "127.0.0.1");
     }).pipe(Effect.provide(layerProcess));
   });
 
@@ -895,8 +896,13 @@ describe("ssh tunnel scripts", () => {
 
   it.effect.each([
     { name: "rides a live ControlMaster", masterLive: true },
+    {
+      name: "[control:sync-fix-52455-forward] forwards IPv6 loopback",
+      masterLive: true,
+      ipv6: true,
+    },
     { name: "keeps the auth failure without a live ControlMaster", masterLive: false },
-  ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
+  ])("when the tunnel cannot sign in again, $name", ({ masterLive, ipv6 }) =>
     Effect.gen(function* () {
       const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
       const openedForwards: Array<string | undefined> = [];
@@ -931,7 +937,9 @@ describe("ssh tunnel scripts", () => {
               ? makeSuccessfulProcess("")
               : makeRunningProcess(() => undefined);
           }
-          return makeSuccessfulProcess('{"remotePort":3773}\n');
+          return makeSuccessfulProcess(
+            ipv6 ? '{"remotePort":3773,"remoteHost":"::1"}\n' : '{"remotePort":3773}\n',
+          );
         }),
       );
       const layer = Layer.mergeAll(
@@ -962,7 +970,9 @@ describe("ssh tunnel scripts", () => {
           return;
         }
         assert.equal(Result.isFailure(result) ? result.failure.message : "connected", "connected");
-        assert.lengthOf(openedForwards, 1);
+        assert.deepEqual(openedForwards, [
+          ipv6 ? "127.0.0.1:41773:[::1]:3773" : "127.0.0.1:41773:127.0.0.1:3773",
+        ]);
         yield* manager.disconnectEnvironment(target);
         // The master keeps a forward after the client that asked for it exits.
         assert.deepEqual(cancelledForwards, openedForwards);
@@ -1270,6 +1280,23 @@ describe("SSH launch during desktop update", () => {
         assert.equal(result.now, 0);
         assert.isFalse(result.events.some((event) => event.startsWith("kill ")));
         assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+      }),
+  );
+
+  it.effect.each([false, true])(
+    "[control:sync-fix-52455] adopts IPv6 loopback with archive mode %s",
+    (archive) =>
+      Effect.gen(function* () {
+        const script = archive
+          ? yield* captureLauncherFor({ archiveVersion: "1.2.3" })
+          : yield* captureLauncher;
+        const result = runLauncher(script, { archive, ipv6Runtime: true });
+        assert.deepEqual(result.output, {
+          remotePort: 4888,
+          remoteHost: "::1",
+          serverKind: "external",
+        });
+        assert.isFalse(result.events.some((event) => /^(start|kill) /.test(event)));
       }),
   );
 
