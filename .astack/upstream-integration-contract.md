@@ -521,3 +521,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53691] Keep Claude messages sent during an active turn when importing history.
 
 [criterion:SYNC-FIX-52020] Keep wake notifications in automatic delivery order.
+
+[criterion:SYNC-START-KEYBINDINGS] Start one keybinding watcher for concurrent requests.

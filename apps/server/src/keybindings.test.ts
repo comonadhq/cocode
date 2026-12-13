@@ -7,7 +7,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as SharedKeybindings from "@cocode/shared/keybindings";
@@ -99,6 +101,36 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
           },
         },
       });
+    }),
+  );
+
+  it.effect("[control:sync-start-keybindings] shares one watcher across concurrent starts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const watched: string[] = [];
+      yield* Effect.gen(function* () {
+        const keybindings = yield* Keybindings.Keybindings;
+        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+        const path = yield* Path.Path;
+        yield* Effect.all([keybindings.start, keybindings.start], {
+          concurrency: "unbounded",
+        }).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1));
+        yield* keybindings.ready;
+        assert.deepEqual(watched, [path.dirname(keybindingsConfigPath)]);
+        assert.deepEqual(
+          yield* readKeybindingsConfig(keybindingsConfigPath),
+          SharedKeybindings.DEFAULT_KEYBINDINGS,
+        );
+      }).pipe(
+        Effect.provide(layerKeybindings()),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          watch: (directory) => {
+            watched.push(directory);
+            return Stream.never;
+          },
+        }),
+      );
     }),
   );
 

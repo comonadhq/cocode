@@ -5660,7 +5660,8 @@
         "SYNC-FIX-53141",
         "SYNC-FIX-53481",
         "SYNC-FIX-53691",
-        "SYNC-FIX-52020"
+        "SYNC-FIX-52020",
+        "SYNC-START-KEYBINDINGS"
       ]
     }
   },
