@@ -8606,6 +8606,22 @@
     {
       "path": "evals/mcp-tool-use/cases/projects.ndjson",
       "obligation": "SYNC-FIX-52562"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.ts",
+      "obligation": "SYNC-FIX-45070"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopHomeOwner.test.ts",
+      "obligation": "SYNC-FIX-45070"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopHomeOwner.ts",
+      "obligation": "SYNC-FIX-45070"
+    },
+    {
+      "path": "packages/ssh/src/tunnel.ts",
+      "obligation": "SYNC-FIX-45070"
     }
   ],
   "domain": {
@@ -9536,7 +9552,8 @@
         "SYNC-FIX-52178",
         "SYNC-FIX-52266",
         "SYNC-FIX-52390",
-        "SYNC-FIX-52562"
+        "SYNC-FIX-52562",
+        "SYNC-FIX-45070"
       ]
     }
   },

@@ -72,6 +72,10 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - For 2FA/Duo hosts on macOS/Linux, enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
 - Revoke unused SSH sessions in **Settings → Sharing & access** or `cocode auth session revoke <id>`.
 
+If CoCode started the host server over SSH, finish your work before you open the desktop app on the host.
+The app stops that server and interrupts its work. The SSH environment reconnects to the app.
+If the server runs a newer version, the app leaves it running and shows how to stop it.
+
 ## Browser on a remote environment
 
 Browser tabs belong to the host environment so you and your agents share them from any device.

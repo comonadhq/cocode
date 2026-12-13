@@ -1,4 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - Probes the server's native SQLite ownership lock.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeUtil from "node:util";
+import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
+import { SSH_LAUNCH_LOCK } from "@cocode/ssh/tunnel";
+import * as Schedule from "effect/Schedule";
 import * as NodeSqlite from "node:sqlite";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 
@@ -83,6 +88,129 @@ export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")
     Option.filter((owner) => isProcessAlive(owner.pid)),
   );
 });
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+const SSH_LAUNCH_LOCK_WAIT = Duration.seconds(10);
+const SSH_LAUNCH_LOCK_HOLD = Duration.minutes(2);
+
+const isSshLaunchedServe = ({ pid, port }: HomeOwner) =>
+  Effect.tryPromise({
+    try: () => execFile("/bin/ps", ["-ww", "-o", "args=", "-p", String(pid)], { timeout: 2000 }),
+    catch: () => undefined,
+  }).pipe(
+    Effect.match({
+      onFailure: () => false,
+      onSuccess: ({ stdout }) =>
+        ` ${stdout.trimEnd()} `.includes(` serve --host 127.0.0.1 --port ${port} `),
+    }),
+  );
+
+const isYieldingSshServer = Effect.fn("DesktopHomeOwner.isYieldingSshServer")(function* (
+  owner: HomeOwner,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { baseDir, appVersion } = yield* DesktopEnvironment.DesktopEnvironment;
+  if (
+    owner.serviceManaged === true ||
+    owner.pid <= 1 ||
+    owner.pid === process.pid ||
+    owner.port < 1 ||
+    owner.port > 65535 ||
+    owner.serverVersion === undefined ||
+    parseSemver(owner.serverVersion) === null ||
+    parseSemver(appVersion) === null ||
+    compareSemverVersions(owner.serverVersion, appVersion) > 0
+  ) {
+    return false;
+  }
+  const launchDir = path.join(baseDir, "ssh-launch");
+  const read = (file: string) =>
+    fs.readFileString(path.join(launchDir, file)).pipe(
+      Effect.map((text) => text.trim()),
+      Effect.orElseSucceed(() => ""),
+    );
+  for (const key of yield* fs.readDirectory(launchDir).pipe(Effect.orElseSucceed(() => []))) {
+    if (
+      (yield* read(path.join(key, "managed"))) === "managed" &&
+      (yield* read(path.join(key, "pid"))) === String(owner.pid)
+    ) {
+      return yield* isSshLaunchedServe(owner);
+    }
+  }
+  return false;
+});
+
+export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeFromSshServer")(
+  function* () {
+    if (!(yield* isHomeOwnershipLocked())) return false;
+    const owner = yield* readLiveHomeOwner();
+    if (Option.isNone(owner) || !(yield* isYieldingSshServer(owner.value))) return false;
+
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { baseDir } = yield* DesktopEnvironment.DesktopEnvironment;
+    const lockPath = path.join(baseDir, "ssh-launch", SSH_LAUNCH_LOCK);
+    const lockContents = `${process.pid}\n`;
+    const takeLock = fs.writeFileString(lockPath, lockContents, { flag: "wx" }).pipe(
+      Effect.retry({
+        schedule: Schedule.spaced("250 millis"),
+        while: (error) => error.reason._tag === "AlreadyExists",
+      }),
+    );
+    const releaseLock = yield* Effect.cached(
+      fs.readFileString(lockPath).pipe(
+        Effect.flatMap((contents) =>
+          contents === lockContents ? fs.remove(lockPath) : Effect.void,
+        ),
+        Effect.catch((cause) => Effect.logWarning("Could not release SSH launch lock", { cause })),
+      ),
+    );
+    const locked = yield* Effect.acquireRelease(
+      takeLock.pipe(
+        Effect.timeoutOption(SSH_LAUNCH_LOCK_WAIT),
+        Effect.match({ onFailure: () => false, onSuccess: Option.isSome }),
+      ),
+      (held) => (held ? releaseLock : Effect.void),
+    );
+    if (!locked) return false;
+    const current = yield* readLiveHomeOwner();
+    if (
+      Option.isNone(current) ||
+      current.value.pid !== owner.value.pid ||
+      current.value.port !== owner.value.port ||
+      !(yield* isHomeOwnershipLocked()) ||
+      !(yield* isYieldingSshServer(current.value))
+    ) {
+      yield* releaseLock;
+      return false;
+    }
+
+    yield* Effect.logInfo(
+      "stopping a server launched over SSH to use this CoCode home",
+      owner.value,
+    );
+    const stopped = yield* Effect.try({
+      try: () => process.kill(current.value.pid, "SIGTERM"),
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => false));
+    if (!stopped || !(yield* awaitHomeOwnershipRelease())) {
+      yield* releaseLock;
+      return false;
+    }
+    yield* Effect.gen(function* () {
+      while (!(yield* isHomeOwnershipLocked())) {
+        yield* Effect.sleep(HOME_OWNERSHIP_RELEASE_POLL_INTERVAL);
+      }
+    }).pipe(
+      Effect.timeoutOption(SSH_LAUNCH_LOCK_HOLD),
+      Effect.ensuring(releaseLock),
+      Effect.forkScoped,
+    );
+    return true;
+  },
+);
 
 export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
   Option.match(owner, {

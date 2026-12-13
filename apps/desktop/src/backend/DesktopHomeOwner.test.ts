@@ -3,6 +3,10 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -19,7 +23,10 @@ const withTempHome = <A, E>(
   ) => Effect.Effect<
     A,
     E,
-    DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem | Path.Path
+    | DesktopEnvironment.DesktopEnvironment
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
   >,
 ) =>
   Effect.gen(function* () {
@@ -69,5 +76,96 @@ describe("DesktopHomeOwner.awaitHomeOwnershipRelease", () => {
         held.close();
       }),
     ),
+  );
+});
+
+const spawnSshLaunchedOwner = Effect.fn("test.spawnSshLaunchedOwner")(function* (userdata: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      process.execPath,
+      [
+        "-e",
+        `const db = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(`${userdata}/server-owner.sqlite`)}); db.exec("BEGIN EXCLUSIVE"); console.log("held"); process.stdin.resume();`,
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "3999",
+      ],
+      { stdin: "pipe" },
+    ),
+  );
+  const ready = yield* child.stdout.pipe(Stream.decodeText(), Stream.runHead);
+  assert.equal(Option.getOrUndefined(ready)?.trim(), "held");
+  return child;
+});
+
+describe("DesktopHomeOwner.reclaimHomeFromSshServer", () => {
+  it.live(
+    "[control:sync-fix-45070] stops only a same-or-older server launched over SSH and holds the launch lock",
+    () =>
+      withTempHome((userdata) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const home = userdata.slice(0, -"/userdata".length);
+          const owner = yield* spawnSshLaunchedOwner(userdata);
+          const writeRuntime = (serverVersion: string) =>
+            fs.writeFileString(
+              `${userdata}/server-runtime.json`,
+              JSON.stringify({ version: 1, pid: owner.pid, port: 3999, serverVersion }),
+            );
+          yield* writeRuntime("0.0.0");
+          assert.isFalse(yield* DesktopHomeOwner.reclaimHomeFromSshServer());
+
+          yield* fs.makeDirectory(`${home}/ssh-launch/key`, { recursive: true });
+          yield* fs.writeFileString(`${home}/ssh-launch/key/managed`, "managed\n");
+          yield* fs.writeFileString(`${home}/ssh-launch/key/pid`, `${owner.pid}\n`);
+          yield* fs.writeFileString(
+            `${userdata}/server-runtime.json`,
+            JSON.stringify({ pid: owner.pid, port: 4000, serverVersion: "0.0.0" }),
+          );
+          assert.isFalse(yield* DesktopHomeOwner.reclaimHomeFromSshServer());
+          yield* fs.writeFileString(
+            `${userdata}/server-runtime.json`,
+            JSON.stringify({
+              pid: owner.pid,
+              port: 3999,
+              serverVersion: "0.0.0",
+              serviceManaged: true,
+            }),
+          );
+          assert.isFalse(yield* DesktopHomeOwner.reclaimHomeFromSshServer());
+          yield* writeRuntime("0.0.1");
+          assert.isFalse(yield* DesktopHomeOwner.reclaimHomeFromSshServer());
+          assert.isTrue(yield* owner.isRunning);
+
+          yield* writeRuntime("0.0.0");
+          const launchLock = `${home}/ssh-launch/.launch.lock`;
+          const lockRemoved = yield* Deferred.make<void>();
+          const reclaimed = yield* DesktopHomeOwner.reclaimHomeFromSshServer().pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              remove: (path, options) =>
+                fs
+                  .remove(path, options)
+                  .pipe(
+                    Effect.tap(() =>
+                      path === launchLock ? Deferred.succeed(lockRemoved, undefined) : Effect.void,
+                    ),
+                  ),
+            }),
+          );
+          assert.isTrue(reclaimed);
+          assert.deepStrictEqual(yield* owner.exitStatus, { _tag: "Signaled", signal: "SIGTERM" });
+          assert.strictEqual(yield* fs.readFileString(launchLock), `${process.pid}\n`);
+
+          const backend = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
+          backend.exec("BEGIN EXCLUSIVE;");
+          yield* Deferred.await(lockRemoved);
+          assert.isFalse(yield* fs.exists(launchLock));
+          backend.close();
+        }).pipe(Effect.scoped),
+      ),
   );
 });
