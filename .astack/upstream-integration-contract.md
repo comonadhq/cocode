@@ -1521,3 +1521,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52654] Limit Windows lookup threads and stop idle workers.
 
 [criterion:SYNC-FIX-50717] Keep disabled environments off after a host update.
+
+[criterion:SYNC-FIX-51977] Wait for the catalog before showing an empty home.
