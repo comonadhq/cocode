@@ -746,6 +746,28 @@ describe("HostResources pressure on Linux", () => {
     }).pipe(Effect.provide(pressured({}))),
   );
 
+  it.effect("[control:sync-fix-51107] grades the memory pressure inside a container", () =>
+    Effect.gen(function* () {
+      setup();
+      const pressure = yield* (yield* HostResources.HostResources).readPressure;
+      expect(pressure.memory).toBe("none");
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          "/proc/self/cgroup": ["0::/\n"],
+          "/proc/pressure/memory": ["some avg10=4.70 avg60=4.00\nfull avg10=2.80 avg60=2.40\n"],
+          "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+          "/proc/pressure/io": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+          "/sys/fs/cgroup/memory.pressure": [
+            "some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n",
+          ],
+          "/sys/fs/cgroup/memory.max": [`${192 * GiB}\n`],
+          "/sys/fs/cgroup/memory.current": [`${18 * GiB}\n`],
+        }),
+      ),
+    ),
+  );
+
   it.effect("reports a nearly full disk with its free space", () =>
     Effect.gen(function* () {
       setup();

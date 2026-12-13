@@ -97,7 +97,6 @@ function psiAverage(text: string, kind: "some" | "full", window: "avg10" | "avg6
 }
 
 export interface PressureSample {
-  /** Linux PSI avg10 percentages for memory. */
   readonly memorySome: number | null;
   readonly memoryFull: number | null;
   readonly agentsMemoryFull: number | null;
@@ -794,11 +793,22 @@ const make = Effect.fn("makeHostResources")(function* () {
     return { disk, disks };
   });
 
+  const serverCgroup = Effect.gen(function* () {
+    const cgroupPath =
+      platform === "linux"
+        ? /^0::(\/.*)$/m.exec(yield* readFile("/proc/self/cgroup"))?.[1]
+        : undefined;
+    return cgroupPath === undefined ? null : `/sys/fs/cgroup${cgroupPath.replace(/\/$/, "")}`;
+  });
+
   // Untraced: it runs every few seconds while a client listens.
   const samplePressure = Effect.fnUntraced(function* () {
     const linux = platform === "linux";
     const agents = linux ? yield* agentScope.controlGroups : undefined;
-    const memoryPsi = linux ? yield* readFile("/proc/pressure/memory") : "";
+    const serverCgroupPath = linux && agents === undefined ? yield* serverCgroup : null;
+    const serverMemoryPsi =
+      serverCgroupPath === null ? "" : yield* readFile(`${serverCgroupPath}/memory.pressure`);
+    const memoryPsi = linux ? serverMemoryPsi || (yield* readFile("/proc/pressure/memory")) : "";
     const cpuPsi = linux ? yield* readFile("/proc/pressure/cpu") : "";
     const ioPsi = linux ? yield* readFile("/proc/pressure/io") : "";
     const agentsPsi =
@@ -944,13 +954,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   });
 
   const sample = Effect.fn("HostResources.sample")(function* () {
-    // cgroup v2 only; limits of the server's own cgroup, which is `/` inside a container.
-    const cgroupPath =
-      platform === "linux"
-        ? /^0::(\/.*)$/m.exec(yield* readFile("/proc/self/cgroup"))?.[1]
-        : undefined;
-    const cgroup =
-      cgroupPath === undefined ? null : `/sys/fs/cgroup${cgroupPath.replace(/\/$/, "")}`;
+    const cgroup = yield* serverCgroup;
     const cpuMax = cgroup
       ? /^(\d+) (\d+)$/.exec((yield* readFile(`${cgroup}/cpu.max`)).trim())
       : null;
@@ -1022,8 +1026,8 @@ const make = Effect.fn("makeHostResources")(function* () {
     const agents = cgroup ? yield* agentScope.controlGroups : undefined;
     const agentsOutsideServer =
       agents !== undefined &&
-      cgroupPath !== undefined &&
-      !`${agents.slice}/`.startsWith(`${cgroupPath.replace(/\/$/, "")}/`);
+      cgroup !== null &&
+      !`/sys/fs/cgroup${agents.slice}/`.startsWith(`${cgroup}/`);
     const memoryMax =
       cgroup && !agentsOutsideServer
         ? cgroupNumber(yield* readFile(`${cgroup}/memory.max`), /^(\d+)$/m)

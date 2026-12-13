@@ -1353,3 +1353,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50583] Read the server ownership lock asynchronously.
 
 [criterion:SYNC-FIX-50726] Explain why agent scopes are unavailable.
+
+[criterion:SYNC-FIX-51107] Read memory pressure from the server control group without an agent slice.
