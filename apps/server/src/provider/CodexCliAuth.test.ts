@@ -84,9 +84,10 @@ it.live("completes ChatGPT browser sign-in on the matching login notification", 
     const done = yield* h.phase("succeeded");
     assert.strictEqual(done.credentialOwner, "provider");
     assert.strictEqual(h.changed(), 1);
-    const methods = (yield* h.requests).map((request) => request.method);
+    const requests = yield* h.requests;
+    const methods = requests.map((request) => request.method);
     assert.deepEqual(methods.slice(1), ["initialized", "account/login/start", "account/read"]);
-    assert.deepEqual((yield* h.requests)[2]!.params, { type: "chatgpt" });
+    assert.deepEqual(requests[2], { method: "account/login/start", params: { type: "chatgpt" } });
   }).pipe(Effect.scoped, provide),
 );
 
@@ -134,7 +135,8 @@ it.live.each([
       const waiting = yield* h.phase("waiting");
       assert.deepEqual(waiting.interaction, interaction);
       const pid = yield* h.pid;
-      yield* h.controller.cancel("owner", started.flowId!);
+      assert.isNotNull(started.flowId);
+      yield* h.controller.cancel("owner", started.flowId);
       const cancel = (yield* h.requests).find(
         (request) => request.method === "account/login/cancel",
       );
@@ -166,9 +168,11 @@ it.live("signs in with an API key without exposing it on failure", () =>
         id: "apiKey",
         fields: [{ name: "apiKey", label: "OpenAI API key", secret: true }],
       });
-      yield* h.controller.respond!("owner", {
+      assert.isNotNull(started.flowId);
+      assert.isDefined(h.controller.respond);
+      yield* h.controller.respond("owner", {
         instanceId,
-        flowId: started.flowId!,
+        flowId: started.flowId,
         interactionId: "apiKey",
         response: { type: "credentials", values: { apiKey: ` ${apiKey} ` } },
       });
