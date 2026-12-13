@@ -1877,3 +1877,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51914] Replay backspaces and horizontal cursor moves in notebook output.
 
 [criterion:SYNC-FIX-51924] Ignore non-message events in MCP responses.
+
+[criterion:SYNC-FIX-52631] Start a JetBrains executable beside the Windows launcher.

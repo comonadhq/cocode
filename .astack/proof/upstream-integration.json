@@ -8882,6 +8882,10 @@
     {
       "path": "packages/shared/src/mcpResponsePayloads.ts",
       "obligation": "SYNC-FIX-51924"
+    },
+    {
+      "path": "packages/shared/src/editor.ts",
+      "obligation": "SYNC-FIX-52631"
     }
   ],
   "domain": {
@@ -9866,7 +9870,8 @@
         "SYNC-WORK-HISTORY",
         "SYNC-EDITOR-ISOLATION",
         "SYNC-FIX-51914",
-        "SYNC-FIX-51924"
+        "SYNC-FIX-51924",
+        "SYNC-FIX-52631"
       ]
     }
   },

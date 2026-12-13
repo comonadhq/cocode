@@ -5177,6 +5177,10 @@
     {
       "criterion": "SYNC-FIX-51924",
       "controls": ["int-mcp-response-reader", "sync-fix-51924", "nightly-mcp-chunk-reader"]
+    },
+    {
+      "criterion": "SYNC-FIX-52631",
+      "controls": ["sync-fix-52631"]
     }
   ]
 }
