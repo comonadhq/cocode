@@ -8266,6 +8266,10 @@
     {
       "path": "apps/web/src/components/chat/tablePng.ts",
       "obligation": "SYNC-FIX-53506"
+    },
+    {
+      "path": "apps/web/src/components/SavedViewsMenu.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
