@@ -3623,4 +3623,24 @@ describe("stopped turn transcript", () => {
     expect(rows.map((row) => row.kind)).toEqual(["work", "event"]);
     expect(rows[0]).toMatchObject({ continuesWorkLog: true });
   });
+  it("[control:sync-fix-53138] places a single reply footer below the interrupt reason", () => {
+    const rows = rowsFor([
+      {
+        ...base("response", 2),
+        type: "assistant_message",
+        messageId: MessageId.make("partial"),
+        text: "Partial reply",
+        status: "interrupted",
+        streaming: false,
+      },
+      stop,
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["message", "event", "assistant-meta"]);
+    expect(rows[0]).toMatchObject({
+      showAssistantMeta: false,
+      assistantMetaBelow: true,
+      showAssistantCopyButton: false,
+    });
+    expect(rows[2]).toMatchObject({ message: { id: "partial" }, showAssistantCopyButton: true });
+  });
 });
