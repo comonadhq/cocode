@@ -452,6 +452,7 @@ const writeParentRun = (input: {
   readonly text: string;
   /** A checkpointed run on a native provider thread, which `latest_stable` forks start from. */
   readonly stable?: boolean;
+  readonly outputSchema?: { readonly type: "object" };
 }) =>
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
@@ -513,6 +514,7 @@ const writeParentRun = (input: {
             rootNodeId: null,
             activeAttemptId: null,
             status: input.status,
+            ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             queuePosition: null,
             requestedAt: now,
             startedAt: setupUnfinished ? null : now,
@@ -666,6 +668,76 @@ const askSideChat = (
       creationSource: "web",
     });
   });
+
+it.effect.each(
+  (["thread.archive", "thread.delete"] as const).flatMap((action) =>
+    (["message", "compaction", "output", "rollback"] as const).map((operation) => ({
+      action,
+      operation,
+    })),
+  ),
+)("[control:sync-inactive-thread] prevents $operation after $action", ({ action, operation }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("inactive-parent");
+    const runId = RunId.make("inactive-run");
+    yield* createParent(threadId);
+    yield* writeParentRun({
+      threadId,
+      runId,
+      ordinal: 1,
+      status: "completed",
+      text: "Return a result",
+      outputSchema: { type: "object" },
+    });
+    yield* orchestrator.dispatch({ type: action, threadId, commandId: CommandId.make(action) });
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const commandId = CommandId.make(operation);
+    const message = {
+      type: "message.dispatch",
+      threadId,
+      commandId,
+      messageId: MessageId.make("inactive-message"),
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    } as const;
+    if (operation === "compaction") {
+      const result = yield* orchestrator.dispatch({
+        ...message,
+        text: "/compact",
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "beforeCacheExpires",
+      });
+      assert.deepEqual(
+        result.storedEvents.map(({ event }) => event.type),
+        ["thread.metadata-updated"],
+      );
+    } else {
+      const result = yield* orchestrator
+        .dispatch(
+          operation === "message"
+            ? { ...message, text: "Continue", createdBy: "user", creationSource: "web" }
+            : operation === "output"
+              ? { type: "run.output.submit", commandId, threadId, runId, value: { result: "late" } }
+              : {
+                  type: "checkpoint.rollback",
+                  threadId,
+                  commandId,
+                  scopeId: CheckpointScopeId.make("scope"),
+                  checkpointId: CheckpointId.make("checkpoint"),
+                },
+        )
+        .pipe(Effect.flip);
+      assert.equal(
+        result.cause,
+        `Thread ${threadId} is ${action === "thread.delete" ? "deleted" : "archived"}.`,
+      );
+    }
+    assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+    assert.deepEqual(yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId), []);
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
 
 it.effect("a side chat of an idle parent still starts with the framing note", () =>
   Effect.gen(function* () {

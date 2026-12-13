@@ -457,3 +457,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CHILD-CANCEL] Cancel pending work when deleting a thread and its side chats.
 
 [criterion:SYNC-QUEUE-REORDER] Accept a queue order that already matches.
+
+[criterion:SYNC-INACTIVE-THREAD] Block late work on archived and deleted threads.

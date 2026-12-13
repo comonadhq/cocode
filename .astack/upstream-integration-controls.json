@@ -1675,6 +1675,10 @@
     {
       "criterion": "SYNC-QUEUE-REORDER",
       "controls": ["sync-queue-reorder"]
+    },
+    {
+      "criterion": "SYNC-INACTIVE-THREAD",
+      "controls": ["sync-inactive-thread"]
     }
   ]
 }

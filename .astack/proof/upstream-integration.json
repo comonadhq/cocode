@@ -5460,7 +5460,8 @@
         "SYNC-REMOTE-DELETE",
         "SYNC-REPLACE-EFFECT",
         "SYNC-CHILD-CANCEL",
-        "SYNC-QUEUE-REORDER"
+        "SYNC-QUEUE-REORDER",
+        "SYNC-INACTIVE-THREAD"
       ]
     }
   },
