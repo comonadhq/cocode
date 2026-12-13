@@ -1,4 +1,13 @@
 import {
+  KEYBINDINGS_DEFAULTS_DIGEST,
+  extractKeybindingOverrides,
+} from "@cocode/shared/keybindings";
+import {
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
+  type ResolvedKeybindingsConfig,
+  type WsSubscribeServerConfigRpc,
+} from "@cocode/contracts";
+import {
   AgentToolsListError,
   type ExecutionEnvironmentCapabilities,
   type VcsRefreshStatusResult,
@@ -601,6 +610,62 @@ const withModelCapabilityProfiles = (event: ServerConfigStreamEvent): ServerConf
   }
   return event;
 };
+function compactKeybindingsResult<T extends { readonly keybindings: ResolvedKeybindingsConfig }>(
+  result: T,
+  input: { readonly overridesOnly?: boolean; readonly keybindingsDefaultsDigest?: string },
+) {
+  if (
+    input.overridesOnly !== true ||
+    input.keybindingsDefaultsDigest !== KEYBINDINGS_DEFAULTS_DIGEST
+  )
+    return result;
+  const keybindings = extractKeybindingOverrides(result.keybindings);
+  return keybindings === result.keybindings
+    ? result
+    : { ...result, keybindings, overridesOnly: true satisfies true };
+}
+
+export function compactConfigEvent(input: typeof WsSubscribeServerConfigRpc.payloadSchema.Type) {
+  const sparse =
+    input.sparseSettings === true &&
+    input.settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST;
+  const overrides =
+    input.omitKeybindings !== true &&
+    input.keybindingsOverridesOnly === true &&
+    input.keybindingsDefaultsDigest === KEYBINDINGS_DEFAULTS_DIGEST;
+  return (raw: ServerConfigStreamEvent): ServerConfigStreamEvent => {
+    const event = input.modelCapabilityProfiles === true ? withModelCapabilityProfiles(raw) : raw;
+    if (event.type === "snapshot" || event.type === "compactSnapshot") {
+      const config = event.config;
+      const keybindings = overrides
+        ? extractKeybindingOverrides(config.keybindings)
+        : config.keybindings;
+      if (!sparse && keybindings === config.keybindings) return event;
+      return {
+        version: 1,
+        type: "compactSnapshot",
+        config: {
+          ...config,
+          ...(sparse ? { settings: { ...config.settings, sparseWire: true } } : {}),
+          ...(keybindings !== config.keybindings
+            ? { keybindings, keybindingsOverridesOnly: true }
+            : {}),
+        },
+      };
+    }
+    if (event.type === "settingsUpdated" && sparse)
+      return { ...event, payload: { settings: { ...event.payload.settings, sparseWire: true } } };
+    if (event.type === "keybindingsUpdated" && overrides)
+      return {
+        ...event,
+        payload: compactKeybindingsResult(event.payload, {
+          overridesOnly: true,
+          keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+        }),
+      };
+    return event;
+  };
+}
 
 const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
   Stream.mapAccum(
@@ -2966,12 +3031,12 @@ export const layerWsRpc = (
         [WS_METHODS.serverUpsertKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {
-            return yield* keybindings.upsertKeybindingRule(rule);
+            return compactKeybindingsResult(yield* keybindings.upsertKeybindingRule(rule), rule);
           }),
         [WS_METHODS.serverRemoveKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {
-            return yield* keybindings.removeKeybindingRule(rule);
+            return compactKeybindingsResult(yield* keybindings.removeKeybindingRule(rule), rule);
           }),
         [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
         [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
@@ -3075,7 +3140,12 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
-          Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
+          Effect.fnUntraced(function* ({
+            patch,
+            providerInstanceMutation,
+            sparseResult,
+            settingsDefaultsDigest,
+          }) {
             const deviceHosts = patch.deviceHosts
               ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
                   Effect.provide(deviceHostContext),
@@ -3085,7 +3155,11 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            return sparseResult === true &&
+              settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
+              ? { ...redacted, sparseWire: true satisfies true }
+              : redacted;
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
@@ -3960,8 +4034,10 @@ export const layerWsRpc = (
                   ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
                   : updates,
               );
-              return input.modelCapabilityProfiles === true
-                ? events.pipe(Stream.map(withModelCapabilityProfiles))
+              return input.modelCapabilityProfiles === true ||
+                input.sparseSettings === true ||
+                input.keybindingsOverridesOnly === true
+                ? events.pipe(Stream.map(compactConfigEvent(input)))
                 : events;
             }),
           ),

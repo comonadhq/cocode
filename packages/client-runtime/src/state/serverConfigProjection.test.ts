@@ -1,3 +1,4 @@
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import { type ServerConfig, type ServerConfigStreamEvent } from "@cocode/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
@@ -121,5 +122,19 @@ describe("expandServerConfigStreamEvent", () => {
       type: "providerStatusDeltas",
       payload: { providers: expected },
     });
+  });
+});
+
+it("[control:sync-fix-48486-reset] restores shortcuts when the last override goes away", () => {
+  expect(
+    expandServerConfigStreamEvent({
+      version: 1,
+      type: "keybindingsUpdated",
+      payload: { overridesOnly: true, keybindings: [], issues: [] },
+    }),
+  ).toEqual({
+    version: 1,
+    type: "keybindingsUpdated",
+    payload: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, issues: [] },
   });
 });

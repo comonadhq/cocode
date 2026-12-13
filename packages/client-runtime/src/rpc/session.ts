@@ -1,4 +1,6 @@
+import { KEYBINDINGS_DEFAULTS_DIGEST } from "@cocode/shared/keybindings";
 import {
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
   SOCKET_COMPRESSION_QUERY_PARAM,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -73,6 +75,8 @@ export interface RpcSession {
 
 export interface RpcSessionOptions {
   readonly omitKeybindings?: boolean;
+  readonly keybindingsOverridesOnly?: boolean;
+  readonly sparseSettings?: boolean;
   readonly environmentThemes?: boolean;
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
@@ -200,6 +204,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
   const serverConfigInput: ServerConfigSubscriptionInput = {
     ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
+    ...(options.omitKeybindings !== true && options.keybindingsOverridesOnly === true
+      ? { keybindingsOverridesOnly: true }
+      : {}),
+    ...(options.sparseSettings === true ? { sparseSettings: true } : {}),
     ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
     ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
     ...(options.hostPressure === true ? { hostPressure: true } : {}),
@@ -213,6 +221,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const onDemandSnapshots = (input: ServerConfigSubscriptionInput) => ({
     ...input,
     workspaceSnapshotsOnDemand: true,
+    ...(input.omitKeybindings !== true && input.keybindingsOverridesOnly === true
+      ? {
+          keybindingsDefaultsDigest: input.keybindingsDefaultsDigest ?? KEYBINDINGS_DEFAULTS_DIGEST,
+        }
+      : {}),
+    ...(input.sparseSettings === true
+      ? { settingsDefaultsDigest: input.settingsDefaultsDigest ?? SERVER_SETTINGS_DEFAULTS_DIGEST }
+      : {}),
   });
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
@@ -597,7 +613,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       Stream.unwrap(
         validatedInitialConfig.pipe(
           Effect.as(
-            Equal.equals(input, serverConfigInput)
+            Equal.equals(onDemandSnapshots(input), onDemandSnapshots(serverConfigInput))
               ? serverConfigEvents
               : protocolClient[WS_METHODS.subscribeServerConfig](onDemandSnapshots(input)),
           ),

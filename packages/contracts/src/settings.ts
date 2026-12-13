@@ -1,3 +1,7 @@
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import * as Equal from "effect/Equal";
+import * as SchemaGetter from "effect/SchemaGetter";
+import * as Predicate from "effect/Predicate";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -1723,6 +1727,32 @@ export function canDismissMcpSignIn(
 }
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
+const encodedDefaults = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
+  Schema.encodeSync(Schema.toCodecJson(ServerSettings))(DEFAULT_SERVER_SETTINGS),
+);
+export const SERVER_SETTINGS_DEFAULTS_DIGEST = canonicalJsonDigest(encodedDefaults);
+const settingsJson = Schema.declare(
+  (input: unknown): input is unknown => Predicate.isObject(input),
+  { toCodecJson: () => undefined },
+);
+const settingsWithOptions = ServerSettings.mapFields((fields) => ({
+  ...fields,
+  sparseWire: Schema.optionalKey(Schema.Literal(true)),
+}));
+export const ServerSettingsUpdateResult = settingsJson.pipe(
+  Schema.decodeTo(settingsJson, {
+    decode: SchemaGetter.transform((raw: unknown): unknown => raw),
+    encode: SchemaGetter.transform((raw: unknown): unknown => {
+      if (!Predicate.isObject(raw) || raw.sparseWire !== true) return raw;
+      return Object.fromEntries(
+        Object.entries(raw).filter(
+          ([key, value]) => key !== "sparseWire" && !Equal.equals(value, encodedDefaults[key]),
+        ),
+      );
+    }),
+  }),
+  Schema.decodeTo(Schema.toCodecJson(settingsWithOptions)),
+);
 
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
   if (config === null || typeof config !== "object" || Array.isArray(config)) {

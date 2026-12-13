@@ -9614,6 +9614,42 @@
     {
       "path": "packages/contracts/src/orchestrationV2ShellWire.ts",
       "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "apps/mobile/src/connection/runtime.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "apps/mobile/src/state/server.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "apps/web/src/connection/runtime.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/client-runtime/src/state/serverConfigProjection.test.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/client-runtime/src/state/serverConfigProjection.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/contracts/src/canonicalDigest.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/contracts/src/server.test.ts",
+      "obligation": "SYNC-FIX-48486"
+    },
+    {
+      "path": "packages/shared/src/keybindings.test.ts",
+      "obligation": "SYNC-FIX-48486"
     }
   ],
   "domain": {
@@ -10718,7 +10754,8 @@
         "SYNC-FIX-49874",
         "SYNC-FIX-53062-ENCODING",
         "SYNC-FIX-53062-FIELDS",
-        "SYNC-FIX-48467"
+        "SYNC-FIX-48467",
+        "SYNC-FIX-48486"
       ]
     }
   },

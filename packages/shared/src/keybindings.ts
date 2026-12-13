@@ -1,4 +1,6 @@
+import * as Equal from "effect/Equal";
 import {
+  canonicalJsonDigest,
   type KeybindingRule,
   type KeybindingShortcut,
   type KeybindingWhenNode,
@@ -414,6 +416,33 @@ export function compileResolvedKeybindingsConfig(
 
 export const DEFAULT_RESOLVED_KEYBINDINGS = compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS);
 
+export const KEYBINDINGS_DEFAULTS_DIGEST = canonicalJsonDigest({
+  maxCount: MAX_KEYBINDINGS_COUNT,
+  defaults: DEFAULT_RESOLVED_KEYBINDINGS,
+});
+
+export function resolveShortcutForComposerModifier(
+  binding: ResolvedKeybindingRule,
+  composerRequiresModifier: boolean,
+): KeybindingShortcut {
+  const { shortcut } = binding;
+  if (
+    composerRequiresModifier &&
+    (binding.command === "composer.sendAlternate" ||
+      binding.command === "composer.sendBackground" ||
+      binding.command === "composer.sendAndNextThread") &&
+    shortcut.key === "enter" &&
+    shortcut.modKey &&
+    !shortcut.metaKey &&
+    !shortcut.ctrlKey &&
+    !shortcut.altKey &&
+    !shortcut.shiftKey
+  ) {
+    return { ...shortcut, shiftKey: true };
+  }
+  return shortcut;
+}
+
 export function mergeWithDefaultKeybindings(
   custom: ResolvedKeybindingsConfig,
 ): ResolvedKeybindingsConfig {
@@ -432,4 +461,19 @@ export function mergeWithDefaultKeybindings(
   }
 
   return merged.slice(-MAX_KEYBINDINGS_COUNT);
+}
+
+const defaultRules = new Set(DEFAULT_RESOLVED_KEYBINDINGS.map((rule) => JSON.stringify(rule)));
+export function extractKeybindingOverrides(
+  resolved: ResolvedKeybindingsConfig,
+): ResolvedKeybindingsConfig {
+  if (Equal.equals(DEFAULT_RESOLVED_KEYBINDINGS, resolved)) return [];
+  const changed = new Set(
+    resolved.filter((rule) => !defaultRules.has(JSON.stringify(rule))).map((rule) => rule.command),
+  );
+  const overrides = resolved.filter((rule) => changed.has(rule.command));
+  return overrides.length < resolved.length &&
+    Equal.equals(mergeWithDefaultKeybindings(overrides), resolved)
+    ? overrides
+    : resolved;
 }

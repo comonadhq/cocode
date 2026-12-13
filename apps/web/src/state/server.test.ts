@@ -1,3 +1,7 @@
+import {
+  extractKeybindingOverrides,
+  mergeWithDefaultKeybindings,
+} from "@cocode/shared/keybindings";
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import { EnvironmentId, type KeybindingRule, type ServerConfig } from "@cocode/contracts";
 import { compileResolvedKeybindingsConfig } from "@cocode/shared/keybindings";
@@ -146,4 +150,24 @@ describe("createShortcutKeybindingsAtom", () => {
     harness.registry.set(harness.primaryEnvironmentIdAtom, null);
     expect(harness.cmdN()).toBe("chat.newLocal");
   });
+});
+
+it("[control:sync-fix-48486-web] removes a primary shortcut without changing the local fallback", () => {
+  const harness = makeHarness({
+    primaryEnvironmentId: PRIMARY,
+    primaryConfig: config(SWAPPED),
+    localEnvironmentId: B,
+    environments: [[B, environment("connected", config(STALE))]],
+  });
+  const next = (rules: KeybindingRule[]) => ({
+    ...config(rules),
+    keybindings: extractKeybindingOverrides(
+      mergeWithDefaultKeybindings(compileResolvedKeybindingsConfig(rules)),
+    ),
+  });
+  expect(harness.cmdN()).toBe("chat.newLocal");
+  harness.registry.set(harness.primaryConfigAtom, next([]));
+  expect(harness.cmdN()).toBe("chat.new");
+  harness.registry.set(harness.primaryEnvironmentIdAtom, null);
+  expect(harness.cmdN()).toBe("chat.newWithoutProject");
 });

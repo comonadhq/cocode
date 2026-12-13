@@ -1,4 +1,9 @@
 import {
+  KEYBINDINGS_DEFAULTS_DIGEST,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@cocode/shared/keybindings";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@cocode/contracts";
+import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   SOCKET_COMPRESSION_QUERY_PARAM,
@@ -1133,3 +1138,53 @@ describe("RpcSessionFactory", () => {
       }),
   );
 });
+
+it.effect(
+  "[control:sync-fix-48486-replay] negotiates defaults once and replays a reset to a late subscriber",
+  () =>
+    Effect.gen(function* () {
+      const options = { keybindingsOverridesOnly: true, sparseSettings: true };
+      const { factory, sockets } = yield* makeFactory(options);
+      const session = yield* factory.connect(PREPARED);
+      const ready = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      socket.open();
+      const payload = {
+        ...options,
+        keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
+      };
+      yield* completeInitialConfig(
+        socket,
+        encodeServerConfig({ ...SERVER_CONFIG, providers: [PROVIDER] }),
+        payload,
+      );
+      yield* Fiber.join(ready);
+      const events = yield* Queue.unbounded<ServerConfigStreamEventType>();
+      yield* session.subscribeServerConfig(payload).pipe(
+        Stream.runForEach((event) => Queue.offer(events, event)),
+        Effect.forkChild,
+      );
+      expect((yield* Queue.take(events)).type).toBe("snapshot");
+      yield* publishConfigEvents(socket, [
+        {
+          version: 1,
+          type: "keybindingsUpdated",
+          payload: { keybindings: [], overridesOnly: true, issues: [] },
+        },
+      ]);
+      expect(yield* Queue.take(events)).toEqual({
+        version: 1,
+        type: "keybindingsUpdated",
+        payload: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, issues: [] },
+      });
+      const replay = yield* session.subscribeServerConfig(options).pipe(Stream.runHead);
+      expect(Option.getOrThrow(replay)).toMatchObject({
+        type: "snapshot",
+        config: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, providers: [PROVIDER] },
+      });
+      expect(socket.sent.map((message) => decodeJson(message)).filter(isRpcRequest)).toHaveLength(
+        1,
+      );
+    }),
+);

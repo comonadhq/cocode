@@ -1,3 +1,5 @@
+import { KEYBINDINGS_DEFAULTS_DIGEST } from "@cocode/shared/keybindings";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@cocode/contracts";
 // @effect-diagnostics nodeBuiltinImport:off - Measures raw bytes on the Node HTTP and WebSocket transports.
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeHttp from "node:http";
@@ -297,6 +299,10 @@ const CLIENT_SHELL_SUBSCRIPTION = {
 const FixtureTextGeneration = Context.Service<ProviderTextGeneration>("wire-benchmark/text");
 
 const CLIENT_SERVER_CONFIG_OPT_INS = {
+  keybindingsOverridesOnly: true,
+  keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+  sparseSettings: true,
+  settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
   omitKeybindings: false,
   environmentThemes: true,
   usageLimitSources: true,
@@ -1806,9 +1812,11 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const updatedSettings = yield* wsConfig.client[WS_METHODS.serverUpdateSettings]({
-        patch: { sidebarAutoSettleOnMerge: true },
+        patch: { sidebarAutoSettleOnMerge: false },
+        sparseResult: true,
+        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
       }).pipe(Effect.orDie);
-      assert.isTrue(updatedSettings.sidebarAutoSettleOnMerge);
+      assert.isFalse(updatedSettings.sidebarAutoSettleOnMerge);
       const settingsEvent = yield* collectUntil(
         configQueue,
         (event) => event.type === "settingsUpdated",

@@ -761,7 +761,10 @@
     "packages/contracts/src/orchestrationV2ShellWire.test.ts",
     "packages/client-runtime/src/state/olderSettledThreads.test.ts",
     "packages/client-runtime/src/state/shellReducer.test.ts",
-    "packages/client-runtime/src/rpc/clientGroup.test.ts"
+    "packages/client-runtime/src/rpc/clientGroup.test.ts",
+    "packages/contracts/src/server.test.ts",
+    "packages/shared/src/keybindings.test.ts",
+    "packages/client-runtime/src/state/serverConfigProjection.test.ts"
   ],
   "links": [
     {
@@ -5793,6 +5796,17 @@
         "sync-fix-48467-group",
         "sync-fix-48467-ws",
         "sync-fix-48467-http"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48486",
+      "controls": [
+        "sync-fix-48486",
+        "sync-fix-48486-order",
+        "sync-fix-48486-reset",
+        "sync-fix-48486-replay",
+        "sync-fix-48486-web",
+        "sync-fix-48486-peer"
       ]
     }
   ]

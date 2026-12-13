@@ -1,3 +1,8 @@
+import {
+  KEYBINDINGS_DEFAULTS_DIGEST,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@cocode/shared/keybindings";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST, DEFAULT_SERVER_SETTINGS } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -4506,3 +4511,45 @@ it("[control:sync-fix-48480-wire] omits refresh details only on request", () => 
   const { refsDigest: _digest, ...status } = fullStatus;
   assert.deepEqual(Ws.vcsRefreshStatusForWire(status, true), { omitted: true });
 });
+
+it.effect(
+  "[control:sync-fix-48486-peer] sends complete settings and shortcuts when a peer has different defaults",
+  () =>
+    Effect.sync(() => {
+      const settings: ServerConfigStreamEvent = {
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings: DEFAULT_SERVER_SETTINGS },
+      };
+      const keys: ServerConfigStreamEvent = {
+        version: 1,
+        type: "keybindingsUpdated",
+        payload: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, issues: [] },
+      };
+      for (const digest of ["old", undefined]) {
+        const project = Ws.compactConfigEvent({
+          sparseSettings: true,
+          keybindingsOverridesOnly: true,
+          ...(digest === undefined
+            ? {}
+            : { settingsDefaultsDigest: digest, keybindingsDefaultsDigest: digest }),
+        });
+        assert.deepStrictEqual(project(settings), settings);
+        assert.deepStrictEqual(project(keys), keys);
+      }
+      const project = Ws.compactConfigEvent({
+        sparseSettings: true,
+        keybindingsOverridesOnly: true,
+        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
+        keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+      });
+      assert.deepStrictEqual(project(settings), {
+        ...settings,
+        payload: { settings: { ...DEFAULT_SERVER_SETTINGS, sparseWire: true } },
+      });
+      assert.deepStrictEqual(project(keys), {
+        ...keys,
+        payload: { keybindings: [], overridesOnly: true, issues: [] },
+      });
+    }),
+);

@@ -1,3 +1,8 @@
+import {
+  ServerSettingsUpdateResult,
+  DEFAULT_SERVER_SETTINGS,
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
+} from "./settings.ts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -168,4 +173,27 @@ describe("model capability profiles", () => {
     ]);
     expect(rebuilt[1]).toEqual(next[1]);
   });
+});
+
+const decodeSettingsFixture = Schema.decodeSync(ServerSettings);
+const codec = Schema.toCodecJson(ServerSettingsUpdateResult);
+const encode = Schema.encodeSync(codec);
+const decode = Schema.decodeUnknownSync(codec);
+it("[control:sync-fix-48486] restores defaults without recreating deleted project overrides", () => {
+  const projectSettingsOverrides = { project: { defaultAutoPull: true } };
+  const changed = decodeSettingsFixture({
+    defaultAutoPull: true,
+    projectSettingsOverrides,
+    projectAutoPullOverrides: {},
+  });
+  expect(SERVER_SETTINGS_DEFAULTS_DIGEST).toMatch(/^[a-f0-9]{16}$/);
+  const full = encode(changed);
+  const wire = encode({ ...changed, sparseWire: true });
+  expect(wire).toEqual({ defaultAutoPull: true, projectSettingsOverrides });
+  expect(decode(wire)).toEqual(decode(full));
+  expect(decode(full)).toEqual(changed);
+  const cleared = encode({ ...DEFAULT_SERVER_SETTINGS, sparseWire: true });
+  expect(cleared).toEqual({});
+  expect(decode(cleared)).toEqual(DEFAULT_SERVER_SETTINGS);
+  expect(() => decode({ defaultAutoPull: "false" })).toThrow();
 });

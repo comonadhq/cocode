@@ -30,7 +30,7 @@ import { RuntimeMode } from "./providerPolicy.ts";
 import { HostPressure } from "./resourceTelemetry.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ServerProviderUsageLimits, UsageLimitSourceSnapshots } from "./providerUsageLimits.ts";
-import { ServerSettings } from "./settings.ts";
+import { ServerSettings, ServerSettingsUpdateResult } from "./settings.ts";
 import { PublishedThemeWallpaperRevision } from "./themeWallpaper.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
@@ -986,12 +986,18 @@ export type ServerConfig = typeof ServerConfig.Type;
 /** The snapshot a client that asked for a compact encoding gets, as a `compactSnapshot` event. */
 export const CompactServerConfig = ServerConfig.mapFields((fields) => ({
   ...fields,
+  settings: ServerSettingsUpdateResult,
   modelCapabilityProfiles: Schema.optionalKey(ModelCapabilityProfiles),
+  keybindingsOverridesOnly: Schema.optionalKey(Schema.Literal(true)),
 }));
 export type CompactServerConfig = typeof CompactServerConfig.Type;
-
 export function expandCompactServerConfig(config: CompactServerConfig): ServerConfig {
-  const { modelCapabilityProfiles, providers, ...rest } = config;
+  const {
+    modelCapabilityProfiles,
+    keybindingsOverridesOnly: _overrides,
+    providers,
+    ...rest
+  } = config;
   return {
     ...rest,
     providers: expandProviderModelCapabilities(providers, modelCapabilityProfiles),
@@ -1018,15 +1024,22 @@ export const ServerUpsertKeybindingInput = Schema.Struct({
   command: KeybindingCommand,
   when: Schema.optional(KeybindingWhen),
   replace: Schema.optional(ServerUpsertKeybindingReplaceTarget),
+  overridesOnly: Schema.optionalKey(Schema.Boolean),
+  keybindingsDefaultsDigest: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ServerUpsertKeybindingInput = typeof ServerUpsertKeybindingInput.Type;
 
-export const ServerRemoveKeybindingInput = ServerUpsertKeybindingReplaceTarget;
+export const ServerRemoveKeybindingInput = Schema.Struct({
+  ...ServerUpsertKeybindingReplaceTarget.fields,
+  overridesOnly: Schema.optionalKey(Schema.Boolean),
+  keybindingsDefaultsDigest: Schema.optionalKey(TrimmedNonEmptyString),
+});
 export type ServerRemoveKeybindingInput = typeof ServerRemoveKeybindingInput.Type;
 
 export const ServerUpsertKeybindingResult = Schema.Struct({
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,
+  overridesOnly: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ServerUpsertKeybindingResult = typeof ServerUpsertKeybindingResult.Type;
 
@@ -1043,6 +1056,7 @@ export type ServerConfigUpdatedPayload = typeof ServerConfigUpdatedPayload.Type;
 export const ServerConfigKeybindingsUpdatedPayload = Schema.Struct({
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,
+  overridesOnly: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ServerConfigKeybindingsUpdatedPayload =
   typeof ServerConfigKeybindingsUpdatedPayload.Type;
@@ -1062,7 +1076,7 @@ export type ServerConfigProviderStatusDeltasPayload =
   typeof ServerConfigProviderStatusDeltasPayload.Type;
 
 export const ServerConfigSettingsUpdatedPayload = Schema.Struct({
-  settings: ServerSettings,
+  settings: ServerSettingsUpdateResult,
 });
 export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpdatedPayload.Type;
 
