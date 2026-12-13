@@ -3234,7 +3234,7 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
 
     it.effect.each([
       {
-        label: "settles an absorbed steer in place",
+        label: "[control:sync-fix-50434-steer] settles an absorbed steer in place",
         pendingReplyAfterSettle: false,
         keepBackgroundWork: false,
       },
@@ -3279,10 +3279,14 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
           content: { type: "text", text: "First answer." },
         });
         yield* send(usage);
+        const pending = session.hasPendingBackgroundWork;
+        if (pending === undefined) throw new Error("Missing Antigravity activity probe");
+        assert.isTrue(yield* pending);
         yield* opened.releaseSteer;
 
         if (!pendingReplyAfterSettle) {
           const run = yield* until((event) => event.type === "turn.terminal");
+          assert.isFalse(yield* pending);
           assert.deepEqual(steerEvents(run), [
             [steerId, "pending", false],
             [steerId, "completed", false],

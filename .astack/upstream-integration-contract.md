@@ -1109,3 +1109,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52428] Show standard ACP v2 subagents across registry agents.
 
 [criterion:SYNC-FIX-52163] Keep an Antigravity coordinator active while swarm workers progress.
+
+[criterion:SYNC-FIX-50434] Retain ACP sessions until all prompt calls settle.

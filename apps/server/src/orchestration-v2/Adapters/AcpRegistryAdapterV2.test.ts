@@ -1199,7 +1199,7 @@ describe("AcpRegistryAdapterV2", () => {
   });
 
   // regression: #21618 Claude Agent needs ACP v2 for native background lifecycle
-  it.effect("launches Claude Agent on ACP v2 unless its instance environment decides", () =>
+  it.effect("[control:sync-fix-50434-registry] honors Claude ACP version settings", () =>
     Effect.gen(function* () {
       const launchSwitch = Effect.fn("launchSwitch")(function* (
         config: Record<string, unknown>,
@@ -1273,10 +1273,9 @@ describe("AcpRegistryAdapterV2", () => {
         undefined,
         false,
       );
-      assert.isUndefined(
-        fallback.runtime.hasPendingBackgroundWork,
-        "an adapter without a continuation dispatcher must use ordinary prompt completion",
-      );
+      const pending = fallback.runtime.hasPendingBackgroundWork;
+      if (pending === undefined) throw new Error("Missing session activity without continuation");
+      assert.isFalse(yield* pending);
       yield* fallback.runtime.startTurn(fallback.turnInput(1));
       const completed = yield* fallback.until((event) => event.type === "turn.terminal");
       assert.isTrue(
