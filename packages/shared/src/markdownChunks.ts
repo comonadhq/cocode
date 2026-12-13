@@ -685,6 +685,12 @@ function splitTableCells(line: string): string[] {
   return cells.slice(cells[0] === "" ? 1 : 0, cells.at(-1) === "" ? -1 : cells.length);
 }
 
+const INLINE_HTML_SPANS = [
+  ["<!--", "-->"],
+  ["<?", "?>"],
+  ["<![CDATA[", "]]>"],
+] as const;
+
 /** Finds matching footnote references in body prose, skipping escapes, code spans, inline math, HTML tags and comments, and link destinations. */
 function extractFootnoteRefs(
   text: string,
@@ -696,7 +702,8 @@ function extractFootnoteRefs(
   // Scans that found no close mark where later ones would fail too, so no text is rescanned.
   let mathUnclosedUntil = -1;
   let texMathState: Pick<TableMathScanState, "parenFailedUntil" | "bracketFailedUntil"> | undefined;
-  let commentUnclosed = false;
+  const unclosedHtmlOpeners = new Set<string>();
+  let lastCloseAngle: number | undefined;
   // Unmatched `[`; a `](` without one is literal text, not the start of a destination.
   let openBrackets = 0;
   // The current line's leading `>` markers and indentation, tracked forward.
@@ -785,13 +792,21 @@ function extractFootnoteRefs(
         i = INLINE_HTML_TAG.lastIndex - 1;
         continue;
       }
-      if (!commentUnclosed && text.startsWith("<!--", i)) {
-        const close = text.indexOf("-->", i + 2);
+      const span = INLINE_HTML_SPANS.find(([open]) => text.startsWith(open, i));
+      if (span && !unclosedHtmlOpeners.has(span[0])) {
+        const close = text.indexOf(span[1], i + 2);
         if (close !== -1) {
-          i = close + 2;
+          i = close + span[1].length - 1;
           continue;
         }
-        commentUnclosed = true;
+        unclosedHtmlOpeners.add(span[0]);
+      }
+      if (!span && i < (lastCloseAngle ??= text.lastIndexOf(">"))) {
+        const end = matchStickyAt(TABLE_HTML_DECLARATION, text, i);
+        if (end !== -1) {
+          i = end - 1;
+          continue;
+        }
       }
     }
     if (ch === "[" && text[i + 1] !== "^") openBrackets++;

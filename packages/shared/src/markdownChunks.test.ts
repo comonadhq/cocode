@@ -394,14 +394,14 @@ describe("chunked Markdown footnotes", () => {
       expect(splitMarkdown(text, 100).footnotes?.chunkRefs.flat()).toEqual(["1"]);
     },
   );
-  it("collects footnote definitions and per-chunk references across pieces", () => {
+  it("[control:sync-fix-50830] collects footnote definitions and per-chunk references across pieces", () => {
     const paragraphs = Array.from(
       { length: 60 },
       (_, i) =>
         `Paragraph ${i}. ${"Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(2)}`,
     );
     const text = [
-      "A footnote reference.[^1] Escaped \\[^1], code `[^1]`, [link](https://example.com/[^1]).",
+      "A footnote reference.[^1] Escaped \\[^1], code `[^1]`, [link](https://example.com/[^1]), HTML <?x [^1] ?><![CDATA[ [^1] ]]><!X [^1]>.",
       "",
       ...paragraphs.slice(0, 35).flatMap((p) => [p, ""]),
       "Second ref[^note] and repeat[^1].",

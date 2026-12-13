@@ -569,3 +569,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53230] Preserve Windows paths in copied image descriptions.
 
 [criterion:SYNC-FIX-50796] Keep references after inline math at the start of a line.
+
+[criterion:SYNC-FIX-50830] Ignore footnote markers inside inline HTML declarations.
