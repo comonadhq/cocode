@@ -4213,6 +4213,10 @@
     {
       "criterion": "SYNC-FIX-52456",
       "controls": ["sync-fix-52456"]
+    },
+    {
+      "criterion": "SYNC-FIX-52922",
+      "controls": ["sync-fix-52922-bounded", "sync-fix-52922"]
     }
   ]
 }

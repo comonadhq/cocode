@@ -91,6 +91,30 @@ export function rememberComposerImageBytes(file: File, bytes: Uint8Array): void 
   composerImageFingerprints.set(file, `${second >>> 0}:${first >>> 0}`);
 }
 
+export async function composerFilesHaveSameBytes(left: File, right: File): Promise<boolean> {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  const chunkBytes = 1024 * 1024;
+  for (let start = 0; start < left.size; start += chunkBytes) {
+    const end = Math.min(start + chunkBytes, left.size);
+    const buffers = await Promise.all([
+      left.slice(start, end).arrayBuffer(),
+      right.slice(start, end).arrayBuffer(),
+    ]).catch((error: unknown) => {
+      if (error instanceof DOMException) return null;
+      throw error;
+    });
+    if (buffers === null) return false;
+    const leftBytes = new Uint8Array(buffers[0]);
+    const rightBytes = new Uint8Array(buffers[1]);
+    if (leftBytes.length !== end - start || rightBytes.length !== end - start) return false;
+    for (let index = 0; index < leftBytes.length; index++) {
+      if (leftBytes[index] !== rightBytes[index]) return false;
+    }
+  }
+  return true;
+}
+
 export async function readComposerImageBytes(file: File): Promise<void> {
   const bytes = await file.arrayBuffer().catch(() => null);
   if (bytes) rememberComposerImageBytes(file, new Uint8Array(bytes));
