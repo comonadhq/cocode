@@ -5054,6 +5054,10 @@
         "sync-fix-48506-newer",
         "sync-fix-48506-screens"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50815",
+      "controls": ["sync-fix-50815"]
     }
   ]
 }

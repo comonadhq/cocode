@@ -53,41 +53,36 @@ function isSettledTurnItemStatus(status: OrchestrationV2TurnItemStatus): boolean
   );
 }
 
+const previewGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function cutPreviewGraphemes(text: string, limit: number): string {
+  const boundaries = [0];
+  for (const { index, segment } of previewGraphemes.segment(text)) {
+    if (index + segment.length > limit) break;
+    boundaries.push(index + segment.length);
+  }
+  let end = boundaries.pop() ?? 0;
+  while (end > 0 && /^\p{M}/u.test(text.slice(end, end + 2))) end = boundaries.pop() ?? 0;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
+
 function compactSingleLinePreview(value: string, maxChars: number): string {
   let out = "";
   let pendingSpace = false;
-  let truncated = false;
-  for (let index = 0; index < value.length; index += 1) {
-    const ch = value.charAt(index);
+  for (const ch of value) {
     if (/\s/u.test(ch)) {
       if (out.length > 0) pendingSpace = true;
       continue;
     }
     if (pendingSpace) {
-      if (out.length >= maxChars) {
-        truncated = true;
-        break;
-      }
       out += " ";
       pendingSpace = false;
     }
-    if (out.length >= maxChars) {
-      truncated = true;
-      break;
-    }
     out += ch;
+    if (out.length > maxChars) break;
   }
-  if (!truncated) return out;
-  let end = Math.min(out.length, Math.max(0, maxChars - 1));
-  if (end > 0) {
-    const prev = out.charCodeAt(end - 1);
-    if (prev >= 0xd800 && prev <= 0xdbff) {
-      end -= 1;
-    }
-  }
-  return `${out.slice(0, end).trimEnd()}…`;
+  return out.length <= maxChars ? out : cutPreviewGraphemes(out, Math.max(0, maxChars - 1));
 }
-
 function compactReasoningPreview(value: string, maxChars: number): string {
   const headingMatch = /^\s*(\*\*[^*\r\n]+\*\*)[ \t]*\r?\n/.exec(value);
   if (headingMatch === null) return compactSingleLinePreview(value, maxChars);

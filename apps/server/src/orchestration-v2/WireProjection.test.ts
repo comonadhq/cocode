@@ -742,6 +742,24 @@ describe("compactItemBodies wire projection", () => {
     expect("resultOmitted" in detail).toBe(false);
   });
 
+  it("[control:sync-fix-50815] keeps flags, emoji and letter marks intact at the preview limit", () => {
+    for (const [prefixLength, cluster] of [
+      [197, "🇺🇸"],
+      [196, "👩‍💻"],
+      [198, "e\u0301"],
+      [198, "\u1000\u102b"],
+    ] as const) {
+      const graphemeCompacted = projectTurnItemForWire(
+        makeReasoning(`${"a".repeat(prefixLength)}${cluster}${"b".repeat(80)}`),
+        { compactItemBodies: true },
+      );
+      expect(graphemeCompacted).toMatchObject({
+        text: `${"a".repeat(prefixLength)}…`,
+        textOmitted: true,
+      });
+    }
+  });
+
   it("[control:sync-fix-48506-failed] preserves failed subagent error results in full across records, items, history, and live streams", () => {
     const failedError = `Unhandled rejection in worker:\n${"at frame() src/worker.ts:42\n".repeat(30)}`;
     const failedItem = makeSubagentItem({ status: "failed", result: failedError });
