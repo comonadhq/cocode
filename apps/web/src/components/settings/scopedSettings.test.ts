@@ -557,6 +557,17 @@ describe("scoped settings writes", () => {
       return { persistServer, stored: () => stored };
     };
 
+    const projectEditor = (host: ReturnType<typeof saving>, read: () => ServerSettings) => {
+      const write = createScopedSettingsWriter(read);
+      return (patch: ServerSettingsPatch) =>
+        write(
+          [environment("Server", { settings: read() })],
+          (current) => planScopedSettingsPatch(checkout, current, patch),
+          host.persistServer,
+          vi.fn(),
+        );
+    };
+
     // regression: #18426 rapid project saves rebuilt overrides from a copy that trailed them
     it("keeps every edit and reset while the client's copy trails its saves", async () => {
       let copy: ServerSettings = {
@@ -596,14 +607,7 @@ describe("scoped settings writes", () => {
       async (push) => {
         let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
         const host = saving(copy);
-        const write = createScopedSettingsWriter(() => copy);
-        const edit = (patch: ServerSettingsPatch) =>
-          write(
-            [environment("Server", { settings: copy })],
-            (current) => planScopedSettingsPatch(checkout, current, patch),
-            host.persistServer,
-            vi.fn(),
-          );
+        const edit = projectEditor(host, () => copy);
         await edit({ defaultAutoPull: true });
         const previous = host.stored();
         const persist = requirePresent(host.persistServer.getMockImplementation());
@@ -639,17 +643,70 @@ describe("scoped settings writes", () => {
       },
     );
 
+    it.each(["before a save", "during a save", "before a failed save"] as const)(
+      "[control:sync-fix-49923] keeps restored cleanup when the first push arrives %s",
+      async (arrival) => {
+        let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
+        const host = saving(copy);
+        const edit = projectEditor(host, () => copy);
+        await edit({ worktreeCleanup: { mode: "off" } });
+        const first = host.stored();
+        const restored = requirePresent(first.projectSettingsOverrides[projectId]);
+        if (arrival === "before a save") {
+          copy = first;
+        } else if (arrival === "during a save") {
+          const persist = requirePresent(host.persistServer.getMockImplementation());
+          host.persistServer.mockImplementationOnce((request) => {
+            copy = first;
+            return persist(request);
+          });
+        }
+        await edit({ worktreeCleanup: { mode: "custom", rules: { worktreeOnDelete: true } } });
+        if (arrival === "before a failed save") {
+          copy = first;
+          host.persistServer.mockRejectedValueOnce(new Error("Disconnected"));
+          expect(
+            (await edit({ defaultThreadEnvMode: "worktree" })).failedEnvironments,
+          ).toMatchObject([{ message: "Disconnected" }]);
+        }
+        await host.persistServer({
+          input: { patch: { projectSettingsOverrides: { [projectId]: restored } } },
+        });
+        copy = host.stored();
+        await edit({ defaultThreadEnvMode: "worktree" });
+        expect(host.stored().projectSettingsOverrides[projectId]).toEqual({
+          worktreeCleanup: { mode: "off" },
+          defaultThreadEnvMode: "worktree",
+        });
+      },
+    );
+
+    it("keeps later saves when a repeated response first comes back", async () => {
+      let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
+      const host = saving(copy);
+      const edit = projectEditor(host, () => copy);
+      await edit({ defaultAutoPull: true });
+      const first = host.stored();
+      await edit({ defaultAutoPull: false });
+      const second = host.stored();
+      await edit({ defaultAutoPull: true });
+      copy = first;
+      await edit({ removeAgentCreditsOnMerge: true });
+      await edit({ enableAgentBrowserAccess: true });
+      copy = second;
+      await edit({ defaultThreadEnvMode: "worktree" });
+      expect(host.stored().projectSettingsOverrides[projectId]).toEqual({
+        defaultAutoPull: true,
+        removeAgentCreditsOnMerge: true,
+        enableAgentBrowserAccess: true,
+        defaultThreadEnvMode: "worktree",
+      });
+    });
+
     it("plans from a copy that changed after the last save, and saves again after a failure", async () => {
       let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
       const host = saving(copy);
-      const write = createScopedSettingsWriter(() => copy);
-      const edit = (patch: ServerSettingsPatch) =>
-        write(
-          [environment("Server", { settings: copy })],
-          (current) => planScopedSettingsPatch(checkout, current, patch),
-          host.persistServer,
-          vi.fn(),
-        );
+      const edit = projectEditor(host, () => copy);
       host.persistServer.mockRejectedValueOnce(new Error("Disconnected"));
       expect((await edit({ defaultAutoPull: true })).failedEnvironments).toMatchObject([
         { message: "Disconnected" },

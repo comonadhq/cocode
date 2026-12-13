@@ -671,3 +671,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53237] Name search fields when the combobox has no visible label.
 
 [criterion:SYNC-FIX-49906] Preserve replacement downloads during question cancellation.
+
+[criterion:SYNC-FIX-49923] Respect project settings restored by another client.

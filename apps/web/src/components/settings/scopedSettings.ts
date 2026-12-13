@@ -624,6 +624,16 @@ export async function persistScopedSettingsPatch(
 
 const OWN_ECHO_LIMIT = 8;
 
+function pendingAfterPush(
+  pending: readonly ServerSettings[],
+  previous: ServerSettings | null,
+  copy: ServerSettings,
+) {
+  if (copy === previous) return pending;
+  const index = pending.findIndex((entry) => Equal.equals(entry, copy));
+  return index === -1 ? null : pending.slice(index + 1);
+}
+
 /**
  * Project overrides are whole entries built from this client's copy of the settings, and that
  * copy hears about a save only when the server pushes it back. So saves to one environment run
@@ -637,9 +647,8 @@ export function createScopedSettingsWriter(
   const responses = new Map<
     EnvironmentId,
     {
-      readonly settings: ServerSettings;
       readonly copy: ServerSettings;
-      readonly saved: readonly ServerSettings[];
+      readonly pending: readonly ServerSettings[];
     }
   >();
   return (
@@ -655,12 +664,13 @@ export function createScopedSettingsWriter(
         const save = (queues.get(environmentId) ?? Promise.resolve()).then(async () => {
           const copy = readSettings(environmentId);
           const response = responses.get(environmentId);
-          // A copy equal to one of our earlier responses is a delayed echo, older than the latest.
-          const isOwnEcho = (settings: ServerSettings) =>
-            response?.saved.some((saved) => Equal.equals(saved, settings)) === true;
-          const continues =
-            copy !== null && response !== undefined && (response.copy === copy || isOwnEcho(copy));
-          const settings = continues ? response.settings : copy;
+          const pending =
+            copy && response ? pendingAfterPush(response.pending, response.copy, copy) : null;
+          if (response && response.copy !== copy) {
+            if (copy && pending?.length) responses.set(environmentId, { copy, pending });
+            else responses.delete(environmentId);
+          }
+          const settings = pending?.at(-1) ?? copy;
           const replanned =
             settings === null ? null : plan(withSettings(environments, environmentId, settings));
           const write =
@@ -668,17 +678,12 @@ export function createScopedSettingsWriter(
           const result = await persistServer({ environmentId, input: { patch: write.patch } });
           const savedCopy = readSettings(environmentId);
           if (result._tag === "Success" && result.value !== undefined && savedCopy !== null) {
-            // A changed copy may be a newer remote push or the delayed echo of our previous save.
-            if (
-              savedCopy === copy ||
-              Equal.equals(savedCopy, settings) ||
-              Equal.equals(savedCopy, result.value) ||
-              isOwnEcho(savedCopy)
-            ) {
+            const expected = [...(pending ?? []), result.value];
+            const remaining = pendingAfterPush(expected, copy, savedCopy);
+            if (remaining !== null || Equal.equals(savedCopy, settings)) {
               responses.set(environmentId, {
-                settings: result.value,
                 copy: savedCopy,
-                saved: [...(continues ? response.saved : []), result.value].slice(-OWN_ECHO_LIMIT),
+                pending: (remaining ?? expected).slice(-OWN_ECHO_LIMIT),
               });
             } else {
               responses.delete(environmentId);
