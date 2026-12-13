@@ -1180,29 +1180,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
-  const visibleDraftSessionCount = useComposerDraftStore((store) => {
-    let count = 0;
-    for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
-      if (session.promotedTo != null) {
-        continue;
-      }
-      if (
-        draftTerminalLabel(session, draftTerminalLabels) === null &&
-        !composerDraftHasUserContent(store.draftsByThreadKey[draftKey])
-      ) {
-        continue;
-      }
-      if (
-        scopedProjectKeys !== null &&
-        !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
-      ) {
-        continue;
-      }
-      count += 1;
-    }
-    return count;
-  });
-
   const openProjectSettings = useStableCallback(
     (projectGroup: SidebarProjectSnapshot, projectRef?: ScopedProjectRef) => {
       if (isMobile) {
@@ -2101,6 +2078,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  const canShowEmptyState =
+    !isSearchingThreads &&
+    pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+      0 &&
+    (settledCount === 0 || scopedProjectGroups.length > 0);
+  const showEmptyState = useComposerDraftStore(
+    (store) =>
+      canShowEmptyState &&
+      !Object.entries(store.draftThreadsByThreadKey).some(
+        ([draftKey, session]) =>
+          session.promotedTo == null &&
+          (scopedProjectKeys === null ||
+            scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
+          (draftTerminalLabel(session, draftTerminalLabels) !== null ||
+            composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
+      ),
+  );
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
@@ -2197,26 +2191,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   }, [cancelThreadDrag, dragState, sidebarListItems]);
   // Only order, section, or draft changes need layout reads and motion.
-  const listMotionLayoutKey = [
-    sidebarListItemsKey,
-    visibleDraftSessionCount,
-    routeDraftIdForRows ?? "",
-  ].join("\0");
+  const listMotionLayoutKey = [sidebarListItemsKey, listedDraftIds.join("\n")].join("\0");
   const listMotionAnimate =
-    dragState === null && sidebarListItems.length + visibleDraftSessionCount > 0;
+    dragState === null && sidebarListItems.length + listedDraftIds.length > 0;
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
-  const shelfExpansionKey = [workingShelfExpanded, snoozedShelfExpanded, settledShelfExpanded].join(
-    ":",
-  );
-  const previousShelfExpansionKeyRef = useRef(shelfExpansionKey);
+  const shelfLayoutKey = [
+    workingShelfExpanded,
+    snoozedShelfExpanded,
+    settledShelfExpanded,
+    showEmptyState,
+  ].join(":");
+  const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
     shiftGuardRef.current?.update();
-    const shelvesUnchanged = previousShelfExpansionKeyRef.current === shelfExpansionKey;
-    previousShelfExpansionKeyRef.current = shelfExpansionKey;
+    const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
+    previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-  }, [listMotionPass, shelfExpansionKey]);
+  }, [listMotionPass, shelfLayoutKey]);
   const handleThreadDragMove = ({ delta }: DragMoveEvent) => {
     const carried = dragCarriedRef.current;
     if (!carried) return;
@@ -3496,14 +3489,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
-          {!isSearchingThreads &&
-          visibleDraftSessionCount === 0 &&
-          pinnedThreads.length +
-            activeThreads.length +
-            workingThreads.length +
-            snoozedThreads.length ===
-            0 &&
-          (settledCount === 0 || scopedProjectGroups.length > 0) ? (
+          {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {!shellsBootstrapped ? (
                 <span role="status">Loading threads</span>

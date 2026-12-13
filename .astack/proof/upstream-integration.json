@@ -9930,6 +9930,14 @@
     {
       "path": "packages/source-control-github/src/server/GitHubHttpClient.ts",
       "obligation": "SYNC-FIX-49935-SOCKET"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
+      "obligation": "SYNC-FIX-49935-SIDEBAR"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
+      "obligation": "SYNC-FIX-49935-SIDEBAR"
     }
   ],
   "domain": {
@@ -11054,7 +11062,8 @@
         "SYNC-FIX-50503",
         "SYNC-FIX-48474",
         "SYNC-FIX-48483-WAKE",
-        "SYNC-FIX-49935-SOCKET"
+        "SYNC-FIX-49935-SOCKET",
+        "SYNC-FIX-49935-SIDEBAR"
       ]
     }
   },

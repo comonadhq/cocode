@@ -15,8 +15,10 @@ function editsText(event: KeyboardEvent) {
 
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
+  const listTop = list.offsetTop;
   for (const child of list.children) {
-    if (child instanceof HTMLElement) tops.set(child, child.offsetTop);
+    if (child instanceof HTMLElement)
+      tops.set(child, child.offsetTop + (child.offsetParent === list ? listTop : 0));
   }
   return tops;
 }

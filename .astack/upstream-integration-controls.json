@@ -785,7 +785,8 @@
     "apps/server/src/peer/PeerThreadRelay.test.ts",
     "apps/server/src/guest/http.test.ts",
     "apps/server/src/guest/GuestShareService.test.ts",
-    "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx"
+    "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
+    "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts"
   ],
   "links": [
     {
@@ -5951,6 +5952,10 @@
     {
       "criterion": "SYNC-FIX-49935-SOCKET",
       "controls": ["sync-fix-49935-socket"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-SIDEBAR",
+      "controls": ["sync-fix-49935-sidebar"]
     }
   ]
 }
