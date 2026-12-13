@@ -488,7 +488,8 @@
     "apps/web/src/components/files/office/word-text.test.ts",
     "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
     "apps/web/src/components/files/office/sheet-cells.test.ts",
-    "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts"
+    "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+    "packages/provider-muse/src/server/textGeneration.test.ts"
   ],
   "links": [
     {
@@ -3446,6 +3447,10 @@
     {
       "criterion": "SYNC-FIX-50837",
       "controls": ["sync-fix-50837"]
+    },
+    {
+      "criterion": "SYNC-FIX-50992",
+      "controls": ["sync-fix-50992-muse", "sync-fix-50992-fallback", "sync-fix-50992"]
     }
   ]
 }

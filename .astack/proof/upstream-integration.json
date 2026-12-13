@@ -6770,6 +6770,26 @@
     {
       "path": "apps/web/src/components/files/office/sheet-cells.ts",
       "obligation": "SYNC-FIX-53112"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/textGeneration.ts",
+      "obligation": "SYNC-FIX-50992"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGeneration.ts",
+      "obligation": "SYNC-FIX-50992"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationOperations.ts",
+      "obligation": "SYNC-FIX-50992"
+    },
+    {
+      "path": "packages/provider-muse/src/server/textGeneration.test.ts",
+      "obligation": "SYNC-FIX-50992"
+    },
+    {
+      "path": "packages/provider-muse/src/server/textGeneration.ts",
+      "obligation": "SYNC-FIX-50992"
     }
   ],
   "domain": {
@@ -7415,7 +7435,8 @@
         "SYNC-FIX-53063",
         "SYNC-FIX-53112",
         "SYNC-FIX-53111",
-        "SYNC-FIX-50837"
+        "SYNC-FIX-50837",
+        "SYNC-FIX-50992"
       ]
     }
   },
