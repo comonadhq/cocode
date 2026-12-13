@@ -504,6 +504,47 @@ export function buildDiffReviewComment(input: {
   };
 }
 
+function findDiffExcerpt(lines: ReadonlyArray<DiffReviewLine>, excerpt: string, nearIndex: number) {
+  const quoted = excerpt.split("\n").filter((line) => !line.startsWith("@@"));
+  if (quoted.length === 0 || quoted.length > lines.length) return null;
+  const matchesAt = (index: number) =>
+    quoted.every((text, offset) => {
+      const line = lines[index + offset];
+      return line !== undefined && `${getDiffChangeMarker(line.change)}${line.content}` === text;
+    });
+  const last = lines.length - quoted.length;
+  const center = Math.max(0, Math.min(nearIndex, last));
+  for (let distance = 0; distance <= Math.max(center, last - center); distance += 1) {
+    const left = center - distance;
+    if (left >= 0 && matchesAt(left))
+      return { startIndex: left, endIndex: left + quoted.length - 1 };
+    const right = center + distance;
+    if (distance > 0 && right <= last && matchesAt(right))
+      return { startIndex: right, endIndex: right + quoted.length - 1 };
+  }
+  return null;
+}
+
+export function relocateDiffReviewComment(
+  fileDiff: FileDiffMetadata,
+  comment: ReviewCommentContext,
+): ReviewCommentContext | null {
+  const rows = buildDiffReviewLines(fileDiff, !fileDiff.isPartial);
+  const found = findDiffExcerpt(rows, comment.diff, comment.startIndex);
+  if (!found) return null;
+  const first = rows[found.startIndex];
+  const last = rows[found.endIndex];
+  if (!first || !last) return null;
+  const start = getDiffReviewSelectionPoint(first);
+  const end = getDiffReviewSelectionPoint(last);
+  if (!start || !end) return null;
+  return buildDiffReviewComment({
+    ...comment,
+    fileDiff,
+    range: { start: start.lineNumber, side: start.side, end: end.lineNumber, endSide: end.side },
+  });
+}
+
 export function buildReviewCommentRenderablePatch(comment: ReviewCommentContext): string {
   if ((comment.fenceLanguage ?? "diff") !== "diff" || comment.sectionId.startsWith("file:")) {
     return "";

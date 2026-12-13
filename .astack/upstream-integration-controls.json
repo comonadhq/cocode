@@ -417,7 +417,8 @@
     "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
     "packages/client-runtime/src/pullRequestQuery.test.ts",
     "packages/client-runtime/src/state/pullRequests.test.ts",
-    "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx"
+    "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx",
+    "apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx"
   ],
   "links": [
     {
@@ -2585,6 +2586,10 @@
     {
       "criterion": "SYNC-FIX-52924",
       "controls": ["sync-fix-52924"]
+    },
+    {
+      "criterion": "SYNC-FIX-51340",
+      "controls": ["sync-fix-51340"]
     }
   ]
 }
