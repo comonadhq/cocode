@@ -1293,3 +1293,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53814] Match the requested base before opening or drafting a pull request.
 
 [criterion:SYNC-FIX-51894] Separate requested pull request credits from implementation metadata.
+
+[criterion:SYNC-FIX-47720] Identify the GitHub account when a repository cannot be read.

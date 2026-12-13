@@ -517,7 +517,10 @@
     "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
     "packages/source-control-gitcafe/src/shared/definition.test.ts",
     "apps/server/src/pullRequest/PullRequestWatchService.test.ts",
-    "packages/provider-core/src/server/textGenerationPrompts.test.ts"
+    "packages/provider-core/src/server/textGenerationPrompts.test.ts",
+    "packages/source-control-github/src/server/GitHubCredentials.test.ts",
+    "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
+    "packages/source-control-github/src/server/GitHubRest.test.ts"
   ],
   "links": [
     {
@@ -3680,6 +3683,15 @@
     {
       "criterion": "SYNC-FIX-51894",
       "controls": ["sync-fix-51894"]
+    },
+    {
+      "criterion": "SYNC-FIX-47720",
+      "controls": [
+        "sync-fix-47720",
+        "sync-fix-47720-graphql",
+        "sync-fix-47720-visible",
+        "sync-fix-47720-rest"
+      ]
     }
   ]
 }

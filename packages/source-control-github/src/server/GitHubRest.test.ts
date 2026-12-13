@@ -57,6 +57,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
             host,
             token: Redacted.make(tokens[0]!),
             source: "gh" as const,
+            account: "work",
             fingerprint: `${host}:${tokens[0]}`,
           };
         }),
@@ -225,6 +226,9 @@ describe("GitHubRest", () => {
         process: {
           run: (input) => {
             expect(input.command).toBe("gh");
+            if (input.args[0] === "config" && input.args[2] === "user") {
+              return Effect.succeed(TestSourceControlHost.processOutput("bilal\n"));
+            }
             if (input.args[0] === "config") {
               expect(input.args).toEqual(["config", "get", "http_unix_socket"]);
               return Effect.succeed(TestSourceControlHost.processOutput(`${socketPath}\n`));
@@ -513,6 +517,29 @@ describe("GitHubRest", () => {
       expect(error).toMatchObject({ _tag: "GitHubApiRateLimitError", retryAt: NOW + 60_000 });
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "[control:sync-fix-47720-rest] a missing repository names the account that made the request",
+    () => {
+      const { layer, invalidations } = harness(() =>
+        json({ message: "Not Found" }, { status: 404 }),
+      );
+      return Effect.gen(function* () {
+        const api = yield* GitHubRest.GitHubRest;
+        const error = yield* Effect.flip(
+          api.rest({ host: "github.com", operation: "read", path: "repos/acme/web" }),
+        );
+        expect(error).toMatchObject({
+          _tag: "GitHubApiNotFoundError",
+          credential: "gh",
+          account: "work",
+        });
+        expect(error.message).toContain("Settings → Source control & issues");
+        expect(error.message).not.toContain("first");
+        expect(invalidations()).toBe(0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("drops a refused token so the next request asks the source again", () => {
     const { layer, requests, invalidations } = harness((request) =>

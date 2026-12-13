@@ -7038,6 +7038,34 @@
     {
       "path": "packages/provider-core/src/server/textGenerationPrompts.test.ts",
       "obligation": "SYNC-FIX-51894"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubCredentials.test.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubCredentials.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubRequestPolicy.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubRest.test.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
+      "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubGraphQlClient.ts",
+      "obligation": "SYNC-FIX-47720"
     }
   ],
   "domain": {
@@ -7730,7 +7758,8 @@
         "SYNC-FIX-52308",
         "SYNC-FIX-52376",
         "SYNC-FIX-53814",
-        "SYNC-FIX-51894"
+        "SYNC-FIX-51894",
+        "SYNC-FIX-47720"
       ]
     }
   },
