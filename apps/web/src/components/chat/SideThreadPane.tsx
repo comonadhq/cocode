@@ -44,7 +44,7 @@ import {
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
 } from "../../threadRoutes";
-import { useOpenThreadFamily } from "../../hooks/useOpenThreadFamily";
+import { useOpenThreadFamily, useThreadLoadFailure } from "../../hooks/useOpenThreadFamily";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadPopout } from "../../threadPopoutStore";
 import { textDirection } from "../../textDirection";
@@ -166,6 +166,11 @@ export default function SideThreadPane(props: {
     unlistedThreadDetail: unlistedDetail,
     draftThreadExists: false,
   });
+  const loadFailure = useThreadLoadFailure(
+    shell === null ? threadRef : null,
+    renderState,
+    unlistedDetail.error,
+  );
   const projection = useQuietThreadProjection(threadRef)?.projection;
   const providers = useEnvironmentProviders().get(parentRef.environmentId);
   const thread = shell ?? projection?.thread ?? null;
@@ -435,9 +440,11 @@ export default function SideThreadPane(props: {
         <p className="p-3 text-xs text-muted-foreground">
           {isSideChat ? "This side chat was deleted." : "This thread is no longer available."}
         </p>
-      ) : renderState === "loading" && thread === null ? null : poppedOut ? (
+      ) : poppedOut ? (
         <PoppedOutThreadState threadRef={threadRef} />
-      ) : (
+      ) : loadFailure !== null && thread === null ? (
+        <p className="p-3 text-xs text-muted-foreground">Could not load this thread</p>
+      ) : (renderState === "loading" || renderState === "failed") && thread === null ? null : (
         <BackgroundThreadContext value>
           <ComposerHandleContext value={null}>
             <ChatView

@@ -18,7 +18,7 @@ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
-import { useOpenThreadFamily } from "../hooks/useOpenThreadFamily";
+import { useOpenThreadFamily, useThreadLoadFailure } from "../hooks/useOpenThreadFamily";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
@@ -121,6 +121,12 @@ export function ThreadRouteView({
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
   });
+  const loadFailure = useThreadLoadFailure(
+    unlistedThreadRef,
+    renderState,
+    unlistedThreadDetail.error,
+  );
+
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !bootstrapComplete) {
@@ -190,6 +196,17 @@ export function ThreadRouteView({
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
+  } else if (loadFailure !== null && !poppedOut) {
+    view = (
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>Could not load this thread</T>
+          </EmptyTitle>
+          <EmptyDescription>{loadFailure}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   } else if (offShellBlocked) {
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {

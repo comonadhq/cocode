@@ -1615,3 +1615,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53431] Open links on known app origins as thread routes.
 
 [criterion:SYNC-FIX-54101] Open a workflow run from a relative chat link.
+
+[criterion:SYNC-FIX-49924] Show a load failure when an older thread is unavailable.

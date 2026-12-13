@@ -605,7 +605,8 @@
     "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx",
     "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
     "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
-    "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx"
+    "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
+    "apps/web/src/threadRoutes.test.ts"
   ],
   "links": [
     {
@@ -4477,6 +4478,10 @@
     {
       "criterion": "SYNC-FIX-54101",
       "controls": ["sync-fix-54101"]
+    },
+    {
+      "criterion": "SYNC-FIX-49924",
+      "controls": ["sync-fix-49924"]
     }
   ]
 }

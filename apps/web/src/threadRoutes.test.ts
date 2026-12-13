@@ -115,7 +115,7 @@ describe("threadRoutes", () => {
     ).toBe("unreachable");
   });
 
-  it("opens an unlisted server thread once its detail arrives, without waiting for the shell", () => {
+  it("[control:sync-fix-49924] opens an unlisted server thread once its detail arrives, without waiting for the shell", () => {
     const route = {
       bootstrapComplete: isThreadRouteSnapshotAuthoritative("live"),
       serverThreadExists: false,
@@ -143,11 +143,20 @@ describe("threadRoutes", () => {
         ...route,
         unlistedThreadDetail: {
           ...EMPTY_ENVIRONMENT_THREAD_STATE,
+          error: Option.some("Connection interrupted"),
+        },
+      }),
+    ).toBe("failed");
+    expect(
+      resolveThreadRouteRenderState({
+        ...route,
+        unlistedThreadDetail: {
+          ...EMPTY_ENVIRONMENT_THREAD_STATE,
           status: "synchronizing",
           error: Option.some("Connection interrupted"),
         },
       }),
-    ).toBe("loading");
+    ).toBe("failed");
     expect(
       resolveThreadRouteRenderState({
         ...route,

@@ -8030,6 +8030,14 @@
     {
       "path": "packages/shared/src/workflowRunLinks.ts",
       "obligation": "SYNC-FIX-54101"
+    },
+    {
+      "path": "apps/web/src/threadRoutes.test.ts",
+      "obligation": "SYNC-FIX-49924"
+    },
+    {
+      "path": "apps/web/src/threadRoutes.ts",
+      "obligation": "SYNC-FIX-49924"
     }
   ],
   "domain": {
@@ -8883,7 +8891,8 @@
         "SYNC-FIX-52333",
         "SYNC-FIX-53366",
         "SYNC-FIX-53431",
-        "SYNC-FIX-54101"
+        "SYNC-FIX-54101",
+        "SYNC-FIX-49924"
       ]
     }
   },
