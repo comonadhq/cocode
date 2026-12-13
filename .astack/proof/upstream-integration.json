@@ -8130,6 +8130,10 @@
     {
       "path": "apps/web/src/components/settings/MicrophoneTest.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
