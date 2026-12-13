@@ -1377,3 +1377,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50749] Continue the latest run of a fresh schedule.
 
 [criterion:SYNC-FIX-50969] Preserve the manual conversation after a schedule starts fresh.
+
+[criterion:SYNC-FIX-52386] Return the prompt only for a named task in the schedule list.

@@ -3801,7 +3801,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       );
 
     it.effect(
-      "filters scheduled tasks by exact task and project without returning a webhook URL",
+      "[control:sync-fix-52386] filters scheduled tasks by exact task and project without returning a webhook URL",
       () =>
         Effect.gen(function* () {
           const upserted = yield* Ref.make(0);
@@ -3820,7 +3820,20 @@ describe("OrchestratorMcpService provider resolution", () => {
           const exact = { projectId, scheduledTaskId: visible.id };
           const otherProject = { projectId, scheduledTaskId: elsewhere.id };
 
+          const all = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
+          assert.deepEqual(
+            all.tasks.map(({ scheduledTaskId, ...summary }) => [
+              scheduledTaskId,
+              Object.hasOwn(summary, "prompt"),
+              summary.webhookUrl,
+            ]),
+            [
+              [visible.id, false, undefined],
+              [higherModes.id, false, undefined],
+            ],
+          );
           const listed = yield* mcp.listScheduledTasks(supervisedClient, exact);
+          assert.equal(listed.tasks[0]?.prompt, visible.prompt);
           assert.deepEqual(
             listed.tasks.map((summary) => [
               summary.scheduledTaskId,
