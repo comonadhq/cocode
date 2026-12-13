@@ -633,6 +633,7 @@ export type ResourceTelemetrySnapshot = typeof ResourceTelemetrySnapshot.Type;
 export const ResourceTelemetryHistoryInput = Schema.Struct({
   windowMs: NonNegativeInt,
   bucketMs: NonNegativeInt,
+  sinceTimestamp: Schema.optional(NonNegativeInt),
 });
 export type ResourceTelemetryHistoryInput = typeof ResourceTelemetryHistoryInput.Type;
 
@@ -679,6 +680,7 @@ export const ResourceTelemetryHistory = Schema.Struct({
   buckets: Schema.Array(ResourceTelemetryHistoryBucket),
   topProcesses: Schema.Array(ResourceTelemetryProcessSummary),
   health: ResourceTelemetryHealth,
+  incremental: Schema.optional(Schema.Boolean),
 });
 export type ResourceTelemetryHistory = typeof ResourceTelemetryHistory.Type;
 

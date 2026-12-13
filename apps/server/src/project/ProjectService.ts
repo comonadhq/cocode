@@ -197,6 +197,7 @@ export class ProjectService extends Context.Service<
     readonly listShells: (options?: {
       readonly projectIds?: ReadonlyArray<ProjectId>;
     }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectOperationError>;
+    readonly topologyRevision: Effect.Effect<number>;
   }
 >()("cocode/project/ProjectService") {}
 
@@ -223,6 +224,7 @@ export const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const projectLocks = yield* KeyedLock.make<ProjectId>();
   const workspaceLocks = yield* KeyedLock.make<string>();
+  let topologyRevision = 0;
 
   const toProject = (
     row: ProjectStore.ProjectRow,
@@ -453,14 +455,28 @@ export const make = Effect.gen(function* () {
         now,
       });
       if (Result.isSuccess(planned)) {
-        const { receipt } = yield* eventSink.commitProjectCommand({
-          commandId: command.commandId,
-          projectId,
-          commandType: command.type,
-          acceptedAt: now,
-          event: planned.success,
-          ...(beforeCommit === undefined ? {} : { beforeCommit }),
-        });
+        const { receipt } = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const committedCommand = yield* eventSink.commitProjectCommand({
+              commandId: command.commandId,
+              projectId,
+              commandType: command.type,
+              acceptedAt: now,
+              event: planned.success,
+              ...(beforeCommit === undefined ? {} : { beforeCommit }),
+            });
+            if (
+              committedCommand.committed &&
+              (planned.success.type === "project.created" ||
+                planned.success.type === "project.deleted" ||
+                planned.success.payload.workspaceRoot !== undefined ||
+                planned.success.payload.trackedFolders !== undefined)
+            ) {
+              topologyRevision += 1;
+            }
+            return committedCommand;
+          }),
+        );
         return { receipt };
       }
       const receipt = yield* eventSink.commitRejectedProjectCommand({
@@ -1034,6 +1050,7 @@ export const make = Effect.gen(function* () {
     listPage,
     getShell,
     listShells,
+    topologyRevision: Effect.sync(() => topologyRevision),
   });
 });
 

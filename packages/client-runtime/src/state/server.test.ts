@@ -6,6 +6,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ServerSelfUpdateError,
   ProviderInstanceId,
+  UsageDay,
+  type UsageSummary,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -17,6 +19,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -58,6 +61,9 @@ import {
   nudgeReconnectDuringUpdateRestart,
   resolveServerConfigValue,
   resolveServerWelcomeState,
+  diagnosticsHistorySinceTimestamp,
+  hydrateUsageSummary,
+  mergeIncrementalDiagnosticsBuckets,
   resolveServerUpdateProgressResult,
   serverUpdateStateAtom,
   validateServerUpdateReadyEvent,
@@ -1352,3 +1358,111 @@ it.effect("stops host resource reads after the last visible reader unmounts", ()
     expect(calls.resources).toBe(2);
   }),
 );
+describe("resource telemetry history", () => {
+  it("requests full history after a read with no retained samples so recovered samples backfill", () => {
+    const lastBucketStartMs = Date.parse("2026-06-17T12:00:50.000Z");
+    const previous = (retainedSampleCount: number) =>
+      Option.some({
+        windowMs: 60_000,
+        bucketMs: 10_000,
+        retainedSampleCount,
+        buckets: [{ startedAt: DateTime.makeUnsafe(lastBucketStartMs) }],
+      });
+    expect(diagnosticsHistorySinceTimestamp(previous(0), {})).toBeUndefined();
+    expect(diagnosticsHistorySinceTimestamp(previous(3), {})).toBe(lastBucketStartMs);
+  });
+
+  it("rejects incremental merge when windowStartMs cuts through a retained bucket without replacement", () => {
+    const baseMs = Date.parse("2026-06-17T12:00:00.000Z");
+    const bucket = (startOffsetMs: number, endOffsetMs: number, avgCpuPercent: number) => ({
+      startedAt: DateTime.makeUnsafe(baseMs + startOffsetMs),
+      endedAt: DateTime.makeUnsafe(baseMs + endOffsetMs),
+      avgCpuPercent,
+    });
+    const merged = mergeIncrementalDiagnosticsBuckets(
+      Option.some({
+        windowMs: 30_000,
+        bucketMs: 10_000,
+        buckets: [bucket(0, 10_000, 10), bucket(10_000, 20_000, 50), bucket(20_000, 30_000, 30)],
+      }),
+      {
+        readAt: DateTime.makeUnsafe(baseMs + 42_000),
+        windowMs: 30_000,
+        bucketMs: 10_000,
+        incremental: true,
+        buckets: [
+          bucket(20_000, 30_000, 30),
+          bucket(30_000, 40_000, 40),
+          bucket(40_000, 42_000, 42),
+        ],
+      },
+    );
+    expect(merged).toBeNull();
+  });
+});
+
+describe("usage summary revision deduplication", () => {
+  it("hydrateUsageSummary reuses cached buckets only when notModified matches base.revision", () => {
+    const bucket: UsageSummary["buckets"][number] = {
+      day: UsageDay.make("2026-08-01"),
+      provider: "claude",
+      model: "claude-fable-5",
+      totals: {
+        uncachedInputTokens: 10,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 5,
+        reasoningTokens: 0,
+      },
+      costUsd: 0.01,
+      cacheSavingsUsd: 0,
+      costSource: "modelPriced",
+      records: 1,
+      unpricedRecords: 0,
+      sessions: 1,
+    };
+    const base: UsageSummary = {
+      contractVersion: 6,
+      readAt: "2026-08-01T10:00:00.000Z",
+      timeZone: "UTC",
+      sinceDay: UsageDay.make("2026-08-01"),
+      untilDay: UsageDay.make("2026-08-01"),
+      buckets: [bucket],
+      sources: [],
+      pricing: {
+        status: "fresh",
+        source: "litellm",
+        fetchedAt: "2026-08-01T09:00:00.000Z",
+        knownModels: 1,
+      },
+      scanDurationMs: 10,
+      revision: "rev-2",
+    };
+
+    const matched = hydrateUsageSummary(
+      { ...base, buckets: [], revision: "rev-2", notModified: true },
+      base,
+    );
+    expect(matched.buckets).toEqual([bucket]);
+    expect(matched.notModified).toBeUndefined();
+
+    const mismatchedReply: UsageSummary = {
+      ...base,
+      buckets: [],
+      revision: "rev-1",
+      notModified: true,
+    };
+    expect(hydrateUsageSummary(mismatchedReply, base)).toBe(mismatchedReply);
+
+    expect(hydrateUsageSummary(mismatchedReply, null)).toBe(mismatchedReply);
+    const { revision: _ignoredRevision, ...baseWithoutRevision } = base;
+    const missingRevisionReply: UsageSummary = {
+      ...baseWithoutRevision,
+      buckets: [],
+      notModified: true,
+    };
+    expect(hydrateUsageSummary(missingRevisionReply, baseWithoutRevision)).toBe(
+      missingRevisionReply,
+    );
+  });
+});

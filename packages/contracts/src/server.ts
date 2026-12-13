@@ -917,6 +917,7 @@ export type ServerProcessDiagnosticsResult = typeof ServerProcessDiagnosticsResu
 export const ServerProcessResourceHistoryInput = Schema.Struct({
   windowMs: NonNegativeInt,
   bucketMs: NonNegativeInt,
+  sinceTimestamp: Schema.optional(NonNegativeInt),
 });
 export type ServerProcessResourceHistoryInput = typeof ServerProcessResourceHistoryInput.Type;
 
@@ -974,6 +975,7 @@ export const ServerProcessResourceHistoryResult = Schema.Struct({
       message: TrimmedNonEmptyString,
     }),
   ),
+  incremental: Schema.optional(Schema.Boolean),
 });
 export type ServerProcessResourceHistoryResult = typeof ServerProcessResourceHistoryResult.Type;
 

@@ -33,6 +33,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type PullRequestRef,
+  type PullRequestRefreshSignal,
+  type PullRequestSubscribeRefreshesInput,
   type PullRequestSummary,
   type ReviewDiffPreviewInput,
   type ServerConfig as ServerConfigType,
@@ -104,7 +106,7 @@ const CLIENT_WIRE_CEILINGS = {
   "ws-client-acks-per-50-chunks": 12,
   "ws-client-ack-payload-bytes-per-50-chunks": 350,
   "thread-visit-dispatches-per-60s-stream": 7,
-  "pr-unrelated-refresh-refetches": 3,
+  "pr-unrelated-refresh-refetches": 0,
 } as const;
 
 const CLIENT_WIRE_REPORT_PATH_ENV = "COCODE_CLIENT_WIRE_BENCHMARK_REPORT_PATH";
@@ -888,7 +890,7 @@ const measureClientStreamAcks = Effect.fn("WireEfficiency.measureClientStreamAck
   );
   yield* Fiber.join(readyFiber);
 
-  const received = yield* Queue.unbounded<number>();
+  const received = yield* Queue.unbounded<PullRequestRefreshSignal>();
   const streamFiber = yield* session.client[WS_METHODS.pullRequestsSubscribeRefreshes]({}).pipe(
     Stream.runForEach((value) => Queue.offer(received, value)),
     Effect.forkChild,
@@ -1011,7 +1013,8 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
   const prNumbers = [101, 102, 103, 104] as const;
   const readsByNumber = new Map<number, number>(prNumbers.map((n) => [n, 0]));
   const pr101Refreshed = yield* Deferred.make<void>();
-  const refreshQueue = yield* Queue.unbounded<number>();
+  const refreshQueue = yield* Queue.unbounded<PullRequestRefreshSignal>();
+  let subscribedWithScoped = false;
 
   const makeSummary = (number: number): PullRequestSummary => ({
     provider: SourceControlProviderKind.make("github"),
@@ -1037,7 +1040,10 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
         }
         return makeSummary(input.number);
       }),
-    [WS_METHODS.pullRequestsSubscribeRefreshes]: () => Stream.fromQueue(refreshQueue),
+    [WS_METHODS.pullRequestsSubscribeRefreshes]: (input: PullRequestSubscribeRefreshesInput) => {
+      subscribedWithScoped = input.scoped === true;
+      return Stream.fromQueue(refreshQueue);
+    },
   });
 
   const { runtime, registry } = yield* makeRpcRuntime(client);
@@ -1056,7 +1062,22 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
     expect(readsByNumber.get(number)).toBe(1);
   }
 
-  yield* Queue.offer(refreshQueue, 1);
+  yield* Queue.offer(
+    refreshQueue,
+    subscribedWithScoped
+      ? {
+          revision: 1,
+          streamId: "wire-efficiency-stream",
+          scope: {
+            projectId: PROJECT_ID,
+            projectIds: [PROJECT_ID],
+            repositories: [{ host: "github.com", repository: "cocode/cocode" }],
+            reference: requirePresent(refs[0]),
+          },
+          reason: "mutation",
+        }
+      : 1,
+  );
 
   yield* Deferred.await(pr101Refreshed);
   yield* Effect.yieldNow;

@@ -9,6 +9,7 @@ import { usageLimitsShowUsedAtom } from "../state/preferences";
 import { environmentPresentations } from "../state/presentation";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
+import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
 import { createWidgetTheme } from "./widgetTheme";
 
 // Isolate quota changes from the much busier thread/config presentation stream.
@@ -22,7 +23,7 @@ const snapshotAtom = Atom.make((get) =>
   ),
 ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
 
-export function SubscriptionUsageCoordinator() {
+function SubscriptionUsagePublisher() {
   const {
     themeMode,
     themeAppearance,
@@ -55,4 +56,9 @@ export function SubscriptionUsageCoordinator() {
     androidAppearance,
   ]);
   return null;
+}
+
+export function SubscriptionUsageCoordinator() {
+  const installed = useSubscriptionUsageWidgetInstalled();
+  return installed ? <SubscriptionUsagePublisher /> : null;
 }

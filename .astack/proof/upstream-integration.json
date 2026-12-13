@@ -9730,6 +9730,78 @@
     {
       "path": "packages/client-runtime/src/state/preview.ts",
       "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/mobile/src/widgets/SubscriptionUsageCoordinator.test.tsx",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageWidgetGate.test.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageWidgetGate.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageWidgetPresence.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/widgets/useSubscriptionUsage.test.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/widgets/useSubscriptionUsage.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/diagnostics/ProcessResourceMonitor.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/Model.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/ResourceTelemetry.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/ResourceTelemetryHistory.test.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/ResourceTelemetryHistory.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.test.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.activity.browser.test.tsx",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestDetail.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/web/src/state/pullRequests.ts",
+      "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "packages/contracts/src/usage.ts",
+      "obligation": "SYNC-FIX-48507"
     }
   ],
   "domain": {
@@ -10844,7 +10916,8 @@
         "SYNC-FIX-53062-ASK",
         "SYNC-FIX-53062-BIND",
         "SYNC-FIX-53062-SESSION",
-        "SYNC-FIX-48443"
+        "SYNC-FIX-48443",
+        "SYNC-FIX-48507"
       ]
     }
   },

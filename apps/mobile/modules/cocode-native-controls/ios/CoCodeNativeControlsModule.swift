@@ -4,6 +4,7 @@ import Photos
 import Security
 import UIKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 @ExpoModule("CoCodeNativeControls")
 public final class CoCodeNativeControlsModule: Module {
@@ -168,6 +169,17 @@ public final class CoCodeNativeControlsModule: Module {
     }
     AsyncFunction("saveVideoToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .video, promise: promise)
+    }
+
+    AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in
+      WidgetCenter.shared.getCurrentConfigurations { result in
+        switch result {
+        case .success(let infos):
+          promise.resolve(infos.contains { $0.kind == kind || $0.kind.hasSuffix(".\(kind)") })
+        case .failure:
+          promise.resolve(true)
+        }
+      }
     }
   }
 

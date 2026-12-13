@@ -2137,3 +2137,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-SESSION] Install each concurrent provider session once.
 
 [criterion:SYNC-FIX-48443] Defer inactive device, preview and thread reads.
+
+[criterion:SYNC-FIX-48507] Scope pull request refreshes and send changed usage and diagnostics.

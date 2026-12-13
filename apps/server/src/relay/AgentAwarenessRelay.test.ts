@@ -340,6 +340,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
       listPage: unused,
       getShell: unused,
       listShells: unused,
+      topologyRevision: Effect.succeed(0),
       getById: () => Ref.get(currentProject).pipe(Effect.asSome),
     }),
     Effect.provide(
