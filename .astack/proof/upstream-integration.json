@@ -5694,6 +5694,10 @@
     {
       "path": "packages/shared/src/promptLinks.ts",
       "obligation": "SYNC-FIX-50019"
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "obligation": "SYNC-FIX-52925"
     }
   ],
   "domain": {

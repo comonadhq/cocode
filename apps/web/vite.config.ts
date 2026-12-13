@@ -111,6 +111,7 @@ const browserTestProject = {
       "vite-plus/test/browser",
       "@base-ui/react/autocomplete",
       "@cocode/shared > css-tree",
+      "@cocode/shared > remark-math",
       "@effect/vitest",
       "@pierre/diffs/ssr",
       "effect/testing",
