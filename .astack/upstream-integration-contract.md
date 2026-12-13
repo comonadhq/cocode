@@ -2057,3 +2057,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50339] Sample fast successful routine spans only in local trace files.
 
 [criterion:SYNC-FIX-31540] Send browser guidance only to sessions with preview tools.
+
+[criterion:SYNC-FIX-53642] Route Codex app styling requests to the theme tools.

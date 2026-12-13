@@ -729,7 +729,8 @@
     "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx",
     "apps/web/src/components/settings/themeInspector.browser.test.ts",
     "apps/server/src/observability/BrowserTraceCollector.test.ts",
-    "packages/provider-core/src/server/orchestrationInstructions.test.ts"
+    "packages/provider-core/src/server/orchestrationInstructions.test.ts",
+    "apps/server/src/provider/CodexDeveloperInstructions.test.ts"
   ],
   "links": [
     {
@@ -5593,6 +5594,10 @@
         "sync-fix-31540-pi",
         "sync-fix-31540-claude"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53642",
+      "controls": ["sync-fix-53642"]
     }
   ]
 }

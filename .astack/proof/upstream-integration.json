@@ -9298,6 +9298,14 @@
     {
       "path": "packages/provider-pi/src/server/mcpInjection.ts",
       "obligation": "SYNC-FIX-31540"
+    },
+    {
+      "path": "apps/server/src/provider/CodexDeveloperInstructions.test.ts",
+      "obligation": "SYNC-FIX-53642"
+    },
+    {
+      "path": "apps/server/src/provider/CodexDeveloperInstructions.ts",
+      "obligation": "SYNC-FIX-53642"
     }
   ],
   "domain": {
@@ -10372,7 +10380,8 @@
         "SYNC-FIX-52542",
         "SYNC-FIX-53375",
         "SYNC-FIX-50339",
-        "SYNC-FIX-31540"
+        "SYNC-FIX-31540",
+        "SYNC-FIX-53642"
       ]
     }
   },
