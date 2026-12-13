@@ -1891,3 +1891,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53425] Start a line on vertical tabs and form feeds.
 
 [criterion:SYNC-FIX-45690] Read container I/O pressure before host pressure.
+
+[criterion:SYNC-FIX-53733] Keep Windows drive discovery across sample deadlines.

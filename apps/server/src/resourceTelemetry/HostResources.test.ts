@@ -418,6 +418,50 @@ describe("HostResources.layer", () => {
     ),
   );
 
+  it.effect("[control:sync-fix-53733] a slow Windows drive list reaches the next sample", () =>
+    Effect.gen(function* () {
+      setup();
+      const started = yield* Deferred.make<void>();
+      const output = yield* Deferred.make<string>();
+      let launches = 0;
+      const winLayer = HostResources.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({}),
+            Layer.succeed(HostProcess.Platform, "win32"),
+            Layer.succeed(HostProcess.Environment, { SystemRoot: "D:\\WinSys" }),
+            NativeTelemetryClient.layerTest(),
+            layerConfig,
+            Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({
+              string: () =>
+                Effect.gen(function* () {
+                  launches++;
+                  yield* Deferred.succeed(started, undefined);
+                  return yield* Deferred.await(output);
+                }),
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const resources = yield* HostResources.HostResources;
+        const first = yield* Effect.forkChild(resources.read);
+        yield* TestClock.adjust("200 millis");
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("2 seconds");
+        expect((yield* Fiber.join(first)).disks).toBeUndefined();
+        yield* Deferred.succeed(output, "C:\\\tSystem\r\nD:\\\tWork\r\n");
+        yield* TestClock.adjust("5 seconds");
+        const next = yield* read;
+        expect(next.disks?.map(({ mount, label }) => [mount, label])).toEqual([
+          ["C:\\", "System"],
+          ["D:\\", "Work"],
+        ]);
+        expect(launches).toBe(1);
+      }).pipe(Effect.provide(winLayer));
+    }),
+  );
+
   it.effect("runs Windows PowerShell by absolute system path when discovering fixed drives", () =>
     Effect.gen(function* () {
       setup();
