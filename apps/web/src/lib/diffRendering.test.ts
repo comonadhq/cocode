@@ -106,21 +106,26 @@ describe("getRenderablePatch", () => {
     ["  const x = 1;\t", "\tconst x=1;", 0, 0],
     ["const x = 1;", "const x = 2;", 1, 1],
     ["const x = 1;", "const x = 1;\n", 1, 0],
-  ])("filters whitespace in %j to %j", (before, after, additions, deletions) => {
-    const patch = [
-      "diff --git a/example.ts b/example.ts",
-      "--- a/example.ts",
-      "+++ b/example.ts",
-      `@@ -1 +1,${after.split("\n").length} @@`,
-      `-${before}`,
-      ...after.split("\n").map((line) => `+${line}`),
-      "",
-    ].join("\n");
-    const filtered = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
-    expect(filtered?.kind).toBe("files");
-    if (filtered?.kind !== "files") return;
-    expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
-  });
+    ["const x = 1;", "const\u00a0x = 1;", 1, 1],
+    ["const x = 1;", "\ufeffconst x = 1;", 1, 1],
+  ])(
+    "[control:sync-fix-53183] filters whitespace in %j to %j",
+    (before, after, additions, deletions) => {
+      const patch = [
+        "diff --git a/example.ts b/example.ts",
+        "--- a/example.ts",
+        "+++ b/example.ts",
+        `@@ -1 +1,${after.split("\n").length} @@`,
+        `-${before}`,
+        ...after.split("\n").map((line) => `+${line}`),
+        "",
+      ].join("\n");
+      const filtered = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
+      expect(filtered?.kind).toBe("files");
+      if (filtered?.kind !== "files") return;
+      expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
+    },
+  );
 
   it("[control:sync-diff-50392] keeps a pure insertion where git placed it when hiding whitespace", () => {
     const patch = [

@@ -81,6 +81,8 @@ interface RenderablePatchOptions {
   compactPartialHunkOffsets?: boolean;
 }
 
+const GIT_IGNORED_WHITESPACE = /[ \t\r\n]/g;
+
 function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
   let splitDelta = 0;
   let unifiedDelta = 0;
@@ -94,11 +96,11 @@ function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
     }
     const oldContents = file.deletionLines
       .slice(hunk.deletionLineIndex, hunk.deletionLineIndex + hunk.deletionCount)
-      .map((line) => `${line.replace(/\s/g, "")}\n`)
+      .map((line) => `${line.replace(GIT_IGNORED_WHITESPACE, "")}\n`)
       .join("");
     const newContents = file.additionLines
       .slice(hunk.additionLineIndex, hunk.additionLineIndex + hunk.additionCount)
-      .map((line) => `${line.replace(/\s/g, "")}\n`)
+      .map((line) => `${line.replace(GIT_IGNORED_WHITESPACE, "")}\n`)
       .join("");
     const filtered = parseDiffFromFile(
       { name: file.name, contents: oldContents },

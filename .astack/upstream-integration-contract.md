@@ -1855,3 +1855,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52481] Open diff files by their exact paths.
 
 [criterion:SYNC-FIX-52517] Stop partial review reads at the patch limit.
+
+[criterion:SYNC-FIX-53183] Retain Unicode changes when hiding whitespace.
