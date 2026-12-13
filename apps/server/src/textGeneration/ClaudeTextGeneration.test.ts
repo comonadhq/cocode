@@ -1,6 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ClaudeSettings, ProviderInstanceId } from "@cocode/contracts";
+import {
+  ClaudeSettings,
+  DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
+  ProviderInstanceId,
+} from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { createModelSelection } from "@cocode/shared/model";
 import * as Effect from "effect/Effect";
@@ -20,6 +24,7 @@ import {
 import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@cocode/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
+import { buildTranscriptionPostProcessingPrompt } from "./TranscriptionPostProcessing.ts";
 import { writeFakeCli } from "@cocode/provider-testing/fakeCli";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -65,6 +70,7 @@ function withFakeClaudeEnv<A, E, R>(
     settingsMustEqual?: string;
     expectedTools?: string;
     stdinMustContain?: string;
+    stdinMustNotContain?: string;
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
@@ -93,6 +99,7 @@ function withFakeClaudeEnv<A, E, R>(
       COCODE_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
       COCODE_FAKE_CLAUDE_SETTINGS_MUST_EQUAL: input.settingsMustEqual,
       COCODE_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
+      COCODE_FAKE_CLAUDE_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain,
       COCODE_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       COCODE_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       COCODE_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
@@ -321,6 +328,37 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
                 '"Reconnect failures after restart because the session state does not recover"',
               ),
             );
+          }),
+      ),
+  );
+
+  it.effect(
+    "[control:sync-fix-53616-claude] does not ask for a JSON object in voice cleanup when the schema enforces it",
+    () =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({
+            structured_output: { transcription: "Did anything cause this reboot?" },
+          }),
+          argsMustContain: "--json-schema",
+          stdinMustContain: "did anything cause this reboot",
+          stdinMustNotContain: "Return only a JSON object",
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+              cwd: process.cwd(),
+              prompt: buildTranscriptionPostProcessingPrompt(
+                DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
+                "did anything cause this reboot",
+                { text: "", selection: { start: 0, end: 0 } },
+              ),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            });
+            expect(generated.transcription).toBe("Did anything cause this reboot?");
           }),
       ),
   );

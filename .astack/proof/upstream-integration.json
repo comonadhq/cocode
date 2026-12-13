@@ -8366,6 +8366,30 @@
     {
       "path": "apps/web/src/speech/pcmResampler.ts",
       "obligation": "SYNC-FIX-52677"
+    },
+    {
+      "path": "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+      "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
+      "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "apps/server/src/textGeneration/TranscriptionPostProcessing.ts",
+      "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "apps/server/src/textGeneration/testing/ClaudeTextGeneration.fixture.mjs",
+      "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "evals/voice-cleanup/cases.ts",
+      "obligation": "SYNC-FIX-53616"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationOperations.test.ts",
+      "obligation": "SYNC-FIX-53616"
     }
   ],
   "domain": {
@@ -9263,7 +9287,8 @@
         "SYNC-FIX-53920",
         "SYNC-FIX-49993-VIEW",
         "SYNC-FIX-51628-VIEW",
-        "SYNC-FIX-52677"
+        "SYNC-FIX-52677",
+        "SYNC-FIX-53616"
       ]
     }
   },

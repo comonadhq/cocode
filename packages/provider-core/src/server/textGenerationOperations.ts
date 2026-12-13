@@ -63,6 +63,9 @@ export const normalizeSharedContextProposal = (
       }
     : candidate;
 
+const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
+  'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
 export type Operation = keyof ProviderTextGeneration;
 
 export interface Request<S extends Schema.Top> {
@@ -161,7 +164,10 @@ export const generatedThreadTitle = (raw: string) => {
 export function fromRunner(
   name: string,
   runner: Runner,
-  options?: { readonly timesResponse?: boolean },
+  options?: {
+    readonly timesResponse?: boolean;
+    readonly enforcesOutputSchema?: boolean;
+  },
 ): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
     ? runner
@@ -260,7 +266,9 @@ export function fromRunner(
       return yield* run({
         operation: "generateTranscriptionPostProcessing",
         cwd: input.cwd,
-        prompt: input.prompt,
+        prompt: options?.enforcesOutputSchema
+          ? input.prompt
+          : `${input.prompt}\n\n${TRANSCRIPTION_JSON_REPLY_INSTRUCTION}`,
         outputSchema: TranscriptionPostProcessingOutput,
         modelSelection: input.modelSelection,
       });

@@ -127,3 +127,27 @@ describe("generateSharedContextProposals", () => {
       }),
   );
 });
+
+it.effect(
+  "[control:sync-fix-53616] asks for JSON only when the provider needs a text instruction",
+  () =>
+    Effect.gen(function* () {
+      const prompts: string[] = [];
+      const runner: Runner = (request) => {
+        prompts.push(request.prompt);
+        return decodeJsonReply(request, "Fixture", '{"transcription":"Hello."}');
+      };
+      for (const enforcesOutputSchema of [false, true]) {
+        const result = yield* fromRunner("Fixture", runner, {
+          enforcesOutputSchema,
+        }).generateTranscriptionPostProcessing({
+          cwd: "/",
+          prompt: "Clean the transcript.",
+          modelSelection: { instanceId: ProviderInstanceId.make("fixture"), model: "fixture" },
+        });
+        expect(result).toEqual({ transcription: "Hello." });
+      }
+      expect(prompts[0]).toContain('Return only a JSON object with a single "transcription"');
+      expect(prompts[1]).toBe("Clean the transcript.");
+    }),
+);

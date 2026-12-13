@@ -634,7 +634,9 @@
     "apps/desktop/scripts/electron-launcher.test.mjs",
     "apps/desktop/src/app/DesktopClerk.test.ts",
     "apps/web/src/components/ThreadRouteView.browser.test.tsx",
-    "apps/web/src/speech/pcmResampler.test.ts"
+    "apps/web/src/speech/pcmResampler.test.ts",
+    "packages/provider-core/src/server/textGenerationOperations.test.ts",
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts"
   ],
   "links": [
     {
@@ -4706,6 +4708,10 @@
     {
       "criterion": "SYNC-FIX-52677",
       "controls": ["sync-fix-52677"]
+    },
+    {
+      "criterion": "SYNC-FIX-53616",
+      "controls": ["sync-fix-53616", "int-claude-text-routing", "sync-fix-53616-claude"]
     }
   ]
 }
