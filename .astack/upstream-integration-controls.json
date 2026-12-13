@@ -3110,6 +3110,15 @@
     {
       "criterion": "SYNC-FIX-53369",
       "controls": ["sync-fix-53369"]
+    },
+    {
+      "criterion": "SYNC-FIX-50153",
+      "controls": [
+        "sync-fix-50153",
+        "sync-fix-50153-unshipped",
+        "sync-fix-50153-staged",
+        "sync-fix-50153-other"
+      ]
     }
   ]
 }

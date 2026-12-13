@@ -1063,3 +1063,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54052] Capture the checkpoint when a turn fails.
 
 [criterion:SYNC-FIX-53369] Reject later messages after an empty worktree launch fails.
+
+[criterion:SYNC-FIX-50153] Remove merged task folders with nested Git links.
