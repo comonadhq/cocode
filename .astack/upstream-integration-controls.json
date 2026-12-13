@@ -721,7 +721,8 @@
     "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
     "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
     "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx",
-    "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx"
+    "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx",
+    "apps/web/src/browser/useBrowserViewportResize.browser.test.tsx"
   ],
   "links": [
     {
@@ -5512,6 +5513,10 @@
     {
       "criterion": "SYNC-FIX-51336",
       "controls": ["sync-fix-51336"]
+    },
+    {
+      "criterion": "SYNC-FIX-51342",
+      "controls": ["sync-fix-51342"]
     }
   ]
 }
