@@ -1184,6 +1184,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         settings,
         entry,
         entry.instanceId === selectedInstanceId ? selectedModelForPicker : null,
+        { keepHiddenSelection: true },
       ),
     );
   }

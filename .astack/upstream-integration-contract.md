@@ -1715,3 +1715,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48472] Load earlier replies with the history page on compatible clients.
 
 [criterion:SYNC-FIX-50456] Explain limits for ChatGPT connections and keep links with their provider.
+
+[criterion:SYNC-FIX-52773] Retain the saved hidden model when a thread has started.

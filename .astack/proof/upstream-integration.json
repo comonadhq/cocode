@@ -8430,6 +8430,22 @@
     {
       "path": "packages/client-runtime/src/state/threadHistoryMerge.ts",
       "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSelection.browser.test.tsx",
+      "obligation": "SYNC-FIX-52773"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSelection.ts",
+      "obligation": "SYNC-FIX-52773"
+    },
+    {
+      "path": "apps/web/src/modelSelection.test.ts",
+      "obligation": "SYNC-FIX-52773"
+    },
+    {
+      "path": "apps/web/src/modelSelection.ts",
+      "obligation": "SYNC-FIX-52773"
     }
   ],
   "domain": {
@@ -9333,7 +9349,8 @@
         "SYNC-FIX-53155",
         "SYNC-FIX-52134",
         "SYNC-FIX-48472",
-        "SYNC-FIX-50456"
+        "SYNC-FIX-50456",
+        "SYNC-FIX-52773"
       ]
     }
   },

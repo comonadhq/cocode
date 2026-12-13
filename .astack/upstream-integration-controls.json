@@ -640,7 +640,9 @@
     "packages/client-runtime/src/state/threadStream.test.ts",
     "packages/client-runtime/src/state/boundedThreadSnapshotHttp.test.ts",
     "apps/server/src/orchestration-v2/threadHistoryPaging.test.ts",
-    "apps/server/src/orchestration-v2/http.test.ts"
+    "apps/server/src/orchestration-v2/http.test.ts",
+    "apps/web/src/modelSelection.test.ts",
+    "apps/web/src/components/chat/useComposerSelection.browser.test.tsx"
   ],
   "links": [
     {
@@ -4753,6 +4755,10 @@
     {
       "criterion": "SYNC-FIX-50456",
       "controls": ["sync-fix-50456"]
+    },
+    {
+      "criterion": "SYNC-FIX-52773",
+      "controls": ["sync-fix-52773", "sync-fix-52773-picker"]
     }
   ]
 }
