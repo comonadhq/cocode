@@ -4,6 +4,7 @@ import {
   IMAGE_ATTACHMENT_MAX_EDGE,
 } from "@cocode/client-runtime/image-attachment-size";
 
+import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@cocode/shared/imageDimensions";
 import { loadHeicDecoder } from "./heicDecoder";
 import {
   createCanvas,
@@ -489,6 +490,17 @@ async function fitImageFileToMaxEdge(
   }
 }
 
+async function isDecodableImage(file: File): Promise<boolean> {
+  try {
+    const header = new Uint8Array(await file.slice(0, IMAGE_DIMENSIONS_HEADER_BYTES).arrayBuffer());
+    if (readImageDimensions(header) || typeof createImageBitmap !== "function") return true;
+    (await createImageBitmap(file)).close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function compressImageToByteLimit(
   file: File,
   maxBytes: number,
@@ -499,7 +511,9 @@ export async function compressImageToByteLimit(
     return { ok: true, file: fitted.file, recompressed: true, imageSize: fitted.imageSize };
   }
   if (!fitted && file.size <= maxBytes) {
-    return { ok: true, file, recompressed: false };
+    return (await isDecodableImage(file))
+      ? { ok: true, file, recompressed: false }
+      : { ok: false, reason: "unreadable" };
   }
   if ((options?.sourceSizeBytes ?? file.size) > MAX_COMPRESSIBLE_SOURCE_BYTES) {
     return { ok: false, reason: "too-large" };

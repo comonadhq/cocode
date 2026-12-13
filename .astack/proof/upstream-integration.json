@@ -7658,6 +7658,18 @@
     {
       "path": "apps/web/src/components/contextChipParts.browser.test.tsx",
       "obligation": "SYNC-FIX-53032"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImageFit.ts",
+      "obligation": "SYNC-FIX-53677"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.test.ts",
+      "obligation": "SYNC-FIX-53677"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.ts",
+      "obligation": "SYNC-FIX-53677"
     }
   ],
   "domain": {
@@ -8455,7 +8467,8 @@
         "SYNC-FIX-53878",
         "SYNC-FIX-52015",
         "SYNC-FIX-52092",
-        "SYNC-FIX-53032"
+        "SYNC-FIX-53032",
+        "SYNC-FIX-53677"
       ]
     }
   },

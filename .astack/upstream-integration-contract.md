@@ -1503,3 +1503,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52092] Protect images still in preparation from prompt links.
 
 [criterion:SYNC-FIX-53032] Keep SVG upload status when the preview fails.
+
+[criterion:SYNC-FIX-53677] Reject image attachments that cannot decode.

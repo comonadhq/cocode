@@ -578,7 +578,8 @@
     "apps/web/src/lib/discardComposerDraft.test.ts",
     "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
     "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
-    "apps/web/src/components/contextChipParts.browser.test.tsx"
+    "apps/web/src/components/contextChipParts.browser.test.tsx",
+    "apps/web/src/lib/imageCompression.test.ts"
   ],
   "links": [
     {
@@ -4203,6 +4204,10 @@
     {
       "criterion": "SYNC-FIX-53032",
       "controls": ["sync-fix-53032", "sync-fix-53032-remote"]
+    },
+    {
+      "criterion": "SYNC-FIX-53677",
+      "controls": ["sync-fix-53677", "sync-fix-53677-mobile"]
     }
   ]
 }
