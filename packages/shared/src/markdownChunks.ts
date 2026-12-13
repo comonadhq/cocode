@@ -25,6 +25,7 @@ const LIST_ITEM = /^( {0,3}(?:[-*+]|\d{1,9}[.)]))([ \t]+|(?=\r?$))/;
 const NESTED_LIST_MARKER = /([-*+]|\d{1,9}[.)])([ \t]+|(?=\r?$))/gy;
 const BLOCK_QUOTE = /^ {0,3}>/;
 const INLINE_MATH_LINE = /^ {0,3}(\${2,})[^$\r\n].*?(?<!\$)\1(?!\$)(?=[ \t]*[^ \t\r\n])/;
+const INLINE_MATH_CLOSE = /(?:^|[^\\$]|\\\$)(?:\\\\)*\${2,}(?!\$)[ \t]*[^ \t\r\n]/;
 const DISPLAY_MATH_OPEN = /^ {0,3}\$\$/;
 // CommonMark HTML blocks of types 1-5 and display math run past blank lines until their closer.
 const SPANNING_BLOCKS: ReadonlyArray<readonly [open: RegExp, close: RegExp]> = [
@@ -685,6 +686,24 @@ const INLINE_HTML_SPANS = [
   ["<![CDATA[", "]]>"],
 ] as const;
 
+function indexDollarMathClosers(text: string, singleLine: boolean): ReadonlyMap<number, number> {
+  const closers = new Map<number, number>();
+  const previousRuns = new Map<number, number>();
+  for (const { 0: marker, index } of text.matchAll(/\r\n?|\n|`|:\/\/|\\[^\r\n`:]|\$+/g)) {
+    if (marker[0] === "$") {
+      const previous = previousRuns.get(marker.length);
+      if (previous !== undefined) closers.set(previous, index);
+      previousRuns.set(marker.length, index);
+    } else if (marker[0] === "\r" || marker[0] === "\n") {
+      if (singleLine) previousRuns.clear();
+      else previousRuns.delete(1);
+    } else if (marker[0] !== "\\") {
+      previousRuns.clear();
+    }
+  }
+  return closers;
+}
+
 /** Finds matching footnote references in body prose, skipping escapes, code spans, inline math, HTML tags and comments, and link destinations. */
 function extractFootnoteRefs(
   text: string,
@@ -695,7 +714,7 @@ function extractFootnoteRefs(
   if (!text.includes("[^")) return [];
   const refs: string[] = [];
   // Scans that found no close mark where later ones would fail too, so no text is rescanned.
-  let mathUnclosedUntil = -1;
+  let dollarMathClosers: ReadonlyMap<number, number> | undefined;
   let texMathState: Pick<TableMathScanState, "parenFailedUntil" | "bracketFailedUntil"> | undefined;
   const unclosedHtmlOpeners = new Set<string>();
   let lastCloseAngle: number | undefined;
@@ -754,33 +773,23 @@ function extractFootnoteRefs(
       else i += ticks - 1;
       continue;
     }
-    if (math && ch === "$" && text[i + 1] !== "$" && i >= mathUnclosedUntil) {
-      const next = text[i + 1];
-      if (next !== undefined && next !== " " && next !== "\t" && next !== "\n") {
-        let j = i + 1;
-        let closed = -1;
-        while (j < text.length && text[j] !== "\n") {
-          if (text[j] === "\\") {
-            j += 2;
-            continue;
-          }
-          if (
-            text[j] === "$" &&
-            text[j + 1] !== "$" &&
-            text[j - 1] !== " " &&
-            text[j - 1] !== "\t"
-          ) {
-            closed = j;
-            break;
-          }
-          j++;
+    if (math && ch === "$") {
+      let run = 1;
+      while (text[i + run] === "$") run++;
+      const next = text[i + run];
+      const openWhitespace = next === " " || next === "\t" || next === ",";
+      if (next !== "\r" && next !== "\n" && (run > 1 || !openWhitespace)) {
+        dollarMathClosers ??= indexDollarMathClosers(text, tableCell);
+        const closer = dollarMathClosers.get(i);
+        if (
+          closer !== undefined &&
+          isDollarMathCloser(text[closer - 1], text[closer + run], openWhitespace)
+        ) {
+          i = closer;
         }
-        if (closed !== -1) {
-          i = closed;
-          continue;
-        }
-        mathUnclosedUntil = j;
       }
+      i += run - 1;
+      continue;
     }
     if (ch === "<") {
       INLINE_HTML_TAG.lastIndex = i;
@@ -889,6 +898,7 @@ function splitMarkdownBlocks(
   let closes: ((line: string) => boolean) | null = null;
   let ambiguousHtml = false;
   let blockIndent = 0;
+  let displayMathStart = -1;
   let afterBlankLine = false;
   let definitionEnd = -1;
   let pendingDefinitions: ReturnType<typeof readLinkDefinitions> | undefined;
@@ -1015,7 +1025,16 @@ function splitMarkdownBlocks(
     let setextHeading = false;
 
     if (closes !== null) {
+      if (blank) displayMathStart = -1;
       if (closes(continued)) {
+        if (displayMathStart >= 0 && isBodyLine !== null && INLINE_MATH_CLOSE.test(continued)) {
+          for (let i = displayMathStart; i <= lineIndex; i++) {
+            const candidate = sourceLines[i];
+            if (candidate !== undefined && !BLANK_LINE.test(candidate))
+              isBodyLine[i] = ATX_HEADING.test(candidate) ? 2 : 1;
+          }
+        }
+        displayMathStart = -1;
         closes = null;
         blockIndent = 0;
         closedBlock = true;
@@ -1260,6 +1279,10 @@ function splitMarkdownBlocks(
             (FENCE_OPEN.test(line) && (dedented || /^ ?[`~]/.test(line))) ||
             TEXT_SPANNING_BLOCKS.some(([open]) => open.test(line));
           closes = closer ?? null;
+          displayMathStart =
+            !indentedCode && !listCloser && closes !== null && DISPLAY_MATH_OPEN.test(line)
+              ? lineIndex
+              : -1;
           closedBlock = closer === null;
           if (
             closer === null ||

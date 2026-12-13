@@ -583,3 +583,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50955] Use the file preview math setting to find footnotes.
 
 [criterion:SYNC-FIX-50751] Ignore footnote markers inside TeX expressions in prose.
+
+[criterion:SYNC-FIX-50894] Keep references that follow multiline inline math.

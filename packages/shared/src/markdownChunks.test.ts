@@ -542,6 +542,15 @@ describe("chunked Markdown footnotes", () => {
       expect(splitMarkdown(text, 100, { math }).footnotes?.chunkRefs.flat()).toEqual(refs);
     },
   );
+  it("[control:sync-fix-50894] finds footnotes after a double-dollar opener whose closing line carries text", () => {
+    const filler = "filler paragraph text.\n\n".repeat(10);
+    const notes = "[^1]: note\n[^2]: hidden\n";
+    const inline = `${filler}$$x[^2]\ny$$ z[^1]\n\n${filler}${notes}`;
+    expect(splitMarkdown(inline, 100).footnotes?.chunkRefs.flat()).toEqual(["1"]);
+    const code = `${filler}$$x\n\n    [^2]\n\n$$ z\n\nSee[^1].\n\n${filler}${notes}`;
+    expect(splitMarkdown(code, 100).footnotes?.chunkRefs.flat()).toEqual(["1"]);
+  });
+
   it("keeps task list offsets exact when footnote seed prefix is prepended", () => {
     const filler = Array.from({ length: 40 }, (_, i) => `Section ${i} ${"x".repeat(120)}`).join(
       "\n\n",
