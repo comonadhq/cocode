@@ -697,7 +697,8 @@
     "apps/web/src/components/promptLinks/NewThreadLinkView.browser.test.tsx",
     "apps/web/src/components/BranchToolbar.logic.test.ts",
     "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx",
-    "apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx"
+    "apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx",
+    "apps/web/src/components/settings/toolsSettings.logic.test.ts"
   ],
   "links": [
     {
@@ -5267,6 +5268,10 @@
     {
       "criterion": "SYNC-FIX-50152",
       "controls": ["sync-fix-50152"]
+    },
+    {
+      "criterion": "SYNC-FIX-52128",
+      "controls": ["sync-fix-52128"]
     }
   ]
 }

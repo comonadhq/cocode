@@ -1,5 +1,6 @@
 import {
   ProviderDriverKind,
+  suggestMcpServerName,
   type AgentMcpServer,
   type McpGatewayServer,
   type McpServerConfig,
@@ -17,6 +18,35 @@ import {
 } from "./toolsSettings.logic";
 
 describe("toolsSettings.logic", () => {
+  it("[control:sync-fix-52128] recognizes numbered imports after truncation and reserved names only at the same address", () => {
+    const transport = {
+      type: "http",
+      url: "https://tracker.example/mcp",
+      headers: [],
+    } satisfies McpServerConfig["transport"];
+    const saved = { enabled: true, transport };
+    const server = (name: string): AgentMcpServer => ({
+      name,
+      transport,
+      valuesToEnter: [],
+      dropped: [],
+      sources: [],
+    });
+    for (const name of ["a".repeat(60), "cocode", "cocode-direct"]) {
+      const first = suggestMcpServerName(name, new Set());
+      const imported = suggestMcpServerName(name, new Set([first]));
+      expect(isAgentMcpServerInCoCode(server(name), { [imported]: saved }), name).toBe(true);
+      expect(
+        isAgentMcpServerInCoCode(server(name), {
+          [imported]: { ...saved, transport: { ...transport, url: "https://other.example/mcp" } },
+        }),
+      ).toBe(false);
+    }
+    expect(isAgentMcpServerInCoCode(server("docs"), { "docs-01": saved, "docs-1": saved })).toBe(
+      false,
+    );
+  });
+
   it("groups and orders gateway servers by sign-in state and availability", () => {
     const servers: ReadonlyArray<McpGatewayServer> = [
       {

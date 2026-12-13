@@ -8974,6 +8974,14 @@
     {
       "path": "apps/web/src/components/ProjectScriptsControl.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/toolsSettings.logic.test.ts",
+      "obligation": "SYNC-FIX-52128"
+    },
+    {
+      "path": "apps/web/src/components/settings/toolsSettings.logic.ts",
+      "obligation": "SYNC-FIX-52128"
     }
   ],
   "domain": {
@@ -9977,7 +9985,8 @@
         "SYNC-FIX-53458",
         "SYNC-FIX-51172",
         "SYNC-FIX-54093",
-        "SYNC-FIX-50152"
+        "SYNC-FIX-50152",
+        "SYNC-FIX-52128"
       ]
     }
   },
