@@ -1408,7 +1408,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               Effect.suspend(() => {
                 item.flushScheduled = false;
                 // Gemini sends an empty text part on tool-use steps; publishing it would leave an empty message.
-                return item.completed || item.text.length === 0
+                return item.completed || item.text.trim().length === 0
                   ? Effect.void
                   : emitStreamItem(turn, item, true);
               }),
@@ -1448,7 +1448,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           if (item.completed) return Effect.void;
           item.completed = true;
           if (text !== undefined && text.length > 0) item.text = text;
-          return item.text.length === 0 && !item.published
+          return item.text.trim().length === 0 && !item.published
             ? Effect.void
             : emitStreamItem(turn, item, false);
         });

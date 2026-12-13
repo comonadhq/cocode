@@ -1113,3 +1113,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50434] Retain ACP sessions until all prompt calls settle.
 
 [criterion:SYNC-FIX-53401] Refresh OpenCode context limits before a turn completes.
+
+[criterion:SYNC-FIX-54022] Hide unpublished Pi blocks that contain only whitespace.
