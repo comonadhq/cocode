@@ -15,6 +15,7 @@ import {
   beginPreviewSessionClose,
   cancelPreviewSessionClose,
   reconcilePreviewServerSessions,
+  readThreadPreviewState,
   resetPreviewStateForTests,
   type ThreadPreviewState,
 } from "../../previewStateStore";
@@ -386,5 +387,56 @@ describe("startAgentOpenedPreviews", () => {
       revision: 3,
     });
     expect(floatingTabId()).toBeNull();
+  });
+
+  describe("a popup tab that closes itself", () => {
+    const tabA = serverTab({ tabId: "tab_a", updatedAt: "2026-01-01T00:00:02.000Z" });
+    const tabB = serverTab({ tabId: "tab_b", updatedAt: "2026-01-01T00:00:00.000Z" });
+    const popup: PreviewSessionSnapshot = {
+      ...serverTab({ tabId: "tab_popup", updatedAt: "2026-01-01T00:00:01.000Z" }),
+      openerTabId: "tab_b",
+    };
+    const popupClosed = () =>
+      applyPreviewServerEvent(ref, {
+        type: "closed",
+        threadId: "thread-1",
+        tabId: popup.tabId,
+        createdAt: "2026-01-01T00:00:03.000Z",
+        serverEpoch,
+        revision: 2,
+      });
+
+    it("[control:sync-fix-50431] returns the right panel and the active preview to its opener tab", () => {
+      using _following = following();
+      reconcilePreviewServerSessions(ref, {
+        sessions: [tabA, tabB, popup],
+        serverEpoch,
+        revision: 1,
+      });
+      useRightPanelStore.getState().openBrowser(ref, popup.tabId);
+      expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
+        "browser:tab_popup",
+      );
+
+      popupClosed();
+      expect(browserTabs()).toEqual(["browser:tab_a", "browser:tab_b"]);
+      expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
+        "browser:tab_b",
+      );
+      expect(readThreadPreviewState(ref).activeTabId).toBe("tab_b");
+    });
+
+    it("[control:sync-fix-50431-float] keeps the floating preview open on its opener tab", () => {
+      using _following = following();
+      reconcilePreviewServerSessions(ref, {
+        sessions: [tabA, tabB, popup],
+        serverEpoch,
+        revision: 1,
+      });
+      usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource(popup.tabId));
+
+      popupClosed();
+      expect(floatingTabId()).toBe("tab_b");
+    });
   });
 });

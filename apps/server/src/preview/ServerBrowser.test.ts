@@ -3468,12 +3468,11 @@ it.effect("preview_open rejects a desktop navigation that failed before automati
   ).pipe(Effect.provide(layer)),
 );
 
-it.effect("a popup opens in its opener's appearance", () =>
+it.effect("[control:sync-fix-50431-owner] a popup opens in its opener's appearance", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const browser = yield* ServerBrowser.ServerBrowser;
       const manager = yield* Manager.PreviewManager;
-      yield* Effect.yieldNow;
       const opened = yield* manager.open({
         threadId: scope.thread.threadId,
         runtime: "server",
@@ -3485,6 +3484,7 @@ it.effect("a popup opens in its opener's appearance", () =>
       let event = yield* PubSub.take(events);
       while (event.type !== "opened") event = yield* PubSub.take(events);
       expect(event.snapshot.colorScheme).toBe("dark");
+      expect(event.snapshot.openerTabId).toBe(opened.tabId);
     }),
   ).pipe(Effect.provide(layer)),
 );

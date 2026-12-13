@@ -4138,6 +4138,10 @@
     {
       "criterion": "SYNC-FIX-50615",
       "controls": ["sync-fix-50615"]
+    },
+    {
+      "criterion": "SYNC-FIX-50431",
+      "controls": ["sync-fix-50431", "sync-fix-50431-float", "sync-fix-50431-owner"]
     }
   ]
 }
