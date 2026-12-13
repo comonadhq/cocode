@@ -1105,3 +1105,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53085] Open descriptive file links from their visible labels.
 
 [criterion:SYNC-FIX-51292] Keep the agent process during ACP rollback on the same thread.
+
+[criterion:SYNC-FIX-52428] Show standard ACP v2 subagents across registry agents.

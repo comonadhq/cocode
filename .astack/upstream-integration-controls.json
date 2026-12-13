@@ -3222,6 +3222,15 @@
     {
       "criterion": "SYNC-FIX-51292",
       "controls": ["sync-fix-51292"]
+    },
+    {
+      "criterion": "SYNC-FIX-52428",
+      "controls": [
+        "sync-fix-52428",
+        "sync-fix-52428-activity",
+        "sync-fix-52428-reply",
+        "sync-fix-52428-nested"
+      ]
     }
   ]
 }

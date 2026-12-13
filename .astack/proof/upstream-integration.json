@@ -6610,6 +6610,14 @@
     {
       "path": "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
       "obligation": "SYNC-FIX-53085"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/claudeAcp.ts",
+      "obligation": "SYNC-FIX-52428"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/subagentSessions.ts",
+      "obligation": "SYNC-FIX-52428"
     }
   ],
   "domain": {
@@ -7208,7 +7216,8 @@
         "SYNC-FIX-52927",
         "SYNC-FIX-53186",
         "SYNC-FIX-53085",
-        "SYNC-FIX-51292"
+        "SYNC-FIX-51292",
+        "SYNC-FIX-52428"
       ]
     }
   },
