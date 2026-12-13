@@ -1191,3 +1191,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52688] Read Word text boxes in logical order on separate lines.
 
 [criterion:SYNC-FIX-52879] Account for typed arrays in the TIFF metadata limit.
+
+[criterion:SYNC-FIX-53063] Ignore scrollbar clicks when opening spreadsheet links.

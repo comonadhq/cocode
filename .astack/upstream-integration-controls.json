@@ -485,7 +485,8 @@
     "apps/web/src/components/files/office/word-glyphs.browser.test.ts",
     "apps/web/src/components/files/fullFileText.test.ts",
     "packages/shared/src/notebookOutput.test.ts",
-    "apps/web/src/components/files/office/word-text.test.ts"
+    "apps/web/src/components/files/office/word-text.test.ts",
+    "apps/web/src/components/files/office/sheet-resize.browser.test.ts"
   ],
   "links": [
     {
@@ -3427,6 +3428,10 @@
     {
       "criterion": "SYNC-FIX-52879",
       "controls": ["sync-fix-52879"]
+    },
+    {
+      "criterion": "SYNC-FIX-53063",
+      "controls": ["sync-fix-53063"]
     }
   ]
 }
