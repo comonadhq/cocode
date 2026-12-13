@@ -252,7 +252,7 @@ interface MessagesTimelineProps {
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
-  onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
+  onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onCiteAssistantText?: (
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,

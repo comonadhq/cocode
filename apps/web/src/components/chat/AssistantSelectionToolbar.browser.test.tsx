@@ -107,3 +107,14 @@ it("[control:sync-fix-50871] opens a side chat with the exact passage from the s
   ]);
   expect(toolbar.selection.isCollapsed).toBe(true);
 });
+
+it("[control:sync-fix-50946] keeps the selected passage when another side chat is opening", async () => {
+  const ask = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await using toolbar = await selectAnswer(ask);
+  toolbar.button.click();
+  expect(toolbar.selection.toString()).toBe("Part of this reply");
+  expect(toolbar.button.isConnected).toBe(true);
+  toolbar.button.click();
+  expect(toolbar.selection.isCollapsed).toBe(true);
+  expect(ask.mock.calls[1]).toEqual(ask.mock.calls[0]);
+});

@@ -125,9 +125,9 @@ export function useSideChat(input: {
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
     return true;
   };
-  const begin = async (content: Parameters<typeof start>[1]) => {
+  const begin = (content: Parameters<typeof start>[1]) => {
     const { threadRef } = input;
-    if (!threadRef || pendingRef.current) return false;
+    if (!threadRef || pendingRef.current) return null;
     pendingRef.current = true;
     return start(threadRef, content).finally(() => {
       pendingRef.current = false;
@@ -135,7 +135,9 @@ export function useSideChat(input: {
   };
   return {
     available: input.threadRef !== null,
-    open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
-    openDraft: useStableCallback((draft: string) => begin({ draft })),
+    open: useStableCallback(
+      (message?: SideChatMessage) => begin(message ? { message } : {}) ?? Promise.resolve(false),
+    ),
+    openDraft: useStableCallback((draft: string) => begin({ draft }) !== null),
   };
 }

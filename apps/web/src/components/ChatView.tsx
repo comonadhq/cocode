@@ -3269,9 +3269,8 @@ export default function ChatView(props: ChatViewProps) {
                   ? "Available once the thread's worktree is set up."
                   : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
-  const askInSideChatStable = useStableCallback(
-    (citation: AssistantCitation) =>
-      void sideChat.openDraft(formatAssistantCitationForComposer(citation)),
+  const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
+    sideChat.openDraft(formatAssistantCitationForComposer(citation)),
   );
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);

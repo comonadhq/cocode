@@ -24,7 +24,7 @@ function setup() {
   drafts.setPrompt(parent, "parent text");
   return drafts;
 }
-function SideChat() {
+function SideChat({ report }: { report?: (result: unknown) => void }) {
   const chat = useSideChat({
     threadRef: parent,
     readSettings: () => ({ runtimeMode: "full-access", modelSelection: undefined }),
@@ -33,7 +33,13 @@ function SideChat() {
     },
   });
   return (
-    <button type="button" onClick={() => chat.openDraft("quoted text")}>
+    <button
+      type="button"
+      onClick={() => {
+        const accepted = chat.openDraft("quoted text");
+        report?.(accepted);
+      }}
+    >
       Ask
     </button>
   );
@@ -52,4 +58,23 @@ it("[control:sync-fix-50871-draft] leaves the quote unsent in a separate draft a
   expect(actions.turn).not.toHaveBeenCalled();
   drafts.clearComposerContent(child);
   drafts.clearComposerContent(parent);
+});
+
+it("[control:sync-fix-50946-pending] refuses a second draft immediately while the first fork is pending", async () => {
+  const drafts = setup();
+  const fork = Promise.withResolvers<{ _tag: "Success" }>();
+  actions.fork.mockReturnValue(fork.promise);
+  const report = vi.fn();
+  await using screen = await render(<SideChat report={report} />);
+  const button = screen.getByRole("button", { name: "Ask" });
+  await button.click();
+  await button.click();
+  fork.resolve({ _tag: "Success" });
+  await vi.waitFor(() => expect(actions.show).toHaveBeenCalledTimes(1));
+  expect(actions.fork).toHaveBeenCalledTimes(1);
+  const target: unknown = actions.show.mock.calls[0]?.[1];
+  if (typeof target !== "string") throw new Error("Missing child");
+  drafts.clearComposerContent(scopeThreadRef(parent.environmentId, ThreadId.make(target)));
+  drafts.clearComposerContent(parent);
+  expect(report.mock.calls).toEqual([[true], [false]]);
 });

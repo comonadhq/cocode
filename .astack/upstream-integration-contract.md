@@ -1571,3 +1571,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51103] Release scroll follow during a text selection drag.
 
 [criterion:SYNC-FIX-50871] Start an unsent side chat from a stable selection toolbar.
+
+[criterion:SYNC-FIX-50946] Keep selected text while another side chat opens.
