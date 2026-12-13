@@ -8622,6 +8622,10 @@
     {
       "path": "packages/ssh/src/tunnel.ts",
       "obligation": "SYNC-FIX-45070"
+    },
+    {
+      "path": "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx",
+      "obligation": "SYNC-FIX-51816"
     }
   ],
   "domain": {
@@ -9554,7 +9558,8 @@
         "SYNC-FIX-52390",
         "SYNC-FIX-52562",
         "SYNC-FIX-45070",
-        "SYNC-FIX-51815"
+        "SYNC-FIX-51815",
+        "SYNC-FIX-51816"
       ]
     }
   },

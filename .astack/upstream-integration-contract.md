@@ -1773,3 +1773,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-45070] Reclaim the home of a compatible SSH server.
 
 [criterion:SYNC-FIX-51815] Recognize SSH records that appear during startup.
+
+[criterion:SYNC-FIX-51816] Keep desktop activation available through Welcome.
