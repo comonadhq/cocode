@@ -5803,7 +5803,8 @@
         "SYNC-FIX-52975",
         "SYNC-FIX-53426",
         "SYNC-FIX-52984",
-        "SYNC-CLOUD-CLIENT"
+        "SYNC-CLOUD-CLIENT",
+        "SYNC-AWARENESS-CLIENT"
       ]
     }
   },

@@ -24,6 +24,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Layer from "effect/Layer";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
@@ -161,6 +163,7 @@ describe("startup agent activity", () => {
 
 const makeTestRelay = Effect.fnUntraced(function* (
   options: {
+    readonly httpClient?: HttpClient.HttpClient;
     readonly respond?: (attempt: number) => Response;
     readonly failSecretRead?: (name: string) => boolean;
     readonly releaseReads?: Deferred.Deferred<void>;
@@ -334,6 +337,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
       listShells: unused,
       getById: () => Effect.succeedSome(project),
     }),
+    Effect.provide(
+      options.httpClient
+        ? Layer.succeed(HttpClient.HttpClient, options.httpClient)
+        : FetchHttpClient.layer,
+    ),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
   );
@@ -341,6 +349,28 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect(
+    "[control:sync-awareness-client] uses the configured client for successive activity updates",
+    () =>
+      Effect.gen(function* () {
+        const urls: string[] = [];
+        const httpClient = HttpClient.make((request) => {
+          urls.push(request.url);
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, Response.json({ ok: true, deliveries: [] })),
+          );
+        });
+        const { relay, currentShell, publications } = yield* makeTestRelay({ httpClient });
+        yield* relay.publishThread(THREAD_ID);
+        yield* Ref.set(currentShell, shell({ title: "Activity update" }));
+        yield* relay.publishThread(THREAD_ID);
+        const endpoint =
+          "https://relay.example.test/v1/environments/relay-environment/threads/relay-thread/agent-activity";
+        assert.deepEqual(urls, [endpoint, endpoint]);
+        assert.deepEqual(publications, []);
+      }),
+  );
+
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(

@@ -1998,6 +1998,10 @@
         "policy-connect-off",
         "s2-runtime-recovery-teardown"
       ]
+    },
+    {
+      "criterion": "SYNC-AWARENESS-CLIENT",
+      "controls": ["sync-awareness-client"]
     }
   ]
 }

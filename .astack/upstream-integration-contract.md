@@ -599,3 +599,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52984] Reduce SQLite writes with compact IDs for new events.
 
 [criterion:SYNC-CLOUD-CLIENT] Use the configured HTTP client for relay preferences and snapshots.
+
+[criterion:SYNC-AWARENESS-CLIENT] Use the configured relay client for agent activity.
