@@ -51,6 +51,7 @@ import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import { resolveProjectFileBackedSetting } from "@cocode/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
@@ -292,12 +293,13 @@ function parseReviewNumstat(stdout: string): ReviewDiffFileStat[] {
     const previousPath = match[3] === "" ? fields[++index]! : null;
     const path = previousPath !== null ? fields[++index]! : match[3]!;
     const changeType = changeTypes.get(path);
+    const binary = match[1] === "-" || isBinaryFormat(path);
     files.push({
       path,
       previousPath,
       ...(changeType === undefined ? {} : { changeType }),
-      additions: match[1] === "-" ? 0 : Number(match[1]),
-      deletions: match[2] === "-" ? 0 : Number(match[2]),
+      additions: binary ? 0 : Number(match[1]),
+      deletions: binary ? 0 : Number(match[2]),
     });
   }
   return files;
@@ -5829,7 +5831,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               [...diffArgs, "--patch", commit.parent, commit.sha, "--", ...pathArgs],
               { maxOutputBytes: patchLimit, appendTruncationMarker: true },
             );
-      const diffHash = yield* hashDiff(patch.stdout, files);
+      const diff = collapseBinaryFormatPatches(patch.stdout);
+      const diffHash = yield* hashDiff(diff, files);
       return {
         cwd: input.cwd,
         generatedAt: yield* DateTime.now,
@@ -5841,7 +5844,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...(subject.trim() ? { commitSubject: subject.trim() } : {}),
             baseRef: commit.parent,
             headRef: commit.sha,
-            diff: patch.stdout,
+            diff,
             files,
             diffHash,
             truncated: patch.stdoutTruncated,
@@ -5932,7 +5935,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         [...diffArgs, "--patch", stat.ref, "--", ...pathArgs],
         { maxOutputBytes: patchLimit, appendTruncationMarker: true, env },
       );
-      return { ...patch, files: stat.files };
+      return { ...patch, stdout: collapseBinaryFormatPatches(patch.stdout), files: stat.files };
     });
     const [dirtyTrackedResult, baseResult] = yield* Effect.gen(function* () {
       const untracked =

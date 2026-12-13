@@ -374,7 +374,8 @@
     "apps/server/src/provider/AcpRegistryProbe.test.ts",
     "apps/web/src/components/chat/composerPromptHistory.test.ts",
     "apps/web/src/components/Sidebar.search.browser.test.tsx",
-    "packages/shared/src/git.test.ts"
+    "packages/shared/src/git.test.ts",
+    "apps/server/src/checkpointing/CheckpointStore.test.ts"
   ],
   "links": [
     {
@@ -2255,6 +2256,10 @@
     {
       "criterion": "SYNC-FIX-51270",
       "controls": ["sync-fix-51270"]
+    },
+    {
+      "criterion": "SYNC-FIX-53190",
+      "controls": ["sync-fix-53190", "sync-fix-53190-summary"]
     }
   ]
 }

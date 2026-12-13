@@ -5802,6 +5802,26 @@
     {
       "path": "packages/shared/src/git.ts",
       "obligation": "SYNC-FIX-50593"
+    },
+    {
+      "path": "apps/server/src/checkpointing/CheckpointDiffQuery.ts",
+      "obligation": "SYNC-FIX-53190"
+    },
+    {
+      "path": "apps/server/src/checkpointing/CheckpointStore.test.ts",
+      "obligation": "SYNC-FIX-53190"
+    },
+    {
+      "path": "apps/server/src/checkpointing/Diffs.ts",
+      "obligation": "SYNC-FIX-53190"
+    },
+    {
+      "path": "apps/server/src/vcs/binaryFormatDiff.test.ts",
+      "obligation": "SYNC-FIX-53190"
+    },
+    {
+      "path": "apps/server/src/vcs/binaryFormatDiff.ts",
+      "obligation": "SYNC-FIX-53190"
     }
   ],
   "domain": {
@@ -6196,7 +6216,8 @@
         "SYNC-FIX-52175",
         "SYNC-FIX-50593",
         "SYNC-FIX-50993",
-        "SYNC-FIX-51270"
+        "SYNC-FIX-51270",
+        "SYNC-FIX-53190"
       ]
     }
   },
