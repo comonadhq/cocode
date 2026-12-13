@@ -124,6 +124,35 @@ describe("new thread model fallback", () => {
       ),
     ).toBeDefined();
   });
+  it("[control:sync-fix-48754-usage] checks the saved default alias against the advertised family pool", () => {
+    const defaultSelection = { ...selection, model: "antigravity-default" };
+    const resolve = (id: string) =>
+      resolveNewThreadModelSelection({
+        ...defaults,
+        defaultSelection,
+        providers: [
+          provider({
+            driver: ProviderDriverKind.make("antigravity"),
+            models: [
+              {
+                slug: "gemini-4-carbon",
+                name: "Gemini 4 Carbon",
+                isCustom: false,
+                aliases: [defaultSelection.model],
+                capabilities: null,
+              },
+            ],
+            usageLimits: {
+              checkedAt: limited.checkedAt,
+              windows: [{ ...window, id, usedPercent: 100 }],
+            },
+          }),
+          available,
+        ],
+      }).selection;
+    expect(resolve("3p-5h")).toEqual(defaultSelection);
+    expect(resolve("gemini-5h")).toEqual(fallback);
+  });
   it.each([
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],

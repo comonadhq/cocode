@@ -4508,6 +4508,16 @@
     {
       "criterion": "SYNC-FIX-52522",
       "controls": ["sync-fix-52522"]
+    },
+    {
+      "criterion": "SYNC-FIX-48754",
+      "controls": [
+        "sync-fix-48754-favorites",
+        "sync-fix-48754-usage",
+        "sync-fix-48754-driver",
+        "sync-fix-48754",
+        "sync-fix-48754-mobile"
+      ]
     }
   ]
 }

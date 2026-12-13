@@ -725,6 +725,53 @@ export function resolveModelPreferences(
   };
 }
 
+type ModelFavorite = ModelPreferences["favorites"][number];
+type FavoriteCatalog = ReadonlyArray<Pick<ServerProvider, "instanceId" | "models">>;
+
+const slugsByModelName = new WeakMap<ServerProvider["models"], Map<string, string>>();
+
+export function resolveModelFavoriteSlug(
+  providers: FavoriteCatalog,
+  favorite: ModelFavorite,
+): string {
+  const models = providers.find((provider) => provider.instanceId === favorite.provider)?.models;
+  if (!models) return favorite.model;
+  let slugs = slugsByModelName.get(models);
+  if (!slugs) {
+    slugs = new Map();
+    for (const model of models) {
+      for (const alias of model.aliases ?? []) {
+        if (!slugs.has(alias)) slugs.set(alias, model.slug);
+      }
+    }
+    for (const model of models) slugs.set(model.slug, model.slug);
+    slugsByModelName.set(models, slugs);
+  }
+  return slugs.get(favorite.model) ?? favorite.model;
+}
+
+export function modelFavoriteChanges(
+  providers: FavoriteCatalog,
+  favorites: ReadonlyArray<ModelFavorite>,
+  row: ModelFavorite,
+  favorite: boolean,
+): NonNullable<ServerSettingsPatch["setModelFavorites"]> {
+  const saved = favorite
+    ? []
+    : favorites
+        .filter(
+          (candidate) =>
+            candidate.provider === row.provider &&
+            resolveModelFavoriteSlug(providers, candidate) === row.model,
+        )
+        .map((candidate) => candidate.model);
+  return [...new Set([row.model, ...saved])].map((model) => ({
+    provider: row.provider,
+    model,
+    favorite,
+  }));
+}
+
 /** Empty legacy values do not claim ownership before another client can migrate its saved list. */
 export function modelPreferencesMigrationPatch(
   settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,

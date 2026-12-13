@@ -8058,6 +8058,14 @@
     {
       "path": "apps/web/src/components/chat/useThreadFind.browser.test.tsx",
       "obligation": "SYNC-FIX-52522"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.test.ts",
+      "obligation": "SYNC-FIX-48754"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityAcpSupport.ts",
+      "obligation": "SYNC-FIX-48754"
     }
   ],
   "domain": {
@@ -8918,7 +8926,8 @@
         "SYNC-FIX-52235",
         "SYNC-FIX-52127",
         "SYNC-FIX-52499",
-        "SYNC-FIX-52522"
+        "SYNC-FIX-52522",
+        "SYNC-FIX-48754"
       ]
     }
   },

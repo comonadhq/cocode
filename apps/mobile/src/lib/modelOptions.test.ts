@@ -126,7 +126,7 @@ describe("mobile model options", () => {
       };
       const provider = {
         instanceId: selection.instanceId,
-        driver: "antigravity",
+        driver: ProviderDriverKind.make("antigravity"),
         displayName: "Google Work",
         enabled: state !== "disabled",
         installed: true,
@@ -374,6 +374,46 @@ describe("synchronized mobile model visibility", () => {
         .filter((option) => option.providerKey === other)
         .map((option) => option.selection.model),
     ).toEqual(["hidden", "first", "second", "custom"]);
+  });
+
+  it("[control:sync-fix-48754-mobile] keeps a saved default alias on its catalog row and hides that row by its slug", () => {
+    const saved = {
+      instanceId: provider,
+      model: "antigravity-default",
+      options: [{ id: "thought_level", value: "high" }],
+    };
+    const withHidden = (hiddenModels: ReadonlyArray<string>): ServerConfig => ({
+      ...config,
+      settings: {
+        ...config.settings,
+        providerModelPreferences: { [provider]: { hiddenModels, modelOrder: [] } },
+      },
+      providers: config.providers.map((entry) => ({
+        ...entry,
+        driver: ProviderDriverKind.make("antigravity"),
+        models: models.map((model) =>
+          model.slug === "first" ? { ...model, isDefault: true, aliases: [saved.model] } : model,
+        ),
+      })),
+    });
+    const slugs = (config: ServerConfig, includeHidden = false) =>
+      buildModelOptions(config, saved, provider, null, includeHidden).map((row) => row.slug);
+
+    const shown = withHidden([]);
+    expect(isModelSelectionUnavailable(shown, saved, null)).toBe(false);
+    expect(slugs(shown)).toEqual(["hidden", "first", "second", "custom"]);
+    expect(buildModelOptions(shown, saved, provider, null)[1]).toMatchObject({
+      isDefault: true,
+      selection: saved,
+    });
+
+    const hidden = withHidden(["first"]);
+    expect(slugs(hidden)).toEqual(["hidden", "second", "custom"]);
+    expect(buildModelOptions(hidden, saved, provider, null, true)[1]).toMatchObject({
+      slug: "first",
+      isHidden: true,
+      selection: saved,
+    });
   });
 
   it("[control:sync-fix-52113-mobile] skips retained models of a disabled agent before applying model preferences", () => {

@@ -1,5 +1,6 @@
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   AntigravitySettings,
   ProviderDriverKind,
   type ProviderInstallState,
@@ -68,6 +69,7 @@ import {
   antigravityModelOptions,
   antigravityServesCoCode,
   antigravitySessionMode,
+  legacyAntigravityFamily,
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
   type AntigravityAcpRuntimeInput,
@@ -539,7 +541,13 @@ export const AntigravityDriver: ProviderDriver<
         updateChecksEnabled,
       ]).pipe(
         Effect.map(([catalog, state, manifestLatestVersion, checksEnabled]) => {
-          const snapshot = stampIdentity(ModelCatalog.applyModelCatalog(draft, catalog));
+          const listed = draft.models.map((model) => model.slug);
+          const snapshot = stampIdentity(
+            ModelCatalog.applyModelCatalog(draft, catalog, {
+              family: (slug) =>
+                listed.includes(slug) ? slug : (legacyAntigravityFamily(listed, slug) ?? slug),
+            }),
+          );
           const observation = draft.installed ? activeObservation : undefined;
           const canInstall =
             installation.supported &&
@@ -1116,7 +1124,13 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
-    const defaultModel = currentCatalog.pipe(Effect.map((catalog) => catalog?.defaultChatModel));
+    const defaultModel = Effect.all([provider.snapshot.getSnapshot, currentCatalog]).pipe(
+      Effect.map(
+        ([snapshot, catalog]) =>
+          snapshot.models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))
+            ?.slug ?? catalog?.defaultChatModel,
+      ),
+    );
     const orchestrationAdapter = yield* makeAntigravityAdapterV2({
       instanceId,
       selfInvocation,

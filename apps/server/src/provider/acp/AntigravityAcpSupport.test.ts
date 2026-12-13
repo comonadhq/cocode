@@ -230,28 +230,40 @@ describe("applyAntigravityAcpModelSelection", () => {
       }),
   );
 
-  it.effect("selects the manifest default for the alias when the account offers it", () =>
-    Effect.gen(function* () {
-      const { runtime, selections } = makeModelRuntime();
-      const model = yield* applyAntigravityAcpModelSelection({
-        runtime,
-        model: ANTIGRAVITY_DEFAULT_MODEL,
-        defaultModel: "gemini-saved",
-        mapError: (cause) => cause,
-      });
-      expect(model).toBe("gemini-saved");
-      expect(selections).toEqual(["gemini-saved"]);
+  it.effect(
+    "[control:sync-fix-48754] selects the manifest default for the alias when the account offers it",
+    () =>
+      Effect.gen(function* () {
+        const { runtime, selections } = makeModelRuntime();
+        const model = yield* applyAntigravityAcpModelSelection({
+          runtime,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-saved",
+          mapError: (cause) => cause,
+        });
+        expect(model).toBe("gemini-saved");
+        expect(selections).toEqual(["gemini-saved"]);
 
-      const { runtime: other, selections: otherSelections } = makeModelRuntime();
-      const fallback = yield* applyAntigravityAcpModelSelection({
-        runtime: other,
-        model: ANTIGRAVITY_DEFAULT_MODEL,
-        defaultModel: "gemini-not-offered",
-        mapError: (cause) => cause,
-      });
-      expect(fallback).toBe("gemini-default");
-      expect(otherSelections).toEqual([]);
-    }),
+        const { runtime: other, selections: otherSelections } = makeModelRuntime();
+        const fallback = yield* applyAntigravityAcpModelSelection({
+          runtime: other,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-not-offered",
+          mapError: (cause) => cause,
+        });
+        expect(fallback).toBe("gemini-default");
+        expect(otherSelections).toEqual([]);
+
+        const { runtime: legacy, selections: legacySelections } = makeModelRuntime();
+        const family = yield* applyAntigravityAcpModelSelection({
+          runtime: legacy,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-saved-high",
+          mapError: (cause) => cause,
+        });
+        expect(family).toBe("gemini-saved");
+        expect(legacySelections).toEqual(["gemini-saved"]);
+      }),
   );
 
   it.effect.each(["gemini-removed"])(
