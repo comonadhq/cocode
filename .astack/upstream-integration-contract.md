@@ -1843,3 +1843,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51233] Describe additions and deletions for screen readers.
 
 [criterion:SYNC-FIX-51331] Cancel pending diff jumps on manual input.
+
+[criterion:SYNC-FIX-51347] Reveal offscreen diff files after they load.

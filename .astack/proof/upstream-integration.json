@@ -8826,6 +8826,14 @@
     {
       "path": "apps/web/src/components/pullRequest/pullRequestPresentation.tsx",
       "obligation": "SYNC-FIX-51233"
+    },
+    {
+      "path": "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
+      "obligation": "SYNC-FIX-51347"
+    },
+    {
+      "path": "apps/web/src/components/diffs/useCodeViewFileReveal.ts",
+      "obligation": "SYNC-FIX-51347"
     }
   ],
   "domain": {
@@ -9793,7 +9801,8 @@
         "SYNC-FIX-47946",
         "SYNC-FIX-53385",
         "SYNC-FIX-51233",
-        "SYNC-FIX-51331"
+        "SYNC-FIX-51331",
+        "SYNC-FIX-51347"
       ]
     }
   },
