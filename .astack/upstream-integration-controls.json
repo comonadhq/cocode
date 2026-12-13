@@ -3171,6 +3171,10 @@
     {
       "criterion": "SYNC-FIX-51675",
       "controls": ["int-streamed-heading-anchors", "sync-fix-51675"]
+    },
+    {
+      "criterion": "SYNC-FIX-52291",
+      "controls": ["sync-fix-52291"]
     }
   ]
 }

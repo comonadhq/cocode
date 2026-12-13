@@ -102,4 +102,11 @@ describe("splitMarkdownBlocks", () => {
       checkPrefixes(text);
     expect(splitMarkdownBlocks("Use `<details>`\n\nb")).toEqual(["Use `<details>`\n\n", "b"]);
   });
+  it("[control:sync-fix-52291] keeps the details body after escaped and unescaped inline code", () => {
+    for (const text of [
+      "See \\\\`a` <details>x `b`\n\nbody</details>",
+      "See \\``a` <details>x `b`\n\nbody</details>",
+    ])
+      checkPrefixes(text);
+  });
 });

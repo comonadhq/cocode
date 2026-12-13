@@ -6,7 +6,6 @@ const DOCUMENT_WIDE_SYNTAX = /^ {0,3}(?:\[[^\]\n]+\]:|<[A-Za-z!?/]|:::|\$\$)|\[\
 const FENCE_PATTERN = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/;
 const UNCLOSED_HTML_PATTERN =
   /<(?:address|applet|article|aside|blockquote|button|caption|center|d[dlt]|details|dialog|dir|div|fieldset|fig(?:caption|ure)|footer|form|h[1-6]|header|hgroup|hr|li|listing|main|marquee|menu|nav|object|ol|p|plaintext|pre|search|section|summary|t[dh]|table|template|ul|xmp)(?![\w:-])/i;
-const CODE_SPAN_PATTERN = /(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)/g;
 // After a blank line these still continue the previous block: a list item or indented content.
 const CONTINUATION_PATTERN = /^(?:[ \t]|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/;
 const INSIGHT_OPEN_PATTERN = /^( {0,3})(`?)★ Insight[ \t]+─{3,}\2[ \t]*$/u;
@@ -15,6 +14,27 @@ const ATX_HEADING_PATTERN =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const SETEXT_UNDERLINE_PATTERN =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*(?:=+|-+)[ \t]*$/;
+
+function stripCodeSpans(line: string): string {
+  const runEndByLength = new Map<number, number>();
+  const spanEndByOpen = new Map<number, number>();
+  for (const { 0: ticks, index } of Array.from(line.matchAll(/`+/g)).toReversed()) {
+    let slashes = 0;
+    while (line[index - slashes - 1] === "\\") slashes++;
+    const open = index + (slashes % 2);
+    const spanEnd = runEndByLength.get(index + ticks.length - open);
+    if (spanEnd !== undefined) spanEndByOpen.set(open, spanEnd);
+    runEndByLength.set(ticks.length, index + ticks.length);
+  }
+  let kept = "";
+  let from = 0;
+  for (const [open, spanEnd] of Array.from(spanEndByOpen).toReversed()) {
+    if (open < from) continue;
+    kept += line.slice(from, open);
+    from = spanEnd;
+  }
+  return kept + line.slice(from);
+}
 
 export function splitMarkdownBlocks(text: string): string[] | null {
   if (text.startsWith("\ufeff") || text.includes("\r") || DOCUMENT_WIDE_SYNTAX.test(text))
@@ -67,10 +87,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
       afterBlankLine = true;
     } else {
       if (headingNeedsWholeDocument(line, mayUnderline)) return null;
-      if (
-        UNCLOSED_HTML_PATTERN.test(line) &&
-        UNCLOSED_HTML_PATTERN.test(line.replace(CODE_SPAN_PATTERN, ""))
-      )
+      if (UNCLOSED_HTML_PATTERN.test(line) && UNCLOSED_HTML_PATTERN.test(stripCodeSpans(line)))
         return null;
       afterContentLine = opener === undefined;
       if (

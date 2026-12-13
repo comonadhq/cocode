@@ -1083,3 +1083,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52901] Avoid another render when a draft clears after a branch warning.
 
 [criterion:SYNC-FIX-51675] Keep mid-line HTML blocks together as replies stream.
+
+[criterion:SYNC-FIX-52291] Respect escaped backticks before streamed details blocks.
