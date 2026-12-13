@@ -8086,6 +8086,10 @@
     {
       "path": "packages/provider-core/src/client.ts",
       "obligation": "SYNC-FIX-54145"
+    },
+    {
+      "path": "apps/web/src/components/ui/switch.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
