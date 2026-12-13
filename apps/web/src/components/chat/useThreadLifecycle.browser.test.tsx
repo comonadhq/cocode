@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import * as Cause from "effect/Cause";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
@@ -37,7 +38,8 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
   useChildThreadInputs: (() => state.childThreadInputs) as never,
 }));
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { useThreadLifecycle } from "./useThreadLifecycle";
@@ -155,7 +157,7 @@ function RestoreBranchHarness(props: {
     gitStatusQuery: { refresh: props.refreshGitStatus },
     nowMinute: "",
     composerRef: { current: { focusAtEnd: props.focusComposer } } as never,
-    composerDraftTarget: { kind: "thread", ref: props.thread.activeThreadRef } as never,
+    composerDraftTarget: props.thread.activeThreadRef,
     sendInFlightRef: { current: false },
     setOptimisticUserMessages: () => undefined,
     setThreadError: () => undefined,
@@ -167,6 +169,7 @@ function RestoreBranchHarness(props: {
   });
   return (
     <>
+      {lifecycle.showBranchMismatchBanner ? <span>Branch mismatch</span> : null}
       {lifecycle.childInputNow?.description}
       {lifecycle.childInputNow?.actions}
       {lifecycle.workNow?.actions}
@@ -298,3 +301,31 @@ it.each(["Success", "Failure"] as const)(
     completions[1]!({ _tag: "Success", value: undefined });
   },
 );
+
+it("[control:sync-fix-52901] clearing a draft keeps the visible branch warning without another render", async () => {
+  setup();
+  const thread = threadInput("branch-warning", "topic");
+  const drafts = useComposerDraftStore.getState();
+  using _restore = { [Symbol.dispose]: () => useComposerDraftStore.setState(drafts) };
+  const onRender = vi.fn();
+  await using screen = await render(
+    <Profiler id="thread" onRender={onRender}>
+      <RestoreBranchHarness
+        thread={thread}
+        currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+      />
+    </Profiler>,
+  );
+  const warning = screen.getByText("Branch mismatch");
+  await expect.element(warning).not.toBeInTheDocument();
+  const initial = onRender.mock.calls.length;
+  await act(() => drafts.setPrompt(thread.activeThreadRef, "First edit"));
+  await expect.element(warning).toBeVisible();
+  const revealed = onRender.mock.calls.length;
+  expect(revealed).toBeGreaterThan(initial);
+  await act(() => drafts.clearComposerContent(thread.activeThreadRef));
+  await expect.element(warning).toBeVisible();
+  expect(onRender).toHaveBeenCalledTimes(revealed);
+});

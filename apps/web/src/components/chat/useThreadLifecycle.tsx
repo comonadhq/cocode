@@ -326,19 +326,26 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     activeThreadKey !== null && restoringBranchThreadKeys.has(activeThreadKey);
   const [revealedBranchMismatchKey, setRevealedBranchMismatchKey] = useState<string | null>(null);
   const [, setBranchMismatchDismissTick] = useState(0);
-  const composerHasDraftContent = useComposerDraftStore((store) =>
-    composerDraftHasUserContent(store.getComposerDraft(composerDraftTarget)),
-  );
   const activeBranchMismatchKey = branchMismatchKey(
     activeThread?.id ?? null,
     localCheckoutBranchMismatch,
   );
+  const isDismissed = isBranchMismatchDismissedForSession(activeBranchMismatchKey);
+  const wasShownForCurrentMismatch =
+    revealedBranchMismatchKey !== null && revealedBranchMismatchKey === activeBranchMismatchKey;
+  const hasMismatch = localCheckoutBranchMismatch !== null;
+  const composerHasContent = useComposerDraftStore(
+    (store) =>
+      hasMismatch &&
+      !isDismissed &&
+      !wasShownForCurrentMismatch &&
+      composerDraftHasUserContent(store.getComposerDraft(composerDraftTarget)),
+  );
   const showBranchMismatchBanner = shouldShowBranchMismatchBanner({
-    hasMismatch: localCheckoutBranchMismatch !== null,
-    isDismissed: isBranchMismatchDismissedForSession(activeBranchMismatchKey),
-    composerHasContent: composerHasDraftContent,
-    wasShownForCurrentMismatch:
-      revealedBranchMismatchKey !== null && revealedBranchMismatchKey === activeBranchMismatchKey,
+    hasMismatch,
+    isDismissed,
+    composerHasContent,
+    wasShownForCurrentMismatch,
   });
   const nextRevealedBranchMismatchKey = showBranchMismatchBanner
     ? activeBranchMismatchKey
