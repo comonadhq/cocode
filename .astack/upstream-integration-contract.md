@@ -1577,3 +1577,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-COMMIT] Roll back a failed SQLite commit before the next write.
 
 [criterion:SYNC-FIX-53062-POST] Register SQLite requests after the worker accepts them.
+
+[criterion:SYNC-FIX-53062-UNREF] Release the idle checkpoint port after attaching listeners.

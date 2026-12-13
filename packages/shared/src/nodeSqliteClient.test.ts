@@ -859,3 +859,23 @@ it.effect(
       }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "[control:sync-fix-53062-unref] leaves an idle checkpoint port out of process shutdown",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepEqual(yield* sql`SELECT value FROM counters`.values, [[0]]);
+        const worker = requirePresent(checkpointWorkers.at(-1));
+        const ports = () =>
+          process.getActiveResourcesInfo().filter((name) => name === "MessagePort").length;
+        const initial = ports();
+        worker.ref();
+        const held = ports();
+        worker.unref();
+        assert.deepEqual([initial, held], [ports(), ports() + 1]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
