@@ -2005,3 +2005,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50758] Label scratch threads as No project in window titles.
 
 [criterion:SYNC-FIX-51063] Lower resource declarations in development bundles.
+
+[criterion:SYNC-FIX-51808] Use the system clock for mobile client update times.

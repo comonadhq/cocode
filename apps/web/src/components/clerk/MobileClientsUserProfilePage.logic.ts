@@ -1,5 +1,6 @@
 import type { RelayClientDeviceRecord } from "@cocode/contracts/relay";
 import type { TimestampFormat } from "@cocode/contracts/settings";
+import { resolveHour12 } from "~/timestampFormat";
 
 const NOTIFICATION_PREFERENCES = [
   ["notifyOnApproval", "approvals"],
@@ -44,6 +45,6 @@ export function mobileClientUpdatedAtLabel(
     : `Updated ${new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
         timeStyle: "short",
-        ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
+        hour12: resolveHour12(timestampFormat),
       }).format(date)}`;
 }

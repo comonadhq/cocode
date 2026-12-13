@@ -9158,6 +9158,14 @@
     {
       "path": "apps/web/src/viteDevTransform.test.ts",
       "obligation": "SYNC-FIX-51063"
+    },
+    {
+      "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
+      "obligation": "SYNC-FIX-51808"
+    },
+    {
+      "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.ts",
+      "obligation": "SYNC-FIX-51808"
     }
   ],
   "domain": {
@@ -10206,7 +10214,8 @@
         "SYNC-FIX-49796",
         "SYNC-FIX-50424",
         "SYNC-FIX-50758",
-        "SYNC-FIX-51063"
+        "SYNC-FIX-51063",
+        "SYNC-FIX-51808"
       ]
     }
   },
