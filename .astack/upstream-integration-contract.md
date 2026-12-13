@@ -459,3 +459,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-QUEUE-REORDER] Accept a queue order that already matches.
 
 [criterion:SYNC-INACTIVE-THREAD] Block late work on archived and deleted threads.
+
+[criterion:SYNC-ARCHIVE-REQUEST] Close unanswered requests when archiving a thread.

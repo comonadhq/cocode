@@ -309,7 +309,8 @@
     "apps/web/src/components/chat/optimisticUserMessages.test.ts",
     "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
     "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
-    "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts"
+    "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts",
+    "apps/server/src/orchestration-v2/QuestionnaireService.test.ts"
   ],
   "links": [
     {
@@ -1679,6 +1680,14 @@
     {
       "criterion": "SYNC-INACTIVE-THREAD",
       "controls": ["sync-inactive-thread"]
+    },
+    {
+      "criterion": "SYNC-ARCHIVE-REQUEST",
+      "controls": [
+        "sync-archive-questionnaire",
+        "int-questionnaire-cancellation-owner",
+        "sync-archive-request"
+      ]
     }
   ]
 }

@@ -5186,6 +5186,10 @@
     {
       "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
       "obligation": "SYNC-CHILD-CANCEL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
+      "obligation": "SYNC-ARCHIVE-REQUEST"
     }
   ],
   "domain": {
@@ -5461,7 +5465,8 @@
         "SYNC-REPLACE-EFFECT",
         "SYNC-CHILD-CANCEL",
         "SYNC-QUEUE-REORDER",
-        "SYNC-INACTIVE-THREAD"
+        "SYNC-INACTIVE-THREAD",
+        "SYNC-ARCHIVE-REQUEST"
       ]
     }
   },

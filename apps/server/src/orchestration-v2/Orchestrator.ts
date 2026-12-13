@@ -35,6 +35,7 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   type NodeId,
+  type RuntimeRequestId,
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
@@ -6033,7 +6034,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.archive") {
       const projection = yield* loadProjectionForCommand(
         command,
-        ["runs", "attempts", "nodes", "subagents", "messages"],
+        ["runs", "attempts", "nodes", "runtimeRequests", "subagents", "messages"],
         { turnItemTypes: [], messageRoles: ["user"] },
       );
       const emitEvent = emit(events, command);
@@ -6117,6 +6118,72 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: { ...node, status: "cancelled", completedAt: now },
         });
+      }
+      const pendingNodes = new Set<NodeId>();
+      const pendingIds: Array<RuntimeRequestId> = [];
+      for (const request of projection.runtimeRequests) {
+        if (request.status !== "pending") continue;
+        if (runtimeRequestDelivery(request) === "mcp_tool_call") {
+          yield* dispatchQuestionnaireClose(
+            {
+              type: "questionnaire.close",
+              commandId: command.commandId,
+              threadId: command.threadId,
+              requestId: request.id,
+              outcome: "interrupted",
+            },
+            events,
+          );
+          continue;
+        }
+        pendingNodes.add(request.nodeId);
+        pendingIds.push(request.id);
+        yield* emitEvent({
+          type: "runtime-request.updated",
+          threadId: command.threadId,
+          nodeId: request.nodeId,
+          occurredAt: now,
+          payload: {
+            ...request,
+            status: "cancelled",
+            responseCapability: { type: "not_resumable", reason: "The thread was archived." },
+            resolvedAt: now,
+          },
+        });
+      }
+      if (pendingIds.length > 0) {
+        for (const node of projection.nodes) {
+          if (
+            !pendingNodes.has(node.id) ||
+            (node.runId !== null && activeRunIds.has(node.runId)) ||
+            !["pending", "running", "waiting"].includes(node.status)
+          )
+            continue;
+          yield* emitEvent({
+            type: "node.updated",
+            threadId: command.threadId,
+            ...(node.runId === null ? {} : { runId: node.runId }),
+            nodeId: node.id,
+            occurredAt: now,
+            payload: { ...node, status: "cancelled", completedAt: now },
+          });
+        }
+        const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
+          turnItemTypes: ["approval_request", "user_input_request"],
+          turnItemRequestIds: pendingIds,
+          turnItemStatuses: ["pending", "running", "waiting"],
+        });
+        for (const item of turnItems) {
+          if (item.type !== "approval_request" && item.type !== "user_input_request") continue;
+          yield* emitEvent({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            ...(item.runId === null ? {} : { runId: item.runId }),
+            ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+            occurredAt: now,
+            payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
+          });
+        }
       }
       yield* disposeAllDelegatedCompletionCohorts({
         command,
