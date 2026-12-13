@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/source-control-clients";
 import { PullRequestChangeBreakdownRows } from "../pullRequest/PullRequestChangeBreakdownStat";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { preloadPullRequestDetailPanel } from "./rightPanelSurfacePreload";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { selectEnvironmentQueryData } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
@@ -462,6 +463,8 @@ export function ThreadDetailsPrRow({
             size="sm"
             part={wrap ? "title" : part}
             aria-label={openAriaLabel}
+            onPointerEnter={preloadPullRequestDetailPanel}
+            onFocus={preloadPullRequestDetailPanel}
             onClick={onOpen}
             onAuxClick={onOpen}
           />

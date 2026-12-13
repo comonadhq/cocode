@@ -11,6 +11,7 @@ import { ContextChip, ContextChipLabel, type ContextChipKind } from "./ContextCh
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "./ui/popover";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
+import { preloadPullRequestDetailPanel } from "./chat/rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export const PULL_REQUEST_CHIP_KINDS = {
@@ -107,6 +108,8 @@ export function PullRequestChip(props: {
       render={<button type="button" />}
       aria-label={`Open ${props.kindLabel} ${props.label}: ${props.metadata.title}`}
       data-markdown-copy={props.copyMarkdown}
+      onPointerEnter={preloadPullRequestDetailPanel}
+      onFocus={preloadPullRequestDetailPanel}
       onClick={(event) => props.onOpen(event, props.metadata.url)}
       onAuxClick={(event) => props.onOpen(event, props.metadata.url)}
     >

@@ -588,7 +588,8 @@
     "apps/web/src/components/settings/environmentsMap.logic.test.ts",
     "packages/client-runtime/src/relay/discovery.test.ts",
     "apps/server/src/cloud/ConnectReachability.test.ts",
-    "apps/web/src/cloud/cocodeConnectState.test.ts"
+    "apps/web/src/cloud/cocodeConnectState.test.ts",
+    "apps/web/src/lib/chunkReloadGuard.test.ts"
   ],
   "links": [
     {
@@ -4306,6 +4307,10 @@
     {
       "criterion": "SYNC-FIX-51203",
       "controls": ["sync-fix-51203", "sync-fix-51203-mixed", "sync-fix-51203-fallback"]
+    },
+    {
+      "criterion": "SYNC-FIX-48565",
+      "controls": ["sync-fix-48565", "sync-fix-48565-unrelated", "sync-fix-48565-required"]
     }
   ]
 }

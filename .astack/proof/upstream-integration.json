@@ -7798,6 +7798,26 @@
     {
       "path": "apps/web/src/components/diffs/useReviewFilePatches.ts",
       "obligation": "SYNC-FIX-53262"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.tsx",
+      "obligation": "SYNC-FIX-48565"
+    },
+    {
+      "path": "apps/web/src/components/chat/rightPanelSurfacePreload.ts",
+      "obligation": "SYNC-FIX-48565"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx",
+      "obligation": "SYNC-FIX-48565"
+    },
+    {
+      "path": "apps/web/src/lib/chunkReloadGuard.test.ts",
+      "obligation": "SYNC-FIX-48565"
+    },
+    {
+      "path": "apps/web/src/lib/chunkReloadGuard.ts",
+      "obligation": "SYNC-FIX-48565"
     }
   ],
   "domain": {
@@ -8617,7 +8637,8 @@
         "SYNC-FIX-49993",
         "SYNC-FIX-51819",
         "SYNC-FIX-53262",
-        "SYNC-FIX-51203"
+        "SYNC-FIX-51203",
+        "SYNC-FIX-48565"
       ]
     }
   },
