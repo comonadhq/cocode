@@ -480,7 +480,8 @@
     "apps/mobile/src/components/ui/AppBar.test.tsx",
     "packages/client-runtime/src/state/unstartedThreadModel.test.ts",
     "apps/mobile/src/lib/modelOptions.test.ts",
-    "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx"
+    "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
+    "apps/web/src/components/files/imageDecode.browser.test.ts"
   ],
   "links": [
     {
@@ -3394,6 +3395,10 @@
     {
       "criterion": "SYNC-FIX-50439",
       "controls": ["sync-fix-50439"]
+    },
+    {
+      "criterion": "SYNC-FIX-52074",
+      "controls": ["sync-fix-52074"]
     }
   ]
 }

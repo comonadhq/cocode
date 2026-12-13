@@ -6718,6 +6718,14 @@
     {
       "path": "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
       "obligation": "SYNC-FIX-52144"
+    },
+    {
+      "path": "apps/web/src/components/files/imageDecode.browser.test.ts",
+      "obligation": "SYNC-FIX-52074"
+    },
+    {
+      "path": "apps/web/src/components/files/imageDecode.worker.ts",
+      "obligation": "SYNC-FIX-52074"
     }
   ],
   "domain": {
@@ -7352,7 +7360,8 @@
         "SYNC-FIX-50652",
         "SYNC-FIX-51569",
         "SYNC-FIX-52241",
-        "SYNC-FIX-50439"
+        "SYNC-FIX-50439",
+        "SYNC-FIX-52074"
       ]
     }
   },
