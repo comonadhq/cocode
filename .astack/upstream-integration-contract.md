@@ -1697,3 +1697,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52075] Hide unavailable desktop checks and keep other updates.
 
 [criterion:SYNC-FIX-53920] Bound development restarts and preserve window focus.
+
+[criterion:SYNC-FIX-49993-VIEW] Check both names in a delegated thread.

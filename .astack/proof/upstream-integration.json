@@ -8354,6 +8354,10 @@
     {
       "path": "apps/desktop/src/app/DesktopClerk.ts",
       "obligation": "SYNC-FIX-53920"
+    },
+    {
+      "path": "apps/web/src/components/ThreadRouteView.browser.test.tsx",
+      "obligation": "SYNC-FIX-49993-VIEW"
     }
   ],
   "domain": {
@@ -9248,7 +9252,8 @@
         "SYNC-FIX-53270",
         "SYNC-FIX-50492",
         "SYNC-FIX-52075",
-        "SYNC-FIX-53920"
+        "SYNC-FIX-53920",
+        "SYNC-FIX-49993-VIEW"
       ]
     }
   },
