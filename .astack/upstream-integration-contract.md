@@ -1909,3 +1909,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53023] Wait for titles before listing missing transfers.
 
 [criterion:SYNC-FIX-53458] Preserve prompt link text through navigation.
+
+[criterion:SYNC-FIX-51172] Limit thread alerts to this tab’s project filter.
