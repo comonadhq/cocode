@@ -4988,7 +4988,16 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
   index: Schema.optionalKey(NonNegativeInt),
   offset: Schema.optionalKey(Schema.Int),
   start: Schema.optionalKey(
-    Schema.Struct({ entryId: TrimmedNonEmptyString, occurrence: NonNegativeInt }),
+    Schema.Struct({
+      entryId: TrimmedNonEmptyString,
+      occurrence: NonNegativeInt,
+      near: Schema.optionalKey(
+        Schema.Struct({
+          before: Schema.String.check(Schema.isMaxLength(256)),
+          after: Schema.String.check(Schema.isMaxLength(256)),
+        }),
+      ),
+    }),
   ),
 });
 export type OrchestrationV2SearchThreadInput = typeof OrchestrationV2SearchThreadInput.Type;

@@ -6538,6 +6538,14 @@
     {
       "path": "apps/web/src/components/CommandPaletteThreadItems.tsx",
       "obligation": "SYNC-FIX-50269"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadFind.test.ts",
+      "obligation": "SYNC-FIX-52142"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadFind.ts",
+      "obligation": "SYNC-FIX-52142"
     }
   ],
   "domain": {
@@ -7104,7 +7112,8 @@
         "SYNC-FIX-52786",
         "SYNC-FIX-53242",
         "SYNC-FIX-50269",
-        "SYNC-FIX-50340"
+        "SYNC-FIX-50340",
+        "SYNC-FIX-52142"
       ]
     }
   },

@@ -1041,3 +1041,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50269] Rank exact message phrases between whole names and partial matches.
 
 [criterion:SYNC-FIX-50340] Find both Greek sigma forms at the end of a short word.
+
+[criterion:SYNC-FIX-52142] Start Find at the hit shown in the search snippet.

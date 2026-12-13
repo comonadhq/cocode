@@ -8,7 +8,10 @@ import {
   TurnItemId,
 } from "@cocode/contracts";
 import { searchableMessageSegments, searchablePlanSegments } from "@cocode/shared/threadFindText";
-import { countThreadSearchOccurrences } from "@cocode/shared/threadSearch";
+import {
+  countThreadSearchOccurrences,
+  findThreadSearchOccurrences,
+} from "@cocode/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@cocode/shared/toolOutput";
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
@@ -131,6 +134,49 @@ function documentFor(row: OrchestrationV2ProjectedTurnItem, count: number): Find
 
 function countSegments(segments: readonly string[], query: string) {
   return segments.reduce((sum, text) => sum + countThreadSearchOccurrences(text, query), 0);
+}
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+function sharedRun(a: string, aAt: number, b: string, bAt: number, step: 1 | -1): number {
+  let shared = 0;
+  for (;;) {
+    while (a[aAt] !== undefined && !WORD_CHARACTER.test(a.charAt(aAt))) aAt += step;
+    while (b[bAt] !== undefined && !WORD_CHARACTER.test(b.charAt(bAt))) bAt += step;
+    if (a[aAt] === undefined || a[aAt] !== b[bAt]) return shared;
+    shared++;
+    aAt += step;
+    bAt += step;
+  }
+}
+
+function startOccurrence(
+  segments: readonly string[],
+  query: string,
+  start: NonNullable<OrchestrationV2SearchThreadInput["start"]>,
+): number {
+  const { near } = start;
+  if (!near) return start.occurrence;
+
+  const whole = segments.join("\n");
+  let best = { occurrence: 0, shared: 0 };
+  let occurrence = 0;
+  let base = 0;
+  for (const text of segments) {
+    const { offsets, lengths } = findThreadSearchOccurrences(text, query);
+    for (const [index, offset] of offsets.entries()) {
+      const length = lengths[index];
+      if (length === undefined) throw new Error("Missing thread search match length");
+      const at = base + offset;
+      const shared =
+        sharedRun(near.before, near.before.length - 1, whole, at - 1, -1) +
+        sharedRun(near.after, 0, whole, at + length, 1);
+      if (shared > best.shared) best = { occurrence, shared };
+      occurrence++;
+    }
+    base += text.length + 1;
+  }
+  return best.occurrence;
 }
 
 function selectMatch(
@@ -326,7 +372,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         skills: input.skills ?? [],
         ...(theme === undefined ? {} : { theme }),
       });
-      const cached = scans.get(cacheKey);
+
+      const cached = input.start?.near ? undefined : scans.get(cacheKey);
       if (cached && cached.sequence === (yield* readRevision(cached.sourceThreadIds))) {
         const selected = selectMatch(cached.documents, input);
         scans.delete(cacheKey);
@@ -495,7 +542,18 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             const oldest = scans.keys().next().value;
             if (oldest !== undefined) scans.delete(oldest);
           }
-          return resultForSelection(selectMatch(ordered, input), ordered, sequence);
+          const { start } = input;
+          const startDocument = start?.near && ordered.find((doc) => doc.entryId === start.entryId);
+          const from = startDocument
+            ? {
+                ...input,
+                start: {
+                  entryId: start.entryId,
+                  occurrence: startOccurrence(startDocument.segments, input.query, start),
+                },
+              }
+            : input;
+          return resultForSelection(selectMatch(ordered, from), ordered, sequence);
         });
         if (input.index !== undefined || (input.offset ?? 0) !== 0)
           return Stream.fromEffect(finish);
@@ -510,7 +568,10 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           const document = yield* count(row);
           const occurrence =
             step === 0 && row.entryId === input.start?.entryId
-              ? Math.min(input.start.occurrence, document.count)
+              ? Math.min(
+                  startOccurrence(document.segments, input.query, input.start),
+                  document.count,
+                )
               : 0;
           if (occurrence >= document.count) continue;
           const first: OrchestrationV2SearchThreadResult = {

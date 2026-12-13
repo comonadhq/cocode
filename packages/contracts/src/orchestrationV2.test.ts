@@ -21,6 +21,7 @@ import {
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
+  OrchestrationV2SearchThreadInput,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadHistoryPage,
@@ -45,6 +46,20 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 );
 
 describe("orchestration V2 contracts", () => {
+  it("[control:sync-fix-52142-wire] keeps bounded context for a Find hit and accepts legacy positions", () => {
+    const decode = Schema.decodeUnknownSync(OrchestrationV2SearchThreadInput);
+    const start = { entryId: "entry", occurrence: 2 };
+    const input = { threadId: "thread", query: "word", start };
+    expect(decode(input)).toEqual(input);
+    const context = (before: string, after: string) => ({
+      ...input,
+      start: { ...start, near: { before, after } },
+    });
+    const edge = "a".repeat(256);
+    expect(decode(context(edge, edge))).toEqual(context(edge, edge));
+    expect(() => decode(context(edge + "a", ""))).toThrow();
+    expect(() => decode(context("", edge + "a"))).toThrow();
+  });
   it("decodes thread event types from a newer server as skippable items", () => {
     const decodeWireItems = Schema.decodeUnknownSync(
       Schema.toCodecJson(Schema.Array(OrchestrationV2RpcSchemas.subscribeThread.output)),

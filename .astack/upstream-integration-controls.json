@@ -461,7 +461,9 @@
     "apps/mobile/src/features/threads/useHandoffProject.test.tsx",
     "apps/web/src/components/chat/FileSearchResults.browser.test.tsx",
     "apps/web/src/components/CommandPalette.logic.test.ts",
-    "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts"
+    "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts",
+    "packages/contracts/src/orchestrationV2.test.ts",
+    "apps/server/src/orchestration-v2/ThreadFind.test.ts"
   ],
   "links": [
     {
@@ -3063,6 +3065,10 @@
     {
       "criterion": "SYNC-FIX-50340",
       "controls": ["sync-fix-50340"]
+    },
+    {
+      "criterion": "SYNC-FIX-52142",
+      "controls": ["sync-fix-52142-wire", "sync-fix-52142-web", "sync-fix-52142"]
     }
   ]
 }
