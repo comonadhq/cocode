@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../test/previewKeys";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
@@ -253,6 +254,8 @@ it("[control:selected-diff-path] opens the literal nested POSIX filename", async
       />
     </RegistryContext.Provider>,
   );
+  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  expectPreviewPaging(screen.container.querySelector<HTMLElement>(".diff-render-surface"));
   await userEvent.click(screen.getByText(path, { exact: true }));
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),

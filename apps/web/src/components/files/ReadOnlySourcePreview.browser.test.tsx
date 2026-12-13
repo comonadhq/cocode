@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import type { ReactNode } from "react";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -111,7 +112,7 @@ describe("ReadOnlySourcePreview", () => {
     );
   });
 
-  it("opens a find field on mod+f after a click in the file, as the editable view does", async () => {
+  it("[control:sync-fix-50803] keeps paging and opens Find on mod+f in read-only source", async () => {
     const source = 'export const needle = "findme";\n';
     await getSyntaxHighlighterPromise("typescript");
     await using screen = await render(
@@ -126,6 +127,7 @@ describe("ReadOnlySourcePreview", () => {
     const firstRow = () => root.querySelector("[data-line]");
     await vi.waitFor(() => expect(firstRow()?.textContent).toContain("needle"));
 
+    expectPreviewPaging(screen.container.querySelector<HTMLElement>(".diff-render-surface"));
     await userEvent.click(firstRow()!);
     await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
 

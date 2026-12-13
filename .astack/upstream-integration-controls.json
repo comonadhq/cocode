@@ -529,7 +529,8 @@
     "apps/web/src/components/settings/SettingsPanels.browser.test.tsx",
     "apps/web/src/components/chat/timelineViewport.browser.test.tsx",
     "apps/web/src/components/files/PdfViewer.browser.test.tsx",
-    "apps/web/src/components/files/AttachmentFilePreview.office.browser.test.tsx"
+    "apps/web/src/components/files/AttachmentFilePreview.office.browser.test.tsx",
+    "apps/web/src/components/DiffPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -3762,6 +3763,10 @@
     {
       "criterion": "SYNC-FIX-50672",
       "controls": ["sync-fix-50672"]
+    },
+    {
+      "criterion": "SYNC-FIX-50803",
+      "controls": ["selected-diff-path", "quality-diff-block", "sync-fix-50803"]
     }
   ]
 }
