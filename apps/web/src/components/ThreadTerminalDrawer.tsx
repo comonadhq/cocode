@@ -457,17 +457,15 @@ function terminalContextMenuItems(options: {
 
 const isTerminalProcessChanged = Schema.is(TerminalProcessChangedError);
 
-/**
- * A writable session's output generation. A new one is a fresh PTY (or a
- * reconnect) that has not seen the surface's grid yet.
- */
-function writableSessionGeneration(
-  session: TerminalSessionState,
-  canOperate: boolean,
-): number | null {
+function writableSessionGeneration(session: TerminalSessionState, canOperate: boolean) {
   return canOperate && session.version > 0 && session.status === "running"
     ? session.output.generation
     : null;
+}
+
+function resizeGenerationFor(session: TerminalSessionState, canOperate: boolean) {
+  const output = writableSessionGeneration(session, canOperate);
+  return output === null ? null : `${output}:${session.attachGeneration}`;
 }
 
 export function shouldHandleTerminalExit(
@@ -674,9 +672,9 @@ function TerminalSessionViewport({
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
   );
   // The surface reports a resent grid like any other, so the next report is the retry.
-  const resizeRetryGenerationRef = useRef<number | null>(null);
+  const resizeRetryGenerationRef = useRef<string | null>(null);
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {
-    const generation = writableSessionGeneration(readTerminalSession(), hasTerminalWriteAccess());
+    const generation = resizeGenerationFor(readTerminalSession(), hasTerminalWriteAccess());
     const retry = generation !== null && generation === resizeRetryGenerationRef.current;
     resizeRetryGenerationRef.current = null;
     if (generation === null) return;
@@ -818,10 +816,10 @@ function TerminalSessionViewport({
       synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
       // Read and subscribe in one synchronous step so no output lands between them.
       let previousSession = latestSession;
-      let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
+      let resizeGeneration = resizeGenerationFor(latestSession, hasTerminalWriteAccess());
       setupCleanups.push(
         subscribeTerminalSession((session) => {
-          const nextResizeGeneration = writableSessionGeneration(session, hasTerminalWriteAccess());
+          const nextResizeGeneration = resizeGenerationFor(session, hasTerminalWriteAccess());
           if (nextResizeGeneration !== resizeGeneration) {
             resizeGeneration = nextResizeGeneration;
             // The first fit can precede authorization/attach; replay the grid for each writable session, including

@@ -21,6 +21,7 @@ export interface PreviewStreamControl {
   readonly controller: "agent" | "you" | "another-viewer" | "unclaimed";
   readonly generation: number;
   readonly dialog: null | {
+    readonly dialogId?: string;
     readonly type: string;
     readonly message: string;
     readonly defaultValue: string;
@@ -50,6 +51,7 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
     typeof value.message === "string" &&
     "defaultValue" in value &&
     typeof value.defaultValue === "string" &&
+    (!("dialogId" in value) || typeof value.dialogId === "string") &&
     (!("authChallengeId" in value) || typeof value.authChallengeId === "string"));
 
 /** Coordinates are page CSS px. */
@@ -235,6 +237,7 @@ export interface PreviewStreamTarget {
   readonly maxHeight: number;
   /** Passive viewers reduce their own access, including automatic control grants. */
   readonly interactive?: boolean;
+  readonly paused?: boolean;
 }
 
 export interface PreviewStreamEvents {
@@ -259,6 +262,7 @@ export interface PreviewStreamEvents {
 
 export interface PreviewStreamClient {
   readonly send: (input: PreviewStreamInput) => boolean;
+  readonly setPaused: (paused: boolean) => void;
   readonly setFrameCap: (width: number, height: number) => boolean;
   readonly stop: () => void;
 }
@@ -271,6 +275,9 @@ export function createPreviewStreamClient(
   let maxWidth = Math.max(1, Math.round(target.maxWidth));
   let maxHeight = Math.max(1, Math.round(target.maxHeight));
   let frameCapSupported = false;
+  let paused = target.paused === true;
+  let pauseSupported = false;
+  let pausedFrame: ArrayBuffer | null = null;
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -294,12 +301,16 @@ export function createPreviewStreamClient(
   const connect = () => {
     if (stopped) return;
     frameCapSupported = false;
+    pauseSupported = false;
+    const initiallyPaused = paused;
     const query = new URLSearchParams({
       threadId: target.threadId,
       tabId: target.tabId,
       maxWidth: String(maxWidth),
       maxHeight: String(maxHeight),
     });
+    query.set("pauseControl", "1");
+    if (initiallyPaused) query.set("paused", "true");
     if (target.interactive === false) query.set("interactive", "false");
     const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
     const ws = new WebSocket(url);
@@ -318,7 +329,9 @@ export function createPreviewStreamClient(
         failures = 0;
         ws.send(ACK_MESSAGE);
         // An empty message is the server timing the link by its ack.
-        if (event.data.byteLength > 0) events.onFrame(event.data);
+        if (event.data.byteLength === 0) return;
+        if (paused) pausedFrame = event.data;
+        else events.onFrame(event.data);
         return;
       }
       if (typeof event.data !== "string") return;
@@ -353,7 +366,11 @@ export function createPreviewStreamClient(
         selectedIndex,
         message: reason,
       } = message as Record<string, unknown>;
-      if (type === "frameCapSupported") {
+      if (type === "pauseSupported") {
+        if (!pauseSupported && initiallyPaused !== paused)
+          ws.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
+        pauseSupported = true;
+      } else if (type === "frameCapSupported") {
         frameCapSupported = true;
       } else if (
         type === "fileChooser" &&
@@ -445,6 +462,7 @@ export function createPreviewStreamClient(
       if (socket !== ws) return;
       socket = null;
       control = null;
+      pausedFrame = null;
       withdrawFileChooser();
       withdrawSelectMenu();
       if (opened) events.onConnectedChange(false);
@@ -478,6 +496,15 @@ export function createPreviewStreamClient(
   connect();
 
   return {
+    setPaused: (next) => {
+      if (stopped || next === paused) return;
+      paused = next;
+      if (pauseSupported && socket?.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
+      const frame = pausedFrame;
+      pausedFrame = null;
+      if (!paused && frame) events.onFrame(frame);
+    },
     setFrameCap: (width, height) => {
       const w = Math.max(1, Math.round(width));
       const h = Math.max(1, Math.round(height));
@@ -501,6 +528,7 @@ export function createPreviewStreamClient(
       const ws = socket;
       socket = null;
       control = null;
+      pausedFrame = null;
       withdrawFileChooser();
       withdrawSelectMenu();
       ws?.close();

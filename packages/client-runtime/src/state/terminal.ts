@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   type EnvironmentId,
   type TerminalAttachInput,
+  type TerminalAttachStreamEvent,
   type TerminalCloseInput,
   type TerminalOpenInput,
   type TerminalResizeInput,
@@ -13,6 +14,7 @@ import {
   WS_METHODS,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -25,7 +27,8 @@ import {
   runAtomCommand,
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { subscribe, subscribeDynamic, type EnvironmentRpcInput } from "../rpc/client.ts";
+import type * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { subscribe, subscribeDynamicWithInput, type EnvironmentRpcInput } from "../rpc/client.ts";
 import {
   applyTerminalAttachStreamEvent,
   applyTerminalMetadataStreamEvent,
@@ -60,6 +63,44 @@ export function createTerminalEnvironmentAtoms<R, E>(
     readonly input: { readonly threadId: string; readonly terminalId?: string | undefined };
   }) => JSON.stringify([environmentId, input.threadId, input.terminalId ?? null]);
   const lifecycleConcurrency = { mode: "serial" as const, key: terminalThreadKey };
+  const terminalUpdates = <Input, StreamError>(
+    input: Input,
+    writable: boolean,
+    subscribeAttempts: (
+      make: () => Effect.Effect<Input>,
+    ) => Stream.Stream<
+      readonly [Input, TerminalAttachStreamEvent],
+      StreamError,
+      EnvironmentSupervisor.EnvironmentSupervisor
+    >,
+  ) =>
+    Stream.suspend(() => {
+      let latest = nextTerminalAttachSeedState();
+      let active: Input | undefined;
+      const updates = subscribeAttempts(() =>
+        Effect.sync(() => {
+          const request = {
+            ...input,
+            ...(writable && latest.version > 0 ? { resume: true } : {}),
+            ...(latest.sessionGeneration !== null && latest.lastSequence !== null
+              ? { sessionGeneration: latest.sessionGeneration, afterSequence: latest.lastSequence }
+              : {}),
+            maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+            supportsSnapshotSequenceState: true,
+            supportsIncrementalHistory: true,
+          };
+          active = request;
+          return request;
+        }),
+      ).pipe(
+        Stream.filterMap(([attempt, event]) => {
+          if (attempt !== active) return Result.failVoid;
+          latest = applyTerminalAttachStreamEvent(latest, event);
+          return Result.succeed(latest);
+        }),
+      );
+      return Stream.concat(Stream.succeed(latest), updates);
+    });
   const metadataFeed = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "environment-data:terminal:metadata",
     subscribe: (_input: null) =>
@@ -83,37 +124,18 @@ export function createTerminalEnvironmentAtoms<R, E>(
       label: "environment-data:terminal:observe",
       idleTtlMs: 0,
       subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalObserve>) =>
-        Stream.suspend(() =>
-          subscribe(WS_METHODS.terminalObserve, {
-            ...input,
-            maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-            supportsSnapshotSequenceState: true,
-          }).pipe(Stream.scan(nextTerminalAttachSeedState, applyTerminalAttachStreamEvent)),
+        terminalUpdates(input, false, (make) =>
+          subscribeDynamicWithInput(WS_METHODS.terminalObserve, make),
         ),
     }),
     attach: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:terminal:attach",
       // The server sizes the PTY to every attached viewer, so a closed view must detach now.
       idleTtlMs: 0,
-      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>) => {
-        // Retry an unanswered first attach unchanged so it can still open the shell.
-        let replied = false;
-        return subscribeDynamic(WS_METHODS.terminalAttach, () =>
-          Effect.sync(() => ({
-            ...input,
-            ...(replied ? { resume: true } : {}),
-            maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-            supportsSnapshotSequenceState: true,
-          })),
-        ).pipe(
-          Stream.onFirst(() =>
-            Effect.sync(() => {
-              replied = true;
-            }),
-          ),
-          Stream.scan(nextTerminalAttachSeedState, applyTerminalAttachStreamEvent),
-        );
-      },
+      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>) =>
+        terminalUpdates(input, true, (make) =>
+          subscribeDynamicWithInput(WS_METHODS.terminalAttach, make),
+        ),
     }),
     metadataFeed,
     metadata: (target: { readonly environmentId: EnvironmentId; readonly input: null }) =>
@@ -289,7 +311,7 @@ export function createTerminalSession(
   let gridSize = options.gridSize;
   // The seeded grid is a cache or default guess; launch input waits for the surface's own measurement.
   let gridMeasured = false;
-  let generation: number | null = null;
+  let generation: string | null = null;
   let liveLifecycleVersion: number | null = null;
   let initialInputPending = Boolean(options.initialInput);
   let lastStatus: TerminalBufferState["status"] | null = null;
@@ -388,6 +410,10 @@ export function createTerminalSession(
           cols: input.cols,
           rows: input.rows,
           ...(input.env ? { env: input.env } : {}),
+          ...(input.providerInstanceId === undefined
+            ? {}
+            : { providerInstanceId: input.providerInstanceId }),
+          ...(input.stopOnSettle === undefined ? {} : { stopOnSettle: input.stopOnSettle }),
         },
       });
       return result._tag === "Success";
@@ -431,7 +457,9 @@ export function createTerminalSession(
 
     // Resize before the initial input so a launched command starts at the measured grid.
     const nextGeneration =
-      buffer.version > 0 && status === "running" ? buffer.output.generation : null;
+      buffer.version > 0 && status === "running"
+        ? `${buffer.output.generation}:${buffer.attachGeneration}`
+        : null;
     if (nextGeneration !== generation) {
       generation = nextGeneration;
       shellResized = null;

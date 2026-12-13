@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  ProviderInstanceId,
   ThreadId,
   type TerminalOpenInput,
   type TerminalResizeInput,
@@ -174,7 +175,7 @@ function setup(
   };
 }
 
-it("replays the measured grid on every new attachment generation", () => {
+it("[control:sync-fix-48490-grid] replays the measured grid on every new attachment generation", () => {
   const { session, attached, emit, mount, of } = setup();
   mount(attached);
   emit({ status: "running", version: 1 });
@@ -191,8 +192,10 @@ it("replays the measured grid on every new attachment generation", () => {
   emit({ status: "running", version: 1, generation: 2 });
   expect(of("resize")).toHaveLength(3);
   emit({ status: "running", version: 2, generation: 3 });
+  emit({ status: "running", version: 3, generation: 3, attachGeneration: 2 });
   expect(of("resize")).toEqual([
     { threadId, terminalId: "term-1", cols: 120, rows: 40 },
+    { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
@@ -425,4 +428,37 @@ it("reopens instead of closing a shell that ended while detached", () => {
   expect(of("close")).toEqual([]);
   expect(exits).toEqual([]);
   expect(of("open")).toHaveLength(1);
+});
+
+it("[control:sync-fix-48490-reopen] forwards stopOnSettle and providerInstanceId when reopening an ended shell", () => {
+  const providerInstanceId = ProviderInstanceId.make("claude-default");
+  const { emit, mount, of } = setup();
+  mount({
+    kind: "attached",
+    input: {
+      threadId,
+      terminalId: "term-1",
+      cwd: "/repo",
+      worktreePath: "/repo/.wt",
+      cols: 80,
+      rows: 24,
+      env: { FOO: "bar" },
+      providerInstanceId,
+      stopOnSettle: true,
+    },
+  });
+  emit({ status: "exited", version: 1 });
+  expect(of("open")).toEqual([
+    {
+      threadId,
+      terminalId: "term-1",
+      cwd: "/repo",
+      worktreePath: "/repo/.wt",
+      cols: 80,
+      rows: 24,
+      env: { FOO: "bar" },
+      providerInstanceId,
+      stopOnSettle: true,
+    },
+  ]);
 });

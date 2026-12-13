@@ -2766,4 +2766,141 @@ it.layer(
       expect(missingEvents).toEqual([]);
     }),
   );
+
+  it.effect(
+    "[control:sync-fix-48490-terminal] resumes one terminal and preserves pending query replay",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        const input = {
+          ...openInput({ terminalId: "term-resume" }),
+          supportsIncrementalHistory: true,
+        };
+        yield* manager.open(input);
+        const process = requirePresent(ptyAdapter.processes[0]);
+        const emit = Effect.fn("ManagerTest.emit")(function* (data: string) {
+          const seen = yield* Deferred.make<number>();
+          const stop = yield* manager.subscribe((event) =>
+            event.type === "output" && event.data === data
+              ? Deferred.succeed(seen, requirePresent(event.sequence)).pipe(Effect.asVoid)
+              : Effect.void,
+          );
+          process.emitData(data);
+          return yield* Deferred.await(seen).pipe(Effect.ensuring(Effect.sync(stop)));
+        });
+        const read = Effect.fn("ManagerTest.attach")(function* (
+          options: {
+            sessionGeneration?: string;
+            afterSequence?: number;
+            maxHistoryBytes?: number;
+          } = {},
+          observe = false,
+        ) {
+          const events: TerminalAttachStreamEvent[] = [];
+          const accept = (event: TerminalAttachStreamEvent) =>
+            Effect.sync(() => {
+              events.push(event);
+            });
+          const stop = yield* observe
+            ? manager.observeStream({ ...input, ...options }, accept)
+            : manager.attachStream({ ...input, ...options }, accept);
+          stop();
+          const event = events[0];
+          if (event?.type !== "snapshot") throw new Error("Missing snapshot");
+          return event.snapshot;
+        });
+        const before = "a".repeat(65536);
+        const tail = "b".repeat(320);
+        const afterSequence = yield* emit(before);
+        const full = yield* read();
+        expect(full.history).toBe(before);
+        const sessionGeneration = requirePresent(full.sessionGeneration);
+        const cursor = { sessionGeneration, afterSequence };
+        expect(yield* read(cursor)).toMatchObject({ incremental: true, history: "" });
+        const through = yield* emit(tail);
+        for (const observe of [false, true]) {
+          const next = yield* read(cursor, observe);
+          expect(next).toMatchObject({
+            incremental: true,
+            sequence: through,
+            history: tail,
+            terminalId: input.terminalId,
+          });
+        }
+        expect((yield* read()).history).toBe(before + tail);
+        for (const bad of [
+          { ...cursor, afterSequence: through + 1 },
+          { ...cursor, sessionGeneration: "other" },
+          { sessionGeneration },
+          { afterSequence },
+        ]) {
+          const fallback = yield* read(bad);
+          expect(fallback.incremental).toBeUndefined();
+          expect(fallback.history).toBe(before + tail);
+        }
+        expect((yield* read({ ...cursor, maxHistoryBytes: 100 })).history).toBe(tail.slice(-100));
+        const query = "\x1b[6n";
+        yield* emit(query);
+        const pull = yield* Stream.toPull(
+          manager.attachOutputStream({ ...input, ...cursor }, "web"),
+        );
+        expect(yield* pull).toMatchObject([
+          { type: "snapshot", snapshot: { history: tail, incremental: true } },
+          { type: "output", data: query },
+        ]);
+        yield* manager.write(
+          {
+            threadId: input.threadId,
+            terminalId: input.terminalId,
+            reply: true,
+            data: "\x1b[1;1R",
+          },
+          "web",
+        );
+        expect(process.writes).toEqual(["\x1b[1;1R"]);
+        const again = yield* Stream.toPull(
+          manager.attachOutputStream({ ...input, ...cursor }, "second"),
+        );
+        expect(yield* again).toMatchObject([{ type: "snapshot", snapshot: { history: tail } }]);
+        const mid = yield* emit("\x1b[3");
+        expect((yield* read(cursor)).incremental).toBeUndefined();
+        yield* emit("1mred");
+        expect((yield* read({ ...cursor, afterSequence: mid })).incremental).toBeUndefined();
+        yield* manager.clear(input);
+        const replacement = yield* read(cursor);
+        expect(replacement.sessionGeneration).not.toBe(sessionGeneration);
+        expect(replacement.incremental).toBeUndefined();
+        expect(replacement.history).toBe("");
+        yield* manager.open({ ...input, terminalId: "other" });
+        expect(ptyAdapter.processes).toHaveLength(2);
+        const other = yield* Stream.toPull(
+          manager.attachOutputStream({ ...input, ...cursor, terminalId: "other" }, "other"),
+        );
+        expect(yield* other).toMatchObject([
+          { type: "snapshot", snapshot: { terminalId: "other", history: "" } },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-48490-legacy] keeps old clients on full snapshots without cursor fields",
+    () =>
+      Effect.gen(function* () {
+        const { manager } = yield* createManager();
+        const input = openInput({ terminalId: "term-legacy" });
+        const opened = yield* manager.open(input);
+        const events: TerminalAttachStreamEvent[] = [];
+        const stop = yield* manager.attachStream(
+          { ...input, supportsSnapshotSequenceState: true },
+          (event) =>
+            Effect.sync(() => {
+              events.push(event);
+            }),
+        );
+        stop();
+        expect(events).toEqual([{ type: "snapshot", snapshot: opened }]);
+        expect(opened).not.toHaveProperty("sessionGeneration");
+        expect(opened).not.toHaveProperty("incremental");
+      }),
+  );
 });

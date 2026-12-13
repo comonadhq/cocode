@@ -184,6 +184,71 @@ describe("preview stream control", () => {
     expect(client.send({ type: "dialog", accept: false })).toBe(false);
     client.stop();
   });
+  it("[control:sync-fix-48490-wire] negotiates pause separately from frame caps and acknowledges legacy frames", () => {
+    const { client, socket, onFrame } = connect();
+    const first = new ArrayBuffer(12);
+    const second = new ArrayBuffer(14);
+    const latest = new ArrayBuffer(16);
+    socket.message(first);
+    client.setPaused(true);
+    socket.message(second);
+    socket.message(latest);
+    socket.message(new ArrayBuffer(0));
+    expect(onFrame.mock.calls).toEqual([[first]]);
+    expect(socket.sent).toEqual(Array(4).fill('{"type":"ack"}'));
+    client.setPaused(false);
+    expect(onFrame.mock.calls).toEqual([[first], [latest]]);
+    socket.message('{"type":"pauseSupported"}');
+    client.setPaused(true);
+    client.setPaused(true);
+    expect(client.setFrameCap(1200, 800)).toBe(false);
+    socket.message('{"type":"frameCapSupported"}');
+    expect(client.setFrameCap(1220, 800)).toBe(true);
+    client.setPaused(false);
+    expect(socket.sent.slice(4)).toEqual([
+      '{"type":"pause"}',
+      '{"type":"frameCap","maxWidth":1220,"maxHeight":800}',
+      '{"type":"resume"}',
+    ]);
+    client.stop();
+  });
+  it("[control:sync-fix-48490-retry] discards a hidden frame on reconnect and rechecks server support", () => {
+    vi.useFakeTimers();
+    try {
+      const { client, socket, onFrame } = connect();
+      socket.message('{"type":"pauseSupported"}');
+      client.setPaused(true);
+      socket.message(new ArrayBuffer(10));
+      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
+      vi.advanceTimersByTime(500);
+      const fresh = FakeSocket.current;
+      expect(fresh).not.toBe(socket);
+      expect(new URL(fresh.url).searchParams.get("paused")).toBe("true");
+      client.setPaused(false);
+      fresh.dispatchEvent(new Event("open"));
+      expect(fresh.sent).toEqual([]);
+      expect(onFrame).not.toHaveBeenCalled();
+      fresh.message('{"type":"pauseSupported"}');
+      expect(fresh.sent).toEqual(['{"type":"resume"}']);
+      client.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("[control:sync-fix-48490-dialog-wire] drops a malformed dialog instance and preserves a legacy challenge", () => {
+    const { socket, onControl, client } = connect();
+    const dialog = { type: "prompt", message: "Prompt", defaultValue: "initial" };
+    socket.message(
+      JSON.stringify({ type: "control", ...agent, dialog: { ...dialog, dialogId: 24 } }),
+    );
+    socket.control({ ...agent, dialog });
+    socket.control({ ...agent, dialog: { ...dialog, dialogId: "d" } });
+    expect(onControl.mock.calls).toEqual([
+      [{ ...agent, dialog }],
+      [{ ...agent, dialog: { ...dialog, dialogId: "d" } }],
+    ]);
+    client.stop();
+  });
 });
 
 describe("preview stream downloads", () => {

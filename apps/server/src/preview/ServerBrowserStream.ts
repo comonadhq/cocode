@@ -41,6 +41,7 @@ const textDecoder = new TextDecoder();
 
 const MAX_FRAME_WIDTH = 7680;
 const MAX_FRAME_HEIGHT = 4320;
+const PAUSE_SUPPORTED = JSON.stringify({ type: "pauseSupported" });
 const FRAME_CAP_SUPPORTED = JSON.stringify({ type: "frameCapSupported" });
 const boundedInt = (value: number, fallback: number, max: number) => {
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
@@ -49,6 +50,31 @@ const boundedInt = (value: number, fallback: number, max: number) => {
 const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) =>
   boundedInt(Number(params.get(name)), fallback, max);
 type Frame = Extract<ServerBrowser.ServerBrowserViewerOutput, { readonly _tag: "frame" }>;
+
+export function makePreviewFrameQueue(initiallyPaused: boolean) {
+  let paused = initiallyPaused;
+  let pending: Frame | null = null;
+  return {
+    offer(frame: Frame) {
+      const release = paused ? frame.ack : pending?.ack;
+      pending = paused ? { ...frame, ack: Effect.void } : frame;
+      return release ?? Effect.void;
+    },
+    setPaused(next: boolean) {
+      paused = next;
+      if (!paused || pending === null) return Effect.void;
+      const release = pending.ack;
+      pending = { ...pending, ack: Effect.void };
+      return release;
+    },
+    take(ready: boolean) {
+      if (paused || !ready) return null;
+      const frame = pending;
+      pending = null;
+      return frame;
+    },
+  };
+}
 
 const isAck = (message: unknown) =>
   typeof message === "object" && message !== null && "type" in message && message.type === "ack";
@@ -157,7 +183,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       // it, so replies never queue behind stale images on a slow link. Only a link measured
       // as fast carries several unacked frames.
       const window = makePreviewFrameWindow();
-      let pending: Frame | null = null;
+      const pauseControl = params.get("pauseControl") === "1";
+      const frames = makePreviewFrameQueue(pauseControl && params.get("paused") === "true");
       // Chromium's ack for each unacked frame, or null once it has been released.
       const held: Array<Effect.Effect<void> | null> = [];
       const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
@@ -176,6 +203,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         });
       const write = (data: Uint8Array | string) => writeAll([data]);
       yield* write(FRAME_CAP_SUPPORTED);
+      if (pauseControl) yield* write(PAUSE_SUPPORTED);
       // Frames are frequent and share the session span.
       const sendFrame = Effect.fnUntraced(function* (frame: Frame, now: number) {
         // Viewers ack every binary message and cannot decode an empty one, so it paints
@@ -191,20 +219,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         yield* writeAll(probing ? [LATENCY_PROBE, frame.data] : [frame.data]);
         if (release) yield* Effect.forkScoped(frame.ack);
       });
+      const advance = (now: number, release: Effect.Effect<void> | null | undefined) => {
+        const next = frames.take(window.canSend(now));
+        return Effect.andThen(
+          release && release !== Effect.void ? Effect.forkScoped(release) : Effect.void,
+          next ? sendFrame(next, now) : Effect.void,
+        );
+      };
       const sendOutput = Effect.zip(Queue.take(viewer.output), Clock.currentTimeMillis).pipe(
         Effect.flatMap(([output, now]) => {
           switch (output._tag) {
-            case "frame": {
-              // A waiting frame is older, so a newer one replaces it and never follows it.
-              const superseded = pending;
-              const sending = window.canSend(now);
-              pending = sending ? null : output;
-              // Never sent, but Chromium still waits for its ack.
-              return Effect.andThen(
-                superseded ? Effect.forkScoped(superseded.ack) : Effect.void,
-                sending ? sendFrame(output, now) : Effect.void,
-              );
-            }
+            case "frame":
+              return advance(now, frames.offer(output));
             case "viewport":
             case "control":
             case "clipboard":
@@ -235,6 +261,16 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           typeof message === "object" &&
           message !== null &&
           "type" in message &&
+          (message.type === "pause" || message.type === "resume")
+        ) {
+          if (!pauseControl) return;
+          const now = yield* Clock.currentTimeMillis;
+          return yield* advance(now, frames.setPaused(message.type === "pause"));
+        }
+        if (
+          typeof message === "object" &&
+          message !== null &&
+          "type" in message &&
           message.type === "frameCap"
         ) {
           if (
@@ -257,13 +293,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             : Effect.void;
         const now = yield* Clock.currentTimeMillis;
         const ack = window.acked(now) === "frame" ? held.shift() : null;
-        const next = window.canSend(now) ? pending : null;
-        if (next !== null) pending = null;
-        // Forked: Chromium acks are paced and must not hold up input.
-        return yield* Effect.andThen(
-          ack ? Effect.forkScoped(ack) : Effect.void,
-          next ? sendFrame(next, now) : Effect.void,
-        );
+        return yield* advance(now, ack);
       });
       const receiveInput = reader.pull.pipe(
         Effect.flatMap((chunks) => Effect.forEach(chunks, receive, { discard: true })),

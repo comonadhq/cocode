@@ -789,7 +789,9 @@
     "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
     "packages/client-runtime/src/linkedThread.test.ts",
     "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
-    "apps/web/src/components/chat/citationProcedure.test.ts"
+    "apps/web/src/components/chat/citationProcedure.test.ts",
+    "packages/client-runtime/src/state/terminalSession.test.ts",
+    "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx"
   ],
   "links": [
     {
@@ -5977,6 +5979,25 @@
         "sync-fix-48522",
         "sync-fix-48522-http",
         "sync-fix-48522-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48490-TERMINAL",
+      "controls": [
+        "sync-fix-48490-grid",
+        "sync-fix-48490-reopen",
+        "sync-fix-48490-cursor",
+        "sync-fix-48490-wire",
+        "sync-fix-48490-retry",
+        "sync-fix-48490-dialog-wire",
+        "sync-fix-48490-hide",
+        "sync-fix-48490-input",
+        "sync-fix-48490-dialog",
+        "sync-fix-48490-drawer",
+        "sync-fix-48490-queue",
+        "sync-fix-48490-terminal",
+        "sync-fix-48490-legacy",
+        "sync-fix-48490-viewer"
       ]
     }
   ]

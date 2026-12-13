@@ -187,6 +187,9 @@ export function ServerBrowserSurface(props: {
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasFrameRef = useRef(false);
   const controlRef = useRef<PreviewStreamControl | null>(null);
+  const dialogKeyRef = useRef<string | null>(null);
+  const lastMousePointRef = useRef<{ x: number; y: number } | null>(null);
+  const pressedKeysRef = useRef(new Map<string, { key: string; code: string; keyCode: number }>());
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const [promptText, setPromptText] = useState("");
   const [password, setPassword] = useState("");
@@ -248,6 +251,8 @@ export function ServerBrowserSurface(props: {
     mouseButtonsRef.current = 0;
     mouseClicksRef.current = { left: 1, middle: 1, right: 1, none: 1 };
     lastClickRef.current = null;
+    lastMousePointRef.current = null;
+    pressedKeysRef.current.clear();
     touchRef.current = probeRef.current = lastProbeRef.current = null;
     keySentRef.current = false;
     if (inputRef.current) inputRef.current.value = INPUT_SENTINEL;
@@ -263,6 +268,43 @@ export function ServerBrowserSurface(props: {
     pendingWheelRef.current = null;
     if (move) send(move);
     if (wheel) send(wheel);
+  };
+
+  const releaseHeldKeys = () => {
+    if (controlRef.current?.controller !== "you" || pressedKeysRef.current.size === 0) {
+      pressedKeysRef.current.clear();
+      return;
+    }
+    for (const { key, code, keyCode } of pressedKeysRef.current.values()) {
+      send({ type: "key", action: "up", key, code, keyCode, modifiers: 0 });
+    }
+    pressedKeysRef.current.clear();
+  };
+
+  const releaseHeldInput = () => {
+    if (controlRef.current?.controller !== "you") return;
+    let buttons = mouseButtonsRef.current;
+    if (buttons !== 0) {
+      flushInput();
+      const point = lastMousePointRef.current ?? { x: 0, y: 0 };
+      mouseButtonsRef.current = 0;
+      for (const bit of [1, 2, 4]) {
+        if (!(buttons & bit)) continue;
+        buttons ^= bit;
+        const button = pressedButtonOf(bit);
+        send({
+          type: "mouse",
+          action: "up",
+          x: point.x,
+          y: point.y,
+          button,
+          buttons,
+          clickCount: mouseClicksRef.current[button],
+          modifiers: 0,
+        });
+      }
+    }
+    releaseHeldKeys();
   };
 
   const scheduleFlush = () => {
@@ -405,6 +447,16 @@ export function ServerBrowserSurface(props: {
       if (noFrameTimer !== null) clearTimeout(noFrameTimer);
       noFrameTimer = null;
     };
+    let connected = false;
+    const updateNoFrameTimer = () => {
+      clearNoFrameTimer();
+      if (connected && !document.hidden && !hasFrameRef.current) {
+        noFrameTimer = setTimeout(() => {
+          setFramesStalled(true);
+          noFrames();
+        }, NO_FRAME_TIMEOUT_MS);
+      }
+    };
     const painter = createPreviewFramePainter(canvas, () => {
       if (hasFrameRef.current) return;
       hasFrameRef.current = true;
@@ -413,7 +465,14 @@ export function ServerBrowserSurface(props: {
       firstFrame();
     });
     const client = createPreviewStreamClient(
-      { access, threadId, tabId, maxWidth: cap.width, maxHeight: cap.height },
+      {
+        access,
+        threadId,
+        tabId,
+        maxWidth: cap.width,
+        maxHeight: cap.height,
+        paused: document.hidden,
+      },
       {
         onFrame: (jpeg) => {
           unauthorizedRef.current = 0;
@@ -449,12 +508,23 @@ export function ServerBrowserSurface(props: {
           controlRef.current = next;
           setControl(next);
           controlChanged(next);
-          if (
-            next.dialog?.type !== previous?.dialog?.type ||
-            next.dialog?.authChallengeId !== previous?.dialog?.authChallengeId ||
-            next.dialog?.message !== previous?.dialog?.message ||
-            next.dialog?.defaultValue !== previous?.dialog?.defaultValue
-          ) {
+          const dialog = next.dialog;
+          const key =
+            dialog === null
+              ? null
+              : JSON.stringify([
+                  environmentId,
+                  threadId,
+                  tabId,
+                  dialog.type,
+                  dialog.dialogId,
+                  dialog.authChallengeId,
+                  dialog.message,
+                  dialog.defaultValue,
+                ]);
+          const unidentified = dialog && !dialog.dialogId && !dialog.authChallengeId;
+          if (key !== dialogKeyRef.current || (unidentified && !previous?.dialog)) {
+            dialogKeyRef.current = key;
             setPromptText(next.dialog?.defaultValue ?? "");
             setPassword("");
           }
@@ -466,16 +536,10 @@ export function ServerBrowserSurface(props: {
             if (followSize && size) client.send({ type: "resize", ...size });
           }
         },
-        onConnectedChange: (connected) => {
-          clearNoFrameTimer();
-          if (connected) {
-            if (!hasFrameRef.current)
-              noFrameTimer = setTimeout(() => {
-                setFramesStalled(true);
-                noFrames();
-              }, NO_FRAME_TIMEOUT_MS);
-            return;
-          }
+        onConnectedChange: (nextConnected) => {
+          connected = nextConnected;
+          updateNoFrameTimer();
+          if (connected) return;
           setFilePrompt(null);
           controlRef.current = null;
           setControl(null);
@@ -499,7 +563,17 @@ export function ServerBrowserSurface(props: {
       },
     );
     clientRef.current = client;
+    const visibilityChanged = () => {
+      if (document.hidden) {
+        releaseHeldInput();
+        clearInput();
+      }
+      client.setPaused(document.hidden);
+      updateNoFrameTimer();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
       painter.stop();
       clearNoFrameTimer();
       if (refreshTimer !== null) clearTimeout(refreshTimer);
@@ -515,6 +589,7 @@ export function ServerBrowserSurface(props: {
     accessDenied,
     capGeneration,
     clearInput,
+    releaseHeldInput,
     environmentId,
     followSize,
     hostSetup,
@@ -644,6 +719,7 @@ export function ServerBrowserSurface(props: {
         (cancelled || type === "pointerup" || previous !== 0 || event.buttons !== 0),
     );
     if (!point) return;
+    lastMousePointRef.current = { x: point.x, y: point.y };
     const at = { x: point.x, y: point.y, modifiers: previewStreamModifiers(event) };
     const mouse = (action: "down" | "up", button: PreviewStreamMouseButton, buttons: number) => {
       if (action === "down")
@@ -753,6 +829,16 @@ export function ServerBrowserSurface(props: {
         : event.key === "Enter"
           ? "\r"
           : undefined;
+    const keyId = event.code || event.key;
+    if (keyId) {
+      if (action === "down")
+        pressedKeysRef.current.set(keyId, {
+          key: event.key,
+          code: event.code,
+          keyCode: event.keyCode,
+        });
+      else pressedKeysRef.current.delete(keyId);
+    }
     send({
       type: "key",
       action,
@@ -861,6 +947,7 @@ export function ServerBrowserSurface(props: {
           disabled={pdfUrl !== null || control?.controller !== "you"}
           defaultValue={INPUT_SENTINEL}
           onFocus={(event) => resetInput(event.currentTarget)}
+          onBlur={releaseHeldKeys}
           className="sr-only top-0 left-0 text-base"
           onKeyDown={(event) => handleKey("down", event)}
           onKeyUp={(event) => handleKey("up", event)}

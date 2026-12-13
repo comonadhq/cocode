@@ -9986,6 +9986,22 @@
     {
       "path": "packages/shared/src/turnFoldReplies.ts",
       "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "apps/mobile/src/features/browser/previewPromptText.ts",
+      "obligation": "SYNC-FIX-48490-TERMINAL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/terminalSession.test.ts",
+      "obligation": "SYNC-FIX-48490-TERMINAL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/terminalSession.ts",
+      "obligation": "SYNC-FIX-48490-TERMINAL"
+    },
+    {
+      "path": "packages/contracts/src/terminal.ts",
+      "obligation": "SYNC-FIX-48490-TERMINAL"
     }
   ],
   "domain": {
@@ -11113,7 +11129,8 @@
         "SYNC-FIX-49935-SOCKET",
         "SYNC-FIX-49935-SIDEBAR",
         "SYNC-FIX-49935-LANE",
-        "SYNC-FIX-48522"
+        "SYNC-FIX-48522",
+        "SYNC-FIX-48490-TERMINAL"
       ]
     }
   },

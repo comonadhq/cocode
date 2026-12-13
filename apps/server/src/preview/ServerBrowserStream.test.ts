@@ -27,7 +27,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
-import { routeLayer } from "./ServerBrowserStream.ts";
+import { makePreviewFrameQueue, routeLayer } from "./ServerBrowserStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -611,4 +611,46 @@ it.effect.each([
       command: "sudo cocode browser setup",
     });
   }),
+);
+
+it.effect(
+  "[control:sync-fix-48490-viewer] keeps the latest paused image and releases each capture once per viewer",
+  () =>
+    Effect.gen(function* () {
+      const acks: number[] = [];
+      const frame = (
+        id: number,
+      ): Extract<ServerBrowser.ServerBrowserViewerOutput, { _tag: "frame" }> => ({
+        _tag: "frame",
+        data: new Uint8Array([id]),
+        ack: Effect.sync(() => {
+          acks.push(id);
+        }),
+      });
+      const hidden = makePreviewFrameQueue(true);
+      const visible = makePreviewFrameQueue(false);
+      yield* hidden.offer(frame(1));
+      yield* visible.offer(frame(2));
+      expect(hidden.take(true)).toBeNull();
+      const other = visible.take(true);
+      expect(other?.data).toEqual(new Uint8Array([2]));
+      if (other) yield* other.ack;
+      yield* hidden.offer(frame(3));
+      expect(acks).toEqual([1, 2, 3]);
+      yield* hidden.setPaused(false);
+      expect(hidden.take(false)).toBeNull();
+      const resumed = hidden.take(true);
+      expect(resumed?.data).toEqual(new Uint8Array([3]));
+      if (resumed) yield* resumed.ack;
+      expect(hidden.take(true)).toBeNull();
+      yield* hidden.offer(frame(4));
+      yield* hidden.offer(frame(5));
+      yield* hidden.setPaused(true);
+      yield* hidden.setPaused(true);
+      expect(hidden.take(true)).toBeNull();
+      yield* hidden.offer(frame(6));
+      yield* hidden.setPaused(false);
+      expect(hidden.take(true)?.data).toEqual(new Uint8Array([6]));
+      expect(acks).toEqual([1, 2, 3, 4, 5, 6]);
+    }),
 );

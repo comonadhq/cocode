@@ -48,6 +48,7 @@ const fixture = vi.hoisted(() => {
       _status: "closed" | "starting" | "running",
       _version: number,
       _generation?: number,
+      _attachGeneration?: number,
     ) => {},
     sessionEvent: (
       _thread: ScopedThreadRef,
@@ -143,11 +144,12 @@ vi.mock("../state/terminalSessions", async () => {
       metadata(thread.environmentId),
       AsyncResult.waiting(AsyncResult.success([summary(thread.threadId, pid)])),
     );
-  fixture.setSession = (thread, status, version, generation) => {
+  fixture.setSession = (thread, status, version, generation, attachGeneration = 0) => {
     appAtomRegistry.set(session(thread.environmentId, thread.threadId), {
       ...EMPTY_TERMINAL_SESSION_STATE,
       status,
       version,
+      attachGeneration,
       ...(generation === undefined
         ? {}
         : { output: { ...EMPTY_TERMINAL_SESSION_STATE.output, generation } }),
@@ -515,7 +517,7 @@ it("stops a split paste on its original process once that process is replaced", 
   ]);
 });
 
-it("resends a failed resize once in each writable session", async () => {
+it("[control:sync-fix-48490-drawer] resends a failed resize once in each writable session", async () => {
   const { other: threadRef } = setup();
   const resizes: unknown[] = [];
   const failure = AsyncResult.failure(Cause.die(new Error("resize rejected")));
@@ -549,4 +551,30 @@ it("resends a failed resize once in each writable session", async () => {
     input: { threadId: threadRef.threadId, terminalId: "term-1", cols: 57, rows: 41 },
   };
   expect(resizes).toEqual([resize, resize, resize]);
+  await act(async () => {
+    fixture.setSession(threadRef, "running", 2, 2, 1);
+  });
+  expect(resizes).toEqual([resize, resize, resize, resize, resize]);
+});
+
+it("[control:sync-fix-48490-queue] sends queued input when a delta reattaches the same shell", async () => {
+  const { other: threadRef } = setup();
+  const writing = Promise.withResolvers<{ _tag: "Success" }>();
+  fixture.runWrite = () => writing.promise;
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const paste = "p".repeat(66000);
+  await act(async () => {
+    fixture.typeIntoSurface?.(paste);
+    fixture.typeIntoSurface?.("second");
+  });
+  expect(fixture.writes.map((v) => v.data.length)).toEqual([65536]);
+  await act(async () => {
+    fixture.setSession(threadRef, "running", 2, 0, 2);
+    writing.resolve({ _tag: "Success" });
+  });
+  expect(fixture.writes.map((v) => v.data.length)).toEqual([65536, 464, 6]);
+  expect(fixture.writes.map((v) => v.data).join("")).toBe(paste + "second");
 });
