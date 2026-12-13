@@ -226,6 +226,15 @@ describe("wordsHast", () => {
     );
   });
 
+  it("[control:sync-fix-52752] groups punctuation only after an isolated chip in emphasis", () => {
+    expect(wordsHtml("Changed **`a.ts`**: and *[b.ts](/b.ts)*, done")).toBe(
+      '<p dir="ltr">Changed <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><strong><code data-inline-code="" dir="ltr">a.ts</code></strong>:</span> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><em><a href="/b.ts">b.ts</a></em>,</span> done</p>',
+    );
+    expect(wordsHtml("**Moved it into `src/retry.ts`**.")).toBe(
+      '<p dir="ltr"><strong>Moved it into <code data-inline-code="" dir="ltr">src/retry.ts</code></strong>.</p>',
+    );
+  });
+
   it.each(CASES)("renders %j as the remark pipeline did", (markdown, html) => {
     expect(wordsHtml(markdown)).toBe(html);
   });
