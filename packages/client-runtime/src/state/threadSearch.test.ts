@@ -31,6 +31,12 @@ it("[control:sync-fix-50683] matches destination titles without accents in eithe
   expect(threadTitleMatchesQuery("Résumé draft", "invoice")).toBe(false);
 });
 
+it("[control:sync-fix-51469] searches for the words inside paired destination quotes", () => {
+  expect(threadTitleMatchesQuery("Fix sidebar layout", ' "fix sidebar" ')).toBe(true);
+  expect(threadTitleMatchesQuery("Résumé draft", "“resume draft”")).toBe(true);
+  expect(threadTitleMatchesQuery("Fix the sidebar", '"fix sidebar"')).toBe(false);
+});
+
 it("merges successful environments, and reports a failure only when none answered", () => {
   const result: OrchestrationSearchThreadsResult = {
     matches: [

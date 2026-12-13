@@ -945,3 +945,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50773] Keep blank lines inside fenced workflow examples.
 
 [criterion:SYNC-FIX-51330] Keep task edits while the selected environment reconnects.
+
+[criterion:SYNC-FIX-51469] Match quoted task destination titles without their delimiters.

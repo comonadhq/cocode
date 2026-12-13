@@ -105,7 +105,9 @@ function parseThreadSearchKey(key: string) {
 }
 
 export function threadTitleMatchesQuery(title: string, query: string): boolean {
-  return foldSearchText(title).includes(foldSearchText(query.trim()));
+  const trimmed = query.trim();
+  const needle = foldSearchQuery(trimmed).startsWith('"') ? trimmed.slice(1, -1).trim() : trimmed;
+  return foldSearchText(title).includes(foldSearchText(needle));
 }
 
 export function threadSearchMatchKey(
