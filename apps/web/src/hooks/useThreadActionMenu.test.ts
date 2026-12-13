@@ -165,6 +165,7 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
+import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
 
 const target = {
@@ -219,3 +220,22 @@ describe("thread menu permissions", () => {
     expect(state.effects).toEqual(["move:secondary:thread"]);
   });
 });
+
+it.each([true, false])(
+  "[control:sync-fix-52297] settles through a mounted sidebar when available (%s)",
+  async (mounted) => {
+    state.granted.add("secondary");
+    const settled: unknown[] = [];
+    const unregister = registerSettleAndAdvance((threadRef) => {
+      settled.push(threadRef);
+      recordEffect("settle-and-advance");
+    });
+    using _registration = { [Symbol.dispose]: unregister };
+    if (!mounted) unregister();
+    state.show.mockResolvedValue("settle");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual([mounted ? "settle-and-advance" : "settleThread"]);
+    expect(settled).toEqual(mounted ? [target] : []);
+  },
+);

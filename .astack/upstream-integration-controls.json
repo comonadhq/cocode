@@ -617,7 +617,8 @@
     "apps/server/src/project/ProjectService.deletion.test.ts",
     "packages/client-runtime/src/state/threadCommands.test.ts",
     "packages/client-runtime/src/state/threadWorkflows.test.ts",
-    "apps/web/src/lib/moveDraftToProject.test.ts"
+    "apps/web/src/lib/moveDraftToProject.test.ts",
+    "apps/web/src/hooks/useThreadActionMenu.test.ts"
   ],
   "links": [
     {
@@ -4610,6 +4611,10 @@
     {
       "criterion": "SYNC-FIX-51717",
       "controls": ["sync-fix-51717"]
+    },
+    {
+      "criterion": "SYNC-FIX-52297",
+      "controls": ["sync-fix-52297"]
     }
   ]
 }
