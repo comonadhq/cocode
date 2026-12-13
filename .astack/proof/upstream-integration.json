@@ -6394,6 +6394,14 @@
     {
       "path": "apps/web/src/components/chat/ThreadDetailsUsage.logic.ts",
       "obligation": "SYNC-FIX-49811"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowDefinitionEditor.browser.test.tsx",
+      "obligation": "SYNC-FIX-52409"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx",
+      "obligation": "SYNC-FIX-52409"
     }
   ],
   "domain": {
@@ -6926,7 +6934,8 @@
         "SYNC-FIX-50075",
         "SYNC-FIX-50546",
         "SYNC-FIX-50959",
-        "SYNC-FIX-51889"
+        "SYNC-FIX-51889",
+        "SYNC-FIX-52409"
       ]
     }
   },

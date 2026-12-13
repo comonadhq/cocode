@@ -446,7 +446,8 @@
     "packages/client-runtime/src/scheduledTaskTimeZone.test.ts",
     "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
     "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
-    "apps/server/src/provider/antigravityUsageLimits.test.ts"
+    "apps/server/src/provider/antigravityUsageLimits.test.ts",
+    "apps/web/src/components/workflows/WorkflowDefinitionEditor.browser.test.tsx"
   ],
   "links": [
     {
@@ -2905,6 +2906,10 @@
     {
       "criterion": "SYNC-FIX-51889",
       "controls": ["sync-fix-51889"]
+    },
+    {
+      "criterion": "SYNC-FIX-52409",
+      "controls": ["sync-fix-52409", "sync-fix-52409-adopt"]
     }
   ]
 }
