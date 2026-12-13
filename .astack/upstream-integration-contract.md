@@ -983,3 +983,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50260] Keep single tildes in user minimap text.
 
 [criterion:SYNC-FIX-51614] Keep the latest meaningful reply in each turn.
+
+[criterion:SYNC-FIX-52498] Preserve literal chip and quote punctuation in the minimap.

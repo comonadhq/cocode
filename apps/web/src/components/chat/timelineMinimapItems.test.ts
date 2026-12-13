@@ -10,32 +10,48 @@ import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
 
 describe("resolveTimelineMinimapPreview", () => {
-  it("previews a quote, a context chip and a file link in the user's message as their text", () => {
+  it("[control:sync-fix-52498] keeps quote and file chip punctuation literal beside formatted Markdown", () => {
     const quote = serializeAssistantCitation({
       version: 1,
       environmentId: EnvironmentId.make("env-1"),
       threadId: ThreadId.make("thread-1"),
       messageId: MessageId.make("assistant-1"),
-      text: "The cache misses on a cold start.",
+      text: "Array[int](0) misses on a cold start.",
       start: 0,
-      end: 33,
+      end: 37,
+      comment: "why *twice*?",
       prefix: "",
       suffix: "",
     });
     const file = formatComposerContextReference({
       kind: "file",
-      contextId: toComposerContextId("readme"),
-      label: "README.md",
+      contextId: toComposerContextId("init"),
+      label: "__init__.py",
     });
     const preview = resolveTimelineMinimapPreview({
       id: "turn-1",
       rowIndex: 0,
-      userText: `${quote}\nWhere do ${file} and [math.ts](src/math.ts) cover this?`,
+      userText: `${quote}\nWhere do ${file} and [math.ts](src/math.ts) cover this **now**?`,
       assistantText: null,
     });
     expect(preview?.userText).toBe(
-      "The cache misses on a cold start. Where do README.md and math.ts cover this?",
+      "Array[int](0) misses on a cold start. Comment: why *twice*? Where do __init__.py and math.ts cover this now?",
     );
+  });
+  it("[control:sync-fix-52498-boundary] counts a file chip by its visible label at the preview boundary", () => {
+    const file = formatComposerContextReference({
+      kind: "file",
+      contextId: toComposerContextId("init"),
+      label: "__init__.py",
+    });
+    const prefix = "\ue000" + "x".repeat(1486) + " ";
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: `${prefix}${file}🏆`,
+      assistantText: null,
+    });
+    expect(preview?.userText).toBe(prefix + "__init__.py");
   });
   it("[control:sync-fix-50260] keeps single tildes as the user message bubble shows them", () => {
     const preview = resolveTimelineMinimapPreview({

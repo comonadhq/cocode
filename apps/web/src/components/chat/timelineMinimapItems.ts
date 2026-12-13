@@ -1,11 +1,12 @@
 import {
   assistantCitationsToPlainText,
+  collectAssistantCitations,
   splitsSurrogatePair,
 } from "@cocode/shared/assistantCitations";
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  replaceComposerContextReferences,
+  collectComposerContextReferences,
 } from "@cocode/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
@@ -106,29 +107,60 @@ export function markdownPlainText(markdown: string, options?: { singleTilde?: bo
   return markdownNodeText(markdownTree(markdown, options)).replace(/\s+/g, " ").trim();
 }
 
-// The tooltip shows a few lines; bound parsing work for long messages and streaming responses.
+const PREVIEW_LIMIT = 1_500;
+
+function previewPrefix(text: string) {
+  return text.slice(
+    0,
+    splitsSurrogatePair(text, PREVIEW_LIMIT) ? PREVIEW_LIMIT - 1 : PREVIEW_LIMIT,
+  );
+}
+
 function markdownMinimapPreview(markdown: string | null, options?: { singleTilde?: boolean }) {
   if (markdown === null) return null;
-  const compact = markdownPlainText(
-    markdown.slice(0, splitsSurrogatePair(markdown, 1_500) ? 1_499 : 1_500),
-    options,
-  );
+  const compact = markdownPlainText(previewPrefix(markdown), options);
   return compact.length > 0 ? compact : null;
+}
+
+function userMessagePreview(text: string) {
+  const references = [
+    ...collectComposerContextReferences(text),
+    ...collectAssistantCitations(text),
+  ].sort((a, b) => a.start - b.start);
+  const options = { singleTilde: false };
+  if (references.length === 0) return markdownMinimapPreview(text, options);
+  const privateCharacter = /[\uE000-\uF8FF]/g;
+  const literals = new Map<string, string>();
+  const mask = (literal: string) => {
+    const token = String.fromCharCode(0xe000 + literals.size);
+    literals.set(token, literal);
+    return token;
+  };
+  const raw = (from: number, to: number) =>
+    text.slice(from, Math.min(to, from + PREVIEW_LIMIT + 1)).replace(privateCharacter, mask);
+  let markdown = "";
+  let cursor = 0;
+  for (const reference of references) {
+    markdown += raw(cursor, reference.start);
+    if (markdown.length >= PREVIEW_LIMIT) break;
+    const literal =
+      "label" in reference ? reference.label : assistantCitationsToPlainText(reference.source);
+    markdown += mask(literal.replace(/\s+/g, " ").trim());
+    cursor = reference.end;
+  }
+  if (markdown.length < PREVIEW_LIMIT) markdown += raw(cursor, text.length);
+  const preview = markdownMinimapPreview(markdown, options);
+  const line = preview?.replace(privateCharacter, (token) => literals.get(token) ?? token);
+  return line ? previewPrefix(line) : null;
 }
 
 export function resolveTimelineMinimapPreview(
   item: TimelineMinimapItem | null,
 ): TimelineMinimapItem | null {
   if (item === null) return null;
-  const userText =
-    item.userText === null
-      ? null
-      : assistantCitationsToPlainText(
-          replaceComposerContextReferences(item.userText, (reference) => reference.label),
-        );
   return {
     ...item,
-    userText: markdownMinimapPreview(userText, { singleTilde: false }),
+    userText: item.userText === null ? null : userMessagePreview(item.userText),
     assistantText: markdownMinimapPreview(item.assistantText),
   };
 }
