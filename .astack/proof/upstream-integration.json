@@ -6642,6 +6642,14 @@
     {
       "path": "apps/server/src/cli/uninstall.ts",
       "obligation": "SYNC-FIX-51325"
+    },
+    {
+      "path": "apps/server/src/cloud/bootService.test.ts",
+      "obligation": "SYNC-FIX-51335"
+    },
+    {
+      "path": "apps/server/src/cloud/bootService.ts",
+      "obligation": "SYNC-FIX-51335"
     }
   ],
   "domain": {
@@ -7250,7 +7258,8 @@
         "SYNC-FIX-52834",
         "SYNC-FIX-51324",
         "SYNC-FIX-51325",
-        "SYNC-FIX-51323"
+        "SYNC-FIX-51323",
+        "SYNC-FIX-51335"
       ]
     }
   },

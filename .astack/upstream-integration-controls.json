@@ -471,7 +471,8 @@
     "packages/shared/src/proposedPlanText.test.ts",
     "apps/server/src/cloud/serviceLauncherClient.test.ts",
     "apps/server/src/cli/update.test.ts",
-    "apps/server/src/cli/install.test.ts"
+    "apps/server/src/cli/install.test.ts",
+    "apps/server/src/cloud/bootService.test.ts"
   ],
   "links": [
     {
@@ -3276,6 +3277,10 @@
     {
       "criterion": "SYNC-FIX-51323",
       "controls": ["sync-fix-51323"]
+    },
+    {
+      "criterion": "SYNC-FIX-51335",
+      "controls": ["sync-fix-51335"]
     }
   ]
 }
