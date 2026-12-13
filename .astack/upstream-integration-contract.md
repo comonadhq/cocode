@@ -1473,3 +1473,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50553] Keep large preview selections within record limits.
 
 [criterion:SYNC-FIX-50592] Keep whole graphemes in preview labels.
+
+[criterion:SYNC-FIX-50615] Keep an active pick across same-document changes.
