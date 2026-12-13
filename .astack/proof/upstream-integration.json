@@ -7268,7 +7268,8 @@
         "SYNC-FIX-52096",
         "SYNC-FIX-52836",
         "SYNC-QUOTE-KEYBOARD",
-        "SYNC-FIX-51195"
+        "SYNC-FIX-51195",
+        "SYNC-FIX-52483"
       ]
     }
   },
