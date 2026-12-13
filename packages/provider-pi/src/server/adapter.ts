@@ -690,6 +690,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           sessionFileKey(thread.nativeThreadRef?.nativeId) ||
         isSupersededSessionOf(state, thread, threadId);
       let registrationAttempted = initialSessionPath !== undefined;
+      let registrationLifecycle: Deferred.Deferred<void> | null = null;
       let registrationInProgress = false;
       let lastNativeThreadId: string | null = initialSessionPath ?? null;
       let stopRequested = false;
@@ -935,6 +936,25 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return ordinal;
       };
 
+      const replaceConnection = Effect.fn("PiAdapter.replaceConnection")(function* () {
+        yield* Scope.close(started.scope, Exit.void);
+        yield* sessionEventPermit.withPermits(1)(cancelPendingPrompts(yield* DateTime.now));
+        started = yield* startConnection().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+        connection = started.connection;
+        yield* sessionEventPermit.withPermits(1)(
+          Effect.sync(() => {
+            nativeCompacting = false;
+            rejectedHeldCount = 0;
+            heldPrompts.length = 0;
+            preparedMayBeInstalled = false;
+            compactionPointReporting = false;
+            compactionPoint = null;
+          }),
+        );
+      });
+
       const request = Effect.fnUntraced(function* (
         record: PiRpcRecord,
         timeoutMs = PI_REQUEST_TIMEOUT_MS,
@@ -954,16 +974,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 return yield* error;
               // Pi can exit on an unusable --session before RPC starts.
               yield* Queue.fail(connection.events, error);
-              yield* Scope.close(started.scope, Exit.void);
-              yield* sessionEventPermit.withPermits(1)(cancelPendingPrompts(yield* DateTime.now));
-              started = yield* startConnection().pipe(
-                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              );
-              connection = started.connection;
-              nativeCompacting = false;
-              preparedMayBeInstalled = false;
-              compactionPointReporting = false;
-              compactionPoint = null;
+              yield* replaceConnection();
               if (closed || stopRequested) {
                 yield* connection.terminate;
                 return yield* error;
@@ -1016,7 +1027,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       };
 
       const lifecycleRequest = Effect.fn("PiAdapter.lifecycleRequest")(
-        function* (record: PiRpcRecord) {
+        function* (record: PiRpcRecord, registration?: Deferred.Deferred<void>) {
           if (extensionStatusReset !== null)
             return yield* protocolError("A Pi session lifecycle request is already pending");
           const reset = {
@@ -1034,6 +1045,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             )
               return yield* protocolError("Pi transport closed during status reset");
             yield* Deferred.await(reset.ready);
+            if (registration !== undefined) registrationLifecycle = registration;
             const result = yield* request(record, PI_SESSION_TIMEOUT_MS);
             if (recordField(result, "cancelled") === true) {
               yield* sessionEventPermit.withPermits(1)(
@@ -1074,7 +1086,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ),
           );
         },
-        (effect, record) =>
+        (effect, record, _registration?: Deferred.Deferred<void>) =>
           effect.pipe(
             Effect.tapError((error) =>
               Effect.logWarning("Pi session lifecycle request failed", {
@@ -2970,6 +2982,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             Effect.catchTags({
               PiRpcError: Effect.fnUntraced(function* (error: PiRpcError) {
                 if (initialActivationPending) yield* Deferred.await(initialActivationDone);
+                if (registrationLifecycle !== null) yield* Deferred.await(registrationLifecycle);
                 if (activeConnection !== connection) return undefined;
                 return yield* error;
               }),
@@ -3565,15 +3578,39 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             compactionPoint = null;
             preparedMayBeInstalled = false;
             compactionPointReporting = false;
-            const result =
+            const gate = yield* Deferred.make<void>();
+            const lifecycle =
               resumeId != null && existing !== undefined
-                ? yield* reportingResume(
-                    lifecycleRequest({
-                      type: "switch_session",
-                      sessionPath: yield* sessionFileInCwd(resumeId, existing.createdAt),
-                    }),
+                ? reportingResume(
+                    lifecycleRequest(
+                      {
+                        type: "switch_session",
+                        sessionPath: yield* sessionFileInCwd(resumeId, existing.createdAt),
+                      },
+                      gate,
+                    ),
                   )
-                : yield* lifecycleRequest({ type: "new_session" });
+                : lifecycleRequest({ type: "new_session" }, gate);
+            const result = yield* lifecycle.pipe(
+              Effect.tapError((error) =>
+                (error._tag === "PiRpcError" || error._tag === "PiRpcTimeoutError") &&
+                !closed &&
+                !stopRequested &&
+                !unsolicitedActivityDetected
+                  ? replaceConnection().pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("Pi replacement failed", { cause }),
+                      ),
+                    )
+                  : Effect.void,
+              ),
+              Effect.ensuring(
+                Effect.suspend(() => {
+                  if (registrationLifecycle === gate) registrationLifecycle = null;
+                  return Deferred.succeed(gate, undefined);
+                }),
+              ),
+            );
             if (recordField(result, "cancelled") === true) {
               return yield* protocolError("A Pi extension cancelled the session switch");
             }

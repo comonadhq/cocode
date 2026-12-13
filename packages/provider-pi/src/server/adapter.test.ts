@@ -1757,6 +1757,60 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([false, true])(
+    "[control:sync-fix-52807] starts a fresh Pi after rejected resume with compaction %s",
+    (compacting) =>
+      Effect.gen(function* () {
+        const failing = yield* makeFakePiWithResponses((request, response) =>
+          Effect.succeed(
+            request.type === "switch_session"
+              ? { ...response, success: false, error: "Session file is not a valid pi session" }
+              : response,
+          ),
+        );
+        const replacement = yield* makeFakePi;
+        let spawnCount = 0;
+        const fake = {
+          ...failing,
+          spawner: ChildProcessSpawner.make((command) =>
+            ++spawnCount === 1
+              ? failing.spawner.spawn(command)
+              : replacement.spawner.spawn(command),
+          ),
+        };
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        if (compacting) {
+          yield* failing.emit({ type: "compaction_start", reason: "manual" });
+
+          yield* failing.emit({
+            type: "extension_ui_request",
+            id: "detached-compaction-dialog",
+            method: "confirm",
+            title: "Continue?",
+          });
+          yield* takeEvent((event) => event.type === "runtime_request.updated");
+        }
+        failing.queueState({ sessionFile: "/fake/other-session.jsonl" });
+        const rejected = yield* runtime.resumeThread({ providerThread }).pipe(Effect.flip);
+        assert.match(String(rejected.cause), /Session file is not a valid pi session/);
+        assert.equal(spawnCount, 2);
+
+        const fresh = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+          existingProviderThread: { ...providerThread, nativeThreadRef: null },
+        });
+        yield* startTurn(runtime, fresh);
+        assert.equal((yield* replacement.takeRequest("prompt"))["message"], "Hello pi");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("budgets legacy native history with Pi's selected model capacity", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
