@@ -3,6 +3,7 @@ import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import type { ThreadPreviewState } from "../../previewStateStore";
 import { formatFilePathForClipboard } from "@cocode/client-runtime/media-actions";
 import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type ScopedThreadRef, type PreviewSessionSnapshot } from "@cocode/contracts";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
@@ -309,22 +310,15 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const moveRightPanelSurfacesStable = useStableCallback(moveRightPanelSurfaces);
   const copyRightPanelFilePath = (relativePath: string) => {
-    if (typeof window === "undefined" || !view.navigator.clipboard?.writeText) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Failed to copy path",
-          description: "Clipboard API unavailable.",
-        }),
-      );
-      return;
-    }
-
     const clipboardPath = formatFilePathForClipboard(
       relativePath,
       resolvePathLinkTarget(relativePath, gitCwd ?? activeProjectCwd ?? ""),
     );
-    void view.navigator.clipboard.writeText(clipboardPath).then(undefined, (error) => {
+    const clipboard = view.navigator.clipboard;
+    const copy = clipboard?.writeText
+      ? clipboard.writeText(clipboardPath)
+      : writeTextToClipboard(clipboardPath, "path");
+    void copy.then(undefined, (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",

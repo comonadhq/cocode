@@ -2029,3 +2029,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51635] Predict the details card mode beside a dragged preview.
 
 [criterion:SYNC-FIX-52102] Keep thread details open through the first measurement.
+
+[criterion:SYNC-FIX-52314] Copy file tab paths without the async clipboard.

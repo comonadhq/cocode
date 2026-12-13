@@ -55,7 +55,14 @@ function Panel({
     activeProjectCwd: null,
     onDiffPanelOpen: report,
   });
-  return <button onClick={() => actions.shortcuts["diff.toggle"]()}>Toggle diff</button>;
+  return (
+    <>
+      <button onClick={() => actions.shortcuts["diff.toggle"]()}>Toggle diff</button>
+      <button type="button" onClick={() => actions.copyRightPanelFilePathStable("src/demo.ts")}>
+        Copy path
+      </button>
+    </>
+  );
 }
 
 function activePanel() {
@@ -123,4 +130,27 @@ it("[control:sync-fix-53257-panel] reopens the selected tab when a hidden sessio
   expect(
     selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, ref),
   ).toMatchObject({ kind: "preview", resourceId: "visible" });
+});
+it("[control:sync-fix-52314] copies the selected file path without the async clipboard and returns focus", async () => {
+  await using screen = await render(<Panel available open report={vi.fn()} />);
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  using _restore = {
+    [Symbol.dispose]() {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    },
+  };
+  const copied: string[] = [];
+  using _copy = vi.spyOn(document, "execCommand").mockImplementation((command) => {
+    const input = document.activeElement;
+    if (command !== "copy" || !(input instanceof HTMLTextAreaElement)) return false;
+    copied.push(input.value.slice(input.selectionStart, input.selectionEnd));
+    return true;
+  });
+
+  const button = screen.getByRole("button", { name: "Copy path" });
+  await button.click();
+  expect(copied).toEqual(["src/demo.ts"]);
+  expect(document.activeElement).toBe(button.element());
 });
