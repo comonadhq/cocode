@@ -72,3 +72,28 @@ it("[control:sync-fix-51940] opens the definition in the editor on its own host"
     input: { cwd: "/tasks/nightly.ts", editor: "cursor", position: {} },
   });
 });
+
+it("[control:sync-fix-52360] copies the full definition path without the Clipboard API", async () => {
+  setup();
+  state.show.mockResolvedValueOnce("copy-path");
+  await using screen = await render(<WorkflowsPage />);
+  await expect.element(screen.getByRole("region", { name: "Definition editor" })).toBeVisible();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  using _restore = {
+    [Symbol.dispose]() {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    },
+  };
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  const copied: string[] = [];
+  using _copy = vi.spyOn(document, "execCommand").mockImplementation((command) => {
+    const field = document.activeElement;
+    if (command !== "copy" || !(field instanceof HTMLTextAreaElement)) return false;
+    copied.push(field.value.slice(field.selectionStart, field.selectionEnd));
+    return true;
+  });
+  await screen.getByRole("heading", { name: "nightly.ts" }).click({ button: "right" });
+  expect(copied).toEqual(["/tasks/nightly.ts"]);
+  expect(state.open).not.toHaveBeenCalled();
+});
