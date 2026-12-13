@@ -559,7 +559,8 @@
     "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
     "apps/mobile/src/lib/layout.test.ts",
     "apps/web/src/components/issue/issuesSearch.logic.test.ts",
-    "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx"
+    "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
+    "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx"
   ],
   "links": [
     {
@@ -4059,6 +4060,10 @@
     {
       "criterion": "SYNC-FIX-52595",
       "controls": ["sync-fix-52595"]
+    },
+    {
+      "criterion": "SYNC-FIX-52600",
+      "controls": ["image-recovery-draft", "sync-fix-52600"]
     }
   ]
 }

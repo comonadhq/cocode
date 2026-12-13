@@ -7478,6 +7478,10 @@
     {
       "path": "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
       "obligation": "SYNC-FIX-52595"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+      "obligation": "SYNC-FIX-52600"
     }
   ],
   "domain": {
@@ -8249,7 +8253,8 @@
         "SYNC-OVERLAY-49673",
         "SYNC-FIX-50433",
         "SYNC-FIX-50567",
-        "SYNC-FIX-52595"
+        "SYNC-FIX-52595",
+        "SYNC-FIX-52600"
       ]
     }
   },

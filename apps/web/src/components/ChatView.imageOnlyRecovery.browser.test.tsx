@@ -12,11 +12,13 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
+import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
@@ -28,7 +30,7 @@ import {
   installFakeEnvironment,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -144,3 +146,48 @@ it.each([
     expect(launch).toHaveBeenCalledOnce();
   },
 );
+
+it("[control:sync-fix-52600] a draft opened with a pull request chip starts with the caret after the chip", async () => {
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    router: false,
+  });
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+
+  const draftId = DraftId.make("draft-52584");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-52584"),
+    });
+  await act(async () => {
+    await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toHaveFocus();
+  await act(() => {
+    writeHandoffToComposer(
+      draftId,
+      buildAskAboutPullRequestHandoff({
+        number: 7,
+        title: "Change README",
+        url: "https://github.com/acme/widgets/pull/7",
+        headBranch: "feature",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+      }),
+    );
+  });
+  await expect.element(editor.getByRole("button", { name: /#7/ })).toBeVisible();
+  await expect.element(editor).toHaveFocus();
+
+  await cdp().send("Input.insertText", { text: "/" });
+  await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
+});

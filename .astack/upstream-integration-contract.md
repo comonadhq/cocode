@@ -1451,3 +1451,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50567] Refresh issue lists after posting a comment.
 
 [criterion:SYNC-FIX-52595] Show linked issues for plain folders.
+
+[criterion:SYNC-FIX-52600] Put the caret after a pull request handoff.
