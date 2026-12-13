@@ -2132,6 +2132,37 @@ describe("parseAgentSessionTranscript", () => {
     });
   });
 
+  it("[control:sync-fix-50285] titles Claude project imports from the user request", () => {
+    const tag = '<project id="chan_fixture" type="project">';
+    const context = `${tag}\nSynthetic project context\n</project>`;
+    const prompt = `${context}\nReview the fixture.`;
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        ...[tag, context, prompt].map((content) =>
+          encodeTranscriptRecord({
+            type: "user",
+            sessionId: "claude-session",
+            message: { role: "user", content },
+          }),
+        ),
+        encodeTranscriptRecord({ type: "assistant", message: { content: "Fixture answer" } }),
+      ].join("\n"),
+      source: "claudeAgent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      fallbackSessionId: "fallback",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+    expect(thread).toMatchObject({
+      title: "Review the fixture.",
+      messages: [
+        { role: "user", text: tag },
+        { role: "user", text: context },
+        { role: "user", text: prompt },
+        { role: "assistant", text: "Fixture answer" },
+      ],
+    });
+  });
+
   it("keeps Claude text and titles while dropping malformed and tool records", () => {
     const thread = AgentSessionScanner.parseAgentSessionTranscript({
       contents: [

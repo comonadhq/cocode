@@ -809,3 +809,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53371] Use session hook handling for Pi model changes.
 
 [criterion:SYNC-FIX-48039] Discover effort levels on other Antigravity models.
+
+[criterion:SYNC-FIX-50285] Use the request for imported Claude project titles.
