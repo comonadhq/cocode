@@ -6,7 +6,7 @@ import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import JSZip from "jszip";
-import { StrictMode, type ReactNode } from "react";
+import { createContext, StrictMode, use, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
@@ -15,6 +15,8 @@ import appCss from "~/index.css?inline";
 import { isMacPlatform } from "~/lib/utils";
 import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/workspaceFocus";
 
+const RefreshPending = createContext(false);
+
 const state = vi.hoisted(() => ({
   file: null as ProjectReadFileResult | null,
   fileRefresh: vi.fn(),
@@ -22,7 +24,10 @@ const state = vi.hoisted(() => ({
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   assetUrlForRevision: null as
-    | ((revision: string | null | undefined) => import("~/assets/assetUrls").AssetUrlState)
+    | ((
+        revision: string | null | undefined,
+        waiting: boolean,
+      ) => import("~/assets/assetUrls").AssetUrlState)
     | null,
   assetResources: [] as Array<import("@cocode/contracts").AssetResource>,
   mintUrl: vi.fn<() => Promise<string | null>>(),
@@ -80,8 +85,11 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
     resource: import("@cocode/contracts").AssetResource | null,
     revision?: string | null,
   ) => {
+    const waiting = use(RefreshPending);
     if (resource) state.assetResources.push(resource);
-    return state.assetUrlForRevision ? state.assetUrlForRevision(revision) : state.assetUrl;
+    return state.assetUrlForRevision
+      ? state.assetUrlForRevision(revision, waiting)
+      : state.assetUrl;
   },
 }));
 vi.mock(import("~/browser/previewRuntime"), async (original) => ({
@@ -832,8 +840,7 @@ describe("workspace large file preview refresh", () => {
       byteLength: 1_200_000,
       truncated: true,
     };
-    let waitingForRefresh = false;
-    state.assetUrlForRevision = (revision) => {
+    state.assetUrlForRevision = (revision, waitingForRefresh) => {
       const refreshed = (revision ?? null) !== workspaceMutationId;
       if (refreshed && waitingForRefresh) {
         return {
@@ -861,13 +868,17 @@ describe("workspace large file preview refresh", () => {
       return Promise.resolve(new Response("", { status: 404 }));
     });
 
-    await using screen = await render(filePreview("large.md", workspaceMutationId));
+    const preview = (waiting: boolean) => (
+      <RefreshPending value={waiting}>
+        {filePreview("large.md", workspaceMutationId)}
+      </RefreshPending>
+    );
+    await using screen = await render(preview(true));
     await expect.element(screen.getByText("Initial large body.")).toBeVisible();
 
-    waitingForRefresh = true;
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
-    waitingForRefresh = false;
-    await screen.rerender(filePreview("large.md", workspaceMutationId));
+    await expect.element(screen.getByRole("status", { name: "Loading file" })).toBeVisible();
+    await screen.rerender(preview(false));
 
     await expect.element(screen.getByText("Updated large body.")).toBeVisible();
   });
