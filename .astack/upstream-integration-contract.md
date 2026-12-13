@@ -533,3 +533,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52970] Report the effective automatic pull setting in project tools.
 
 [criterion:SYNC-FIX-52782] Keep complete characters in queued message previews.
+
+[criterion:SYNC-FIX-52489] Count running children after delegation results arrive.

@@ -3039,6 +3039,39 @@ describe("live subagents after their parent turn settles", () => {
     prompt: `Inspect ${id}`,
     result: null,
   });
+  it("[control:sync-fix-52489] counts running children after delegation results arrive", () => {
+    const delegation = (taskId: string, ordinal: number): OrchestrationV2TurnItem => ({
+      ...base("delegate-" + taskId, ordinal),
+      status: "completed",
+      type: "dynamic_tool",
+      toolName: "cocode.delegate_task",
+      input: { task: taskId },
+      output: { taskId },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          child("a", 1, "running"),
+          child("b", 2, "running"),
+          delegation("a", 3),
+          delegation("b", 4),
+        ].map(projected),
+        optimisticMessages: [],
+      }),
+      runningRunId: runId,
+      isWorking: true,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: null,
+      },
+    });
+    expect(rows.find((row) => row.kind === "thinking")?.label).toBe("Waiting on 2 subagents");
+  });
+
   const rowsFor = (children: ReadonlyArray<OrchestrationV2TurnItem>) =>
     deriveMessagesTimelineRows({
       timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({

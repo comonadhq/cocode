@@ -332,7 +332,8 @@
     "apps/server/src/provider/providerMaintenanceRunner.test.ts",
     "apps/server/scripts/migrate-dev-db.test.ts",
     "apps/server/src/mcp/toolkits/project/handlers.test.ts",
-    "apps/server/src/mcp/toolkits/thread/handlers.test.ts"
+    "apps/server/src/mcp/toolkits/thread/handlers.test.ts",
+    "apps/web/src/components/chat/MessagesTimeline.logic.test.ts"
   ],
   "links": [
     {
@@ -1854,6 +1855,10 @@
     {
       "criterion": "SYNC-FIX-52782",
       "controls": ["sync-fix-52782"]
+    },
+    {
+      "criterion": "SYNC-FIX-52489",
+      "controls": ["sync-fix-52489"]
     }
   ]
 }

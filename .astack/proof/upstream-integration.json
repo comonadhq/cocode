@@ -5382,6 +5382,10 @@
     {
       "path": "apps/server/src/mcp/toolkits/thread/handlers.test.ts",
       "obligation": "SYNC-FIX-52782"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
+      "obligation": "SYNC-FIX-52489"
     }
   ],
   "domain": {
@@ -5694,7 +5698,8 @@
         "SYNC-FIX-53300",
         "SYNC-FIX-52391",
         "SYNC-FIX-52970",
-        "SYNC-FIX-52782"
+        "SYNC-FIX-52782",
+        "SYNC-FIX-52489"
       ]
     }
   },
