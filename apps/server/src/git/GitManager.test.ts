@@ -2163,6 +2163,29 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect.each(["\n", "\r\n"])(
+    "[control:sync-fix-53272] keeps the indentation of a typed commit body's first line (%j)",
+    (lineEnding) =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("cocode-git-manager-");
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "indented\n");
+        const { manager } = yield* makeManager();
+
+        yield* runStackedAction(manager, {
+          cwd: repoDir,
+          action: "commit",
+          commitMessage: ["Fix the parser", " \t", "    parse(input)", "    render(output)"].join(
+            lineEnding,
+          ),
+        });
+
+        expect((yield* runGit(repoDir, ["log", "-1", "--pretty=%B"])).stdout.trimEnd()).toBe(
+          "Fix the parser\n\n    parse(input)\n    render(output)",
+        );
+      }),
+  );
+
   it.effect("stages the worktree once for a typed commit message", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("cocode-git-manager-");

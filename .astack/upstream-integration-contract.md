@@ -699,3 +699,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51270] Keep the remote HEAD reflog unchanged when the default branch stays the same.
 
 [criterion:SYNC-FIX-53190] Exclude binary file contents from review patches and line totals.
+
+[criterion:SYNC-FIX-53272] Preserve indentation in typed commit messages.

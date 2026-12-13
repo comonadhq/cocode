@@ -697,11 +697,7 @@ function isCommitAction(
 }
 
 function formatCommitMessage(subject: string, body: string): string {
-  const trimmedBody = body.trim();
-  if (trimmedBody.length === 0) {
-    return subject;
-  }
-  return `${subject}\n\n${trimmedBody}`;
+  return body.length === 0 ? subject : `${subject}\n\n${body}`;
 }
 
 function parseCustomCommitMessage(raw: string): { subject: string; body: string } | null {
@@ -718,7 +714,7 @@ function parseCustomCommitMessage(raw: string): { subject: string; body: string 
 
   return {
     subject,
-    body: rest.join("\n").trim(),
+    body: rest.join("\n").replace(/^(?:[ \t]*\n)+/, ""),
   };
 }
 

@@ -4503,7 +4503,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
     }
     const args = ["commit", "-m", subject];
-    const trimmedBody = body.trim();
+    const trimmedBody = body.trimEnd();
     if (trimmedBody.length > 0) {
       args.push("-m", trimmedBody);
     }
