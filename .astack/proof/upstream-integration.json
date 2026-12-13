@@ -8182,6 +8182,10 @@
     {
       "path": "apps/web/src/components/settings/ProjectIconPickerDialog.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestReactions.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
