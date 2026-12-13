@@ -7678,6 +7678,14 @@
     {
       "path": "apps/web/src/components/chat/useComposerContextImport.ts",
       "obligation": "SYNC-FIX-52456"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.browser.test.ts",
+      "obligation": "SYNC-FIX-53877"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.worker.ts",
+      "obligation": "SYNC-FIX-53877"
     }
   ],
   "domain": {
@@ -8478,7 +8486,8 @@
         "SYNC-FIX-53032",
         "SYNC-FIX-53677",
         "SYNC-FIX-52456",
-        "SYNC-FIX-52922"
+        "SYNC-FIX-52922",
+        "SYNC-FIX-53877"
       ]
     }
   },

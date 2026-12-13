@@ -4,7 +4,6 @@ import {
   IMAGE_ATTACHMENT_MAX_EDGE,
 } from "@cocode/client-runtime/image-attachment-size";
 
-import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@cocode/shared/imageDimensions";
 import { loadHeicDecoder } from "./heicDecoder";
 import {
   createCanvas,
@@ -491,9 +490,10 @@ async function fitImageFileToMaxEdge(
 }
 
 async function isDecodableImage(file: File): Promise<boolean> {
+  if (typeof createImageBitmap !== "function") return true;
   try {
-    const header = new Uint8Array(await file.slice(0, IMAGE_DIMENSIONS_HEADER_BYTES).arrayBuffer());
-    if (readImageDimensions(header) || typeof createImageBitmap !== "function") return true;
+    const inWorker = await runInImageWorker({ kind: "decode", file });
+    if (inWorker) return inWorker.value;
     (await createImageBitmap(file)).close();
     return true;
   } catch {

@@ -1509,3 +1509,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52456] Reuse existing draft references on a second paste.
 
 [criterion:SYNC-FIX-52922] Compare attachment bytes before reusing a file reference.
+
+[criterion:SYNC-FIX-53877] Check the complete image before attaching a small file.

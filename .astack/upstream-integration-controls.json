@@ -580,7 +580,8 @@
     "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
     "apps/web/src/components/contextChipParts.browser.test.tsx",
     "apps/web/src/lib/imageCompression.test.ts",
-    "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx"
+    "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx",
+    "apps/web/src/lib/imageCompression.browser.test.ts"
   ],
   "links": [
     {
@@ -4217,6 +4218,10 @@
     {
       "criterion": "SYNC-FIX-52922",
       "controls": ["sync-fix-52922-bounded", "sync-fix-52922"]
+    },
+    {
+      "criterion": "SYNC-FIX-53877",
+      "controls": ["sync-fix-53877-unit", "sync-fix-53877"]
     }
   ]
 }
