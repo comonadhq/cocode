@@ -843,3 +843,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51308] Drive virtualized drags by row distance on slow runners.
 
 [criterion:SYNC-FIX-51781] Apply draft conditions to command palette shortcuts.
+
+[criterion:SYNC-FIX-51780] Apply draft conditions to new local thread shortcuts.

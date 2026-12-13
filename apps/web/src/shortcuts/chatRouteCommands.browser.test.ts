@@ -1,18 +1,40 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { isMacPlatform } from "../lib/utils";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { installChatRouteCommands } from "./chatRouteCommands";
 
-type Match = { readonly routeId: string; readonly pathname: string };
+import * as chatThreadActions from "../lib/chatThreadActions";
+
+vi.mock(import("../lib/chatThreadActions"), { spy: true });
+vi.mock(import("../state/server"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const { compileResolvedKeybindingsConfig, mergeWithDefaultKeybindings } =
+    await import("@cocode/shared/keybindings");
+  const bindings = mergeWithDefaultKeybindings(
+    compileResolvedKeybindingsConfig([
+      { key: "mod+j", command: "chat.newLocal", when: "draftThreadRoute" },
+    ]),
+  );
+  return { ...actual, primaryServerKeybindingsAtom: Atom.make(bindings) };
+});
+
+type Match = {
+  readonly routeId: string;
+  readonly pathname: string;
+  readonly params?:
+    | { readonly draftId: string }
+    | { readonly environmentId: string; readonly threadId: string };
+};
 
 function routerAt(matches: Match[]) {
-  const state = { matches: matches.map((match) => ({ ...match, params: {} })) };
+  const state = { matches: matches.map((match) => ({ ...match, params: match.params ?? {} })) };
   return {
     router: { state } as unknown as AnyRouter,
     navigate: (next: Match[]) => {
-      state.matches = next.map((match) => ({ ...match, params: {} }));
+      state.matches = next.map((match) => ({ ...match, params: match.params ?? {} }));
     },
   };
 }
@@ -47,6 +69,28 @@ function selectThread(threadKey: string) {
 }
 
 describe("chat route commands", () => {
+  it("[control:sync-fix-51780] starts a local thread only on a draft when the binding requires it", () => {
+    const { router, navigate } = routerAt([
+      ...CHAT,
+      { routeId: "/_chat/draft/$draftId", pathname: "/draft/d1", params: { draftId: "d1" } },
+    ]);
+    using start = vi.spyOn(chatThreadActions, "startNewThreadFromContext").mockResolvedValue(true);
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    expect(pressMod("j").defaultPrevented).toBe(true);
+    expect(start).toHaveBeenCalledOnce();
+    navigate([
+      ...CHAT,
+      {
+        routeId: "/_chat/$environmentId/$threadId",
+        pathname: "/local/t1",
+        params: { environmentId: "local", threadId: "t1" },
+      },
+    ]);
+    expect(pressMod("j").defaultPrevented).toBe(false);
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("stays out of the way off the chat route and under modal pages", () => {
     const { router, navigate } = routerAt([{ routeId: "__root__", pathname: "/pair" }]);
     using stack = new DisposableStack();
