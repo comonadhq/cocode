@@ -106,12 +106,35 @@ describe("changing a menu filter after typing its qualifier", () => {
     });
   });
 
+  it("[control:sync-fix-53076] keeps a stored author hidden until conflicting typed authors are cleared", () => {
+    const menu = { author: "me" };
+    const query = "author:alice author:bob fix";
+    const typed = parsePullRequestQuery(query);
+    expect(pullRequestMenuFilters(typed, menu).author).toBeUndefined();
+    expect(applyPullRequestFilterChange(query, menu, { draft: "only" })).toEqual({
+      query,
+      filters: { author: "me", draft: "only" },
+    });
+    expect(applyPullRequestFilterChange(query, menu, { author: "me" })).toEqual({
+      query: "fix",
+      filters: menu,
+    });
+    expect(applyPullRequestFilterChange(query, menu, {}, "reset")).toEqual({
+      query: "fix",
+      filters: {},
+    });
+    expect(
+      pullRequestMenuFilters(parsePullRequestQuery("author:ALICE author:alice"), menu).author,
+    ).toBe("ALICE");
+  });
+
   it("shows typed qualifiers in place of the stored menu values", () => {
     expect(
-      pullRequestMenuFilters(
-        parsePullRequestQuery("status:success review:none label:bug fix").filters,
-        { checks: "failing", draft: "hide", labels: [["wip"]] },
-      ),
+      pullRequestMenuFilters(parsePullRequestQuery("status:success review:none label:bug fix"), {
+        checks: "failing",
+        draft: "hide",
+        labels: [["wip"]],
+      }),
     ).toEqual({ checks: "passing", review: "none", draft: "hide", labels: [["wip"]] });
   });
 });

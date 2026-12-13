@@ -3492,6 +3492,10 @@
     {
       "criterion": "SYNC-STARTUP-51386-WEB",
       "controls": ["sync-startup-51386-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-53076",
+      "controls": ["sync-fix-53076", "sync-fix-53076-query"]
     }
   ]
 }

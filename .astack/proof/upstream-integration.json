@@ -6854,6 +6854,14 @@
     {
       "path": "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx",
       "obligation": "SYNC-STARTUP-51386-WEB"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestListFilters.tsx",
+      "obligation": "SYNC-FIX-53076"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestListView.ts",
+      "obligation": "SYNC-FIX-53076"
     }
   ],
   "domain": {
@@ -7506,7 +7514,8 @@
         "SYNC-FIX-53485",
         "SYNC-FIX-53768",
         "SYNC-FIX-49833",
-        "SYNC-STARTUP-51386-WEB"
+        "SYNC-STARTUP-51386-WEB",
+        "SYNC-FIX-53076"
       ]
     }
   },

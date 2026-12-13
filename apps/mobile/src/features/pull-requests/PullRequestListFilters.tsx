@@ -57,7 +57,8 @@ export function usePullRequestListFilters(props: {
   readonly environmentId: string | null;
   readonly onEnvironmentChange: (id: string | null) => void;
   readonly value: PullRequestListControls;
-  readonly onChange: (value: PullRequestListControls) => void;
+  readonly conflictingAuthors: boolean;
+  readonly onChange: (value: PullRequestListControls, action?: "reset") => void;
   readonly authors: readonly string[];
   readonly labels: readonly string[];
   /** Dot colors by lowercased label name, for the labels that have one. */
@@ -92,7 +93,7 @@ export function usePullRequestListFilters(props: {
           props.onEnvironmentChange(next);
         break;
       case "reset":
-        props.onChange(DEFAULT_PR_LIST_CONTROLS);
+        props.onChange(DEFAULT_PR_LIST_CONTROLS, "reset");
         // The Android header menu also holds the environment, so its reset clears that too.
         if (next === "environment") props.onEnvironmentChange(null);
         break;
@@ -220,6 +221,7 @@ export function usePullRequestListFilters(props: {
     attributes: {
       disabled:
         count === 0 &&
+        !props.conflictingAuthors &&
         value.sort === "updated" &&
         (!withEnvironment || props.environmentId === null),
     },

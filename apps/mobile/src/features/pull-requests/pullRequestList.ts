@@ -1,6 +1,9 @@
 import { pullRequestFilterProjects } from "@cocode/client-runtime/pull-request-project-filter";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
-import { parsePullRequestQuery } from "@cocode/client-runtime/pull-request-query";
+import {
+  combinePullRequestFilters,
+  parsePullRequestQuery,
+} from "@cocode/client-runtime/pull-request-query";
 import {
   ProjectId,
   resolvePullRequestAuthorFilter,
@@ -323,7 +326,7 @@ export function pullRequestListInput(
   return {
     state: controls.state,
     involvement: controls.involvement,
-    filters: { ...controls.filters, ...parsed.filters },
+    filters: combinePullRequestFilters(parsed, controls.filters),
     limit: PR_LIST_PAGE_SIZE,
     ...(controls.projectId ? { projectId: ProjectId.make(controls.projectId) } : {}),
     ...(parsed.text ? { query: parsed.text } : {}),
@@ -530,7 +533,7 @@ export function filterPullRequestList<
   const normalize = (value: string) => value.toLowerCase();
   const parsed = parsePullRequestQuery(query);
   const words = parsed.text.toLowerCase().split(/\s+/).filter(Boolean);
-  const filters = { ...controls.filters, ...parsed.filters };
+  const filters = combinePullRequestFilters(parsed, controls.filters);
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
     if (controls.projectId && entry.projectId !== controls.projectId) return false;

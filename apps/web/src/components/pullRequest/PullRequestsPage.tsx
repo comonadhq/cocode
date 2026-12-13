@@ -1400,7 +1400,7 @@ export function PullRequestsPage() {
       involvement={search.involvement}
       involvementOptions={INVOLVEMENT_TABS}
       onInvolvement={(involvement) => updateListScope({ involvement })}
-      filters={pullRequestMenuFilters(typedParsed.filters, menuFilters)}
+      filters={pullRequestMenuFilters(typedParsed, menuFilters)}
       onFilters={(value) => {
         const { query, filters: next } = applyPullRequestFilterChange(
           typedQuery,

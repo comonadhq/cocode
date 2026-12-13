@@ -183,6 +183,16 @@ describe("mobile PR scan and filters", () => {
       ),
     ).toEqual([1]);
   });
+  it("[control:sync-fix-53076-query] omits a hidden author from both local results and the request", () => {
+    const controls = { ...DEFAULT_PR_LIST_CONTROLS, filters: { author: "me" } };
+    const query = "author:octocat author:alice";
+    expect(pullRequestListInput(controls, query).filters).toStrictEqual({});
+    const row = entry(1);
+    expect(
+      filterPullRequestList([row], controls, { "github.com": "someone" }, query, new Set()),
+    ).toEqual([row]);
+  });
+
   it("reads a typed draft qualifier as a filter and searches only the text left over", () => {
     expect(pullRequestListInput(DEFAULT_PR_LIST_CONTROLS, "draft:false fix")).toEqual({
       state: "open",

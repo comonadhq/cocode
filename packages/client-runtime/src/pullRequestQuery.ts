@@ -49,10 +49,13 @@ function boundedNames(names: ReadonlyArray<string>): string[] {
     .filter((name) => name.length > 0);
 }
 
-export function parsePullRequestQuery(raw: string): {
+interface ParsedPullRequestQuery {
+  readonly conflictingAuthors?: true;
   readonly text: string;
   readonly filters: PullRequestListFilters;
-} {
+}
+
+export function parsePullRequestQuery(raw: string): ParsedPullRequestQuery {
   const text: string[] = [];
   const labels: string[][] = [];
   const excludedLabels: string[] = [];
@@ -137,6 +140,7 @@ export function parsePullRequestQuery(raw: string): {
   }
   return {
     text: boundedText(text.join(" "), MAX_TEXT_LENGTH),
+    ...(author === null ? { conflictingAuthors: true } : {}),
     filters: {
       ...(labels.length === 0 ? {} : { labels: labels.slice(0, MAX_QUALIFIER_VALUES) }),
       ...(excludedLabels.length === 0
@@ -156,17 +160,20 @@ const MENU_QUALIFIERS = ["author", "draft", "review", "checks"] satisfies Readon
 >;
 type MenuQualifier = (typeof MENU_QUALIFIERS)[number];
 
-export function pullRequestMenuFilters(
-  typed: PullRequestListFilters,
+export function combinePullRequestFilters(
+  typed: ParsedPullRequestQuery,
   menuFilters: PullRequestListFilters,
 ): PullRequestListFilters {
-  return {
-    ...menuFilters,
-    author: typed.author ?? menuFilters.author,
-    draft: typed.draft ?? menuFilters.draft,
-    review: typed.review ?? menuFilters.review,
-    checks: typed.checks ?? menuFilters.checks,
-  };
+  const { author, ...rest } = { ...menuFilters, ...typed.filters };
+  return typed.conflictingAuthors || author === undefined ? rest : { ...rest, author };
+}
+
+export function pullRequestMenuFilters(
+  typed: ParsedPullRequestQuery,
+  menuFilters: PullRequestListFilters,
+): PullRequestListFilters {
+  const { author, draft, review, checks } = combinePullRequestFilters(typed, menuFilters);
+  return { ...menuFilters, author, draft, review, checks };
 }
 
 /**
@@ -177,10 +184,12 @@ export function applyPullRequestFilterChange(
   query: string,
   menuFilters: PullRequestListFilters,
   next: PullRequestListFilters,
+  action: "change" | "reset" = "change",
 ) {
-  const typed = parsePullRequestQuery(query).filters;
+  const typed = parsePullRequestQuery(query);
   const shown = pullRequestMenuFilters(typed, menuFilters);
   const changed = (key: MenuQualifier) => {
+    if (action === "reset") return true;
     if (key === "author" && next.author !== undefined && shown.author !== undefined) {
       return authorKey(next.author) !== authorKey(shown.author);
     }
