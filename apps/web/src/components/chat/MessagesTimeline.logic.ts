@@ -1014,7 +1014,12 @@ export function timelineEntryStartsResponse(entry: TimelineEntry): boolean {
 }
 
 function timelineEntryEnd(entry: TimelineEntry): string {
-  return entry.kind === "message" ? entry.message.updatedAt : entry.createdAt;
+  if (entry.kind === "message") return entry.message.updatedAt;
+  const item = entry.kind === "work" ? entry.entry.projectedItem?.item : undefined;
+  if (!item?.completedAt || (item.status !== "interrupted" && item.status !== "cancelled")) {
+    return entry.createdAt;
+  }
+  return maxIsoTimestamp(entry.createdAt, DateTime.formatIso(item.completedAt)) ?? entry.createdAt;
 }
 
 function timelineEntryIsCompaction(entry: TimelineEntry): boolean {
@@ -1095,6 +1100,7 @@ function deriveTurnFolds(input: {
   liveSubagentEntryIds: ReadonlySet<string>;
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
 }) {
+  const stoppedAtByRunId = new Map<RunId, string>();
   const interruptedRunIds = new Set<RunId>();
   const promptIndexByRunId = new Map<RunId, number>();
   for (const [index, entry] of input.timelineEntries.entries()) {
@@ -1108,7 +1114,13 @@ function deriveTurnFolds(input: {
       (entry.projectedItem.item.type === "run_interrupt_request" ||
         entry.projectedItem.item.type === "run_interrupt_result")
     ) {
-      interruptedRunIds.add(entry.projectedItem.item.runId);
+      const { runId } = entry.projectedItem.item;
+      interruptedRunIds.add(runId);
+      if (entry.projectedItem.item.type === "run_interrupt_result")
+        stoppedAtByRunId.set(
+          runId,
+          maxIsoTimestamp(stoppedAtByRunId.get(runId) ?? null, entry.createdAt) ?? entry.createdAt,
+        );
     }
   }
 
@@ -1192,7 +1204,8 @@ function deriveTurnFolds(input: {
   for (const [runId, group] of groupsByRunId) {
     if (
       input.unfoldedRunIds.has(runId) ||
-      interruptedRunIds.has(runId) ||
+      (interruptedRunIds.has(runId) &&
+        (input.latestRun === null || input.latestRun.runId === runId)) ||
       (input.runlessWorkActive && runId === runlessKey)
     ) {
       continue;
@@ -1244,8 +1257,9 @@ function deriveTurnFolds(input: {
       continue;
     }
 
-    const isLatestInterruptedTurn =
-      input.latestRun?.runId === runId && input.latestRun.status === "interrupted";
+    const isStoppedTurn =
+      interruptedRunIds.has(runId) ||
+      (input.latestRun?.runId === runId && input.latestRun.status === "interrupted");
     // A turn cut short by a steer leaves trailing work entries behind its
     // terminal message — take whichever ended last. A subagent card after it was
     // spawned by background work once the turn settled, so it adds no turn time.
@@ -1260,7 +1274,9 @@ function deriveTurnFolds(input: {
     );
     const lastTurnEntry =
       group.entries.findLast((entry) => !lateSubagentIds.has(entry.id)) ?? lastEntry;
-    const lastEntryEnd = timelineEntryEnd(lastTurnEntry);
+    const stoppedAt = stoppedAtByRunId.get(runId) ?? null;
+    const lastWorkEnd = timelineEntryEnd(lastTurnEntry);
+    const lastEntryEnd = maxIsoTimestamp(lastWorkEnd, stoppedAt) ?? lastWorkEnd;
     const elapsedMs =
       input.latestRun?.runId === runId && input.latestRun.startedAt && input.latestRun.completedAt
         ? computeElapsedMs(input.latestRun.startedAt, input.latestRun.completedAt)
@@ -1270,7 +1286,7 @@ function deriveTurnFolds(input: {
               lastEntryEnd,
           );
     const duration = elapsedMs !== null ? formatDuration(elapsedMs) : null;
-    const label = isLatestInterruptedTurn
+    const label = isStoppedTurn
       ? duration
         ? `You stopped after ${duration}`
         : "You stopped this response"
@@ -1301,7 +1317,10 @@ function deriveTurnFolds(input: {
         entries
           .filter((entry) => !lateSubagentIds.has(entry.id))
           .map(timelineEntryEnd)
-          .reduce<string | null>(maxIsoTimestamp, null) ?? steer.createdAt,
+          .reduce<string | null>(
+            maxIsoTimestamp,
+            index === group.steerSegments.length - 1 ? stoppedAt : null,
+          ) ?? steer.createdAt,
       );
       foldsByAnchorEntryId.set(anchorEntry.id, {
         runId: RunId.make(`${runId}:steer:${steer.id}`),

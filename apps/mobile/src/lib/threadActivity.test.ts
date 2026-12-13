@@ -725,3 +725,36 @@ it("[control:sync-fix-49837-reasoning] settles superseded reasoning before split
     { hiddenCount: 2, expanded: false },
   ]);
 });
+
+it.each(["cancelled", "interrupted"] as const)(
+  "[control:sync-fix-52794-mobile] counts %s tool time after a newer turn starts",
+  (status) => {
+    const at = "2026-06-20T00:00:04.000Z";
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      projected({ ...command(), status, completedAt: DateTime.makeUnsafe(at) }, 1),
+      ...(status === "cancelled"
+        ? []
+        : [
+            projected(
+              {
+                ...base("interrupt", at, 2),
+                type: "run_interrupt_result",
+                status: "interrupted",
+                message: "Stopped by user",
+              },
+              2,
+            ),
+          ]),
+    ]);
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      { runId: RunId.make("newer"), status: "completed", startedAt: at, completedAt: at },
+      new Set(),
+    );
+    expect(rows.find((row) => row.type === "run-fold")).toMatchObject({
+      runId,
+      label: status === "cancelled" ? "Worked for 3s" : "You stopped after 3s",
+    });
+  },
+);

@@ -3530,3 +3530,92 @@ describe("deriveQuestionRoundMessageId", () => {
     expect(deriveQuestionRoundMessageId(rows, waitsOnUser)).toBe(expected);
   });
 });
+
+describe("stopped turn transcript", () => {
+  const runId = RunId.make("stopped-run");
+  const threadId = ThreadId.make("stopped-thread");
+  const at = (second: number) =>
+    DateTime.makeUnsafe(new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString());
+  const base = (id: string, second: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: second,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(second),
+    updatedAt: at(second),
+    completedAt: at(second),
+  });
+  const rowsFor = (items: OrchestrationV2TurnItem[], historical = false) =>
+    deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item) => ({
+          position: item.ordinal,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        })),
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: historical ? RunId.make("newer") : runId,
+        status: historical ? "completed" : "interrupted",
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: DateTime.formatIso(at(5)),
+      },
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+  const stop = {
+    ...base("stop", 5),
+    type: "run_interrupt_result",
+    message: "Stopped by the user",
+  } satisfies OrchestrationV2TurnItem;
+  const command = {
+    ...base("command", 1),
+    type: "command_execution",
+    input: "ls",
+    output: "",
+  } satisfies OrchestrationV2TurnItem;
+
+  it.each([
+    ["interrupted", 5, "You stopped after 5s"],
+    ["completed", 9, "You stopped after 5s"],
+    ["cancelled", 7, "Worked for 7s"],
+  ] as const)(
+    "[control:sync-fix-52794] counts elapsed time through the stop or restart for %s work",
+    (status, ended, expected) => {
+      const prompt = {
+        ...base("prompt", 0),
+        type: "user_message",
+        createdBy: "user",
+        creationSource: "web",
+        inputIntent: "turn_start",
+        messageId: MessageId.make("prompt"),
+        text: "Inspect",
+        attachments: [],
+      } satisfies OrchestrationV2TurnItem;
+      const rows = rowsFor(
+        [
+          prompt,
+          { ...command, status, completedAt: at(ended) },
+          ...(status === "cancelled" ? [] : [stop]),
+        ],
+        true,
+      );
+      expect(rows.find((row) => row.kind === "turn-fold")).toMatchObject({
+        runId,
+        label: expected,
+      });
+      expect(rows.some((row) => row.kind === "work")).toBe(false);
+    },
+  );
+});

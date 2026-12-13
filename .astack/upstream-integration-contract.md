@@ -1559,3 +1559,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53262-WARM] Keep diff workers available during a short review break.
 
 [criterion:SYNC-FIX-49837] Keep failed turns collapsible and their errors visible.
+
+[criterion:SYNC-FIX-52794] Count work through the stop or cancellation.

@@ -4343,6 +4343,10 @@
         "sync-fix-49837-mobiletail",
         "sync-fix-49837-reasoning"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52794",
+      "controls": ["sync-fix-52794", "sync-fix-52794-mobile"]
     }
   ]
 }
