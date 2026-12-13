@@ -4896,6 +4896,10 @@
       "obligation": "SYNC-FIX-53650"
     },
     {
+      "path": "apps/mobile/src/features/devices/device-stream.browser.test.ts",
+      "obligation": "SYNC-FIX-47184"
+    },
+    {
       "path": "packages/client-runtime/src/device/streamFrames.test.ts",
       "obligation": "SYNC-FIX-47184"
     },
