@@ -5,9 +5,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId, type ResolvedMcpServer } from "@cocode/contracts";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
@@ -575,4 +577,68 @@ it.effect("migrates pre-PR account-scoped OAuth grants on read when the cloud li
       assert.isTrue(Option.isNone(yield* store.get(legacyKey)));
     }).pipe(Effect.provide(legacyLayer));
   }).pipe(Effect.scoped),
+);
+
+it.effect("[control:sync-fix-53654] saves a refresh result after its first caller cancels", () =>
+  Effect.gen(function* () {
+    const issuer = "https://example.test";
+    const url = issuer + "/mcp";
+    const server: ResolvedMcpServer = {
+      name: "rotating",
+      transport: { type: "http", url, headers: [] },
+    };
+    let saved: Uint8Array = new TextEncoder().encode(
+      JSON.stringify({
+        url,
+        issuer,
+        resource: url,
+        tokenEndpoint: issuer + "/token",
+        clientId: "fixture",
+        accessToken: "first",
+        refreshToken: "r",
+        expiresAt: 0,
+      }),
+    );
+    const arrived = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const events: string[] = [];
+    const storage = Layer.mock(ServerSecretStore.ServerSecretStore)({
+      get: () => Effect.sync(() => Option.some(saved)),
+      set: (_, next) =>
+        Effect.sync(() => {
+          saved = next;
+          events.push("save");
+        }),
+    });
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        events.push("refresh");
+        yield* Deferred.succeed(arrived, undefined);
+        yield* Deferred.await(release);
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ access_token: "second", refresh_token: "r2", expires_in: 3600 }),
+        );
+      }),
+    );
+    const fixture = McpClientOAuth.layer.pipe(
+      Layer.provide(storage),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    );
+    yield* Effect.gen(function* () {
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const first = yield* oauth.accessToken(server).pipe(Effect.forkChild);
+      yield* Deferred.await(arrived);
+      const waiting = yield* oauth.accessToken(server).pipe(Effect.forkChild);
+      const cancelling = yield* Fiber.interrupt(first).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(cancelling);
+      assert.strictEqual(yield* Fiber.join(waiting), "second");
+      assert.strictEqual(yield* oauth.accessToken(server), "second");
+      assert.deepStrictEqual(events, ["refresh", "save"]);
+    }).pipe(Effect.provide(fixture));
+  }),
 );

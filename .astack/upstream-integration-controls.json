@@ -5443,6 +5443,10 @@
     {
       "criterion": "SYNC-FIX-53719",
       "controls": ["sync-fix-53719", "windows-editor-path-order"]
+    },
+    {
+      "criterion": "SYNC-FIX-53654",
+      "controls": ["sync-fix-53654"]
     }
   ]
 }

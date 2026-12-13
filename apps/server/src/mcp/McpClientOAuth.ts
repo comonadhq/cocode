@@ -822,7 +822,7 @@ const make = Effect.gen(function* () {
               ),
             );
             return next;
-          }),
+          }).pipe(Effect.uninterruptible),
         ),
       ),
     );
