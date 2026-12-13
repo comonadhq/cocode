@@ -1575,6 +1575,24 @@ export function runtimeRequestDelivery(
   }
 }
 
+export function liveQuestionRequestIds(projection: {
+  readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly providerTurns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "id" | "status">>;
+}): Array<RuntimeRequestId> {
+  const running = new Set(
+    projection.providerTurns.flatMap((turn) => (turn.status === "running" ? [turn.id] : [])),
+  );
+  return projection.runtimeRequests.flatMap((request) =>
+    request.status === "pending" &&
+    request.kind === "user_input" &&
+    runtimeRequestDelivery(request) === "provider_callback" &&
+    request.providerTurnId !== null &&
+    running.has(request.providerTurnId)
+      ? [request.id]
+      : [],
+  );
+}
+
 const SubagentNotificationSource = Schema.Struct({
   kind: Schema.Literal("subagent"),
   childThreadId: Schema.optional(ThreadId),

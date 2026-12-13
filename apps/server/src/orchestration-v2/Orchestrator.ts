@@ -35,7 +35,7 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   type NodeId,
-  type RuntimeRequestId,
+  RuntimeRequestId,
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
@@ -69,6 +69,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   latestProviderTurnForAttempt,
+  liveQuestionRequestIds,
+  orchestratorMcpQuestionBlocksSend,
   runtimeRequestDelivery,
   repositoryRewindCheckpoint,
   parseGoalCommand,
@@ -367,6 +369,15 @@ export class OrchestratorProviderSelectionBusyError extends Schema.TaggedError<O
   }
 }
 
+export class OrchestratorSteerBlockedByQuestionError extends Schema.TaggedError<OrchestratorSteerBlockedByQuestionError>()(
+  "OrchestratorSteerBlockedByQuestionError",
+  { commandId: CommandId, threadId: ThreadId, requestIds: Schema.Array(RuntimeRequestId) },
+) {
+  override get message(): string {
+    return orchestratorMcpQuestionBlocksSend(this.threadId, this.requestIds);
+  }
+}
+
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
 /** The ceiling refusal under however many dispatch errors wrapped it on the way out. */
@@ -434,6 +445,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorSteerBlockedByQuestionError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -6938,6 +6950,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       | "nodes"
       | "thread"
       | "turnItems"
+      | "runtimeRequests"
     >;
     readonly modelSelection: ModelSelection;
     readonly targetRunId: OrchestrationV2Run["id"];
@@ -7203,6 +7216,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         input.command.threadId,
         turnStartedModes(input.projection.attempts, targetRun),
       );
+      if (input.command.type === "message.dispatch" && input.creationSource === "mcp") {
+        const requestIds = liveQuestionRequestIds({
+          runtimeRequests: input.projection.runtimeRequests,
+          providerTurns: [providerTurn],
+        });
+        if (requestIds.length > 0) {
+          return yield* new OrchestratorSteerBlockedByQuestionError({
+            commandId: input.command.commandId,
+            threadId: input.command.threadId,
+            requestIds,
+          });
+        }
+      }
       const instanceChanged =
         input.projection.thread.providerInstanceId !== input.modelSelection.instanceId;
       const steerCarriesSelection =
@@ -18074,10 +18100,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes the user can change, so a recorded rejection would block a retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorSteerBlockedByQuestionError"
           ) {
             return yield* cause;
           }

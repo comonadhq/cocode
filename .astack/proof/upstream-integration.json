@@ -7318,6 +7318,14 @@
     {
       "path": "apps/web/src/lib/workspaceFocus.browser.test.ts",
       "obligation": "SYNC-FIX-53781"
+    },
+    {
+      "path": "apps/server/src/mcp/threadAccess.ts",
+      "obligation": "SYNC-FIX-52085"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.ts",
+      "obligation": "SYNC-FIX-52085"
     }
   ],
   "domain": {
@@ -8068,7 +8076,8 @@
         "SYNC-FIX-53533",
         "SYNC-FIX-53781",
         "SYNC-FIX-53962",
-        "SYNC-FIX-50333"
+        "SYNC-FIX-50333",
+        "SYNC-FIX-52085"
       ]
     }
   },

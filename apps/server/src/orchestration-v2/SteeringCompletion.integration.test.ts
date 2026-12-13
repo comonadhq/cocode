@@ -4112,3 +4112,86 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
   }),
 );
+
+it.effect(
+  "[control:sync-fix-52085] refuses an agent's steer into a turn blocked on a live question",
+  () =>
+    Effect.gen(function* () {
+      const { steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness("steer-question");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const now = yield* DateTime.now;
+        const requestId = RuntimeRequestId.make("request:question");
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const turn = requirePresent(projection.providerTurns[0]);
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("question"),
+              type: "runtime-request.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: requestId,
+                nodeId: turn.nodeId,
+                providerTurnId: turn.id,
+                nativeRequestRef: null,
+                kind: "user_input",
+                status: "pending",
+                responseCapability: {
+                  type: "live",
+                  providerSessionId: requirePresent(projection.providerSessions[0]).id,
+                },
+                createdAt: now,
+                resolvedAt: null,
+              },
+            },
+          ],
+        });
+        const send = (name: string, source: "mcp" | "web") =>
+          ({
+            type: "message.dispatch",
+            commandId: CommandId.make(name),
+            threadId,
+            messageId: MessageId.make(`message:${name}`),
+            text: "Use Postgres.",
+            attachments: [],
+            dispatchMode: {
+              type: "steer_active",
+              targetRunId: requirePresent(projection.runs[0]).id,
+            },
+            deliveryIntent: "auto",
+            createdBy: source === "mcp" ? "agent" : "user",
+            creationSource: source,
+          }) as const;
+        const refused = yield* orchestrator.dispatch(send("relay", "mcp")).pipe(Effect.flip);
+        assert.ok(refused._tag === "OrchestratorSteerBlockedByQuestionError");
+        assert.deepEqual(refused.requestIds, [requestId]);
+        assert.include(refused.message, "cocode_pending_request");
+        yield* worker.drain();
+        assert.deepEqual(steered, []);
+        assert.isFalse(
+          (yield* orchestrator.getThreadProjection(threadId)).messages.some(
+            (message) => message.id === MessageId.make("message:relay"),
+          ),
+        );
+
+        yield* orchestrator.dispatch(send("user", "web"));
+        yield* worker.drain();
+        assert.lengthOf(steered, 1);
+
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("answer"),
+          threadId,
+          requestId,
+          answers: { database: "Postgres" },
+        });
+        yield* orchestrator.dispatch(send("relay", "mcp"));
+        yield* worker.drain();
+        assert.lengthOf(steered, 2);
+      }).pipe(Effect.provide(layer));
+    }),
+);
