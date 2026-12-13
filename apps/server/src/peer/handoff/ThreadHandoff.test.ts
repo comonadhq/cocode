@@ -1473,3 +1473,43 @@ it.live("[control:sync-fix-50633] settles a move when the turn ends during the s
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live(
+  "[control:sync-fix-50652] another accepted move finishes while the first thread is still packing",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const releases = yield* Queue.unbounded<void>();
+        const packing = yield* Deferred.make<void>();
+        const a = yield* makeLaptop(
+          laptopRepo,
+          turns,
+          Queue.take(releases),
+          undefined,
+          Deferred.succeed(packing, undefined).pipe(Effect.andThen(Effect.never)),
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* a.handoff.start_();
+        yield* acceptDuringTurn(a, laptopRepo);
+        yield* Queue.offer(releases, undefined);
+        yield* Deferred.await(packing);
+        const second = ThreadId.make("thread:laptop-other");
+        yield* acceptDuringTurn(a, laptopRepo, second);
+        yield* Queue.offer(releases, undefined);
+        const moved = yield* until(
+          a.orchestrator,
+          second,
+          (p) => p.thread.handoff?.state === "departed",
+        );
+        expect(moved.thread.handoff?.state).toBe("departed");
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "departing",
+        );
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

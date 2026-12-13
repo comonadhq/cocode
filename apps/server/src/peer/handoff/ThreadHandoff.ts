@@ -1064,7 +1064,7 @@ const make = Effect.gen(function* () {
                   shell.handoff?.state === "pending" || shell.handoff?.state === "departing",
               ),
           }),
-          (shell) => settle(shell.id),
+          (shell) => settle(shell.id).pipe(Effect.forkIn(handoffs)),
           { discard: true },
         );
         const ended = Option.match(snapshot, {
@@ -1085,7 +1085,7 @@ const make = Effect.gen(function* () {
               Stream.flatMap(() => Stream.fromIterable([...recovering.keys()])),
             ),
           ),
-          Stream.runForEach(settle),
+          Stream.runForEach((threadId) => settle(threadId).pipe(Effect.forkIn(handoffs))),
         );
       }).pipe(Effect.ignoreCause({ log: true })),
     );
