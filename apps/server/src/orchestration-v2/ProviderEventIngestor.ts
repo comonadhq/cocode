@@ -354,45 +354,62 @@ export const layer: Layer.Layer<
     );
 
     /** Providers may reveal native subagent models late; lock full-row updates against concurrent thread commands. */
-    const syncSubagentThreadModel = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
+    const syncSubagentThread = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
       function* (input: ProviderEventIngestInput, subagent: OrchestrationV2Subagent) {
-        const { childThreadId, model } = subagent;
-        if (
-          subagent.origin !== "provider_native" ||
-          childThreadId === null ||
-          (model === null && subagent.modelSelection === undefined)
-        ) {
-          return [];
-        }
+        const { childThreadId, model, startedAt } = subagent;
+        if (subagent.origin !== "provider_native" || childThreadId === null) return [];
+        const active = startedAt !== null && isOrchestrationV2WorkActive(subagent.status);
+        if (!active && model === null && subagent.modelSelection === undefined) return [];
         const reportedSelection = ({ modelSelection }: { modelSelection: ModelSelection }) =>
           subagent.modelSelection ??
           (model === null || model === modelSelection.model
             ? modelSelection
             : { instanceId: modelSelection.instanceId, model });
-        const staleThread = projections.getThread(childThreadId).pipe(
-          Effect.map((thread) =>
-            modelSelectionsEqual(thread.modelSelection, reportedSelection(thread)) ? null : thread,
-          ),
-          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+        const changes = projections.findThread(childThreadId).pipe(
+          Effect.map((thread) => {
+            if (thread === null) return null;
+            const selection = reportedSelection(thread);
+            const updateModel = !modelSelectionsEqual(thread.modelSelection, selection);
+            const unsettle =
+              active &&
+              thread.settledOverride === "settled" &&
+              thread.settledAt !== null &&
+              DateTime.isLessThanOrEqualTo(thread.settledAt, startedAt);
+            return updateModel || unsettle ? { thread, selection, updateModel, unsettle } : null;
+          }),
         );
-        if ((yield* staleThread) === null) return [];
+        if ((yield* changes) === null) return [];
         return yield* threadCommands.withLock(
           childThreadId,
           Effect.gen(function* () {
-            const thread = yield* staleThread;
-            if (thread === null) return [];
+            const pending = yield* changes;
+            if (pending === null) return [];
             const now = yield* DateTime.now;
-            const event = yield* makeDomainEvent(input, {
-              type: "thread.model-selection-updated",
-              threadId: thread.id,
-              payload: {
-                ...thread,
-                modelSelection: reportedSelection(thread),
-                updatedAt: now,
-              },
-              occurredAt: now,
-            });
-            return yield* eventSink.write({ events: [event] }).pipe(retryLockTimeout);
+            const updated = {
+              ...pending.thread,
+              modelSelection: pending.selection,
+              updatedAt: now,
+            };
+            const events: OrchestrationV2DomainEvent[] = [];
+            if (pending.updateModel)
+              events.push(
+                yield* makeDomainEvent(input, {
+                  type: "thread.model-selection-updated",
+                  threadId: childThreadId,
+                  payload: updated,
+                  occurredAt: now,
+                }),
+              );
+            if (pending.unsettle)
+              events.push(
+                yield* makeDomainEvent(input, {
+                  type: "thread.unsettled",
+                  threadId: childThreadId,
+                  payload: { ...updated, settledOverride: null, settledAt: null, unsettledAt: now },
+                  occurredAt: now,
+                }),
+              );
+            return yield* eventSink.write({ events }).pipe(retryLockTimeout);
           }),
         );
       },
@@ -932,7 +949,7 @@ export const layer: Layer.Layer<
               Effect.flatMap((storedEvents) =>
                 storedEvents.length === 0 || input.event.type !== "subagent.updated"
                   ? Effect.succeed(storedEvents)
-                  : syncSubagentThreadModel(input, input.event.subagent).pipe(
+                  : syncSubagentThread(input, input.event.subagent).pipe(
                       Effect.map((synced) => [...storedEvents, ...synced]),
                       Effect.mapError(
                         (cause) =>

@@ -548,6 +548,7 @@ export function isSubagentTranscriptEvent(event: OrchestrationV2StoredEvent["eve
     case "turn-item.updated":
       return !turnItemCanChangeUserWait(event.payload);
     case "node.updated":
+      return event.payload.kind !== "root_turn" || event.payload.runId !== null;
     case "provider-turn.updated":
     case "message.updated":
       return true;

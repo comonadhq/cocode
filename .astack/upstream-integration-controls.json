@@ -3097,6 +3097,10 @@
     {
       "criterion": "SYNC-FIX-53953",
       "controls": ["sync-fix-53953"]
+    },
+    {
+      "criterion": "SYNC-FIX-53965",
+      "controls": ["sync-fix-53965-client", "sync-fix-53965-shell", "sync-fix-53965"]
     }
   ]
 }

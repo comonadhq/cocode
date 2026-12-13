@@ -2056,6 +2056,155 @@ layer("ProviderEventIngestorV2", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-53965] resumes a settled native child and respects a later manual settlement",
+    () =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const rootEvent = yield* threadCreatedEvent(now);
+        if (rootEvent.type !== "thread.created") {
+          throw new Error("Expected a thread.created fixture event");
+        }
+        const childThreadId = idAllocator.derive.threadFromProviderThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-settled-child",
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: rootEvent.threadId,
+        });
+        const ingest = (event: ProviderEventIngestor.ProviderEventIngestInput["event"]) =>
+          ingestor.ingestNormalized({
+            providerSessionId,
+            providerInstanceId: modelSelection.instanceId,
+            threadId: rootEvent.threadId,
+            event,
+          });
+        yield* eventSink.write({ events: [rootEvent] });
+        yield* ingest({
+          type: "app_thread.created",
+          driver: CODEX_DRIVER,
+          appThread: {
+            ...rootEvent.payload,
+            id: childThreadId,
+            title: "review design",
+            creationSource: "provider",
+            createdBy: "agent",
+            activeProviderThreadId: null,
+            lineage: {
+              parentThreadId: rootEvent.threadId,
+              relationshipToParent: "subagent",
+              rootThreadId: rootEvent.threadId,
+            },
+          },
+        });
+        const subagentUpdated = {
+          type: "subagent.updated",
+          driver: CODEX_DRIVER,
+          subagent: {
+            id: NodeId.make("node:settled-child"),
+            threadId: rootEvent.threadId,
+            runId: null,
+            parentNodeId: NodeId.make("node:root"),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver: CODEX_DRIVER,
+            providerInstanceId: modelSelection.instanceId,
+            providerThreadId: null,
+            childThreadId,
+            nativeTaskRef: null,
+            prompt: "Review the design",
+            title: "review design",
+            model: null,
+            status: "running",
+            result: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+          },
+        } satisfies ProviderEventIngestor.ProviderEventIngestInput["event"];
+
+        const settle = Effect.fn("settleNativeChild")(function* (settledAt: DateTime.Utc) {
+          const thread = yield* projectionStore.getThread(childThreadId);
+          yield* eventSink.write({
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId: childThreadId }),
+                type: "thread.settled",
+                threadId: childThreadId,
+                occurredAt: settledAt,
+                payload: { ...thread, settledAt, settledOverride: "settled", updatedAt: settledAt },
+              },
+            ],
+          });
+        });
+        const nodeId = NodeId.make("node:resumed-child");
+        const updateNode = (status: "running" | "completed") =>
+          ingest({
+            type: "node.updated",
+            driver: CODEX_DRIVER,
+            node: {
+              id: nodeId,
+              threadId: childThreadId,
+              runId: null,
+              kind: "root_turn",
+              parentNodeId: null,
+              rootNodeId: nodeId,
+              status,
+              countsForRun: false,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: now,
+              completedAt: status === "running" ? null : now,
+            },
+          });
+        yield* settle(now);
+        yield* updateNode("running");
+        const resumed = yield* ingest(subagentUpdated);
+        assert.deepEqual(
+          resumed.map((stored) => stored.event.type),
+          ["subagent.updated", "thread.unsettled"],
+        );
+        const { projection } = yield* projectionStore.getThreadSnapshot(childThreadId);
+        assert.isNull(projection.thread.settledOverride);
+        assert.isNull(projection.thread.settledAt);
+        assert.deepEqual(projection.runs, []);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(projection).activityRunStatus,
+          "running",
+        );
+        const shell = yield* projectionStore.getThreadShell(childThreadId);
+        assert.isNull(shell?.latestRunId);
+        assert.equal(shell?.activityRunStatus, "running");
+        assert.deepEqual(shell?.activityRunStartedAt, now);
+        const index = yield* projectionStore.listActiveShellIndex();
+        assert.isTrue(index.find((row) => row.id === childThreadId)?.mayBeLive);
+        const later = DateTime.add(now, { seconds: 1 });
+        yield* settle(later);
+        const repeated = yield* ingest(subagentUpdated);
+        assert.deepEqual(
+          repeated.map((stored) => stored.event.type),
+          ["subagent.updated"],
+        );
+        assert.deepEqual((yield* projectionStore.getThread(childThreadId)).settledAt, later);
+        yield* updateNode("completed");
+        const done = yield* projectionStore.getThreadShell(childThreadId);
+        assert.isNull(done?.activityRunStatus);
+        assert.isNull(done?.activityRunStartedAt);
+        const completed = yield* projectionStore.getThreadSnapshot(childThreadId);
+        assert.isNull(
+          ProjectionStore.threadShellFromProjection(completed.projection).activityRunStatus,
+        );
+      }),
+  );
+
   it.effect("moves a native subagent's thread to its later model through a database lock", () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;

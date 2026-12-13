@@ -1,5 +1,7 @@
 import type { ProjectThreadAwarenessV2Input } from "@cocode/shared/agentAwareness";
 import {
+  isProviderNativeSubagentThread,
+  isOrchestrationV2WorkActive,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
   runtimeRequestDelivery,
@@ -1393,6 +1395,8 @@ type ShellThreadRow = {
   readonly active_run_status: string | null;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
+  readonly runless_work_status: string | null;
+  readonly runless_work_started_at: string | null;
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
@@ -1993,6 +1997,11 @@ const waitsOnUser = (
 const linkCardStillAsks = (item: OrchestrationV2TurnItem, movedOnAt: DateTime.Utc | null) =>
   movedOnAt === null || !DateTime.isGreaterThan(movedOnAt, item.startedAt ?? item.updatedAt);
 
+const runlessWorkActivityStatus = (
+  status: string | null,
+): NonNullable<OrchestrationV2ThreadShell["activityRunStatus"]> | null =>
+  status === "pending" ? "starting" : status === "running" || status === "waiting" ? status : null;
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -2020,6 +2029,16 @@ export function threadShellFromProjection(
     runs.filter(isActivityRunForShell).toSorted((left, right) => right.ordinal - left.ordinal)[0] ??
     null;
   const liveRunIds = new Set(runs.filter(isActivityRunForShell).map((run) => run.id));
+  const runlessWork =
+    activityRun === null && isProviderNativeSubagentThread(projection.thread)
+      ? (projection.nodes.findLast(
+          (node) =>
+            node.kind === "root_turn" &&
+            node.runId === null &&
+            isOrchestrationV2WorkActive(node.status),
+        ) ?? null)
+      : null;
+  const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
   let pendingRuntimeRequest = pendingRuntimeRequestSummary(
     projection.runtimeRequests
       .filter((request) => request.status === "pending")
@@ -2143,9 +2162,13 @@ export function threadShellFromProjection(
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
-    activityRunStatus: activityRun?.status ?? null,
+    activityRunStatus: activityRun?.status ?? runlessWorkStatus,
     activityRunStartedAt:
-      activityRun === null ? null : orchestrationV2RunWorkStartedAt(activityRun),
+      activityRun !== null
+        ? orchestrationV2RunWorkStartedAt(activityRun)
+        : runlessWorkStatus === null
+          ? null
+          : (runlessWork?.startedAt ?? null),
     status: latestRun?.status ?? "idle",
     ...threadErrorSummary(
       latestRootProviderFailure(latestRun, projection.turnItems),
@@ -9043,6 +9066,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
+    const runlessWorkShellColumn = (column: "status" | "started_at") => {
+      const value = sql.literal(`n.${column}`);
+      return sql`CASE
+        WHEN json_extract(t.payload_json, '$.creationSource') = 'provider'
+          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+        THEN (
+          SELECT ${value}
+          FROM orchestration_v2_projection_nodes n
+            ${LIVE_NODES_INDEX}
+          WHERE n.thread_id = t.thread_id
+            AND n.status IN ('pending', 'starting', 'running', 'waiting')
+            AND n.kind = 'root_turn' AND n.run_id IS NULL
+          ORDER BY n.started_at DESC, n.node_id DESC
+          LIMIT 1
+        )
+      END`;
+    };
+
     const selectShellThreadRows = (
       threadId?: ThreadId,
       {
@@ -9114,6 +9155,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY r.ordinal DESC, r.run_id DESC
                 LIMIT 1
               ) AS activity_run_started_at,
+              ${runlessWorkShellColumn("status")} AS runless_work_status,
+              ${runlessWorkShellColumn("started_at")} AS runless_work_started_at,
               (
                 SELECT json_extract(session.payload_json, '$.lastError')
                 -- Keep bindings outermost: one provider instance can hold every session.
@@ -10006,17 +10049,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : { id: RunId.make(row.active_run_id), status: "running" },
             turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
-          activityRunStartedAt:
-            row.activity_run_started_at === null
-              ? null
-              : DateTime.makeUnsafe(row.activity_run_started_at),
-          activityRunStatus:
-            row.activity_run_status === "preparing" ||
-            row.activity_run_status === "starting" ||
-            row.activity_run_status === "running" ||
-            row.activity_run_status === "waiting"
-              ? row.activity_run_status
-              : null,
+          ...shellActivity(row),
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
@@ -10049,6 +10082,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           itemCountByRunId: itemCountsByThreadId.get(ThreadId.make(row.thread_id)) ?? new Map(),
         } satisfies ShellThreadState;
       });
+
+    const shellActivity = (row: ShellThreadRow) => {
+      const runStatus =
+        row.activity_run_status === "preparing" ||
+        row.activity_run_status === "starting" ||
+        row.activity_run_status === "running" ||
+        row.activity_run_status === "waiting"
+          ? row.activity_run_status
+          : null;
+      const runlessStatus =
+        runStatus === null ? runlessWorkActivityStatus(row.runless_work_status) : null;
+      const startedAt =
+        runlessStatus === null ? row.activity_run_started_at : row.runless_work_started_at;
+      return {
+        activityRunStatus: runStatus ?? runlessStatus,
+        activityRunStartedAt: startedAt === null ? null : DateTime.makeUnsafe(startedAt),
+      };
+    };
 
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
@@ -10265,6 +10316,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       OR t.thread_id IN (
         SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
         WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
+      )
+      OR t.thread_id IN (
+        SELECT n.thread_id FROM orchestration_v2_projection_nodes n
+          ${LIVE_NODES_INDEX}
+        WHERE n.status IN ('pending', 'starting', 'running', 'waiting')
+          AND n.kind = 'root_turn' AND n.run_id IS NULL
       )
       OR t.thread_id IN (
         SELECT provider_thread.thread_id

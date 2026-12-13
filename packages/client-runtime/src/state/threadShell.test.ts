@@ -367,6 +367,29 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("[control:sync-fix-53965-client] shows a provider-native subagent working while its runless work is active", () => {
+    const child = (activityRunStatus: "running" | null) =>
+      presentThreadShell(environmentId, {
+        ...v2ThreadShell,
+        lineage: {
+          parentThreadId: ThreadId.make("thread:native-parent"),
+          relationshipToParent: "subagent",
+          rootThreadId: ThreadId.make("thread:native-parent"),
+        },
+        creationSource: "provider",
+        latestRunId: null,
+        activeRunId: null,
+        status: "idle",
+        activityRunStatus,
+      });
+    const working = child("running");
+    expect(working.runtime?.status).toBe("running");
+    expect(isThreadWorking(working)).toBe(true);
+    const done = child(null);
+    expect(done.runtime).toBeNull();
+    expect(isThreadWorking(done)).toBe(false);
+  });
+
   it("[control:sync-wait-client] asks for input while the agent waits on work only the user can finish", () => {
     const waiting = (task: { readonly needsUserAction?: true }) =>
       presentThreadShell(environmentId, {

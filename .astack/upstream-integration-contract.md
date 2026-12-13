@@ -1057,3 +1057,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51835] Resume Codex child threads after a server restart.
 
 [criterion:SYNC-FIX-53953] Page through long inherited turns in thread forks.
+
+[criterion:SYNC-FIX-53965] Show resumed native child activity until work ends.
