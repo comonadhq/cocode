@@ -8570,6 +8570,14 @@
     {
       "path": "apps/web/src/assets/projectFaviconCache.ts",
       "obligation": "SYNC-FIX-51769"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpAppModelContext.test.ts",
+      "obligation": "SYNC-FIX-51830"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpAppModelContext.ts",
+      "obligation": "SYNC-FIX-51830"
     }
   ],
   "domain": {
@@ -9493,7 +9501,8 @@
         "SYNC-FIX-53821",
         "SYNC-FIX-50772",
         "SYNC-FIX-51034",
-        "SYNC-FIX-51769"
+        "SYNC-FIX-51769",
+        "SYNC-FIX-51830"
       ]
     }
   },

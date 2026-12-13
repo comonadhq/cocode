@@ -656,7 +656,8 @@
     "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx",
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx",
-    "apps/web/src/assets/projectFaviconCache.browser.test.ts"
+    "apps/web/src/assets/projectFaviconCache.browser.test.ts",
+    "apps/server/src/mcpApps/McpAppModelContext.test.ts"
   ],
   "links": [
     {
@@ -4862,6 +4863,10 @@
     {
       "criterion": "SYNC-FIX-51769",
       "controls": ["sync-fix-51769"]
+    },
+    {
+      "criterion": "SYNC-FIX-51830",
+      "controls": ["sync-fix-51830"]
     }
   ]
 }
