@@ -60,8 +60,21 @@ describe("project RPC errors", () => {
 
 const decodeFaviconPath = Schema.decodeUnknownEffect(ProjectFaviconPath);
 
-effectIt.effect("project favicon paths accept only supported image files", () =>
+effectIt.effect("[control:sync-fix-52808] keeps exact icon file names", () =>
   Effect.gen(function* () {
+    assert.strictEqual(yield* decodeFaviconPath(" logo.png"), " logo.png");
+    assert.strictEqual((yield* Effect.exit(decodeFaviconPath("   ")))._tag, "Failure");
+    const shell = yield* decodeProjectShell({
+      id: "project-1",
+      title: "Project",
+      workspaceRoot: "/tmp/project",
+      defaultModelSelection: null,
+      scripts: [],
+      faviconPath: " logo.png",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    assert.strictEqual(shell.faviconPath, " logo.png");
     assert.strictEqual(yield* decodeFaviconPath("brand/icon.svg"), "brand/icon.svg");
     assert.strictEqual(
       yield* decodeFaviconPath("Resources/AppIcon.icns"),

@@ -689,7 +689,8 @@
     "apps/server/integration/transferBudgetV2.integration.test.ts",
     "apps/server/src/process/externalLauncher.test.ts",
     "packages/shared/src/mcpResponsePayloads.test.ts",
-    "apps/server/src/mcp/toolkits/environment/handlers.test.ts"
+    "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
+    "packages/contracts/src/project.test.ts"
   ],
   "links": [
     {
@@ -5186,6 +5187,10 @@
     {
       "criterion": "SYNC-FIX-52729",
       "controls": ["auth-connect-mcp-excluded", "sync-fix-52729"]
+    },
+    {
+      "criterion": "SYNC-FIX-52808",
+      "controls": ["sync-fix-52808"]
     }
   ]
 }

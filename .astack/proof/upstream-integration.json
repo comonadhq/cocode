@@ -8894,6 +8894,22 @@
     {
       "path": "apps/server/src/mcp/toolkits/environment/handlers.ts",
       "obligation": "SYNC-FIX-52729"
+    },
+    {
+      "path": "packages/contracts/src/applicationEvent.ts",
+      "obligation": "SYNC-FIX-52808"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationProject.ts",
+      "obligation": "SYNC-FIX-52808"
+    },
+    {
+      "path": "packages/contracts/src/project.test.ts",
+      "obligation": "SYNC-FIX-52808"
+    },
+    {
+      "path": "packages/contracts/src/project.ts",
+      "obligation": "SYNC-FIX-52808"
     }
   ],
   "domain": {
@@ -9880,7 +9896,8 @@
         "SYNC-FIX-51914",
         "SYNC-FIX-51924",
         "SYNC-FIX-52631",
-        "SYNC-FIX-52729"
+        "SYNC-FIX-52729",
+        "SYNC-FIX-52808"
       ]
     }
   },
