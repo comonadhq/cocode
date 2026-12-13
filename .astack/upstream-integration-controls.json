@@ -421,7 +421,8 @@
     "apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx",
     "apps/mobile/src/features/review/nativeReviewDiffAdapter.test.ts",
     "apps/mobile/src/lib/filePreview.test.ts",
-    "apps/web/src/shortcuts/commandPaletteCommands.browser.test.tsx"
+    "apps/web/src/shortcuts/commandPaletteCommands.browser.test.tsx",
+    "apps/web/src/components/chat/useRightPanelActions.browser.test.tsx"
   ],
   "links": [
     {
@@ -2617,6 +2618,10 @@
     {
       "criterion": "SYNC-FIX-51778",
       "controls": ["sync-fix-51778"]
+    },
+    {
+      "criterion": "SYNC-FIX-52359",
+      "controls": ["sync-fix-52359"]
     }
   ]
 }

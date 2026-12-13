@@ -6226,6 +6226,10 @@
     {
       "path": "apps/web/src/shortcuts/commandPaletteCommands.ts",
       "obligation": "SYNC-FIX-51781"
+    },
+    {
+      "path": "apps/web/src/components/chat/useRightPanelActions.browser.test.tsx",
+      "obligation": "SYNC-FIX-52359"
     }
   ],
   "domain": {
@@ -6695,7 +6699,8 @@
         "SYNC-FIX-51308",
         "SYNC-FIX-51781",
         "SYNC-FIX-51780",
-        "SYNC-FIX-51778"
+        "SYNC-FIX-51778",
+        "SYNC-FIX-52359"
       ]
     }
   },
