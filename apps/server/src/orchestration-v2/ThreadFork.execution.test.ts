@@ -34,12 +34,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
-const forkCases = (
-  [
-    ["codex", "interrupted"],
-    ["claudeAgent", "failed"],
-  ] as const
-).map(([driverName, status]) => {
+const makeForkCase = (driverName: "codex" | "claudeAgent", status: "interrupted" | "failed") => {
   const driver = ProviderDriverKind.make(driverName);
   const instanceId = ProviderInstanceId.make(driver);
   const modelSelection = { instanceId, model: "test-model" };
@@ -60,14 +55,17 @@ const forkCases = (
   );
 
   return { driver, status, instanceId, modelSelection, adapter, layer };
-});
+};
+
+const codexFork = makeForkCase("codex", "interrupted");
+const forkCases = [codexFork, makeForkCase("claudeAgent", "failed")];
 
 it.effect("a persisted fork leaves PR watching with its parent until explicitly opted in", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const { instanceId, modelSelection } = forkCases[0]!;
+    const { instanceId, modelSelection } = codexFork;
     const sourceThreadId = ThreadId.make("fork-watch-source");
     const targetThreadId = ThreadId.make("fork-watch-target");
     const sourceRunId = RunId.make("fork-watch-source-run");
@@ -204,7 +202,7 @@ it.effect("a persisted fork leaves PR watching with its parent until explicitly 
     ]);
     assert.deepEqual(stoppedFork?.pendingBackgroundTasks, []);
     assert.deepEqual(yield* orchestrator.getThreadShell(sourceThreadId), parentBefore);
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect.each(forkCases)(
@@ -457,7 +455,7 @@ const writeParentRun = (input: {
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const { driver, instanceId, modelSelection } = forkCases[0]!;
+    const { driver, instanceId, modelSelection } = codexFork;
     const messageId = MessageId.make(`${input.runId}:message`);
     const providerThreadId = input.stable
       ? ProviderThreadId.make(`${input.runId}:provider-thread`)
@@ -623,7 +621,7 @@ const createParent = (threadId: ThreadId) =>
       threadId,
       projectId: ProjectId.make("side-chat-project"),
       title: "Side chat parent",
-      modelSelection: forkCases[0]!.modelSelection,
+      modelSelection: codexFork.modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -736,7 +734,7 @@ it.effect.each(
     }
     assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
     assert.deepEqual(yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId), []);
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("a side chat of an idle parent still starts with the framing note", () =>
@@ -791,7 +789,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       runtimeMode: "auto",
     });
     yield* askSideChat(sideChatId, "side-chat-idle-first-message", {
-      ...forkCases[0]!.modelSelection,
+      ...codexFork.modelSelection,
       model: "side-chat-model",
     });
 
@@ -811,7 +809,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       handoff!.summaryText.startsWith("You are in a side chat beside the main thread."),
     );
     assert.notInclude(handoff!.summaryText, "Main thread activity");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("a side chat waits for the parent's new worktree, also after its setup ended", () =>
@@ -834,7 +832,7 @@ it.effect("a side chat waits for the parent's new worktree, also after its setup
       ).pipe(Effect.flip);
       assert.include(String(rejected.cause), "has no worktree yet", status);
     }
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect(
@@ -921,7 +919,7 @@ it.effect(
         ThreadId.make("side-chat-close-orphan"),
       ).pipe(Effect.flip);
       assert.include(String(orphan.cause), "was deleted");
-    }).pipe(Effect.provide(forkCases[0]!.layer)),
+    }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect(
@@ -930,7 +928,7 @@ it.effect(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const { driver, instanceId } = forkCases[0]!;
+      const { driver, instanceId } = codexFork;
       const parentId = ThreadId.make("side-chat-archive-parent");
       const busy = ThreadId.make("side-chat-archive-busy");
       const archivedFirst = ThreadId.make("side-chat-archive-archived-first");
@@ -1066,7 +1064,7 @@ it.effect(
       assert.isNull(yield* archivedAt(parentId));
       assert.isNull(yield* archivedAt(busy));
       assert.deepEqual(yield* archivedAt(archivedFirst), childArchivedAt);
-    }).pipe(Effect.provide(forkCases[0]!.layer)),
+    }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("a side chat opened during the parent's first turn starts from a digest", () =>
@@ -1216,7 +1214,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       threadId: parentId,
     });
     assert.isNotNull((yield* orchestrator.getThreadProjection(sideChatId)).thread.deletedAt);
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("merge-back rejects a second fork's context until the first is consumed", () =>
@@ -1351,7 +1349,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
     });
     const intoDeleted = yield* mergeNestedInto("merge-back-guard-into-deleted");
     assert.equal(intoDeleted._tag, "OrchestratorDispatchError");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 const runForkWithFailingNativeSource = (forkFailures: number) => {
