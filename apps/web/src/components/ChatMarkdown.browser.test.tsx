@@ -796,6 +796,22 @@ describe("ChatMarkdown copy", () => {
     }
   });
 
+  it("[control:sync-fix-52721] keeps literal angle brackets and line breaks in image descriptions", async () => {
+    setup();
+    await checkImageCopy(
+      "See ![\\<https://example.com\\> and \\<dev@example.com\\>](missing.png) now.",
+      "See ![\\<https://example.com> and \\<dev@example.com>](missing.png) now.",
+    );
+    await checkImageCopy(
+      'See <img src="missing.png" alt="&amp;#10; one&#10;&#10;# two"> now.',
+      "See ![\\&#10; one&#10;&#10;# two](missing.png) now.",
+    );
+    await checkImageCopy(
+      'See <img src="missing.png" alt="Shot" title="one&#13;&#10;&#13;&#10;two"> now.',
+      'See ![Shot](missing.png "one&#13;&#10;&#13;&#10;two") now.',
+    );
+  });
+
   it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
     setup();
     await using screen = await renderText(

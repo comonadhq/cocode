@@ -43,6 +43,7 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
     .replaceAll("\\", "\\\\")
     .replaceAll("[", "\\[")
     .replaceAll("]", "\\]")
+    .replaceAll("<", "\\<")
     .replace(/[*_`~]/g, "\\$&")
     .replace(CHARACTER_REFERENCE, "\\&")
     .replace(DRIVE_COLON, "$1$2\\:");
@@ -50,7 +51,10 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
     title === undefined
       ? ""
       : ` "${title.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replace(CHARACTER_REFERENCE, "\\&")}"`;
-  return markdownImageSource(escapedAlt, src, titleSuffix);
+  return markdownImageSource(escapedAlt, src, titleSuffix).replace(
+    /[\r\n]/g,
+    (lineBreak) => `&#${lineBreak.charCodeAt(0)};`,
+  );
 }
 
 export function markdownImageSource(altSource: string, src: string, titleSuffix = ""): string {
