@@ -1070,7 +1070,7 @@ const captureThreadReads = (
   return { reads, fetch };
 };
 
-it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
+it.effect("[control:sync-fix-52143-follower] a remote task wakes its parent without a retry", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const thread = yield* makeBoxThread;
@@ -1079,7 +1079,9 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
         ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
       >([]);
       const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-      const a = yield* makeLaptop(database, offers);
+      const a = yield* makeLaptop(database, offers).pipe(
+        Effect.provideService(RemoteDelegation.FollowRetrySchedule, Schedule.recurs(0)),
+      );
       yield* linkTo(a.links, b, "full-access");
       yield* seedParent(a);
 

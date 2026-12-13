@@ -1,6 +1,7 @@
 import {
   CommandId,
   type EnvironmentId,
+  MAX_MCP_WAIT_TIMEOUT_MS,
   MessageId,
   type ProjectId,
   type RunId,
@@ -39,7 +40,7 @@ export const deliverLaunchNotice = Effect.fn("mcp.deliverLaunchNotice")(function
     const peer = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     if (Option.isNone(peer)) return;
     const result = yield* peer.value
-      .waitForThread(scope, environmentId, { ...wait, timeoutMs: 45_000 })
+      .waitForThread(scope, environmentId, { ...wait, timeoutMs: MAX_MCP_WAIT_TIMEOUT_MS })
       .pipe(
         Effect.repeat({
           while: (page) => page.timedOut && page.threadId === threadId && page.runId === runId,

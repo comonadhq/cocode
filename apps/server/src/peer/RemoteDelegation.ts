@@ -1,6 +1,7 @@
 import {
   CommandId,
   type EnvironmentId,
+  MAX_MCP_WAIT_TIMEOUT_MS,
   NodeId,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
@@ -53,8 +54,6 @@ import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
-/** How long one follow of a remote task waits on its thread there before checking again. */
-const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
 /** A linked environment that stops answering is retried, backing off to this. */
 const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
@@ -164,10 +163,7 @@ const make = Effect.gen(function* () {
   // Followers live as long as this service, so shutting down stops them.
   const followers = yield* Scope.Scope;
 
-  // One follower runs per open task and holds what it read across a wait of
-  // up to FOLLOW_WAIT_MS, so it reads its own task, never the parent's whole
-  // task list: a parent with thousands of tasks made every restart decode
-  // that list once per open task at the same time and ran out of heap.
+  // Each follower holds its read across a wait. Reading every sibling here exhausted the heap on restart.
   const readTask = (parentThreadId: ThreadId, taskId: NodeId) =>
     threads
       .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
@@ -881,7 +877,7 @@ const make = Effect.gen(function* () {
       .waitForThread(scope, remote.environmentId, {
         threadId: remote.threadId,
         ...(remote.runId === undefined ? {} : { runId: remote.runId }),
-        timeoutMs: pending ? PENDING_WAIT_MS : FOLLOW_WAIT_MS,
+        timeoutMs: pending ? PENDING_WAIT_MS : MAX_MCP_WAIT_TIMEOUT_MS,
         // A thread there whose run ended may still be waiting on its own
         // tasks to wake it for the answer, which a task here waits for too.
         // An older peer ignores this and reports the run alone.

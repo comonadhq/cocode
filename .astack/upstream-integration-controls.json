@@ -5193,7 +5193,8 @@
         "sync-fix-52143-latest",
         "sync-fix-52143-pages",
         "sync-fix-52143",
-        "sync-fix-52143-peer"
+        "sync-fix-52143-peer",
+        "sync-fix-52143-follower"
       ]
     },
     {
