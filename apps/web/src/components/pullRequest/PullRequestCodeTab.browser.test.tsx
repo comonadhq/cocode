@@ -9,7 +9,7 @@ import {
   type PullRequestFileViewedState,
 } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
@@ -281,6 +281,34 @@ const tab = (
     onRevealSettled={onRevealSettled}
   />
 );
+
+it("[control:sync-fix-49862] lists the latest GitHub commit first when two timestamps match", async () => {
+  setup({ paged: false });
+  const container = document.createElement("div");
+  container.className = "h-[500px] w-[900px]";
+  const commits = ["Earlier change", "Later change"].map((messageHeadline, index) => ({
+    oid: String(index + 1).repeat(40),
+    messageHeadline,
+    committedDate: "2026-09-01T00:00:00Z",
+    changedFiles: 1,
+  }));
+  await using screen = await render(
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={EnvironmentId.make("environment")}
+      reference={detail}
+      detail={{ ...detail, commits }}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+    />,
+    { container },
+  );
+  await screen.getByRole("button", { name: "Diff scope: All commits" }).click();
+  const items = page.getByRole("menuitemradio");
+  await expect.element(items.nth(1)).toHaveTextContent("Later change2222222");
+  await expect.element(items.nth(2)).toHaveTextContent("Earlier change1111111");
+});
 
 it("loads the selected withheld patch for the displayed review head", async () => {
   setup({ paged: false, withheld: true });

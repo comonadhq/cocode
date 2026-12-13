@@ -717,3 +717,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50683-WEB] Keep matching task destinations across accent spellings.
 
 [criterion:SYNC-FIX-53889] Preserve the first code block in review replies and comments.
+
+[criterion:SYNC-FIX-49862] Show the latest GitHub commit first when timestamps match.

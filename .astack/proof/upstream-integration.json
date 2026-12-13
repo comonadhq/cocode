@@ -5874,6 +5874,14 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
       "obligation": "SYNC-FIX-53889"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+      "obligation": "SYNC-FIX-49862"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
+      "obligation": "SYNC-FIX-49862"
     }
   ],
   "domain": {
@@ -6278,7 +6286,8 @@
         "SYNC-FIX-50977",
         "SYNC-FIX-50683",
         "SYNC-FIX-50683-WEB",
-        "SYNC-FIX-53889"
+        "SYNC-FIX-53889",
+        "SYNC-FIX-49862"
       ]
     }
   },

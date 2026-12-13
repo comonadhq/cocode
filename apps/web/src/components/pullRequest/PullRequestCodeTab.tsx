@@ -1095,10 +1095,12 @@ function PullRequestCodeTab({
     );
   };
 
-  const orderedCommits = // GitLab preserves UTC offsets, so compare instants.
-    detail.commits.toSorted(
-      (left, right) => Date.parse(right.committedDate) - Date.parse(left.committedDate),
-    );
+  const orderedCommits =
+    detail.provider === "github"
+      ? detail.commits.toReversed()
+      : detail.commits.toSorted(
+          (left, right) => Date.parse(right.committedDate) - Date.parse(left.committedDate),
+        );
 
   const beginComment = (
     range: SelectedLineRange | null,
