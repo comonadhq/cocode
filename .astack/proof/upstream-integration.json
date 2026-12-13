@@ -7341,15 +7341,15 @@
     },
     {
       "path": "apps/mobile/src/components/ui/SegmentedControl.shared.tsx",
-      "obligation": "SYNC-FIX-52144"
+      "obligation": "SYNC-SEGMENTS-52144"
     },
     {
       "path": "apps/mobile/src/components/ui/segmentedControlLayout.test.ts",
-      "obligation": "SYNC-FIX-52144"
+      "obligation": "SYNC-SEGMENTS-52144"
     },
     {
       "path": "apps/mobile/src/components/ui/segmentedControlLayout.ts",
-      "obligation": "SYNC-FIX-52144"
+      "obligation": "SYNC-SEGMENTS-52144"
     },
     {
       "path": "apps/mobile/src/features/layout/workspace/WorkspaceExtraTab.tsx",
@@ -8127,7 +8127,8 @@
         "SYNC-FIX-52350",
         "SYNC-FIX-53966",
         "SYNC-FIX-53983",
-        "SYNC-FIX-49806"
+        "SYNC-FIX-49806",
+        "SYNC-SEGMENTS-52144"
       ]
     }
   },

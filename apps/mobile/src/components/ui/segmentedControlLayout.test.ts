@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 
 import { segmentFrames, selectionFrame } from "./segmentedControlLayout";
 
-it("[control:sync-fix-52144] borrows space for wide labels and tracks their edges in both directions", () => {
+it("[control:sync-segments-52144] borrows space for wide labels and tracks their edges in both directions", () => {
   const frames = segmentFrames(240, [40, 140, 30]);
   expect(frames).toEqual([
     { offset: 0, width: 50 },

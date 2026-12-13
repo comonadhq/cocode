@@ -76,7 +76,10 @@ Build the selected snapshot from the renamed base and accepted deltas. Use the f
 Keep unrelated changes out. Resolve overlaps against the current local behavior. Record each source part, target path, commit and proof.
 Examine the fork base again before delivery. Repeat affected comparisons after a base change.
 
-Start each behavior with a test that fails. Run focused tests and the current rename, tracking, license and workflow checks.
+Start each behavior with a test that fails.
+Give each behavior a distinct control ID, even when one upstream commit covers several behaviors.
+Check that each control links to its own test file and acceptance criterion.
+Run focused tests and the current rename, tracking, license and workflow checks.
 Test an isolated upgrade, retry and downgrade with the released server. Document any forward-only boundary.
 Test old and new clients over local and remote routes. Test each changed client with the repository's real-client skills.
 Run `vp run check:changed` and `astack check proof --base main` on the same revision.
