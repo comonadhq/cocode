@@ -86,7 +86,10 @@ export function readOfficeEncryptedStreams(bytes: ArrayBuffer) {
       offset,
       type: entries.getUint8(offset + 66),
       start: entries.getUint32(offset + 116, true),
-      size: Number(entries.getBigUint64(offset + 120, true)),
+      size:
+        version === 3
+          ? entries.getUint32(offset + 120, true)
+          : Number(entries.getBigUint64(offset + 120, true)),
     };
   }
   const root = entryAt(0);

@@ -5190,6 +5190,14 @@
     {
       "path": "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
       "obligation": "SYNC-ARCHIVE-REQUEST"
+    },
+    {
+      "path": "apps/web/src/components/files/officeEncryptedStreams.test.ts",
+      "obligation": "SYNC-FIX-50228"
+    },
+    {
+      "path": "apps/web/src/components/files/officeEncryptedStreams.ts",
+      "obligation": "SYNC-FIX-50228"
     }
   ],
   "domain": {
@@ -5466,7 +5474,8 @@
         "SYNC-CHILD-CANCEL",
         "SYNC-QUEUE-REORDER",
         "SYNC-INACTIVE-THREAD",
-        "SYNC-ARCHIVE-REQUEST"
+        "SYNC-ARCHIVE-REQUEST",
+        "SYNC-FIX-50228"
       ]
     }
   },
