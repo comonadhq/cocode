@@ -989,3 +989,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52707] Navigate before closing the narrow settings search.
 
 [criterion:SYNC-FIX-52741] Close compact search before dismissing Settings.
+
+[criterion:SYNC-FIX-53204] Omit standalone alert labels from minimap text.

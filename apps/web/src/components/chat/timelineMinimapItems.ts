@@ -3,6 +3,7 @@ import {
   collectAssistantCitations,
   splitsSurrogatePair,
 } from "@cocode/shared/assistantCitations";
+import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -95,6 +96,19 @@ function markdownNodeText(node: Nodes): string {
     (node.properties.dataFootnotes !== undefined || node.properties.dataFootnoteRef !== undefined)
   )
     return "";
+  if (node.type === "element" && node.tagName === "blockquote") {
+    const paragraph = node.children.find((child) => child.type === "element");
+    const first = paragraph?.type === "element" && paragraph.tagName === "p" ? paragraph : null;
+    const opening = first?.children[0];
+    const alert = opening?.type === "text" ? GITHUB_ALERT_MARKER.exec(opening.value) : null;
+    if (
+      opening?.type === "text" &&
+      alert &&
+      (alert[0].endsWith("\n") || first?.children.length === 1)
+    ) {
+      opening.value = opening.value.slice(alert[0].length);
+    }
+  }
   const separator = node.type === "element" && INLINE_PARENTS.has(node.tagName) ? "" : " ";
   const text = node.children.map(markdownNodeText).join(separator);
   // A thread autolink's only text is its URL.
