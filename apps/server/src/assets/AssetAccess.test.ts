@@ -7,6 +7,7 @@ import * as NodeFSP from "node:fs/promises";
 import {
   AssetAccessError,
   AssetCreateUrlInput,
+  AssetCreateUrlResult,
   AssetPreviewTypeValidationError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
@@ -49,6 +50,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
   return { ...actual, open: vi.fn(actual.open), realpath: vi.fn(actual.realpath) };
 });
+
+const decodeAssetCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
+const decodeAssetCreateUrlResult = Schema.decodeEffect(AssetCreateUrlResult);
 
 const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
   prefix: "cocode-asset-access-test-",
@@ -1216,6 +1220,44 @@ describe("AssetAccess", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "[control:sync-fix-52403] signs and resolves a deep workspace image within the wire limits",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "cocode-deep-" }),
+        );
+        const image = path.join(root, "diagram.png");
+        yield* fs.writeFile(image, screenshotPng);
+        const nested = path.join(
+          root,
+          ...Array.from({ length: 16 }, () => "d".repeat(200)),
+          "diagram.png",
+        );
+        const deepWorkspace = FileSystem.FileSystem.of({
+          ...fs,
+          realPath: (file) => fs.realPath(file === nested ? image : file),
+        });
+        const input = yield* decodeAssetCreateUrlInput({
+          resource: { _tag: "workspace-file", threadId: "thread-1", path: nested },
+        });
+        const result = yield* issueAssetUrl({ ...input, workspaceRoot: root }).pipe(
+          Effect.provideService(FileSystem.FileSystem, deepWorkspace),
+        );
+        expect(result.relativeUrl.length).toBeGreaterThan(4096);
+        const { relativeUrl } = yield* decodeAssetCreateUrlResult(result);
+        const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        const resolved = yield* resolveAsset(
+          suffix.slice(0, separator),
+          suffix.slice(separator + 1),
+        ).pipe(Effect.provideService(FileSystem.FileSystem, deepWorkspace));
+        expect(resolved).toMatchObject({ kind: "file", path: image });
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("issues exact workspace URLs for every non-HTML preview", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1523,8 +1565,6 @@ describe("AssetAccess", () => {
         }),
     });
     return Effect.gen(function* () {
-      const decodeAssetCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
-
       // Every client and server release spells the resource this way on the wire.
       const { resource } = yield* decodeAssetCreateUrlInput({
         resource: { _tag: "github-media", cwd: "/repo", url },

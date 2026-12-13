@@ -2,7 +2,7 @@ import {
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
   type AssetImageDimensions,
-  AssetResource,
+  type AssetResource,
   EnvironmentId,
   type ProjectCloneSnapshot,
   WS_METHODS,
@@ -30,32 +30,6 @@ import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
 export const ASSET_URL_MAX_IN_FLIGHT = 6;
-
-export class InvalidAssetCollectionKeyError extends Schema.TaggedError<InvalidAssetCollectionKeyError>()(
-  "InvalidAssetCollectionKeyError",
-  {
-    key: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Invalid asset collection atom key: ${JSON.stringify(this.key)}.`;
-  }
-}
-
-const decodeAssetCollectionKey = Schema.decodeUnknownSync(
-  Schema.Tuple([EnvironmentId, Schema.Array(AssetResource)]),
-);
-
-function parseAssetCollectionKey(
-  key: string,
-): readonly [EnvironmentId, ReadonlyArray<AssetResource>] {
-  try {
-    return decodeAssetCollectionKey(JSON.parse(key));
-  } catch (cause) {
-    throw new InvalidAssetCollectionKeyError({ key, cause });
-  }
-}
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
   try {
@@ -136,10 +110,6 @@ type AssetUrlTarget = {
   readonly input: { readonly resource: AssetResource };
 };
 
-const decodeRevisionedAssetUrlKey = Schema.decodeUnknownSync(
-  Schema.Tuple([EnvironmentId, AssetResource, Schema.NullOr(Schema.String)]),
-);
-
 const isSettled = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   !AsyncResult.isInitial(result) && !result.waiting;
 
@@ -180,8 +150,12 @@ export function makeRevisionedAssetUrlFamily(
     AtomRegistry.AtomRegistry,
     Map<string, AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>
   >();
-  const family = Atom.family((key: string) => {
-    const [environmentId, resource, revision] = decodeRevisionedAssetUrlKey(JSON.parse(key));
+  return Atom.family((target: AssetUrlTarget & { readonly revision: string | null }) => {
+    const {
+      environmentId,
+      input: { resource },
+      revision,
+    } = target;
     const resourceKey = JSON.stringify([environmentId, resource]);
     const query = createUrl({ environmentId, input: { resource } });
     return Atom.transform(
@@ -223,8 +197,6 @@ export function makeRevisionedAssetUrlFamily(
       { initialValueTarget: query },
     ).pipe(Atom.setIdleTTL(0));
   });
-  return (target: AssetUrlTarget & { readonly revision: string | null }) =>
-    family(JSON.stringify([target.environmentId, target.input.resource, target.revision]));
 }
 
 export function createAssetEnvironmentAtoms<R, E>(
@@ -282,30 +254,31 @@ export function createAssetEnvironmentAtoms<R, E>(
     refreshTrigger: ({ input }) =>
       input.resource._tag === "media-file" ? localMediaEnvironment : undefined,
   });
-  const createUrlsFamily = Atom.family((key: string) => {
-    const [environmentId, resources] = parseAssetCollectionKey(key);
-    return Atom.make((get) =>
-      resources.map((resource) =>
-        get(
-          createUrl({
-            environmentId,
-            input: { resource },
-          }),
-        ),
-      ),
-    ).pipe(
-      Atom.setIdleTTL(ASSET_URL_IDLE_TTL_MS),
-      Atom.withLabel(`environment-data:assets:create-urls:${key}`),
-    );
-  });
-
-  return {
-    createUrl,
-    createUrls: (target: {
+  const createUrls = Atom.family(
+    (target: {
       readonly environmentId: EnvironmentId;
       readonly resources: ReadonlyArray<AssetResource>;
-    }) => createUrlsFamily(JSON.stringify([target.environmentId, target.resources])),
-  };
+    }) => {
+      const { environmentId, resources } = target;
+      return Atom.make((get) =>
+        resources.map((resource) =>
+          get(
+            createUrl({
+              environmentId,
+              input: { resource },
+            }),
+          ),
+        ),
+      ).pipe(
+        Atom.setIdleTTL(ASSET_URL_IDLE_TTL_MS),
+        Atom.withLabel(
+          `environment-data:assets:create-urls:${JSON.stringify([environmentId, resources])}`,
+        ),
+      );
+    },
+  );
+
+  return { createUrl, createUrls };
 }
 
 /**

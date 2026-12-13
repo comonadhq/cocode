@@ -389,7 +389,9 @@
     "apps/server/src/orchestration-v2/RestartBackgroundNote.test.ts",
     "apps/server/src/device/SimlockDeviceHost.test.ts",
     "apps/server/src/device/DeviceService.test.ts",
-    "apps/server/src/environment/RemoteOpenTargets.test.ts"
+    "apps/server/src/environment/RemoteOpenTargets.test.ts",
+    "packages/client-runtime/src/state/assets.test.ts",
+    "apps/server/src/assets/AssetAccess.test.ts"
   ],
   "links": [
     {
@@ -2359,6 +2361,10 @@
     {
       "criterion": "SYNC-FIX-52837",
       "controls": ["sync-fix-52837"]
+    },
+    {
+      "criterion": "SYNC-FIX-52403",
+      "controls": ["sync-fix-52403-client", "sync-fix-52403"]
     }
   ]
 }

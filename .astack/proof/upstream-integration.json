@@ -5938,6 +5938,22 @@
     {
       "path": "apps/server/src/environment/RemoteOpenTargets.ts",
       "obligation": "SYNC-FIX-52837"
+    },
+    {
+      "path": "apps/server/src/assets/AssetAccess.test.ts",
+      "obligation": "SYNC-FIX-52403"
+    },
+    {
+      "path": "apps/web/src/assets/longLivedAssetUrls.ts",
+      "obligation": "SYNC-FIX-52403"
+    },
+    {
+      "path": "packages/client-runtime/src/state/assets.test.ts",
+      "obligation": "SYNC-FIX-52403"
+    },
+    {
+      "path": "packages/client-runtime/src/state/assets.ts",
+      "obligation": "SYNC-FIX-52403"
     }
   ],
   "domain": {
@@ -6353,7 +6369,8 @@
         "SYNC-FIX-51607",
         "SYNC-FIX-52267",
         "SYNC-FIX-51711",
-        "SYNC-FIX-52837"
+        "SYNC-FIX-52837",
+        "SYNC-FIX-52403"
       ]
     }
   },

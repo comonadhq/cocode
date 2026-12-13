@@ -739,3 +739,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51711] Find an opened device by its original name on the requested host.
 
 [criterion:SYNC-FIX-52837] Offer editor routes only on addresses with a listener.
+
+[criterion:SYNC-FIX-52403] Load images from deeply nested workspace paths.
