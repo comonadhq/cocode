@@ -464,10 +464,8 @@ const make = Effect.gen(function* () {
         workspaceRoot: cwd,
       });
     const { baseRef, branch } = strategy;
-    const baseResolves =
-      // `:/text` is a commit search, which cannot be asked for a commit type.
-      baseRef.startsWith(":") ||
-      (yield* Effect.gen(function* () {
+    const resolvesIn = Effect.fn("ThreadLaunchService.resolvesIn")(
+      function* (cwd: string) {
         // `git worktree add` reads `-` as the previous checkout.
         if (yield* git.hasCommit({ cwd, refName: baseRef === "-" ? "@{-1}" : baseRef }))
           return true;
@@ -483,7 +481,16 @@ const make = Effect.gen(function* () {
         // git worktree add accepts remote-tracking branches; let Git decide when any matching ref exists.
         if (yield* git.hasRefNamed({ cwd, refName: baseRef })) return true;
         return !(yield* git.hasCommit({ cwd, refName: "HEAD" }));
-      }).pipe(Effect.orElseSucceed(() => true)));
+      },
+      Effect.orElseSucceed(() => true),
+    );
+    let baseResolves =
+      // `:/text` is a commit search, which cannot be asked for a commit type.
+      baseRef.startsWith(":") || (yield* resolvesIn(cwd));
+    for (const repository of taskPlan?.repositories ?? []) {
+      if (baseResolves) break;
+      baseResolves = yield* resolvesIn(repository.path);
+    }
     if (!baseResolves)
       return yield* new ThreadLaunchBaseRefError({
         projectId: project.id,
