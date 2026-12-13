@@ -409,7 +409,7 @@ describe("copying a table as HTML", () => {
   });
 });
 
-describe("copying a table as CSV", () => {
+describe("copying table cells", () => {
   const row = (...cells: FakeElement[]) => new FakeElement("TR").append(...cells);
   const td = (...children: Array<FakeElement | FakeText>) =>
     new FakeElement("TD").append(...children);
@@ -420,6 +420,39 @@ describe("copying a table as CSV", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("[control:sync-fix-52427] keeps Markdown values under their headers when cells are merged", () => {
+    const text = (value: string) => td(new FakeText(value));
+    const table = new FakeElement("TABLE").append(
+      new FakeElement("THEAD").append(
+        row(
+          new FakeElement("TH", [], { colspan: "2" }).append(new FakeText("AB")),
+          new FakeElement("TH").append(new FakeText("C")),
+        ),
+      ),
+      new FakeElement("TBODY").append(
+        row(new FakeElement("TD", [], { colspan: "2" }).append(new FakeText("wide")), text("c1")),
+        row(
+          new FakeElement("TD", [], { rowspan: "2" }).append(
+            new FakeElement("STRONG").append(new FakeText("tall")),
+          ),
+          text("b2"),
+          text("c2"),
+        ),
+        row(text("b3"), text("c3")),
+      ),
+    );
+
+    expect(serializeRenderedMarkdownFragment(asNode(new FakeElement("DIV").append(table)))).toBe(
+      [
+        "| AB |  | C |",
+        "| --- | --- | --- |",
+        "| wide |  | c1 |",
+        "| **tall** | b2 | c2 |",
+        "|  | b3 | c3 |",
+      ].join("\n"),
+    );
   });
 
   it("separates line breaks and block edges, and leaves out hidden elements", () => {

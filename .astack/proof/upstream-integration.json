@@ -5390,6 +5390,10 @@
     {
       "path": "apps/web/src/components/ui/combobox.test.tsx",
       "obligation": "SYNC-FIX-50425"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.test.ts",
+      "obligation": "SYNC-FIX-52427"
     }
   ],
   "domain": {
@@ -5705,7 +5709,8 @@
         "SYNC-FIX-52782",
         "SYNC-FIX-52489",
         "SYNC-FIX-50425",
-        "SYNC-FIX-50605"
+        "SYNC-FIX-50605",
+        "SYNC-FIX-52427"
       ]
     }
   },

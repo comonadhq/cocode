@@ -112,9 +112,11 @@ function serializeTableCell(cell: Element): string {
   return serializeChildren(cell, true).replace(/\n+/g, " ").trim();
 }
 
-function tableSeparatorFor(headerCells: Element[]): string {
+function tableSeparatorFor(
+  headerCells: Array<(Element & { readonly style?: CSSStyleDeclaration }) | undefined>,
+): string {
   const markers = headerCells.map((cell) => {
-    const align = (cell as HTMLElement).style?.textAlign ?? cell.getAttribute("align") ?? "";
+    const align = cell?.style?.textAlign || cell?.getAttribute("align");
     if (align === "center") return ":---:";
     if (align === "right") return "---:";
     return "---";
@@ -122,30 +124,26 @@ function tableSeparatorFor(headerCells: Element[]): string {
   return `| ${markers.join(" | ")} |`;
 }
 
-// Footers render after the body even when the source puts them first.
-function tableRows(table: Element): Element[] {
-  return [
-    ...table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"),
-    ...table.querySelectorAll(":scope > tfoot > tr"),
-  ];
-}
-
 function serializeTable(table: Element): string {
-  const rows = tableRows(table);
-  if (rows.length === 0) return "";
-  const lines: string[] = [];
-  let emittedSeparator = false;
-  for (const row of rows) {
-    const cells = [...row.children].filter(
-      (cell) => cell.tagName === "TH" || cell.tagName === "TD",
-    );
-    if (cells.length === 0) continue;
-    lines.push(`| ${cells.map((cell) => serializeTableCell(cell)).join(" | ")} |`);
-    if (!emittedSeparator) {
-      lines.push(tableSeparatorFor(cells));
-      emittedSeparator = true;
-    }
-  }
+  const rows = tableGrid(table);
+  const header = rows[0];
+  if (!header) return "";
+  const columns = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const seen = new Set<Element>();
+  const lines = rows.map((row) => {
+    const cells = Array.from({ length: columns }, (_, column) => {
+      const cell = row[column]?.cell;
+      if (!cell || seen.has(cell)) return "";
+      seen.add(cell);
+      return serializeTableCell(cell);
+    });
+    return `| ${cells.join(" | ")} |`;
+  });
+  lines.splice(
+    1,
+    0,
+    tableSeparatorFor(Array.from({ length: columns }, (_, column) => header[column]?.cell)),
+  );
   return `${BLOCK_GUARD}${lines.join(`\n${BLOCK_GUARD}`)}\n\n`;
 }
 
