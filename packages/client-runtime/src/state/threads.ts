@@ -60,6 +60,7 @@ import {
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -1022,15 +1023,18 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                     {
                       ...latest,
                       data: Option.some(
-                        mergeOlderSubagentsIntoProjection(
-                          mergeOlderHistoryIntoProjection(
-                            latest.data.value,
-                            page.items,
-                            workAnchorId === undefined
-                              ? undefined
-                              : { anchorId: workAnchorId, nextCursor: page.nextCursor },
+                        mergeRestoredHistoryMessagesIntoProjection(
+                          mergeOlderSubagentsIntoProjection(
+                            mergeOlderHistoryIntoProjection(
+                              latest.data.value,
+                              page.items,
+                              workAnchorId === undefined
+                                ? undefined
+                                : { anchorId: workAnchorId, nextCursor: page.nextCursor },
+                            ),
+                            page.subagents,
                           ),
-                          page.subagents,
+                          page.items,
                         ),
                       ),
                       status:
@@ -1337,6 +1341,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 acceptDeferredWork: true as const,
                 acceptCompactTurnItems: true as const,
                 acceptCompactIds: true as const,
+                acceptPrunedOffWindowMessages: true as const,
               }
             : {}),
           acceptDedupedBodies: true as const,

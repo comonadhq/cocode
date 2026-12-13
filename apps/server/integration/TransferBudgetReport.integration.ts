@@ -105,7 +105,7 @@ const LONG_TURN_PAGE_BUDGET = {
 };
 
 const LONG_TURN_RUNNING_BUDGET = {
-  decodedBytes: 310_000,
+  decodedBytes: 115_000,
   rows: 75,
 };
 

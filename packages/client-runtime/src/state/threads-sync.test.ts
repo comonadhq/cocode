@@ -939,29 +939,37 @@ describe("EnvironmentThreads", () => {
         ["3"],
       ],
       ["a steer, paging on to its turn", message("steer", "user"), ["3", "2", "1"]],
-    ] as const)("stops paging earlier history at %s", ([, item, expected]) =>
-      Effect.gen(function* () {
-        const pages: Record<string, ReadonlyArray<unknown>> = {
-          "3": [item],
-          "2": [command("work-1", "completed", 0, 1)],
-          "1": [message("turn_start", "user", "opener", 0)],
-        };
-        const requests: string[] = [];
-        const harness = yield* makeHarness({
-          cached: cachedItem(command("tail", "completed", 0, 3)),
-          cachedHistory: { historyCursor: "3", hasMoreHistory: true },
-          historyHttpClient: HttpClient.make((request, url) => {
-            const cursor = url.searchParams.get("cursor")!;
-            requests.push(cursor);
-            const items = (pages[cursor] ?? []) as ReadonlyArray<OrchestrationV2TurnItem>;
-            return Effect.succeed(
-              historyPage(request, items.map(localRow), String(Number(cursor) - 1)),
-            );
-          }),
-        });
-        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
-        expect(requests).toEqual(expected);
-      }),
+    ] as const)(
+      "[control:sync-fix-48472-paging] stops paging earlier history at %s",
+      ([, item, expected]) =>
+        Effect.gen(function* () {
+          const pages: Record<string, ReadonlyArray<unknown>> = {
+            "3": [item],
+            "2": [command("work-1", "completed", 0, 1)],
+            "1": [message("turn_start", "user", "opener", 0)],
+          };
+          const requests: string[] = [];
+          const harness = yield* makeHarness({
+            cached: cachedItem(command("tail", "completed", 0, 3)),
+            cachedHistory: { historyCursor: "3", hasMoreHistory: true },
+            historyHttpClient: HttpClient.make((request, url) => {
+              const cursor = url.searchParams.get("cursor")!;
+              requests.push(cursor);
+              const items = (pages[cursor] ?? []) as ReadonlyArray<OrchestrationV2TurnItem>;
+              return Effect.succeed(
+                historyPage(request, items.map(localRow), String(Number(cursor) - 1)),
+              );
+            }),
+          });
+          expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+          expect(requests).toEqual(expected);
+          const current = Option.getOrThrow((yield* SubscriptionRef.get(harness.threadState)).data);
+          expect(
+            current.messages
+              .filter((entry) => entry.id === MessageId.make("opener"))
+              .map((entry) => entry.text),
+          ).toEqual(expected.length === 3 ? ["Run every check"] : []);
+        }),
     );
     it.effect("loads deferred work on demand and resumes a failed page", () =>
       Effect.gen(function* () {

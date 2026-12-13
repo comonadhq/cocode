@@ -133,37 +133,44 @@ describe("boundedThreadSnapshotLoader", () => {
     ["an older server that ignores the opt-in", () => boundedBody(false)],
     ["a server that sends compact turnItems", () => boundedBody(true)],
     ["a server that also sends an ID table", idTableBody],
-  ] as const)("requests compact turnItems and loads %s", ([, body]) => {
-    const urls: string[] = [];
-    const fetchFn = ((input: RequestInfo | URL) => {
-      urls.push(String(input));
-      return Promise.resolve(Response.json(body()));
-    }) satisfies typeof fetch;
+  ] as const)(
+    "[control:sync-fix-48472-legacy] requests compact turnItems and loads %s",
+    ([, body]) => {
+      const urls: string[] = [];
+      const fetchFn = ((input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return Promise.resolve(Response.json(body()));
+      }) satisfies typeof fetch;
 
-    return Effect.gen(function* () {
-      const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
-      const result = yield* loader.load(PREPARED, THREAD_ID);
-      expect(new URL(urls[0]!).searchParams.get("compactTurnItems")).toBe("1");
-      expect(new URL(urls[0]!).searchParams.get("compactIds")).toBe("1");
-      expect(result._tag).toBe("present");
-      if (result._tag !== "present") return;
-      expect(result.snapshot.projection.turnItems.map((item) => String(item.id))).toEqual([
-        "local-1",
-        "local-2",
-        "older-dependency",
-      ]);
-      expect("turnItemsOmitLocalVisible" in result.snapshot).toBe(false);
-      expect(result.history).toEqual({
-        historyCursor: "bounded-cursor",
-        hasMoreHistory: true,
-        latestLocalTurnOrdinal: 2,
-      });
-    }).pipe(
-      Effect.provide(
-        Layer.provide(BoundedThreadSnapshotHttp.layer, RpcHttp.layerRemoteHttpClient(fetchFn)),
-      ),
-    );
-  });
+      return Effect.gen(function* () {
+        const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
+        const result = yield* loader.load(PREPARED, THREAD_ID);
+        const [url] = urls;
+        if (url === undefined) throw new Error("Missing snapshot request");
+        const params = new URL(url).searchParams;
+        expect(params.get("compactTurnItems")).toBe("1");
+        expect(params.get("compactIds")).toBe("1");
+        expect(params.get("pruneOffWindowMessages")).toBe("1");
+        expect(result._tag).toBe("present");
+        if (result._tag !== "present") return;
+        expect(result.snapshot.projection.turnItems.map((item) => String(item.id))).toEqual([
+          "local-1",
+          "local-2",
+          "older-dependency",
+        ]);
+        expect("turnItemsOmitLocalVisible" in result.snapshot).toBe(false);
+        expect(result.history).toEqual({
+          historyCursor: "bounded-cursor",
+          hasMoreHistory: true,
+          latestLocalTurnOrdinal: 2,
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.provide(BoundedThreadSnapshotHttp.layer, RpcHttp.layerRemoteHttpClient(fetchFn)),
+        ),
+      );
+    },
+  );
 
   it.effect("treats structured EnvironmentResourceNotFoundError from bounded as missing", () => {
     const fetchFn = ((input: RequestInfo | URL) => {

@@ -636,7 +636,11 @@
     "apps/web/src/components/ThreadRouteView.browser.test.tsx",
     "apps/web/src/speech/pcmResampler.test.ts",
     "packages/provider-core/src/server/textGenerationOperations.test.ts",
-    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts"
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+    "packages/client-runtime/src/state/threadStream.test.ts",
+    "packages/client-runtime/src/state/boundedThreadSnapshotHttp.test.ts",
+    "apps/server/src/orchestration-v2/threadHistoryPaging.test.ts",
+    "apps/server/src/orchestration-v2/http.test.ts"
   ],
   "links": [
     {
@@ -4731,6 +4735,19 @@
         "sync-fix-52134-removed",
         "sync-fix-52134",
         "sync-fix-52134-hidden"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48472",
+      "controls": [
+        "sync-fix-48472-stream",
+        "sync-fix-48472-legacy",
+        "sync-fix-48472-order",
+        "sync-fix-48472-paging",
+        "sync-fix-48472",
+        "sync-fix-48472-queued",
+        "sync-fix-48472-window",
+        "sync-fix-48472-http"
       ]
     }
   ]

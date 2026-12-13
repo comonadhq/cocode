@@ -991,6 +991,7 @@ export interface ProjectionStoreV2Shape {
       readonly rowLimit: number;
       readonly userTurnLimit?: number | undefined;
       readonly deferWork?: boolean | undefined;
+      readonly pruneOffWindowMessages?: boolean | undefined;
       readonly anchorItemId?: TurnItemId | undefined;
       readonly anchorThreadId?: ThreadId | undefined;
       readonly requiredRunId?: RunId | undefined;
@@ -4428,8 +4429,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 FROM latest_owner AS owner
               `;
 
+        const thread = yield* decodeThreadPayload(threadRow.payload_json);
+        const pruneWindowMessages =
+          window?.pruneOffWindowMessages === true &&
+          (fields === undefined || fields.includes("messages"));
         const [
-          thread,
           runRows,
           attemptRows,
           nodeRows,
@@ -4445,7 +4449,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           contextHandoffRows,
           contextTransferRows,
         ] = yield* Effect.all([
-          decodeThreadPayload(threadRow.payload_json),
           (fields !== undefined && !fields.includes("runs")) ||
           (window === undefined &&
             (matchesNothing(filter?.runIds) ||
@@ -4865,6 +4868,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY created_at ASC, runtime_request_id ASC
           `,
           (fields !== undefined && !fields.includes("messages")) ||
+          pruneWindowMessages ||
           (window === undefined &&
             matchesNothing(filter?.messageIds, filter?.messageRoles, filter?.messageRunIds))
             ? Effect.succeed([])
@@ -5044,7 +5048,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           providerThreads,
           providerTurns,
           runtimeRequests,
-          messages,
+          unprunedMessages,
           plans,
           checkpointScopes,
           checkpoints,
@@ -5066,6 +5070,142 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           decodeRows(decodeContextHandoffPayload, threadId)(contextHandoffRows),
           decodeRows(decodeContextTransferPayload, threadId)(contextTransferRows),
         ]);
+        const messages = pruneWindowMessages
+          ? yield* Effect.gen(function* () {
+              const wantedMessageIds = new Set<string>();
+              for (const item of storedTurnItems) {
+                if ("messageId" in item) wantedMessageIds.add(item.messageId);
+              }
+              const loadedRunIds = new Set<string>();
+              const activeOrQueuedRunIds: string[] = [];
+              const latestAssistantRunIds = new Set<string>();
+              let latestRun: (typeof runs)[number] | undefined;
+              for (const run of runs) {
+                loadedRunIds.add(run.id);
+                wantedMessageIds.add(run.userMessageId);
+                if (run.delegatedCompletion?.delivery?.messageId !== undefined) {
+                  wantedMessageIds.add(run.delegatedCompletion.delivery.messageId);
+                }
+                if (latestRun === undefined || run.ordinal > latestRun.ordinal) {
+                  latestRun = run;
+                }
+                if (
+                  run.status === "queued" ||
+                  run.status === "preparing" ||
+                  run.status === "starting" ||
+                  run.status === "running" ||
+                  run.status === "waiting"
+                ) {
+                  activeOrQueuedRunIds.push(run.id);
+                  latestAssistantRunIds.add(run.id);
+                }
+              }
+              if (latestRun !== undefined) latestAssistantRunIds.add(latestRun.id);
+              const extraRunIdsForUserMessage = new Set<string>();
+              for (const providerThread of providerThreads) {
+                for (const task of providerThread.pendingBackgroundTasks ?? []) {
+                  if (task.runId === undefined) continue;
+                  latestAssistantRunIds.add(task.runId);
+                  if (!loadedRunIds.has(task.runId)) extraRunIdsForUserMessage.add(task.runId);
+                }
+              }
+              for (const checkpoint of checkpoints) {
+                if (checkpoint.runId === null) continue;
+                latestAssistantRunIds.add(checkpoint.runId);
+                if (!loadedRunIds.has(checkpoint.runId)) {
+                  extraRunIdsForUserMessage.add(checkpoint.runId);
+                }
+              }
+              for (const handoff of contextHandoffs) {
+                if (handoff.summaryMessageId !== null) {
+                  wantedMessageIds.add(handoff.summaryMessageId);
+                }
+              }
+
+              const branches: Array<Statement.Fragment> = [];
+              if (wantedMessageIds.size > 0) {
+                branches.push(sql`
+                  SELECT message.payload_json, message.created_at, message.message_id
+                  FROM json_each(${encodeIdList([...wantedMessageIds])}) AS wanted
+                  CROSS JOIN orchestration_v2_projection_messages AS message
+                    ON message.message_id = wanted.value
+                  WHERE message.thread_id = ${threadId}
+                `);
+              }
+              if (extraRunIdsForUserMessage.size > 0) {
+                branches.push(sql`
+                  SELECT message.payload_json, message.created_at, message.message_id
+                  FROM json_each(${encodeIdList([...extraRunIdsForUserMessage])}) AS extra_run
+                  CROSS JOIN orchestration_v2_projection_runs AS run
+                    ON run.run_id = extra_run.value
+                  CROSS JOIN orchestration_v2_projection_messages AS message
+                    ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
+                  WHERE run.thread_id = ${threadId}
+                    AND message.thread_id = ${threadId}
+                `);
+              }
+              if (activeOrQueuedRunIds.length > 0) {
+                branches.push(sql`
+                  SELECT message.payload_json, message.created_at, message.message_id
+                  FROM json_each(${encodeIdList(activeOrQueuedRunIds)}) AS active_run
+                  CROSS JOIN orchestration_v2_projection_messages AS message
+                    INDEXED BY orchestration_v2_projection_messages_run_idx
+                    ON message.run_id = active_run.value
+                  WHERE message.thread_id = ${threadId}
+                    AND (message.role = 'user' OR message.streaming = 1)
+                `);
+              }
+              branches.push(sql`
+                SELECT payload_json, created_at, message_id FROM (
+                  SELECT message.payload_json, message.created_at, message.message_id
+                  FROM orchestration_v2_projection_messages AS message
+                    INDEXED BY orchestration_v2_projection_messages_latest_user_idx
+                  WHERE message.thread_id = ${threadId}
+                    AND message.role = 'user'
+                  ORDER BY message.updated_at DESC, message.message_id DESC
+                  LIMIT 1
+                )
+              `);
+              if (isProviderNativeSubagentThread(thread)) {
+                branches.push(sql`
+                  SELECT payload_json, created_at, message_id FROM (
+                    SELECT message.payload_json, message.created_at, message.message_id
+                    FROM orchestration_v2_projection_messages AS message
+                      INDEXED BY orchestration_v2_projection_messages_thread_created_idx
+                    WHERE message.thread_id = ${threadId}
+                      AND message.role = 'user'
+                    ORDER BY message.created_at ASC, message.message_id ASC
+                    LIMIT 1
+                  )
+                `);
+              }
+              if (latestAssistantRunIds.size > 0) {
+                branches.push(sql`
+                  SELECT message.payload_json, message.created_at, message.message_id
+                  FROM json_each(${encodeIdList([...latestAssistantRunIds])}) AS target_run
+                  CROSS JOIN orchestration_v2_projection_messages AS message
+                    ON message.message_id = (
+                      SELECT candidate.message_id
+                      FROM orchestration_v2_projection_messages AS candidate
+                        INDEXED BY orchestration_v2_projection_messages_run_idx
+                      WHERE candidate.run_id = target_run.value
+                        AND candidate.thread_id = ${threadId}
+                        AND candidate.role = 'assistant'
+                        AND candidate.streaming = 0
+                      ORDER BY candidate.created_at DESC, candidate.message_id DESC
+                      LIMIT 1
+                    )
+                  WHERE message.thread_id = ${threadId}
+                `);
+              }
+              const unionBody = branches.reduce((acc, branch) => sql`${acc} UNION ${branch}`);
+              const prunedMessageRows = yield* sql<PayloadRow>`
+                SELECT payload_json FROM (${unionBody})
+                ORDER BY created_at ASC, message_id ASC
+              `;
+              return yield* decodeRows(decodeMessagePayload, threadId)(prunedMessageRows);
+            })
+          : unprunedMessages;
         const turnItems =
           promptRuns === null || (fields !== undefined && !fields.includes("turnItems"))
             ? storedTurnItems
@@ -9010,6 +9150,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               rowLimit: options.rowLimit,
               userTurnLimit: options.userTurnLimit,
               deferWork: options.deferWork,
+              pruneOffWindowMessages: options.pruneOffWindowMessages,
               ...(historyAnchor?.threadId === threadId
                 ? { anchorItemId: historyAnchor.itemId }
                 : {}),

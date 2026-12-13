@@ -5,6 +5,8 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2Run,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@cocode/contracts";
@@ -714,5 +716,55 @@ describe("threadHistoryPaging", () => {
       markdown: "",
       detailInTurnItem: true,
     });
+  });
+  it("[control:sync-fix-48472-window] keeps the latest completed reply, active stream and workflow prompt outside the window", () => {
+    const base = makeProjection([makeRow(1)]);
+    const userMessageId = MessageId.make("user");
+    const run = {
+      id: RUN,
+      threadId: THREAD,
+      ordinal: 1,
+      status: "running",
+      providerInstanceId: base.thread.providerInstanceId,
+      modelSelection: base.thread.modelSelection,
+      providerThreadId: null,
+      userMessageId,
+      rootNodeId: null,
+      activeAttemptId: null,
+      requestedAt: NOW,
+      startedAt: NOW,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    } satisfies OrchestrationV2Run;
+    const reply = (id: string, streaming = false): OrchestrationV2ConversationMessage => ({
+      id: MessageId.make(id),
+      threadId: THREAD,
+      runId: RUN,
+      nodeId: null,
+      role: "assistant",
+      text: id,
+      attachments: [],
+      streaming,
+      createdBy: "agent",
+      creationSource: "provider",
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const prompt = { ...reply("user"), id: userMessageId, role: "user" as const };
+    const script = { ...prompt, id: MessageId.make("script"), runId: null, workflowScript: true };
+    const latest = reply("b");
+    const partial = reply("c", true);
+    const projection = {
+      ...base,
+      runs: [run],
+      messages: [script, prompt, latest, reply("a"), partial],
+    };
+    const options = { projection, snapshotSequence: 2 };
+    expect(buildBoundedThreadProjection(options).projection.messages).toEqual(projection.messages);
+    expect(
+      buildBoundedThreadProjection({ ...options, pruneOffWindowMessages: true }).projection
+        .messages,
+    ).toEqual([script, prompt, latest, partial]);
   });
 });

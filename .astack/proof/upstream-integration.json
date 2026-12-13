@@ -8398,6 +8398,38 @@
     {
       "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
       "obligation": "SYNC-FIX-52134"
+    },
+    {
+      "path": "apps/server/integration/TransferBudgetReport.integration.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/http.test.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/http.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadHistoryPaging.test.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadHistoryPaging.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "packages/client-runtime/src/state/boundedThreadSnapshotHttp.test.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "packages/client-runtime/src/state/boundedThreadSnapshotHttp.ts",
+      "obligation": "SYNC-FIX-48472"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryMerge.ts",
+      "obligation": "SYNC-FIX-48472"
     }
   ],
   "domain": {
@@ -9299,7 +9331,8 @@
         "SYNC-FIX-53616",
         "SYNC-FIX-53894",
         "SYNC-FIX-53155",
-        "SYNC-FIX-52134"
+        "SYNC-FIX-52134",
+        "SYNC-FIX-48472"
       ]
     }
   },

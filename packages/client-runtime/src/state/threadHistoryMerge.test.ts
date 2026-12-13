@@ -1,10 +1,17 @@
-import type { OrchestrationV2ProjectedTurnItem, OrchestrationV2Subagent } from "@cocode/contracts";
+import {
+  MessageId,
+  ThreadId,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Subagent,
+} from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import {
   mergeOlderHistoryIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
   mergeOlderSubagentsIntoProjection,
 } from "./threadHistoryMerge.ts";
 import {
@@ -53,6 +60,53 @@ function row(index: number): OrchestrationV2ProjectedTurnItem {
 }
 
 describe("threadHistoryMerge", () => {
+  it("[control:sync-fix-48472-order] restores local history in ordinal order between the script and live messages", () => {
+    const script: OrchestrationV2ConversationMessage = {
+      id: MessageId.make("script"),
+      threadId: v2ThreadId,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      text: "start",
+      attachments: [],
+      streaming: false,
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: NOW,
+      updatedAt: NOW,
+      workflowScript: true,
+    };
+    const live = { ...script, workflowScript: false, id: MessageId.make("live"), text: "current" };
+    const items = Array.from({ length: 1000 }, (_, i) => v2MessageRow(String(i), i + 1));
+    const held = items.filter((_, i) => i % 2 === 1);
+    const projection = {
+      ...v2Projection,
+      messages: [
+        script,
+        ...held.map(({ item }) => ({
+          ...live,
+          id: MessageId.make(String(item.ordinal - 1)),
+          text: String(item.ordinal - 1),
+        })),
+        live,
+      ],
+      visibleTurnItems: [...held, v2MessageRow("live", 1001)],
+    };
+    const inherited = {
+      ...v2MessageRow("other", 1),
+      visibility: "inherited" as const,
+      sourceThreadId: ThreadId.make("other"),
+    };
+    const page = [...items.toReversed(), inherited, v2MessageRow("live", 1001)];
+    const restored = mergeRestoredHistoryMessagesIntoProjection(projection, page);
+    expect(restored.messages.map((item) => item.text)).toEqual([
+      "start",
+      ...items.map((_, i) => String(i)),
+      "current",
+    ]);
+    expect(restored.messages.at(-1)).toBe(live);
+    expect(mergeRestoredHistoryMessagesIntoProjection(restored, page)).toBe(restored);
+  });
   it("fills activity around partial messages in canonical order and preserves live edits", () => {
     const initial = { ...v2Projection, turnItems: [row(4).item], visibleTurnItems: [row(4)] };
     const preview = [row(1), row(3)];
