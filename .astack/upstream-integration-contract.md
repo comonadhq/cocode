@@ -851,3 +851,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52359] Ignore the diff shortcut when there is no diff to show.
 
 [criterion:SYNC-FIX-52915] Keep stale repository diffs closed after removal.
+
+[criterion:SYNC-FIX-53257] Keep hidden agent tabs out of the browser shortcut.

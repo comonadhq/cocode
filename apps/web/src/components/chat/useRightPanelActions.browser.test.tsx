@@ -1,11 +1,21 @@
+import { dispatchPreviewAction } from "../preview/previewActionBus";
 import { useDiffPanelStore } from "../../diffPanelStore";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
-import { readThreadPreviewState } from "../../previewStateStore";
+import {
+  applyPreviewServerSnapshot,
+  readThreadPreviewState,
+  resetPreviewStateForTests,
+  setActivePreviewTab,
+} from "../../previewStateStore";
 import { useDeviceState } from "../../state/device";
-import { selectActiveRightPanel, useRightPanelStore } from "../../rightPanelStore";
+import {
+  selectActiveRightPanelSurface,
+  selectActiveRightPanel,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { useRightPanelActions } from "./useRightPanelActions";
 
 const ref = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("thread"));
@@ -87,4 +97,30 @@ it("[control:sync-fix-52915] closes a stale Git diff and reopens only a retained
   await toggle.click();
   expect(activePanel()).toBe("diff");
   expect(report).toHaveBeenCalledOnce();
+});
+
+it("[control:sync-fix-53257-panel] reopens the selected tab when a hidden session has focus", async () => {
+  useRightPanelStore.setState({ byThreadKey: {} });
+  resetPreviewStateForTests();
+  using _cleanup = { [Symbol.dispose]: resetPreviewStateForTests };
+  for (const tabId of ["visible", "other", "agent"]) {
+    applyPreviewServerSnapshot(ref, {
+      threadId: ref.threadId,
+      tabId,
+      runtime: "server",
+      reveal: tabId !== "agent",
+      navStatus: { _tag: "Loading", url: "https://example.org/", title: "" },
+      canGoBack: false,
+      canGoForward: false,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+  }
+  useRightPanelStore.getState().openBrowser(ref, "visible");
+  useRightPanelStore.getState().close(ref);
+  setActivePreviewTab(ref, "agent");
+  await using _screen = await render(<Panel open={false} available={false} report={vi.fn()} />);
+  dispatchPreviewAction("toggle-panel");
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, ref),
+  ).toMatchObject({ kind: "preview", resourceId: "visible" });
 });

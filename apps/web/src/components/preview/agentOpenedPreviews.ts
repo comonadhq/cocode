@@ -57,6 +57,29 @@ export function revealServerTabs(
   }
 }
 
+function hiddenBrowserTab(session: PreviewSessionSnapshot, state: ThreadPreviewState) {
+  return (
+    (session.runtime === "server" && session.reveal === false) ||
+    state.suppressedTabIds.has(session.tabId)
+  );
+}
+
+export function panelBrowserTabId(
+  state: ThreadPreviewState,
+  selected: string | null,
+): string | null {
+  const visible = (id: string | null) => {
+    const session = id ? state.sessions[id] : undefined;
+    return session && !hiddenBrowserTab(session, state) ? session.tabId : null;
+  };
+  return (
+    visible(state.activeTabId) ??
+    visible(selected) ??
+    Object.values(state.sessions).findLast((session) => !hiddenBrowserTab(session, state))?.tabId ??
+    null
+  );
+}
+
 /**
  * Keeps a thread's browser panel tabs and floating browser in step with its
  * preview sessions. Server-hosted sessions are only complete once the first
@@ -70,7 +93,7 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
     sessions.map((session) => session.tabId),
     new Set(
       sessions
-        .filter((session) => session.runtime === "server" && session.reveal === false)
+        .filter((session) => hiddenBrowserTab(session, state))
         .map((session) => session.tabId),
     ),
   );

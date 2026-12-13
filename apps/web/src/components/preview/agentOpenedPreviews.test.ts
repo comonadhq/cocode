@@ -23,6 +23,7 @@ import {
   applyDeviceSnapshot,
   floatPanelSurfaceOnClose,
   followPreviewSessions,
+  panelBrowserTabId,
   resetDeviceSessionBaselinesForTests,
   revealServerTabs,
   startAgentOpenedPreviews,
@@ -219,6 +220,25 @@ describe("followPreviewSessions", () => {
     listLoaded,
     sessions: Object.fromEntries(sessions.map((entry) => [entry.tabId, entry])),
   });
+  it("[control:sync-fix-53257] keeps background and closing tabs out of the browser shortcut", () => {
+    const tabs = [snapshot("tab_a"), snapshot("tab_b"), snapshot("tab_agent", false)];
+    const pick = (
+      activeTabId: string,
+      panelId: string | null,
+      sessions = tabs,
+      closing: string[] = [],
+    ) =>
+      panelBrowserTabId(
+        { ...previewState(sessions), activeTabId, suppressedTabIds: new Set(closing) },
+        panelId,
+      );
+    expect(pick("tab_agent", "tab_a")).toBe("tab_a");
+    expect(pick("tab_agent", null)).toBe("tab_b");
+    expect(pick("tab_agent", null, tabs, ["tab_b"])).toBe("tab_a");
+    expect(pick("tab_agent", null, [snapshot("tab_agent", false)])).toBeNull();
+    expect(pick("tab_a", "tab_b")).toBe("tab_a");
+  });
+
   const browserTabs = () =>
     useRightPanelStore
       .getState()
