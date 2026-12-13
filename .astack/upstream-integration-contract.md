@@ -1611,3 +1611,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52333] Escape table and math markers in thread titles.
 
 [criterion:SYNC-FIX-53366] Keep longer URLs intact when they start with a thread address.
+
+[criterion:SYNC-FIX-53431] Open links on known app origins as thread routes.

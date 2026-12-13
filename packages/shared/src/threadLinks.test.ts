@@ -388,4 +388,30 @@ describe("hosted thread links", () => {
       threadLinkRefs("|a|\n|-|\n|https://code.comonad.co.uk/threads/local/t1|", local),
     ).toEqual([ref("local", "t1")]);
   });
+  it("[control:sync-fix-53431] reads either thread route on an app origin, and nothing else there", () => {
+    const origins = ["https://cocode.example.com:8443"];
+    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
+    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toEqual(
+        thread,
+      );
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`)).toBeNull();
+      expect(parseThreadLinkHref(`https://cocode.example.com:9443${path}`, origins)).toBeNull();
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}?x=1`, origins)).toBeNull();
+    }
+    const exact = parseThreadLinkHref("https://cocode.example.com:8443/e/a%253A1", origins);
+    expect(exact && threadLinkCandidates(exact, local)).toEqual([ref("e", "a%3A1")]);
+    for (const path of [
+      "/api/environment",
+      "/settings/about",
+      "/draft/draft-1",
+      "/a/b/c",
+      "/projects/demo",
+      "/attachments/image",
+      "/mcp/apps",
+      "/threads/only-env",
+    ]) {
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toBeNull();
+    }
+  });
 });
