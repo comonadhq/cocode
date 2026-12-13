@@ -3603,11 +3603,11 @@ it.live(
           if (
             args[0] === "Runtime.evaluate" &&
             args[1] &&
-            "awaitPromise" in args[1] &&
-            args[1].awaitPromise
+            "expression" in args[1] &&
+            args[1].expression.includes("__cocodePreviewTitleChanged")
           ) {
             const ready = watched;
-            void send("Runtime.evaluate", { expression: "0" }).then(
+            void result.then(
               () => ready.resolve(),
               (error: unknown) => ready.reject(error),
             );
