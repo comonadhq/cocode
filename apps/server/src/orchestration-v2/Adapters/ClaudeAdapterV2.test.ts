@@ -7999,11 +7999,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect(
-    "keeps a process running a background shell when the project's repositories change",
-    () =>
+  it.effect.each(["running", "awaiting notification"] as const)(
+    "[control:sync-fix-50823] keeps %s shell work across a project folder change",
+    (taskState) =>
       Effect.gen(function* () {
-        const harness = yield* makeWakeHarness;
+        const harness = yield* makeWakeHarnessWithOptions({
+          close: Queue.shutdown,
+          freshQueueOnReopen: true,
+        });
         const now = yield* DateTime.now;
         const turn = (
           ordinal: number,
@@ -8034,6 +8037,21 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* Queue.take(harness.terminalReceipts);
         assert.isTrue(yield* harness.hasPendingBackgroundWork);
 
+        if (taskState === "awaiting notification") {
+          yield* harness.offerAndWait(
+            claudeSdkFrame({
+              type: "system",
+              subtype: "background_tasks_changed",
+              tasks: [],
+              uuid: "00000000-0000-4000-8000-000000002021",
+              session_id: WAKE_NATIVE_SESSION,
+            }),
+          );
+        }
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => task.taskId),
+          [WAKE_TASK_ID],
+        );
         const sent = yield* harness.runtime.startTurn(turn(2)).pipe(Effect.result);
         assert.notInstanceOf(
           sent._tag === "Failure" ? sent.failure.cause : undefined,
@@ -8041,6 +8059,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         );
         assert.equal(sent._tag, "Success");
         assert.strictEqual(harness.getOpenedOptions(), originalOptions);
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000002022", result: "Understood." }),
+        );
+        yield* harness.awaitTerminal(2);
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => task.taskId),
+          [WAKE_TASK_ID],
+        );
         assert.lengthOf(harness.offeredMessages, 2);
       }).pipe(
         Effect.provide(

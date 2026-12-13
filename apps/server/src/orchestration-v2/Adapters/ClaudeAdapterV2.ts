@@ -14661,7 +14661,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !existing.stopping &&
             existing.queryPolicyKey !== openedQueryPolicyKey &&
             existing.queryPolicyKeyWithoutWorkspace === queryPolicyKeyWithoutWorkspace &&
-            (yield* liveProcessRunsBackgroundWork(existing));
+            ((yield* liveProcessRunsBackgroundWork(existing)) ||
+              (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0);
           const queryPolicyKey = onlyWorkspaceChangedWhileRunningBackgroundWork
             ? existing.queryPolicyKey
             : openedQueryPolicyKey;
