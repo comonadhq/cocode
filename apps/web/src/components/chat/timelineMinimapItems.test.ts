@@ -6,7 +6,8 @@ import {
   toComposerContextId,
 } from "@cocode/shared/composerContextReferences";
 
-import { resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
 
 describe("resolveTimelineMinimapPreview", () => {
   it("previews a quote, a context chip and a file link in the user's message as their text", () => {
@@ -45,4 +46,38 @@ describe("resolveTimelineMinimapPreview", () => {
     });
     expect(preview?.userText).toBe("Deploy takes 2~3 days, review 4~5 days");
   });
+});
+
+it("[control:sync-fix-51614] keeps the last nonblank reply within each user turn", () => {
+  const createdAt = "2026-09-01T00:00:00Z";
+  const row = (id: string, role: "user" | "assistant", text: string): MessagesTimelineRow => ({
+    kind: "message",
+    id,
+    createdAt,
+    message: {
+      id: MessageId.make(id),
+      role,
+      text,
+      createdAt,
+      runId: null,
+      updatedAt: createdAt,
+      streaming: false,
+    },
+    showAssistantMeta: false,
+    showAssistantCopyButton: false,
+    assistantCopyStreaming: false,
+  });
+  expect(
+    deriveTimelineMinimapItems([
+      row("u1", "user", "Status?"),
+      row("a1", "assistant", "Checking"),
+      row("a2", "assistant", "Complete"),
+      row("a3", "assistant", " \n"),
+      row("u2", "user", "Next?"),
+      row("a4", "assistant", ""),
+    ]),
+  ).toEqual([
+    { id: "u1", rowIndex: 0, userText: "Status?", assistantText: "Complete" },
+    { id: "u2", rowIndex: 4, userText: "Next?", assistantText: null },
+  ]);
 });
