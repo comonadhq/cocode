@@ -635,3 +635,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51611] Prefer whole accented words in message results.
 
 [criterion:SYNC-FIX-51665] Find accented shortcuts with plain letters.
+
+[criterion:SYNC-FIX-50619] Reload frozen previews from the keyboard.

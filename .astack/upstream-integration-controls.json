@@ -354,7 +354,8 @@
     "apps/desktop/src/backend/DesktopServerExposure.test.ts",
     "apps/server/src/startupAccess.test.ts",
     "packages/provider-opencode/src/server/usage.test.ts",
-    "apps/server/src/vcs/GitVcsDriver.test.ts"
+    "apps/server/src/vcs/GitVcsDriver.test.ts",
+    "apps/desktop/src/preview/Manager.test.ts"
   ],
   "links": [
     {
@@ -2100,6 +2101,10 @@
     {
       "criterion": "SYNC-FIX-51665",
       "controls": ["sync-fix-51665"]
+    },
+    {
+      "criterion": "SYNC-FIX-50619",
+      "controls": ["sync-fix-50619"]
     }
   ]
 }

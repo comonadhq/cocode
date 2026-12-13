@@ -399,7 +399,7 @@ const makeFaviconWebContents = (options?: {
   readonly url?: string;
 }) => {
   const sourcePng = makeSourcePng();
-  const listeners = new Map<string, (...args: never[]) => void>();
+  const listeners = new Map<string, (...args: unknown[]) => void>();
   let currentUrl = options?.url ?? "http://localhost:3200/";
   let destroyed = false;
   let loading = false;
@@ -444,7 +444,7 @@ const makeFaviconWebContents = (options?: {
     reload,
     reloadIgnoringCache: vi.fn(),
     loadURL,
-    on: vi.fn((event: string, listener: (...args: never[]) => void) => {
+    on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
       listeners.set(event, listener);
     }),
     off,
@@ -776,7 +776,8 @@ describe("PreviewManager", () => {
     "goForward",
     "refresh",
     "hardReload",
-  ] as const)("%s stops a page script that never yields before it navigates", (operation) =>
+    "keyboard refresh",
+  ] as const)("[control:sync-fix-50619] %s stops busy scripts first", (operation) =>
     withManager((manager) =>
       Effect.gen(function* () {
         const preview = makeFaviconWebContents();
@@ -784,9 +785,11 @@ describe("PreviewManager", () => {
         // while no navigation is pending.
         let stopped = false;
         const probed = yield* Deferred.make<void>();
+        const navigationFinished = yield* Deferred.make<void>();
         const navigatedAfterStop: Array<boolean> = [];
         const navigated = () => {
           navigatedAfterStop.push(stopped);
+          Deferred.doneUnsafe(navigationFinished, Effect.void);
         };
         const sendCommand = async (method: string) => {
           if (method === "Runtime.evaluate") {
@@ -823,7 +826,22 @@ describe("PreviewManager", () => {
             ? manager.navigate("tab_busy", "http://localhost:5173/next")
             : operation === "reload"
               ? manager.navigate("tab_busy", "http://localhost:5173/busy")
-              : manager[operation]("tab_busy")
+              : operation === "keyboard refresh"
+                ? Effect.gen(function* () {
+                    requirePresent(preview.listeners.get("before-input-event"))(
+                      { preventDefault: vi.fn() },
+                      {
+                        type: "keyDown",
+                        key: "r",
+                        meta: true,
+                        control: false,
+                        shift: false,
+                        alt: false,
+                      },
+                    );
+                    yield* Deferred.await(navigationFinished);
+                  })
+                : manager[operation]("tab_busy")
         ).pipe(Effect.forkChild);
         const probing = yield* Effect.raceFirst(
           Deferred.await(probed).pipe(Effect.as(true)),

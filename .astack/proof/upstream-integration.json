@@ -5622,6 +5622,10 @@
     {
       "path": "apps/server/src/vcs/GitVcsDriver.ts",
       "obligation": "SYNC-FIX-50743"
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.test.ts",
+      "obligation": "SYNC-FIX-50619"
     }
   ],
   "domain": {
@@ -5985,7 +5989,8 @@
         "SYNC-FIX-50235",
         "SYNC-FIX-50617",
         "SYNC-FIX-51611",
-        "SYNC-FIX-51665"
+        "SYNC-FIX-51665",
+        "SYNC-FIX-50619"
       ]
     }
   },
