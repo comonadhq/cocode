@@ -5338,6 +5338,14 @@
     {
       "path": "apps/server/src/provider/acp/AntigravityTurnOutcome.ts",
       "obligation": "SYNC-FIX-53141"
+    },
+    {
+      "path": "packages/provider-acp/src/server/runtimeModel.test.ts",
+      "obligation": "SYNC-FIX-53481"
+    },
+    {
+      "path": "packages/provider-acp/src/server/runtimeModel.ts",
+      "obligation": "SYNC-FIX-53481"
     }
   ],
   "domain": {
@@ -5641,7 +5649,8 @@
         "SYNC-FIX-50390",
         "SYNC-FIX-50629",
         "SYNC-FIX-51238",
-        "SYNC-FIX-53141"
+        "SYNC-FIX-53141",
+        "SYNC-FIX-53481"
       ]
     }
   },

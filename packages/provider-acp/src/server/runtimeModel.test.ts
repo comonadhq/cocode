@@ -954,6 +954,52 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
+  it("[control:sync-fix-53481] recovers CoCode identity from fx calls titled with a display name", () => {
+    const update = {
+      sessionUpdate: "tool_call" as const,
+      toolCallId: "mcp_cocode_html_render-1796988930686612895-11",
+      name: "mcp_cocode_html_render",
+      kind: "other" as const,
+      title: "Render HTML",
+      status: "pending" as const,
+      rawInput: { path: "/tmp/demo.html", height: 720, title: "Demo" },
+      _meta: {
+        fx: { toolCall: { internal: false, mcp: { server: "cocode", tool: "html_render" } } },
+      },
+    };
+    const toolCall = toolCallFromUpdate(update);
+
+    expect(extractMcpToolCallIdentity(toolCall)).toEqual({
+      server: "cocode",
+      tool: "html_render",
+    });
+  });
+
+  it("unwraps fx tool_call proxy calls to the CoCode tool they run", () => {
+    const update = {
+      sessionUpdate: "tool_call" as const,
+      toolCallId: "mcp_cocode_tool_call-1796988930686612895-11",
+      name: "mcp_cocode_tool_call",
+      kind: "other" as const,
+      title: "tool_call",
+      status: "pending" as const,
+      rawInput: {
+        arguments: { height: 109, title: "Counter Demo 2", path: "/tmp/demo2.html" },
+        name: "html_render",
+      },
+      _meta: {
+        fx: { toolCall: { internal: false, mcp: { server: "cocode", tool: "tool_call" } } },
+      },
+    };
+    const toolCall = toolCallFromUpdate(update);
+
+    expect(extractMcpToolCallIdentity(toolCall)).toEqual({
+      server: "cocode",
+      tool: "html_render",
+      input: { height: 109, title: "Counter Demo 2", path: "/tmp/demo2.html" },
+    });
+  });
+
   it("recovers server, tool, and arguments from Antigravity call_mcp_tool calls", () => {
     // agy 1.5.12 reaches MCP tools its context budget left out through call_mcp_tool.
     const toolCall = toolCallFromUpdate({
