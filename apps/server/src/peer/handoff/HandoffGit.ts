@@ -443,8 +443,8 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       const staged = new Map<string, string>();
       const unmerged = new Set<string>();
+      const unmergedFiles = new Set<string>();
       return streamNullRecords(repoRoot, ["ls-files", "--stage", "-z", "--full-name"], (entry) => {
-        if (!entry.startsWith("160000 ")) return;
         const tab = entry.indexOf("\t");
         if (tab === -1) return;
         const header = entry.slice(0, tab).split(" ");
@@ -452,9 +452,19 @@ const make = Effect.gen(function* () {
         const stage = header[2];
         const entryPath = entry.slice(tab + 1);
         if (!sha || !entryPath) return;
+        if (header[0] !== "160000") {
+          if (stage !== "0") unmergedFiles.add(entryPath);
+          return;
+        }
         if (stage !== "0") unmerged.add(entryPath);
         else staged.set(entryPath, sha);
-      }).pipe(Effect.map(() => ({ staged, unmerged: [...unmerged].sort() })));
+      }).pipe(
+        Effect.map(() => ({
+          staged,
+          unmerged: [...unmerged].sort(),
+          unmergedFiles: [...unmergedFiles].sort(),
+        })),
+      );
     });
 
   const stagedIgnoredEntries = Effect.fn("HandoffGit.stagedIgnoredEntries")(function* (
@@ -936,6 +946,12 @@ const make = Effect.gen(function* () {
       return yield* new HandoffGitStepError({
         step: "status",
         detail: `Submodule ${indexGitlinks.unmerged.join(", ")} has merge conflicts. Resolve them, then move again.`,
+      });
+    }
+    if (indexGitlinks.unmergedFiles.length > 0) {
+      return yield* new HandoffGitStepError({
+        step: "status",
+        detail: `Resolve the merge conflicts in ${indexGitlinks.unmergedFiles.join(", ")}, then move again.`,
       });
     }
     const branchName = yield* git(topLevel, ["symbolic-ref", "--quiet", "HEAD"], {
