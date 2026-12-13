@@ -1260,6 +1260,9 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
         : `Asked the user to link ${item.url ?? "an environment"}: ${item.linkStatus}.`;
     case "handoff_request":
+      if (item.failure !== undefined) {
+        return `The user accepted the move to ${item.acceptedLabel ?? item.label ?? "another machine"}. The move failed. ${item.failure}`;
+      }
       return `Asked the user to continue this thread on ${item.acceptedLabel ?? item.label ?? "another machine"}. Status is ${item.handoffStatus}.`;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;

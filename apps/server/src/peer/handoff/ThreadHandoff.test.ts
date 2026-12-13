@@ -7,6 +7,7 @@ import {
   linkOriginIsFenced,
   MessageId,
   OrchestratorMcpFailure,
+  OrchestrationV2TurnItem,
   type OrchestrationV2ThreadProjection,
   type Project,
   type TaskFolder,
@@ -25,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { FetchHttpClient } from "effect/http";
@@ -1523,6 +1525,68 @@ it.live(
           "departing",
         );
         expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+const encodeTurnItem = Schema.encodeUnknownEffect(OrchestrationV2TurnItem);
+const decodeBeforeFailure = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    type: Schema.Literal("handoff_request"),
+    handoffStatus: Schema.Literals(["pending", "accepted", "declined", "cancelled"]),
+  }),
+);
+
+it.live(
+  "[control:sync-fix-52241] a failed move reports its reason to the agent that requested it",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-thread-handoff-",
+        });
+        const laptopFolder = path.join(root, "laptop-scratch");
+        const boxFolder = path.join(root, "box-scratch");
+        yield* fileSystem.makeDirectory(laptopFolder);
+        yield* fileSystem.makeDirectory(boxFolder);
+        yield* git(laptopFolder, ["init", "--quiet", "--initial-branch=main"]);
+        yield* fileSystem.writeFileString(path.join(laptopFolder, "notes.md"), "# findings\n");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxFolder, path.join(root, "box-state"), turns);
+        const releases = yield* Queue.unbounded<void>();
+        const a = yield* makeLaptop(laptopFolder, turns, Queue.take(releases));
+        yield* linkTo(a.links, b, "full-access");
+        yield* a.handoff.start_();
+        const cardId = yield* acceptDuringTurn(a, laptopFolder);
+        yield* Queue.offer(releases, undefined);
+        const failed = yield* until(
+          a.orchestrator,
+          threadId,
+          (projection) => projection.thread.handoff?.state === "failed",
+        );
+        expect(failed.thread.handoff).toMatchObject({ state: "failed" });
+        const lastError =
+          failed.thread.handoff?.state === "failed" ? failed.thread.handoff.lastError : "";
+        const card = failed.turnItems.find((item) => item.id === cardId);
+        if (card?.type !== "handoff_request") return yield* Effect.die("Missing request card");
+        expect(card).toMatchObject({
+          handoffStatus: "accepted",
+          acceptedHandoffId: failed.thread.handoff?.handoffId,
+          failure: lastError,
+        });
+        const encoded = yield* encodeTurnItem(card);
+        expect(yield* decodeBeforeFailure(encoded)).toEqual({
+          type: "handoff_request",
+          handoffStatus: "accepted",
+        });
+        const woken = yield* until(a.orchestrator, threadId, (projection) =>
+          projection.messages.some((message) => message.notification?.outcome === "failed"),
+        );
+        expect(
+          woken.messages.find((message) => message.notification?.outcome === "failed")?.text,
+        ).toContain(lastError);
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );

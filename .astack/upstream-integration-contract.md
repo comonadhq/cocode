@@ -1173,3 +1173,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50652] Allow other threads to move while one waits.
 
 [criterion:SYNC-FIX-51569] Check the source commit before offering destinations.
+
+[criterion:SYNC-FIX-52241] Report failed moves to the requesting agent.
