@@ -302,7 +302,7 @@ it("[control:sync-fix-49762-browser] opens Edit on the first destination prompt 
 });
 
 describe("MessagesTimeline work rows", () => {
-  it("keeps the worked-for heading in place when expanded at the bottom", async () => {
+  it("[control:sync-fix-48522-scroll] keeps the worked-for heading in place when expanded at the bottom", async () => {
     const props = baseProps();
     const runId = RunId.make("completed-run");
     const container = document.createElement("div");
@@ -317,7 +317,7 @@ describe("MessagesTimeline work rows", () => {
             message(`Earlier context ${index}`, {}, `context-${index}`),
           ),
           message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
-          message("Done", { role: "assistant", runId }, "final"),
+          message("## Result\n\nThe checks passed.", { role: "assistant", runId }, "final"),
         ]}
       />,
       { container },
@@ -347,7 +347,7 @@ describe("MessagesTimeline work rows", () => {
     });
   });
 
-  it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
+  it("[control:sync-fix-48522-scroll-live] keeps following a streaming turn after a heading is expanded at the bottom", async () => {
     const props = { ...baseProps(), isWorking: true };
     const runId = RunId.make("live-run");
     const container = document.createElement("div");
@@ -358,7 +358,7 @@ describe("MessagesTimeline work rows", () => {
         message(`Earlier context ${index}`, {}, `context-${index}`),
       ),
       message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
-      message("Done", { role: "assistant", runId }, "final"),
+      message("## Result\n\nThe checks passed.", { role: "assistant", runId }, "final"),
     ];
     await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
       container,
