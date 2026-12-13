@@ -8966,6 +8966,10 @@
     {
       "path": "apps/web/src/components/ConnectionStatusDot.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ui/button.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
