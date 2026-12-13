@@ -1033,3 +1033,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51655] Wait for the new clone when a project ID is reused.
 
 [criterion:SYNC-FIX-52936] Apply one case rule to all matching file previews.
+
+[criterion:SYNC-FIX-52786] Preserve text selection with Shift+Home and Shift+End in the palette.
