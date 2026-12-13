@@ -3822,6 +3822,10 @@
         "sync-fix-50037-shared",
         "sync-fix-50037-ports"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50088",
+      "controls": ["sync-fix-50088"]
     }
   ]
 }

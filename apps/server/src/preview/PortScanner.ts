@@ -771,7 +771,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         ...(existing ? UNOWNED : (owner ?? UNOWNED)),
       });
     }
-    return [...seen.values()].toSorted((left, right) => left.port - right.port);
+    return {
+      listeners: [...seen.values()].toSorted((left, right) => left.port - right.port),
+      owners: serverOwners,
+    };
   });
 
   const probeWebUrl = Effect.fn("PortDiscovery.probeWebUrl")((url: string) =>
@@ -941,13 +944,18 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     return terminalOwners;
   };
 
+  const emptyUnixScanResult = (): {
+    readonly listeners: ReadonlyArray<DiscoveredLocalServer>;
+    readonly owners: ReadonlyMap<number, ServerOwner>;
+  } => ({ listeners: [], owners: new Map() });
+
   const scanUnixListeners = Effect.fnUntraced(function* (
     resolveOwners: (pids: ReadonlyArray<number>) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
   ) {
     const fromProc = yield* scanProcListeners(resolveOwners);
     if (fromProc !== null) return fromProc;
     const recoverLsofProbeFailure = recoverProcessProbeFailure("lsof");
-    if (yield* Ref.get(lsofMissingRef)) return [] satisfies ReadonlyArray<DiscoveredLocalServer>;
+    if (yield* Ref.get(lsofMissingRef)) return emptyUnixScanResult();
     const lsofResult = yield* processRunner
       .run({
         command: "lsof",
@@ -959,7 +967,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       .pipe(
         Effect.flatMap((result) =>
           resolveOwners(lsofProcessIds(result.stdout)).pipe(
-            Effect.map((owners) => parseLsofOutput(result.stdout, owners)),
+            Effect.map((owners) => ({
+              listeners: parseLsofOutput(result.stdout, owners),
+              owners,
+            })),
           ),
         ),
         Effect.catchTags({
@@ -978,7 +989,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     const withoutLsof = (yield* Ref.get(lsofMissingRef))
       ? yield* scanProcListeners(resolveOwners)
       : null;
-    return withoutLsof ?? [];
+    return withoutLsof ?? emptyUnixScanResult();
   });
 
   const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
@@ -1016,8 +1027,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         yield* probeWebServers(listeners ?? [], configuredUrls),
       );
     }
-    const listeners = yield* scanUnixListeners(resolveOwners);
+    const { listeners } = yield* scanUnixListeners(resolveOwners);
     return yield* probeWebServers(listeners, configuredUrls);
+  });
+
+  const clearOwnerCaches = Effect.gen(function* () {
+    yield* Ref.set(socketOwnersRef, new Map());
+    yield* Ref.set(socketOwnerMissesRef, new Map());
+    const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
+    if ([...threads.values()].some((listener) => listener !== null)) agentScanPending = true;
   });
 
   const hasAgentServerForThreads: PortDiscovery["Service"]["hasAgentServerForThreads"] = Effect.fn(
@@ -1028,28 +1046,19 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       Effect.gen(function* () {
         const state = yield* Ref.get(stateRef);
         const terminalOwners = terminalOwnersOf(state);
-        if (state.retainCount === 0) {
-          yield* Ref.set(socketOwnersRef, new Map());
-          yield* Ref.set(socketOwnerMissesRef, new Map());
-          yield* Ref.set(agentThreadsRef, new Map());
-        }
-        const listeners = yield* scanUnixListeners((pids) => withAgentOwners(terminalOwners, pids));
-        return listeners.some(
-          (server) =>
-            server.terminal === null &&
-            server.agent != null &&
-            threadIds.has(server.agent.threadId),
+        yield* clearOwnerCaches;
+        const { owners } = yield* scanUnixListeners((pids) =>
+          withAgentOwners(terminalOwners, pids),
+        );
+        return [...owners.values()].some(
+          (owner) =>
+            owner.terminal === null && owner.agent != null && threadIds.has(owner.agent.threadId),
         );
       }).pipe(
         Effect.ensuring(
           Effect.gen(function* () {
             if ((yield* Ref.get(stateRef)).retainCount !== 0) return;
-            yield* Ref.set(socketOwnersRef, new Map());
-            yield* Ref.set(socketOwnerMissesRef, new Map());
-            const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
-            if ([...threads.values()].some((listener) => listener !== null)) {
-              agentScanPending = true;
-            }
+            yield* clearOwnerCaches;
           }),
         ),
       ),
@@ -1121,14 +1130,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       return [retainCount === 0, { ...state, retainCount }];
     });
     if (!idle) return;
-    yield* scanSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        yield* Ref.set(socketOwnersRef, new Map());
-        yield* Ref.set(socketOwnerMissesRef, new Map());
-        const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
-        if ([...threads.values()].some((threadId) => threadId !== null)) agentScanPending = true;
-      }),
-    );
+    yield* scanSemaphore.withPermits(1)(clearOwnerCaches);
   });
 
   const retain: PortDiscovery["Service"]["retain"] = Effect.acquireRelease(
