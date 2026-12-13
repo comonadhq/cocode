@@ -28,6 +28,7 @@ require_cmd() {
 
 ensure_zig() {
   if [[ -n "${GHOSTTY_ZIG}" ]]; then
+    if [[ "${GHOSTTY_ZIG}" != /* ]]; then GHOSTTY_ZIG="${PWD}/${GHOSTTY_ZIG}"; fi
     [[ -x "${GHOSTTY_ZIG}" ]] || die "GHOSTTY_ZIG is not executable: ${GHOSTTY_ZIG}"
     return
   fi

@@ -707,7 +707,8 @@
     "apps/web/src/components/settings/SecretSourceInput.browser.test.tsx",
     "packages/client-runtime/src/secretRequest.test.ts",
     "apps/web/src/components/chat/V2ItemInspector.logic.test.ts",
-    "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx"
+    "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx",
+    "scripts/build-libghostty-wasm.test.mjs"
   ],
   "links": [
     {
@@ -5374,6 +5375,10 @@
     {
       "criterion": "SYNC-FIX-52281",
       "controls": ["sync-fix-52281"]
+    },
+    {
+      "criterion": "SYNC-FIX-52348",
+      "controls": ["sync-fix-52348"]
     }
   ]
 }

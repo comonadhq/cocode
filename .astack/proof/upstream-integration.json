@@ -9070,6 +9070,14 @@
     {
       "path": "apps/web/src/components/chat/ComposerBannerStack.tsx",
       "obligation": "SYNC-FIX-52883"
+    },
+    {
+      "path": "apps/web/scripts/build-libghostty-wasm.sh",
+      "obligation": "SYNC-FIX-52348"
+    },
+    {
+      "path": "scripts/build-libghostty-wasm.test.mjs",
+      "obligation": "SYNC-FIX-52348"
     }
   ],
   "domain": {
@@ -10096,7 +10104,8 @@
         "SYNC-FIX-53271",
         "SYNC-FIX-52883",
         "SYNC-FIX-51140",
-        "SYNC-FIX-52281"
+        "SYNC-FIX-52281",
+        "SYNC-FIX-52348"
       ]
     }
   },
