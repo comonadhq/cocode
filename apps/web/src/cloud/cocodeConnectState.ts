@@ -108,3 +108,17 @@ export function afterFailedCheck(
     since: baseline === null ? null : (baseline.reachability?.checkedAt ?? ""),
   };
 }
+
+export function environmentDiscoveryActivity(input: {
+  readonly onboarding: boolean;
+  readonly refreshWhileEmpty: boolean;
+  readonly offline: boolean;
+  readonly visible: boolean;
+  readonly firstListComplete: boolean;
+}) {
+  const emptyAndOnline = !input.visible && !input.offline;
+  return {
+    poll: emptyAndOnline && (input.onboarding || input.refreshWhileEmpty),
+    waiting: emptyAndOnline && input.onboarding && !input.firstListComplete,
+  };
+}

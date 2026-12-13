@@ -7778,6 +7778,22 @@
     {
       "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
       "obligation": "SYNC-FIX-51568"
+    },
+    {
+      "path": "apps/web/src/cloud/cocodeConnectState.test.ts",
+      "obligation": "SYNC-FIX-51819"
+    },
+    {
+      "path": "apps/web/src/cloud/cocodeConnectState.ts",
+      "obligation": "SYNC-FIX-51819"
+    },
+    {
+      "path": "apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx",
+      "obligation": "SYNC-FIX-51819"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
+      "obligation": "SYNC-FIX-51819"
     }
   ],
   "domain": {
@@ -8594,7 +8610,8 @@
         "SYNC-FIX-50728",
         "SYNC-FIX-51568",
         "SYNC-FIX-51572",
-        "SYNC-FIX-49993"
+        "SYNC-FIX-49993",
+        "SYNC-FIX-51819"
       ]
     }
   },

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   afterFailedCheck,
   cloudChangeReplacesLink,
+  environmentDiscoveryActivity,
   cocodeConnectMcpUrl,
   resolveCoCodeConnectTurnOn,
 } from "./cocodeConnectState";
@@ -24,6 +25,32 @@ function linkState(input: {
   };
 }
 
+it("[control:sync-fix-51819] waits for the first device list and watches an empty list until another machine appears", () => {
+  const start = {
+    onboarding: true,
+    refreshWhileEmpty: false,
+    firstListComplete: false,
+    offline: false,
+    visible: false,
+  };
+  const ready = { ...start, firstListComplete: true };
+  expect(environmentDiscoveryActivity(start)).toEqual({ poll: true, waiting: true });
+  expect(environmentDiscoveryActivity(ready)).toEqual({ poll: true, waiting: false });
+  expect(environmentDiscoveryActivity({ ...ready, visible: true })).toEqual({
+    poll: false,
+    waiting: false,
+  });
+  expect(environmentDiscoveryActivity({ ...start, offline: true })).toEqual({
+    poll: false,
+    waiting: false,
+  });
+  const settings = { ...start, onboarding: false };
+  expect(environmentDiscoveryActivity(settings)).toEqual({ poll: false, waiting: false });
+  expect(environmentDiscoveryActivity({ ...settings, refreshWhileEmpty: true })).toEqual({
+    poll: true,
+    waiting: false,
+  });
+});
 describe("cloudChangeReplacesLink", () => {
   it.each([
     {

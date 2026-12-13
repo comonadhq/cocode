@@ -587,7 +587,8 @@
     "apps/web/src/state/shell.test.ts",
     "apps/web/src/components/settings/environmentsMap.logic.test.ts",
     "packages/client-runtime/src/relay/discovery.test.ts",
-    "apps/server/src/cloud/ConnectReachability.test.ts"
+    "apps/server/src/cloud/ConnectReachability.test.ts",
+    "apps/web/src/cloud/cocodeConnectState.test.ts"
   ],
   "links": [
     {
@@ -4293,6 +4294,10 @@
     {
       "criterion": "SYNC-FIX-49993",
       "controls": ["sync-fix-49993"]
+    },
+    {
+      "criterion": "SYNC-FIX-51819",
+      "controls": ["sync-fix-51819"]
     }
   ]
 }

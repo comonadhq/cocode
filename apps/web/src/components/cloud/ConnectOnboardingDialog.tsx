@@ -443,7 +443,7 @@ function DevicesStep() {
       <CloudEnvironmentConnectRows
         primaryEnvironmentId={primaryEnvironment?.environmentId ?? null}
         savedEnvironments={savedEnvironments}
-        showSavedEnvironments
+        onboarding
         empty={
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">
             No other environments are published to your account yet. Publish one from another device

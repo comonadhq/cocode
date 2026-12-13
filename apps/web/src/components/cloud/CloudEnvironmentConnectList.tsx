@@ -24,6 +24,7 @@ import type {
 import * as Option from "effect/Option";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
+import { environmentDiscoveryActivity } from "~/cloud/cocodeConnectState";
 import { environmentCatalog } from "~/connection/catalog";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { cn } from "~/lib/utils";
@@ -75,26 +76,25 @@ function RemoteEnvironmentRowsSkeleton() {
 export function CloudEnvironmentConnectRows({
   primaryEnvironmentId,
   savedEnvironments,
-  showSavedEnvironments = false,
+  onboarding = false,
   refreshWhileEmpty = false,
   empty = null,
   selection,
-  onDiscoveryReady,
   only,
 }: {
   /** Show this machine's row alone, for a view that picks one machine at a time. */
   readonly only?: EnvironmentId;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly savedEnvironments: ReadonlyArray<SavedCloudEnvironmentConnection>;
-  readonly showSavedEnvironments?: boolean;
+  readonly onboarding?: boolean;
   readonly refreshWhileEmpty?: boolean;
   readonly empty?: ReactNode;
-  readonly onDiscoveryReady?: () => void;
   readonly selection?: {
     readonly selectedIds: ReadonlySet<EnvironmentId>;
     readonly onChange: (environmentId: EnvironmentId, selected: boolean) => void;
   };
 }) {
+  const [firstListComplete, setFirstListComplete] = useState(false);
   const environmentsState = useRelayEnvironmentDiscovery();
   const retainedEnvironments = useRetainedRelayEnvironments();
   // A single row is a machine the user picked: it stays through a refresh, as it does on the map.
@@ -142,15 +142,15 @@ export function CloudEnvironmentConnectRows({
     let active = true;
     // A single row belongs to a view that already listed the machines; listing again empties it.
     if (only !== undefined) return;
-    if (onDiscoveryReady || !refreshWhileEmpty || document.visibilityState === "visible") {
+    if (onboarding || !refreshWhileEmpty || document.visibilityState === "visible") {
       void refreshRelayEnvironments().then(() => {
-        if (active) onDiscoveryReady?.();
+        if (active && onboarding) setFirstListComplete(true);
       });
     }
     return () => {
       active = false;
     };
-  }, [refreshRelayEnvironments, refreshWhileEmpty, onDiscoveryReady, only]);
+  }, [refreshRelayEnvironments, refreshWhileEmpty, onboarding, only]);
 
   const connectEnvironment = async (environment: RelayClientEnvironmentRecord) => {
     if (
@@ -207,14 +207,19 @@ export function CloudEnvironmentConnectRows({
     (only === undefined || environmentId === only) &&
     environmentId !== primaryEnvironmentId &&
     !desktopLocalIds.has(environmentId) &&
-    (showSavedEnvironments || !savedById.has(environmentId)) &&
+    (onboarding || !savedById.has(environmentId)) &&
     !(selection && savedWithoutRelay.has(environmentId));
   const visibleEnvironments = [...discovered.values()].filter(({ environment }) =>
     isVisibleEnvironment(environment.environmentId),
   );
   // Discovery clears its list on refresh, so poll only until a machine appears.
-  const shouldRefreshWhileEmpty =
-    refreshWhileEmpty && visibleEnvironments.length === 0 && !environmentsState.offline;
+  const { poll: shouldRefreshWhileEmpty, waiting } = environmentDiscoveryActivity({
+    onboarding,
+    refreshWhileEmpty,
+    offline: environmentsState.offline,
+    visible: visibleEnvironments.length > 0,
+    firstListComplete,
+  });
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- polls relay discovery on a timer, focus and visibility change while no machine is found
   useEffect(() => {
@@ -254,14 +259,16 @@ export function CloudEnvironmentConnectRows({
     };
   }, [shouldRefreshWhileEmpty]);
 
-  const standalone = showSavedEnvironments || savedEnvironments.length === desktopLocalIds.size;
+  const standalone = onboarding || savedEnvironments.length === desktopLocalIds.size;
 
   if (
-    !refreshWhileEmpty &&
-    standalone &&
-    visibleEnvironments.length === 0 &&
-    environmentsState.refreshing &&
-    environmentsState.environments.size === 0
+    waiting ||
+    (!onboarding &&
+      !refreshWhileEmpty &&
+      standalone &&
+      visibleEnvironments.length === 0 &&
+      environmentsState.refreshing &&
+      environmentsState.environments.size === 0)
   ) {
     return <RemoteEnvironmentRowsSkeleton />;
   }
