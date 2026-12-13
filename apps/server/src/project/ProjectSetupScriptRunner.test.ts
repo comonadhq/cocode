@@ -171,6 +171,17 @@ describe("ProjectSetupScriptRunner", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-50904-shell] clips terminal lines before the first incomplete flag",
+    () =>
+      Effect.gen(function* () {
+        const { outputLines, emit } = yield* setup();
+        const prefix = "x".repeat(398);
+        yield* emit({ ...event, type: "output", data: prefix + "🇬🇧!\r\n" });
+        expect(yield* Queue.takeAll(outputLines)).toEqual([prefix]);
+      }),
+  );
+
   it.effect("replaces a surviving setup shell and types only once the line editor starts", () =>
     Effect.gen(function* () {
       const { result, completion, openedSessions, writes, outputLines, emit } = yield* setup({

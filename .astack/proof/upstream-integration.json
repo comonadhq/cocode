@@ -6946,6 +6946,10 @@
     {
       "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
       "obligation": "SYNC-FIX-50702"
+    },
+    {
+      "path": "apps/server/src/project/WorktreeSetupTracker.test.ts",
+      "obligation": "SYNC-FIX-50904"
     }
   ],
   "domain": {
@@ -7614,7 +7618,8 @@
         "SYNC-FIX-50702",
         "SYNC-FIX-50632",
         "SYNC-FIX-49955",
-        "SYNC-FIX-50419"
+        "SYNC-FIX-50419",
+        "SYNC-FIX-50904"
       ]
     }
   },

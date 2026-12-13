@@ -1245,3 +1245,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49955] Return status before the background Git repack ends.
 
 [criterion:SYNC-FIX-50419] Resolve relative Git worktree pointers from the physical checkout.
+
+[criterion:SYNC-FIX-50904] Keep setup progress and output on grapheme boundaries.

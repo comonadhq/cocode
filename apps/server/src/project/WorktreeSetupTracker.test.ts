@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ThreadId } from "@cocode/contracts";
+import {
+  ThreadId,
+  WORKTREE_SETUP_DETAIL_MAX_LENGTH,
+  WORKTREE_SETUP_TAIL_LINE_MAX_LENGTH,
+} from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -43,6 +47,36 @@ describe("WorktreeSetupTracker", () => {
       expect(agent?.status).toBe("pending");
       expect(final?.sequence).toBeGreaterThan(initial?.sequence ?? 0);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-50904] leaves flags, joined emoji and combining marks whole in progress and logs",
+    () =>
+      Effect.gen(function* () {
+        const tracker = yield* WorktreeSetupTracker.make;
+        yield* tracker.begin({
+          threadId,
+          branch: null,
+          baseRef: null,
+          stages: ["checkout"],
+          fiber: null,
+        });
+        const detail = "x".repeat(WORKTREE_SETUP_DETAIL_MAX_LENGTH - 3);
+        const tail = "y".repeat(WORKTREE_SETUP_TAIL_LINE_MAX_LENGTH - 2);
+        yield* tracker.stage(threadId, "checkout", { detail: detail + "🇬🇧!" });
+        yield* tracker.appendTail(threadId, "checkout", tail + "e\u0301!");
+        yield* tracker.appendTail(threadId, "checkout", tail + "ကါ!");
+        yield* tracker.appendTail(threadId, "checkout", tail + "e\u0301");
+        yield* tracker.appendTail(threadId, "checkout", tail.slice(2) + "👩‍💻!");
+        const checkout = (yield* tracker.get(threadId))?.stages[0];
+        expect(checkout?.detail).toBe(detail + "…");
+        expect(checkout?.tail).toEqual([
+          tail + "…",
+          tail + "…",
+          tail + "e\u0301",
+          tail.slice(2) + "…",
+        ]);
+      }),
   );
 
   it.effect("stream emits the current snapshot first and then only newer ones", () =>
