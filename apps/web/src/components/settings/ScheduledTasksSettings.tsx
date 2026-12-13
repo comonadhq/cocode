@@ -1,4 +1,5 @@
 import { threadTitleMatchesQuery } from "@cocode/client-runtime/state/thread-search";
+import { PageEmptyState, PageEmptyTile } from "../PageEmptyState";
 import { SharedContextDestinationControl } from "./SharedContextDestinationControl";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@cocode/client-runtime/connection";
@@ -6,6 +7,9 @@ import * as Equal from "effect/Equal";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
+  AlarmClockIcon,
+  CalendarClockIcon,
+  GitBranchIcon,
   ArrowRightIcon,
   ChevronDownIcon,
   Clock3Icon,
@@ -619,6 +623,7 @@ function ScheduledTaskEnvironmentList({
   const loading = states.some((state) => state.connected && state.error === null && !state.tasks);
   // Until one machine has tasks to show, rows stand in for the list instead of a status line.
   const placeholder = loading && populated.length === 0;
+  const showGuide = loaded.length > 0 && !loading && loaded.every((state) => state.empty);
   const showTemplates =
     templates !== null && states.every((state) => state.empty && state.error === null);
   const summaries: Record<string, string[]> = {
@@ -683,8 +688,8 @@ function ScheduledTaskEnvironmentList({
         />
       ) : null}
       {placeholder ? <ScheduledTaskRowsSkeleton /> : null}
-      {showTemplates ? (
-        templates
+      {showGuide ? (
+        <ScheduledTaskGuide>{showTemplates ? templates : null}</ScheduledTaskGuide>
       ) : populated.length === 0 && loaded.length > 0 && !loading ? (
         <SettingsRow
           title="No scheduled tasks"
@@ -786,8 +791,8 @@ function ScheduledTaskEnvironmentSection({
               role="status"
             />
           ) : null}
-          {tasksQuery.data?.tasks.length === 0 && templates ? (
-            templates
+          {tasksQuery.data?.tasks.length === 0 ? (
+            <ScheduledTaskGuide>{templates}</ScheduledTaskGuide>
           ) : tasks.length === 0 ? (
             <SettingsRow
               title="No scheduled tasks"
@@ -807,6 +812,44 @@ function ScheduledTaskEnvironmentSection({
         </>
       )}
     </SettingsSection>
+  );
+}
+
+function ScheduledTaskGuide({ children }: { children: ReactNode }) {
+  const gt = useGT();
+  return (
+    <div className="space-y-6 py-6">
+      <PageEmptyState
+        icon={<CalendarClockIcon />}
+        title={gt("No scheduled tasks yet")}
+        description={gt(
+          "A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.",
+        )}
+      />
+      <section className="@container space-y-3 px-3 sm:px-4">
+        <h3 className="text-sm font-medium">
+          <T>How a run works</T>
+        </h3>
+        <div className="grid gap-3 @xl:grid-cols-3">
+          <PageEmptyTile
+            icon={<AlarmClockIcon />}
+            title={gt("On schedule")}
+            description={gt("The task starts at its time as long as the environment is running.")}
+          />
+          <PageEmptyTile
+            icon={<GitBranchIcon />}
+            title={gt("In its workspace")}
+            description={gt("A project checkout or a fresh worktree, with the model you chose.")}
+          />
+          <PageEmptyTile
+            icon={<MessageSquareIcon />}
+            title={gt("As a thread")}
+            description={gt("It lands in the sidebar as a thread, like any other run.")}
+          />
+        </div>
+      </section>
+      {children}
+    </div>
   );
 }
 

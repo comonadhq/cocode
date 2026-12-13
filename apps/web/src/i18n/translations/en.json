@@ -864,5 +864,14 @@
     },
     "."
   ],
-  "bf04d61dc50685dc": "Line {lineStart}"
+  "bf04d61dc50685dc": "Line {lineStart}",
+  "f3c9c6f8640bdbe4": "No scheduled tasks yet",
+  "245fd181eea3ba84": "A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.",
+  "984e31e23e08a12d": "On schedule",
+  "25ee8d3ff9628b2c": "The task starts at its time as long as the environment is running.",
+  "2a12c1373f684d4d": "In its workspace",
+  "d768f193962513be": "A project checkout or a fresh worktree, with the model you chose.",
+  "66be824f6ea2b6d4": "As a thread",
+  "8405edde436944ce": "It lands in the sidebar as a thread, like any other run.",
+  "0e2626eeac35b5a0": "How a run works"
 }
