@@ -136,24 +136,36 @@ vi.mock(import("../state/server"), async (original) => {
 it("[control:sync-fix-51628-view] keeps rows without jump hints idle while the modifier is held", async () => {
   const { app, screen } = await openProjectMenuApp();
   await using _app = app;
-  await expect.element(screen.getByText("Thread search-first").first()).toBeVisible();
+  const firstThread = screen.getByText("Thread search-first").first();
+  await expect.element(firstThread).toBeVisible();
   await expect.element(screen.getByText("Thread search-second").first()).toBeVisible();
   const renders = vi.mocked(SortableThreadRow).mock.calls;
   const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
   using _clock = fakeTimers();
+  const dispatchModifier = (type: "keydown" | "keyup") =>
+    act(() => {
+      firstThread.element().dispatchEvent(
+        new KeyboardEvent(type, {
+          key: modifier,
+          bubbles: true,
+          ctrlKey: type === "keydown" && modifier === "Control",
+          metaKey: type === "keydown" && modifier === "Meta",
+        }),
+      );
+    });
   const start = renders.length;
-  await userEvent.keyboard(`{${modifier}>}`);
+  await dispatchModifier("keydown");
   try {
     await act(() => vi.advanceTimersByTime(199));
     expect(renders.slice(start)).toHaveLength(0);
     await act(() => vi.advanceTimersByTime(1));
-    await vi.waitFor(() =>
-      expect(renders.slice(start).filter(([props]) => props.jumpLabel !== null)).toHaveLength(1),
-    );
+    expect(renders.slice(start).filter(([props]) => props.jumpLabel !== null)).toHaveLength(1);
     expect(renders.slice(start)).toHaveLength(1);
+    expect(screen.container.querySelectorAll("[data-jump-hint]")).toHaveLength(1);
   } finally {
-    await userEvent.keyboard(`{/${modifier}}`);
+    await dispatchModifier("keyup");
   }
+  expect(screen.container.querySelectorAll("[data-jump-hint]")).toHaveLength(0);
 });
 
 it("[control:sync-fix-53972] cancels a settle sweep when it leaves the sidebar", async () => {
