@@ -40,3 +40,8 @@ it("bounds cursor padding across many short notebook lines", () => {
       .map((line) => line.trimStart()),
   ).toEqual(Array.from({ length: 200 }, () => ["b", "c"]).flat());
 });
+
+it("[control:sync-fix-52494] removes character set and cursor escapes in saved output", () => {
+  expect(notebookStreamText("\u001b[1mbold\u001b(B\u001b[m text\n")).toBe("bold text\n");
+  expect(notebookStreamText("\u001b8\ra\n")).toBe("a\n");
+});

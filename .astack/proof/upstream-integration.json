@@ -6742,6 +6742,10 @@
     {
       "path": "apps/web/src/components/files/BinaryViewer.tsx",
       "obligation": "SYNC-FIX-52374"
+    },
+    {
+      "path": "packages/shared/src/notebookOutput.test.ts",
+      "obligation": "SYNC-FIX-52494"
     }
   ],
   "domain": {
@@ -7380,7 +7384,8 @@
         "SYNC-FIX-52074",
         "SYNC-FIX-52101",
         "SYNC-FIX-52236",
-        "SYNC-FIX-52374"
+        "SYNC-FIX-52374",
+        "SYNC-FIX-52494"
       ]
     }
   },
