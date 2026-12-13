@@ -673,7 +673,8 @@
     "apps/web/src/components/settings/TextGeneratorsSettings.browser.test.tsx",
     "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx",
     "apps/web/src/components/CustomSnoozeForm.browser.test.tsx",
-    "apps/web/src/threadNotifications.test.ts"
+    "apps/web/src/threadNotifications.test.ts",
+    "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx"
   ],
   "links": [
     {
@@ -4994,6 +4995,10 @@
     {
       "criterion": "SYNC-FIX-51962",
       "controls": ["sync-fix-51962"]
+    },
+    {
+      "criterion": "SYNC-FIX-51636",
+      "controls": ["sync-fix-51636"]
     }
   ]
 }

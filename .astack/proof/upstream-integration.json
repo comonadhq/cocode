@@ -8718,6 +8718,14 @@
     {
       "path": "apps/web/src/threadNotifications.ts",
       "obligation": "SYNC-FIX-51962"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx",
+      "obligation": "SYNC-FIX-51636"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.tsx",
+      "obligation": "SYNC-FIX-51636"
     }
   ],
   "domain": {
@@ -9668,7 +9676,8 @@
         "SYNC-FIX-52921",
         "SYNC-FIX-52335",
         "SYNC-FIX-52872",
-        "SYNC-FIX-51962"
+        "SYNC-FIX-51962",
+        "SYNC-FIX-51636"
       ]
     }
   },
