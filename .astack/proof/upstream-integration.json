@@ -6566,6 +6566,14 @@
     {
       "path": "apps/web/src/lib/archivedThreadsState.ts",
       "obligation": "SYNC-FIX-52078"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadAutomationsPanel.tsx",
+      "obligation": "SYNC-FIX-48575"
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledRelativeLabel.tsx",
+      "obligation": "SYNC-FIX-48575"
     }
   ],
   "domain": {
@@ -7149,7 +7157,8 @@
         "SYNC-FIX-50789",
         "SYNC-FIX-51541",
         "SYNC-FIX-52078",
-        "SYNC-FIX-53840"
+        "SYNC-FIX-53840",
+        "SYNC-FIX-48575"
       ]
     }
   },

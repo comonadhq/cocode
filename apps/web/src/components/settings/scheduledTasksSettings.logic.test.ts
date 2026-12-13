@@ -21,6 +21,7 @@ import {
   scheduledTaskDestinationThreads,
   scheduleFromDraft,
   scheduleLabel,
+  scheduledRelativeLabel,
   taskToDraft,
 } from "./scheduledTasksSettings.logic";
 
@@ -83,6 +84,18 @@ const tasks = [first, second, third, other, sameIdElsewhere].map((project, index
   environmentId: project.environmentId,
   projectId: project.id,
 }));
+
+it("[control:sync-fix-48575] shows the same next run and delivery times across minute changes", () => {
+  const scheduled = "2026-12-09T12:00:00.000Z";
+  const labelAt = (time: string) => scheduledRelativeLabel(scheduled, Date.parse(time));
+  expect(scheduledRelativeLabel(null, Date.parse(scheduled))).toBe("Not scheduled");
+  expect(labelAt("2026-12-08T12:00:00.000Z")).toBe("in 1d");
+  expect(labelAt("2026-12-09T11:00:00.000Z")).toBe("in 1h");
+  expect(labelAt("2026-12-09T11:01:00.000Z")).toBe("in 59m");
+  expect(labelAt("2026-12-09T11:59:00.000Z")).toBe("in under a minute");
+  expect(labelAt(scheduled)).toBe("just now");
+  expect(labelAt("2026-12-09T12:01:00.000Z")).toBe("1m ago");
+});
 
 describe("scheduled task settings scope", () => {
   it.each<{ search: SettingsScopeSearch; expected: string[] }>([

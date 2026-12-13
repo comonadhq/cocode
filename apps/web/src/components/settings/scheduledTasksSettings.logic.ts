@@ -32,11 +32,28 @@ import {
   type LegacyProjectSettingsFields,
 } from "@cocode/shared/projectSettings";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { formatDateTimeTimestamp, formatTimeOfDay } from "../../timestampFormat";
+import {
+  formatDateTimeTimestamp,
+  formatRelativeTimeLabel,
+  formatTimeOfDay,
+} from "../../timestampFormat";
 
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+export function scheduledRelativeLabel(value: string | null, nowMs: number): string {
+  if (!value) return "Not scheduled";
+  const diffMs = Date.parse(value) - nowMs;
+  if (!Number.isFinite(diffMs)) return "Not scheduled";
+  if (diffMs <= 0) return formatRelativeTimeLabel(value, nowMs);
+  const minutes = Math.ceil(diffMs / 60_000);
+  if (minutes < 2) return "in under a minute";
+  if (minutes < 60) return `in ${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in ${hours}h`;
+  return `in ${Math.round(hours / 24)}d`;
+}
 
 export function scheduleLabel(
   schedule: ScheduledTaskSchedule,
