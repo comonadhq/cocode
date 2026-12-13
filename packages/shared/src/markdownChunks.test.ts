@@ -89,7 +89,7 @@ describe("splitMarkdown", () => {
     ]);
   });
 
-  it("keeps HTML blocks and display math open across blank lines", () => {
+  it("[control:sync-fix-52642] keeps HTML blocks and display math open across blank lines", () => {
     const text = [
       "<!--",
       "",
@@ -100,6 +100,13 @@ describe("splitMarkdown", () => {
       "",
       "Inside math",
       "$$",
+      "",
+      "\\[",
+      "",
+      "\\] stays open",
+      "",
+      "Inside bracket math",
+      "y = 2 \\]",
       "",
       "<pre>",
       "",

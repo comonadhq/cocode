@@ -589,3 +589,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51449] Keep inline expressions with the preceding footnote paragraph.
 
 [criterion:SYNC-FIX-51517] Preserve inline math in quoted footnote definitions.
+
+[criterion:SYNC-FIX-52642] Keep bracket math together across blank lines.
