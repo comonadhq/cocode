@@ -7262,6 +7262,14 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
       "obligation": "SYNC-FIX-50749"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookTemplate.test.ts",
+      "obligation": "SYNC-FIX-52785"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookTemplate.ts",
+      "obligation": "SYNC-FIX-52785"
     }
   ],
   "domain": {
@@ -7997,7 +8005,8 @@
         "SYNC-FIX-53545",
         "SYNC-FIX-50749",
         "SYNC-FIX-50969",
-        "SYNC-FIX-52386"
+        "SYNC-FIX-52386",
+        "SYNC-FIX-52785"
       ]
     }
   },
