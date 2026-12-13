@@ -263,7 +263,7 @@ describe("GuestPage", () => {
     await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();
   });
 
-  it("sends attached files with the message, as form data", async () => {
+  it("[control:sync-fix-50219] sends guest attachments and keeps Alt+Enter for editing", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using fetchSpy = vi
       .spyOn(window, "fetch")
@@ -277,6 +277,21 @@ describe("GuestPage", () => {
     const notes = new File(["hello"], "notes.txt", { type: "text/plain" });
     await userEvent.upload(screen.getByLabelText("Files to attach"), notes);
     await expect.element(screen.getByText("notes.txt")).toBeVisible();
+    const message = screen.getByLabelText("Message");
+    await userEvent.click(message);
+    for (const modifier of [{ shiftKey: true }, { isComposing: true }, { altKey: true }]) {
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        ...modifier,
+      });
+      expect(message.element().dispatchEvent(enter)).toBe(true);
+    }
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      `/api/guest/messages?share=${SHARE_ID}`,
+      expect.anything(),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await vi.waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -294,5 +309,8 @@ describe("GuestPage", () => {
     expect((form.get("file") as File).name).toBe("notes.txt");
     // Sent files leave the composer.
     await expect.element(screen.getByText("notes.txt")).not.toBeInTheDocument();
+    await message.fill("next");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(message).toHaveValue("");
   });
 });

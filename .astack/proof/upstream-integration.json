@@ -7126,6 +7126,14 @@
     {
       "path": "apps/web/src/components/usage/UsageShareBar.tsx",
       "obligation": "SYNC-FIX-52668"
+    },
+    {
+      "path": "apps/web/src/components/guest/GuestPage.browser.test.tsx",
+      "obligation": "SYNC-FIX-50219"
+    },
+    {
+      "path": "apps/web/src/components/guest/GuestPage.tsx",
+      "obligation": "SYNC-FIX-50219"
     }
   ],
   "domain": {
@@ -7827,7 +7835,8 @@
         "SYNC-FIX-50182",
         "SYNC-FIX-50123",
         "SYNC-FIX-52668",
-        "SYNC-FIX-50091"
+        "SYNC-FIX-50091",
+        "SYNC-FIX-50219"
       ]
     }
   },
