@@ -10,6 +10,10 @@ import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
+import {
+  resolveEnvironmentIdentificationPillLabel,
+  useEnvironmentStageLabel,
+} from "../SidebarStageBackdrop";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
@@ -47,6 +51,8 @@ export function useAvailableSettingsSearchItems() {
   const hasTextGeneratorsEnvironment =
     environments.some((environment) => environment.serverConfig !== null) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
+  const hasEnvironmentIdentification =
+    resolveEnvironmentIdentificationPillLabel(useEnvironmentStageLabel()) !== null;
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -85,5 +91,6 @@ export function useAvailableSettingsSearchItems() {
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
+    hasEnvironmentIdentification,
   });
 }

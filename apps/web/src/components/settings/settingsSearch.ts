@@ -73,6 +73,7 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly environmentIdentificationOnly?: boolean;
   readonly backgroundCompactionOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
@@ -90,6 +91,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly hasEnvironmentIdentification?: boolean;
   readonly hasBackgroundCompactionEnvironment?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -445,7 +447,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Environment identification",
     to: "/settings/appearance",
     searchTerms: ["dev nightly artwork pill label hide none"],
-    targetId: "appearance-interface",
+    environmentIdentificationOnly: true,
   },
   {
     id: "interface-font",
@@ -1732,6 +1734,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.environmentIdentificationOnly || availability.hasEnvironmentIdentification === true) &&
       (!item.backgroundCompactionOnly ||
         availability.hasBackgroundCompactionEnvironment === true) &&
       (!item.fastWorktreeCheckoutOnly ||

@@ -8982,6 +8982,10 @@
     {
       "path": "apps/web/src/components/settings/toolsSettings.logic.ts",
       "obligation": "SYNC-FIX-52128"
+    },
+    {
+      "path": "apps/web/src/components/settings/AppearanceSettingsPanel.tsx",
+      "obligation": "SYNC-FIX-52702"
     }
   ],
   "domain": {
@@ -9987,7 +9991,8 @@
         "SYNC-FIX-54093",
         "SYNC-FIX-50152",
         "SYNC-FIX-52128",
-        "SYNC-FIX-52433"
+        "SYNC-FIX-52433",
+        "SYNC-FIX-52702"
       ]
     }
   },

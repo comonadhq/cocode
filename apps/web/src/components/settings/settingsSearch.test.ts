@@ -176,6 +176,26 @@ describe("searchSettings", () => {
 });
 
 describe("settings search targets", () => {
+  it("[control:sync-fix-52702] targets the environment identification row only on channels that show it", () => {
+    const results = (hasEnvironmentIdentification: boolean) => {
+      const availability = {
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasEnvironmentIdentification,
+      };
+      return searchSettings(
+        "Environment identification",
+        filterAvailableSettingsSearchItems(availability),
+      ).map((item) => [item.to, item.targetId ?? item.id]);
+    };
+    expect(results(true)).toEqual([["/settings/appearance", "environment-identification"]]);
+    expect(results(false)).toEqual([]);
+  });
+
   it("[control:sync-fix-50152] opens Labs defaults for all environments and keeps fast checkout specific to a machine", () => {
     const availability = {
       hasCloudPublicConfig: true,
