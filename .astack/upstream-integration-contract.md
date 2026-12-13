@@ -1387,3 +1387,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51994] Recover delegated results that the provider dropped unread.
 
 [criterion:SYNC-FIX-51643] Match machine mentions across accents and apostrophes.
+
+[criterion:SYNC-FIX-52077] Place context chips after closing code fences.

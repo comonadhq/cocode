@@ -80,7 +80,9 @@ export function captureComposerAttachmentInsertion(editor: Editor) {
         : [editor.schema.text(edit.text)];
       if (acceptsReference && edit.text.startsWith(" ")) content.unshift(editor.schema.text(" "));
       const replacedEnd = flatToPm(map, markdownToFlat(map, edit.end));
-      const tr = editor.state.tr.replaceWith(from, replacedEnd, content);
+      const tr = editor.state.tr;
+      if (acceptsReference && edit.text.startsWith("\n")) tr.split(from);
+      tr.replaceWith(tr.mapping.map(from), tr.mapping.map(replacedEnd), content);
       completedInsertions.set(tr, {
         order,
         from,

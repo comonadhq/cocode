@@ -198,6 +198,14 @@ function fencedCodeRanges(markdown: string) {
   return ranges;
 }
 
+export function followsClosingCodeFence(prompt: string, cursor: number): boolean {
+  const lineStart =
+    Math.max(prompt.lastIndexOf("\n", cursor - 1), prompt.lastIndexOf("\r", cursor - 1)) + 1;
+  if (!FENCE_CLOSER.test(prompt.slice(lineStart, cursor))) return false;
+  const lineEnd = cursor + prompt.slice(cursor).search(/[^ \t]|$/);
+  return fencedCodeRanges(prompt).some(({ end }) => end === lineEnd);
+}
+
 export function collectComposerContextReferences(
   text: string,
 ): ComposerContextReferenceOccurrence[] {

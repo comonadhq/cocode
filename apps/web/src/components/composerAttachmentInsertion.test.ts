@@ -123,6 +123,26 @@ it("gives up the paste point when the prompt is replaced wholesale", () => {
   }
 });
 
+it("[control:sync-fix-52077-paste] places the image chip on a new line after a plain-text closing fence", () => {
+  const lines = ["```ts", "x", "```"];
+  const editor = createEditor({
+    type: "doc",
+    content: lines.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+  });
+  try {
+    using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+    const insertion = captureComposerAttachmentInsertion(editor);
+    expect(insertion.insert([image])).toBe(true);
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(
+      lines.join("\n") + "\n" + formatInlineContextReference(image) + " ",
+    );
+    expect(editor.state.doc.lastChild?.firstChild?.type.name).toBe("composer-context-reference");
+  } finally {
+    editor.destroy();
+  }
+});
+
 it("keeps a pending image reference as text inside a code block", () => {
   const editor = createEditor({
     type: "doc",

@@ -7278,6 +7278,18 @@
     {
       "path": "packages/client-runtime/src/composerThreadItems.ts",
       "obligation": "SYNC-FIX-51643"
+    },
+    {
+      "path": "apps/web/src/components/composerAttachmentInsertion.test.ts",
+      "obligation": "SYNC-FIX-52077"
+    },
+    {
+      "path": "apps/web/src/components/composerAttachmentInsertion.ts",
+      "obligation": "SYNC-FIX-52077"
+    },
+    {
+      "path": "apps/web/src/lib/composerContextReferences.ts",
+      "obligation": "SYNC-FIX-52077"
     }
   ],
   "domain": {
@@ -8017,7 +8029,8 @@
         "SYNC-FIX-52785",
         "SYNC-FIX-50303",
         "SYNC-FIX-51994",
-        "SYNC-FIX-51643"
+        "SYNC-FIX-51643",
+        "SYNC-FIX-52077"
       ]
     }
   },
