@@ -7230,6 +7230,14 @@
     {
       "path": "apps/server/src/process/agentScope.ts",
       "obligation": "SYNC-FIX-50726"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFileSystem.test.ts",
+      "obligation": "SYNC-FIX-52588"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFileSystem.ts",
+      "obligation": "SYNC-FIX-52588"
     }
   ],
   "domain": {
@@ -7956,7 +7964,8 @@
         "SYNC-FIX-51107",
         "SYNC-FIX-51700",
         "SYNC-FIX-51796",
-        "SYNC-FIX-52475"
+        "SYNC-FIX-52475",
+        "SYNC-FIX-52588"
       ]
     }
   },

@@ -1361,3 +1361,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51796] Exclude helper listeners in the agent process group.
 
 [criterion:SYNC-FIX-52475] Read I/O pressure from the active control group.
+
+[criterion:SYNC-FIX-52588] Bound native workspace reads across content and metadata.

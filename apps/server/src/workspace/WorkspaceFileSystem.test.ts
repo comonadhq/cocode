@@ -7,6 +7,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -24,7 +27,7 @@ import { vi } from "vite-plus/test";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
-  return { ...actual, realpath: vi.fn(actual.realpath) };
+  return { ...actual, realpath: vi.fn(actual.realpath), open: vi.fn(actual.open) };
 });
 
 const whitespaceFilePaths =
@@ -79,6 +82,78 @@ const writeTextFile = Effect.fn("writeTextFile")(function* (
     .pipe(Effect.orDie);
   yield* fileSystem.writeFileString(absolutePath, contents).pipe(Effect.orDie);
 });
+
+it.effect(
+  "[control:sync-fix-52588] timed out reads keep both native slots until the operating system answers",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir;
+      const path = yield* Path.Path;
+      const file = path.join(cwd, "notes");
+      yield* writeTextFile(cwd, "notes", "hello");
+      const extensionChecks = yield* Queue.unbounded<string>();
+      const opened = yield* Queue.unbounded<string>();
+      const finished = yield* Queue.unbounded<string>();
+      const release = Promise.withResolvers<void>();
+      const open = vi.mocked(NodeFSP.open);
+      const block = async (requested: Parameters<typeof NodeFSP.open>[0]) => {
+        Queue.offerUnsafe(opened, String(requested));
+        await release.promise;
+        Queue.offerUnsafe(finished, String(requested));
+        throw new Error("Volume offline");
+      };
+      open
+        .mockImplementationOnce(block)
+        .mockImplementationOnce(block)
+        .mockImplementationOnce(block);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          release.resolve();
+          open.mockReset();
+        }),
+      );
+      open.mockClear();
+      const service = yield* WorkspaceFileSystem.make.pipe(
+        Effect.provide(layerKnownWorkspacesTest),
+        Effect.provideService(Path.Path, {
+          ...path,
+          extname: (target) => {
+            Queue.offerUnsafe(extensionChecks, target);
+            return path.extname(target);
+          },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const read = service.readFile({ cwd, relativePath: "notes" });
+        const metadata = service.getMetadata({ paths: [file] });
+        const content = yield* Effect.forkScoped(Effect.result(read));
+        yield* Queue.take(opened);
+        yield* Queue.clear(extensionChecks);
+        const header = yield* Effect.forkScoped(metadata);
+        yield* Queue.take(opened);
+        yield* Queue.take(extensionChecks);
+        yield* TestClock.adjust("10 seconds");
+        const completed = [content.pollUnsafe()?._tag, header.pollUnsafe()?._tag];
+        const queued = yield* Effect.forkScoped(metadata);
+        yield* Queue.take(extensionChecks);
+        yield* TestClock.adjust(0);
+        const started = open.mock.calls.length;
+        release.resolve();
+        const result = yield* Fiber.join(content);
+        const fallback = { entries: [{ kind: "file", byteLength: 5 }] };
+        expect(yield* Fiber.join(header)).toEqual(fallback);
+        expect(yield* Fiber.join(queued)).toEqual(fallback);
+        yield* Queue.takeN(finished, 3);
+        expect(completed).toEqual(["Success", "Success"]);
+        expect(started).toBe(2);
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { operation: "read", cause: { _tag: "TimeoutError" } },
+        });
+        expect((yield* read).contents).toBe("hello");
+      }).pipe(Effect.ensuring(Effect.sync(() => release.resolve())));
+    }).pipe(Effect.provide(layerTest)),
+);
 
 it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (it) => {
   describe("getMetadata", () => {
