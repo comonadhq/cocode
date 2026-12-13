@@ -211,6 +211,38 @@ function createRowText(
   };
 }
 
+function collectFragmentIds(node: Nodes, ids = new Set<string>()): Set<string> {
+  if (node.type !== "element" && node.type !== "root") return ids;
+  const id = node.type === "element" ? node.properties.id : undefined;
+  if (typeof id === "string") ids.add(normalizeMarkdownFragmentId(id));
+  for (const child of node.children) collectFragmentIds(child, ids);
+  return ids;
+}
+
+function createPieceFragments(
+  definitions: string,
+  footnotes: MarkdownFootnotes | undefined,
+  math: boolean,
+) {
+  const fragmentsByPiece = new Map<number, Set<string>>();
+  return (item: Extract<ChunkItem, { kind: "chunk" }>) => {
+    const cached = fragmentsByPiece.get(item.index);
+    if (cached) return cached;
+    const { prepared, extensions } = prepareChunk(item, definitions, footnotes);
+    const fragments = collectFragmentIds(
+      wordsHast(maskMarkdownFrontmatter(prepared.text), {
+        math,
+        breaks: false,
+        escapeHtml: false,
+        insights: false,
+        extensions: extensions ?? NO_EXTENSIONS,
+      }),
+    );
+    fragmentsByPiece.set(item.index, fragments);
+    return fragments;
+  };
+}
+
 function findScopedFragmentTarget(
   container: HTMLElement,
   normalizedId: string,
@@ -271,10 +303,10 @@ export function ChunkedMarkdown(props: {
   );
   if (awaitingSaved) return spinner;
 
+  const pieceFragments = createPieceFragments(props.definitions, props.footnotes, math);
+
   const handleFragmentClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    // Without shared footnotes each piece keeps its own section, which ChatMarkdown resolves.
     if (
-      !props.footnotes ||
       event.defaultPrevented ||
       event.button !== 0 ||
       event.metaKey ||
@@ -294,11 +326,15 @@ export function ChunkedMarkdown(props: {
     if (!container) return;
 
     const normalizedId = normalizeMarkdownFragmentId(href);
-    const isFootnoteTarget = FOOTNOTE_TARGET_ID.test(normalizedId);
-    const refMatch = isFootnoteTarget ? null : FOOTNOTE_REF_ID.exec(normalizedId);
-    if (!isFootnoteTarget && !refMatch) return;
+    if (!normalizedId) return;
+    const isFootnoteTarget = Boolean(props.footnotes) && FOOTNOTE_TARGET_ID.test(normalizedId);
+    const refMatch =
+      props.footnotes && !isFootnoteTarget ? FOOTNOTE_REF_ID.exec(normalizedId) : null;
 
-    const local = findScopedFragmentTarget(container, normalizedId);
+    const piece = anchor.closest<HTMLElement>(".chat-markdown");
+    const local =
+      (piece && findScopedFragmentTarget(piece, normalizedId)) ??
+      findScopedFragmentTarget(container, normalizedId);
     if (local) {
       event.preventDefault();
       event.stopPropagation();
@@ -309,10 +345,17 @@ export function ChunkedMarkdown(props: {
     let targetIndex: number | null = null;
     if (isFootnoteTarget) {
       targetIndex = footnotesItemIndex;
-    } else if (refMatch) {
+    } else if (props.footnotes && refMatch) {
       const fnNumber = Number(refMatch[1]);
       const occurrence = refMatch[2] ? Number(refMatch[2]) : 1;
       targetIndex = findFootnoteRefChunkIndex(props.footnotes, fnNumber, occurrence);
+    } else {
+      const index = items.findIndex((item) => {
+        if (item.kind !== "chunk" || item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)
+          return false;
+        return pieceFragments(item).has(normalizedId);
+      });
+      targetIndex = index === -1 ? null : index;
     }
     if (targetIndex === null || !listRef.current) return;
 
