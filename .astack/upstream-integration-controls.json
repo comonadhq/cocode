@@ -306,7 +306,8 @@
     "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
     "apps/web/src/components/CommandPalette.browser.test.tsx",
     "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
-    "apps/web/src/components/chat/optimisticUserMessages.test.ts"
+    "apps/web/src/components/chat/optimisticUserMessages.test.ts",
+    "apps/web/src/components/chat/OpenInPicker.browser.test.tsx"
   ],
   "links": [
     {
@@ -1647,6 +1648,10 @@
     {
       "criterion": "SYNC-FIX-52100",
       "controls": ["sync-fix-52100"]
+    },
+    {
+      "criterion": "SYNC-FIX-52713",
+      "controls": ["sync-fix-52713"]
     }
   ]
 }

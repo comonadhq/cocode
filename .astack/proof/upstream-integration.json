@@ -5170,6 +5170,14 @@
     {
       "path": "apps/web/src/session-logic.ts",
       "obligation": "SYNC-FIX-52100"
+    },
+    {
+      "path": "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
+      "obligation": "SYNC-FIX-52713"
+    },
+    {
+      "path": "apps/web/src/components/chat/OpenInPicker.tsx",
+      "obligation": "SYNC-FIX-52713"
     }
   ],
   "domain": {
@@ -5439,7 +5447,8 @@
         "SYNC-FIX-54012",
         "SYNC-FIX-50312",
         "SYNC-FIX-51764",
-        "SYNC-FIX-52100"
+        "SYNC-FIX-52100",
+        "SYNC-FIX-52713"
       ]
     }
   },
