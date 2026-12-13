@@ -9250,6 +9250,10 @@
     {
       "path": "apps/web/src/components/settings/SettingsFontPreviews.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Button.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
