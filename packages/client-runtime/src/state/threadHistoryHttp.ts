@@ -30,6 +30,7 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
       cursor: input.cursor,
       compactIds: "1",
       ...(input.throughEntryId === undefined ? { deferWork: "1" } : {}),
+      compactItemBodies: "1",
       ...(input.view === undefined ? {} : { view: input.view }),
       ...(input.throughEntryId === undefined ? {} : { throughEntryId: input.throughEntryId }),
     },

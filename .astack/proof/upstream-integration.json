@@ -8750,6 +8750,46 @@
     {
       "path": "apps/server/src/scheduledTasks/webhookFilter.ts",
       "obligation": "SYNC-FIX-52930"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/CopyTextButton.tsx",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/UsageLimitRecoveryCard.tsx",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useLinkedPullRequestActions.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/mobile/src/lib/clipboardWriteObserver.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/mobile/src/lib/copyTextWithHaptic.test.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/mobile/src/lib/copyTextWithHaptic.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2ItemInspector.tsx",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryHttp.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "packages/shared/src/orchestrationV2DedupedBodies.test.ts",
+      "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "packages/shared/src/orchestrationV2DedupedBodies.ts",
+      "obligation": "SYNC-FIX-48506"
     }
   ],
   "domain": {
@@ -9706,7 +9746,8 @@
         "SYNC-FIX-50692",
         "SYNC-FIX-52387",
         "SYNC-FIX-52482",
-        "SYNC-FIX-52930"
+        "SYNC-FIX-52930",
+        "SYNC-FIX-48506"
       ]
     }
   },

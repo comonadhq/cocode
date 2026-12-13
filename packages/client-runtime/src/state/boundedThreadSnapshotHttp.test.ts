@@ -151,6 +151,7 @@ describe("boundedThreadSnapshotLoader", () => {
         expect(params.get("compactTurnItems")).toBe("1");
         expect(params.get("compactIds")).toBe("1");
         expect(params.get("pruneOffWindowMessages")).toBe("1");
+        expect(params.get("compactItemBodies")).toBe("1");
         expect(result._tag).toBe("present");
         if (result._tag !== "present") return;
         expect(result.snapshot.projection.turnItems.map((item) => String(item.id))).toEqual([

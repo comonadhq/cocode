@@ -71,6 +71,13 @@ function upsertEntity<T extends { readonly id: unknown }>(
   return next;
 }
 
+function reasoningPreviewMatches(preview: string, text: string): boolean {
+  const collapse = (value: string) => value.replace(/\s+/gu, " ").trim();
+  return collapse(text).startsWith(
+    collapse(preview.endsWith("…") ? preview.slice(0, -1) : preview),
+  );
+}
+
 // A deduped item repeats a record the stream just sent, so search newest first.
 function latestBodies(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
   return {
@@ -451,9 +458,19 @@ export function applyOrchestrationV2ProjectionEvent(
       while (itemIndex >= 0 && projection.turnItems[itemIndex]!.id !== payload.id) {
         itemIndex -= 1;
       }
-      const deferredWork =
-        itemIndex === -1 ? undefined : projection.turnItems[itemIndex]?.deferredWork;
+      const previous = itemIndex === -1 ? undefined : projection.turnItems[itemIndex];
+      const deferredWork = previous?.deferredWork;
       if (deferredWork !== undefined) payload = { ...payload, deferredWork };
+      if (
+        payload.type === "reasoning" &&
+        payload.textOmitted === true &&
+        previous?.type === "reasoning" &&
+        previous.textOmitted !== true &&
+        previous.text.length > payload.text.length &&
+        reasoningPreviewMatches(payload.text, previous.text)
+      ) {
+        payload = { ...payload, text: previous.text };
+      }
       if (
         partialTimeline &&
         itemIndex === -1 &&
@@ -468,7 +485,6 @@ export function applyOrchestrationV2ProjectionEvent(
       const next = { ...base, turnItems };
       // Only interrupt requests can change another item's visibility. Streaming
       // text/tool updates must not recheck every row against every run.
-      const previous = itemIndex === -1 ? undefined : projection.turnItems[itemIndex];
       const visible =
         payload.type === "run_interrupt_request" || previous?.type === "run_interrupt_request"
           ? { ...next, visibleTurnItems: activeVisibleTurnItems(next) }

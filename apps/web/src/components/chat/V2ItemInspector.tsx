@@ -171,6 +171,22 @@ function ToolOutputImages(props: ToolOutputState) {
   ));
 }
 
+export function TurnItemDetailStatus(props: {
+  readonly pending: boolean;
+  readonly error: string | null;
+  readonly unavailable?: boolean;
+}) {
+  if (props.pending)
+    return <div className="text-muted-foreground text-xs italic">Loading output…</div>;
+  if (props.unavailable)
+    return (
+      <div className="text-muted-foreground text-xs italic">Output is no longer available.</div>
+    );
+  if (props.error)
+    return <div className="text-destructive text-xs">Couldn&apos;t load output: {props.error}</div>;
+  return null;
+}
+
 function ToolOutput(props: ToolOutputState) {
   return props.output ? (
     <StructuredValue value={props.output} highlightJson />
@@ -326,17 +342,24 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
   useInitialOutputReady(streamsOutput || outputState.pending, props.onInitialOutputReady);
   return (
     <div className="space-y-2 text-xs" data-v2-item-inspector={item.type}>
-      {item.type === "reasoning" && item.text ? (
-        <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
-          <ChatMarkdown
-            text={item.text}
-            cwd={props.cwd}
-            threadRef={{
-              environmentId: props.environmentId,
-              threadId: props.projectedItem.sourceThreadId,
-            }}
-            lineBreaks
-          />
+      {item.type === "reasoning" && (item.text || outputState.pending || outputState.error) ? (
+        <div className="space-y-1.5">
+          {item.text ? (
+            <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
+              <ChatMarkdown
+                text={item.text}
+                cwd={props.cwd}
+                threadRef={{
+                  environmentId: props.environmentId,
+                  threadId: props.projectedItem.sourceThreadId,
+                }}
+                lineBreaks
+              />
+            </div>
+          ) : null}
+          {outputState.pending || outputState.error ? (
+            <ToolOutput {...outputState} output={null} empty={false} />
+          ) : null}
         </div>
       ) : null}
 

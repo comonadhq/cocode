@@ -1183,7 +1183,6 @@ export const OrchestrationV2Subagent = Schema.Struct({
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
-  /** Same as this subagent's previous record on this stream: its snapshot or `subagent.updated`. */
   promptOmitted: DedupedBodyMarker,
   resultOmitted: DedupedBodyMarker,
 });
@@ -2145,6 +2144,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("reasoning"),
     text: Schema.String,
+    textOmitted: DedupedBodyMarker,
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
@@ -2226,7 +2226,6 @@ export const OrchestrationV2TurnItem = Schema.Union([
     scopeId: CheckpointScopeId,
     files: Schema.Array(OrchestrationV2CheckpointFileSummary),
     filesTotal: Schema.optionalKey(OrchestrationV2CheckpointFileTotals),
-    /** Same as the files of checkpoint `checkpointId`. */
     filesOmitted: DedupedBodyMarker,
   }),
   Schema.Struct({
@@ -2328,7 +2327,6 @@ export const OrchestrationV2TurnItem = Schema.Union([
     prompt: Schema.String,
     progress: Schema.optional(Schema.String),
     result: Schema.NullOr(Schema.String),
-    /** Same as the prompt and result of subagent `subagentId`. */
     promptOmitted: DedupedBodyMarker,
     resultOmitted: DedupedBodyMarker,
   }),
@@ -4652,6 +4650,7 @@ export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   acceptCompactIds: Schema.optionalKey(Schema.Boolean),
   acceptTextDeltas: Schema.optionalKey(Schema.Boolean),
   acceptPrunedOffWindowMessages: Schema.optionalKey(Schema.Boolean),
+  acceptCompactItemBodies: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
 

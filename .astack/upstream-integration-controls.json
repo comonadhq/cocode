@@ -676,7 +676,10 @@
     "apps/web/src/threadNotifications.test.ts",
     "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx",
     "apps/web/src/components/usage/usagePriceTable.test.ts",
-    "apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx"
+    "apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx",
+    "packages/shared/src/orchestrationV2DedupedBodies.test.ts",
+    "apps/server/src/orchestration-v2/WireProjection.test.ts",
+    "apps/mobile/src/lib/copyTextWithHaptic.test.ts"
   ],
   "links": [
     {
@@ -5021,6 +5024,36 @@
     {
       "criterion": "SYNC-FIX-52930",
       "controls": ["sync-fix-52930"]
+    },
+    {
+      "criterion": "SYNC-FIX-48506",
+      "controls": [
+        "sync-fix-48506-restore",
+        "sync-fix-48506-result",
+        "sync-fix-48506-partial",
+        "sync-fix-48506-fetch",
+        "sync-fix-48506-childless",
+        "sync-fix-48506-settle",
+        "sync-fix-48506-visible",
+        "sync-fix-48506-delta",
+        "sync-fix-48506-snapshot",
+        "sync-fix-48506-http",
+        "nightly-delivered-message",
+        "sync-fix-48506-legacy",
+        "sync-fix-48506",
+        "sync-fix-48506-preview",
+        "sync-fix-48506-failed",
+        "sync-fix-48506-totals",
+        "sync-fix-48506-live",
+        "sync-fix-48506-notify",
+        "sync-fix-48506-count",
+        "sync-fix-48506-copy",
+        "sync-fix-48506-sync",
+        "sync-fix-48506-async",
+        "sync-fix-48506-late",
+        "sync-fix-48506-newer",
+        "sync-fix-48506-screens"
+      ]
     }
   ]
 }

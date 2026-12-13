@@ -1,4 +1,6 @@
 import {
+  CheckpointId,
+  CheckpointScopeId,
   MessageId,
   NodeId,
   ProviderInstanceId,
@@ -10,9 +12,12 @@ import {
   type OrchestrationV2TurnItem,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  createWorkRowCopyCoordinator,
+  formatItemCopyText,
+  resolveWorkRowCopyText,
   buildThreadFeed,
   createThreadFeedCache,
   messageFoldRunId,
@@ -863,4 +868,643 @@ it("[control:sync-fix-53157-mobile] folds settled subagent wakes into the respon
   const rows = deriveThreadFeedPresentation(separated, latestRun("completed"), new Set());
   expect(rows.some((row) => row.id.includes("unrelated"))).toBe(true);
   expect(rows.some((row) => row.id.includes("final"))).toBe(true);
+});
+
+it("[control:sync-fix-48506-count] marks compacted reasoning as expandable detail-fetch and preserves checkpoint changed-file counts", () => {
+  const at = "2026-06-20T00:00:02.000Z";
+  const reasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning", at, 1),
+    type: "reasoning",
+    text: "Single-line reasoning preview…",
+    textOmitted: true,
+    streaming: false,
+  };
+  const checkpointMany: OrchestrationV2TurnItem = {
+    ...base("compacted-checkpoint-many", at, 2),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-many"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [],
+    filesTotal: { count: 40, additions: 210, deletions: 45 },
+    filesOmitted: true,
+  };
+  const checkpointOne: OrchestrationV2TurnItem = {
+    ...base("compacted-checkpoint-one", at, 3),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-one"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [],
+    filesTotal: { count: 1, additions: 4, deletions: 1 },
+    filesOmitted: true,
+  };
+  const checkpointSingleFile: OrchestrationV2TurnItem = {
+    ...base("full-checkpoint-one", at, 4),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-single"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [{ path: "src/only.ts", kind: "modified", additions: 4, deletions: 1 }],
+  };
+
+  const fullReasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning", at, 1),
+    type: "reasoning",
+    text: "Full fetched reasoning text across multiple lines.\nSecond line.",
+    streaming: false,
+  };
+
+  const feed = buildThreadFeed([projected(reasoning, 0)]);
+  const reasoningRow = feed.flatMap((row) =>
+    row.type === "activity-group" ? row.activities : [],
+  )[0];
+  expect(reasoningRow).toMatchObject({
+    canExpand: true,
+    fetchesDetail: true,
+    detail: "Single-line reasoning preview…",
+  });
+  expect(formatItemCopyText(projected(reasoning, 0), fullReasoning)).toContain(fullReasoning.text);
+  expect(formatItemCopyText(projected(checkpointMany, 1), checkpointMany)).toContain(
+    "40 changed files",
+  );
+  expect(formatItemCopyText(projected(checkpointOne, 2), checkpointOne)).toContain(
+    "1 changed file",
+  );
+  expect(formatItemCopyText(projected(checkpointSingleFile, 3), checkpointSingleFile)).toContain(
+    "src/only.ts",
+  );
+});
+
+it("[control:sync-fix-48506-copy] fetches full detail on unexpanded long-press copy for compacted reasoning and subagent items and falls back cleanly on failure or abort", async () => {
+  const at = "2026-06-20T00:00:02.000Z";
+  const compactedReasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning-copy", at, 1),
+    type: "reasoning",
+    text: "Short reasoning preview…",
+    textOmitted: true,
+    streaming: false,
+  };
+  const fullReasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning-copy", at, 1),
+    type: "reasoning",
+    text: "Complete uncompacted reasoning body.\nWith every line preserved.",
+    streaming: false,
+  };
+  const compactedSubagent: OrchestrationV2TurnItem = {
+    ...base("compacted-subagent-copy", at, 2),
+    type: "subagent",
+    subagentId: NodeId.make("node:subagent-copy"),
+    origin: "app_owned",
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    childThreadId: null,
+    title: "Audit cache",
+    prompt: "",
+    promptOmitted: true,
+    result: "Preview result…",
+    resultOmitted: true,
+  };
+  const {
+    promptOmitted: _promptOmitted,
+    resultOmitted: _resultOmitted,
+    ...subagentBase
+  } = compactedSubagent;
+  const fullSubagent: OrchestrationV2TurnItem = {
+    ...subagentBase,
+    prompt: "Audit the full cache invalidation path across every worker.",
+    result: "Full subagent report with every file and finding included.",
+  };
+  const plainReasoning: OrchestrationV2TurnItem = {
+    ...base("plain-reasoning-copy", at, 3),
+    type: "reasoning",
+    text: "Short uncompacted thought.",
+    streaming: false,
+  };
+
+  const rows = buildThreadFeed([
+    projected(compactedReasoning, 0),
+    projected(compactedSubagent, 1),
+    projected(plainReasoning, 2),
+  ]).flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []));
+  const [reasoningRow, subagentRow, plainRow] = rows;
+  if (!reasoningRow || !subagentRow || !plainRow) throw new Error("Missing copy rows");
+  expect(reasoningRow?.fetchesDetail).toBe(true);
+  expect(subagentRow?.fetchesDetail).toBe(true);
+  expect(plainRow?.fetchesDetail).toBe(false);
+
+  const fetchReasoning = vi.fn(async () => fullReasoning);
+  const copiedReasoning = await resolveWorkRowCopyText({
+    row: reasoningRow,
+    fetchedItem: null,
+    isRead: false,
+    fetchTurnItem: fetchReasoning,
+  });
+  expect(fetchReasoning).toHaveBeenCalledWith(
+    {
+      threadId: reasoningRow.projectedItem.sourceThreadId,
+      itemId: reasoningRow.projectedItem.sourceItemId,
+      revision: at,
+    },
+    expect.any(AbortSignal),
+  );
+  expect(copiedReasoning).toContain(fullReasoning.text);
+  expect(copiedReasoning).not.toContain("Short reasoning preview…");
+
+  const fetchSubagent = vi.fn(async () => fullSubagent);
+  const copiedSubagent = await resolveWorkRowCopyText({
+    row: subagentRow,
+    fetchedItem: null,
+    isRead: false,
+    fetchTurnItem: fetchSubagent,
+  });
+  expect(fetchSubagent).toHaveBeenCalledWith(
+    {
+      threadId: subagentRow.projectedItem.sourceThreadId,
+      itemId: subagentRow.projectedItem.sourceItemId,
+      revision: at,
+    },
+    expect.any(AbortSignal),
+  );
+  expect(copiedSubagent).toContain(fullSubagent.prompt);
+  expect(copiedSubagent).toContain(fullSubagent.result);
+
+  const fallbackUnavailable = await resolveWorkRowCopyText({
+    row: reasoningRow,
+    fetchedItem: null,
+    isRead: false,
+    fetchTurnItem: async () => null,
+  });
+  expect(fallbackUnavailable).toBe(reasoningRow.getCopyText());
+
+  const fallbackOfflineError = await resolveWorkRowCopyText({
+    row: reasoningRow,
+    fetchedItem: null,
+    isRead: false,
+    fetchTurnItem: async () => {
+      throw new Error("offline");
+    },
+  });
+  expect(fallbackOfflineError).toBe(reasoningRow.getCopyText());
+
+  const unusedFetch = vi.fn(async () => fullReasoning);
+  expect(
+    await resolveWorkRowCopyText({
+      row: reasoningRow,
+      fetchedItem: fullReasoning,
+      isRead: false,
+      fetchTurnItem: unusedFetch,
+    }),
+  ).toContain(fullReasoning.text);
+  expect(
+    await resolveWorkRowCopyText({
+      row: plainRow,
+      fetchedItem: null,
+      isRead: false,
+      fetchTurnItem: unusedFetch,
+    }),
+  ).toBe(plainRow.getCopyText());
+  expect(unusedFetch).not.toHaveBeenCalled();
+
+  const abortController = new AbortController();
+  const pendingCopy = resolveWorkRowCopyText({
+    row: reasoningRow,
+    fetchedItem: null,
+    isRead: false,
+    signal: abortController.signal,
+    fetchTurnItem: async (_request, signal) =>
+      new Promise<OrchestrationV2TurnItem | null>((resolve) => {
+        signal.addEventListener("abort", () => resolve(null), { once: true });
+      }),
+  });
+  abortController.abort();
+  expect(await pendingCopy).toBeNull();
+});
+
+describe("createWorkRowCopyCoordinator", () => {
+  function buildCopyRows() {
+    const at = "2026-06-20T00:00:02.000Z";
+    const compactedA: OrchestrationV2TurnItem = {
+      ...base("compacted-row-a", at, 1),
+      type: "reasoning",
+      text: "Preview A…",
+      textOmitted: true,
+      streaming: false,
+    };
+    const fullA: OrchestrationV2TurnItem = {
+      ...base("compacted-row-a", at, 1),
+      type: "reasoning",
+      text: "Full detail body for row A.",
+      streaming: false,
+    };
+    const compactedB: OrchestrationV2TurnItem = {
+      ...base("compacted-row-b", at, 2),
+      type: "reasoning",
+      text: "Preview B…",
+      textOmitted: true,
+      streaming: false,
+    };
+    const fullB: OrchestrationV2TurnItem = {
+      ...base("compacted-row-b", at, 2),
+      type: "reasoning",
+      text: "Full detail body for row B.",
+      streaming: false,
+    };
+    const plainB: OrchestrationV2TurnItem = {
+      ...base("plain-row-b", at, 3),
+      type: "reasoning",
+      text: "Uncompacted row B text.",
+      streaming: false,
+    };
+    const [rowA, rowBAsync, rowBSync] = buildThreadFeed([
+      projected(compactedA, 0),
+      projected(compactedB, 1),
+      projected(plainB, 2),
+    ]).flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []));
+    if (!rowA || !rowBAsync || !rowBSync) throw new Error("Missing copy rows");
+    return { rowA, rowBAsync, rowBSync, fullA, fullB };
+  }
+
+  it("[control:sync-fix-48506-sync] aborts row A and ignores its late resolution after a newer synchronous copy of row B completes", async () => {
+    const { rowA, rowBSync, fullA } = buildCopyRows();
+    const coordinator = createWorkRowCopyCoordinator();
+    const deferredA = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    let signalA: AbortSignal | undefined;
+
+    let clipboard: string | null = null;
+    let copiedRowId: string | null = null;
+    const onCopy = vi.fn((rowId: string, value: string) => {
+      copiedRowId = rowId;
+      clipboard = value;
+    });
+
+    const copyA = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async (_request, signal) => {
+        signalA = signal;
+        return deferredA.promise;
+      },
+    });
+    expect(signalA?.aborted).toBe(false);
+    expect(onCopy).not.toHaveBeenCalled();
+
+    const copyB = coordinator.copy({
+      row: rowBSync,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: vi.fn(async () => null),
+    });
+
+    expect(signalA?.aborted).toBe(true);
+    expect(copiedRowId).toBe(rowBSync.id);
+    expect(clipboard).toBe(rowBSync.getCopyText());
+    await copyB;
+
+    deferredA.resolve(fullA);
+    await copyA;
+
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(copiedRowId).toBe(rowBSync.id);
+    expect(clipboard).toBe(rowBSync.getCopyText());
+  });
+
+  it("[control:sync-fix-48506-async] ignores a slow detail fetch for row A that resolves after a newer async copy of row B starts or completes", async () => {
+    const { rowA, rowBAsync, fullA, fullB } = buildCopyRows();
+    const coordinator = createWorkRowCopyCoordinator();
+    const deferredA = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    const deferredB = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    let signalA: AbortSignal | undefined;
+    let signalB: AbortSignal | undefined;
+
+    let clipboard: string | null = null;
+    let copiedRowId: string | null = null;
+    const onCopy = vi.fn((rowId: string, value: string) => {
+      copiedRowId = rowId;
+      clipboard = value;
+    });
+
+    const copyA = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async (_request, signal) => {
+        signalA = signal;
+        return deferredA.promise;
+      },
+    });
+    const copyB = coordinator.copy({
+      row: rowBAsync,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async (_request, signal) => {
+        signalB = signal;
+        return deferredB.promise;
+      },
+    });
+
+    expect(signalA?.aborted).toBe(true);
+    expect(signalB?.aborted).toBe(false);
+
+    deferredB.resolve(fullB);
+    await copyB;
+    expect(copiedRowId).toBe(rowBAsync.id);
+    expect(clipboard).toContain(fullB.text);
+
+    deferredA.resolve(fullA);
+    await copyA;
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(copiedRowId).toBe(rowBAsync.id);
+    expect(clipboard).toContain(fullB.text);
+
+    const deferredA2 = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    const deferredB2 = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    const copyA2 = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async () => deferredA2.promise,
+    });
+    const copyB2 = coordinator.copy({
+      row: rowBAsync,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async () => deferredB2.promise,
+    });
+
+    deferredA2.resolve(fullA);
+    await copyA2;
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(copiedRowId).toBe(rowBAsync.id);
+    expect(clipboard).toContain(fullB.text);
+
+    deferredB2.resolve(fullB);
+    await copyB2;
+    expect(onCopy).toHaveBeenCalledTimes(2);
+    expect(copiedRowId).toBe(rowBAsync.id);
+    expect(clipboard).toContain(fullB.text);
+  });
+
+  it("[control:sync-fix-48506-late] drops an already-resolved fetch for row A when row B starts before A's continuation runs, and cancels cleanly on feed teardown", async () => {
+    const { rowA, rowBSync, fullA } = buildCopyRows();
+    const coordinator = createWorkRowCopyCoordinator();
+    const deferredA = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+
+    let clipboard: string | null = null;
+    let copiedRowId: string | null = null;
+    const onCopy = vi.fn((rowId: string, value: string) => {
+      copiedRowId = rowId;
+      clipboard = value;
+    });
+
+    const copyA = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: () => deferredA.promise,
+    });
+
+    deferredA.resolve(fullA);
+    await Promise.resolve();
+    const copyB = coordinator.copy({
+      row: rowBSync,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: vi.fn(async () => null),
+    });
+
+    await Promise.all([copyA, copyB]);
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(copiedRowId).toBe(rowBSync.id);
+    expect(clipboard).toBe(rowBSync.getCopyText());
+
+    const deferredAfterCancel = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    let cancelSignal: AbortSignal | undefined;
+    const copyC = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy,
+      fetchTurnItem: async (_request, signal) => {
+        cancelSignal = signal;
+        return deferredAfterCancel.promise;
+      },
+    });
+    coordinator.cancel();
+    expect(cancelSignal?.aborted).toBe(true);
+    deferredAfterCancel.resolve(fullA);
+    await copyC;
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("[control:sync-fix-48506-newer] prevents a slow work-row copy from overwriting a newer non-work-row clipboard action", async () => {
+    const { rowA, fullA } = buildCopyRows();
+    const coordinator = createWorkRowCopyCoordinator();
+
+    let clipboard: string | null = null;
+    const commitCopy = vi.fn((_rowId: string, value: string) => {
+      coordinator.cancel();
+      clipboard = value;
+    });
+    const copyOtherClipboardAction = (value: string) => {
+      coordinator.cancel();
+      clipboard = value;
+    };
+
+    const deferredInFlight = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    let inFlightSignal: AbortSignal | undefined;
+    const pendingInFlight = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy: commitCopy,
+      fetchTurnItem: async (_request, signal) => {
+        inFlightSignal = signal;
+        return deferredInFlight.promise;
+      },
+    });
+    expect(inFlightSignal?.aborted).toBe(false);
+
+    copyOtherClipboardAction("$review-skill");
+    expect(inFlightSignal?.aborted).toBe(true);
+
+    deferredInFlight.resolve(fullA);
+    await pendingInFlight;
+    expect(commitCopy).not.toHaveBeenCalled();
+    expect(clipboard).toBe("$review-skill");
+
+    const deferredQueued = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    const pendingQueued = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy: commitCopy,
+      fetchTurnItem: () => deferredQueued.promise,
+    });
+    deferredQueued.resolve(fullA);
+    await Promise.resolve();
+    copyOtherClipboardAction("https://code.comonad.co.uk/thread/123");
+    await pendingQueued;
+    expect(commitCopy).not.toHaveBeenCalled();
+    expect(clipboard).toBe("https://code.comonad.co.uk/thread/123");
+
+    const deferredNext = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+    const pendingNext = coordinator.copy({
+      row: rowA,
+      fetchedItem: null,
+      isRead: false,
+      onCopy: commitCopy,
+      fetchTurnItem: async () => deferredNext.promise,
+    });
+    deferredNext.resolve(fullA);
+    await pendingNext;
+    expect(commitCopy).toHaveBeenCalledTimes(1);
+    expect(clipboard).toContain(fullA.text);
+  });
+
+  it("[control:sync-fix-48506-screens] cancels another screen's pending work-row copy via shared clipboard-start notifications without cancelling itself", async () => {
+    const { rowA, rowBAsync, rowBSync, fullA, fullB } = buildCopyRows();
+    const clipboardListeners = new Set<() => void>();
+    const notifyClipboardWriteStart = () => {
+      for (const listener of clipboardListeners) {
+        listener();
+      }
+    };
+    const subscribeClipboardWriteStart = (listener: () => void) => {
+      clipboardListeners.add(listener);
+      return () => {
+        clipboardListeners.delete(listener);
+      };
+    };
+
+    const coordinatorA = createWorkRowCopyCoordinator({ onCopyStart: notifyClipboardWriteStart });
+    const coordinatorB = createWorkRowCopyCoordinator({ onCopyStart: notifyClipboardWriteStart });
+    const unsubA = subscribeClipboardWriteStart(() => coordinatorA.cancel());
+    const unsubB = subscribeClipboardWriteStart(() => coordinatorB.cancel());
+
+    let clipboard: string | null = null;
+    const onCopyA = vi.fn((_rowId: string, value: string) => {
+      notifyClipboardWriteStart();
+      clipboard = value;
+    });
+    const onCopyB = vi.fn((_rowId: string, value: string) => {
+      notifyClipboardWriteStart();
+      clipboard = value;
+    });
+
+    try {
+      const deferredA = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+      const deferredB = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+      let signalA: AbortSignal | undefined;
+      let signalB: AbortSignal | undefined;
+
+      const copyA = coordinatorA.copy({
+        row: rowA,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyA,
+        fetchTurnItem: async (_request, signal) => {
+          signalA = signal;
+          return deferredA.promise;
+        },
+      });
+      expect(signalA?.aborted).toBe(false);
+
+      const copyB = coordinatorB.copy({
+        row: rowBAsync,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyB,
+        fetchTurnItem: async (_request, signal) => {
+          signalB = signal;
+          return deferredB.promise;
+        },
+      });
+      expect(signalA?.aborted).toBe(true);
+      expect(signalB?.aborted).toBe(false);
+
+      deferredA.resolve(fullA);
+      await copyA;
+      expect(onCopyA).not.toHaveBeenCalled();
+      expect(clipboard).toBeNull();
+      expect(signalB?.aborted).toBe(false);
+
+      deferredB.resolve(fullB);
+      await copyB;
+      expect(onCopyB).toHaveBeenCalledTimes(1);
+      expect(clipboard).toContain(fullB.text);
+
+      const deferredA2 = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+      const deferredB2 = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+      let signalB2: AbortSignal | undefined;
+
+      const copyA2 = coordinatorA.copy({
+        row: rowA,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyA,
+        fetchTurnItem: () => deferredA2.promise,
+      });
+      deferredA2.resolve(fullA);
+      await Promise.resolve();
+
+      const copyB2 = coordinatorB.copy({
+        row: rowBAsync,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyB,
+        fetchTurnItem: async (_request, signal) => {
+          signalB2 = signal;
+          return deferredB2.promise;
+        },
+      });
+
+      await copyA2;
+      expect(onCopyA).not.toHaveBeenCalled();
+      expect(signalB2?.aborted).toBe(false);
+
+      deferredB2.resolve(fullB);
+      await copyB2;
+      expect(onCopyB).toHaveBeenCalledTimes(2);
+      expect(clipboard).toContain(fullB.text);
+
+      const deferredA3 = Promise.withResolvers<OrchestrationV2TurnItem | null>();
+      let signalA3: AbortSignal | undefined;
+      const copyA3 = coordinatorA.copy({
+        row: rowA,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyA,
+        fetchTurnItem: async (_request, signal) => {
+          signalA3 = signal;
+          return deferredA3.promise;
+        },
+      });
+      const copyB3 = coordinatorB.copy({
+        row: rowBSync,
+        fetchedItem: null,
+        isRead: false,
+        onCopy: onCopyB,
+        fetchTurnItem: vi.fn(async () => null),
+      });
+      expect(signalA3?.aborted).toBe(true);
+      expect(clipboard).toBe(rowBSync.getCopyText());
+      await copyB3;
+
+      deferredA3.resolve(fullA);
+      await copyA3;
+      expect(onCopyA).not.toHaveBeenCalled();
+      expect(onCopyB).toHaveBeenCalledTimes(3);
+      expect(clipboard).toBe(rowBSync.getCopyText());
+    } finally {
+      unsubA();
+      unsubB();
+    }
+  });
 });

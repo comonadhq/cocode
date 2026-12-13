@@ -4306,3 +4306,121 @@ it.effect(
       Effect.scoped,
     ),
 );
+
+it.effect(
+  "[control:sync-fix-48506-delta] settled reasoning keeps its final chunk as a delta before compaction, live and on replay",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = DateTime.makeUnsafe("2026-10-13T00:00:00.000Z");
+      const later = DateTime.makeUnsafe("2026-10-13T00:00:01.000Z");
+      const threadId = ThreadId.make("thread:reasoning-compact-delta");
+      const itemId = TurnItemId.make("item:reasoning-compact-delta");
+
+      const streamedText = "Reasoning step that keeps going. ".repeat(10);
+      const reasoning = (text: string, streaming: boolean, updatedAt: DateTime.Utc) => ({
+        id: itemId,
+        type: "reasoning" as const,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: streaming ? ("running" as const) : ("completed" as const),
+        title: null,
+        startedAt: now,
+        completedAt: streaming ? null : updatedAt,
+        updatedAt,
+        text,
+        streaming,
+      });
+      const events = [
+        { occurredAt: now, payload: reasoning(streamedText, true, now) },
+        { occurredAt: later, payload: reasoning(`${streamedText}Final tail.`, false, later) },
+      ];
+      const subscribe = (
+        live: ReadonlyArray<OrchestrationV2StoredEvent>,
+        acceptTextDeltas = true,
+      ) =>
+        subscribeOrchestrationV2Thread({
+          threadId,
+          afterSequence: 0,
+          acceptDedupedBodies: true,
+          acceptTextDeltas,
+          acceptCompactItemBodies: true,
+        }).pipe(
+          Effect.flatMap(Stream.runCollect),
+          Effect.map((items) => Array.from(items)),
+          Effect.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              ensureLegacyTranscript: () => Effect.void,
+              streamStoredEventsFrom: () => Stream.fromIterable(live),
+            }),
+          ),
+        );
+      const finalDelta = (sequence: number) => ({
+        kind: "text-delta" as const,
+        sequence,
+        target: "turn-item" as const,
+        id: itemId,
+        offset: streamedText.length,
+        chunk: "Final tail.",
+        occurredAt: later,
+        done: true as const,
+      });
+
+      const liveItems = yield* subscribe(
+        events.map((event, index) => ({
+          sequence: index + 1,
+          commandId: null,
+          event: {
+            id: EventId.make(`reasoning-delta:${index}`),
+            threadId,
+            type: "turn-item.updated" as const,
+            ...event,
+          },
+        })),
+      );
+      assert.deepEqual(liveItems.at(-1), finalDelta(2));
+
+      let lastSequence = 0;
+      for (const [version, event] of events.entries()) {
+        const [row] = yield* sql<{ sequence: number }>`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`reasoning-replay:${version}`}, 'thread', ${threadId}, ${version}, 'turn-item.updated',
+          ${DateTime.formatIso(event.occurredAt)}, 'server',
+          ${JSON.stringify(event.payload)}, '{}', 2
+        ) RETURNING sequence
+      `;
+        if (!row) throw new Error("Missing event sequence");
+        lastSequence = row.sequence;
+      }
+      const replayItems = yield* subscribe([]);
+      assert.deepEqual(replayItems.at(-1), finalDelta(lastSequence));
+      const records = yield* subscribe([], false);
+      const final = records.at(-1);
+      if (
+        final?.kind !== "event" ||
+        final.event.type !== "turn-item.updated" ||
+        final.event.payload.type !== "reasoning"
+      )
+        throw new Error("Missing settled reasoning");
+      assert.isTrue(final.event.payload.textOmitted);
+      assert.equal(final.event.payload.status, "completed");
+      const first = records.at(0);
+      if (
+        first?.kind !== "event" ||
+        first.event.type !== "turn-item.updated" ||
+        first.event.payload.type !== "reasoning"
+      )
+        throw new Error("Missing running reasoning");
+      assert.equal(first.event.payload.text, streamedText);
+      assert.equal(first.event.payload.status, "running");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);

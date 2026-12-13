@@ -1,3 +1,4 @@
+import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
 import { decodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -192,6 +193,8 @@ function codeBlockElement(
   if (renderer.kind === "math") {
     return block.isComplete ? (
       <EnrichedMarkdownText
+        onCopyPress={notifyClipboardWriteStart}
+        onSelectionCopy={notifyClipboardWriteStart}
         // A blank line would end the paragraph, and so the math, early.
         markdown={`$$\n${block.code.replace(/\n\s*\n/g, "\n").trim()}\n$$`}
         markdownStyle={markdownStyle}
@@ -408,6 +411,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         }}
       >
         <EnrichedMarkdownText
+          onCopyPress={notifyClipboardWriteStart}
+          onSelectionCopy={notifyClipboardWriteStart}
           markdown={markdown}
           markdownStyle={markdownStyle}
           writingDirection={props.writingDirection}
