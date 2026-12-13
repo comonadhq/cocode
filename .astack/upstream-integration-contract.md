@@ -1145,3 +1145,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52884] Preserve thread IDs for project MCP servers.
 
 [criterion:SYNC-FIX-53783] Record model changes from the Codex resume response.
+
+[criterion:SYNC-FIX-52509] Keep active Codex goals across a restart and release stopped loads.

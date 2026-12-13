@@ -10066,8 +10066,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }),
   );
 
-  it.effect.each([false, true])(
-    "restarts a continuation that failed before its prompt, unless stopped (%s)",
+  it.effect.each([false, true, "retry"] as const)(
+    "[control:sync-fix-52509-stop] releases the restart load on Stop (%s)",
     (stopped) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -10144,19 +10144,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             },
           ],
         });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "agent",
-          creationSource: "server",
-          commandId: CommandId.make(`${threadId}:message:continuation`),
-          threadId,
-          messageId: messageId("continuation"),
-          text: "Continue where you left off.",
-          attachments: [],
-          modelSelection,
-          dispatchMode: { type: "start_immediately" },
-          restartContinuationOfRunId: cut.id,
-        });
+        const continueRun = (key: string, restartContinuationOfRunId: RunId) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: CommandId.make(`${threadId}:message:${key}`),
+            threadId,
+            messageId: messageId(key),
+            text: "Continue where you left off.",
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "start_immediately" },
+            restartContinuationOfRunId,
+          });
+        yield* continueRun("continuation", cut.id);
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "user",
@@ -10172,6 +10174,73 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const continuation = (yield* runFor("continuation"))!;
         assert.isNotNull(continuation.rootNodeId);
         const queued = (yield* runFor("queued"))!;
+        const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+        const providerThread = providerThreads.find(
+          (candidate) => candidate.id === continuation.providerThreadId,
+        );
+        if (providerThread === undefined) throw new Error("Missing provider thread");
+        const providerSessionId = ProviderSessionId.make(threadId + ":session");
+        const loadedAt = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:provider-thread`),
+              type: "provider-thread.updated",
+              threadId,
+              driver: providerThread.driver,
+              providerInstanceId: providerThread.providerInstanceId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...providerThread,
+                providerSessionId,
+              },
+            },
+          ],
+        });
+        const endedLoads: Array<RunId> = [];
+        let loadRunId: RunId | undefined = continuation.id;
+        const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const sessionSpy = vi.spyOn(sessions, "get").mockReturnValue(
+          Effect.succeedSome({
+            instanceId: modelSelection.instanceId,
+            driver,
+            providerSessionId,
+            providerSession: {
+              id: providerSessionId,
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: loadedAt,
+              updatedAt: loadedAt,
+              lastError: null,
+            },
+            events: Stream.never,
+            ensureThread: () => Effect.die("unexpected ensureThread"),
+            resumeThread: () => Effect.die("unexpected resumeThread"),
+            startTurn: () => Effect.die("unexpected startTurn"),
+            steerTurn: () => Effect.die("unexpected steerTurn"),
+            interruptTurn: () => Effect.void,
+            respondToRuntimeRequest: () => Effect.die("unexpected runtime request"),
+            readThreadSnapshot: () => Effect.die("unexpected snapshot"),
+            rollbackThread: () => Effect.die("unexpected rollback"),
+            forkThread: () => Effect.die("unexpected fork"),
+            retryRestartLoad: ({ runId, retryRunId }) =>
+              Effect.sync(() => {
+                if (loadRunId === runId) loadRunId = retryRunId;
+              }),
+            endRestartLoad: ({ runId }) =>
+              Effect.sync(() => {
+                if (loadRunId === runId) {
+                  endedLoads.push(runId);
+                  loadRunId = undefined;
+                }
+              }),
+          } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
         // The failure holds the queue after the reactor scheduled any retry.
         const held = yield* eventSink
           .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
@@ -10235,6 +10304,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           sourceRunId: continuation.id,
           processLossCount: 2,
         });
+        assert.isEmpty(endedLoads, "the retry takes over the load");
+        if (stopped === "retry") yield* continueRun("retry", continuation.id);
+        const [retry = continuation] = yield* retriesOf;
         if (stopped) {
           yield* orchestrator.dispatch({
             type: "thread.stop",
@@ -10244,7 +10316,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         }
         yield* TestClock.adjust("61 seconds");
         yield* worker.drain();
-        assert.lengthOf(yield* retriesOf, stopped ? 0 : 1);
+        assert.deepEqual(endedLoads, stopped ? [retry.id] : []);
+        assert.lengthOf(yield* retriesOf, stopped === true ? 0 : 1);
       }),
   );
 
