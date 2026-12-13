@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Scheduler from "effect/Scheduler";
 
 import * as McpProviderSessions from "./McpProviderSessions.ts";
 
@@ -230,6 +231,21 @@ describe("McpProviderSessions approval requests", () => {
       // A request is taken from its own thread only.
       assert.isUndefined(yield* sessions.takeApprovalRequest(threadId, elsewhere));
     }).pipe(Effect.provide(McpProviderSessions.layer)),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-session] concurrent installation of the same session advances its result epoch once",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const config = makeSession("provider-session");
+        const epoch = yield* sessions.toolResultEpoch(threadId);
+        yield* Effect.all([sessions.set(config), sessions.set(config)], {
+          concurrency: "unbounded",
+        }).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1));
+        assert.strictEqual(yield* sessions.toolResultEpoch(threadId), epoch + 1);
+        assert.deepEqual(yield* sessions.read(threadId), config);
+      }).pipe(Effect.provide(McpProviderSessions.layer)),
   );
 
   it.effect("an answer does not outlive the thread's session", () =>

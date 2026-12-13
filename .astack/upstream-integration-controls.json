@@ -770,7 +770,8 @@
     "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
     "apps/server/src/auth/PairingGrantStore.test.ts",
     "apps/server/src/auth/McpOAuth.test.ts",
-    "apps/server/src/mcp/McpHttpServer.test.ts"
+    "apps/server/src/mcp/McpHttpServer.test.ts",
+    "packages/provider-core/src/server/McpProviderSessions.test.ts"
   ],
   "links": [
     {
@@ -5866,6 +5867,10 @@
     {
       "criterion": "SYNC-FIX-53062-BIND",
       "controls": ["sync-fix-53062-bind"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-SESSION",
+      "controls": ["sync-fix-53062-session"]
     }
   ]
 }

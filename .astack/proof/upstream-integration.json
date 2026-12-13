@@ -9686,6 +9686,14 @@
     {
       "path": "apps/server/src/mcp/McpHttpServer.test.ts",
       "obligation": "SYNC-FIX-53062-ASK"
+    },
+    {
+      "path": "packages/provider-core/src/server/McpProviderSessions.test.ts",
+      "obligation": "SYNC-FIX-53062-SESSION"
+    },
+    {
+      "path": "packages/provider-core/src/server/McpProviderSessions.ts",
+      "obligation": "SYNC-FIX-53062-SESSION"
     }
   ],
   "domain": {
@@ -10798,7 +10806,8 @@
         "SYNC-FIX-53062-RESOURCE",
         "SYNC-FIX-53062-LINKS",
         "SYNC-FIX-53062-ASK",
-        "SYNC-FIX-53062-BIND"
+        "SYNC-FIX-53062-BIND",
+        "SYNC-FIX-53062-SESSION"
       ]
     }
   },
