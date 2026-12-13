@@ -957,3 +957,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54163] Suggest the next whole local hour for a one-time task.
 
 [criterion:SYNC-FIX-49811] Group Antigravity usage windows by model family.
+
+[criterion:SYNC-FIX-51384] Learn Antigravity thinking options from live sessions.

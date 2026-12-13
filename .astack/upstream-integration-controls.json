@@ -2868,6 +2868,10 @@
         "sync-fix-49811-server",
         "post-140-antigravity-missing-sign-in"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51384",
+      "controls": ["sync-fix-51384", "sync-fix-51384-cache"]
     }
   ]
 }
