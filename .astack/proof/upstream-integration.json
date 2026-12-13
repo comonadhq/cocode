@@ -9054,6 +9054,14 @@
     {
       "path": "apps/web/src/components/chat/WorkLog.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2ItemInspector.logic.test.ts",
+      "obligation": "SYNC-FIX-53252"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2ItemInspector.logic.ts",
+      "obligation": "SYNC-FIX-53252"
     }
   ],
   "domain": {
@@ -10075,7 +10083,8 @@
         "SYNC-FIX-53292",
         "SYNC-FIX-53320",
         "SYNC-FIX-53460",
-        "SYNC-FIX-53631"
+        "SYNC-FIX-53631",
+        "SYNC-FIX-53252"
       ]
     }
   },

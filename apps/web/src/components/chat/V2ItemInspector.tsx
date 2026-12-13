@@ -27,7 +27,6 @@ import { cn } from "../../lib/utils";
 import { resolveDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
@@ -40,12 +39,14 @@ import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
 import {
+  fileChangeInspectorPath,
   fileReadNotFoundText,
   fileSearchInspectorShowsPattern,
   formatFileChangeLine,
 } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
+  readonly rowLabel?: string | undefined;
   readonly onInitialOutputReady?: (() => void) | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
@@ -338,6 +339,17 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     streamsOutput,
   );
   const item = fetched.item;
+  const fileChangePath =
+    item.type === "file_change"
+      ? fileChangeInspectorPath(
+          item.fileName,
+          props.workspaceRoot,
+          props.rowLabel,
+          item.additions !== undefined ||
+            item.deletions !== undefined ||
+            props.onOpenToolDiff !== undefined,
+        )
+      : null;
   const outputState = fetched.output;
   useInitialOutputReady(streamsOutput || outputState.pending, props.onInitialOutputReady);
   return (
@@ -386,9 +398,11 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "file_change" ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-muted-foreground">
-              {formatWorkspaceRelativePath(item.fileName, props.workspaceRoot)}
-            </span>
+            {fileChangePath !== null ? (
+              <span className="font-mono wrap-anywhere text-muted-foreground">
+                {fileChangePath}
+              </span>
+            ) : null}
             {item.additions !== undefined || item.deletions !== undefined ? (
               <span
                 role="group"

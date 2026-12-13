@@ -501,6 +501,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
   ) : null;
   const item = workEntry.projectedItem?.item;
+  const opensFileName = expanded && item?.type === "file_change";
   const showsPlainToolOutput =
     plainOutput !== undefined &&
     item !== undefined &&
@@ -570,7 +571,27 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       data-work-entry-id={workEntry.id}
       data-v2-item-type={workEntry.projectedItem?.item.type}
       data-v2-item-visibility={workEntry.projectedItem?.visibility}
-      onClick={canExpandProjectedItem ? toggleExpanded : undefined}
+      onClick={
+        canExpandProjectedItem
+          ? (event) => {
+              const view = event.currentTarget.ownerDocument.defaultView;
+              const selection = opensFileName ? view?.getSelection() : null;
+              if (
+                view &&
+                selection &&
+                !selection.isCollapsed &&
+                labelRef.current?.contains(selection.anchorNode) &&
+                event.target instanceof view.Node &&
+                selection.containsNode(event.target, true)
+              ) {
+                event.stopPropagation();
+                return;
+              }
+              toggleExpanded();
+            }
+          : undefined
+      }
+      wrapLabel={opensFileName}
       toggle={rowToggleProps}
       icon={
         <span
@@ -593,7 +614,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               ref={labelRef}
               className={cn(
                 answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
-                "truncate",
+                opensFileName ? "whitespace-pre-wrap wrap-anywhere select-text!" : "truncate",
                 headingClass,
               )}
             >
@@ -677,6 +698,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               className={cn(
                 "flex size-4 shrink-0 items-center justify-center",
+                opensFileName && "mt-1",
                 !expanded &&
                   "opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
               )}
@@ -721,6 +743,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           {workEntry.projectedItem && plainOutput === undefined ? (
             <V2ItemInspector
               onInitialOutputReady={onInitialOutputReady}
+              rowLabel={previewText}
               projectedItem={workEntry.projectedItem}
               environmentId={ctx.activeThreadEnvironmentId}
               cwd={ctx.markdownCwd}
