@@ -1259,3 +1259,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51510] Resolve thread title links before Chinese and Japanese punctuation.
 
 [criterion:SYNC-FIX-51602] Show PDM, Swift and Terraform lockfiles after source files.
+
+[criterion:SYNC-FIX-50787] Wait for the tasks of the requested run and its restarts.

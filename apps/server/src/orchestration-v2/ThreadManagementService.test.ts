@@ -407,7 +407,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
   }),
 );
 
-it.effect("[control:sync-fix-50237-wait] a wait follows only its own task results", () =>
+it.effect("[control:sync-fix-50237-wait] [control:sync-fix-50787-wait] waits for own tasks", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:thread-management:wait-delegated");
     const threadId = ThreadId.make("thread:thread-management:wait-delegated");
@@ -428,7 +428,14 @@ it.effect("[control:sync-fix-50237-wait] a wait follows only its own task result
     const laterId = RunId.make("run:thread-management:unrelated");
     const laterWakeId = RunId.make("run:thread-management:unrelated-wake");
     let runs = [run(runId, 1, "completed", 1)];
-    let subagents = [{ status: "running" }];
+    let subagents = [{ runId, status: "running" }];
+    const monitorId = RunId.make("run:thread-management:monitor");
+    let monitorPending = false;
+    const notice = {
+      runId: monitorId,
+      role: "user",
+      notification: { source: { kind: "monitor" }, outcome: "updated" },
+    };
     const stored = (sequence: number, event: object) =>
       ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
@@ -436,7 +443,8 @@ it.effect("[control:sync-fix-50237-wait] a wait follows only its own task result
       Layer.provide(
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: () => Effect.succeed(false),
+          restartContinuationPending: (run) =>
+            Effect.succeed(monitorPending && run.id === monitorId),
           delegatedTaskResultPending: () => Effect.succeed(false),
           streamStoredEventsFrom: (input) =>
             input?.eventType === "subagent.updated"
@@ -453,8 +461,9 @@ it.effect("[control:sync-fix-50237-wait] a wait follows only its own task result
                   runs,
                   messages:
                     filter?.messageRunIds === undefined
-                      ? []
+                      ? [notice]
                       : [
+                          notice,
                           { role: "user", runId: laterId, createdBy: "agent" },
                           {
                             role: "user",
@@ -499,7 +508,7 @@ it.effect("[control:sync-fix-50237-wait] a wait follows only its own task result
     // A wait that returns early fails below instead of hanging here.
     yield* Effect.raceFirst(Deferred.await(subscribed), Fiber.await(fiber));
     // The task finishes; its delivery wakes the thread, whose next run answers.
-    subagents = [{ status: "completed" }];
+    subagents = [{ runId, status: "completed" }];
     runs = [...runs, run(wakeRunId, 2, "completed", 3)];
     yield* Queue.offer(events, stored(1, { type: "subagent.updated", payload: {} }));
     const result = yield* Fiber.join(fiber);
@@ -516,6 +525,28 @@ it.effect("[control:sync-fix-50237-wait] a wait follows only its own task result
     expect((yield* service.waitForThread({ ...wait, runId: laterId })).resultRun?.id).toBe(
       laterWakeId,
     );
+    const timedWait = Effect.fn("test.timedWait")(function* (id: RunId) {
+      const pending = yield* service.waitForThread({ ...wait, runId: id }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      return yield* Fiber.join(pending);
+    });
+    subagents = [{ runId, status: "running" }];
+    runs.push(run(monitorId, 5, "completed", 6));
+    monitorPending = true;
+    expect((yield* timedWait(laterId)).timedOut).toBe(true);
+    monitorPending = false;
+    expect(yield* timedWait(laterId)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: laterWakeId },
+    });
+    const restartedId = RunId.make("run:thread-management:continued");
+    runs.push({ ...run(restartedId, 6, "completed", 7), restartContinuationOfRunId: runId });
+    expect((yield* timedWait(restartedId)).timedOut).toBe(true);
+    subagents = [{ runId, status: "completed" }];
+    expect(yield* timedWait(restartedId)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: restartedId },
+    });
   }),
 );
 

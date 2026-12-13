@@ -46,6 +46,7 @@ import {
 } from "@cocode/contracts";
 import { delegatedTaskProgress } from "@cocode/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
+import { runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@cocode/shared/threadTranscript";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import * as Clock from "effect/Clock";
@@ -1203,6 +1204,20 @@ const make = Effect.gen(function* () {
             })).messages;
       const messagesByRun = Map.groupBy(laterMessages, (message) => message.runId);
       const dropped = new Set<RunId>();
+      if (input.runId !== undefined) {
+        const runsById = new Map(all.runs.map((run) => [run.id, run]));
+        const continued = new Set<RunId>();
+        for (
+          let ancestor = selectedRun.restartContinuationOfRunId;
+          ancestor !== undefined && !continued.has(ancestor);
+          ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
+        ) {
+          continued.add(ancestor);
+        }
+        for (const run of all.runs) {
+          if (run.ordinal < selectedRun.ordinal && !continued.has(run.id)) dropped.add(run.id);
+        }
+      }
       for (const run of laterRuns) {
         if (run.restartContinuationOfRunId !== undefined) {
           if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
@@ -1241,13 +1256,17 @@ const make = Effect.gen(function* () {
       }
       if (progress.state !== "result_available" || progress.resultRun === undefined)
         return undefined;
+      const resultRun = progress.resultRun;
       const pending =
         dropped.size === 0
           ? yield* orchestrator
               .delegatedTaskResultPending(input.threadId)
               .pipe(Effect.mapError(loadError))
-          : yield* orchestrator.restartContinuationPending(progress.resultRun);
-      return pending ? undefined : progress.resultRun;
+          : (yield* Effect.forEach(
+              records.runs.filter((run) => run.id === resultRun.id || runRanAfter(run, resultRun)),
+              orchestrator.restartContinuationPending,
+            )).includes(true);
+      return pending ? undefined : resultRun;
     });
     const evaluate = Effect.fn("orchestrationV2.threadManagement.evaluate")(function* (
       runs: ReadonlyArray<OrchestrationV2Run>,

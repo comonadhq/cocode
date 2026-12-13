@@ -511,7 +511,8 @@
     "apps/server/src/serverRuntimeStartup.test.ts",
     "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
     "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
-    "packages/client-runtime/src/diffFileOrder.test.ts"
+    "packages/client-runtime/src/diffFileOrder.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts"
   ],
   "links": [
     {
@@ -3606,6 +3607,10 @@
     {
       "criterion": "SYNC-FIX-51602",
       "controls": ["sync-fix-51602"]
+    },
+    {
+      "criterion": "SYNC-FIX-50787",
+      "controls": ["sync-fix-50787-wait", "sync-fix-50787"]
     }
   ]
 }

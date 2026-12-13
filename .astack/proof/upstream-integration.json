@@ -6994,6 +6994,10 @@
     {
       "path": "packages/client-runtime/src/diffFileOrder.ts",
       "obligation": "SYNC-FIX-51602"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+      "obligation": "SYNC-FIX-50787"
     }
   ],
   "domain": {
@@ -7669,7 +7673,8 @@
         "SYNC-FIX-51904",
         "SYNC-FIX-52950",
         "SYNC-FIX-51510",
-        "SYNC-FIX-51602"
+        "SYNC-FIX-51602",
+        "SYNC-FIX-50787"
       ]
     }
   },
