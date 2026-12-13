@@ -395,7 +395,8 @@
     "packages/shared/src/composerContextLegacy.test.ts",
     "apps/web/src/components/device/DevicePanel.browser.test.tsx",
     "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts",
-    "apps/web/src/components/ui/tooltip.browser.test.tsx"
+    "apps/web/src/components/ui/tooltip.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestStackLayerContent.browser.test.tsx"
   ],
   "links": [
     {
@@ -2402,6 +2403,10 @@
     {
       "criterion": "SYNC-FIX-53233",
       "controls": ["sync-fix-53233"]
+    },
+    {
+      "criterion": "SYNC-FIX-53984",
+      "controls": ["sync-fix-53984"]
     }
   ]
 }
