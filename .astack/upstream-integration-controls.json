@@ -1751,6 +1751,10 @@
     {
       "criterion": "SYNC-PROMOTE-FILES",
       "controls": ["sync-promote-files"]
+    },
+    {
+      "criterion": "SYNC-DRAFT-HYDRATION",
+      "controls": ["sync-draft-hydration"]
     }
   ]
 }

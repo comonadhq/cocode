@@ -487,3 +487,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PROMOTE-PREVIEWS] Release displaced image previews when a draft becomes a thread.
 
 [criterion:SYNC-PROMOTE-FILES] Remove uploads from other hosts when a draft becomes a thread.
+
+[criterion:SYNC-DRAFT-HYDRATION] Remove images that fail to load from saved drafts.

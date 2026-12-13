@@ -5583,7 +5583,8 @@
         "SYNC-BLOCKED-STORES",
         "SYNC-DRAFT-MERGE-READ",
         "SYNC-PROMOTE-PREVIEWS",
-        "SYNC-PROMOTE-FILES"
+        "SYNC-PROMOTE-FILES",
+        "SYNC-DRAFT-HYDRATION"
       ]
     }
   },

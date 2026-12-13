@@ -2716,23 +2716,28 @@ function hydratePersistedComposerImageAttachment(
 export function hydrateImagesFromPersisted(
   attachments: ReadonlyArray<PersistedComposerImageAttachment>,
 ): ComposerImageAttachment[] {
-  return attachments.flatMap((attachment) => {
-    const file = hydratePersistedComposerImageAttachment(attachment);
-    if (!file) return [];
+  return hydrateDraftImages(attachments).images;
+}
 
-    return [
-      {
-        type: "image" as const,
-        id: attachment.id,
-        name: attachment.name,
-        mimeType: attachment.mimeType,
-        sizeBytes: attachment.sizeBytes,
-        previewUrl: attachment.dataUrl,
-        file,
-        ...(attachment.source ? { source: attachment.source } : {}),
-      } satisfies ComposerImageAttachment,
-    ];
-  });
+function hydrateDraftImages(attachments: ReadonlyArray<PersistedComposerImageAttachment>) {
+  const images: ComposerImageAttachment[] = [];
+  const persistedAttachments: PersistedComposerImageAttachment[] = [];
+  for (const attachment of attachments) {
+    const file = hydratePersistedComposerImageAttachment(attachment);
+    if (!file) continue;
+    persistedAttachments.push(attachment);
+    images.push({
+      type: "image",
+      id: attachment.id,
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      previewUrl: attachment.dataUrl,
+      file,
+      ...(attachment.source ? { source: attachment.source } : {}),
+    });
+  }
+  return { images, persistedAttachments };
 }
 
 function toHydratedThreadDraft(
@@ -2763,10 +2768,9 @@ function toHydratedThreadDraft(
       ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
       ...files.map(fileContextReference),
     ]),
-    images: hydrateImagesFromPersisted(persistedDraft.attachments),
+    ...hydrateDraftImages(persistedDraft.attachments),
     files,
     nonPersistedImageIds: [],
-    persistedAttachments: [...persistedDraft.attachments],
     terminalContexts:
       persistedDraft.terminalContexts?.map((context) => ({
         ...context,

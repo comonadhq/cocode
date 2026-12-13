@@ -232,6 +232,28 @@ describe("composerDraftStore addImages", () => {
     expect(revokeSpy.mock.calls).toEqual([["blob:stale"]]);
   });
 
+  it("[control:sync-draft-hydration] drops undecodable images from the next saved draft", () => {
+    const key = scopedThreadKey(threadRef);
+    const valid = {
+      id: "valid",
+      name: "ok.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      dataUrl: "data:image/png;base64,QQ==",
+    };
+    const invalid = { ...valid, id: "invalid", dataUrl: "data:image/png;base64,?" };
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    if (!merge) throw new Error("Draft merge missing");
+    const hydrated = merge(
+      { draftsByThreadKey: { [key]: { prompt: "Hi", attachments: [valid, invalid] } } },
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(hydrated.draftsByThreadKey[key]?.images.map((image) => image.id)).toEqual(["valid"]);
+    expect(partializeComposerDraftStoreState(hydrated).draftsByThreadKey[key]?.attachments).toEqual(
+      [valid],
+    );
+  });
+
   it("deduplicates byte-identical images across calls and keeps distinct bytes", () => {
     const persisted = (id: string, fill: number) => ({
       id,
