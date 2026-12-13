@@ -652,7 +652,8 @@
     "apps/web/src/editorPreferences.test.ts",
     "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
     "apps/web/src/proposedPlan.test.ts",
-    "apps/web/src/themePalette.test.ts"
+    "apps/web/src/themePalette.test.ts",
+    "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx"
   ],
   "links": [
     {
@@ -4830,6 +4831,10 @@
         "int-wallpaper-saved-theme",
         "s4-focus-palette-contrast"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52027",
+      "controls": ["sync-fix-52027"]
     }
   ]
 }
