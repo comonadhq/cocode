@@ -3668,15 +3668,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // A launch without a message prepares its worktree with no run to queue behind. A message
   // waits for it, outside the thread lock the bind needs, rather than start in the checkout.
-  const awaitLaunchWorktree = Effect.fn("Orchestrator.awaitLaunchWorktree")(
-    function* (threadId: ThreadId) {
-      if (!(yield* worktreeSetupTracker.workspaceIsHeld(threadId))) return;
-      const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
+  const awaitLaunchWorktree = Effect.fn("Orchestrator.awaitLaunchWorktree")(function* (
+    command: Extract<DispatchCommand, { readonly type: "message.dispatch" }>,
+  ) {
+    const threadId = command.threadId;
+    const projectionError = (cause: unknown) =>
+      new OrchestratorProjectionError({ threadId, cause });
+    if (yield* worktreeSetupTracker.workspaceIsHeld(threadId)) {
+      const { thread, runs } = yield* projectionStore
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(Effect.mapError(projectionError));
       if (thread.worktreePath !== null || runs.some(isActiveRun)) return;
       yield* worktreeSetupTracker.awaitWorkspaceRelease(threadId);
-    },
-    (effect) => Effect.ignore(effect),
-  );
+    }
+    const failure = yield* worktreeSetupTracker.workspaceFailure(threadId);
+    if (failure === null) return;
+    const thread = yield* projectionStore
+      .getThread(threadId)
+      .pipe(Effect.mapError(projectionError));
+    if (thread.worktreePath !== null) return;
+    return yield* new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. ${failure}`,
+    });
+  });
 
   const requeueUnreadSteers = Effect.fn("Orchestrator.requeueUnreadSteers")(function* (
     threadId: ThreadId,
@@ -17967,7 +17983,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.dispatchMode.type === "start_immediately" ||
         command.dispatchMode.type === "queue_after_active")
     ) {
-      yield* awaitLaunchWorktree(command.threadId);
+      yield* awaitLaunchWorktree(command);
     }
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),

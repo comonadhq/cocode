@@ -1061,3 +1061,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53965] Show resumed native child activity until work ends.
 
 [criterion:SYNC-FIX-54052] Capture the checkpoint when a turn fails.
+
+[criterion:SYNC-FIX-53369] Reject later messages after an empty worktree launch fails.

@@ -1926,6 +1926,60 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "[control:sync-fix-53369] rejects a message in the project root after an empty worktree launch fails",
+  () => {
+    const harness = makeHarness({
+      createWorktree: (input) =>
+        Effect.fail(
+          new GitCommandError({
+            operation: "GitVcsDriver.createWorktree",
+            command: "git worktree add",
+            cwd: input.cwd,
+            detail: "fatal: could not create work tree dir",
+            exitCode: 128,
+          }),
+        ),
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:empty-worktree-failure",
+          thread: "thread:launch:empty-worktree-failure",
+          workspace: { type: "worktree", baseRef: "main", branch: "feature/failed" },
+        }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* tracker.awaitWorkspaceRelease(threadId);
+      const sent = yield* Effect.exit(
+        threads.sendToThread({
+          commandId: CommandId.make("command:send:empty-worktree-failure"),
+          projectId,
+          threadId,
+          messageId: MessageId.make("message:empty-worktree-failure"),
+          text: "Work on the feature",
+          attachments: [],
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "mcp",
+        }),
+      );
+      assert.isTrue(Exit.isFailure(sent));
+      if (Exit.isFailure(sent)) {
+        assert.include(Cause.pretty(sent.cause), "could not create work tree dir");
+      }
+      const { thread, runs, messages } = yield* threads.getThreadProjection(threadId);
+      assert.isNull(thread.worktreePath);
+      assert.deepEqual(runs, []);
+      assert.deepEqual(messages, []);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
 it.effect("replays a server-allocated launch", () =>
   Effect.gen(function* () {
     const setupEntered = yield* Deferred.make<void>();

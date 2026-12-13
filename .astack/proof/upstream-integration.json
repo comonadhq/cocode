@@ -6554,6 +6554,10 @@
     {
       "path": "apps/server/src/orchestration-v2/CheckpointCaptureService.ts",
       "obligation": "SYNC-FIX-54052"
+    },
+    {
+      "path": "apps/server/src/project/WorktreeSetupTracker.ts",
+      "obligation": "SYNC-FIX-53369"
     }
   ],
   "domain": {
@@ -7130,7 +7134,8 @@
         "SYNC-FIX-51835",
         "SYNC-FIX-53953",
         "SYNC-FIX-53965",
-        "SYNC-FIX-54052"
+        "SYNC-FIX-54052",
+        "SYNC-FIX-53369"
       ]
     }
   },
