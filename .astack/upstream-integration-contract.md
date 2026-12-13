@@ -807,3 +807,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52911] Keep delegated Pi sessions alive for completion wakes.
 
 [criterion:SYNC-FIX-53371] Use session hook handling for Pi model changes.
+
+[criterion:SYNC-FIX-48039] Discover effort levels on other Antigravity models.

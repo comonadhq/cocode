@@ -19,6 +19,8 @@ import { beginAcpMockPrompt } from "./acpMockCancellationState.ts";
 const requestLogPath = process.env.COCODE_ACP_REQUEST_LOG_PATH;
 const antigravityProfile = process.env.COCODE_ACP_ANTIGRAVITY === "1";
 const antigravityThoughtLevel = process.env.COCODE_ACP_ANTIGRAVITY_THOUGHT_LEVEL === "1";
+const antigravityDefaultWithoutThoughtLevel =
+  process.env.COCODE_ACP_ANTIGRAVITY_DEFAULT_WITHOUT_THOUGHT_LEVEL === "1";
 const antigravityResumeThoughtLevel = process.env.COCODE_ACP_RESUME_THOUGHT_LEVEL;
 const loadOmitsConfigOptions = process.env.COCODE_ACP_LOAD_OMITS_CONFIG_OPTIONS === "1";
 let omitFirstResumeConfig = process.env.COCODE_ACP_OMIT_FIRST_RESUME_CONFIG === "1";
@@ -176,6 +178,9 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
     return [];
   }
   if (antigravityProfile) {
+    const hasThoughtLevel =
+      antigravityThoughtLevel &&
+      (!antigravityDefaultWithoutThoughtLevel || currentModelId !== "gemini-test-low");
     return [
       {
         configId: "model",
@@ -193,7 +198,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
         currentValue: currentModeId,
         options: availableModes.map((mode) => ({ value: mode.id, name: mode.name })),
       },
-      ...(antigravityThoughtLevel
+      ...(hasThoughtLevel
         ? [
             {
               configId: "thought_level",
