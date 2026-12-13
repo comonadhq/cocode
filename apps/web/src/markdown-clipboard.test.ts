@@ -203,6 +203,15 @@ describe("serializeRenderedMarkdownFragment", () => {
     expect(textOf(paragraph)).toBe(`CORS allows ${url}* only`);
   });
 
+  it("[control:sync-fix-53285] keeps a file chip after punctuation as a link", () => {
+    const container = new FakeElement("DIV").append(
+      new FakeText("Read!"),
+      new FakeElement("SPAN", [], { "data-markdown-copy": "[source](./source.ts)" }),
+    );
+    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+    expect(elementsOf(paragraph).map((child) => child.tagName)).toEqual(["a"]);
+    expect(textOf(paragraph)).toBe("Read!source");
+  });
   it("keeps a multi-line code selection plain instead of inline-wrapping it", () => {
     const code = new FakeElement("CODE").append(new FakeText("first line\nsecond line"));
     const container = new FakeElement("DIV").append(code);
