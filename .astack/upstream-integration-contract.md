@@ -1157,3 +1157,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51193] Hide stale offline pull requests after a live repository answer.
 
 [criterion:SYNC-FIX-51371] Read quoted attributes in Markdown fold titles.
+
+[criterion:SYNC-FIX-51386] Choose an installed provider for an unused startup thread.

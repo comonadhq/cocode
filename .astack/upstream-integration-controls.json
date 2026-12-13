@@ -475,7 +475,8 @@
     "apps/server/src/cloud/bootService.test.ts",
     "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
     "apps/mobile/src/features/pull-requests/pullRequestList.test.ts",
-    "apps/mobile/src/lib/markdownDetails.test.ts"
+    "apps/mobile/src/lib/markdownDetails.test.ts",
+    "apps/mobile/src/state/thread-task-permissions.test.ts"
   ],
   "links": [
     {
@@ -3344,6 +3345,15 @@
     {
       "criterion": "SYNC-FIX-51371",
       "controls": ["sync-fix-51371"]
+    },
+    {
+      "criterion": "SYNC-FIX-51386",
+      "controls": [
+        "quality-mobile-compact",
+        "sync-fix-51386",
+        "int-answer-annotation-file",
+        "int-question-mobile-files"
+      ]
     }
   ]
 }

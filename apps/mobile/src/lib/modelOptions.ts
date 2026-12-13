@@ -22,6 +22,7 @@ import {
   getProviderOptionDescriptors,
 } from "@cocode/shared/model";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
+import { resolveUnstartedThreadModelSelection } from "@cocode/client-runtime/state/unstarted-thread-model";
 import { resolveProvidersForCwd } from "@cocode/client-runtime/providerSkills";
 
 export type ModelOption = {
@@ -287,6 +288,22 @@ export function resolveNewTaskModelSelection(input: {
     input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
     input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
     null
+  );
+}
+
+export function resolveThreadModelSelection(
+  config: CoCodeServerConfig | null | undefined,
+  thread: Parameters<typeof resolveUnstartedThreadModelSelection>[0] & {
+    readonly projectId: ProjectId;
+  },
+): ModelSelection {
+  return resolveUnstartedThreadModelSelection(thread, config?.providers ?? [], () =>
+    resolveNewTaskModelSelection({
+      draftSelection: null,
+      projectDefaultSelection: null,
+      stickySelection: null,
+      modelOptions: buildModelOptions(config, null, undefined, thread.projectId),
+    }),
   );
 }
 
