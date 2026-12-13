@@ -6978,6 +6978,14 @@
     {
       "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
       "obligation": "SYNC-FIX-52950"
+    },
+    {
+      "path": "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
+      "obligation": "SYNC-FIX-51510"
+    },
+    {
+      "path": "apps/server/src/textGeneration/ThreadTitleLinks.ts",
+      "obligation": "SYNC-FIX-51510"
     }
   ],
   "domain": {
@@ -7651,7 +7659,8 @@
         "SYNC-FIX-51212",
         "SYNC-FIX-51493",
         "SYNC-FIX-51904",
-        "SYNC-FIX-52950"
+        "SYNC-FIX-52950",
+        "SYNC-FIX-51510"
       ]
     }
   },

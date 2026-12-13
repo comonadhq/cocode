@@ -13,14 +13,14 @@ const encodeSubject = Schema.encodeSync(
 );
 
 it.effect(
-  "uses provider-selected links, deduplicates anchors, and bounds lookups and summaries",
+  "[control:sync-fix-51510] uses provider-selected links, deduplicates anchors, and bounds lookups and summaries",
   () =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const result = yield* resolveThreadTitleLinks({
         cwd: "/tmp/project",
         message:
-          "https://docs.test/guide **HTTPS://forge.test/change/1**: [hTtPs://forge.test/change/1] HTTPS://forge.test/change/1#discussion HTTPS://forge.test/change/1?view=full `hTtPs://forge.test/change/2` hTtPs://forge.test/change/2. https://forge.test/change/3",
+          "https://docs.test/guide **HTTPS://forge.test/change/1**: 看看 https://forge.test/change/1。 https://forge.test/change/1，然后 （https://forge.test/change/1） [hTtPs://forge.test/change/1] HTTPS://forge.test/change/1#discussion HTTPS://forge.test/change/1?view=full `hTtPs://forge.test/change/2` hTtPs://forge.test/change/2. https://forge.test/change/3",
       }).pipe(
         Effect.provide(
           layerRegistry({
@@ -50,25 +50,35 @@ it.effect(
     }),
 );
 
-it.effect("keeps lookup failure out of generation and skips unlinked messages", () =>
-  Effect.gen(function* () {
-    expect(yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "Fix pairing" })).toBeUndefined();
-    expect(
-      yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge.test/change/1" }),
-    ).toContain("unavailable");
-  }).pipe(
-    Effect.provide(
-      layerRegistry({
-        resolveLink: () =>
-          Effect.fail(
-            new SourceControlProviderError({
-              provider: SourceControlProviderKind.make("unknown"),
-              operation: "resolveLink",
-              cwd: "/tmp",
-              detail: "Unavailable",
-            }),
-          ),
-      }),
+it.effect(
+  "[control:sync-fix-51510-host] keeps lookup failure out of generation and skips unlinked messages",
+  () =>
+    Effect.gen(function* () {
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "Fix pairing" }),
+      ).toBeUndefined();
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge.test/change/1" }),
+      ).toContain("unavailable");
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge。test/change/1" }),
+      ).toBe("https://forge.test/change/1: unavailable");
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge。test\\change\\1" }),
+      ).toBe("https://forge.test/change/1: unavailable");
+    }).pipe(
+      Effect.provide(
+        layerRegistry({
+          resolveLink: () =>
+            Effect.fail(
+              new SourceControlProviderError({
+                provider: SourceControlProviderKind.make("unknown"),
+                operation: "resolveLink",
+                cwd: "/tmp",
+                detail: "Unavailable",
+              }),
+            ),
+        }),
+      ),
     ),
-  ),
 );
