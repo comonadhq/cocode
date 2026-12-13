@@ -805,3 +805,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52807] Replace Pi after a rejected session switch.
 
 [criterion:SYNC-FIX-52911] Keep delegated Pi sessions alive for completion wakes.
+
+[criterion:SYNC-FIX-53371] Use session hook handling for Pi model changes.

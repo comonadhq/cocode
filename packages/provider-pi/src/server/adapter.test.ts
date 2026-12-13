@@ -2216,6 +2216,58 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each(["select", "restore"] as const)(
+    "[control:sync-fix-53371] waits for model selection hooks on %s",
+    (operation) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        fake.queueState({
+          ...recordedIdleState(FAKE_SESSION_FILE),
+          model: { provider: "xai", id: "grok-4.6" },
+        });
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+
+        const restore = operation === "restore";
+        if (restore) {
+          yield* startTurn(runtime, providerThread, "anthropic/claude-sonnet");
+          yield* fake.takeRequest("prompt");
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+          yield* fake.emit({ type: "agent_settled" });
+          yield* takeEvent((event) => event.type === "turn.terminal");
+        }
+        fake.deferNextModelSelection();
+        const starting = yield* startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          "Hello pi",
+          modelSelection(restore ? "default" : "anthropic/claude-sonnet"),
+          restore ? 2 : 1,
+        ).pipe(Effect.exit, Effect.forkChild);
+        const modelRequest = yield* fake.takeRequest("set_model");
+        assert.equal(modelRequest["modelId"], restore ? "grok-4.6" : "claude-sonnet");
+        yield* TestClock.adjust(Duration.seconds(20));
+        yield* fake.emit({
+          type: "response",
+          id: modelRequest["id"],
+          command: "set_model",
+          success: true,
+          data: { provider: modelRequest["provider"], id: modelRequest["modelId"] },
+        });
+
+        const started = yield* Fiber.join(starting);
+        assert.equal(started._tag, "Success");
+        assert.equal((yield* fake.takeRequest("prompt"))["message"], "Hello pi");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true, "previous"] as const)(
     "resets applied thinking when returning to Pi default (failed first restore: %s)",
     (failFirstRestore) =>

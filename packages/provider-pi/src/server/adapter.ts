@@ -1032,6 +1032,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return null;
       };
 
+      const requestWithExtensionHooks = (record: PiRpcRecord) =>
+        request(record, PI_SESSION_TIMEOUT_MS);
+
       const lifecycleRequest = Effect.fn("PiAdapter.lifecycleRequest")(
         function* (record: PiRpcRecord, registration?: Deferred.Deferred<void>) {
           if (extensionStatusReset !== null)
@@ -1052,7 +1055,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               return yield* protocolError("Pi transport closed during status reset");
             yield* Deferred.await(reset.ready);
             if (registration !== undefined) registrationLifecycle = registration;
-            const result = yield* request(record, PI_SESSION_TIMEOUT_MS);
+            const result = yield* requestWithExtensionHooks(record);
             if (recordField(result, "cancelled") === true) {
               yield* sessionEventPermit.withPermits(1)(
                 Effect.gen(function* () {
@@ -3586,7 +3589,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           // Pi startup extensions can delay the first state reply.
           let stateData =
             resumeId != null || initialActivationPending
-              ? yield* request({ type: "get_state" }, PI_SESSION_TIMEOUT_MS)
+              ? yield* requestWithExtensionHooks({ type: "get_state" })
               : undefined;
           const liveSessionFile = recordString(stateData, "sessionFile");
           // Pi reloads extensions on switch_session.
@@ -3771,7 +3774,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         if (modelSelection.model === PI_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({ type: "set_model", ...baselineModel });
+            const restoredModel = yield* requestWithExtensionHooks({
+              type: "set_model",
+              ...baselineModel,
+            });
             appliedThinking = null;
             contextWindow = rememberModelContextWindow(restoredModel);
             appliedModel = null;
@@ -3802,7 +3808,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               `Pi model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request({
+          const selectedModel = yield* requestWithExtensionHooks({
             type: "set_model",
             provider: parsed.provider,
             modelId: parsed.modelId,
