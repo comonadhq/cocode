@@ -208,11 +208,17 @@ vi.mock("../state/projects", () => ({
   },
 }));
 vi.mock("../state/server", () => ({ serverEnvironment: {} }));
-vi.mock("../state/session", () => ({
-  readEnvironmentScope: () => true,
-  usePreparedConnection: () => ({ _tag: "Some", value: { httpBaseUrl: "https://example.com" } }),
-}));
-vi.mock("../state/atom-registry", () => ({ appAtomRegistry: {} }));
+vi.mock("../state/session", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const Option = await import("effect/Option");
+  const connection = Option.some({ httpBaseUrl: "https://example.com" });
+  const prepared = Atom.make(connection);
+  return {
+    readEnvironmentScope: () => true,
+    usePreparedConnection: () => connection,
+    environmentSession: { preparedConnectionValueAtom: () => prepared },
+  };
+});
 vi.mock("../state/threads", () => ({ environmentThreadShells: {}, threadEnvironment: {} }));
 vi.mock("../state/entities", () => ({
   useLiveThreadLinkLabels: (text: string) => text,
