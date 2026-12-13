@@ -4631,48 +4631,92 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("[control:sync-git-fetch-packs] bounds the packs left by background fetches", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "-u", "origin", initialBranch]);
-        const addPacks = Effect.forEach(
-          Array.from({ length: 51 }),
-          () =>
-            git(cwd, ["commit", "--allow-empty", "-m", "fetched"]).pipe(
-              Effect.andThen(git(cwd, ["repack", "-d", "-q"])),
-            ),
-          { discard: true },
-        );
-        const countPacks = git(cwd, ["count-objects", "-v"]).pipe(
-          Effect.map((stdout) => Number(stdout.match(/^packs: (\d+)$/m)?.[1])),
-        );
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const supportsRepack =
-          Number(gitMajor) > 2 || (Number(gitMajor) === 2 && Number(gitMinor) >= 41);
-        yield* addPacks;
-        const before = yield* countPacks;
-        assert.equal(before, 51);
-        yield* driver.statusDetailsRemote(cwd);
-        if (!supportsRepack) {
-          assert.equal(yield* countPacks, before);
-          return;
-        }
-        assert.isAtMost(yield* countPacks, 2);
+    it.effect(
+      "[control:sync-git-fetch-packs] [control:sync-fix-49955] bounds the packs left by background fetches",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* git(remote, ["init", "--bare"]);
+          yield* git(cwd, ["remote", "add", "origin", remote]);
+          yield* git(cwd, ["push", "-u", "origin", initialBranch]);
+          const addPacks = Effect.forEach(
+            Array.from({ length: 51 }),
+            () =>
+              git(cwd, ["commit", "--allow-empty", "-m", "fetched"]).pipe(
+                Effect.andThen(git(cwd, ["repack", "-d", "-q"])),
+              ),
+            { discard: true },
+          );
+          const countPacks = git(cwd, ["count-objects", "-v"]).pipe(
+            Effect.map((stdout) => Number(stdout.match(/^packs: (\d+)$/m)?.[1])),
+          );
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const repackStarted = yield* Deferred.make<void>();
+          const releaseRepack = yield* Deferred.make<void>();
+          const repackExits = yield* Queue.unbounded<number>();
+          const spawner = ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (
+                !ChildProcess.isStandardCommand(command) ||
+                !command.args.includes("--geometric=2")
+              ) {
+                return yield* delegate.spawn(command);
+              }
+              yield* Deferred.succeed(repackStarted, undefined);
+              yield* Deferred.await(releaseRepack);
+              const handle = yield* delegate.spawn(command);
+              return ChildProcessSpawner.makeHandle({
+                ...handle,
+                exitCode: handle.exitCode.pipe(
+                  Effect.tap((code) => Queue.offer(repackExits, code)),
+                ),
+              });
+            }),
+          );
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          );
 
-        yield* addPacks;
-        const crowded = yield* countPacks;
-        yield* TestClock.adjust("1 minute");
-        yield* driver.statusDetailsRemote(cwd);
-        assert.equal(yield* countPacks, crowded);
-        yield* TestClock.adjust("1 hour");
-        yield* driver.statusDetailsRemote(cwd);
-        assert.isAtMost(yield* countPacks, 2);
-        yield* git(cwd, ["fsck", "--strict"]);
-      }),
+          const supportsRepack =
+            Number(gitMajor) > 2 || (Number(gitMajor) === 2 && Number(gitMinor) >= 41);
+          yield* addPacks;
+          const before = yield* countPacks;
+          assert.equal(before, 51);
+          if (!supportsRepack) {
+            yield* driver.statusDetailsRemote(cwd);
+            assert.equal(yield* countPacks, before);
+            return;
+          }
+          const upstream = yield* git(cwd, [
+            "commit-tree",
+            "HEAD^{tree}",
+            "-p",
+            "HEAD",
+            "-m",
+            "upstream",
+          ]);
+          yield* git(cwd, ["push", "origin", `${upstream.trim()}:refs/heads/${initialBranch}`]);
+          yield* git(cwd, ["update-ref", `refs/remotes/origin/${initialBranch}`, "HEAD"]);
+          const status = yield* driver.statusDetailsRemote(cwd).pipe(Effect.forkChild);
+          yield* Deferred.await(repackStarted);
+          assert.equal((yield* Fiber.join(status)).behindCount, 1);
+          yield* Deferred.succeed(releaseRepack, undefined);
+          assert.equal(yield* Queue.take(repackExits), 0);
+          assert.isAtMost(yield* countPacks, 2);
+
+          yield* addPacks;
+          const crowded = yield* countPacks;
+          yield* TestClock.adjust("1 minute");
+          yield* driver.statusDetailsRemote(cwd);
+          assert.equal(yield* countPacks, crowded);
+          yield* TestClock.adjust("1 hour");
+          yield* driver.statusDetailsRemote(cwd);
+          assert.equal(yield* Queue.take(repackExits), 0);
+          assert.isAtMost(yield* countPacks, 2);
+          yield* git(cwd, ["fsck", "--strict"]);
+        }),
     );
 
     it.effect("leaves FETCH_HEAD to the user's own pulls in background upstream fetches", () =>

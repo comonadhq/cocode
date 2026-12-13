@@ -2024,12 +2024,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
   });
 
-  const repackFetchedObjectsWhenDue = Effect.fn("GitVcsDriver.repackFetchedObjectsWhenDue")(
+  const scheduleFetchedObjectsRepack = Effect.fn("GitVcsDriver.scheduleFetchedObjectsRepack")(
     function* (gitCommonDir: string) {
       const now = yield* Clock.currentTimeMillis;
       if (now < (fetchedObjectsRepackNotBefore.get(gitCommonDir) ?? now)) return;
       deferFetchedObjectsRepack(gitCommonDir, now, FETCHED_OBJECTS_REPACK_INTERVAL);
-      const repack = yield* repackFetchedObjects(gitCommonDir).pipe(
+      yield* repackFetchedObjects(gitCommonDir).pipe(
         fetchedObjectsRepacks.withPermits(1),
         Effect.catch((error) =>
           Effect.gen(function* () {
@@ -2043,7 +2043,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ),
         Effect.forkIn(serviceScope, { startImmediately: false, uninterruptible: false }),
       );
-      yield* Fiber.await(repack);
     },
   );
 
@@ -2206,9 +2205,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
       return;
     }
-    yield* repackFetchedObjectsWhenDue(gitCommonDir).pipe(
-      Effect.timeoutOption(STATUS_UPSTREAM_REFRESH_TIMEOUT),
-    );
+    yield* scheduleFetchedObjectsRepack(gitCommonDir);
   });
 
   const resolveGitCommonDirOutput = Effect.fn("resolveGitCommonDirOutput")(function* (
