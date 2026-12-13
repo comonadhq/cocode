@@ -1833,3 +1833,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53671] Match a quoted key to one pending question.
 
 [criterion:SYNC-FIX-52143] Bound thread waits and trim repeated details from thread reads.
+
+[criterion:SYNC-FIX-54111] Skip queued steering on a nested turn without a projection.

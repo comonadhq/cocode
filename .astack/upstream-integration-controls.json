@@ -5081,6 +5081,10 @@
         "sync-fix-52143",
         "sync-fix-52143-peer"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-54111",
+      "controls": ["sync-fix-54111"]
     }
   ]
 }
