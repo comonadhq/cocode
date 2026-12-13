@@ -103,6 +103,7 @@ import {
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
 
 import { ChatMarkdownAssetImage } from "../chat/ChatMarkdownMedia";
 import { DiffPanelLoadingState } from "../DiffPanelShell";
@@ -1499,7 +1500,10 @@ function PullRequestCodeTab({
               className="min-w-0 max-w-64 shrink-[999]"
               aria-label={`Diff scope: ${scopeLabel}`}
             >
-              <span className={cn("truncate", selectedCommit && "hidden @xl:inline")}>
+              <span
+                dir={textDirection(scopeLabel)}
+                className={cn("truncate", selectedCommit && "hidden @xl:inline")}
+              >
                 {scopeLabel}
               </span>
               {selectedCommit ? (
@@ -1521,7 +1525,14 @@ function PullRequestCodeTab({
                   <DropdownMenuRadioItem key={entry.oid} value={entry.oid} closeOnClick>
                     <span className="flex items-center gap-2">
                       <SharedTooltipTrigger
-                        render={<span className="min-w-0 truncate">{entry.messageHeadline}</span>}
+                        render={
+                          <span
+                            dir={textDirection(entry.messageHeadline)}
+                            className="min-w-0 truncate"
+                          >
+                            {entry.messageHeadline}
+                          </span>
+                        }
                         label={entry.messageHeadline}
                       />
                       <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
