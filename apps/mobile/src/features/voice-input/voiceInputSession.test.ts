@@ -367,4 +367,38 @@ describe("global voice input", () => {
       vi.useRealTimers();
     }
   });
+
+  it("[control:sync-fix-53155] clears visible silence once across focus changes without cancelling the next recording", async () => {
+    vi.useFakeTimers();
+    const { session, prepare } = createSession();
+    const commit = vi.fn();
+    const target = createVoiceInputTarget("first", () => "", commit, { start: 0, end: 0 });
+    const recordSilence = async () => {
+      prepare.mockResolvedValueOnce({ locale: "en-US", transcribe: async () => "" });
+      await session.start(target);
+      await session.controller.stop();
+      expect(session.getSnapshot().state.phase).toBe("error");
+    };
+    try {
+      await recordSilence();
+      vi.advanceTimersByTime(3000);
+      expect(session.getSnapshot().state.errorCode).toBe("no-speech");
+      expect(session.showSilenceNote()).toBe(true);
+      vi.advanceTimersByTime(2499);
+      session.setOwnerFocused("first", true);
+      expect(session.showSilenceNote()).toBe(false);
+      expect(session.getSnapshot().state.phase).toBe("error");
+      vi.advanceTimersByTime(1);
+      expect(session.getSnapshot().state.phase).toBe("idle");
+      await recordSilence();
+      expect(session.showSilenceNote()).toBe(true);
+      await session.start(target);
+      vi.advanceTimersByTime(2500);
+      expect(session.getSnapshot().state.phase).toBe("recording");
+      expect(commit).not.toHaveBeenCalled();
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
 });

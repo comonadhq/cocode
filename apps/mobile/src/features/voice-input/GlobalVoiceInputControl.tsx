@@ -8,7 +8,7 @@ import { FullWindowOverlay } from "react-native-screens";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { CompactVoiceWaveform } from "./ComposerDictationControl";
+import { CompactVoiceWaveform, ComposerDictationError } from "./ComposerDictationControl";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
@@ -20,8 +20,7 @@ const ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 export function GlobalVoiceInputControl(props: { readonly children: ReactNode }) {
   const voice = useGlobalVoiceInput();
   const visible =
-    resolveVoiceComposerPresentation(voice.state).statusLabel !== null &&
-    !(voice.ownerKey && voice.focusedOwners.has(voice.ownerKey));
+    resolveVoiceComposerPresentation(voice.state).statusLabel !== null && !voice.ownerFocused;
   const pill = visible ? <EdgeDictationPill /> : null;
   return (
     <>
@@ -46,6 +45,19 @@ function EdgeDictationPill() {
     Platform.OS === "android"
       ? insets.bottom + fabClearance + 16
       : Math.max(insets.bottom, 12) + IOS_BOTTOM_CHROME_CLEARANCE;
+
+  if (isError && voice.state.errorCode === "no-speech") {
+    return (
+      <View pointerEvents="none" className="absolute inset-x-4 items-center" style={{ bottom }}>
+        <ComposerDictationError
+          floating
+          error={voice.state.error}
+          code={voice.state.errorCode}
+          onDismiss={voice.cancel}
+        />
+      </View>
+    );
+  }
 
   return (
     <View pointerEvents="box-none" className="absolute inset-0">

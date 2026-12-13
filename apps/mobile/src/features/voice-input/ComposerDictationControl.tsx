@@ -1,6 +1,14 @@
 import type { VoiceInputState } from "@cocode/client-runtime/voice-input";
 import { memo, useRef, useState } from "react";
-import { Linking, Pressable, View, type LayoutChangeEvent } from "react-native";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AccessibilityInfo,
+  Platform,
+  Linking,
+  Pressable,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import Animated, {
   Easing,
   ReduceMotion,
@@ -16,6 +24,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
+import { voiceInputAtom } from "./VoiceInputProvider";
 
 const WAVEFORM_BAR_HEIGHT = 32;
 const WAVEFORM_MIN_BAR_HEIGHT = 2;
@@ -204,28 +213,52 @@ function VoiceActionButton(props: {
 
 export function ComposerDictationError(props: {
   readonly error: string | null;
+  readonly code?: VoiceInputState["errorCode"];
+  readonly floating?: boolean;
   readonly onDismiss: () => void;
 }) {
+  const heardNothing = props.error !== null && props.code === "no-speech";
+  const { session } = useAtomValue(voiceInputAtom);
+  const note = heardNothing ? props.error : null;
   if (!props.error) return null;
   return (
-    <View className="min-w-0 flex-row items-center gap-2 px-4 py-3">
-      <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-danger-foreground">
+    <View
+      key={props.code}
+      onLayout={() => {
+        if (note !== null && session.showSilenceNote() && Platform.OS === "ios")
+          AccessibilityInfo.announceForAccessibility(note);
+      }}
+      className={cn(
+        "min-w-0 flex-row items-center gap-2 px-4 py-3",
+        props.floating && "rounded-3xl border border-border bg-card",
+      )}
+    >
+      <Text
+        accessibilityLiveRegion="polite"
+        accessibilityRole={heardNothing ? undefined : "alert"}
+        className={cn(
+          "min-w-0 flex-1 text-sm",
+          heardNothing ? "text-foreground-muted" : "text-danger-foreground",
+        )}
+      >
         {props.error}
       </Text>
-      <Pressable
-        accessibilityLabel="Dismiss voice input error"
-        accessibilityRole="button"
-        className="size-7 items-center justify-center active:opacity-70"
-        hitSlop={8}
-        onPress={props.onDismiss}
-      >
-        <SymbolView
-          name="xmark"
-          size={12}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
-      </Pressable>
+      {heardNothing ? null : (
+        <Pressable
+          accessibilityLabel={"Dismiss voice input error"}
+          accessibilityRole="button"
+          className="size-7 items-center justify-center active:opacity-70"
+          hitSlop={8}
+          onPress={props.onDismiss}
+        >
+          <SymbolView
+            name="xmark"
+            size={12}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+        </Pressable>
+      )}
     </View>
   );
 }

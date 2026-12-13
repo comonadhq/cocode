@@ -1707,3 +1707,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53616] Request JSON from voice cleanup only when the runner needs it.
 
 [criterion:SYNC-FIX-53894] Offer settings when no microphone is available.
+
+[criterion:SYNC-FIX-53155] Clear the mobile silence note after one visible interval.

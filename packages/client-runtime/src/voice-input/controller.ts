@@ -32,7 +32,7 @@ export type VoiceInputPhase =
 export type VoiceInputState = {
   readonly phase: VoiceInputPhase;
   readonly error: string | null;
-  readonly errorCode?: "microphone-missing";
+  readonly errorCode?: "microphone-missing" | "no-speech";
   readonly errorAction: "retry" | "settings" | null;
 };
 
@@ -608,7 +608,7 @@ export class VoiceInputController {
         return;
       }
       if (result.kind === "empty") {
-        this.setError("No speech was detected.", "retry");
+        this.setError("No speech was detected.", "retry", "no-speech");
         return;
       }
 
