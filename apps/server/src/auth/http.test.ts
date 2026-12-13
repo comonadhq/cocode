@@ -412,7 +412,7 @@ it.live(
 );
 
 it.live(
-  "[control:int-dpop-exchange] checks token-endpoint DPoP proofs without writing replay state",
+  "[control:int-dpop-exchange] [control:sync-fix-53062-empty] checks token-endpoint DPoP proofs without writing replay state",
   () =>
     Effect.gen(function* () {
       const random = yield* SecureRandom.SecureRandom;
@@ -468,6 +468,9 @@ it.live(
             );
             expect(badProof.status).toBe(401);
             expect(badProof.headers.get("www-authenticate")).toBe("DPoP");
+            const empty = await environment.handler(tokenRequest(DEV_TOKEN, ""), requestContext);
+            expect(empty.status).toBe(401);
+            expect(empty.headers.get("www-authenticate")).toBe("DPoP");
             expect(written).toEqual([]);
           }),
         (environment) => Effect.promise(() => environment.dispose()),

@@ -5831,6 +5831,10 @@
     {
       "criterion": "SYNC-FIX-53062-APPROVAL",
       "controls": ["sync-fix-53062-active", "nightly-pairing-groups", "sync-fix-53062-approval"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-EMPTY",
+      "controls": ["sync-fix-53062-empty"]
     }
   ]
 }

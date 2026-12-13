@@ -2123,3 +2123,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48446] Send discovery and check times without losing provider or account changes.
 
 [criterion:SYNC-FIX-53062-APPROVAL] Approve only active requests and serialize removal with approval.
+
+[criterion:SYNC-FIX-53062-EMPTY] Reject empty proof headers during pairing.
