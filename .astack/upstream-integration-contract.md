@@ -935,3 +935,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50979] Preserve complete characters in provider badges.
 
 [criterion:SYNC-FIX-50371] Match equivalent accents in provider model names and IDs.
+
+[criterion:SYNC-FIX-53916] Open the visible image in a stack of gallery slides.
