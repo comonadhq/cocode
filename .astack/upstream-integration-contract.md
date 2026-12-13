@@ -1957,3 +1957,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53271] Name the draft project picker for screen readers.
 
 [criterion:SYNC-FIX-52883] Omit empty details from narrow composer notices.
+
+[criterion:SYNC-FIX-51140] Show unanswered child questions after the coordinator stops.
