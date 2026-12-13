@@ -18,8 +18,8 @@ describe("composer rich text markdown", () => {
     }
   });
 
-  it.each(["The key sk-****abcd stopped working", "x~~~~y"])(
-    "[control:sync-text-52858] keeps an unpaired delimiter run literal in %j",
+  it.each(["The key sk-****abcd stopped working", "x~~~~y", "~~~a~~~", "~~a~~~", "~~~a~~"])(
+    "[control:sync-text-52858] [control:sync-fix-53405] keeps an unpaired delimiter run literal in %j",
     (text) => {
       expect(parseInlineMarkdown(text)).toEqual([{ text, marks: [] }]);
     },
