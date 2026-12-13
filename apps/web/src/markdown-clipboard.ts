@@ -105,7 +105,14 @@ function outsideCode(markdown: string, tidy: (prose: string) => string): string 
     .join("");
 }
 
+const footnoteLabel = (target: string | null | undefined) =>
+  /^#?(?:user-content-)*fn-(.+)$/.exec(target ?? "")?.[1];
+
 function serializeCodeBlock(pre: Element): string {
+  if (pre.closest("[data-footnotes]")) {
+    const language = pre.closest("[data-language]")?.getAttribute("data-language") ?? null;
+    return protectVerbatim(serializeCodeBlockToMarkdown(pre.textContent ?? "", language));
+  }
   return verbatimBlock((pre.textContent ?? "").replace(/\n$/, ""));
 }
 
@@ -398,6 +405,8 @@ function serializeAnchor(anchor: Element, inTableCell: boolean): string {
   if (markdownCopy !== null) return escapeTablePipes(markdownCopy, inTableCell);
   const content = serializeChildren(anchor, inTableCell);
   const href = anchor.getAttribute("href") ?? "";
+  if (anchor.hasAttribute("data-footnote-backref")) return "";
+  if (anchor.hasAttribute("data-footnote-ref")) return `[^${footnoteLabel(href) ?? content}]`;
   if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return content;
   const label = content.trim();
   if (!label) return "";
@@ -508,6 +517,15 @@ function serializeNode(node: Node, inTableCell = false): string {
     case "DIV":
     case "SECTION":
     case "ARTICLE": {
+      if (element.hasAttribute("data-footnotes")) {
+        return [...element.querySelectorAll(":scope > ol > li")]
+          .map((item, index) => {
+            const label = footnoteLabel(item.getAttribute("id")) ?? index + 1;
+            const body = escapeBlockStarts(serializeChildren(item, inTableCell).trim());
+            return `[^${label}]: ${body.replace(/\n(?=.)/g, "\n    ")}\n\n`;
+          })
+          .join("");
+      }
       const content = serializeChildren(element, inTableCell);
       return content && !content.endsWith("\n") ? `${content}\n` : content;
     }
@@ -1000,7 +1018,10 @@ function isList(node: Node): node is HTMLOListElement | HTMLUListElement {
 }
 
 function enclosingWrappers(node: Node): Element[] {
-  if (isList(node)) return [node];
+  const ref = (node instanceof Element ? node : node.parentElement)?.closest("[data-footnote-ref]");
+  if (ref) return [ref];
+  if (isList(node))
+    return node.parentElement?.hasAttribute("data-footnotes") ? [node, node.parentElement] : [node];
   if (!(node instanceof Element) || !TABLE_CONTAINERS.has(node.tagName)) return [];
   const wrappers: Element[] = [];
   for (let current: Element | null = node; current; current = current.parentElement) {
