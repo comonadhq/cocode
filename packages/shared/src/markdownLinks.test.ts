@@ -40,6 +40,14 @@ describe("absoluteFilePathMatches", () => {
     },
   );
 
+  it("[control:sync-fix-52923] links a dashed file name before a second dash leads into prose", () => {
+    for (const path of ["/tmp/draft—final.md", "/tmp/a.md–b.md:12", "/tmp/dir/index.ts"]) {
+      expect(absoluteFilePathMatches(`see ${path}—the latest`)).toEqual([{ index: 4, path }]);
+    }
+    expect(absoluteFilePathMatches(`see /tmp/index.ts${"—more".repeat(20)}`)).toEqual([
+      { index: 4, path: "/tmp/index.ts" },
+    ]);
+  });
   it("leaves an ellipsis after a complete file name outside the link", () => {
     expect(absoluteFilePathMatches("see /tmp/file.ts… and more")).toEqual([
       { index: 4, path: "/tmp/file.ts" },

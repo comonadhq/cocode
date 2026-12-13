@@ -1151,9 +1151,14 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
     let path = bareFilePath(source);
     if (path === null) {
       const nameStart = source.lastIndexOf("/") + 1;
-      const dash = source.slice(nameStart).search(/[\u2013\u2014]/u);
-      if (dash < 0) continue;
-      path = bareFilePath(source.slice(0, nameStart + dash));
+      const dashes = [...source.slice(nameStart).matchAll(/[\u2013\u2014]/gu)];
+      const tries = dashes.length > 8 ? [...dashes.slice(0, 1), ...dashes.slice(-8)] : dashes;
+      for (let index = tries.length - 1; index >= 0; index -= 1) {
+        const dash = tries[index];
+        if (!dash) continue;
+        path = bareFilePath(source.slice(0, nameStart + dash.index));
+        if (path) break;
+      }
     }
     if (path) paths.push({ index: match.index + prefix.length, path });
   }
