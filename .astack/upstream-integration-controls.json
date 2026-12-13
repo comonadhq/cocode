@@ -427,7 +427,8 @@
     "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts",
     "packages/client-runtime/src/work-log/presentation.test.ts",
     "apps/web/src/components/chat/ThreadWorkspaceDialog.browser.test.tsx",
-    "apps/mobile/src/features/threads/new-task-project-selection.test.ts"
+    "apps/mobile/src/features/threads/new-task-project-selection.test.ts",
+    "apps/mobile/src/features/issues/IssueFilterSearchScreen.test.tsx"
   ],
   "links": [
     {
@@ -2687,6 +2688,10 @@
     {
       "criterion": "SYNC-FIX-51509",
       "controls": ["sync-fix-51509"]
+    },
+    {
+      "criterion": "SYNC-FIX-51661",
+      "controls": ["sync-fix-51661"]
     }
   ]
 }

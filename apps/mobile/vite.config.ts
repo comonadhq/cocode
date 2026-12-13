@@ -28,6 +28,7 @@ const reactTests = [
   "src/components/ui/Dialog.android.test.tsx",
   "src/features/pull-requests/usePullRequestList.test.tsx",
   "src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
+  "src/features/issues/IssueFilterSearchScreen.test.tsx",
   "src/features/pull-requests/PullRequestFilterSearchScreen.test.tsx",
   "src/components/ui/AppBar.android.test.tsx",
   "src/components/ui/AndroidAnchoredMenu.android.test.tsx",

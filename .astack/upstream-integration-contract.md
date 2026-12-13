@@ -879,3 +879,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51088] Find project destinations without typing Latin accents.
 
 [criterion:SYNC-FIX-51509] Find mobile projects and folders without typing Latin accents.
+
+[criterion:SYNC-FIX-51661] Find issue labels and people without changing the selected names.

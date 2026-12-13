@@ -6262,6 +6262,14 @@
     {
       "path": "apps/mobile/src/features/threads/new-task-project-selection.ts",
       "obligation": "SYNC-FIX-51509"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueFilterSearchScreen.test.tsx",
+      "obligation": "SYNC-FIX-51661"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueFilterSearchScreen.tsx",
+      "obligation": "SYNC-FIX-51661"
     }
   ],
   "domain": {
@@ -6747,7 +6755,8 @@
         "SYNC-FIX-50363",
         "SYNC-FIX-50393",
         "SYNC-FIX-51088",
-        "SYNC-FIX-51509"
+        "SYNC-FIX-51509",
+        "SYNC-FIX-51661"
       ]
     }
   },
