@@ -491,3 +491,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-DRAFT-HYDRATION] Remove images that fail to load from saved drafts.
 
 [criterion:SYNC-REFILL-DUPLICATES] Replace missing files before rejecting duplicates.
+
+[criterion:SYNC-REFILL-LIMIT] Allow file replacements in a full draft.

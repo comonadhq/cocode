@@ -451,6 +451,18 @@ describe("composerDraftStore file attachments", () => {
     expect(store.getComposerDraft(threadRef)?.files).toEqual([first, second, present]);
   });
 
+  it("[control:sync-refill-limit] replaces a missing file after rejecting a new file at the limit", () => {
+    const store = useComposerDraftStore.getState();
+    const retained = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 }, (_, index) => ({
+      ...makeFile(String(index)),
+      name: index + ".pdf",
+    }));
+    store.addFiles(threadRef, [...retained, { ...makeFile("marker"), file: null }]);
+    const replacement = makeFile("replacement");
+    store.addFiles(threadRef, [{ ...makeFile("extra"), name: "extra.pdf" }, replacement]);
+    expect(store.getComposerDraft(threadRef)?.files).toEqual([...retained, replacement]);
+  });
+
   it("replaces a needs-reattach marker when the same file is picked again", () => {
     const store = useComposerDraftStore.getState();
     const marker: ComposerFileAttachment = { ...makeFile("file-marker"), file: null };

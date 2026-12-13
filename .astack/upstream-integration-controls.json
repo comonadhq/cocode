@@ -1759,6 +1759,10 @@
     {
       "criterion": "SYNC-REFILL-DUPLICATES",
       "controls": ["sync-refill-duplicates"]
+    },
+    {
+      "criterion": "SYNC-REFILL-LIMIT",
+      "controls": ["sync-refill-limit"]
     }
   ]
 }
