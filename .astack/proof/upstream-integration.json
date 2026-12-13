@@ -11140,7 +11140,8 @@
         "SYNC-FIX-48522",
         "SYNC-FIX-48490-TERMINAL",
         "SYNC-FIX-49935-BUNDLE",
-        "SYNC-FIX-48522-SCROLL"
+        "SYNC-FIX-48522-SCROLL",
+        "SYNC-FIX-49935-TIMELINE"
       ]
     }
   },

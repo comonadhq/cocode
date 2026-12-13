@@ -2133,3 +2133,31 @@ it("[control:sync-fix-49837-render] renders lone in-progress tools on settled fa
     expect(row?.textContent).toContain("git status");
   });
 });
+
+it("[control:sync-fix-49935-timeline] releases closed timelines from the next list's row measurements", async () => {
+  setup();
+  const measure = async (prefix: string) => {
+    const props = baseProps();
+    const entries = Array.from({ length: 48 }, (_, index) =>
+      message(prefix + index, {}, prefix + index),
+    );
+    await using screen = await renderTimeline(entries, props);
+    await vi.waitFor(() => {
+      const view = props.listRef.current?.getScrollableNode();
+      if (!view) throw new Error("Missing timeline viewport.");
+      expect(view.scrollTop).toBeGreaterThan(0);
+      expect(view.scrollHeight - view.clientHeight - view.scrollTop).toBeLessThan(2);
+      expect(screen.text()).toContain(prefix + "47");
+    });
+    using sizes = vi.spyOn(WeakMap.prototype, "set");
+    await screen.unmount();
+    for (const [owner, cache] of sizes.mock.calls) {
+      if (typeof owner === "function" && cache instanceof Map && cache.size > 0)
+        return new Set<unknown>(cache.keys());
+    }
+    throw new Error("Missing measured timeline rows.");
+  };
+  const first = await measure("first-");
+  const second = await measure("second-");
+  expect([...second].filter((key) => first.has(key))).toEqual([]);
+});

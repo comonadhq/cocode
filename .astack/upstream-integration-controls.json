@@ -6008,6 +6008,10 @@
     {
       "criterion": "SYNC-FIX-48522-SCROLL",
       "controls": ["sync-fix-48522-scroll", "sync-fix-48522-scroll-live"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-TIMELINE",
+      "controls": ["sync-fix-49935-timeline"]
     }
   ]
 }
