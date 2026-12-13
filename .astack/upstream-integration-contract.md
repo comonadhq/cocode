@@ -709,3 +709,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50628] Hold pending tasks while delete confirmation is open.
 
 [criterion:SYNC-FIX-50809] Reuse a cut photo when pasting it back into its draft.
+
+[criterion:SYNC-FIX-50977] Recover cut file references from composer undo history.

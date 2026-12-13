@@ -195,6 +195,7 @@ import {
   composerCloudDraftsAtom,
   createNewTaskDraft,
   createComposerDraftContextHistory,
+  findLocalComposerClipboardAttachment,
   setComposerDraftContext,
   decodePersistedComposerState,
   ensureComposerDraftsLoaded,
@@ -391,7 +392,7 @@ describe("mobile composer drafts", () => {
     },
   );
   it.each([false, true])(
-    "restores deleted file chips and releases undo history (uploaded: %s)",
+    "[control:sync-fix-50977] keeps cut files available after undo until history closes (uploaded: %s)",
     async (uploaded) => {
       const key = "environment:undo-file";
       const file = {
@@ -410,7 +411,14 @@ describe("mobile composer drafts", () => {
       };
       appendComposerDraftAttachments(key, [file], { appendReference: true });
       const original = getComposerDraftSnapshot(key);
-      const history = createComposerDraftContextHistory();
+      const environmentId = EnvironmentId.make("environment");
+      const history = createComposerDraftContextHistory(environmentId);
+      const lookup = (source: EnvironmentId) =>
+        findLocalComposerClipboardAttachment(
+          [environmentId],
+          source,
+          file.uploadedAttachmentId ?? file.id,
+        );
       const changeText = (text: string) => {
         const restored = history.restore(text, getComposerDraftSnapshot(key));
         setComposerDraftText(key, text);
@@ -427,10 +435,21 @@ describe("mobile composer drafts", () => {
         expect(getComposerDraftSnapshot(key).attachments).toEqual([
           { ...file, uploadedAttachmentId: undefined, uploadEnvironmentId: undefined },
         ]);
+        if (uploaded) {
+          setComposerDraftAttachmentUpload(key, { ...file, uploadedAttachmentId: "next-upload" });
+        }
         changeText("");
+        expect(lookup(environmentId)?.id).toBe(file.id);
+        if (uploaded) {
+          expect(
+            findLocalComposerClipboardAttachment([environmentId], environmentId, "next-upload")?.id,
+          ).toBe(file.id);
+        }
+        expect(lookup(EnvironmentId.make("another"))).toBeUndefined();
       } finally {
         history.dispose();
       }
+      expect(lookup(environmentId)).toBeUndefined();
       await releaseUnusedComposerAttachmentFiles([file]);
       expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(file.fileUri);
     },

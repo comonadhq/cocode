@@ -3,7 +3,7 @@ import { ComposerContextId } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EnvironmentId } from "@cocode/contracts";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@cocode/shared/composerContextReferences";
@@ -73,7 +73,10 @@ export function ComposerEditor({
   const preferredEnterBehavior = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value.composerEnterBehavior
     : undefined;
-  const contextHistory = createComposerDraftContextHistory();
+  const contextHistory = useMemo(
+    () => createComposerDraftContextHistory(draftKey ? environmentId : undefined),
+    [draftKey, environmentId],
+  );
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- releases the attachment file leases held for native text undo when the history is replaced or unmounts
   useEffect(() => () => contextHistory.dispose(), [contextHistory]);
   const changeText = (text: string) => {
