@@ -705,7 +705,8 @@ function ShareBar(props: {
   readonly aside?: string;
 }) {
   const visible = props.segments.filter((segment) => segment.value > 0);
-  if (visible.length === 0) return null;
+  const total = visible.reduce((sum, segment) => sum + segment.value, 0);
+  if (total <= 0) return null;
 
   return (
     <View className="gap-3 p-4">
@@ -720,7 +721,7 @@ function ShareBar(props: {
           <View
             key={segment.label}
             className="h-full rounded-sm"
-            style={{ flex: segment.value, backgroundColor: segment.color }}
+            style={{ flex: (segment.value / total) * 100, backgroundColor: segment.color }}
           />
         ))}
       </View>

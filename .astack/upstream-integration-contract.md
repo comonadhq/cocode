@@ -1307,3 +1307,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50182] Format fractional agent hours in the selected locale.
 
 [criterion:SYNC-FIX-50123] Show the prompt length limit in the selected locale.
+
+[criterion:SYNC-FIX-52668] Fill the usage chart for costs below one dollar.

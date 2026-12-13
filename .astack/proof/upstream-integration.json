@@ -7118,6 +7118,14 @@
     {
       "path": "apps/web/src/routes/_chat.new.tsx",
       "obligation": "SYNC-FIX-50123"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageShareBar.browser.test.tsx",
+      "obligation": "SYNC-FIX-52668"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageShareBar.tsx",
+      "obligation": "SYNC-FIX-52668"
     }
   ],
   "domain": {
@@ -7817,7 +7825,8 @@
         "SYNC-FIX-49915",
         "SYNC-FIX-49960",
         "SYNC-FIX-50182",
-        "SYNC-FIX-50123"
+        "SYNC-FIX-50123",
+        "SYNC-FIX-52668"
       ]
     }
   },
