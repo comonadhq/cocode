@@ -8666,6 +8666,10 @@
     {
       "path": "apps/server/src/bin.ts",
       "obligation": "SYNC-FIX-49813"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.ts",
+      "obligation": "SYNC-FIX-51317"
     }
   ],
   "domain": {
@@ -9606,7 +9610,8 @@
         "SYNC-FIX-52399",
         "SYNC-FIX-53073",
         "SYNC-FIX-49940",
-        "SYNC-FIX-49813"
+        "SYNC-FIX-49813",
+        "SYNC-FIX-51317"
       ]
     }
   },

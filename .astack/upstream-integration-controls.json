@@ -666,7 +666,8 @@
     "scripts/smoke-desktop-app.test.ts",
     "apps/server/src/process/NonBlockingSpawner.test.ts",
     "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
-    "apps/server/src/cli/triage.test.ts"
+    "apps/server/src/cli/triage.test.ts",
+    "apps/server/src/cli/doctor.test.ts"
   ],
   "links": [
     {
@@ -4947,6 +4948,10 @@
     {
       "criterion": "SYNC-FIX-49813",
       "controls": ["sync-fix-49813"]
+    },
+    {
+      "criterion": "SYNC-FIX-51317",
+      "controls": ["sync-fix-51317"]
     }
   ]
 }

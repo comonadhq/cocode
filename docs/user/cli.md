@@ -45,7 +45,7 @@ See [Install CoCode](./install.md#command-line) for installation.
 
 | Command                | Description                                                                                              |
 | ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| `cocode doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`).                                     |
+| `cocode doctor`        | Find invalid settings and check database size with `--dry-run`. Use `--fix` to reclaim disk space.       |
 | `cocode browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser. |
 | `cocode trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                           |
 | `cocode triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the CoCode triage playbook.              |

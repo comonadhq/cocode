@@ -41,6 +41,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import type * as SchemaIssue from "effect/SchemaIssue";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
@@ -773,6 +774,44 @@ function foldLegacyProjectSettings(
   };
 }
 
+function decodeSettingsFile(
+  raw: string,
+  managed: ManagedPolicy.ManagedPolicy["Service"]["settings"],
+) {
+  const parsed = decodeSettingsFileJsonExit(raw);
+  const decoded = Exit.isFailure(parsed)
+    ? parsed
+    : decodePersistedServerSettingsExit(managed.withDefaults(readMcpServerSnippets(parsed.value)));
+  const legacySettings = decodeLegacyProviderSettingsJsonExit(raw);
+  return { decoded, legacySettings };
+}
+
+function settingsIssue(issue: SchemaIssue.Issue): string {
+  if (issue._tag === "Pointer") return `Invalid setting at ${issue.path.map(String).join(".")}.`;
+  if (issue._tag === "Filter" || issue._tag === "Encoding") return settingsIssue(issue.issue);
+  if (issue._tag === "AnyOf" || issue._tag === "Composite") {
+    const first = issue.issues[0];
+    if (first) return settingsIssue(first);
+  }
+  return "Check the JSON syntax and the settings format.";
+}
+
+export const readServerSettingsFileFailure = Effect.gen(function* () {
+  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
+  const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
+  if (Option.isNone(raw)) return Option.none<{ settingsPath: string; reason: string }>();
+  const { decoded, legacySettings } = decodeSettingsFile(raw.value, managed);
+  const result = Exit.isFailure(decoded) ? decoded : legacySettings;
+  if (Exit.isSuccess(result)) return Option.none();
+  const error = Cause.squash(result.cause);
+  const reason = Schema.isSchemaError(error)
+    ? settingsIssue(error.issue)
+    : "Check the settings format.";
+  return Option.some({ settingsPath, reason });
+}).pipe(Effect.withSpan("ServerSettings.readServerSettingsFileFailure"));
+
 const make = Effect.gen(function* () {
   const { settingsPath } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -947,13 +986,7 @@ const make = Effect.gen(function* () {
 
     if (yield* readConfigExists) {
       const raw = yield* readRawConfig;
-      const parsed = decodeSettingsFileJsonExit(raw);
-      const decoded = Exit.isFailure(parsed)
-        ? parsed
-        : decodePersistedServerSettingsExit(
-            managed.withDefaults(readMcpServerSnippets(parsed.value)),
-          );
-      const legacySettings = decodeLegacyProviderSettingsJsonExit(raw);
+      const { decoded, legacySettings } = decodeSettingsFile(raw, managed);
       if (legacySettings._tag === "Success") {
         legacyProviders = legacySettings.value.providers;
         legacySourceControl = {
