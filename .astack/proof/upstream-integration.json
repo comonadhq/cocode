@@ -8258,6 +8258,14 @@
     {
       "path": "apps/web/src/components/ThreadChipHoverCard.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/chat/tablePng.browser.test.ts",
+      "obligation": "SYNC-FIX-53506"
+    },
+    {
+      "path": "apps/web/src/components/chat/tablePng.ts",
+      "obligation": "SYNC-FIX-53506"
     }
   ],
   "domain": {
@@ -9142,7 +9150,8 @@
         "SYNC-FIX-52363",
         "SYNC-FIX-53764",
         "SYNC-FIX-52810",
-        "SYNC-FIX-53414"
+        "SYNC-FIX-53414",
+        "SYNC-FIX-53506"
       ]
     }
   },

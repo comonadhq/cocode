@@ -620,7 +620,8 @@
     "apps/web/src/lib/moveDraftToProject.test.ts",
     "apps/web/src/hooks/useThreadActionMenu.test.ts",
     "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
-    "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx"
+    "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+    "apps/web/src/components/chat/tablePng.browser.test.ts"
   ],
   "links": [
     {
@@ -4633,6 +4634,10 @@
     {
       "criterion": "SYNC-FIX-53414",
       "controls": ["current-queued-steer", "sync-fix-53414"]
+    },
+    {
+      "criterion": "SYNC-FIX-53506",
+      "controls": ["sync-fix-53506"]
     }
   ]
 }

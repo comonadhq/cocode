@@ -1677,3 +1677,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52810] Advance through the sidebar when snoozing from the thread menu.
 
 [criterion:SYNC-FIX-53414] Report newer edits only while the saved edit is still open.
+
+[criterion:SYNC-FIX-53506] Place punctuation beside its word in table PNGs.
