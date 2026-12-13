@@ -6342,6 +6342,14 @@
     {
       "path": "packages/client-runtime/src/state/providerInstanceDisplay.ts",
       "obligation": "SYNC-FIX-50979"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx",
+      "obligation": "SYNC-FIX-50371"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderModelsSection.tsx",
+      "obligation": "SYNC-FIX-50371"
     }
   ],
   "domain": {
@@ -6854,7 +6862,8 @@
         "SYNC-FIX-53822",
         "SYNC-FIX-52384",
         "SYNC-FIX-51146",
-        "SYNC-FIX-50979"
+        "SYNC-FIX-50979",
+        "SYNC-FIX-50371"
       ]
     }
   },

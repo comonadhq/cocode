@@ -438,7 +438,8 @@
     "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx",
     "packages/shared/src/codexFileCitations.test.ts",
     "apps/web/src/lib/syntaxHighlighting.test.ts",
-    "packages/client-runtime/src/state/providerInstanceDisplay.test.ts"
+    "packages/client-runtime/src/state/providerInstanceDisplay.test.ts",
+    "apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx"
   ],
   "links": [
     {
@@ -2806,6 +2807,10 @@
     {
       "criterion": "SYNC-FIX-50979",
       "controls": ["sync-fix-50979"]
+    },
+    {
+      "criterion": "SYNC-FIX-50371",
+      "controls": ["sync-fix-50371"]
     }
   ]
 }
