@@ -6294,6 +6294,14 @@
     {
       "path": "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx",
       "obligation": "SYNC-FIX-52201"
+    },
+    {
+      "path": "apps/mobile/src/features/files/zipTree.test.ts",
+      "obligation": "SYNC-FIX-52211"
+    },
+    {
+      "path": "apps/mobile/src/features/files/zipTree.ts",
+      "obligation": "SYNC-FIX-52211"
     }
   ],
   "domain": {
@@ -6782,7 +6790,8 @@
         "SYNC-FIX-51509",
         "SYNC-FIX-51661",
         "SYNC-FIX-51927",
-        "SYNC-FIX-52201"
+        "SYNC-FIX-52201",
+        "SYNC-FIX-52211"
       ]
     }
   },

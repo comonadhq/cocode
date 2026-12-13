@@ -885,3 +885,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51927] Match pull request labels by name and description on both clients.
 
 [criterion:SYNC-FIX-52201] Find settings scopes without typing Latin accents.
+
+[criterion:SYNC-FIX-52211] Find accented mobile ZIP paths inside collapsed folders.
