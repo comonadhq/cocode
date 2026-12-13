@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -421,12 +422,13 @@ async function expectFileHeaderShown(
   });
 }
 
-it("scrolls to a file asked for as the tab opens", async () => {
+it("[control:sync-fix-51641] keeps paging in the requested file when the Code tab opens", async () => {
   setup({ paged: true });
   const container = pagedContainer();
   await using screen = await render(tab(0, { path: "early-39.ts", nonce: 1 }), { container });
 
   await expectFileHeaderShown(screen, container, "early-39.ts");
+  expectPreviewPaging(container.querySelector<HTMLElement>(".diff-render-surface"));
 });
 
 // regression: #42199 an agent's push re-keyed every file and dropped the comment being typed
