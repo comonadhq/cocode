@@ -60,7 +60,7 @@ const layerTest = layerHtmlRender();
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 describe("HtmlRender", () => {
-  it.effect("inlines local images by absolute path and leaves URLs and relative paths alone", () =>
+  it.effect("[control:sync-fix-50967] inlines images and keeps ordinary text", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -77,6 +77,9 @@ describe("HtmlRender", () => {
       const literalPercent = path.join(directory, "100%25.png");
       const ampersandPngBytes = new Uint8Array([...PNG_BYTES, 0x01]);
       const commented = `<!-- 📸\r\n<img src="/cocode-missing/shot.png"> -->`;
+      const quotedInAttr = `<div title="Saved as '${png}' or url(/cocode-missing/old.png)" alt="/cocode-missing/whole.png">Done</div>`;
+      const quotedInText = `<p>Saved as "${png}" and not '/cocode-missing/other.png'.</p>`;
+      const labels = `<input placeholder="url(/cocode-missing/p.png)" aria-label="'/cocode-missing/b.png'" aria-description='/cocode-missing/c.png'>`;
       yield* fileSystem.writeFile(png, PNG_BYTES);
       yield* fileSystem.writeFile(ampersandPng, ampersandPngBytes);
       yield* fileSystem.writeFile(copyPng, PNG_BYTES);
@@ -97,6 +100,8 @@ describe("HtmlRender", () => {
           `<img src="${literalEntityPng}"><div style="background:url(${literalEntityPng})"></div>`,
           `<img alt="literal ampersand" src="${path.join(directory, "a&amp;copy.png")}">`,
           `<style>.shot{background:url(${literalEntityPng})}</style>`,
+          `${quotedInText}${quotedInAttr}${labels}<style data-base=/assets/>.hero{background:url(${png})}</style>`,
+          `<textarea title="Saved to '/cocode-missing/attr.png'" style="background:url(${png})">Notes</textarea>`,
           `<!--><img src="${png}"><!-- note --!><img src="${png}">`,
           `<script>const marker = '<!--'; const shots = ['${png}', \`${svg}\`, '${literalPercent}', '${literalEntityPng}'];</script>`,
           ...kept.map((src) => `<img src="${src}">`),
@@ -117,7 +122,13 @@ describe("HtmlRender", () => {
       expect(prepared).toContain(`<div style="background:url(${ampersandPngUri})"></div>`);
       expect(prepared).toContain(`<style>.shot{background:url(${pngUri})}</style>`);
       expect(prepared).toContain(`['${pngUri}', \`${svgUri}\`, '${pngUri}', '${pngUri}']`);
-      expect(prepared).not.toContain(directory);
+      expect(prepared).toContain(
+        `${quotedInText}${quotedInAttr}${labels}<style data-base=/assets/>.hero{background:url(${pngUri})}</style>`,
+      );
+      expect(prepared).toContain(
+        `<textarea title="Saved to '/cocode-missing/attr.png'" style="background:url(${pngUri})">Notes</textarea>`,
+      );
+      expect(prepared.replace(quotedInText, "").replace(quotedInAttr, "")).not.toContain(directory);
       for (const src of kept) expect(prepared).toContain(`<img src="${src}">`);
       expect(prepared.indexOf("<head>")).toBeLessThan(
         prepared.indexOf('<style id="cocode-theme">'),

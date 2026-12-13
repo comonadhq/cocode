@@ -1265,3 +1265,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50973] Follow a queued message to the run that answers it.
 
 [criterion:SYNC-FIX-52745] Close every open follow-up after a shared wake.
+
+[criterion:SYNC-FIX-50967] Keep image paths in HTML text and labels.
