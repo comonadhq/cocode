@@ -8,6 +8,7 @@ import {
   findMessagePhrase,
   findSearchTokenRanges,
   isMessageWordAt,
+  isMessageWordStartAt,
   messageSearchTokens,
 } from "@cocode/shared/paletteSearch";
 import { create, useStore } from "zustand";
@@ -215,6 +216,7 @@ export function findForMessageMatch(
     (tokens.exact ? findSearchTokenRanges(snippet, query)[0] : undefined) ??
     findMessagePhrase(snippet, query) ??
     words.find((range) => isMessageWordAt(snippet, range)) ??
+    words.find((range) => isMessageWordStartAt(snippet, range)) ??
     words[0];
   if (!shown)
     return { query: word, ...(messageId ? { start: { entryId: messageId, occurrence: 0 } } : {}) };

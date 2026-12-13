@@ -1045,3 +1045,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52142] Start Find at the hit shown in the search snippet.
 
 [criterion:SYNC-FIX-51406] Keep secondary palette rows below exact message phrases.
+
+[criterion:SYNC-FIX-52263] Prefer a prefix when Find cannot locate a whole word.

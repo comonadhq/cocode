@@ -115,4 +115,9 @@ describe("findForMessageMatch", () => {
       },
     });
   });
+  it("[control:sync-fix-52263] prefers a word prefix over an earlier occurrence inside a word", () => {
+    expect(
+      findForMessageMatch({ snippet: "Check autoresume before résumés" }, "resume").query,
+    ).toBe("résumé");
+  });
 });

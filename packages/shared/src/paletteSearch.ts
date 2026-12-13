@@ -795,6 +795,10 @@ export function findMessagePhrase(text: string, query: string): SearchRange | nu
   return messagePhraseFinder(query)(text, lowerInPlace(text), () => foldInPlace(text));
 }
 
+export function isMessageWordStartAt(text: string, range: SearchRange): boolean {
+  return startsWordAt(text, range.start);
+}
+
 export function isMessageWordAt(text: string, range: SearchRange): boolean {
   return startsWordAt(text, range.start) && makeWordEndCheck(text)(range.end);
 }
