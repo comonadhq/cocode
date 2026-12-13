@@ -2179,3 +2179,6 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52097] Limit CPU dictation to two threads during recording and transcription.
 
 [criterion:SYNC-FIX-49935-CARET] Pause the caret after fifteen seconds of inactivity.
+
+[criterion:BROWSER-DRAFT-ISOLATION] A routing or checkout fixture can save its draft without changing the first sidebar shortcut or drag target in another test file.
+The `isolatedComposerDrafts` fixture gives each participating file its own draft storage. Other browser tests retain their usual storage.

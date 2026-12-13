@@ -1,3 +1,4 @@
+import { isolatedComposerDrafts } from "../../../test/isolatedComposerDrafts";
 import { scopedProjectKey } from "@cocode/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@cocode/contracts";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
@@ -16,10 +17,7 @@ const state = vi.hoisted(() => ({
   newThread: vi.fn(),
   prepareThread: vi.fn(),
 }));
-vi.mock(import("~/lib/storage"), async (original) => {
-  const storage = await original();
-  return { ...storage, browserStorage: storage.createMemoryStorage };
-});
+vi.mock(import("~/lib/storage"), (original) => isolatedComposerDrafts(original));
 vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => state.runAction) as never,
 }));
