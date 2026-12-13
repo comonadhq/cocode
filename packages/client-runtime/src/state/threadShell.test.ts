@@ -5,15 +5,17 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import type { EnvironmentShellState } from "./shell.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
@@ -32,6 +34,17 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<OrchestrationV2ShellSnapshot | null>(v2ShellSnapshot),
   );
+  const shellStateAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<Pick<EnvironmentShellState, "status" | "removedAt">>({
+      status: "live",
+      removedAt: new Map(),
+    }),
+  );
+  const familyAtom = Atom.family((_key: string) =>
+    Atom.make<AsyncResult.AsyncResult<OrchestrationV2ThreadFamily, unknown>>(AsyncResult.initial()),
+  );
+  const threadFamilyAtom = (familyEnvironmentId: EnvironmentId, threadId: ThreadId) =>
+    familyAtom(JSON.stringify([familyEnvironmentId, threadId]));
   const threadGroupsEnabledAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(true));
   const catalogValueAtom = Atom.make({
     isReady: true,
@@ -56,11 +69,15 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     snapshotAtom,
     catalogValueAtom,
     connectionPhaseAtom,
+    shellStateAtom,
+    threadFamilyAtom,
     threadGroupsEnabledAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
       connectionPhaseAtom,
+      shellStateAtom,
+      threadFamilyAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
       threadGroupsEnabledAtom,
     }),
@@ -90,6 +107,88 @@ describe("v2 thread shell lists", () => {
 
     registry.set(threadGroupsEnabledAtom(remoteEnvironmentId), true);
     expect(groups()).toEqual([group, group]);
+  });
+
+  it("[control:sync-fix-53764] hides a moved thread's copy only once its continuation is known to be archived or deleted", () => {
+    const { registry, threads, snapshotAtom, shellStateAtom, threadFamilyAtom, catalogValueAtom } =
+      makeHarness([environmentId, remoteEnvironmentId]);
+    const continuationId = ThreadId.make("thread-continues");
+    const copy: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: ThreadId.make("thread-left-behind"),
+      handoff: {
+        state: "departed",
+        handoffId: "handoff-1",
+        environmentId: remoteEnvironmentId,
+        label: "There",
+        threadId: continuationId,
+      },
+    };
+    const continuation = { ...v2ThreadShell, id: continuationId };
+    const destination = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) => ({
+      ...v2ShellSnapshot,
+      threads,
+      olderSettled: {
+        before: "2026-01-01T00:00:00.000Z",
+        asOfSequence: v2ShellSnapshot.snapshotSequence,
+        counts: [{ projectId: otherProjectId, count: 1 }],
+      },
+    });
+    const removal = new Map([[continuationId, 1]]);
+    const family = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+      registry.set(
+        threadFamilyAtom(remoteEnvironmentId, continuationId),
+        AsyncResult.success({ snapshotSequence: 1, threads }),
+      );
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [copy] });
+    registry.set(snapshotAtom(remoteEnvironmentId), destination([continuation]));
+    const ids = (atom: Atom.Atom<ReadonlyArray<{ readonly id: string }>>) =>
+      registry.get(atom).map((thread) => thread.id);
+    const expectListed = (listed: ReadonlyArray<string>) => {
+      for (const list of [
+        threads.quietThreadShellsAtom,
+        threads.visibleThreadShellsAtom,
+        threads.navigationThreadShellsAtom,
+      ]) {
+        expect(ids(list)).toEqual(listed);
+      }
+    };
+    const dispose = registry.mount(threads.navigationThreadShellsAtom);
+    try {
+      expect(ids(threads.quietThreadShellsAtom)).toEqual([
+        "thread-left-behind",
+        "thread-continues",
+      ]);
+      expect(ids(threads.navigationThreadShellsAtom)).toEqual(["thread-continues"]);
+
+      registry.set(snapshotAtom(remoteEnvironmentId), destination([]));
+      registry.set(shellStateAtom(remoteEnvironmentId), { status: "live", removedAt: removal });
+      expectListed([]);
+      expect(ids(threads.threadShellsAtom)).toEqual(["thread-left-behind"]);
+
+      registry.set(shellStateAtom(remoteEnvironmentId), { status: "cached", removedAt: removal });
+      expectListed(["thread-left-behind"]);
+
+      registry.set(shellStateAtom(remoteEnvironmentId), { status: "live", removedAt: new Map() });
+      expectListed(["thread-left-behind"]);
+      family([]);
+      expectListed([]);
+
+      family([continuation]);
+      expectListed(["thread-left-behind"]);
+
+      family([]);
+      const catalog = registry.get(catalogValueAtom);
+      const entries = new Map(catalog.entries);
+      const remote = entries.get(remoteEnvironmentId);
+      if (!remote) throw new Error("Expected a remote environment");
+      entries.set(remoteEnvironmentId, { ...remote, enabled: false });
+      registry.set(catalogValueAtom, { ...catalog, entries });
+      expectListed(["thread-left-behind"]);
+    } finally {
+      dispose();
+      registry.dispose();
+    }
   });
 
   it("[control:sync-fix-51628] preserves idle rows and updates active reads through reconnect", () => {

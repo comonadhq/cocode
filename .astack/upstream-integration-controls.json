@@ -4620,6 +4620,10 @@
     {
       "criterion": "SYNC-FIX-52363",
       "controls": ["stash-machine-owner", "sync-fix-52363"]
+    },
+    {
+      "criterion": "SYNC-FIX-53764",
+      "controls": ["sync-fix-53764"]
     }
   ]
 }
