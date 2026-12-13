@@ -250,7 +250,7 @@ function ModelCard(props: ModelCardProps) {
               <ModelBadge
                 icon={<AudioLinesIcon className="mr-1 size-3" />}
                 label="Streaming"
-                tooltip="Transcribes as you speak. Test the model to see a live preview."
+                tooltip="This model can transcribe speech while you record."
               />
             ) : null}
             {model.supportsTranslation ? (
@@ -881,7 +881,7 @@ function AdvancedSpeechSettings({
         title="Streaming transcription"
         description={
           supported.supportsStreaming
-            ? "Transcribe while recording. Turn off to transcribe after stopping, which may help when live transcription falls behind."
+            ? "Transcribe while recording. Either way, the draft updates after you stop. Turn off to transcribe after stopping, which may help when transcription falls behind."
             : "This model doesn’t support native streaming."
         }
         control={
