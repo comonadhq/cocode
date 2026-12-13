@@ -573,12 +573,13 @@ describe("environment query lifecycle", () => {
       }),
   );
 
-  it.effect("terminal attach resubscribes with resume only after the stream replied", () =>
+  it.effect("[control:sync-fix-48490-reattach] resumes a terminal only after a reply", () =>
     Effect.gen(function* () {
       const harness = yield* makeEnvironmentQueryHarness(Effect.void);
       const inputs = yield* Queue.unbounded<TerminalAttachInput>();
       const events = yield* Queue.unbounded<TerminalAttachStreamEvent>();
       const received = yield* Deferred.make<void>();
+      const receivedSnapshot = yield* Deferred.make<void>();
       const client = {
         [WS_METHODS.terminalAttach]: (input: TerminalAttachInput) =>
           Stream.fromEffect(Queue.offer(inputs, input)).pipe(
@@ -598,6 +599,7 @@ describe("environment query lifecycle", () => {
         ...input,
         maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
         supportsSnapshotSequenceState: true,
+        supportsIncrementalHistory: true,
       };
       const atoms = createTerminalEnvironmentAtoms(harness.runtime);
       const registry = AtomRegistry.make();
@@ -607,6 +609,7 @@ describe("environment query lifecycle", () => {
         (result) => {
           if (AsyncResult.isSuccess(result) && result.value.version > 0) {
             Deferred.doneUnsafe(received, Exit.void);
+            if (result.value.lastSequence === 7) Deferred.doneUnsafe(receivedSnapshot, Exit.void);
           }
         },
         { immediate: true },
@@ -633,6 +636,33 @@ describe("environment query lifecycle", () => {
       // Catalog replacements rerun the same stream through followStream's switchMap.
       yield* SubscriptionRef.update(harness.streamGeneration, (generation) => generation + 1);
       expect(yield* Queue.take(inputs)).toEqual({ ...sent, resume: true });
+
+      yield* Queue.offer(events, {
+        type: "snapshot",
+        snapshot: {
+          threadId: input.threadId,
+          terminalId: input.terminalId,
+          cwd: input.cwd,
+          worktreePath: null,
+          status: "running",
+          pid: 123,
+          history: "ready",
+          exitCode: null,
+          exitSignal: null,
+          label: "Terminal 1",
+          updatedAt: "2026-04-01T00:00:00.000Z",
+          sequence: 7,
+          sessionGeneration: "shell-1",
+        },
+      });
+      yield* Deferred.await(receivedSnapshot);
+      yield* SubscriptionRef.update(harness.streamGeneration, (generation) => generation + 1);
+      expect(yield* Queue.take(inputs)).toEqual({
+        ...sent,
+        resume: true,
+        sessionGeneration: "shell-1",
+        afterSequence: 7,
+      });
 
       unmount();
       registry.dispose();

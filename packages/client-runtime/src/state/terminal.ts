@@ -73,9 +73,9 @@ export function createTerminalEnvironmentAtoms<R, E>(
       StreamError,
       EnvironmentSupervisor.EnvironmentSupervisor
     >,
-  ) =>
-    Stream.suspend(() => {
-      let latest = nextTerminalAttachSeedState();
+  ) => {
+    let latest = nextTerminalAttachSeedState();
+    return Stream.suspend(() => {
       let active: Input | undefined;
       const updates = subscribeAttempts(() =>
         Effect.sync(() => {
@@ -101,6 +101,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
       );
       return Stream.concat(Stream.succeed(latest), updates);
     });
+  };
   const metadataFeed = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "environment-data:terminal:metadata",
     subscribe: (_input: null) =>

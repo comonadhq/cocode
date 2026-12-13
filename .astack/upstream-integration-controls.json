@@ -5991,6 +5991,7 @@
         "sync-fix-48490-grid",
         "sync-fix-48490-reopen",
         "sync-fix-48490-cursor",
+        "sync-fix-48490-reattach",
         "sync-fix-48490-wire",
         "sync-fix-48490-retry",
         "sync-fix-48490-dialog-wire",
