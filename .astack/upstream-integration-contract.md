@@ -449,3 +449,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52100] Match preview URLs to the correct draft images.
 
 [criterion:SYNC-FIX-52713] Keep the open icon when no editor is available.
+
+[criterion:SYNC-REMOTE-DELETE] Verify the remote branch before reporting that a push has no changes.

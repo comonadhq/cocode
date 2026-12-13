@@ -2748,6 +2748,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       Effect.orElseSucceed(() => false),
     );
 
+  const remoteBranchGone = Effect.fn("GitVcsDriver.pushCurrentBranch.remoteBranchGone")(function* (
+    cwd: string,
+    remoteName: string,
+    branchName: string,
+  ) {
+    const ref = `refs/heads/${branchName}`;
+    const operation = "GitVcsDriver.pushCurrentBranch.remoteBranchGone";
+    const args = ["ls-remote", "--heads", "--", remoteName, ref];
+    const result = yield* executeGitWithStableDiagnostics(operation, cwd, args, {
+      timeoutMs: FETCH_REMOTE_TIMEOUT_MS,
+    });
+    if (result.stdoutTruncated) {
+      return yield* new GitCommandError({
+        ...gitCommandContext({ operation, cwd, args }),
+        detail: "Could not verify the branch because Git returned an incomplete list.",
+      });
+    }
+    return !result.stdout.split("\n").some((line) => line.endsWith(`\t${ref}`));
+  });
+
   // A fetch reads only the remote's first url, while a push writes every push URL (pushurl, else
   // each url). A fetched ref is evidence of the push destination only when those are the same one.
   const pushesOnlyToFetchUrl = Effect.fn("GitVcsDriver.pushesOnlyToFetchUrl")(
@@ -4674,7 +4694,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         if (
           !destination ||
           (destination.upstream?.remoteName !== "." &&
-            (yield* pushesOnlyToFetchUrl(cwd, destination.remoteName)))
+            (yield* pushesOnlyToFetchUrl(cwd, destination.remoteName)) &&
+            (destination.publishes ||
+              !(yield* remoteBranchGone(cwd, destination.remoteName, destination.branchName))))
         ) {
           return {
             status: "skipped_up_to_date" as const,

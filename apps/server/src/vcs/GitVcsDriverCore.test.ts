@@ -7332,7 +7332,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("republishes a branch whose upstream was deleted", () =>
+    it.effect("[control:sync-remote-delete] republishes a branch whose upstream was deleted", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         const remote = yield* makeTmpDir("git-remote-");
@@ -7352,6 +7352,29 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* (yield* GitVcsDriver.GitVcsDriver).commit(cwd, "Add feature", "");
 
         yield* (yield* GitVcsDriver.GitVcsDriver).pushCurrentBranch(cwd, null);
+
+        const head = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["config", "remote.origin.prune", "false"]);
+        yield* git(remote, ["--git-dir=.", "update-ref", "-d", "refs/heads/feature/push"]);
+        assert.equal(yield* git(cwd, ["rev-parse", "refs/remotes/origin/feature/push"]), head);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        assert.deepInclude(yield* driver.pushCurrentBranch(cwd, null), {
+          status: "pushed",
+          branch: "feature/push",
+        });
+        assert.equal(
+          yield* git(remote, ["--git-dir=.", "rev-parse", "refs/heads/feature/push"]),
+          head,
+        );
+        assert.deepInclude(yield* driver.pushCurrentBranch(cwd, null), {
+          status: "skipped_up_to_date",
+          branch: "feature/push",
+        });
+
+        yield* git(cwd, ["remote", "set-url", "origin", NodePath.join(remote, "absent")]);
+        const offline = yield* driver.pushCurrentBranch(cwd, null).pipe(Effect.flip);
+        assert.equal(offline.operation, "GitVcsDriver.pushCurrentBranch.remoteBranchGone");
+        yield* git(cwd, ["remote", "set-url", "origin", remote]);
 
         yield* git(cwd, ["push", "origin", "--delete", "feature/push"]);
         yield* writeTextFile(cwd, "followup.txt", "followup\n");

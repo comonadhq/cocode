@@ -5448,7 +5448,8 @@
         "SYNC-FIX-50312",
         "SYNC-FIX-51764",
         "SYNC-FIX-52100",
-        "SYNC-FIX-52713"
+        "SYNC-FIX-52713",
+        "SYNC-REMOTE-DELETE"
       ]
     }
   },

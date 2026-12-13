@@ -1652,6 +1652,10 @@
     {
       "criterion": "SYNC-FIX-52713",
       "controls": ["sync-fix-52713"]
+    },
+    {
+      "criterion": "SYNC-REMOTE-DELETE",
+      "controls": ["sync-remote-delete"]
     }
   ]
 }
