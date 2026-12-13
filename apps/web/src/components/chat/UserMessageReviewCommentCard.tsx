@@ -4,6 +4,7 @@ import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat"
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
+  DIFF_SURFACE_THEME_UNSAFE_CSS,
   getRenderablePatch,
   resolveDiffThemeName,
   resolveFileDiffPath,
@@ -75,6 +76,8 @@ export default function UserMessageReviewCommentCard({
                 collapsed: false,
                 diffStyle: "unified",
                 theme: resolveDiffThemeName(renderedAppearance),
+                themeType: renderedAppearance,
+                unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
                 preferredHighlighter: PREFERRED_HIGHLIGHTER,
               }}
             />
