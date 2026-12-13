@@ -8642,6 +8642,14 @@
     {
       "path": "scripts/smoke-desktop-app.ts",
       "obligation": "SYNC-FIX-52512"
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.test.ts",
+      "obligation": "SYNC-FIX-52399"
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.ts",
+      "obligation": "SYNC-FIX-52399"
     }
   ],
   "domain": {
@@ -9578,7 +9586,8 @@
         "SYNC-FIX-51816",
         "SYNC-FIX-51339",
         "SYNC-FIX-53400",
-        "SYNC-FIX-52512"
+        "SYNC-FIX-52512",
+        "SYNC-FIX-52399"
       ]
     }
   },

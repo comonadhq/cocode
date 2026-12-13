@@ -663,7 +663,8 @@
     "apps/desktop/src/backend/DesktopHomeOwner.test.ts",
     "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx",
     "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
-    "scripts/smoke-desktop-app.test.ts"
+    "scripts/smoke-desktop-app.test.ts",
+    "apps/server/src/process/NonBlockingSpawner.test.ts"
   ],
   "links": [
     {
@@ -4928,6 +4929,10 @@
     {
       "criterion": "SYNC-FIX-52512",
       "controls": ["sync-fix-52512"]
+    },
+    {
+      "criterion": "SYNC-FIX-52399",
+      "controls": ["sync-fix-52399"]
     }
   ]
 }

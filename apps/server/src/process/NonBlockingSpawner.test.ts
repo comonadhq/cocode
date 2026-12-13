@@ -2,6 +2,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,6 +32,27 @@ const outcome = (command: ChildProcess.Command) =>
       }),
     ),
   );
+
+it.live("[control:sync-fix-52399] returns a spawn error when a script interpreter is missing", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const script = `${root}/orphan`;
+    using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
+    for (const [interpreter, reason] of [
+      [`${root}/missing-interpreter`, "NotFound"],
+      ["./missing", "NotFound"],
+      [root, "PermissionDenied"],
+    ]) {
+      yield* fs.writeFileString(script, `#!\t${interpreter} -u\n`, { mode: 0o755 });
+      const result = yield* outcome(ChildProcess.make(script, [], { cwd: root })).pipe(
+        Effect.provide(wrapped),
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
+      expect(result).toMatchObject({ reason });
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpawner", () => {
   it.live("gives callers what the native spawner gives them", () =>
