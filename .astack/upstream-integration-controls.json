@@ -582,7 +582,8 @@
     "apps/web/src/lib/imageCompression.test.ts",
     "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx",
     "apps/web/src/lib/imageCompression.browser.test.ts",
-    "apps/server/src/peer/PeerNameLookup.test.ts"
+    "apps/server/src/peer/PeerNameLookup.test.ts",
+    "packages/client-runtime/src/connection/outdatedHostUpdate.test.ts"
   ],
   "links": [
     {
@@ -4239,6 +4240,10 @@
     {
       "criterion": "SYNC-FIX-52654",
       "controls": ["sync-fix-52654"]
+    },
+    {
+      "criterion": "SYNC-FIX-50717",
+      "controls": ["sync-fix-50717", "sync-fix-50717-resume"]
     }
   ]
 }

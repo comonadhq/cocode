@@ -7714,6 +7714,18 @@
     {
       "path": "apps/server/src/peer/peerNameLookupWorker.ts",
       "obligation": "SYNC-FIX-51284-LOCAL"
+    },
+    {
+      "path": "apps/web/src/components/ServerUpdateAction.tsx",
+      "obligation": "SYNC-FIX-50717"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/outdatedHostUpdate.test.ts",
+      "obligation": "SYNC-FIX-50717"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/outdatedHostUpdate.ts",
+      "obligation": "SYNC-FIX-50717"
     }
   ],
   "domain": {
@@ -8519,7 +8531,8 @@
         "SYNC-FIX-53121",
         "SYNC-FIX-53713",
         "SYNC-FIX-51284-LOCAL",
-        "SYNC-FIX-52654"
+        "SYNC-FIX-52654",
+        "SYNC-FIX-50717"
       ]
     }
   },
