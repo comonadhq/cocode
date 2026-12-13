@@ -1879,3 +1879,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51924] Ignore non-message events in MCP responses.
 
 [criterion:SYNC-FIX-52631] Start a JetBrains executable beside the Windows launcher.
+
+[criterion:SYNC-FIX-52729] Keep whole graphemes at the writing instruction limit.

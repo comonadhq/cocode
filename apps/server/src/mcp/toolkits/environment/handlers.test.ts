@@ -476,3 +476,29 @@ it.effect("cocode_mcp_server_update round-trips OAuth issuer and tokenEndpoint p
     ),
   );
 });
+
+it("[control:sync-fix-52729] preferences cuts writing-style instructions at a whole grapheme", () => {
+  const view = (customInstructions: string) =>
+    EnvironmentHandlers.preferences({
+      ...DEFAULT_SERVER_SETTINGS,
+      sourceControlWritingStyle: {
+        ...DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle,
+        customInstructions,
+      },
+    }).sourceControlWritingStyle;
+
+  const complete = "a".repeat(3997) + "👩‍💻";
+  expect(view(complete)).toMatchObject({ customInstructions: complete, truncated: false });
+  expect(view("a" + complete)).toMatchObject({
+    customInstructions: "a".repeat(3998),
+    truncated: true,
+  });
+  expect(view(`${"a".repeat(3999)}🇺🇸`)).toMatchObject({
+    customInstructions: "a".repeat(3999),
+    truncated: true,
+  });
+  expect(view(`${"a".repeat(3999)}ကါ`)).toMatchObject({
+    customInstructions: "a".repeat(3999),
+    truncated: true,
+  });
+});

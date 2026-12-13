@@ -8886,6 +8886,14 @@
     {
       "path": "packages/shared/src/editor.ts",
       "obligation": "SYNC-FIX-52631"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
+      "obligation": "SYNC-FIX-52729"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/handlers.ts",
+      "obligation": "SYNC-FIX-52729"
     }
   ],
   "domain": {
@@ -9871,7 +9879,8 @@
         "SYNC-EDITOR-ISOLATION",
         "SYNC-FIX-51914",
         "SYNC-FIX-51924",
-        "SYNC-FIX-52631"
+        "SYNC-FIX-52631",
+        "SYNC-FIX-52729"
       ]
     }
   },

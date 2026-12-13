@@ -7,6 +7,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@cocode/contracts";
+import { graphemeCutIndex } from "@cocode/shared/String";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -30,6 +31,9 @@ export function preferences(settings: ServerSettings) {
     sourceControlWritingStyle,
   } = settings;
   const characters = Array.from(sourceControlWritingStyle.customInstructions);
+  const limit = 4000;
+  const truncated = characters.length > limit;
+  const end = truncated ? graphemeCutIndex(characters, limit) : characters.length;
   return {
     defaultThreadEnvMode,
     newWorktreesStartFromOrigin,
@@ -37,8 +41,10 @@ export function preferences(settings: ServerSettings) {
     backgroundActivity: { profile: backgroundActivity.profile },
     sourceControlWritingStyle: {
       ...sourceControlWritingStyle,
-      customInstructions: characters.slice(0, 4000).join(""),
-      truncated: characters.length > 4000,
+      customInstructions: truncated
+        ? characters.slice(0, end).join("")
+        : sourceControlWritingStyle.customInstructions,
+      truncated,
     },
   };
 }
