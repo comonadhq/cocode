@@ -769,7 +769,8 @@
     "apps/server/src/usage/UsageLimitSources.test.ts",
     "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
     "apps/server/src/auth/PairingGrantStore.test.ts",
-    "apps/server/src/auth/McpOAuth.test.ts"
+    "apps/server/src/auth/McpOAuth.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts"
   ],
   "links": [
     {
@@ -5849,6 +5850,18 @@
     {
       "criterion": "SYNC-FIX-53062-LINKS",
       "controls": ["sync-fix-53062-links"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-ASK",
+      "controls": [
+        "int-caller-tool-discovery",
+        "delegate-object",
+        "sync-fix-53062-ask",
+        "int-gemini-schema-selection",
+        "int-mcp-origin",
+        "sco-s3-mcp-exposure-auth",
+        "b02-issue-draft-mcp-http"
+      ]
     }
   ]
 }

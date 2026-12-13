@@ -151,13 +151,12 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   if (pending === undefined) return "unavailable";
   const answer = context.inputResponses?.[input.key];
   const sent = context.requestState === undefined ? undefined : sentState(context.requestState);
-  if (answer !== undefined && sent?.state === input.state) {
-    if (answer.action === "accept") return yield* accepted(sent.id, sent.state);
-    if (requests !== undefined && sent.id !== undefined) {
-      yield* requests.sessions.forgetApprovalRequest(requests.thread.threadId, sent.id);
-    }
-    return "declined";
+  const answeredCurrent = answer !== undefined && sent?.state === input.state;
+  if (answeredCurrent && answer.action === "accept") return yield* accepted(sent.id, sent.state);
+  if (requests !== undefined && sent?.id !== undefined) {
+    yield* requests.sessions.forgetApprovalRequest(requests.thread.threadId, sent.id);
   }
+  if (answeredCurrent) return "declined";
   const recorded = yield* record;
   yield* Ref.set(
     pending.request,

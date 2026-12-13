@@ -9678,6 +9678,14 @@
     {
       "path": "apps/server/src/auth/McpOAuth.ts",
       "obligation": "SYNC-FIX-53062-RESOURCE"
+    },
+    {
+      "path": "apps/server/src/mcp/McpClientInput.ts",
+      "obligation": "SYNC-FIX-53062-ASK"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
+      "obligation": "SYNC-FIX-53062-ASK"
     }
   ],
   "domain": {
@@ -10788,7 +10796,8 @@
         "SYNC-FIX-53062-APPROVAL",
         "SYNC-FIX-53062-EMPTY",
         "SYNC-FIX-53062-RESOURCE",
-        "SYNC-FIX-53062-LINKS"
+        "SYNC-FIX-53062-LINKS",
+        "SYNC-FIX-53062-ASK"
       ]
     }
   },
