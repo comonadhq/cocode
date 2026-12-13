@@ -4063,3 +4063,49 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect(
+  "[control:sync-fix-53062-cancel-body] cancellation after dispatch prevents the workflow body from starting",
+  () =>
+    Effect.gen(function* () {
+      const observed = yield* Deferred.make<string>();
+      let starts = 0;
+      const store = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) =>
+          WorkflowStore.WorkflowStore.of({
+            ...real,
+            runStarted: (run) =>
+              Effect.tap(real.runStarted(run), () =>
+                ++starts === 2
+                  ? real.runEnded(run.runId, "cancelled", "no longer needed", null)
+                  : Effect.void,
+              ),
+            run: (id) =>
+              Effect.tap(real.run(id), (row) =>
+                row?.status === "cancelled" ? Deferred.succeed(observed, row.status) : Effect.void,
+              ),
+          }),
+        ),
+      );
+      const definition = workflow(
+        "cancelled-at-dispatch",
+        { version: 1, payload: Schema.Struct({}) },
+        () => Effect.asVoid(Deferred.succeed(observed, "started")),
+      );
+      const { boot } = yield* harness(store);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const { runId } = yield* workflows.start(
+            "cancelled-at-dispatch",
+            {},
+            { idempotencyKey: "start" },
+          );
+          assert.equal(yield* Deferred.await(observed), "cancelled");
+          assert.equal((yield* workflows.get(runId)).run.detail, "no longer needed");
+        }),
+        [definition],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

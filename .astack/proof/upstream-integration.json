@@ -10598,7 +10598,8 @@
         "SYNC-FIX-51141-HANDOFF",
         "SYNC-FIX-51141-MCP-GATEWAY",
         "SYNC-FIX-49935",
-        "SYNC-FIX-51419"
+        "SYNC-FIX-51419",
+        "SYNC-FIX-53062-CANCEL-BODY"
       ]
     }
   },

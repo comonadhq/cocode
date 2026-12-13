@@ -2093,3 +2093,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49935] Avoid idle timer wakes and repeated metadata reads.
 
 [criterion:SYNC-FIX-51419] Skip schema work when the database is current.
+
+[criterion:SYNC-FIX-53062-CANCEL-BODY] Stop cancelled runs before executing their bodies.
