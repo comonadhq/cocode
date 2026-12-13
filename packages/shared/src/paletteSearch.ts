@@ -795,6 +795,10 @@ export function findMessagePhrase(text: string, query: string): SearchRange | nu
   return messagePhraseFinder(query)(text, lowerInPlace(text), () => foldInPlace(text));
 }
 
+export function isMessageWordAt(text: string, range: SearchRange): boolean {
+  return startsWordAt(text, range.start) && makeWordEndCheck(text)(range.end);
+}
+
 // Words written together, as typed, rank above the same words apart, as in
 // titles; words near each other rank above words far apart.
 const MESSAGE_PHRASE_BONUS = 0.25;

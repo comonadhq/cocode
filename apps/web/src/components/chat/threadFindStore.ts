@@ -7,6 +7,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import {
   findMessagePhrase,
   findSearchTokenRanges,
+  isMessageWordAt,
   messageSearchTokens,
 } from "@cocode/shared/paletteSearch";
 import { create, useStore } from "zustand";
@@ -222,8 +223,6 @@ export function findForMessageMatch(
       "",
     ) || query;
   const ranges = findSearchTokenRanges(match.snippet, word);
-  // A whole word first, as search ranked it: "Café", not "Cafe" in "Cafeteria".
-  const shown =
-    ranges.find((range) => !/[\p{L}\p{N}]/u.test(match.snippet[range.end] ?? "")) ?? ranges[0];
+  const shown = ranges.find((range) => isMessageWordAt(match.snippet, range)) ?? ranges[0];
   return { query: shown ? match.snippet.slice(shown.start, shown.end) : word, ...start };
 }

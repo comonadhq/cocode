@@ -631,3 +631,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50235] Stop waiting for detached children after a confirmed stop notice.
 
 [criterion:SYNC-FIX-50617] Preserve catalog order for equal provider matches.
+
+[criterion:SYNC-FIX-51611] Prefer whole accented words in message results.

@@ -92,4 +92,14 @@ describe("findForMessageMatch", () => {
     expect(find.query).toBe("Le Cafe\u0301");
     expect(countThreadSearchOccurrences("le cafeteria", find.query)).toBe(0);
   });
+
+  it("[control:sync-fix-51611] selects a whole accented word over earlier partial matches", () => {
+    for (const before of ["auto", "e\u0301"]) {
+      const find = findForMessageMatch(
+        { snippet: `resumes, ${before}resume, then Résumé` },
+        "resume",
+      );
+      expect(find.query).toBe("Résumé");
+    }
+  });
 });
