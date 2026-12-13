@@ -845,3 +845,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51781] Apply draft conditions to command palette shortcuts.
 
 [criterion:SYNC-FIX-51780] Apply draft conditions to new local thread shortcuts.
+
+[criterion:SYNC-FIX-51778] Start a thread in the project selected in the sidebar.

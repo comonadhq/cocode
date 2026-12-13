@@ -1,3 +1,11 @@
+import { EnvironmentId, ProjectId, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts";
+import { selectProjectGroupingSettings } from "@cocode/client-runtime/state/project-grouping";
+import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import * as newThread from "../hooks/useHandleNewThread";
+import * as entities from "../state/entities";
+import * as palette from "../commandPaletteBus";
+import { useUiStateStore } from "../uiStateStore";
+import * as settings from "../hooks/useSettings";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,6 +15,10 @@ import { installChatRouteCommands } from "./chatRouteCommands";
 
 import * as chatThreadActions from "../lib/chatThreadActions";
 
+vi.mock(import("../hooks/useHandleNewThread"), { spy: true });
+vi.mock(import("../state/entities"), { spy: true });
+vi.mock(import("../commandPaletteBus"), { spy: true });
+vi.mock(import("../hooks/useSettings"), { spy: true });
 vi.mock(import("../lib/chatThreadActions"), { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
@@ -89,6 +101,50 @@ describe("chat route commands", () => {
     ]);
     expect(pressMod("j").defaultPrevented).toBe(false);
     expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("[control:sync-fix-51778] starts a thread in the single project selected in the sidebar", () => {
+    const { router } = routerAt(CHAT);
+    const environmentId = EnvironmentId.make("local");
+    const projects = ["active", "idle"].map((title) => ({
+      id: ProjectId.make(title),
+      environmentId,
+      title,
+      workspaceRoot: "/work/" + title,
+      repositoryIdentity: null,
+      defaultModelSelection: null,
+      createdAt: "2026-03-01T00:00:00.000Z",
+      updatedAt: "2026-03-01T00:00:00.000Z",
+      scripts: [],
+    }));
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    using _projects = vi.spyOn(entities, "readProjects").mockReturnValue(projects);
+    using picker = vi.spyOn(palette, "openCommandPalette").mockImplementation(() => {});
+    const create = vi.fn(async () => null);
+    using _handler = vi.spyOn(newThread, "createNewThreadHandler").mockReturnValue(create);
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    const initial = useUiStateStore.getState().sidebarProjectScopeKeys;
+    stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: initial }));
+    const groups = buildSidebarProjectSnapshots({
+      projects,
+      groupScratchProjects: true,
+      settings: selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS),
+      primaryEnvironmentId: null,
+      resolveEnvironmentLabel: () => null,
+    });
+    const idle = groups.find((group) => group.id === "idle");
+    if (!idle) throw new Error("Missing idle project");
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [idle.projectKey] });
+    expect(pressMod("n").defaultPrevented).toBe(true);
+    expect(create).toHaveBeenCalledExactlyOnceWith({ environmentId, projectId: "idle" });
+    expect(picker).not.toHaveBeenCalled();
+    useUiStateStore.setState({ sidebarProjectScopeKeys: groups.map((group) => group.projectKey) });
+    expect(pressMod("n").defaultPrevented).toBe(true);
+    expect(picker).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
+    expect(create).toHaveBeenCalledOnce();
   });
 
   it("stays out of the way off the chat route and under modal pages", () => {
