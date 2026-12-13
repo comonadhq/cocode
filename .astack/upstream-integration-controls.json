@@ -754,7 +754,8 @@
     "apps/server/src/cloud/CliTokenManager.test.ts",
     "apps/server/src/scheduledTasks/webhookVerification.test.ts",
     "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts",
-    "packages/client-runtime/src/operations/commands.test.ts"
+    "packages/client-runtime/src/operations/commands.test.ts",
+    "packages/shared/src/mcpApp.test.ts"
   ],
   "links": [
     {
@@ -5759,6 +5760,10 @@
     {
       "criterion": "SYNC-FIX-48483",
       "controls": ["sync-fix-48483"]
+    },
+    {
+      "criterion": "SYNC-FIX-49874",
+      "controls": ["sync-fix-49874-tools", "sync-fix-49874-keys", "sync-fix-49874"]
     }
   ]
 }

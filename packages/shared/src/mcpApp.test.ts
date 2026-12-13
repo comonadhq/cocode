@@ -107,6 +107,19 @@ describe("mcpAppFromToolItem", () => {
     expect(mcpAppFromToolItem({ toolName, output: compactDynamicToolOutput(stored) })).toEqual(app);
   });
 
+  it("[control:sync-fix-49874-tools] skips output of unqualified tools", async () => {
+    const { mcpAppFromToolItem } = await import("./toolOutput.ts");
+    let reads = 0;
+    const output = {
+      get cocodeMcpApp() {
+        reads += 1;
+        return undefined;
+      },
+    };
+    expect(mcpAppFromToolItem({ toolName: "shell", output })).toBeUndefined();
+    expect(reads).toBe(0);
+  });
+
   it("ignores a reference naming a server or tool other than the item's own", async () => {
     const { mcpAppFromToolItem } = await import("./toolOutput.ts");
     const forged = {

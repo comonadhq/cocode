@@ -9558,6 +9558,10 @@
     {
       "path": "packages/contracts/src/git.ts",
       "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "packages/shared/src/mcpApp.test.ts",
+      "obligation": "SYNC-FIX-49874"
     }
   ],
   "domain": {
@@ -10658,7 +10662,8 @@
         "SYNC-FIX-53062-REMOVAL",
         "SYNC-FIX-53062-LEARN",
         "SYNC-FIX-48480",
-        "SYNC-FIX-48483"
+        "SYNC-FIX-48483",
+        "SYNC-FIX-49874"
       ]
     }
   },

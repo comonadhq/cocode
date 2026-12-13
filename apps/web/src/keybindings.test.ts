@@ -12,6 +12,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@cocode/contracts";
 import {
+  effectiveShortcutsForCommand,
   formatShortcutLabel,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -110,6 +111,25 @@ function compile(bindings: TestBinding[]): ResolvedKeybindingsConfig {
     ...(binding.whenAst ? { whenAst: binding.whenAst } : {}),
   }));
 }
+
+it("[control:sync-fix-49874-keys] checks only rules that can shadow a shortcut", () => {
+  let unrelatedReads = 0;
+  const bindings: ResolvedKeybindingsConfig = [
+    { command: "thread.previous", shortcut: modShortcut("p") },
+    { command: "thread.previous", shortcut: modShortcut("b") },
+    { command: "thread.next", shortcut: modShortcut("b") },
+    {
+      command: "thread.next",
+      shortcut: modShortcut("z"),
+      get whenAst() {
+        unrelatedReads += 1;
+        return whenIdentifier("terminalFocus");
+      },
+    },
+  ];
+  assert.deepEqual(effectiveShortcutsForCommand(bindings, "thread.previous"), [modShortcut("p")]);
+  assert.equal(unrelatedReads, 0);
+});
 
 const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("b"), command: "sidebar.toggle" },

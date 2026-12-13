@@ -128,13 +128,19 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
   });
 });
 
-it("reads the composer context only for submission candidates", () => {
+it("[control:sync-fix-49874] reads context only for submission keys", () => {
   const { input, submitComposer } = setup("run", true);
   const getShortcutContext = vi.fn(input.getShortcutContext);
-  const onKey = composerCommandKeyHandler({ ...input, getShortcutContext });
+  const resolveActiveComposerTrigger = vi.fn(input.resolveActiveComposerTrigger);
+  const onKey = composerCommandKeyHandler({
+    ...input,
+    getShortcutContext,
+    resolveActiveComposerTrigger,
+  });
   for (const key of ["a", "t", "ArrowRight"]) {
     expect(onKey(key, keyEvent(key, false))).toBe(false);
   }
+  expect(resolveActiveComposerTrigger).not.toHaveBeenCalled();
   expect(onKey("Enter", { ...keyEvent("Enter", false), keyCode: 229 })).toBe(false);
   expect(submitComposer).not.toHaveBeenCalled();
   expect(getShortcutContext).not.toHaveBeenCalled();
