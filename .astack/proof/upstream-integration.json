@@ -5698,6 +5698,10 @@
     {
       "path": "apps/web/vite.config.ts",
       "obligation": "SYNC-FIX-52925"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineV2EventRow.tsx",
+      "obligation": "SYNC-FIX-52912"
     }
   ],
   "domain": {
@@ -6075,7 +6079,8 @@
         "SYNC-FIX-49907",
         "SYNC-FIX-50102",
         "SYNC-FIX-54097",
-        "SYNC-FIX-50660"
+        "SYNC-FIX-50660",
+        "SYNC-FIX-52912"
       ]
     }
   },

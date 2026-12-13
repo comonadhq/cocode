@@ -1765,3 +1765,43 @@ it("[control:sync-quote-50459-4feb59] shows quoted lines from a patch file in a 
   await expect.element(dialog.getByText(comment.text)).toBeVisible();
   await vi.waitFor(() => expect(dialog.element().textContent).toContain(lines));
 });
+
+it("[control:sync-fix-52912] keeps a subagent group's disclosure per thread when a fork shares its rows", async () => {
+  setup();
+  const subagent = (id: string): Entry => ({
+    id,
+    kind: "event",
+    createdAt: CREATED_AT,
+    projectedItem: v2Item("subagent", {
+      id,
+      status: "running",
+      subagentId: id,
+      origin: "app_owned",
+      driver: "codex",
+      providerInstanceId: "codex",
+      childThreadId: `${id}-thread`,
+      prompt: `Inspect ${id}`,
+      result: null,
+    }),
+  });
+  const props = baseProps();
+  const parent = props.routeThreadKey;
+  const fork = `${parent}-fork`;
+  const timeline = (routeThreadKey: string) => (
+    <MessagesTimeline
+      {...props}
+      routeThreadKey={routeThreadKey}
+      timelineEntries={[subagent("child-a"), subagent("child-b")]}
+    />
+  );
+  await using screen = await renderElement(timeline(parent));
+  const group = screen.getByRole("button", { name: "2 subagents" });
+  await group.click();
+  await expect.element(group).toHaveAttribute("aria-expanded", "true");
+
+  await screen.rerender(timeline(fork));
+  await expect.element(group).toHaveAttribute("aria-expanded", "false");
+
+  await screen.rerender(timeline(parent));
+  await expect.element(group).toHaveAttribute("aria-expanded", "true");
+});
