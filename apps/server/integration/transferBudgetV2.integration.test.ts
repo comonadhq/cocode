@@ -54,6 +54,7 @@ import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventS
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import { THREAD_HISTORY_PAGE_POLICY } from "../src/orchestration-v2/threadHistoryPaging.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
@@ -171,10 +172,8 @@ const layerManagement = Layer.unwrap(
       getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
       getThreadSnapshotWindow: (id, options) =>
         projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
-      getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly) =>
-        projections
-          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly)
-          .pipe(Effect.orDie),
+      getThreadHistoryPage: (...args) =>
+        projections.getThreadHistoryPage(...args).pipe(Effect.orDie),
       getThreadShell: (id) => projections.getThreadShell(id).pipe(Effect.orDie),
       getShellSnapshot: (options) => projections.getShellSnapshot(options).pipe(Effect.orDie),
       listActiveShellIndex: () => projections.listActiveShellIndex().pipe(Effect.orDie),
@@ -318,7 +317,7 @@ const synchronized = (queue: Queue.Queue<StreamItem>) =>
     ),
   );
 
-it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
+it.live("[control:sync-work-history] reports V2 thread HTTP and WebSocket transfer budgets", () =>
   Effect.gen(function* () {
     const runs: TransferBudgetRun[] = [];
     for (const provider of [
@@ -521,6 +520,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             workAnchor.item.deferredWork.cursor,
             `view=work&throughEntryId=${encodeURIComponent(workAnchor.sourceItemId)}&compactIds=1&compactItemBodies=1`,
           );
+          assert.equal(longTurnWorkPage.rows, THREAD_HISTORY_PAGE_POLICY.maxItems);
           const socketOpen = yield* open({ thread: LONG_TURN_THREAD_ID });
           const socketSnapshot = socketOpen.items.find(
             (item) => item.kind === "snapshot" && "projection" in item,

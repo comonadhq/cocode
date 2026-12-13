@@ -8862,6 +8862,10 @@
     {
       "path": "apps/web/src/components/chat/markdownChipPunctuation.ts",
       "obligation": "SYNC-FIX-52711"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/boundedSnapshotTransport.test.ts",
+      "obligation": "SYNC-WORK-HISTORY"
     }
   ],
   "domain": {
@@ -9842,7 +9846,8 @@
         "SYNC-FIX-52663",
         "SYNC-FIX-52689",
         "SYNC-FIX-52711",
-        "SYNC-FIX-52752"
+        "SYNC-FIX-52752",
+        "SYNC-WORK-HISTORY"
       ]
     }
   },
