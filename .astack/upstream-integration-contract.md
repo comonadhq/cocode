@@ -1623,3 +1623,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51349] Keep the browser choice through the thread link redirect.
 
 [criterion:SYNC-FIX-52235] Count the diagram source once while it loads.
+
+[criterion:SYNC-FIX-52127] Start thread find at the earliest reply in view.

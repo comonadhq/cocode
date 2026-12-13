@@ -44,6 +44,13 @@ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { THOUGHT_PREVIEW_MAX_LENGTH, thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
+import {
+  closeThreadFind,
+  openThreadFind,
+  setThreadFindQuery,
+  useThreadFindStore,
+} from "./threadFindStore";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
@@ -1358,6 +1365,81 @@ describe("MessagesTimeline attachments", () => {
 });
 
 describe("MessagesTimeline thread find", () => {
+  it("[control:sync-fix-52127] starts at the earliest reply in a fold and skips a visible footer", async () => {
+    setup();
+    using stack = new DisposableStack();
+    stack.defer(closeThreadFind);
+    const threadKey = "local:find";
+    const runId = RunId.make("fold");
+    const first = message("needle", { role: "assistant", runId }, "early");
+    const later = message("needle", { role: "assistant", runId }, "later");
+    const after = message("needle", { role: "assistant" }, "after");
+    if (later.kind !== "message" || after.kind !== "message") throw new Error("Missing reply");
+    const last = { ...later, id: later.message.id };
+    const viewport = document.createElement("div");
+    viewport.innerHTML =
+      '<div data-timeline-row-id="fold">Work</div><div data-timeline-row-id="footer">Done</div>';
+    document.body.append(viewport);
+    stack.defer(() => viewport.remove());
+    const input: Parameters<typeof useThreadFindPositionReader>[0] = {
+      threadKey,
+      timelineViewportElement: viewport,
+      navigate: vi.fn(),
+      timelineEntries: [work("tool", { runId }), first, last, after],
+      latestRun: null,
+      runningRunId: null,
+      isWorking: false,
+      runlessWorkActive: false,
+      toolCallVisibility: "showAll",
+      contentInsetEndAdjustment: 0,
+      findFoldRunIds: new Map([
+        ["tool", runId],
+        [first.id, runId],
+        [last.id, runId],
+      ]),
+      rows: [
+        {
+          kind: "turn-fold",
+          id: "fold",
+          createdAt: CREATED_AT,
+          runId,
+          expanded: false,
+          label: "Work",
+        },
+        {
+          kind: "assistant-meta",
+          id: "footer",
+          createdAt: CREATED_AT,
+          message: last.message,
+          showAssistantCopyButton: true,
+          assistantCopyStreaming: false,
+        },
+        {
+          ...after,
+          showAssistantMeta: false,
+          showAssistantCopyButton: true,
+          assistantCopyStreaming: false,
+        },
+      ],
+    };
+    function Reader() {
+      useThreadFindPositionReader(input);
+      return null;
+    }
+    await using _screen = await render(<Reader />);
+    openThreadFind(threadKey);
+    const readStart = () => {
+      setThreadFindQuery(threadKey, "needle");
+      return useThreadFindStore.getState().start;
+    };
+    const folded = readStart();
+    viewport.firstElementChild?.remove();
+    expect([folded, readStart()]).toEqual([
+      { entryId: first.id, occurrence: 0 },
+      { entryId: after.id, occurrence: 0 },
+    ]);
+  });
+
   it("reveals find's match, not the remembered row, on a thread it switches to", async () => {
     setup();
     const base = baseProps();

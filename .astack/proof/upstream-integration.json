@@ -8050,6 +8050,10 @@
     {
       "path": "apps/web/src/components/chat/MarkdownMermaidCodeBlock.tsx",
       "obligation": "SYNC-FIX-52235"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadFindPositionReader.ts",
+      "obligation": "SYNC-FIX-52127"
     }
   ],
   "domain": {
@@ -8907,7 +8911,8 @@
         "SYNC-FIX-49924",
         "SYNC-FIX-51093",
         "SYNC-FIX-51349",
-        "SYNC-FIX-52235"
+        "SYNC-FIX-52235",
+        "SYNC-FIX-52127"
       ]
     }
   },
