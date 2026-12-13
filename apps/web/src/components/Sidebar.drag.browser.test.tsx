@@ -5,6 +5,7 @@ import { ProjectId, WS_METHODS } from "@cocode/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { flushSync } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -100,34 +101,30 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     });
     const from = row.element().getBoundingClientRect();
     const trigger = projects.element().getBoundingClientRect();
+    const folder = page.getByText("Destination", { exact: true });
     await act(() => {
       row.element().dispatchEvent(pointer("pointerdown", from.x + 10, from.y + 10));
-    });
-    await act(() => {
-      document.dispatchEvent(
-        pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
-      );
-    });
-    await act(() => {
-      document.dispatchEvent(
-        new PointerEvent("pointermove", {
-          pointerId: 1,
-          pointerType: "mouse",
-          buttons: 0,
-          bubbles: true,
-        }),
-      );
-    });
-    const folder = page.getByText("Destination", { exact: true });
-    await expect.element(folder).toBeVisible();
-    await act(() => {
-      document.dispatchEvent(
-        pointer("pointermove", trigger.left - trigger.width, trigger.bottom - 5),
-      );
-    });
-    expect(folder.query()?.textContent).toBe("Destination");
-    const to = folder.element().getBoundingClientRect();
-    await act(() => {
+      flushSync(() => {
+        document.dispatchEvent(
+          pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
+        );
+        document.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 1,
+            pointerType: "mouse",
+            buttons: 0,
+            bubbles: true,
+          }),
+        );
+      });
+      expect(folder.element()).toBeVisible();
+      flushSync(() => {
+        document.dispatchEvent(
+          pointer("pointermove", trigger.left - trigger.width, trigger.bottom - 5),
+        );
+      });
+      expect(folder.query()?.textContent).toBe("Destination");
+      const to = folder.element().getBoundingClientRect();
       document.dispatchEvent(pointer("pointermove", to.x + 5, to.y + 5));
       document.dispatchEvent(pointer("pointerup", to.x + 5, to.y + 5));
     });
