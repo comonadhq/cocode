@@ -7338,6 +7338,18 @@
     {
       "path": "apps/server/src/mcp/toolkits/attachment/handlers.ts",
       "obligation": "SYNC-FIX-52350"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SegmentedControl.shared.tsx",
+      "obligation": "SYNC-FIX-52144"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/segmentedControlLayout.test.ts",
+      "obligation": "SYNC-FIX-52144"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/segmentedControlLayout.ts",
+      "obligation": "SYNC-FIX-52144"
     }
   ],
   "domain": {
