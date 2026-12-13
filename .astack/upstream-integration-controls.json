@@ -329,7 +329,8 @@
     "apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts",
     "packages/provider-acp/src/server/runtimeModel.test.ts",
     "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts",
-    "apps/server/src/provider/providerMaintenanceRunner.test.ts"
+    "apps/server/src/provider/providerMaintenanceRunner.test.ts",
+    "apps/server/scripts/migrate-dev-db.test.ts"
   ],
   "links": [
     {
@@ -1839,6 +1840,10 @@
     {
       "criterion": "SYNC-FIX-53300",
       "controls": ["sync-fix-53300"]
+    },
+    {
+      "criterion": "SYNC-FIX-52391",
+      "controls": ["sync-fix-52391"]
     }
   ]
 }

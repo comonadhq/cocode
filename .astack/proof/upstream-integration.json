@@ -5366,6 +5366,14 @@
     {
       "path": "apps/server/src/provider/Drivers/skillFrontmatter.ts",
       "obligation": "SYNC-FIX-53300"
+    },
+    {
+      "path": "apps/server/scripts/migrate-dev-db.test.ts",
+      "obligation": "SYNC-FIX-52391"
+    },
+    {
+      "path": "apps/server/scripts/migrate-dev-db.ts",
+      "obligation": "SYNC-FIX-52391"
     }
   ],
   "domain": {
@@ -5675,7 +5683,8 @@
         "SYNC-FIX-52020",
         "SYNC-START-KEYBINDINGS",
         "SYNC-PROVIDER-LEASE",
-        "SYNC-FIX-53300"
+        "SYNC-FIX-53300",
+        "SYNC-FIX-52391"
       ]
     }
   },

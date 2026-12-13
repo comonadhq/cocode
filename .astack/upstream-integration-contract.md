@@ -527,3 +527,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PROVIDER-LEASE] Release the provider update lock on early cancellation.
 
 [criterion:SYNC-FIX-53300] List Antigravity skills with colons in plain descriptions.
+
+[criterion:SYNC-FIX-52391] Keep visible forks of archived threads in development copies.
