@@ -173,7 +173,19 @@ export const OrchestrationV2WorkflowOrigin = Schema.Struct({
 });
 export type OrchestrationV2WorkflowOrigin = typeof OrchestrationV2WorkflowOrigin.Type;
 
+export const MAX_HANDOFF_SUBAGENT_BRANCHES = 500;
+
+export const HandoffSubagentBranches = Schema.Array(
+  Schema.Struct({
+    branch: GitRefName.check(Schema.isMaxLength(255)),
+    commit: Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
+  }),
+).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES));
+
 const OrchestrationV2ThreadHandoffBundle = Schema.Struct({
+  subagentBranches: Schema.optionalKey(HandoffSubagentBranches),
+  lfs: Schema.optionalKey(Schema.Boolean),
+  branchLfs: Schema.optionalKey(Schema.Boolean),
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   branch: Schema.NullOr(GitRefName),
   tip: Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
@@ -600,6 +612,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+  movedSubagentBranches: Schema.optional(
+    Schema.Array(GitRefName).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES)),
+  ),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(

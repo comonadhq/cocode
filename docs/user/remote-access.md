@@ -122,6 +122,14 @@ A thread that arrives over a limited link keeps that link's limits until someone
 
 The destination follows its project setting for Git submodules. Commit and push changes inside a submodule before moving. Enable submodules on the destination if the move changes a submodule commit in the parent repository.
 
+Update CoCode on both machines before you move Git LFS files or subagent branches. Commit new or changed LFS files. Push those commits. Stage any renames, copies or deletions of LFS files. CoCode cannot move LFS files inside submodules.
+
+LFS files arrive as pointers. To download the contents, install Git LFS on the destination. Make sure you trust the LFS endpoint before you download anything. A moved `.lfsconfig` file can name an endpoint that you do not trust.
+
+Let subagents finish or stop them before the move. Their threads stay on the source machine. The conversation includes their tasks and latest reports, including those from nested subagents. CoCode shortens older reports when space runs out.
+
+For a separate checkout with only pushed work, the report gives the remote commit. Find unpushed work with `git branch --list 'cocode/moved/*'`. The last commit preserves the edits. If the staged version differed, the previous commit preserves it. CoCode carries these branches on later moves. Read the report for work that stayed behind, such as unpushed LFS content or branches beyond the 50 MB bundle limit.
+
 Scheduled tasks for the thread stay on the source machine. CoCode turns them off the next time they try to send to the moved thread. Create the tasks again on the destination machine.
 
 ## Manage or revoke access

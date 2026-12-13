@@ -3,6 +3,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EventId,
+  NodeId,
+  OrchestratorMcpThreadImportInput,
   EnvironmentId,
   linkOriginIsFenced,
   MessageId,
@@ -432,6 +435,7 @@ const makeLaptop = (
     return {
       links: Context.get(linking, PeerLinks.PeerLinks),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
+      sink: Context.get(core, EventSink.EventSinkV2),
       threads: Context.get(core, ThreadManagement.ThreadManagementService),
       handoff: Context.get(here, ThreadHandoff.ThreadHandoff),
     };
@@ -663,6 +667,201 @@ it.live.each([
           })
           .pipe(Effect.flip);
         expect(refused.message).toBe("This thread moved to Box. Continue it there.");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+const decodeThreadImport = Schema.decodeSync(OrchestratorMcpThreadImportInput);
+
+it("[control:sync-fix-51155-import] import preserves the child and grandchild branch records", () => {
+  const records = ["child", "grandchild"].map((name) => ({
+    branch: "cocode/moved/f7e56202/" + name,
+    commit: "a".repeat(40),
+  }));
+  const request = {
+    source: { environmentId: "sim", threadId: "thread:sim", handoffId: "probe-branches" },
+    projectId: "project:sim",
+    title: "Fixture",
+    modelSelection: { instanceId: "codex", model: "test" },
+    messages: [],
+    bundle: {
+      attachmentId: "pending",
+      branch: "main",
+      tip: "a".repeat(40),
+      snapshot: "b".repeat(40),
+    },
+    subagentBranches: records,
+  };
+  const parsed = decodeThreadImport(request);
+  expect(parsed.bundle).toEqual(request.bundle);
+  expect(parsed.subagentBranches).toEqual(records);
+});
+
+it.live(
+  "[control:sync-fix-51155] moves stopped descendants with their reports, work and staged changes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const releases = yield* Queue.unbounded<void>();
+        const dropped = yield* Ref.make<number | "denied">(2);
+        const a = yield* makeLaptop(laptopRepo, turns, Queue.take(releases), dropped);
+        yield* linkTo(a.links, b, "full-access");
+        const seeding = yield* seedThread(a, laptopRepo).pipe(Effect.forkScoped);
+        const delegate = Effect.fn("test.delegate")(function* (
+          parentThreadId: ThreadId,
+          task: string,
+        ) {
+          const asked = (yield* until(a.orchestrator, parentThreadId, (projection) =>
+            projection.runs.some((run) => run.status === "running"),
+          )).runs.at(-1);
+          if (asked?.rootNodeId == null) return yield* Effect.die("Missing parent run");
+          yield* a.orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`command:delegate:${parentThreadId}`),
+            parentThreadId,
+            parentRunId: asked.id,
+            parentNodeId: asked.rootNodeId,
+            task,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          const child = (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents[0]
+            ?.childThreadId;
+          if (child == null) return yield* Effect.die("Missing child thread");
+          return child;
+        });
+        const child = yield* delegate(threadId, "SUBAGENT_TASK: bisect the flake");
+        const grandchild = yield* delegate(child, "NESTED_TASK: reproduce the flake");
+        yield* Queue.offer(releases, undefined);
+        yield* Fiber.join(seeding);
+        const refused = yield* a.handoff
+          .start({ threadId, environmentId: box.environmentId })
+          .pipe(Effect.flip);
+        expect(refused.message).toContain("still has background work");
+
+        yield* a.threads.stopDelegatedTasks({
+          threadId,
+          commandId: CommandId.make("command:delegate:laptop-login:stop"),
+        });
+        const nested = path.join(root, "nested");
+        yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "sub/nested", nested]);
+        yield* fileSystem.writeFileString(path.join(nested, "note.txt"), "staged");
+        yield* git(nested, ["add", "note.txt"]);
+        yield* fileSystem.writeFileString(path.join(nested, "note.txt"), "latest");
+        yield* a.orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:delegate:grandchild:checkout"),
+          threadId: grandchild,
+          branch: "sub/nested",
+          worktreePath: nested,
+        });
+        const own = path.join(root, "laptop-subagent");
+        yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "sub/bisect", own]);
+        yield* fileSystem.writeFileString(
+          path.join(own, "asset.bin"),
+          `version https://git-lfs.github.com/spec/v1\noid sha256:${"a".repeat(64)}\nsize 123\n`,
+        );
+        yield* git(own, ["add", "asset.bin"]);
+        yield* git(own, ["commit", "--quiet", "-m", "Add LFS asset"]);
+        yield* git(own, ["push", "--quiet", "--no-verify", "origin", "HEAD"]);
+        yield* fileSystem.writeFileString(path.join(own, "bisect.md"), "# first bad commit\n");
+        yield* a.orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:delegate:laptop-login:checkout"),
+          threadId: child,
+          branch: "sub/bisect",
+          worktreePath: own,
+        });
+        const [stopped] = (yield* until(a.orchestrator, threadId, (projection) =>
+          ["cancelled", "interrupted"].includes(projection.subagents[0]?.status ?? ""),
+        )).subagents;
+        if (stopped === undefined) return yield* Effect.die("Missing stopped subagent");
+        yield* a.orchestrator.dispatch({
+          type: "delegated_task.completion-delivery.dispose",
+          commandId: CommandId.make("command:delegate:laptop-login:dispose"),
+          parentThreadId: threadId,
+          taskId: stopped.id,
+        });
+        const newest = "結果".repeat(3900) + " NEWEST_RESULT";
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId,
+              id: EventId.make("event:report:latest"),
+              occurredAt: stopped.updatedAt,
+              payload: { ...stopped, startedAt: stopped.updatedAt, result: newest },
+            },
+            ...Array.from({ length: 21 }, (_, index) => ({
+              type: "subagent.updated" as const,
+              threadId,
+              id: EventId.make(`event:report:${index}`),
+              occurredAt: stopped.updatedAt,
+              payload: {
+                ...stopped,
+                id: NodeId.make(`node:report:${index}`),
+                childThreadId: null,
+                startedAt: null,
+                origin: "provider_native" as const,
+                status: "completed" as const,
+                prompt: `Check log ${index} for retries`,
+                result: `LOG_RESULT ${index} found retries ` + "x".repeat(7900),
+              },
+            })),
+          ],
+        });
+        yield* Effect.flip(a.handoff.start({ threadId, environmentId: box.environmentId }));
+        const waiting = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+        if (waiting?.state !== "departing") return yield* Effect.die("Missing confirmation");
+        const prefix = `cocode/moved/${waiting.handoffId.slice(0, 8)}/`;
+        const branch = `${prefix}1-sub-bisect`;
+        const second = `${prefix}2-sub-nested`;
+        expect(waiting.sentBundle?.branchLfs).toBe(true);
+        expect(waiting.sentBundle?.subagentBranches?.map(({ branch }) => branch)).toEqual([
+          branch,
+          second,
+        ]);
+        yield* fileSystem.remove(laptopRepo, { recursive: true });
+        yield* a.handoff.settle(threadId);
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+
+        const moved = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+        if (moved?.state !== "departed") return yield* Effect.die("the thread did not move");
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        const reports = there.messages.find((message) =>
+          message.text.includes("Task: SUBAGENT_TASK: bisect the flake"),
+        );
+        expect(reports?.role).toBe("assistant");
+        expect(reports?.text).toContain("(interrupted)");
+        expect(there.thread.movedSubagentBranches).toEqual([branch, second]);
+        expect((yield* git(boxRepo, ["show", `${second}:note.txt`])).trim()).toBe("latest");
+        expect((yield* git(boxRepo, ["show", `${second}^:note.txt`])).trim()).toBe("staged");
+        expect((yield* git(boxRepo, ["for-each-ref", "refs/cocode"])).trim()).toBe("");
+
+        const first = (yield* Ref.get(turns)).find((turn) => turn.threadId === moved.threadId);
+        expect(first?.text).toContain(`${branch} (Git LFS pointers)`);
+        expect(first?.text).toContain("LFS endpoint already trusted on this machine");
+        expect(first?.text).toContain("LOG_RESULT");
+        expect(first?.text).toContain("SUBAGENT_TASK");
+        expect(first?.text).toContain("NEWEST_RESULT");
+        const history = there.messages.map((message) => message.text).join("\n");
+        expect(history).toContain("NESTED_TASK");
+        expect(history).toContain(`here as the branch ${second}`);
+        expect(history).toContain("Check log 0 for retries");
+        expect(history).toContain("LOG_RESULT 0 found retries");
+        expect(reports?.text).toContain(`here as the branch ${branch}, whose last commit holds`);
+        expect((yield* git(boxRepo, ["show", `${branch}:bisect.md`])).trim()).toBe(
+          "# first bad commit",
+        );
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );

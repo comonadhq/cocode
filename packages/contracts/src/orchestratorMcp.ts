@@ -37,6 +37,7 @@ import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  HandoffSubagentBranches,
   ThreadGroup,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -749,6 +750,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       snapshot: Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
     }),
   ),
+  subagentBranches: Schema.optional(HandoffSubagentBranches),
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Sent as the thread's first message here, so its agent picks up where it left off. */
   continuationPrompt: Schema.optional(OrchestratorMcpPrompt),

@@ -1297,3 +1297,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-47720] Identify the GitHub account when a repository cannot be read.
 
 [criterion:SYNC-FIX-53574] Keep the host awake while a pull request watch waits for checks.
+
+[criterion:SYNC-FIX-51155] Carry pushed Git LFS pointers and nested subagent work when moving a thread.

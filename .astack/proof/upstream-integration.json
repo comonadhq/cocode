@@ -7078,6 +7078,10 @@
     {
       "path": "docs/user/diagnostics.md",
       "obligation": "SYNC-FIX-53574"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/HandoffImport.ts",
+      "obligation": "SYNC-FIX-51155"
     }
   ],
   "domain": {
@@ -7772,7 +7776,8 @@
         "SYNC-FIX-53814",
         "SYNC-FIX-51894",
         "SYNC-FIX-47720",
-        "SYNC-FIX-53574"
+        "SYNC-FIX-53574",
+        "SYNC-FIX-51155"
       ]
     }
   },

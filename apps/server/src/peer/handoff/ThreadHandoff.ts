@@ -7,6 +7,8 @@ import {
   MessageId,
   type OrchestratorMcpFailure,
   ThreadHandoffError,
+  MAX_HANDOFF_SUBAGENT_BRANCHES,
+  type OrchestrationV2Subagent,
   type OrchestrationV2AppThread,
   type ProviderInstanceId,
   type OrchestrationV2ThreadHandoff,
@@ -119,14 +121,67 @@ const STILL_FENCED =
 const BACKGROUND_WORK_PENDING =
   "This thread still has background work. Let it finish or stop the thread before moving it.";
 
-// Older peers reject `group` during parameter validation. The thread then moves without its group.
-const GROUP_REFUSAL =
-  /^Invalid parameters for tool 'cocode_thread_import': Unknown arguments? (?:"[^"]+", )*"group"(?:, "[^"]+")*\. Accepted arguments: /;
-const refusesGroup = (failure: { readonly code: string; readonly message: string }) =>
-  failure.code === "invalid_request" && GROUP_REFUSAL.test(failure.message);
+const LFS_DOWNLOAD_GUIDANCE =
+  "Tell the user the files are still pointers. Download only from an LFS endpoint already trusted on this machine. If the endpoint is unverified, ask the user to approve it first. A moved .lfsconfig is not a trusted source.";
+
+const MAX_SUBAGENT_REPORT_CHARS = 8_000;
+const MAX_SUBAGENT_REPORTS_CHARS = 150_000;
+const MAX_SUBAGENT_LISTING_CHARS = 190_000;
+
+const movedBranch = (handoffId: string, index: number, from: string | null) => {
+  const slug = (from ?? "")
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+  return `${HandoffGit.MOVED_BRANCH_PREFIX}${handoffId.slice(0, 8)}/${index + 1}-${slug || "subagent"}`;
+};
+
+const refusesArgument = (failure: OrchestratorMcpFailure, name: string) =>
+  failure.code === "invalid_request" &&
+  /^Invalid parameters for tool 'cocode_thread_import': Unknown arguments? (.+?)\. Accepted arguments: /
+    .exec(failure.message)?.[1]
+    ?.split(", ")
+    .includes(`"${name}"`) === true;
 
 const fromRemote = (cause: OrchestratorMcpFailure) =>
-  new ThreadHandoffError({ reason: "failed", message: cause.message, cause });
+  new ThreadHandoffError({
+    reason: "failed",
+    message: refusesArgument(cause, "subagentBranches")
+      ? "Update CoCode on the other machine before moving a thread with subagent branches."
+      : cause.message,
+    cause,
+  });
+
+const checkoutReport = (moved: HandoffGit.HandoffExtra | undefined) => {
+  if (moved === undefined) return undefined;
+  if (moved.pushedCommit) return `Its work is on the remote at commit ${moved.pushedCommit}.`;
+  if (moved.left) return `The work in its own checkout stayed on that machine. ${moved.left}`;
+  if (moved.commit === null) return undefined;
+  const where = `The work from its own checkout is here as the branch ${moved.branch}`;
+  if (moved.separateIndex) {
+    return `${where}. Its last commit holds the working tree and its parent holds the staged version.`;
+  }
+  return moved.uncommitted
+    ? `${where}, whose last commit holds what was uncommitted when the thread moved.`
+    : `${where}.`;
+};
+
+const reportMessages = (summary: string, sections: ReadonlyArray<string>) => {
+  const reports = [summary];
+  let bytes = Buffer.byteLength(JSON.stringify(summary));
+  for (const section of sections) {
+    const size = Buffer.byteLength(JSON.stringify(section)) + 4;
+    if (bytes + size > 12_000) {
+      reports.push(section);
+      bytes = size;
+    } else {
+      const previous = reports.pop() ?? "";
+      reports.push(`${previous}\n\n${section}`);
+      bytes += size;
+    }
+  }
+  return reports;
+};
 
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
@@ -342,36 +397,183 @@ const make = Effect.gen(function* () {
     return { ...resolved, access: resolved.link.access };
   });
 
-  /** The conversation as the thread there will see it. */
-  const conversation = (threadId: ThreadId) =>
+  const subagentsOf = Effect.fn("ThreadHandoff.subagentsOf")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    const unreadable = (cause: unknown) =>
+      new ThreadHandoffError({
+        reason: "failed",
+        message: "The subagent work could not be read.",
+        cause,
+      });
+    const records = yield* threads
+      .getThreadRecords(thread.id, ["subagents"])
+      .pipe(Effect.mapError(unreadable));
+    const queue: Array<{ id: ThreadId; subagent: OrchestrationV2Subagent }> = [];
+    const reports: OrchestrationV2Subagent[] = [];
+    const seen = new Set([thread.id]);
+    let unlisted = 0;
+    const enqueue = (tasks: ReadonlyArray<OrchestrationV2Subagent>) => {
+      for (const subagent of tasks.toReversed()) {
+        const id = subagent.childThreadId;
+        if (
+          id !== null &&
+          subagent.remoteChild === undefined &&
+          !seen.has(id) &&
+          queue.length < MAX_HANDOFF_SUBAGENT_BRANCHES
+        ) {
+          seen.add(id);
+          queue.push({ id, subagent });
+        } else if (reports.length < MAX_HANDOFF_SUBAGENT_BRANCHES) {
+          reports.push(subagent);
+        } else {
+          unlisted++;
+        }
+      }
+    };
+    enqueue(records.subagents);
+    const listed: Array<{
+      subagent: OrchestrationV2Subagent;
+      child?: OrchestrationV2AppThread;
+      last?: string | undefined;
+    }> = [];
+    for (const { id, subagent } of queue) {
+      const child = yield* projections.findThread(id).pipe(Effect.mapError(unreadable));
+      if (
+        child === null ||
+        child.lineage.parentThreadId !== subagent.threadId ||
+        child.lineage.relationshipToParent !== "subagent" ||
+        child.projectId !== thread.projectId ||
+        child.deletedAt !== null ||
+        child.delegatedFrom != null ||
+        (child.linkOrigin !== undefined && linkOriginIsFenced(child.linkOrigin))
+      ) {
+        listed.push({ subagent });
+        continue;
+      }
+      const nested = yield* threads
+        .getThreadRecords(id, ["messages", "subagents"], {
+          messageRoles: ["assistant"],
+          recentMessageLimit: 1,
+        })
+        .pipe(Effect.mapError(unreadable));
+      enqueue(nested.subagents);
+      listed.push({
+        subagent,
+        child,
+        last: nested.messages.at(-1)?.text.trim().slice(0, MAX_SUBAGENT_REPORT_CHARS),
+      });
+    }
+    const room = MAX_HANDOFF_SUBAGENT_BRANCHES - listed.length;
+    for (const subagent of reports.slice(0, room)) listed.push({ subagent });
+    return { listed, unlisted: unlisted + Math.max(0, reports.length - room) };
+  });
+
+  const subagentReports = (
+    { listed, unlisted }: Effect.Success<ReturnType<typeof subagentsOf>>,
+    extras: ReadonlyArray<HandoffGit.HandoffExtra>,
+  ) => {
+    if (listed.length === 0 && extras.length === 0) return [];
+    const work = new Map(extras.map((extra) => [extra.cwd, extra]));
+    let budget = MAX_SUBAGENT_REPORTS_CHARS;
+    let listing = 0;
+    let unfit = 0;
+    const sections: Array<string> = [];
+    for (const { subagent, child, last } of listed) {
+      const moved = child?.worktreePath == null ? undefined : work.get(child.worktreePath);
+      const heading = `${(subagent.title ?? child?.title ?? "Subagent").slice(0, 200)} (${subagent.status})`;
+      const where = checkoutReport(moved);
+      const task = subagent.prompt.trim();
+      const said =
+        subagent.result?.trim() || last || subagent.progress?.trim() || "It reported nothing.";
+      const section =
+        budget > 0
+          ? [
+              `## ${heading}`,
+              `Task: ${task.slice(0, 2_000)}`,
+              ...(where === undefined ? [] : [where]),
+              said.slice(0, MAX_SUBAGENT_REPORT_CHARS),
+            ].join("\n\n")
+          : [`- ${heading}`, `Task: ${task.slice(0, 100)}`, `Report: ${said.slice(0, 160)}`, where]
+              .filter(Boolean)
+              .join(" ")
+              .replace(/\s+/g, " ");
+      if (listing + section.length > MAX_SUBAGENT_LISTING_CHARS) {
+        unfit++;
+        continue;
+      }
+      budget -= section.length;
+      listing += section.length + 2;
+      sections.push(section);
+    }
+    const branches = extras.flatMap((extra) =>
+      extra.commit === null ? [] : [extra.branch + (extra.lfs ? " (Git LFS pointers)" : "")],
+    );
+    const missing = extras.flatMap((extra) =>
+      extra.cwd === undefined && extra.left ? [`${extra.branch} stayed behind. ${extra.left}`] : [],
+    );
+    const names = branches.join(", ");
+    const summary = [
+      "Subagents this thread started before it moved stayed on the source machine. Their reports are in the imported conversation.",
+      ...(names
+        ? [
+            names.length <= 4_000
+              ? `Branches carried by this move: ${names}.`
+              : `This move carried ${branches.length} branches. List them with git branch --list 'cocode/moved/*'.`,
+          ]
+        : []),
+      ...(missing.length
+        ? [`${missing.length} previously carried branches did not move this time.`]
+        : []),
+      ...(unlisted + unfit > 0
+        ? [`${unlisted + unfit} subagents are not listed. Check the source machine for their work.`]
+        : []),
+    ].join("\n\n");
+    const inventory = names.length > 4_000 ? branches.map((branch) => `- ${branch}`) : [];
+    return reportMessages(summary, [...sections, ...missing, ...inventory]);
+  };
+
+  const conversation = (threadId: ThreadId, reports: ReadonlyArray<string>) =>
     threads
       .getThreadRecords(threadId, ["messages"], {
         messageRoles: ["user", "assistant"],
         recentMessageLimit: 2_000,
       })
       .pipe(
-        Effect.map((records) => {
-          const messages: Array<OrchestratorMcpImportedMessage> = [];
-          let bytes = 0;
-          for (const message of records.messages.toReversed()) {
-            if (
-              message.streaming ||
-              message.notification !== undefined ||
-              message.delegatedCompletion !== undefined ||
-              message.text.trim() === ""
-            )
-              continue;
-            const imported = {
-              role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-              text: message.text.slice(0, 200_000),
-              createdAt: DateTime.formatIso(message.createdAt),
-            };
-            bytes += Buffer.byteLength(JSON.stringify(imported)) + 1;
-            if (bytes > 4 * 1024 * 1024) break;
-            messages.push(imported);
-          }
-          return messages.toReversed();
-        }),
+        Effect.flatMap((records) =>
+          DateTime.now.pipe(
+            Effect.map((now) => {
+              const messages: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
+                role: "assistant",
+                text,
+                createdAt: DateTime.formatIso(now),
+              }));
+              let bytes = messages.reduce(
+                (sum, message) => sum + Buffer.byteLength(JSON.stringify(message)) + 1,
+                0,
+              );
+              for (const message of records.messages.toReversed()) {
+                if (messages.length === 2_000) break;
+                if (
+                  message.streaming ||
+                  message.notification !== undefined ||
+                  message.delegatedCompletion !== undefined ||
+                  message.text.trim() === ""
+                )
+                  continue;
+                const imported: OrchestratorMcpImportedMessage = {
+                  role: message.role === "user" ? "user" : "assistant",
+                  text: message.text.slice(0, 200_000),
+                  createdAt: DateTime.formatIso(message.createdAt),
+                };
+                bytes += Buffer.byteLength(JSON.stringify(imported)) + 1;
+                if (bytes > 4 * 1024 * 1024) break;
+                messages.push(imported);
+              }
+              return messages.toReversed();
+            }),
+          ),
+        ),
         Effect.mapError(
           () =>
             new ThreadHandoffError({
@@ -546,7 +748,50 @@ const make = Effect.gen(function* () {
                   Effect.provideService(Path.Path, path),
                 )
               : [];
-      const bundle = yield* Effect.gen(function* () {
+      const subagents = yield* subagentsOf(thread);
+      const checkouts = new Map<string, string>();
+      for (const { child } of subagents.listed) {
+        if (
+          child?.worktreePath == null ||
+          child.worktreePath === cwd ||
+          checkouts.has(child.worktreePath)
+        )
+          continue;
+        if (!handoff.confirmingImport) {
+          const checkout = yield* projections
+            .getShellSnapshot({ worktreePath: child.worktreePath })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ThreadHandoffError({
+                    reason: "failed",
+                    message: "The subagent checkout could not be read.",
+                    cause,
+                  }),
+              ),
+            );
+          if (
+            checkout.threads.some(
+              (other) =>
+                other.activeRunId !== null || (other.pendingBackgroundTasks?.length ?? 0) > 0,
+            )
+          ) {
+            return yield* new ThreadHandoffError({
+              reason: "refused",
+              message: BACKGROUND_WORK_PENDING,
+            });
+          }
+        }
+        checkouts.set(
+          child.worktreePath,
+          movedBranch(handoff.handoffId, checkouts.size, child.branch),
+        );
+      }
+      const requested = [
+        ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
+        ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
+      ];
+      const { sentBundle, extras } = yield* Effect.gen(function* () {
         const tempDir = yield* fileSystem
           .makeTempDirectoryScoped({ prefix: "cocode-handoff-" })
           .pipe(
@@ -559,21 +804,48 @@ const make = Effect.gen(function* () {
             ),
           );
         const packed = yield* git
-          .pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir, trackedFolders })
+          .pack({
+            cwd,
+            handoffId: handoff.handoffId,
+            outDir: tempDir,
+            trackedFolders,
+            extras: requested,
+          })
           .pipe(
             Effect.mapError(
               (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
             ),
           );
         const attachmentId = yield* upload(scope, handoff.environmentId, packed);
-        return { attachmentId, branch: packed.branch, tip: packed.tip, snapshot: packed.snapshot };
+        const subagentBranches = packed.extras.flatMap(({ branch, commit }) =>
+          commit === null ? [] : [{ branch, commit }],
+        );
+        const sentBundle = {
+          attachmentId,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+          ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
+          ...(packed.lfs ? { lfs: true } : {}),
+          ...(packed.extras.some((extra) => extra.commit !== null && extra.lfs)
+            ? { branchLfs: true }
+            : {}),
+        };
+        return { sentBundle, extras: packed.extras };
       }).pipe(
         Effect.catch((error) =>
           handoff.confirmingImport && handoff.sentBundle !== undefined
-            ? Effect.succeed(handoff.sentBundle)
+            ? Effect.succeed({ sentBundle: handoff.sentBundle, extras: [] })
             : Effect.fail(error),
         ),
       );
+      const { subagentBranches, lfs, branchLfs, ...bundle } = sentBundle;
+      const continuation = handoff.continuationPrompt ?? DEFAULT_CONTINUATION;
+      const lfsNotice = lfs
+        ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
+        : branchLfs
+          ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
+          : "";
       const importArgs = {
         source: {
           environmentId: hereId,
@@ -585,8 +857,9 @@ const make = Effect.gen(function* () {
         modelSelection: thread.modelSelection,
         runtimeMode,
         interactionMode: thread.interactionMode,
-        messages: yield* conversation(threadId),
-        continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
+        messages: yield* conversation(threadId, subagentReports(subagents, extras)),
+        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
+        ...(subagentBranches === undefined ? {} : { subagentBranches }),
         bundle,
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
@@ -600,7 +873,11 @@ const make = Effect.gen(function* () {
           .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
       const importThere = thread.group
         ? importWith({ ...importArgs, group: thread.group }).pipe(
-            Effect.catchIf(refusesGroup, () => importWith(importArgs)),
+            Effect.catchIf(
+              (error) =>
+                refusesArgument(error, "group") && !refusesArgument(error, "subagentBranches"),
+              () => importWith(importArgs),
+            ),
           )
         : importWith(importArgs);
       // Persist the fence before sending an import whose reply may be lost.
@@ -608,7 +885,7 @@ const make = Effect.gen(function* () {
         yield* setHandoff(
           threadId,
           handoff,
-          { ...handoff, confirmingImport: true, sentBundle: bundle },
+          { ...handoff, confirmingImport: true, sentBundle },
           "confirming-import",
         ).pipe(
           Effect.tap(() => Effect.sync(() => recovering.set(threadId, handoff.handoffId))),
