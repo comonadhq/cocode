@@ -2033,3 +2033,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52314] Copy file tab paths without the async clipboard.
 
 [criterion:SYNC-FIX-52431] Copy selected spreadsheet cells without the async clipboard.
+
+[criterion:SYNC-FIX-52638] Resize the wizard scrollbar after step content changes.

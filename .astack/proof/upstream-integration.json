@@ -9210,6 +9210,10 @@
     {
       "path": "apps/web/src/components/chat/ThreadDetailsCard.browser.test.tsx",
       "obligation": "SYNC-FIX-52102"
+    },
+    {
+      "path": "apps/web/src/components/ui/wizard.browser.test.tsx",
+      "obligation": "SYNC-FIX-52638"
     }
   ],
   "domain": {
@@ -10272,7 +10276,8 @@
         "SYNC-FIX-51635",
         "SYNC-FIX-52102",
         "SYNC-FIX-52314",
-        "SYNC-FIX-52431"
+        "SYNC-FIX-52431",
+        "SYNC-FIX-52638"
       ]
     }
   },
