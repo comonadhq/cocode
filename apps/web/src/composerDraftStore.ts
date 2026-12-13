@@ -1870,7 +1870,15 @@ function removeDraftThreadReferences(
     state.draftThreadsByThreadKey;
   const { [threadKey]: removedComposerDraft, ...restDraftsByThreadKey } = state.draftsByThreadKey;
   if (composerDestination && removedComposerDraft) {
-    restDraftsByThreadKey[composerTargetKey(composerDestination)] = removedComposerDraft;
+    const destinationKey = composerTargetKey(composerDestination);
+    const displaced = restDraftsByThreadKey[destinationKey];
+    if (displaced?.images.length) {
+      const retained = new Set(removedComposerDraft.images.map((image) => image.previewUrl));
+      for (const image of displaced.images) {
+        if (!retained.has(image.previewUrl)) revokeObjectPreviewUrl(image.previewUrl);
+      }
+    }
+    restDraftsByThreadKey[destinationKey] = removedComposerDraft;
   } else {
     revokeDraftThreadPreviewUrls(removedComposerDraft);
   }

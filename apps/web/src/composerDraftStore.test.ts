@@ -216,6 +216,22 @@ describe("composerDraftStore addImages", () => {
     URL.revokeObjectURL = originalRevokeObjectUrl;
   });
 
+  it("[control:sync-promote-previews] releases only displaced previews when the live thread takes over a draft", () => {
+    const store = useComposerDraftStore.getState();
+    const id = DraftId.make("preview-draft");
+    const shared = makeImage({ id: "shared", previewUrl: "blob:shared" });
+    const stale = makeImage({ id: "stale", previewUrl: "blob:stale", sizeBytes: 6 });
+    store.addImages(threadRef, [shared, stale]);
+    store.setProjectDraftThreadId(scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("p")), id, {
+      threadId,
+    });
+    store.addImages(id, [shared]);
+    store.markDraftThreadPromoting(id, threadRef);
+    store.finalizePromotedDraftThread(id);
+    expect(store.getComposerDraft(threadRef)?.images).toEqual([shared]);
+    expect(revokeSpy.mock.calls).toEqual([["blob:stale"]]);
+  });
+
   it("deduplicates byte-identical images across calls and keeps distinct bytes", () => {
     const persisted = (id: string, fill: number) => ({
       id,

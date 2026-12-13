@@ -5581,7 +5581,8 @@
         "SYNC-FIX-49818",
         "SYNC-FIX-52890",
         "SYNC-BLOCKED-STORES",
-        "SYNC-DRAFT-MERGE-READ"
+        "SYNC-DRAFT-MERGE-READ",
+        "SYNC-PROMOTE-PREVIEWS"
       ]
     }
   },

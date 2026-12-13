@@ -483,3 +483,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-BLOCKED-STORES] Keep drafts and closed views in memory when the browser denies storage.
 
 [criterion:SYNC-DRAFT-MERGE-READ] Keep saved drafts when another tab cannot read them.
+
+[criterion:SYNC-PROMOTE-PREVIEWS] Release displaced image previews when a draft becomes a thread.
