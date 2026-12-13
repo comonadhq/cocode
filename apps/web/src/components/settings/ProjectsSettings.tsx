@@ -1,17 +1,39 @@
 import { EnvironmentId } from "@cocode/contracts";
 import { Link } from "@tanstack/react-router";
-import { LayersIcon } from "lucide-react";
+import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
 
+import { openCommandPalette } from "../../commandPaletteBus";
+import { PageEmptyState } from "../PageEmptyState";
 import { Button } from "../ui/button";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
-import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
-import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAxis";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  ALL_ENVIRONMENTS_VALUE,
+  projectScopeMenuGroups,
+  selectEnvironmentAxis,
+} from "./settingsScopeAxis";
 
 export function ProjectsSettings() {
-  const { search: value, scope, selectScope, environment } = useSettingsScope();
+  const { search: value, scope, selectScope, groups, environment } = useSettingsScope();
+  const importTitle = "Import projects and their threads";
+  const importRow = environment ? (
+    <SettingsRow
+      title={importTitle}
+      description={environment.label}
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
+        >
+          Open
+        </Button>
+      }
+    />
+  ) : null;
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
@@ -38,22 +60,8 @@ export function ProjectsSettings() {
       (scope.reason === "project-missing" || scope.reason === "checkout-missing"));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {environment ? (
-        <div className="shrink-0 border-b border-border/60 px-6 py-3">
-          <SettingsRow
-            title="Import projects and their threads"
-            description={environment.label}
-            control={
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-              >
-                Open
-              </Button>
-            }
-          />
-        </div>
+      {importRow && ((value.project && projectScope) || unavailable) ? (
+        <div className="shrink-0 border-b border-border/60 px-6 py-3">{importRow}</div>
       ) : null}
       {value.project && projectScope ? (
         <ProjectSettingsPanel
@@ -65,11 +73,34 @@ export function ProjectsSettings() {
       ) : unavailable ? (
         unavailable
       ) : (
-        <SettingsPageContainer className="gap-6">
-          <ProjectActionsSettings />
-          <SettingsScopeNotice inline target="project">
-            Choose a project to manage its name, icon, checkouts and actions.
-          </SettingsScopeNotice>
+        <SettingsPageContainer className="min-h-full">
+          <div className="flex flex-1 flex-col justify-center gap-4">
+            <PageEmptyState
+              icon={<FolderOpenIcon />}
+              title="Choose a project"
+              description="Choose a project to manage its name, icon, checkouts and actions."
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openCommandPalette({ open: "add-project" })}
+              >
+                <FolderPlusIcon />
+                Add project
+              </Button>
+            </PageEmptyState>
+            {importRow ? (
+              <SettingsSection title={importTitle} hideTitle>
+                {importRow}
+              </SettingsSection>
+            ) : null}
+            {projectScopeMenuGroups(groups, value).length > 0 ? (
+              <SettingsSection title="Your projects" variant="plain">
+                <SettingsScopeNotice inline target="project" />
+              </SettingsSection>
+            ) : null}
+            <ProjectActionsSettings />
+          </div>
         </SettingsPageContainer>
       )}
     </div>

@@ -9238,6 +9238,10 @@
     {
       "path": "apps/web/src/components/settings/ArchivedThreadsPanel.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectsSettings.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
