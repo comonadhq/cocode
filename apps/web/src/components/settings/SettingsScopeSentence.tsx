@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveEnvironmentMachineKind } from "@cocode/contracts";
-import { fileDisplayName } from "@cocode/shared/path";
+import { fileDisplayName, foldSearchText } from "@cocode/shared/path";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 
@@ -192,10 +192,15 @@ function ScopeMenu({
   );
   const choices = allOption ? [allOption, ...orderedOptions] : orderedOptions;
   if (orderedOptions.length > 6) {
-    const needle = query.trim().toLowerCase();
-    const filteredItems = choices.filter((option) =>
-      `${option.label} ${option.secondary ?? ""} ${option.value}`.toLowerCase().includes(needle),
-    );
+    const needle = foldSearchText(query.trim());
+    const filteredItems =
+      needle.length === 0
+        ? choices
+        : choices.filter((option) =>
+            foldSearchText(`${option.label} ${option.secondary ?? ""} ${option.value}`).includes(
+              needle,
+            ),
+          );
     return (
       <Combobox
         items={choices}

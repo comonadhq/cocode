@@ -6290,6 +6290,10 @@
     {
       "path": "packages/client-runtime/src/pullRequestSelection.ts",
       "obligation": "SYNC-FIX-51927"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx",
+      "obligation": "SYNC-FIX-52201"
     }
   ],
   "domain": {
@@ -6777,7 +6781,8 @@
         "SYNC-FIX-51088",
         "SYNC-FIX-51509",
         "SYNC-FIX-51661",
-        "SYNC-FIX-51927"
+        "SYNC-FIX-51927",
+        "SYNC-FIX-52201"
       ]
     }
   },

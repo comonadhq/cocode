@@ -430,7 +430,8 @@
     "apps/mobile/src/features/threads/new-task-project-selection.test.ts",
     "apps/mobile/src/features/issues/IssueFilterSearchScreen.test.tsx",
     "packages/client-runtime/src/pullRequestSelection.test.ts",
-    "apps/web/src/components/pullRequest/PullRequestLabelPicker.browser.test.tsx"
+    "apps/web/src/components/pullRequest/PullRequestLabelPicker.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx"
   ],
   "links": [
     {
@@ -2698,6 +2699,10 @@
     {
       "criterion": "SYNC-FIX-51927",
       "controls": ["sync-fix-51927", "sync-fix-51927-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-52201",
+      "controls": ["sync-fix-52201"]
     }
   ]
 }
