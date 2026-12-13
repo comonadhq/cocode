@@ -206,6 +206,30 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("[control:sync-fix-52265] cancels a queued profile launch when closing during a clear", async () => {
+    const configuration = options();
+    const pool = new ServerBrowserContexts(configuration);
+    const removing = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const order: string[] = [];
+    launches.rm.mockImplementationOnce(async () => {
+      started.resolve();
+      await removing.promise;
+      order.push("removed");
+    });
+    const clearing = pool.clearProfile("work-team");
+    await started.promise;
+    launches.persistent.mockRejectedValueOnce(new Error("Unexpected profile launch"));
+    const reopening = pool.contextFor("work-team");
+    const closing = pool.close().then(() => order.push("closed"));
+    removing.resolve();
+    await expect(reopening).rejects.toThrow("The preview browser is closed.");
+    await Promise.all([clearing, closing]);
+    expect(configuration.executable).not.toHaveBeenCalled();
+    expect(launches.mkdir).not.toHaveBeenCalled();
+    expect(launches.persistent).not.toHaveBeenCalled();
+    expect(order).toEqual(["removed", "closed"]);
+  });
   it("[control:b04-server-contexts] launches full Chrome with --headless=new and extension args only for persistent profiles with extensions, and restarts cleanly without wiping data", async () => {
     const first = makeContext();
     const second = makeContext();

@@ -597,7 +597,8 @@
     "apps/web/src/components/DiffWorkerPoolProvider.browser.test.tsx",
     "apps/web/src/components/chat/useSideChat.browser.test.tsx",
     "packages/shared/src/nodeSqliteClient.test.ts",
-    "apps/web/src/browserFaviconLogic.test.ts"
+    "apps/web/src/browserFaviconLogic.test.ts",
+    "apps/server/src/preview/ServerBrowserContexts.test.ts"
   ],
   "links": [
     {
@@ -4398,6 +4399,10 @@
     {
       "criterion": "SYNC-FIX-51752",
       "controls": ["sync-fix-51752", "sync-fix-51752-history"]
+    },
+    {
+      "criterion": "SYNC-FIX-52265",
+      "controls": ["sync-fix-52265", "b04-server-contexts", "preview-worker-identity"]
     }
   ]
 }
