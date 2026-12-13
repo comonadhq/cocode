@@ -14957,10 +14957,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         attachments: [],
         providerTurnOrdinal,
       });
-    return { runtime, turnInput };
+    return { adapter, runtime, turnInput };
   });
 
-  it.effect("resumes in a fresh session after Claude Code reports its conversation gone", () =>
+  it.effect("[control:sync-fix-50227] retains a missing conversation across sessions", () =>
     Effect.gen(function* () {
       const harness = yield* openAdapterWhoseFirstQueryEndsBeforeItsFirstFrame(
         "claude-query-conversation-missing",
@@ -14994,6 +14994,22 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         throw new Error(`Expected a resume failure, received ${resumed._tag}`);
       }
       assert.instanceOf(resumed.cause, ClaudeAdapterV2.ClaudeConversationNotFoundError);
+      const next = yield* harness.adapter.openSession({
+        threadId: turnInput.threadId,
+        providerSessionId: ProviderSessionId.make("claude-after-idle"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      const afterIdle = yield* next
+        .resumeThread({ providerThread: turnInput.providerThread })
+        .pipe(Effect.result);
+      if (
+        afterIdle._tag !== "Failure" ||
+        afterIdle.failure._tag !== "ProviderAdapterResumeThreadError"
+      ) {
+        return assert.fail("A new provider session accepted a known missing native conversation");
+      }
+      assert.strictEqual(afterIdle.failure.cause, resumed.cause);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

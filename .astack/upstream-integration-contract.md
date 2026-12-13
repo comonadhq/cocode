@@ -899,3 +899,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50129] Let Claude accept follow-ups during automatic compaction.
 
 [criterion:SYNC-FIX-50194] Show Claude subagent effort from the first reply.
+
+[criterion:SYNC-FIX-50227] Remember a missing Claude conversation between sessions.
