@@ -62,6 +62,13 @@ function scanRawHtmlAnchors(rawType: "raw" | "html") {
   return (tree: MarkdownImageHastNode) => {
     const anchors: Array<MarkdownImageHastNode | null> = [];
     const anchorAt = new Map<MarkdownImageHastNode, MarkdownImageHastNode | null>();
+    const nested = new Set<MarkdownImageHastNode>();
+    const bare = new Set<MarkdownImageHastNode>();
+    const closeAttributed = () => {
+      const outer = anchors.lastIndexOf(null);
+      if (outer < 0) return;
+      for (const anchor of anchors.splice(outer)) if (anchor) bare.add(anchor);
+    };
     let rawTextTag: string | undefined;
     const visit = (node: MarkdownImageHastNode) => {
       if (node.type === rawType && typeof node.value === "string") {
@@ -88,25 +95,36 @@ function scanRawHtmlAnchors(rawType: "raw" | "html") {
           ) {
             rawTextTag = opening;
           } else if (opening === "a") {
-            anchors.push(node.value === tag && /^<a\s*\/?>$/i.test(tag) ? node : null);
+            const isBare = node.value === tag && /^<a\s*\/?>$/i.test(tag);
+            if (!isBare) closeAttributed();
+            else if (anchors.at(-1) === null) nested.add(node);
+            anchors.push(isBare ? node : null);
           } else if (closing === "a") {
-            anchors.pop();
+            const anchor = anchors.pop();
+            if (anchor && nested.has(anchor)) anchors.pop();
           }
         }
       } else if (rawType === "html" && node.type === "text" && (rawTextTag || anchors.length > 0)) {
-        anchorAt.set(node, rawTextTag || anchors.includes(null) ? null : anchors.at(-1)!);
+        anchorAt.set(node, rawTextTag || anchors.includes(null) ? null : (anchors.at(-1) ?? null));
       }
-      // Like the linker, stay out of Markdown link labels: the browser closes raw anchors there.
-      if (rawType === "html" && (node.type === "link" || node.type === "linkReference")) return;
+      const link =
+        node.type === "link" ||
+        node.type === "linkReference" ||
+        node.type === "footnoteReference" ||
+        node.tagName === "a";
+      if (link && !rawTextTag) closeAttributed();
+      if (link && rawType === "html") return;
       node.children?.forEach(visit);
+      if (link && !rawTextTag) closeAttributed();
     };
-
     visit(tree);
-    const bare = new Set(anchors.filter((anchor) => anchor !== null));
+    for (const anchor of anchors) if (anchor) bare.add(anchor);
     return {
       bare,
-      insideAnchor: (node: MarkdownImageHastNode) =>
-        anchorAt.has(node) && !bare.has(anchorAt.get(node)!),
+      insideAnchor: (node: MarkdownImageHastNode) => {
+        const anchor = anchorAt.get(node);
+        return anchor === null || (anchor !== undefined && !bare.has(anchor));
+      },
     };
   };
 }

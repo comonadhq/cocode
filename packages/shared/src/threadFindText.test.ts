@@ -32,6 +32,14 @@ it("excludes structured context chips without joining text across them", () => {
 const assistantSegments = (text: string, cwd?: string) =>
   searchableMessageSegments({ role: "assistant", text, streaming: false }, cwd);
 
+it("[control:sync-fix-53852] keeps a bare placeholder and links paths after an inner Markdown link", () => {
+  expect(
+    assistantSegments(
+      '<a href="https://example.com">outer <a> [inner](https://other.com) tail</a> /tmp/demo-app/src/app.ts:42',
+      "/tmp/demo-app",
+    ),
+  ).toEqual(["outer <a> inner tail app.ts · L42"]);
+});
 it("[control:sync-text-50563] searches displayed prose and file-chip labels without hidden paths", () => {
   expect(
     assistantSegments("[important description](/tmp/actual.ts). `/tmp/inline-example.ts:42`"),
