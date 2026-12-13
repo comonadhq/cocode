@@ -859,3 +859,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51595] Keep footnote order across media tables in pull requests.
 
 [criterion:SYNC-FIX-52438] Omit footnotes from collapsed review comments.
+
+[criterion:SYNC-FIX-53645] Keep words separate across HTML breaks in comment links.

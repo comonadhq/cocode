@@ -172,7 +172,7 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
-  it("names the comment or commit a link points at for its hover card", () => {
+  it("[control:sync-fix-53645] names the comment or commit a link points at for its hover card", () => {
     const pr = "https://github.com/o/r/pull/1";
     const sha = "a".repeat(40);
     const activity = {
@@ -210,6 +210,10 @@ describe("pull request timeline", () => {
       excerpt: "Looks good, see run()",
     });
     for (const [body, excerpt] of [
+      ["Patch looks fine.<br>Needs a rebase.", "Patch looks fine. Needs a rebase."],
+      ['Linux<img src="https://example.com/linux.svg">Windows', "Linux Windows"],
+      ["<details><summary>Logs</summary>Build failed</details>", "Logs Build failed"],
+      ["<div>".repeat(10000) + "deep", "deep"],
       ["Keep `[!NOTE]` in the file.", "Keep [!NOTE] in the file."],
       ["> [!NOTE]\n> Real alert.", "Real alert."],
       ["Keep [!WARNING] in prose.", "Keep [!WARNING] in prose."],

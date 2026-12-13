@@ -8,6 +8,7 @@ import { stripInlineContextReferences } from "~/lib/composerContextReferences";
 import type { Nodes } from "hast";
 import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
 
+import { PREVIEW_BLOCK_TAGS } from "./pullRequestMarkdown.logic";
 import { markdownHtmlComments, markdownTree } from "~/markdown/wordsHast";
 import {
   capitalizeTerm,
@@ -750,15 +751,22 @@ const LINK_EXCERPT_LENGTH = 280;
 
 function markdownExcerpt(body: string): string | null {
   const words: string[] = [];
-  const visit = (node: Nodes) => {
+  const pending: Array<Nodes | string> = [markdownTree(body)];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === "string") {
+      words.push(node);
+      continue;
+    }
     if (node.type === "text") words.push(node.value);
-    if (node.type === "element" && node.tagName === "pre") return;
-    // Footnote markers and the footnote list are not part of the comment's prose.
+    const block = node.type === "element" && PREVIEW_BLOCK_TAGS.has(node.tagName);
+    if (block || (node.type === "element" && node.tagName === "img")) words.push(" ");
     if (
       node.type === "element" &&
-      (node.properties.dataFootnotes !== undefined || node.properties.dataFootnoteRef !== undefined)
+      (node.tagName === "pre" ||
+        node.properties.dataFootnotes !== undefined ||
+        node.properties.dataFootnoteRef !== undefined)
     )
-      return;
+      continue;
     if (node.type === "element" && node.tagName === "blockquote") {
       const paragraph = node.children.find((child) => child.type === "element");
       const first = paragraph?.tagName === "p" ? paragraph.children[0] : undefined;
@@ -769,10 +777,15 @@ function markdownExcerpt(body: string): string | null {
         }
       }
     }
-    if ("children" in node) for (const child of node.children) visit(child);
-  };
-  visit(markdownTree(body, { skipHtml: true }));
-  const text = words.join(" ").replace(/\s+/gu, " ").trim();
+    if (block) pending.push(" ");
+    if ("children" in node) {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        const child = node.children[index];
+        if (child) pending.push(child);
+      }
+    }
+  }
+  const text = words.join("").replace(/\s+/gu, " ").trim();
   if (text === "") return null;
   if (text.length <= LINK_EXCERPT_LENGTH) return text;
   let end = LINK_EXCERPT_LENGTH - 1;

@@ -139,7 +139,7 @@ const GITHUB_PREVIEW_MARKDOWN = {
   extensions: { githubEmoji: true },
 };
 
-const PREVIEW_BLOCK_TAGS = new Set([
+export const PREVIEW_BLOCK_TAGS: ReadonlySet<string> = new Set([
   "blockquote",
   "br",
   "dd",
