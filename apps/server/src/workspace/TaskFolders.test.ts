@@ -1,7 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type ManagedPolicyDocument, type ProjectTrackedFolder, ThreadId } from "@cocode/contracts";
+import { ChildProcessSpawner } from "effect/process";
+import {
+  GitCommandError,
+  type ManagedPolicyDocument,
+  type ProjectTrackedFolder,
+  ThreadId,
+} from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -836,7 +842,7 @@ it.live("removes what it created when one repository fails", () =>
       state.trackedFolders = tracked(api, broken);
       const config = yield* ServerConfig.ServerConfig;
 
-      const error = yield* create("feature").pipe(Effect.flip);
+      const error = yield* create("feature", [{ path: api }, { path: broken }]).pipe(Effect.flip);
 
       assert.include(String((error as { readonly detail?: string }).detail), "broken worktree");
       assert.equal(yield* worktreeCount(api), 1);
@@ -1335,4 +1341,98 @@ it.live(
         );
       }),
     ),
+);
+
+it.effect(
+  "[control:sync-fix-51524] skips only default discoveries that leave no checkout and one usable repository",
+  () => {
+    const state: TaskFoldersTestState = {
+      workspaceRoot: "/unset",
+      trackedFolders: [],
+      thread: null,
+    };
+    const deleted: string[] = [];
+    const git = Layer.mock(GitVcsDriver.GitVcsDriver)({
+      execute: () =>
+        Effect.succeed({
+          exitCode: ChildProcessSpawner.ExitCode(0),
+          stdout: "main",
+          stderr: "",
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        }),
+      listLocalBranchNames: () => Effect.succeed(["main"]),
+      resolveDefaultBranchName: () => Effect.succeed("main"),
+      fetchWorktreeBaseCommit: () => Effect.succeed(null),
+      createWorktree: ({ cwd, newRefName, path }) =>
+        cwd.endsWith("broken")
+          ? Effect.fail(
+              new GitCommandError({
+                operation: "createWorktree",
+                command: "worktree add",
+                cwd,
+                detail: "Checkout failed",
+              }),
+            )
+          : Effect.succeed({ worktree: { path: path ?? cwd, refName: newRefName ?? "main" } }),
+      removeWorktree: () => Effect.void,
+      pruneWorktrees: () => Effect.void,
+      deleteLocalBranch: ({ cwd }) =>
+        Effect.sync(() => {
+          deleted.push(cwd);
+        }),
+    });
+    return Effect.gen(function* () {
+      const { fileSystem, path, tmp } = yield* fixture;
+      const folders = yield* TaskFolders.TaskFolders;
+      const store = yield* TaskFolderStore.TaskFolderStore;
+      state.workspaceRoot = path.join(tmp, "shop");
+      const broken = path.join(state.workspaceRoot, "broken");
+      const app = path.join(state.workspaceRoot, "app");
+      yield* fileSystem.makeDirectory(path.join(broken, ".git"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(app, ".git"), { recursive: true });
+      const { taskFolder, skippedRepositories } = yield* create("feature");
+      assert.deepEqual(
+        taskFolder.repositories.map(({ repositoryPath }) => repositoryPath),
+        [app],
+      );
+      assert.deepEqual(skippedRepositories, [
+        {
+          name: "broken",
+          path: broken,
+          detail: "Could not create the broken worktree: Checkout failed",
+        },
+      ]);
+      assert.equal(
+        TaskFolders.leftOutRepositoriesDetail(skippedRepositories),
+        "Could not create the broken worktree: Checkout failed. Continued without it.",
+      );
+      assert.deepEqual(deleted, []);
+      const named = yield* create("named", [{ path: broken }, { path: app }]).pipe(Effect.flip);
+      assert.include(named.detail, "broken worktree");
+      const silent = yield* folders
+        .createForProjectFolder(
+          { cwd: state.workspaceRoot, refName: "main", newRefName: "other", path: null },
+          { projectCommands: "permitted" },
+        )
+        .pipe(Effect.flip);
+      assert.include(silent.detail, "broken worktree");
+      assert.deepEqual(yield* store.list, [taskFolder]);
+      yield* fileSystem.remove(path.join(app, ".git"));
+      const alone = yield* create("empty").pipe(Effect.flip);
+      assert.include(alone.detail, "broken worktree");
+      assert.deepEqual(yield* store.list, [taskFolder]);
+    }).pipe(
+      Effect.provide(
+        layerTaskFoldersWithGit(state).pipe(
+          Layer.provideMerge(git),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-optional-repositories-" }),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
+    );
+  },
 );

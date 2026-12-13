@@ -252,6 +252,7 @@ const make = Effect.gen(function* () {
     let worktreeBaseRef = baseRef;
     let baseRefName = baseRef;
     let startedFromOrigin = false;
+    let leftOutDetail: string | undefined;
     if (startFromOrigin && projectIsRepository) {
       const resolvedRemoteBase = yield* gitWorkflow
         .fetchWorktreeBaseCommit({ cwd: projectCwd, refName: baseRef })
@@ -303,6 +304,9 @@ const make = Effect.gen(function* () {
                         startedFromOrigin =
                           !created.laidOutByProject &&
                           (startedFromOrigin || created.repositoriesStartedFromOrigin);
+                        leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
+                          created.skippedRepositories,
+                        );
                         return {
                           path: created.taskFolder.projectPath,
                           refName: created.branch,
@@ -464,7 +468,7 @@ const make = Effect.gen(function* () {
             setupWaitsForFullAccess
               ? " Project setup scripts do not run for a handoff from a thread below Full access."
               : ""
-          }`,
+          }${leftOutDetail === undefined ? "" : ` ${leftOutDetail}`}`,
         };
         return result;
       }),

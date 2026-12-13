@@ -73,9 +73,17 @@ export interface TaskFolderPlan {
   readonly anchor: string;
   /** The tracked Git folders that get a worktree. */
   readonly repositories: ReadonlyArray<ProjectTrackedFolder>;
+  readonly optionalRepositories?: ReadonlyArray<string>;
   /** Every tracked Git folder. None is linked into a plain project folder: a link is the original. */
   readonly trackedRepositories: ReadonlyArray<string>;
 }
+
+export const leftOutRepositoriesDetail = (
+  skipped: ReadonlyArray<{ readonly detail: string }>,
+): string | undefined =>
+  skipped.length === 0
+    ? undefined
+    : `${skipped.map((repository) => repository.detail.replace(/\.+$/, "")).join(". ")}. Continued without ${skipped.length === 1 ? "it" : "them"}.`;
 
 interface TaskFolderRemoval {
   readonly removed: ReadonlyArray<string>;
@@ -137,6 +145,11 @@ export class TaskFolders extends Context.Service<
         readonly laidOutByProject: boolean;
         /** A repository's worktree starts from the commit just fetched from its remote. */
         readonly repositoriesStartedFromOrigin: boolean;
+        readonly skippedRepositories: ReadonlyArray<{
+          readonly name: string;
+          readonly path: string;
+          readonly detail: string;
+        }>;
       },
       TaskFolderError
     >;
@@ -588,6 +601,7 @@ const make = Effect.gen(function* () {
             path: folderPath,
             git,
             submodule,
+            discovered: folder.discovered === true,
           })),
         );
       },
@@ -653,6 +667,10 @@ const make = Effect.gen(function* () {
       projectIsRepository: yield* isRepository(projectRoot),
       anchor,
       repositories: repositories.map(({ name, path: folderPath }) => ({ name, path: folderPath })),
+      optionalRepositories:
+        input.repositories === undefined
+          ? repositories.filter((folder) => folder.discovered === true).map((folder) => folder.path)
+          : [],
       trackedRepositories: reachable.map((folder) => folder.path),
     };
   });
@@ -1235,6 +1253,7 @@ const make = Effect.gen(function* () {
             branch,
             laidOutByProject: true,
             repositoriesStartedFromOrigin: false,
+            skippedRepositories: [],
           };
         }
         if (taskPlan.projectIsRepository) {
@@ -1257,6 +1276,9 @@ const make = Effect.gen(function* () {
         let finished = 0;
         // Whatever the project put at a skipped path also stands for the repositories inside it.
         const skipped: string[] = [];
+        const optional = new Set(taskPlan.optionalRepositories ?? []);
+        const leftOut: Array<{ name: string; path: string; detail: string }> = [];
+        let firstLeftOutCause: Cause.Cause<TaskFolderError> | undefined;
         // A repository inside another waits for the one that holds it.
         const levels = Map.groupBy(
           taskPlan.repositories,
@@ -1266,11 +1288,13 @@ const make = Effect.gen(function* () {
                 other.path !== repository.path && isWithinRoot(path, repository.path, other.path),
             ).length,
         );
-        for (const level of [...levels.keys()].toSorted((left, right) => left - right)) {
+        for (const [, levelRepositories] of [...levels].toSorted(
+          ([left], [right]) => left - right,
+        )) {
           // Every checkout runs to its end: one stopped halfway is registered in its repository
           // without being known here, so nothing would remove it.
           const exits = yield* Effect.forEach(
-            levels.get(level)!,
+            levelRepositories,
             (repository) =>
               (skipped.some((outer) => isWithinRoot(path, repository.path, outer))
                 ? Effect.succeed(null)
@@ -1302,15 +1326,47 @@ const make = Effect.gen(function* () {
                 ),
                 Effect.mapError(fail("create", `Could not create the ${repository.name} worktree`)),
                 Effect.exit,
+                Effect.map((exit) => ({ repository, exit })),
               ),
             { concurrency: REPOSITORY_CONCURRENCY },
           ).pipe(Effect.uninterruptible);
-          const failed = exits.find(Exit.isFailure);
-          if (failed !== undefined) return yield* Effect.failCause(failed.cause);
+          for (const { repository, exit } of exits) {
+            if (Exit.isSuccess(exit)) continue;
+            if (
+              !optional.has(repository.path) ||
+              exit.cause.reasons.length === 0 ||
+              !exit.cause.reasons.every(Cause.isFailReason) ||
+              (yield* occupied(mapped(empty, repository.path)))
+            ) {
+              return yield* Effect.failCause(exit.cause);
+            }
+            const detail = failureDetail(Cause.squash(exit.cause));
+            branchMadeIn = branchMadeIn.filter((cwd) => cwd !== repository.path);
+            leftOut.push({ name: repository.name, path: repository.path, detail });
+            firstLeftOutCause ??= exit.cause;
+            yield* Effect.logWarning("Left a found repository out of a task folder", {
+              root,
+              repository: repository.path,
+              detail,
+            });
+          }
+        }
+        if (
+          !taskPlan.projectIsRepository &&
+          created.length === 0 &&
+          firstLeftOutCause !== undefined
+        ) {
+          return yield* Effect.failCause(firstLeftOutCause);
         }
         const taskFolder = current();
         yield* store.put(taskFolder);
-        return { taskFolder, branch, laidOutByProject: false, repositoriesStartedFromOrigin };
+        return {
+          taskFolder,
+          branch,
+          laidOutByProject: false,
+          repositoriesStartedFromOrigin,
+          skippedRepositories: leftOut,
+        };
       }).pipe(
         Effect.onError(() =>
           // Recorded first: a checkout the rollback cannot remove must still be known afterwards.
@@ -1389,7 +1445,7 @@ const make = Effect.gen(function* () {
     const taskPlan = yield* plan({ projectId });
     if (taskPlan === null) return null;
     const { taskFolder, branch } = yield* create({
-      plan: taskPlan,
+      plan: { ...taskPlan, optionalRepositories: [] },
       branch: input.newRefName,
       projectStart: { refName: input.refName, baseRefName: input.baseRefName ?? input.refName },
       baseBranch: input.baseRefName ?? input.refName,

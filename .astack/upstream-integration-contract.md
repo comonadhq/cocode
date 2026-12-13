@@ -1651,3 +1651,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51651] Keep completed thread history out of project deletion.
 
 [criterion:SYNC-FIX-51743] Omit checkpoint warnings for unsupported repositories.
+
+[criterion:SYNC-FIX-51524] Continue when an optional discovered repository cannot check out.
