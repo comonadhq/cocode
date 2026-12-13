@@ -5,6 +5,7 @@ import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { ComposerMarkdownSourceExtension } from "./composer-markdown-source";
 import { collapseExpandedComposerCursor, pastedPathQueryLength } from "./composer-logic";
 
 import {
@@ -778,6 +779,31 @@ describe("caret stops at styled edges", () => {
     expect(typed(outside, "x")).toBe("head **bold**x");
   });
 });
+
+it.each(["bold", "italic", "strike"])(
+  "[control:sync-styled-space] typing next to revealed %s source leaves adjacent spaces plain",
+  (type) => {
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit.configure({ trailingNode: false }), ComposerMarkdownSourceExtension],
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "  word  ", marks: [{ type }] }] },
+        ],
+      },
+    });
+    onTestFinished(() => editor.destroy());
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    editor.commands.setTextSelection(5);
+    const revealed = editor.state.doc;
+    expect(revealed.textContent.trim()).not.toBe("word");
+    expect(revealed.firstChild?.firstChild?.marks.map((mark) => mark.type.name)).toEqual([]);
+    expect(revealed.firstChild?.lastChild?.marks.map((mark) => mark.type.name)).toEqual([]);
+    editor.view.dispatch(editor.state.tr.insertText("x", 2));
+    expect(serializeEditorDoc(editor.state.doc).value.startsWith(" x ")).toBe(true);
+  },
+);
 
 describe("inline code entry", () => {
   function editorFor(block = "paragraph", mark?: string) {

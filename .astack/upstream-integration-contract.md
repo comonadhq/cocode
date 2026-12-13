@@ -553,3 +553,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54109] Separate nested blocks in copied lists.
 
 [criterion:SYNC-FIX-54147] Separate nested blocks in copied quotes.
+
+[criterion:SYNC-STYLED-SPACE] Keep spaces outside formatting when editing Markdown source.

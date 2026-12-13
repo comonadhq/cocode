@@ -5402,6 +5402,10 @@
     {
       "path": "packages/shared/src/markdownWindowsPaths.ts",
       "obligation": "SYNC-FIX-50160"
+    },
+    {
+      "path": "apps/web/src/composer-markdown-source.ts",
+      "obligation": "SYNC-STYLED-SPACE"
     }
   ],
   "domain": {
@@ -5724,7 +5728,8 @@
         "SYNC-FIX-53279",
         "SYNC-FIX-52755",
         "SYNC-FIX-54109",
-        "SYNC-FIX-54147"
+        "SYNC-FIX-54147",
+        "SYNC-STYLED-SPACE"
       ]
     }
   },

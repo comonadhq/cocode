@@ -1897,6 +1897,10 @@
     {
       "criterion": "SYNC-FIX-54147",
       "controls": ["sync-fix-54147"]
+    },
+    {
+      "criterion": "SYNC-STYLED-SPACE",
+      "controls": ["sync-styled-space"]
     }
   ]
 }
