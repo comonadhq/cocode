@@ -8942,6 +8942,14 @@
     {
       "path": "apps/web/src/components/BranchToolbar.logic.test.ts",
       "obligation": "SYNC-FIX-52424"
+    },
+    {
+      "path": "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx",
+      "obligation": "SYNC-FIX-52906"
+    },
+    {
+      "path": "apps/web/src/components/ProjectCloneToastCoordinator.tsx",
+      "obligation": "SYNC-FIX-52906"
     }
   ],
   "domain": {
@@ -9939,7 +9947,8 @@
         "SYNC-FIX-51218",
         "SYNC-FIX-51814",
         "SYNC-FIX-52424",
-        "SYNC-FIX-52851"
+        "SYNC-FIX-52851",
+        "SYNC-FIX-52906"
       ]
     }
   },

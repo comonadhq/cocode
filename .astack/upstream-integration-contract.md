@@ -1903,3 +1903,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52424] Keep automatic selection for remote base branches.
 
 [criterion:SYNC-FIX-52851] Show the clone choice again on return.
+
+[criterion:SYNC-FIX-52906] Close clone notifications after the snapshot expires.
