@@ -819,3 +819,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50554] Skip POSIX process groups during Codex probe cleanup on Windows.
 
 [criterion:SYNC-FIX-50937] Retain built-in Codex commands before and after failed checks.
+
+[criterion:SYNC-FIX-49890] Keep review replies when a background refresh changes the diff.

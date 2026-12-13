@@ -79,17 +79,18 @@ const diffFixtures = await vi.hoisted(async () => {
     onlyTestFilesDiffAtom: Atom.make(
       AsyncResult.success({ ...firstPage, patch: filePatch("a.test.ts") }),
     ),
-    testFileDiffAtom: Atom.make(() =>
-      AsyncResult.success({
-        patch:
-          filePatch("early-0.ts") +
-          filePatch("early-1.test.ts", "testOnly()") +
-          filePatch("early-2.generated.ts") +
-          (mocks.refreshed ? filePatch("early-3.ts") : ""),
-        truncated: false,
-        nextCursor: null,
-      }),
-    ),
+    makeTestFileDiffAtom: (isRefreshed: () => boolean) =>
+      Atom.make(() =>
+        AsyncResult.success({
+          patch:
+            filePatch("early-0.ts") +
+            filePatch("early-1.test.ts", "testOnly()") +
+            filePatch("early-2.generated.ts") +
+            (isRefreshed() ? filePatch("early-3.ts") : ""),
+          truncated: false,
+          nextCursor: null,
+        }),
+      ),
     pagedDiffAtom,
     withheldPageAtom: Atom.make(() => AsyncResult.success(withheldPage)),
     fileAtom,
@@ -97,8 +98,7 @@ const diffFixtures = await vi.hoisted(async () => {
     noFileResultsAtom: Atom.make(() => []),
   };
 });
-const { diffAtom, whitespaceOnlyDiffAtom, onlyTestFilesDiffAtom, testFileDiffAtom, pagedDiffAtom } =
-  diffFixtures;
+const { diffAtom, whitespaceOnlyDiffAtom, onlyTestFilesDiffAtom, pagedDiffAtom } = diffFixtures;
 
 const mocks = vi.hoisted(() => {
   const requestedFiles: Array<{ readonly path: string; readonly expectedHeadSha?: string }> = [];
@@ -106,6 +106,7 @@ const mocks = vi.hoisted(() => {
     paged: false,
     shortPages: false,
     withTestFile: false,
+    testFileDiffAtom: diffFixtures.makeTestFileDiffAtom(() => false),
     onlyTestFiles: false,
     whitespaceOnly: false,
     refreshed: false,
@@ -177,7 +178,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
-        return mocks.withTestFile ? testFileDiffAtom : diffAtom;
+        return mocks.withTestFile ? mocks.testFileDiffAtom : diffAtom;
       }) as never,
       diffFiles: (_target, paths) =>
         paths.length === 0 ? diffFixtures.noFileResultsAtom : diffFixtures.fileResultsAtom,
@@ -245,6 +246,7 @@ function setup({ paged, withheld = false }: { paged: boolean; withheld?: boolean
   mocks.paged = paged;
   mocks.shortPages = false;
   mocks.withTestFile = false;
+  mocks.testFileDiffAtom = diffFixtures.makeTestFileDiffAtom(() => mocks.refreshed);
   mocks.onlyTestFiles = false;
   mocks.whitespaceOnly = false;
   mocks.refreshed = false;
@@ -521,4 +523,78 @@ it("answers a commit's diff link only once that commit's diff is shown", async (
   await expect.element(screen.getByText("41 files", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("1+ / 41", { exact: true })).toBeVisible();
   await vi.waitFor(() => expect(settled).toHaveBeenCalledWith(url));
+});
+
+it.each([
+  { control: "[control:sync-fix-49890]", button: "Reply", label: "Reply to this conversation" },
+])("$control keeps the $button draft across refreshes until Cancel", async ({ button, label }) => {
+  setup({ paged: false });
+  mocks.withTestFile = true;
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  const reviewable: PullRequestDetailView = {
+    ...detail,
+    reviewThreads: [
+      {
+        id: "thread-1",
+        path: "early-0.ts",
+        line: 1,
+        side: "right",
+        isResolved: false,
+        isOutdated: false,
+        comments: [
+          {
+            id: "comment-1",
+            author: { login: "reviewer", name: null, avatarUrl: null },
+            body: "Please rename this.",
+            createdAt: "2026-09-01T00:00:00Z",
+            url: null,
+          },
+        ],
+      },
+    ],
+    capabilities: {
+      ...detail.capabilities,
+      review: { ...detail.capabilities.review, reply: true },
+    },
+    viewerPermissions: { ...detail.viewerPermissions, comment: true },
+  };
+  const reviewTab = (backgroundRefreshToken: number) => (
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={EnvironmentId.make("environment")}
+      reference={reviewable}
+      detail={reviewable}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+      backgroundRefreshToken={backgroundRefreshToken}
+    />
+  );
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(reviewTab(0), { container });
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: button, exact: true }).click();
+  const input = () => screen.getByRole("textbox", { name: label });
+  await input().fill("    Unsent review draft");
+  await expect.element(input()).toHaveValue("    Unsent review draft");
+
+  mocks.refreshed = true;
+  await screen.rerender(reviewTab(1));
+
+  await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(input().query()).not.toBeNull());
+  await expect.element(input()).toHaveValue("    Unsent review draft");
+
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  mocks.refreshed = false;
+  await screen.rerender(reviewTab(2));
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: button, exact: true })).toBeVisible();
+  await expect.element(input()).not.toBeInTheDocument();
 });

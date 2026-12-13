@@ -17,6 +17,7 @@ import {
   CircleIcon,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { create } from "zustand";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
@@ -40,12 +41,29 @@ import { PullRequestActorAvatar, PullRequestActorLabel } from "./pullRequestPres
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestMarkdownEditor } from "./PullRequestMarkdownEditor";
 import { PullRequestReactionBar } from "./PullRequestReactions";
-import type { PendingReviewComment } from "./pullRequestReviewStore";
+import { pullRequestReviewKey, type PendingReviewComment } from "./pullRequestReviewStore";
 import {
   PullRequestMarkdownTextarea,
   type PullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+interface ReviewDraft {
+  readonly reply: string;
+  readonly replying: boolean;
+}
+
+const EMPTY_DRAFT: ReviewDraft = { reply: "", replying: false };
+const useReviewDrafts = create<Readonly<Record<string, ReviewDraft>>>(() => ({}));
+
+function updateReviewDraft(key: string, change: Partial<ReviewDraft>) {
+  useReviewDrafts.setState((drafts) => {
+    const next = { ...(drafts[key] ?? EMPTY_DRAFT), ...change };
+    if (next.replying || next.reply) return { ...drafts, [key]: next };
+    const { [key]: _removed, ...remaining } = drafts;
+    return remaining;
+  }, true);
+}
 
 const CARD_CLASS =
   "mx-3 my-2 rounded-xl border border-border/70 bg-background p-3 text-sm shadow-sm";
@@ -224,8 +242,10 @@ export function ReviewThreadCard({
   hidden?: boolean;
 }) {
   const [expanded, setExpanded] = useState(hidden !== undefined || !thread.isResolved);
-  const [replying, setReplying] = useState(false);
-  const [reply, setReply] = useState("");
+  const draftKey = JSON.stringify([environmentId, pullRequestReviewKey(reference), thread.id]);
+  const { reply, replying } = useReviewDrafts((drafts) => drafts[draftKey] ?? EMPTY_DRAFT);
+  const setReply = (reply: string) => updateReviewDraft(draftKey, { reply });
+  const setReplying = (replying: boolean) => updateReviewDraft(draftKey, { replying });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const sendingRef = useRef(false);
@@ -275,8 +295,9 @@ export function ReviewThreadCard({
           }
         : previous,
     );
-    setReply("");
-    setReplying(false);
+    if (useReviewDrafts.getState()[draftKey]?.reply === text) {
+      updateReviewDraft(draftKey, { reply: "", replying: false });
+    }
   };
   const loadMore = async () => {
     if (nextCommentsCursor === null || loadingMore) return;
