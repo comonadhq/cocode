@@ -119,15 +119,12 @@ const TAG_STYLE =
 const SCRIPT_STYLE =
   /<!--[\s\S]*?(?:-->|$)|<style(?=[\s/>])[^>]*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)|\sstyle\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]+))/gi;
 // vb and vmax follow the frame height too; vmin stays, as the frame width caps it.
+const VIEWPORT_HEIGHT_LENGTH = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[sld]?v(?:h|b|max)(?![\w-])`;
 // The lookbehind skips base64 runs, such as an inlined image that happens to contain "1vh",
 // and identifiers such as `.h-100vmax` or `.h\+100vh`, while signed and scientific-notation lengths still count.
-const VIEWPORT_HEIGHT_UNIT =
-  /(?<![\w.+/\\-])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[sld]?v(?:h|b|max)(?![\w-])/i;
-// In CSS, skip comments and strings so generated text like `content:"100vh"` passes.
-// Escapes and unquoted url() bodies go first: there a quote or `/*` is plain text.
-// An unclosed string ends at a newline, as CSS ends it there.
+const VIEWPORT_HEIGHT_UNIT = new RegExp(String.raw`(?<![\w.+/\\-])${VIEWPORT_HEIGHT_LENGTH}`, "i");
 const CSS_VIEWPORT_HEIGHT_UNIT = new RegExp(
-  String.raw`\\[\s\S]|url\((?!\s*["'])[^)]*\)?|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n\f])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n\f])*'?|(${VIEWPORT_HEIGHT_UNIT.source})`,
+  String.raw`\\[\s\S][\w-]*|url\((?!\s*["'])[^)]*\)?|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n\f])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n\f])*'?|((?<![\w.+\\-])${VIEWPORT_HEIGHT_LENGTH})`,
   "gi",
 );
 
@@ -138,10 +135,18 @@ const findInCss = (css: string) => {
   return undefined;
 };
 
-// Generated text (`content`) only lives in stylesheets. Attribute values hold HTML character
-// references and scripts hold their own quotes, so neither is parsed as CSS strings.
-const findViewportHeight = (source: string, pattern: RegExp) => {
-  for (const [, ...captures] of source.matchAll(pattern)) {
+const findInStyleAttributes = (tag: string) => {
+  for (const [, ...values] of tag.matchAll(TAG_STYLE)) {
+    for (const css of values) {
+      const found = css === undefined ? undefined : findInCss(decodeHtmlAttribute(css, true));
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+};
+
+const findInScript = (script: string) => {
+  for (const [, ...captures] of script.matchAll(SCRIPT_STYLE)) {
     for (const css of captures) {
       const found = css === undefined ? undefined : VIEWPORT_HEIGHT_UNIT.exec(css)?.[0];
       if (found !== undefined) return found;
@@ -154,10 +159,9 @@ const rejectViewportHeight = (html: string) => {
   for (const [, scriptTag, script, sheet, tag] of html.matchAll(HTML_CSS_SOURCE)) {
     const found =
       script !== undefined
-        ? (findViewportHeight(scriptTag ?? "", TAG_STYLE) ??
-          findViewportHeight(script, SCRIPT_STYLE))
+        ? (findInStyleAttributes(scriptTag ?? "") ?? findInScript(script))
         : tag !== undefined
-          ? findViewportHeight(tag, TAG_STYLE)
+          ? findInStyleAttributes(tag)
           : findInCss(sheet ?? "");
     if (found !== undefined) return Effect.fail(new HtmlRenderViewportHeightError({ found }));
   }

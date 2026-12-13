@@ -4853,6 +4853,10 @@
     {
       "criterion": "SYNC-FIX-50772",
       "controls": ["sync-fix-50772", "sync-fix-50772-branch"]
+    },
+    {
+      "criterion": "SYNC-FIX-51034",
+      "controls": ["sync-fix-51034"]
     }
   ]
 }

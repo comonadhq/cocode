@@ -798,4 +798,23 @@ fs.createReadStream(null, { fd: 3 }).on("end", quit).on("data", (chunk) => {
       expect(datagrams).toEqual([]);
     }),
   );
+  it.effect(
+    "[control:sync-fix-51034] distinguishes viewport lengths after a slash from text in URLs and escaped selectors",
+    () =>
+      Effect.gen(function* () {
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        for (const [source, found] of [
+          ["<style>main{height:/* full */100vh}</style>", "100vh"],
+          ["<style>p{font:14px/3vh sans-serif}</style>", "3vh"],
+          ['<main style="height:/* full */100vh">x</main>', "100vh"],
+          ['<main style="min-height:&#49;00vh">x</main>', "100vh"],
+        ] as const) {
+          const error = yield* htmlRender.prepare(source).pipe(Effect.flip);
+          expect(error).toMatchObject({ _tag: "HtmlRenderViewportHeightError", found });
+        }
+        yield* htmlRender.prepare(
+          '<style>.h\\/100vh{height:200px}</style><div style="background:url(&quot;data:image/png;base64,AB1vh+2vh/3vhC&quot;)"></div>',
+        );
+      }).pipe(Effect.provide(layerTest)),
+  );
 });
