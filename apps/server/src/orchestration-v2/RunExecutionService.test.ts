@@ -2436,6 +2436,31 @@ it.effect("does not refresh pull requests for auxiliary or stale provider termin
   }),
 );
 
+it.effect(
+  "[control:sync-fix-54052-run] commits one checkpoint capture with a failed first turn",
+  () =>
+    Effect.gen(function* () {
+      const key = "failed-first-turn";
+      const ids = backgroundScenarioIds(key);
+      const { observed, committedEffects } = yield* captureRootRunTermination({
+        key,
+        shouldFinalizeRun: () => Effect.succeed(true),
+        events: (turn) => Stream.make(rootTerminalEvent(turn, "failed")),
+      });
+      assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
+      assert.deepEqual(
+        committedEffects.map((effect) => effect.request),
+        [
+          {
+            type: "checkpoint.capture",
+            runId: ids.runId,
+            scopeId: CheckpointScopeId.make("checkpoint-scope:failed-first-turn"),
+          },
+        ],
+      );
+    }),
+);
+
 it.effect("refreshes pull requests after a provider stream exits with an error", () =>
   Effect.gen(function* () {
     const { written, observed } = yield* captureRootRunTermination({

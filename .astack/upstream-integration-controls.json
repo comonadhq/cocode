@@ -463,7 +463,8 @@
     "apps/web/src/components/CommandPalette.logic.test.ts",
     "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts",
     "packages/contracts/src/orchestrationV2.test.ts",
-    "apps/server/src/orchestration-v2/ThreadFind.test.ts"
+    "apps/server/src/orchestration-v2/ThreadFind.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts"
   ],
   "links": [
     {
@@ -3101,6 +3102,10 @@
     {
       "criterion": "SYNC-FIX-53965",
       "controls": ["sync-fix-53965-client", "sync-fix-53965-shell", "sync-fix-53965"]
+    },
+    {
+      "criterion": "SYNC-FIX-54052",
+      "controls": ["sync-fix-54052-run", "sync-fix-54052"]
     }
   ]
 }

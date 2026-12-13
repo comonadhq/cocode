@@ -6546,6 +6546,14 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadFind.ts",
       "obligation": "SYNC-FIX-52142"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts",
+      "obligation": "SYNC-FIX-54052"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointCaptureService.ts",
+      "obligation": "SYNC-FIX-54052"
     }
   ],
   "domain": {
@@ -7121,7 +7129,8 @@
         "SYNC-FIX-53091",
         "SYNC-FIX-51835",
         "SYNC-FIX-53953",
-        "SYNC-FIX-53965"
+        "SYNC-FIX-53965",
+        "SYNC-FIX-54052"
       ]
     }
   },

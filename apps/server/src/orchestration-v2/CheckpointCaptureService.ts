@@ -52,6 +52,12 @@ export class CheckpointCaptureServiceV2 extends Context.Service<
   CheckpointCaptureServiceV2Shape
 >()("cocode/orchestration-v2/CheckpointCaptureService/CheckpointCaptureServiceV2") {}
 
+const canCaptureCheckpoint = (status: OrchestrationV2Run["status"]) =>
+  status === "completed" ||
+  status === "interrupted" ||
+  status === "cancelled" ||
+  status === "failed";
+
 export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
@@ -80,8 +86,7 @@ export const layer: Layer.Layer<
       const { run, rootNode, scope, providerThread, preservedCheckpointOrdinals, sideChat } =
         context;
       // Runs settle before capture; `waiting` is a run persisted before captures ran after settling.
-      const settled =
-        run?.status === "completed" || run?.status === "interrupted" || run?.status === "cancelled";
+      const settled = run !== undefined && canCaptureCheckpoint(run.status);
 
       // A checkpoint on a settled run proves this at-least-once effect already committed.
       if (run !== undefined && run.checkpointId !== null && settled) {
@@ -256,12 +261,7 @@ export const layer: Layer.Layer<
           if (!legacyWaiting && currentRun.checkpointId !== null) {
             return;
           }
-          if (
-            !legacyWaiting &&
-            currentRun.status !== "completed" &&
-            currentRun.status !== "interrupted" &&
-            currentRun.status !== "cancelled"
-          ) {
+          if (!legacyWaiting && !canCaptureCheckpoint(currentRun.status)) {
             return;
           }
           // A Stop accepted once the provider's turn had ended stored only its request: the
