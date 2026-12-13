@@ -947,3 +947,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51330] Keep task edits while the selected environment reconnects.
 
 [criterion:SYNC-FIX-51469] Match quoted task destination titles without their delimiters.
+
+[criterion:SYNC-FIX-53452] Find scheduled task destinations by title words in any order.

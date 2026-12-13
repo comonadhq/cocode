@@ -212,7 +212,7 @@ function isExactQuery(query: string): boolean {
   return trimmed.length > 2 && DOUBLE_QUOTE.test(trimmed[0]!) && DOUBLE_QUOTE.test(trimmed.at(-1)!);
 }
 
-function foldWords(text: string): string {
+export function foldWords(text: string): string {
   return foldInPlace(text.normalize("NFC"))
     .split(/\s+/)
     .filter((token) => token.length > 0)

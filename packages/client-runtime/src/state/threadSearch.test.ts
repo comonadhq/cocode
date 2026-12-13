@@ -37,6 +37,16 @@ it("[control:sync-fix-51469] searches for the words inside paired destination qu
   expect(threadTitleMatchesQuery("Fix the sidebar", '"fix sidebar"')).toBe(false);
 });
 
+it("[control:sync-fix-53452] finds every destination word in any order but keeps quoted words together", () => {
+  const title = "Fix mobile sidebar scroll";
+  expect(threadTitleMatchesQuery(title, "fix scroll")).toBe(true);
+  expect(threadTitleMatchesQuery(title, "sidebar  fix")).toBe(true);
+  expect(threadTitleMatchesQuery(title, '"mobile  sidebar"')).toBe(true);
+  expect(threadTitleMatchesQuery(title, '"fix scroll"')).toBe(false);
+  expect(threadTitleMatchesQuery(title, "fix invoice")).toBe(false);
+  expect(threadTitleMatchesQuery("Julius’s PR", "julius's")).toBe(true);
+});
+
 it("merges successful environments, and reports a failure only when none answered", () => {
   const result: OrchestrationSearchThreadsResult = {
     matches: [

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
   foldSearchQuery,
+  foldWords,
   messageSearchTokens,
   THREAD_OPEN_DEDUPE_MS,
   type ThreadSearchSubject,
@@ -105,9 +106,11 @@ function parseThreadSearchKey(key: string) {
 }
 
 export function threadTitleMatchesQuery(title: string, query: string): boolean {
-  const trimmed = query.trim();
-  const needle = foldSearchQuery(trimmed).startsWith('"') ? trimmed.slice(1, -1).trim() : trimmed;
-  return foldSearchText(title).includes(foldSearchText(needle));
+  const needle = foldSearchQuery(foldSearchText(query));
+  if (needle.length === 0) return true;
+  const folded = foldWords(foldSearchText(title));
+  if (needle.startsWith('"')) return folded.includes(needle.slice(1, -1));
+  return needle.split(" ").every((word) => folded.includes(word));
 }
 
 export function threadSearchMatchKey(
