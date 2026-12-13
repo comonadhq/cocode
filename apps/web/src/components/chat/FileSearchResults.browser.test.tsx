@@ -32,4 +32,29 @@ describe("FileSearchResults", () => {
       "export const second",
     ]);
   });
+  it("[control:sync-fix-52936] highlights every case of the pattern once a line shows the search ignored case", async () => {
+    await using screen = await render(
+      <FileSearchResults
+        pattern="todo"
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 3, preview: "// TODO: rename the todo list" },
+          { fileName: "src/b.ts", line: 7, preview: "// Todo: drop this" },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["TODO", "todo", "Todo"]);
+    await screen.rerender(
+      <FileSearchResults
+        pattern="todo"
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 3, preview: "TODO todo" },
+          { fileName: "src/b.ts", preview: "TODO" },
+          { fileName: "src/c.ts", line: 5, preview: "TODO".repeat(251) },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["todo"]);
+  });
 });

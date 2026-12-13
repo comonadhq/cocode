@@ -31,31 +31,38 @@ function backtracksSafely(pattern: string) {
 // Provider patterns are ripgrep regexes; JavaScript reads most of them the same way. Every
 // matched line is known to match, so when the case-sensitive form misses one the search
 // was case-insensitive. A pattern JavaScript can't parse just goes unhighlighted.
-function patternMatchers(pattern: string | undefined): ReadonlyArray<RegExp> {
-  if (!pattern?.trim() || !backtracksSafely(pattern)) return [];
+function patternMatcher(
+  pattern: string | undefined,
+  results: ReadonlyArray<OrchestrationV2FileSearchResult>,
+) {
+  if (!pattern?.trim() || !backtracksSafely(pattern)) return undefined;
   try {
-    return [new RegExp(pattern, "g"), new RegExp(pattern, "gi")];
+    const sensitive = new RegExp(pattern, "g");
+    const folded = new RegExp(pattern, "gi");
+    const ignoreCase = results.some((result) => {
+      if (result.line === undefined) return false;
+      const text = result.preview?.trim() ?? "";
+      return matchRanges(text, sensitive).length === 0 && matchRanges(text, folded).length > 0;
+    });
+    return ignoreCase ? folded : sensitive;
   } catch {
-    return [];
+    return undefined;
   }
 }
 
-function matchRanges(text: string, matchers: ReadonlyArray<RegExp>): ReadonlyArray<SearchRange> {
-  if (text.length > MAX_HIGHLIGHTED_LINE_CHARS) return [];
-  for (const matcher of matchers) {
-    const ranges: SearchRange[] = [];
-    for (const match of text.matchAll(matcher)) {
-      if (match[0].length === 0) continue;
-      ranges.push({ start: match.index, end: match.index + match[0].length });
-      if (ranges.length === MAX_HIGHLIGHTS_PER_LINE) break;
-    }
-    if (ranges.length > 0) return ranges;
+function matchRanges(text: string, matcher: RegExp | undefined): ReadonlyArray<SearchRange> {
+  if (!matcher || text.length > MAX_HIGHLIGHTED_LINE_CHARS) return [];
+  const ranges: SearchRange[] = [];
+  for (const match of text.matchAll(matcher)) {
+    if (match[0].length === 0) continue;
+    ranges.push({ start: match.index, end: match.index + match[0].length });
+    if (ranges.length === MAX_HIGHLIGHTS_PER_LINE) break;
   }
-  return [];
+  return ranges;
 }
 
-function MatchedLine(props: { readonly text: string; readonly matchers: ReadonlyArray<RegExp> }) {
-  const ranges = matchRanges(props.text, props.matchers);
+function MatchedLine(props: { readonly text: string; readonly matcher: RegExp | undefined }) {
+  const ranges = matchRanges(props.text, props.matcher);
   if (ranges.length === 0) return props.text;
   return splitSearchText(props.text, ranges).map((part) =>
     part.highlighted ? (
@@ -76,7 +83,7 @@ export function FileSearchResults(props: {
   readonly workspaceRoot: string | undefined;
 }) {
   const gt = useGT();
-  const matchers = patternMatchers(props.pattern);
+  const matcher = patternMatcher(props.pattern, props.results);
   return (
     <div
       className={cn("divide-y divide-border/60", fileToolResultFrameClassName, resultsClassName)}
@@ -120,7 +127,7 @@ export function FileSearchResults(props: {
                       {result.line}
                     </span>
                     <span className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">
-                      <MatchedLine text={result.preview?.trim() ?? ""} matchers={matchers} />
+                      <MatchedLine text={result.preview?.trim() ?? ""} matcher={matcher} />
                     </span>
                   </div>
                 ))}

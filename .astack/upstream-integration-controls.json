@@ -458,7 +458,8 @@
     "apps/web/src/terminal/ghostty/renderer.browser.test.ts",
     "apps/web/src/lib/addProjectToMachine.test.ts",
     "apps/server/src/project/ProjectService.test.ts",
-    "apps/mobile/src/features/threads/useHandoffProject.test.tsx"
+    "apps/mobile/src/features/threads/useHandoffProject.test.tsx",
+    "apps/web/src/components/chat/FileSearchResults.browser.test.tsx"
   ],
   "links": [
     {
@@ -3040,6 +3041,10 @@
     {
       "criterion": "SYNC-FIX-51655",
       "controls": ["sync-fix-51655"]
+    },
+    {
+      "criterion": "SYNC-FIX-52936",
+      "controls": ["sync-fix-52936"]
     }
   ]
 }

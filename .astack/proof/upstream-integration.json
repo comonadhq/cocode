@@ -6514,6 +6514,14 @@
     {
       "path": "packages/contracts/src/projectClone.ts",
       "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/web/src/components/chat/FileSearchResults.browser.test.tsx",
+      "obligation": "SYNC-FIX-52936"
+    },
+    {
+      "path": "apps/web/src/components/chat/FileSearchResults.tsx",
+      "obligation": "SYNC-FIX-52936"
     }
   ],
   "domain": {
@@ -7075,7 +7083,8 @@
         "SYNC-FIX-51810",
         "SYNC-FIX-52146",
         "SYNC-FIX-52408",
-        "SYNC-FIX-51655"
+        "SYNC-FIX-51655",
+        "SYNC-FIX-52936"
       ]
     }
   },
