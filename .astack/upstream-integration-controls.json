@@ -577,7 +577,8 @@
     "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
     "apps/web/src/lib/discardComposerDraft.test.ts",
     "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
-    "apps/web/src/components/promptLinks/linkedPrompt.test.ts"
+    "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
+    "apps/web/src/components/contextChipParts.browser.test.tsx"
   ],
   "links": [
     {
@@ -4198,6 +4199,10 @@
     {
       "criterion": "SYNC-FIX-52092",
       "controls": ["sync-fix-52092"]
+    },
+    {
+      "criterion": "SYNC-FIX-53032",
+      "controls": ["sync-fix-53032", "sync-fix-53032-remote"]
     }
   ]
 }

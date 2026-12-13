@@ -7654,6 +7654,10 @@
     {
       "path": "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
       "obligation": "SYNC-FIX-52092"
+    },
+    {
+      "path": "apps/web/src/components/contextChipParts.browser.test.tsx",
+      "obligation": "SYNC-FIX-53032"
     }
   ],
   "domain": {
@@ -8450,7 +8454,8 @@
         "SYNC-FIX-53795",
         "SYNC-FIX-53878",
         "SYNC-FIX-52015",
-        "SYNC-FIX-52092"
+        "SYNC-FIX-52092",
+        "SYNC-FIX-53032"
       ]
     }
   },
