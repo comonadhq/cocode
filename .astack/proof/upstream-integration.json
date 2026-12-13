@@ -6138,6 +6138,26 @@
     {
       "path": "apps/web/src/shortcuts/chatRouteCommands.ts",
       "obligation": "SYNC-FIX-50258"
+    },
+    {
+      "path": "apps/web/src/keyboardLayout.test.ts",
+      "obligation": "SYNC-FIX-51761"
+    },
+    {
+      "path": "apps/web/src/keyboardLayout.ts",
+      "obligation": "SYNC-FIX-51761"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/core.test.ts",
+      "obligation": "SYNC-FIX-51761"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/core.ts",
+      "obligation": "SYNC-FIX-51761"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/keyCodes.ts",
+      "obligation": "SYNC-FIX-51761"
     }
   ],
   "domain": {
@@ -6580,7 +6600,8 @@
         "SYNC-FIX-49976",
         "SYNC-FIX-52965",
         "SYNC-FIX-50216",
-        "SYNC-FIX-50258"
+        "SYNC-FIX-50258",
+        "SYNC-FIX-51761"
       ]
     }
   },

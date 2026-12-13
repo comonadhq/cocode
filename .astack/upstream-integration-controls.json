@@ -410,7 +410,9 @@
     "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
     "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
     "packages/shared/src/keybindingMatching.test.ts",
-    "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts"
+    "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts",
+    "apps/web/src/keyboardLayout.test.ts",
+    "apps/web/src/terminal/ghostty/core.test.ts"
   ],
   "links": [
     {
@@ -2498,6 +2500,10 @@
     {
       "criterion": "SYNC-FIX-50258",
       "controls": ["sync-fix-50258"]
+    },
+    {
+      "criterion": "SYNC-FIX-51761",
+      "controls": ["sync-fix-51761-focus", "sync-fix-51761", "sync-fix-51761-modifier"]
     }
   ]
 }

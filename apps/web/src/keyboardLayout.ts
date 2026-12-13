@@ -21,13 +21,13 @@ export function trackKeyboardLayout(
   let revision = 0;
   const refresh = async (clearMap: boolean) => {
     const request = ++revision;
+    const fallback = clearMap ? undefined : keyboardLayoutMap;
     if (clearMap) keyboardLayoutMap = undefined;
     try {
       const layout = await keyboard?.getLayoutMap();
       if (request === revision) keyboardLayoutMap = layout;
     } catch {
-      // Unsupported or permission-blocked browsers keep the existing fallback.
-      if (request === revision) keyboardLayoutMap = undefined;
+      if (request === revision) keyboardLayoutMap = fallback;
     }
   };
   const onLayoutChange = () => void refresh(true);
