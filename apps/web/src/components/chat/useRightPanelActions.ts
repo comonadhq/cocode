@@ -14,7 +14,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { useDiffPanelStore } from "../../diffPanelStore";
+import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectThreadPanelOpen,
@@ -105,8 +105,15 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const onToggleDiff = () => {
     if (!activeThreadRef) return false;
     const { byThreadKey, toggle } = useRightPanelStore.getState();
-    const { surfaces } = selectThreadRightPanelState(byThreadKey, activeThreadRef);
-    if (!diffAvailable && !surfaces.some((surface) => surface.kind === "diff")) return false;
+    if (!diffAvailable && !diffOpen) {
+      const { surfaces } = selectThreadRightPanelState(byThreadKey, activeThreadRef);
+      const selection = selectThreadDiffPanelSelection(
+        useDiffPanelStore.getState(),
+        activeThreadRef,
+      );
+      if (selection.kind !== "tool-call" || !surfaces.some((surface) => surface.kind === "diff"))
+        return false;
+    }
     if (!diffOpen) onDiffPanelOpen?.();
     toggle(activeThreadRef, "diff", view !== window);
   };

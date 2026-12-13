@@ -1,5 +1,6 @@
+import { useDiffPanelStore } from "../../diffPanelStore";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { readThreadPreviewState } from "../../previewStateStore";
@@ -60,6 +61,29 @@ it("[control:sync-fix-52359] ignores a diff shortcut without a repository or a r
   expect(activePanel()).toBeNull();
   expect(report).not.toHaveBeenCalled();
   await screen.rerender(<Panel available open={false} report={report} />);
+  await toggle.click();
+  expect(activePanel()).toBe("diff");
+  expect(report).toHaveBeenCalledOnce();
+});
+
+it("[control:sync-fix-52915] closes a stale Git diff and reopens only a retained tool diff", async () => {
+  useRightPanelStore.setState({ byThreadKey: {} });
+  useDiffPanelStore.setState({ byThreadKey: {} });
+  useRightPanelStore.getState().open(ref, "diff");
+  const report = vi.fn();
+  await using screen = await render(<Panel available={false} open report={report} />);
+  const toggle = screen.getByRole("button", { name: "Toggle diff" });
+  await toggle.click();
+  expect(activePanel()).toBeNull();
+  await screen.rerender(<Panel available={false} open={false} report={report} />);
+  await toggle.click();
+  expect(activePanel()).toBeNull();
+  expect(report).not.toHaveBeenCalled();
+  useDiffPanelStore.getState().selectToolCall(ref, {
+    threadId: ref.threadId,
+    itemId: TurnItemId.make("tool"),
+    revision: "v1",
+  });
   await toggle.click();
   expect(activePanel()).toBe("diff");
   expect(report).toHaveBeenCalledOnce();
