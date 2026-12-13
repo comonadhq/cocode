@@ -857,3 +857,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53739] Forward shifted bracket shortcuts from rendered documents.
 
 [criterion:SYNC-FIX-51595] Keep footnote order across media tables in pull requests.
+
+[criterion:SYNC-FIX-52438] Omit footnotes from collapsed review comments.

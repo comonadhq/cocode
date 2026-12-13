@@ -51,6 +51,15 @@ describe("pullRequestMarkdownExtensions", () => {
 });
 
 describe("pullRequestCommentPreview", () => {
+  it("[control:sync-fix-52438] leaves footnotes out of the collapsed comment", () => {
+    expect(
+      pullRequestCommentPreview(
+        "Guard the null case[^1].\n\n[^1]: Seen in production logs.",
+        "github",
+      ),
+    ).toBe("Guard the null case.");
+  });
+
   it.each([
     ["<!-- hidden -->\n> [!WARNING]\n**Guard** [this](https://example.com).", "Guard this."],
     [
