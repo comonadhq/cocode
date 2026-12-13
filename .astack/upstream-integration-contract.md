@@ -2059,3 +2059,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-31540] Send browser guidance only to sessions with preview tools.
 
 [criterion:SYNC-FIX-53642] Route Codex app styling requests to the theme tools.
+
+[criterion:SYNC-FIX-51876] Release owned idle OpenCode servers before installation.

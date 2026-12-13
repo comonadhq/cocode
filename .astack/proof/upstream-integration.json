@@ -9306,6 +9306,30 @@
     {
       "path": "apps/server/src/provider/CodexDeveloperInstructions.ts",
       "obligation": "SYNC-FIX-53642"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.testkit.ts",
+      "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "apps/server/src/provider/testUtils/providerRegistryMock.ts",
+      "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts",
+      "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeServerOwner.ts",
+      "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/driver.ts",
+      "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/OpenCode2Server.ts",
+      "obligation": "SYNC-FIX-51876"
     }
   ],
   "domain": {
@@ -10381,7 +10405,8 @@
         "SYNC-FIX-53375",
         "SYNC-FIX-50339",
         "SYNC-FIX-31540",
-        "SYNC-FIX-53642"
+        "SYNC-FIX-53642",
+        "SYNC-FIX-51876"
       ]
     }
   },

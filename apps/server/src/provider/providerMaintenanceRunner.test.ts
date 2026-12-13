@@ -216,6 +216,7 @@ function makeRegistry(
       reloadSecretsAndRefresh: () => Ref.get(providersRef),
       rebuildMissingAndRefresh: Ref.get(providersRef),
       applySecretAndRefresh: () => Ref.get(providersRef),
+      prepareUpdate: () => Effect.void,
       refreshAfterUpdate: () => {
         const version = options?.installedVersionAfterUpdate;
         if (version === undefined) {
@@ -733,7 +734,7 @@ describe("providerMaintenanceRunner", () => {
     );
   });
 
-  it.effect("holds every instance that shares the updated installation", () => {
+  it.effect("[control:sync-fix-51876] prepares shared instances before updates", () => {
     const CODEX_WORK_INSTANCE_ID = ProviderInstanceId.make("codex_work");
     const updateStarted = Deferred.makeUnsafe<void>();
     const log: Array<string> = [];
@@ -746,7 +747,13 @@ describe("providerMaintenanceRunner", () => {
         ],
         { installedVersionAfterUpdate: "1.0.0" },
       );
-      const updater = yield* makeTestRunner(registry);
+      const updater = yield* makeTestRunner({
+        ...registry,
+        prepareUpdate: (instanceIds) =>
+          Effect.sync(() => {
+            log.push(`prepared ${instanceIds.join(",")}`);
+          }),
+      });
       const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
 
       const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
@@ -769,6 +776,7 @@ describe("providerMaintenanceRunner", () => {
       yield* Fiber.join(other);
 
       assert.deepStrictEqual(log, [
+        `prepared ${CODEX_INSTANCE_ID},${CODEX_WORK_INSTANCE_ID}`,
         "other driver ran",
         "update command exited",
         "shared installation ran",

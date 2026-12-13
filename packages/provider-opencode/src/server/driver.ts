@@ -936,6 +936,10 @@ export const OpenCodeDriver: ProviderDriver<
             ),
       workspaceRescans: Stream.merge(catalogWatch.rescans, Stream.fromQueue(skillRescans)),
       invalidateCaches: openCode2Server.forget,
+      beforeUpdate: Effect.all([serverOwner.closeIdle, openCode2Server.closeIdle], {
+        concurrency: "unbounded",
+        discard: true,
+      }),
       afterUpdate,
       orchestrationAdapter,
       textGeneration,

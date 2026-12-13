@@ -730,7 +730,8 @@
     "apps/web/src/components/settings/themeInspector.browser.test.ts",
     "apps/server/src/observability/BrowserTraceCollector.test.ts",
     "packages/provider-core/src/server/orchestrationInstructions.test.ts",
-    "apps/server/src/provider/CodexDeveloperInstructions.test.ts"
+    "apps/server/src/provider/CodexDeveloperInstructions.test.ts",
+    "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts"
   ],
   "links": [
     {
@@ -5598,6 +5599,10 @@
     {
       "criterion": "SYNC-FIX-53642",
       "controls": ["sync-fix-53642"]
+    },
+    {
+      "criterion": "SYNC-FIX-51876",
+      "controls": ["sync-fix-51876-idle", "sync-fix-51876"]
     }
   ]
 }
