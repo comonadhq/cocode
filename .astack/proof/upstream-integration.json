@@ -9230,6 +9230,14 @@
     {
       "path": "apps/web/src/components/settings/themeInspector.ts",
       "obligation": "SYNC-FIX-52542"
+    },
+    {
+      "path": "apps/web/src/components/PageEmptyState.tsx",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ArchivedThreadsPanel.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {

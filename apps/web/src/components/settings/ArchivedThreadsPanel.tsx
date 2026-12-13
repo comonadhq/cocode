@@ -2,7 +2,7 @@ import type { ContextMenuSource } from "@cocode/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { Spinner } from "~/components/ui/spinner";
-import { ArchiveIcon, ArchiveX, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveX, CheckCheckIcon, Trash2Icon } from "lucide-react";
 import { scopeThreadRef, scopedThreadKey } from "@cocode/client-runtime/environment";
 import { presentThreadShell } from "@cocode/client-runtime/state/shell";
 import {
@@ -18,6 +18,7 @@ import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -286,9 +287,37 @@ export function ArchivedThreadsPanel() {
     );
   };
 
+  const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
   return (
-    <SettingsPageContainer>
-      {archivedGroups.length === 0 ? (
+    <SettingsPageContainer className={empty ? "min-h-full" : ""}>
+      {empty ? (
+        <SettingsSection
+          id={searchableSetting("archive").id}
+          title={searchableSetting("archive").title}
+          hideTitle
+          variant="plain"
+          className="flex flex-1 flex-col justify-center pt-20"
+        >
+          <PageEmptyState
+            icon={<ArchiveIcon />}
+            title="No archived threads"
+            description="Threads you archive stay here and can be restored at any time."
+          >
+            <PageEmptyTiles>
+              <PageEmptyTile
+                icon={<ArchiveIcon />}
+                title="Archive a thread"
+                description="From its menu in the sidebar."
+              />
+              <PageEmptyTile
+                icon={<CheckCheckIcon />}
+                title="Settled threads"
+                description="Cleared from Settled."
+              />
+            </PageEmptyTiles>
+          </PageEmptyState>
+        </SettingsSection>
+      ) : archivedGroups.length === 0 ? (
         <SettingsSection
           id={isLoadingArchive ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}
@@ -301,18 +330,10 @@ export function ArchivedThreadsPanel() {
                 ) : (
                   <ArchiveIcon className="size-3.5 text-muted-foreground" />
                 )}
-                {isLoadingArchive
-                  ? "Loading archived threads"
-                  : archiveError
-                    ? "Could not load archived threads"
-                    : "No archived threads"}
+                {isLoadingArchive ? "Loading archived threads" : "Could not load archived threads"}
               </span>
             }
-            description={
-              isLoadingArchive
-                ? "Checking connected environments."
-                : (archiveError ?? "Archived threads will appear here.")
-            }
+            description={isLoadingArchive ? "Checking connected environments." : archiveError}
           />
         </SettingsSection>
       ) : (
