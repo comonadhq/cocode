@@ -8674,6 +8674,22 @@
     {
       "path": "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx",
       "obligation": "SYNC-FIX-52803"
+    },
+    {
+      "path": "apps/web/src/components/settings/EasDeviceHostEditor.browser.test.tsx",
+      "obligation": "SYNC-FIX-52919"
+    },
+    {
+      "path": "apps/web/src/components/settings/EasDeviceHostEditor.tsx",
+      "obligation": "SYNC-FIX-52919"
+    },
+    {
+      "path": "apps/web/src/components/settings/easDeviceHostsSettings.logic.test.ts",
+      "obligation": "SYNC-FIX-52919"
+    },
+    {
+      "path": "apps/web/src/components/settings/easDeviceHostsSettings.logic.ts",
+      "obligation": "SYNC-FIX-52919"
     }
   ],
   "domain": {
@@ -9619,7 +9635,8 @@
         "SYNC-FIX-52147",
         "SYNC-FIX-52803",
         "SYNC-FIX-52870",
-        "SYNC-FIX-52913"
+        "SYNC-FIX-52913",
+        "SYNC-FIX-52919"
       ]
     }
   },

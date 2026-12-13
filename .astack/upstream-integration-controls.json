@@ -668,7 +668,8 @@
     "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
     "apps/server/src/cli/triage.test.ts",
     "apps/server/src/cli/doctor.test.ts",
-    "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx"
+    "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx",
+    "apps/web/src/components/settings/EasDeviceHostEditor.browser.test.tsx"
   ],
   "links": [
     {
@@ -4969,6 +4970,10 @@
     {
       "criterion": "SYNC-FIX-52913",
       "controls": ["sync-fix-52913"]
+    },
+    {
+      "criterion": "SYNC-FIX-52919",
+      "controls": ["sync-fix-52919"]
     }
   ]
 }

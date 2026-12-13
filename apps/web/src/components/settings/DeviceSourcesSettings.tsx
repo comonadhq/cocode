@@ -38,6 +38,7 @@ import {
 } from "./deviceHostsSettings.logic";
 import { EasDeviceHostEditor } from "./EasDeviceHostEditor";
 import {
+  easDeviceHostRemoved,
   easSessionLimits,
   newEasDeviceHost,
   updateEasDeviceHosts,
@@ -608,6 +609,15 @@ export function DeviceSourcesSettings(props: {
           environmentId={editing.environmentId}
           host={editing.host}
           isNew={editing.isNew}
+          removed={
+            !editing.isNew &&
+            easDeviceHostRemoved(
+              members.flatMap((member) =>
+                member.settings ? [member.settings.easDeviceHosts ?? []] : [],
+              ),
+              editing.host.id,
+            )
+          }
           busy={busy}
           onSave={(host) => void saveEas(host, false, editing.isNew ? undefined : editing.host)}
           onClose={() => setEditing(null)}

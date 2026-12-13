@@ -1799,3 +1799,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52870] Keep custom emoji and preset selections in sync.
 
 [criterion:SYNC-FIX-52913] Keep the selected icon when search clears.
+
+[criterion:SYNC-FIX-52919] Block saves after the last Expo host disappears.

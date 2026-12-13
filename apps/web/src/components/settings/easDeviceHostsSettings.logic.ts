@@ -16,6 +16,13 @@ export const newEasDeviceHost = (id: string): EasDeviceHostConfigType => ({
   maxConcurrentSessions: 2,
 });
 
+export function easDeviceHostRemoved(
+  lists: ReadonlyArray<ReadonlyArray<EasDeviceHostConfigType>>,
+  id: string,
+) {
+  return lists.length > 0 && !lists.some((hosts) => hosts.some((host) => host.id === id));
+}
+
 /** Adds, replaces, or removes one Expo host. */
 /**
  * With `keepToken`, the environment keeps the token it holds: a saved token arrives redacted, and
