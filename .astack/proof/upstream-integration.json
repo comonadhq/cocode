@@ -8250,6 +8250,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
