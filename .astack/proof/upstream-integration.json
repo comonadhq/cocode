@@ -8690,6 +8690,10 @@
     {
       "path": "apps/web/src/components/settings/easDeviceHostsSettings.logic.ts",
       "obligation": "SYNC-FIX-52919"
+    },
+    {
+      "path": "apps/web/src/components/settings/TextGeneratorsSettings.browser.test.tsx",
+      "obligation": "SYNC-FIX-52921"
     }
   ],
   "domain": {
@@ -9636,7 +9640,8 @@
         "SYNC-FIX-52803",
         "SYNC-FIX-52870",
         "SYNC-FIX-52913",
-        "SYNC-FIX-52919"
+        "SYNC-FIX-52919",
+        "SYNC-FIX-52921"
       ]
     }
   },
