@@ -102,6 +102,14 @@ const trackFrameSession = (
   }
 };
 
+const mayWaitOnFrame = (
+  frameSessions: ReadonlyMap<string, string>,
+  method: string,
+  sessionId: string | undefined,
+) =>
+  !method.startsWith("Target.") &&
+  (sessionId === undefined || [...frameSessions.values()].includes(sessionId));
+
 const watchFrameDetach =
   (tab: {
     readonly frameSessions: Map<string, string>;
@@ -641,7 +649,9 @@ export const make = Effect.gen(function* () {
                     throw cause;
                   },
                 )
-              : holdFocus(tab, owner, sessionId, forward);
+              : mayWaitOnFrame(tab.frameSessions, method, sessionId)
+                ? holdFocus(tab, owner, sessionId, forward)
+                : forward();
         },
         sessionDetached: (owner) => {
           detachedOwners.add(owner);
