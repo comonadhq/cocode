@@ -7326,6 +7326,10 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.ts",
       "obligation": "SYNC-FIX-52085"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-50222"
     }
   ],
   "domain": {
@@ -8077,7 +8081,8 @@
         "SYNC-FIX-53781",
         "SYNC-FIX-53962",
         "SYNC-FIX-50333",
-        "SYNC-FIX-52085"
+        "SYNC-FIX-52085",
+        "SYNC-FIX-50222"
       ]
     }
   },

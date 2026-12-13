@@ -548,7 +548,8 @@
     "apps/web/src/components/settings/StorageSettings.browser.test.tsx",
     "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
     "apps/mobile/src/state/use-composer-attachment-actions.test.ts",
-    "apps/web/src/lib/workspaceFocus.browser.test.ts"
+    "apps/web/src/lib/workspaceFocus.browser.test.ts",
+    "apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -3962,6 +3963,10 @@
     {
       "criterion": "SYNC-FIX-52085",
       "controls": ["sync-fix-52085"]
+    },
+    {
+      "criterion": "SYNC-FIX-50222",
+      "controls": ["sync-fix-50222"]
     }
   ]
 }

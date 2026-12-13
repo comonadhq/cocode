@@ -149,10 +149,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
+  const shortcutOptionCount =
+    activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
+      ? Math.min(activeQuestion.options.length, 9)
+      : 0;
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
   useEffect(() => {
-    if (!activeQuestion || responseDisabled || isCollapsed || backgroundThread) return;
+    if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
@@ -176,7 +180,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     };
     ownerDocument.addEventListener("keydown", handler);
     return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, backgroundThread, isCollapsed, responseDisabled, ownerDocument]);
+  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
 
   if (!activeQuestion) {
     return null;
@@ -197,6 +201,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     <Collapsible
       dir={promptDirection}
       open={!isCollapsed}
+      data-pending-user-input-options={shortcutOptionCount || undefined}
       onOpenChange={(open) => {
         setCollapsedQuestionId(open ? null : activeQuestion.id);
       }}

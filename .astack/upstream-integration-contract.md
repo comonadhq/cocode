@@ -1411,3 +1411,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50333] Refuse live answers with an unknown question id.
 
 [criterion:SYNC-FIX-52085] Hold agent steering while a provider turn waits for a question.
+
+[criterion:SYNC-FIX-50222] Reserve visible answer digits before the composer handles them.
