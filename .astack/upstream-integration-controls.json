@@ -586,7 +586,8 @@
     "packages/client-runtime/src/connection/outdatedHostUpdate.test.ts",
     "apps/web/src/state/shell.test.ts",
     "apps/web/src/components/settings/environmentsMap.logic.test.ts",
-    "packages/client-runtime/src/relay/discovery.test.ts"
+    "packages/client-runtime/src/relay/discovery.test.ts",
+    "apps/server/src/cloud/ConnectReachability.test.ts"
   ],
   "links": [
     {
@@ -4271,6 +4272,10 @@
     {
       "criterion": "SYNC-FIX-53817",
       "controls": ["sync-fix-53817-legacy", "sync-fix-53817"]
+    },
+    {
+      "criterion": "SYNC-FIX-50728",
+      "controls": ["sync-fix-50728"]
     }
   ]
 }

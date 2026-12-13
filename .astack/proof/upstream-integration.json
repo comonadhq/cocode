@@ -7758,6 +7758,22 @@
     {
       "path": "packages/client-runtime/src/connection/layer.ts",
       "obligation": "SYNC-FIX-53817"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.lifecycle.test.ts",
+      "obligation": "SYNC-FIX-50728"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.test.ts",
+      "obligation": "SYNC-FIX-50728"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.ts",
+      "obligation": "SYNC-FIX-50728"
+    },
+    {
+      "path": "apps/server/src/cloud/http.test.ts",
+      "obligation": "SYNC-FIX-50728"
     }
   ],
   "domain": {
@@ -8570,7 +8586,8 @@
         "SYNC-FIX-50719",
         "SYNC-FIX-51628",
         "SYNC-FIX-51252",
-        "SYNC-FIX-53817"
+        "SYNC-FIX-53817",
+        "SYNC-FIX-50728"
       ]
     }
   },

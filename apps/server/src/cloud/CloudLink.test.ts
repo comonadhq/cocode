@@ -153,7 +153,7 @@ const withService = <A, E>(
         ),
       }),
       Layer.mock(ConnectReachability.ConnectReachability)({
-        latest: Effect.succeedNone,
+        latest: () => Effect.succeedNone,
       }),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({
         issueConnectCredential: (input) =>
@@ -363,7 +363,7 @@ it.effect(
           organization: "Example Corp",
           limits: { connect: false },
         }),
-        Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+        Layer.mock(ConnectReachability.ConnectReachability)({ latest: () => Effect.succeedNone }),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
         Layer.mock(HttpServer.HttpServer)({
@@ -490,7 +490,7 @@ it.effect(
               };
             }),
         }),
-        Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+        Layer.mock(ConnectReachability.ConnectReachability)({ latest: () => Effect.succeedNone }),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
         Layer.mock(HttpServer.HttpServer)({
