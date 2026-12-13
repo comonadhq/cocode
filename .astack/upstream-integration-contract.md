@@ -1365,3 +1365,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52588] Bound native workspace reads across content and metadata.
 
 [criterion:SYNC-FIX-49903] Restore links to older workflow parents.
+
+[criterion:SYNC-FIX-50374] Show the modified Enter shortcut while the workflow reason has focus.

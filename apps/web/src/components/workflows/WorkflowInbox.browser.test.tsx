@@ -200,7 +200,7 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
-  it("[control:sync-fix-52965] answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
+  it("[control:sync-fix-52965] [control:sync-fix-50374] answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
     setup();
     await using _ = await desktop();
     state.snapshot = {
@@ -235,6 +235,7 @@ describe("WorkflowInbox", () => {
 
     const reason = screen.getByRole("textbox", { name: /Reason for/ });
     await reason.click();
+    expect(screen.getByText(/^(⌘|Ctrl) Enter$/).query()).not.toBeNull();
     for (const modified of [
       "{Control>}{Alt>}{Enter}{/Alt}{/Control}",
       "{Control>}{Shift>}{Enter}{/Shift}{/Control}",
