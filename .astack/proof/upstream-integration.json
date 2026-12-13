@@ -6014,6 +6014,14 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestStackLayerContent.tsx",
       "obligation": "SYNC-FIX-53984"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsIssueRows.browser.test.tsx",
+      "obligation": "SYNC-FIX-54072"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsIssueRows.tsx",
+      "obligation": "SYNC-FIX-54072"
     }
   ],
   "domain": {
@@ -6438,7 +6446,8 @@
         "SYNC-FIX-51930",
         "SYNC-FIX-52599",
         "SYNC-FIX-53233",
-        "SYNC-FIX-53984"
+        "SYNC-FIX-53984",
+        "SYNC-FIX-54072"
       ]
     }
   },

@@ -396,7 +396,8 @@
     "apps/web/src/components/device/DevicePanel.browser.test.tsx",
     "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts",
     "apps/web/src/components/ui/tooltip.browser.test.tsx",
-    "apps/web/src/components/pullRequest/PullRequestStackLayerContent.browser.test.tsx"
+    "apps/web/src/components/pullRequest/PullRequestStackLayerContent.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadDetailsIssueRows.browser.test.tsx"
   ],
   "links": [
     {
@@ -2407,6 +2408,10 @@
     {
       "criterion": "SYNC-FIX-53984",
       "controls": ["sync-fix-53984"]
+    },
+    {
+      "criterion": "SYNC-FIX-54072",
+      "controls": ["sync-fix-54072"]
     }
   ]
 }
