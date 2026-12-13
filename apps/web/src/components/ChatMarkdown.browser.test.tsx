@@ -666,6 +666,23 @@ describe("ChatMarkdown copy", () => {
     },
   );
 
+  it("[control:sync-fix-52502] copies an image's literal character references as text", async () => {
+    setup();
+    await using screen = await renderText(
+      'See ![Q&amp;amp;A](missing.png "Use &amp;copy; here") now.',
+    );
+    const paragraph = requirePresent(screen.container.querySelector("p"));
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = requirePresent(window.getSelection());
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const text = chatMarkdownClipboardPayload(selection)?.text;
+    expect(text).toBe('See ![Q\\&amp;A](missing.png "Use \\&copy; here") now.');
+    await using pasted = await renderText(requirePresent(text));
+    expect(pasted.container.querySelector("p")?.textContent).toBe(paragraph.textContent);
+  });
+
   it("[control:sync-fix-52755] round-trips footnote references and rich definitions", async () => {
     setup();
     const source = [

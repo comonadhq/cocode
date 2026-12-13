@@ -5406,6 +5406,18 @@
     {
       "path": "apps/web/src/composer-markdown-source.ts",
       "obligation": "SYNC-STYLED-SPACE"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatMarkdownMedia.tsx",
+      "obligation": "SYNC-FIX-52502"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestMarkdown.browser.test.tsx",
+      "obligation": "SYNC-FIX-52502"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestMarkdown.tsx",
+      "obligation": "SYNC-FIX-52502"
     }
   ],
   "domain": {
@@ -5733,7 +5745,8 @@
         "SYNC-FIX-50458",
         "SYNC-FIX-52880",
         "SYNC-FIX-52926",
-        "SYNC-FIX-53285"
+        "SYNC-FIX-53285",
+        "SYNC-FIX-52502"
       ]
     }
   },
