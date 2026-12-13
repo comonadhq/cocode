@@ -22,6 +22,7 @@ import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
+import { markdownProseDirection } from "~/textDirection";
 import {
   SpeechTextField,
   TextFieldDictationCover,
@@ -149,7 +150,12 @@ export function PendingReviewCommentCard({
           <Trash2Icon className="size-3.5" />
         </Button>
       </div>
-      <p className="mt-2 whitespace-pre-wrap leading-relaxed">{comment.body}</p>
+      <p
+        dir={markdownProseDirection(comment.body)}
+        className="mt-2 whitespace-pre-wrap leading-relaxed"
+      >
+        {comment.body}
+      </p>
     </div>
   );
 }
