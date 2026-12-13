@@ -867,3 +867,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52551] Expand GitHub emoji in linked comments outside code.
 
 [criterion:SYNC-FIX-50266] Keep Windows file patterns in thought previews.
+
+[criterion:SYNC-FIX-50788] Keep underscores inside italic identifiers in thought previews.

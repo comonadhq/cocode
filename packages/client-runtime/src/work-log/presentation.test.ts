@@ -204,4 +204,12 @@ describe("liveThoughtLine", () => {
       "Compare build\\** and dist\\** now.",
     );
   });
+  it.each([
+    ["Check *snake_case* now.", "Check snake_case now."],
+    ["Check _snake_case_ now.", "Check snake_case now."],
+    ["Keep snake_case and a * b * c.", "Keep snake_case and a * b * c."],
+    ["Check *name_ now.", "Check *name_ now."],
+  ])("[control:sync-fix-50788] reads italic identifiers in %s", (input, expected) =>
+    expect(liveThoughtLine(input)).toBe(expected),
+  );
 });
