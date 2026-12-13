@@ -8670,6 +8670,10 @@
     {
       "path": "apps/server/src/cli/doctor.ts",
       "obligation": "SYNC-FIX-51317"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx",
+      "obligation": "SYNC-FIX-52803"
     }
   ],
   "domain": {
@@ -9612,7 +9616,8 @@
         "SYNC-FIX-49940",
         "SYNC-FIX-49813",
         "SYNC-FIX-51317",
-        "SYNC-FIX-52147"
+        "SYNC-FIX-52147",
+        "SYNC-FIX-52803"
       ]
     }
   },

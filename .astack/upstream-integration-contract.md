@@ -1793,3 +1793,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51317] Report rejected settings in doctor.
 
 [criterion:SYNC-FIX-52147] Show pending checkout settings in save order.
+
+[criterion:SYNC-FIX-52803] Show saved project icons outside the preset list.
