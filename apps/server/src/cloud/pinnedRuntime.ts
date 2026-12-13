@@ -676,7 +676,7 @@ export const ownsVersionExecutable = Effect.fn("cloud.pinned_runtime.owns_versio
   },
 );
 
-export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
+export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_launchers")(
   function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -685,15 +685,11 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     const cwd = yield* HostProcess.WorkingDirectory;
     const resolve = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
     const direct = yield* readPosixLauncher(input.launchedAs);
-    if (
-      direct !== undefined &&
-      (yield* ownsVersionExecutable(input.versionsDir, direct.executable))
-    )
-      return input.launchedAs;
-
-    const executable = yield* resolve(input.launchedAs);
+    const executable = direct?.executable ?? (yield* resolve(input.launchedAs));
+    const launchers: string[] = [];
     if (executable === undefined || !(yield* ownsVersionExecutable(input.versionsDir, executable)))
-      return;
+      return launchers;
+    if (direct !== undefined) launchers.push(input.launchedAs);
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(input.versionsDir), PINNED_RUNTIME_LAUNCHERS_FILE))
       .pipe(Effect.orElseSucceed(() => ""));
@@ -710,14 +706,18 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     ]);
     for (const candidate of candidates) {
       const script = yield* resolve(candidate);
-      if (script === undefined || script === executable) continue;
+      if (script === undefined || script === executable || launchers.includes(script)) continue;
       const info = yield* fs.stat(script).pipe(Effect.option);
       if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
       const target: string | undefined = yield* readGeneratedPosixLauncher(script);
-      if (target !== undefined && (yield* resolve(target)) === executable) return script;
+      if (target !== undefined && (yield* resolve(target)) === executable) launchers.push(script);
     }
+    return launchers;
   },
 );
+
+export const findPosixLauncher = (input: Parameters<typeof findPosixLaunchers>[0]) =>
+  findPosixLaunchers(input).pipe(Effect.map((launchers) => launchers[0]));
 
 export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
   function* (input: {
