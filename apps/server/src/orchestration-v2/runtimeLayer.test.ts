@@ -10231,7 +10231,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     { trigger: "startup", started: false },
     { trigger: "shutdown", started: false },
   ] as const)(
-    "preserves and holds queued messages across $trigger with started=$started until explicitly resumed",
+    "[control:sync-queue-reorder] preserves and holds queued messages across $trigger with started=$started until explicitly resumed",
     ({ trigger, started }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -10363,6 +10363,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             runId: second.id,
             beforeRunId: first.id,
           });
+          const sameOrder = {
+            type: "queued-run.reorder",
+            commandId: CommandId.make(`${threadId}:same-order`),
+            threadId,
+            runId: second.id,
+            beforeRunId: first.id,
+          } as const;
+          const kept = yield* orchestrator.dispatch(sameOrder);
+          assert.deepEqual(kept.storedEvents, []);
+          assert.deepEqual(yield* orchestrator.dispatch(sameOrder), { ...kept, replayed: true });
         }
         assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
         const resume = {

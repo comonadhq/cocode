@@ -1671,6 +1671,10 @@
     {
       "criterion": "SYNC-CHILD-CANCEL",
       "controls": ["sync-child-cancel"]
+    },
+    {
+      "criterion": "SYNC-QUEUE-REORDER",
+      "controls": ["sync-queue-reorder"]
     }
   ]
 }

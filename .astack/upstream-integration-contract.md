@@ -455,3 +455,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-REPLACE-EFFECT] Keep replacement work when cancelling earlier effects.
 
 [criterion:SYNC-CHILD-CANCEL] Cancel pending work when deleting a thread and its side chats.
+
+[criterion:SYNC-QUEUE-REORDER] Accept a queue order that already matches.

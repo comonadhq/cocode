@@ -5459,7 +5459,8 @@
         "SYNC-FIX-52713",
         "SYNC-REMOTE-DELETE",
         "SYNC-REPLACE-EFFECT",
-        "SYNC-CHILD-CANCEL"
+        "SYNC-CHILD-CANCEL",
+        "SYNC-QUEUE-REORDER"
       ]
     }
   },
