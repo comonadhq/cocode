@@ -8006,6 +8006,26 @@
     {
       "path": "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx",
       "obligation": "SYNC-FIX-52822"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronDialog.ts",
+      "obligation": "SYNC-FIX-51570"
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/en.json",
+      "obligation": "SYNC-FIX-51570"
+    },
+    {
+      "path": "apps/desktop/src/preview/BrowserSession.test.ts",
+      "obligation": "SYNC-FIX-51570"
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
+      "obligation": "SYNC-FIX-51570"
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.ts",
+      "obligation": "SYNC-FIX-51570"
     }
   ],
   "domain": {
@@ -8851,7 +8871,8 @@
         "SYNC-FIX-53865",
         "SYNC-FIX-52734",
         "SYNC-FIX-50651",
-        "SYNC-FIX-52822"
+        "SYNC-FIX-52822",
+        "SYNC-FIX-51570"
       ]
     }
   },

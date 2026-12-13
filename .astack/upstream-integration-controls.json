@@ -602,7 +602,9 @@
     "packages/contracts/src/previewAutomation.test.ts",
     "apps/server/src/mcp/advertisedJsonSchema.test.ts",
     "apps/server/src/preview/ServerBrowserStream.test.ts",
-    "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx"
+    "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx",
+    "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+    "apps/desktop/src/preview/DesktopBrowserHost.test.ts"
   ],
   "links": [
     {
@@ -4435,6 +4437,16 @@
         "sync-fix-52822-panel",
         "sync-fix-52822-viewer",
         "sync-fix-52822-wire"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51570",
+      "controls": [
+        "selected-locale",
+        "sync-fix-51570",
+        "sync-fix-51570-stay",
+        "sync-fix-51570-host",
+        "sync-fix-51570-stream"
       ]
     }
   ]

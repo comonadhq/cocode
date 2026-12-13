@@ -1599,3 +1599,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50651] Surface the server reason when a browser cannot start.
 
 [criterion:SYNC-FIX-52822] Keep the same viewer when the preview grows.
+
+[criterion:SYNC-FIX-51570] Ask before leaving a page with unsaved changes.

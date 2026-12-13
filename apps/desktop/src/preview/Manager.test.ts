@@ -31,6 +31,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
@@ -176,6 +177,10 @@ const layerFileSystem = FileSystem.layerNoop({
     }),
 });
 
+const showMessageBoxSync = vi.fn((_options: Electron.MessageBoxSyncOptions) => 0);
+const layerDialog = Layer.mock(ElectronDialog.ElectronDialog)({
+  showMessageBoxSync: (options) => Effect.sync(() => showMessageBoxSync(options)),
+});
 const managerLayer = (platform: NodeJS.Platform = "darwin") =>
   PreviewManager.layer.pipe(
     Layer.provideMerge(
@@ -187,6 +192,7 @@ const managerLayer = (platform: NodeJS.Platform = "darwin") =>
     ),
     Layer.provideMerge(DesktopBrowserHost.layer),
     Layer.provideMerge(layerBrowserSession),
+    Layer.provideMerge(layerDialog),
     Layer.provideMerge(
       Layer.mock(PreviewPasskeys.PreviewPasskeys)({
         bridgeEnabled: false,
@@ -563,6 +569,7 @@ describe("PreviewManager", () => {
   beforeEach(() => {
     browserWindowConstructor.mockReset();
     fromId.mockClear();
+    showMessageBoxSync.mockReset();
     getFocusedWebContents.mockReset();
     getFocusedWebContents.mockReturnValue(null);
     mkdir.mockClear();
@@ -638,6 +645,7 @@ describe("PreviewManager", () => {
             Layer.mergeAll(
               layerEnvironment,
               layerBrowserSession,
+              layerDialog,
               Layer.mock(DesktopBrowserHost.DesktopBrowserHost)({
                 attach: () => {},
                 detach: () => {},
@@ -1311,7 +1319,40 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("treats a load superseded by a page redirect as a successful navigation", () =>
+  effectIt.effect("[control:sync-fix-51570] asks once before a blocked refresh", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        fromId.mockReturnValue(preview.webContents);
+        yield* manager.createTab("tab_unload");
+        yield* manager.registerWebview("tab_unload", 42);
+        const event = { preventDefault: vi.fn() };
+        const block = () => preview.listeners.get("will-prevent-unload")?.(event);
+        preview.reload.mockImplementationOnce(block);
+        yield* manager.refresh("tab_unload");
+        expect(showMessageBoxSync.mock.calls[0]?.[0]).toMatchObject({
+          message: "Leave this page?",
+          buttons: ["Leave", "Stay"],
+          cancelId: 1,
+        });
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+        block();
+        expect(showMessageBoxSync).toHaveBeenCalledOnce();
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+        const reloaded = Promise.withResolvers<void>();
+        preview.reload.mockImplementationOnce(() => reloaded.resolve());
+        preview.listeners.get("before-input-event")?.(
+          { preventDefault: vi.fn() },
+          { type: "keyDown", key: "r", code: "KeyR", meta: true, control: false },
+        );
+        yield* Effect.promise(() => reloaded.promise);
+        block();
+        expect(showMessageBoxSync).toHaveBeenCalledTimes(2);
+        expect(event.preventDefault).toHaveBeenCalledTimes(2);
+      }),
+    ),
+  );
+  effectIt.effect("[control:sync-fix-51570-stay] honors Stay and keeps redirect handling", () =>
     withManager((manager) =>
       Effect.gen(function* () {
         // Same shape Electron's loadURL rejects with in lib/browser/api/web-contents.ts.
@@ -1332,15 +1373,15 @@ describe("PreviewManager", () => {
         );
         yield* manager.navigate("tab_redirect", "https://example.com/reload");
 
+        const stayEvent = { preventDefault: vi.fn() };
+        showMessageBoxSync.mockReturnValueOnce(1);
         preview.loadURL.mockImplementationOnce(async () => {
-          preview.listeners.get("will-prevent-unload")?.();
+          preview.listeners.get("will-prevent-unload")?.(stayEvent);
           throw loadError(-3, "ERR_ABORTED", "https://example.com/blocked");
         });
-        const blocked = yield* Effect.exit(
-          manager.navigate("tab_redirect", "https://example.com/blocked"),
-        );
-        expect(Exit.isFailure(blocked)).toBe(true);
-
+        yield* manager.navigate("tab_redirect", "https://example.com/blocked");
+        expect(showMessageBoxSync).toHaveBeenCalledOnce();
+        expect(stayEvent.preventDefault).not.toHaveBeenCalled();
         preview.loadURL.mockRejectedValueOnce(
           loadError(-105, "ERR_NAME_NOT_RESOLVED", "https://missing.invalid/"),
         );
