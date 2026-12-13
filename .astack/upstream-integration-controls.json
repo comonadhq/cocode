@@ -661,7 +661,8 @@
     "apps/server/src/auth/http.test.ts",
     "apps/server/src/http.test.ts",
     "apps/desktop/src/backend/DesktopHomeOwner.test.ts",
-    "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx"
+    "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx",
+    "apps/desktop/src/shell/DesktopShellEnvironment.test.ts"
   ],
   "links": [
     {
@@ -4918,6 +4919,10 @@
     {
       "criterion": "SYNC-FIX-51339",
       "controls": ["sync-fix-51339", "sync-fix-51339-win", "sync-fix-51339-script"]
+    },
+    {
+      "criterion": "SYNC-FIX-53400",
+      "controls": ["compat-path", "sync-fix-53400"]
     }
   ]
 }

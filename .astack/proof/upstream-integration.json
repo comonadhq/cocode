@@ -8626,6 +8626,14 @@
     {
       "path": "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx",
       "obligation": "SYNC-FIX-51816"
+    },
+    {
+      "path": "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+      "obligation": "SYNC-FIX-53400"
+    },
+    {
+      "path": "apps/desktop/src/shell/DesktopShellEnvironment.ts",
+      "obligation": "SYNC-FIX-53400"
     }
   ],
   "domain": {
@@ -9560,7 +9568,8 @@
         "SYNC-FIX-45070",
         "SYNC-FIX-51815",
         "SYNC-FIX-51816",
-        "SYNC-FIX-51339"
+        "SYNC-FIX-51339",
+        "SYNC-FIX-53400"
       ]
     }
   },
