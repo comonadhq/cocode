@@ -221,6 +221,27 @@ describe("Worksheet bounding", () => {
     expect(await zip.file(path)?.async("string")).toBe(sheet(markup + controls));
   });
 
+  it("[control:sync-fix-53111] truncates a cell before a flag or joined emoji at the limit", async () => {
+    const prefix = "a".repeat(4094);
+    const inline = (col: string, value: string) =>
+      `<c r="${col}1" t="inlineStr"><is><t>${value}</t></is></c>`;
+    const target = "worksheets/sheet1.xml";
+    const path = `xl/${target}`;
+    const sheet = (cells: string) =>
+      `<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>`;
+    const intact = inline("C", prefix + "😀");
+    const xml = sheet(inline("A", prefix + "🇬🇧") + inline("B", prefix + "👩‍💻") + intact);
+    const result = await prepareOffice(
+      await workbookFile(target, path, "", "Internal", xml),
+      "xlsx",
+    );
+    const zip = await JSZip.loadAsync(result.bytes);
+    expect(result.truncated).toBe(true);
+    expect(await zip.file(path)?.async("string")).toBe(
+      sheet(inline("A", prefix) + inline("B", prefix) + intact),
+    );
+  });
+
   it("[control:sync-fix-52909] counts displayed text against the shared and inline string limits", async () => {
     const visible = "字".repeat(4094) + "😀";
     const text = `<t>${visible}</t><rPh sb="0" eb="2"><t>読み</t></rPh>`;

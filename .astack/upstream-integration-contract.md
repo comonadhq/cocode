@@ -1195,3 +1195,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53063] Ignore scrollbar clicks when opening spreadsheet links.
 
 [criterion:SYNC-FIX-53112] Move out of merged spreadsheet cells after a drag.
+
+[criterion:SYNC-FIX-53111] Truncate spreadsheet text at a grapheme boundary.
