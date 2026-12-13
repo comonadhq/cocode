@@ -1381,3 +1381,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52386] Return the prompt only for a named task in the schedule list.
 
 [criterion:SYNC-FIX-52785] Preserve large integer IDs in webhook expressions.
+
+[criterion:SYNC-FIX-50303] Send pull request watch results to an active goal.
