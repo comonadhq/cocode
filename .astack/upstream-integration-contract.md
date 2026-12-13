@@ -1207,3 +1207,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53387] Show Pi extension output after a turn ends.
 
 [criterion:SYNC-FIX-53485] Release queued Antigravity turns while background commands run.
+
+[criterion:SYNC-FIX-53768] Mark a steer read after a step with only tools.

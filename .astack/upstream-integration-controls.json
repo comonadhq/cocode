@@ -3464,6 +3464,10 @@
     {
       "criterion": "SYNC-FIX-53485",
       "controls": ["sync-fix-53485", "sync-fix-53485-pending"]
+    },
+    {
+      "criterion": "SYNC-FIX-53768",
+      "controls": ["sync-fix-53768"]
     }
   ]
 }
