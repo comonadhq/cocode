@@ -103,6 +103,7 @@ const PI_STOP_METADATA_TIMEOUT_MS = 2_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
+const PI_IDLE_CACHE_WARMING_MS = 30 * 60_000;
 const encodePiJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const PI_BACKGROUND_COMPACTION_TIMEOUT_MS = 20 * 60_000;
 const MAX_EXTENSION_STATUSES = 32;
@@ -3941,6 +3942,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         get providerSession() {
           return sessionEntity;
         },
+        idleTimeoutMs: PI_IDLE_CACHE_WARMING_MS,
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,
         hasPendingBackgroundWork: Effect.sync(

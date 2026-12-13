@@ -487,7 +487,8 @@
     "packages/shared/src/notebookOutput.test.ts",
     "apps/web/src/components/files/office/word-text.test.ts",
     "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
-    "apps/web/src/components/files/office/sheet-cells.test.ts"
+    "apps/web/src/components/files/office/sheet-cells.test.ts",
+    "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts"
   ],
   "links": [
     {
@@ -3441,6 +3442,10 @@
     {
       "criterion": "SYNC-FIX-53111",
       "controls": ["sync-fix-53111"]
+    },
+    {
+      "criterion": "SYNC-FIX-50837",
+      "controls": ["sync-fix-50837"]
     }
   ]
 }
