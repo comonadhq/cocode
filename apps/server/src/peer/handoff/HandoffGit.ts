@@ -1551,6 +1551,11 @@ const make = Effect.gen(function* () {
             repoRoot,
             [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", "--", name],
             { allowNonZeroExit: true, env: noHooksEnv },
+          ).pipe(
+            Effect.catchIf(
+              (error) => isTimeoutError(error.cause),
+              () => Effect.void,
+            ),
           );
           verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
           if (verified) break;

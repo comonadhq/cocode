@@ -921,3 +921,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50859] Preserve unstaged changes to ignored files that Git tracks.
 
 [criterion:SYNC-FIX-50647] Refuse a move with unresolved file conflicts.
+
+[criterion:SYNC-FIX-50611] Try the next Git remote after a fetch timeout.

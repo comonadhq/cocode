@@ -1,6 +1,7 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { VcsProcessTimeoutError } from "@cocode/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1918,5 +1919,65 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           assert.equal(yield* sh(laptop, ["ls-files", "--unmerged"]), unmerged);
         }),
       ),
+  );
+
+  it.effect("[control:sync-fix-50611] tries the next local remote after a fetch timeout", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root, origin } = yield* repos;
+        yield* workOnLaptop(laptop);
+        yield* sh(laptop, ["push", "--quiet", "-u", "origin", "fix/login"]);
+        yield* sh(box, ["remote", "add", "backup", origin]);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "fallback", outDir });
+        const processes = yield* VcsProcess.VcsProcess;
+        const attempts: string[] = [];
+        const remoteProcess = Layer.succeed(
+          VcsProcess.VcsProcess,
+          VcsProcess.VcsProcess.of({
+            run: (input) => {
+              const remote = input.args.at(-1);
+              if (input.args.includes("fetch") && (remote === "origin" || remote === "backup")) {
+                attempts.push(remote);
+                if (remote === "origin")
+                  return Effect.fail(
+                    new VcsProcessTimeoutError({
+                      operation: input.operation,
+                      command: input.command,
+                      cwd: input.cwd,
+                      timeoutMs: 120_000,
+                    }),
+                  );
+              }
+              return processes.run(input);
+            },
+          }),
+        );
+        const worktree = path.join(root, "box-worktree");
+        const moved = yield* HandoffGit.HandoffGit.pipe(
+          Effect.flatMap((service) =>
+            service.apply({
+              repoRoot: box,
+              worktreePath: worktree,
+              handoffId: "fallback",
+              bundlePath: packed.bundlePath,
+              branch: packed.branch,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+            }),
+          ),
+          Effect.provide(Layer.fresh(HandoffGit.layer).pipe(Layer.provide(remoteProcess))),
+        );
+        assert.deepEqual(attempts, ["origin", "backup"]);
+        assert.equal(moved.branch, "fix/login");
+        assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "new.ts")),
+          "export const fresh = true;\n",
+        );
+      }),
+    ),
   );
 });
