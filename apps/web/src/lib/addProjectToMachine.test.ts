@@ -90,3 +90,18 @@ it.each([true, false])(
     ]);
   },
 );
+
+it.each(["2026-12-09T10:05:00.000Z", "2026-12-09T10:00:00.000Z"])(
+  "[control:sync-fix-51655] waits for the new clone when a project ID is reused at %s",
+  async (nextStart) => {
+    appAtomRegistry.set(clones, [snapshot("failed", "2026-12-09T10:00:00.000Z", 7)]);
+    const handled = Promise.withResolvers<void>();
+    started.mockImplementationOnce(() => handled.resolve());
+    startClone.mockReturnValueOnce({ projectId, cwd: source.destinationPath });
+    const added = addProjectToMachine({ ...source, files: [] }, { waitUntilReady: true });
+    await handled.promise;
+    appAtomRegistry.set(clones, [snapshot("running", nextStart, 8)]);
+    appAtomRegistry.set(clones, [snapshot("done", nextStart, 9)]);
+    await expect(added).resolves.toBe(projectId);
+  },
+);
