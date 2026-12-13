@@ -108,6 +108,16 @@ function headline(host: string, located: Located, failure: ConnectionAttemptErro
       return `${host} runs an older CoCode`;
     case "clock_skew":
       return "This device's clock is off";
+    case "session_expired":
+      return `This device's session on ${host} expired`;
+    case "session_revoked":
+      return `This device's access to ${host} was revoked`;
+    case "missing_credential":
+      return `CoCode on ${host} did not receive this device's sign-in`;
+    case "dpop_proof_rejected":
+      return located.hop === "relay"
+        ? "CoCode Connect rejected this device's sign-in proof"
+        : `CoCode on ${host} rejected this device's sign-in proof`;
     case "not_linked":
       return `${host} is not linked to your CoCode Connect account`;
     case "relay_error":
@@ -150,13 +160,21 @@ function headline(host: string, located: Located, failure: ConnectionAttemptErro
         ? `This device can't reach ${host}'s tunnel`
         : `CoCode Connect could not reach ${host}'s tunnel`;
     case "server":
-      return failure?.reason === "authentication" || failure?.reason === "permission"
+      if (failure?.reason === "permission") {
+        return `This device does not have permission to access ${host}`;
+      }
+      return failure?.reason === "authentication"
         ? `CoCode on ${host} did not accept this device`
         : `CoCode on ${host} did not answer`;
   }
 }
 
-function steps(host: string, located: Located, failure: ConnectionAttemptError | null): string[] {
+function steps(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  relayPath: boolean,
+): string[] {
   const checkHost = `On ${host}, check Settings > Sharing & access or run \`cocode connect status\`.`;
   switch (located.cause) {
     case "offline":
@@ -184,6 +202,30 @@ function steps(host: string, located: Located, failure: ConnectionAttemptError |
       return [`Update CoCode on ${host}.`];
     case "clock_skew":
       return [`Turn on automatic date and time on this device and on ${host}, then retry.`];
+    case "session_expired":
+      return [
+        relayPath
+          ? `This device's session on ${host} expired. Retry, or sign out of CoCode Connect and sign in again.`
+          : `This device's session on ${host} expired. Pair it again with a new pairing link from ${host}.`,
+      ];
+    case "session_revoked":
+      return [
+        relayPath
+          ? `This device's access to ${host} was revoked. Retry, or approve this device again on ${host}.`
+          : `This device's access to ${host} was revoked. Pair it again with a new pairing link from ${host}.`,
+      ];
+    case "missing_credential":
+      return [
+        relayPath
+          ? "Retry. If it keeps failing, sign out of CoCode Connect and sign in again."
+          : `Check whether a reverse proxy in front of ${host} is stripping the Authorization header, or pair this device again with a new pairing link from ${host}.`,
+      ];
+    case "dpop_proof_rejected":
+      return [
+        relayPath
+          ? "Retry. If it keeps failing, sign out of CoCode Connect and sign in again."
+          : `Retry. If it keeps failing, check any proxy between this device and ${host}, or pair this device again.`,
+      ];
     case "not_linked":
       return [
         "Check that this device is signed in to the same CoCode Connect account as the host.",
@@ -241,9 +283,18 @@ function steps(host: string, located: Located, failure: ConnectionAttemptError |
           ]
         : [`Make sure ${host} is awake and online.`, checkHost];
     case "server":
+      if (failure?.reason === "permission") {
+        return [
+          relayPath
+            ? `This device's sign-in to ${host} does not grant the required access. Retry, or sign out of CoCode Connect and sign in again.`
+            : `This device's sign-in to ${host} does not grant the required access. Pair it again with a pairing link from ${host} that grants the needed permissions.`,
+        ];
+      }
       return failure?.reason === "authentication"
         ? [
-            `This device's sign-in to ${host} expired or was revoked. Pair it again with a new pairing link from ${host}.`,
+            relayPath
+              ? `CoCode on ${host} did not accept this device's sign-in. Retry, or sign out of CoCode Connect and sign in again.`
+              : `This device's sign-in to ${host} expired or was revoked. Pair it again with a new pairing link from ${host}.`,
           ]
         : [
             `Make sure CoCode is running on ${host}.`,
@@ -266,6 +317,10 @@ function helpSection(
     case "session_pending":
     case "approval_pending":
     case "approval_denied":
+    case "session_expired":
+    case "session_revoked":
+    case "missing_credential":
+    case "dpop_proof_rejected":
     case "not_linked":
     case "tunnel_not_enabled":
       return "sign-in-account-or-link-problems";
@@ -378,7 +433,7 @@ export function presentConnectionDiagnosis(
   return {
     headline: headline(host, located, failure),
     hops,
-    steps: steps(host, located, failure),
+    steps: steps(host, located, failure, relayPath),
     facts,
     moreInfoUrl:
       relayPath || located.cause === "session_pending"

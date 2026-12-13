@@ -2061,3 +2061,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53642] Route Codex app styling requests to the theme tools.
 
 [criterion:SYNC-FIX-51876] Release owned idle OpenCode servers before installation.
+
+[criterion:SYNC-FIX-49759] Explain access failures without repeating a refused request.

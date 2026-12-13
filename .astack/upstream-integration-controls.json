@@ -731,7 +731,12 @@
     "apps/server/src/observability/BrowserTraceCollector.test.ts",
     "packages/provider-core/src/server/orchestrationInstructions.test.ts",
     "apps/server/src/provider/CodexDeveloperInstructions.test.ts",
-    "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts"
+    "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts",
+    "packages/contracts/src/auth.test.ts",
+    "packages/client-runtime/src/connection/errors.test.ts",
+    "packages/client-runtime/src/connection/diagnosis.test.ts",
+    "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
+    "apps/server/src/auth/SessionStore.test.ts"
   ],
   "links": [
     {
@@ -5603,6 +5608,21 @@
     {
       "criterion": "SYNC-FIX-51876",
       "controls": ["sync-fix-51876-idle", "sync-fix-51876"]
+    },
+    {
+      "criterion": "SYNC-FIX-49759",
+      "controls": [
+        "sync-fix-49759-42",
+        "sync-fix-49759-36",
+        "sync-fix-49759",
+        "int-mcp-relay-proof",
+        "int-mcp-session-recovery",
+        "sync-fix-49759-39",
+        "sync-fix-49759-30",
+        "sync-fix-49759-15",
+        "sync-fix-49759-11",
+        "sync-fix-49759-13"
+      ]
     }
   ]
 }

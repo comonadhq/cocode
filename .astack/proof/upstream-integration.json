@@ -9330,6 +9330,50 @@
     {
       "path": "packages/provider-opencode/src/server/v2/OpenCode2Server.ts",
       "obligation": "SYNC-FIX-51876"
+    },
+    {
+      "path": "apps/server/src/auth/SessionStore.test.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "apps/server/src/auth/SessionStore.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/diagnosis.test.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/diagnosis.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/errors.test.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/errors.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/model.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentHttpAuth.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequestDiffHttp.ts",
+      "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "packages/contracts/src/auth.test.ts",
+      "obligation": "SYNC-FIX-49759"
     }
   ],
   "domain": {
@@ -10406,7 +10450,8 @@
         "SYNC-FIX-50339",
         "SYNC-FIX-31540",
         "SYNC-FIX-53642",
-        "SYNC-FIX-51876"
+        "SYNC-FIX-51876",
+        "SYNC-FIX-49759"
       ]
     }
   },
