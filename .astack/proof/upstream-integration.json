@@ -8126,6 +8126,10 @@
     {
       "path": "apps/web/src/pierre-tree-theme.ts",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/MicrophoneTest.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
