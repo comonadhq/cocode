@@ -530,15 +530,15 @@ function claudeTitle(title: string | undefined): string | undefined {
 // envelope; title them after the prompt inside it.
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
 
-const CLAUDE_PROJECT_TITLE_PREAMBLE =
-  /^<project id="chan_[^"\s]+" type="project">(?:[\s\S]*?<\/project>\s*|$)/;
+const CLAUDE_TITLE_PREAMBLE =
+  /^(?:\s*(?:<system-reminder>[\s\S]*?<\/system-reminder>|<project id="chan_[^"\s]+" type="project">(?:[\s\S]*?<\/project>|$)))+/;
 
 function deriveTitle(source: AgentSessionSource, text: string): string | undefined {
   const request = (
     source === "codex"
       ? text.replace(CODEX_TITLE_PREAMBLE, "")
       : source === "claudeAgent"
-        ? text.replace(CLAUDE_PROJECT_TITLE_PREAMBLE, "")
+        ? text.replace(CLAUDE_TITLE_PREAMBLE, "")
         : text
   ).replace(WAKE_ENVELOPE, "$1");
   const line = request.trim().split("\n")[0] ?? "";

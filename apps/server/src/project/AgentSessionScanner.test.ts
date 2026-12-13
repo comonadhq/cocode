@@ -2163,6 +2163,35 @@ describe("parseAgentSessionTranscript", () => {
     });
   });
 
+  it("[control:sync-fix-53651] ignores leading Claude reminders only when choosing the title", () => {
+    const reminder = "<system-reminder>Injected worktree metadata</system-reminder>";
+    const project = '<project id="chan_fixture" type="project">Context</project>';
+    const request = `Please review the quotation ${reminder}`;
+    const prompt = `${reminder}\n${project}\n${reminder}\n${request}`;
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [reminder, prompt]
+        .map((content) =>
+          encodeTranscriptRecord({
+            type: "user",
+            sessionId: "claude-session",
+            message: { role: "user", content },
+          }),
+        )
+        .join("\n"),
+      source: "claudeAgent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      fallbackSessionId: "fallback",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+    expect(thread).toMatchObject({
+      title: request,
+      messages: [
+        { role: "user", text: reminder },
+        { role: "user", text: prompt },
+      ],
+    });
+  });
+
   it("keeps Claude text and titles while dropping malformed and tool records", () => {
     const thread = AgentSessionScanner.parseAgentSessionTranscript({
       contents: [
