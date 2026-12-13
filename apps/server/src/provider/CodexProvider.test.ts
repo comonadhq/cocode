@@ -1,3 +1,5 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CodexSettings } from "@cocode/contracts";
 import { assert, it } from "@effect/vitest";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Cause from "effect/Cause";
@@ -15,11 +17,14 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 
 import {
   applyPreferredCodexDefaultModel,
+  checkCodexProviderStatus,
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
+
+const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
 
 const decodeRequest = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -43,8 +48,32 @@ function makeFakeCodexAppServers() {
     readonly requests: Array<unknown>;
     closed: boolean;
   }> = [];
+  const startupWork = {
+    busy: false,
+    polled: Deferred.makeUnsafe<void>(),
+    holdAccount: false,
+    accountRequested: Deferred.makeUnsafe<void>(),
+  };
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
+      if (command._tag === "StandardCommand" && command.command === "pgrep") {
+        yield* Deferred.succeed(startupWork.polled, undefined);
+        const code = ChildProcessSpawner.ExitCode(startupWork.busy ? 0 : 1);
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(code),
+          exitStatus: Effect.succeed({ _tag: "Exited", code } as const),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: startupWork.busy ? Stream.make(new TextEncoder().encode("1\n")) : Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }
       const output = yield* Queue.unbounded<Uint8Array, Cause.Done>();
       const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
       const crash = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(1)).pipe(
@@ -84,6 +113,11 @@ function makeFakeCodexAppServers() {
                   userAgent: "codex/0.0.0",
                 });
               }
+              if (frame.method === "account/read") {
+                return startupWork.holdAccount
+                  ? Deferred.succeed(startupWork.accountRequested, undefined)
+                  : respond(frame.id, { account: null, requiresOpenaiAuth: true });
+              }
               helper.requests.push(frame.params);
               return respond(frame.id, {
                 data: (frame.params?.cwds ?? []).map((cwd) => ({
@@ -112,7 +146,7 @@ function makeFakeCodexAppServers() {
       });
     }),
   );
-  return { helpers, spawner };
+  return { helpers, spawner, startupWork };
 }
 
 it.effect("reuses one Codex skills helper per launch until it idles out", () =>
@@ -157,6 +191,37 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     yield* Scope.close(providerScope, Exit.void);
     assert.strictEqual(requirePresent(helpers[3]).closed, true);
   }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+);
+
+it.effect(
+  "[control:sync-fix-52537] closes a busy Codex helper during and after a provider probe",
+  () =>
+    Effect.gen(function* () {
+      const { helpers, spawner, startupWork } = makeFakeCodexAppServers();
+      const check = (providerScope: Scope.Scope) =>
+        checkCodexProviderStatus(defaultCodexSettings, undefined, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Scope.Scope, providerScope),
+        );
+      startupWork.busy = true;
+
+      const afterProbe = yield* Scope.make();
+      assert.strictEqual((yield* check(afterProbe)).status, "error");
+      yield* Deferred.await(startupWork.polled);
+      assert.strictEqual(requirePresent(helpers[0]).closed, false);
+      yield* Scope.close(afterProbe, Exit.void);
+      assert.strictEqual(requirePresent(helpers[0]).closed, true);
+
+      startupWork.holdAccount = true;
+      const duringProbe = yield* Scope.make();
+      yield* Effect.forkIn(check(duringProbe), duringProbe);
+      yield* Deferred.await(startupWork.accountRequested);
+      yield* Scope.close(duringProbe, Exit.void);
+      assert.strictEqual(requirePresent(helpers[1]).closed, true);
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    ),
 );
 
 it("maps current Codex model capability fields", () => {
