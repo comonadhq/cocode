@@ -473,3 +473,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53543] Record Mac shortcuts with dead keys.
 
 [criterion:SYNC-FIX-51972] Match skill names across Unicode forms.
+
+[criterion:SYNC-FIX-48552] Keep the timeline stable when recording a thread visit.
