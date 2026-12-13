@@ -1493,3 +1493,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51343] Preserve the locked viewport ratio across rounded resizes.
 
 [criterion:SYNC-FIX-51660] Replace a selection with an attachment reference.
+
+[criterion:SYNC-FIX-53795] Stop drawing when the image fails to load.

@@ -573,7 +573,8 @@
     "apps/web/src/components/preview/closePreviewSession.test.ts",
     "apps/web/src/components/preview/openPreviewSession.test.ts",
     "packages/client-runtime/src/preview/serverBrowserStream.test.ts",
-    "apps/web/src/browser/browserViewportLayout.test.ts"
+    "apps/web/src/browser/browserViewportLayout.test.ts",
+    "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx"
   ],
   "links": [
     {
@@ -4178,6 +4179,10 @@
     {
       "criterion": "SYNC-FIX-51660",
       "controls": ["sync-fix-51660"]
+    },
+    {
+      "criterion": "SYNC-FIX-53795",
+      "controls": ["sync-fix-53795"]
     }
   ]
 }

@@ -7618,6 +7618,10 @@
     {
       "path": "apps/web/src/browser/browserViewportLayout.test.ts",
       "obligation": "SYNC-FIX-51343"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
+      "obligation": "SYNC-FIX-53795"
     }
   ],
   "domain": {
@@ -8410,7 +8414,8 @@
         "SYNC-FIX-51333",
         "SYNC-FIX-51341",
         "SYNC-FIX-51343",
-        "SYNC-FIX-51660"
+        "SYNC-FIX-51660",
+        "SYNC-FIX-53795"
       ]
     }
   },
