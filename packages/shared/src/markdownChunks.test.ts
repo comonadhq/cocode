@@ -577,6 +577,38 @@ describe("chunked Markdown footnotes", () => {
     },
   );
 
+  it.each([
+    ["> [^1]: Footnote one\n> $$x = 1$$ continues the note.", false],
+    ["> [^1]: Footnote one\n> $$x = 1$$ continues the note.", true],
+    ["> [^1]: Footnote one\n$$x = 1$$ continues the note.", false],
+    ["> [^1]: Footnote one\n$$x = 1$$ continues the note.", true],
+  ] as const)(
+    "[control:sync-fix-51517] keeps a quoted footnote line that starts with inline double-dollar math: %j, math %s",
+    (note, math) => {
+      const filler = "Filler words here. ".repeat(300);
+      const { chunks, definitions, footnotes } = splitMarkdown(
+        `Body ref[^1].\n\n${filler}\n\n${note}\n`,
+        undefined,
+        { math },
+      );
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(requirePresent(footnotes).definitions).toBe(note);
+      expect(buildMarkdownFootnotesSection(definitions, footnotes)?.text).toContain(
+        "$$x = 1$$ continues the note.",
+      );
+    },
+  );
+
+  it("uses the real quoted note and preserves its source offsets beyond quoted code", () => {
+    const code = "> ~~~\n> [^1]: wrong\n> ~~~";
+    const note = "> [^1]: right\n> $$x$$ remains";
+    const text =
+      "See[^1].\n\n" + "filler words.\n\n".repeat(24) + code + "\n\n" + note + "\n\nOutside";
+    const { footnotes } = splitMarkdown(text, 100);
+    expect(footnotes?.definitions).toBe(note);
+    expect(footnotes?.definitionSpans).toEqual([[text.indexOf(note), note.length]]);
+  });
+
   it("keeps task list offsets exact when footnote seed prefix is prepended", () => {
     const filler = Array.from({ length: 40 }, (_, i) => `Section ${i} ${"x".repeat(120)}`).join(
       "\n\n",

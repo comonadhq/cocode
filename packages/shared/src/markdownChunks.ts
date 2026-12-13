@@ -3,6 +3,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { parseMarkdownWithMath } from "./markdownMath.ts";
 import { markdownLinkDestinationScanner } from "./markdownLinks.ts";
 import { maskMarkdownFrontmatter } from "./markdownFrontmatter.ts";
 
@@ -367,6 +368,26 @@ function interruptsFootnoteDefinition(
     (isSpanningBlockOpen(line, math) && !(paragraphOpen && INLINE_MATH_LINE.test(line)))
   );
 }
+function quotedFootnoteEnds(lines: readonly string[], start: number, math: boolean) {
+  const source = lines
+    .map((line) => {
+      const prefix = QUOTE_MARKERS.exec(line)?.[0] ?? "";
+      const body = line.slice(prefix.length);
+      return INLINE_MATH_LINE.test(body) ? prefix + body.replace("$", "x") : line;
+    })
+    .join("\n");
+  const tree = math ? parseMarkdownWithMath(source) : flowParser.parse(source);
+  const ends = new Map<number, number>();
+  const pending: RootContent[] = [];
+  for (const node of tree.children) if (node.type === "blockquote") pending.push(...node.children);
+  for (const node of pending) {
+    if (node.type === "footnoteDefinition" && node.position) {
+      ends.set(start + node.position.start.line - 1, start + node.position.end.line - 1);
+    } else if (node.type === "blockquote") pending.push(...node.children);
+  }
+  return ends;
+}
+
 function opensFootnoteParagraph(content: string, math: boolean): boolean {
   const block = content.trimStart();
   return block !== "" && !interruptsFootnoteDefinition(block, math, true);
@@ -938,6 +959,10 @@ function splitMarkdownBlocks(
   let heldCut = 0;
   let inFootnoteDef = false;
   let footnoteParagraphOpen = false;
+  let quotedNoteEnd = -1;
+  let parsedQuotesThrough = -1;
+  let quotedNotes = new Map<number, number>();
+  let quoteBudget = SHARED_FOOTNOTES_MAX_CHARS;
   let activeFootnoteLabel: string | null = null;
   let activeFootnoteLines: string[] | null = null;
   let pendingFootnoteBlanks: string[] = [];
@@ -1064,7 +1089,16 @@ function splitMarkdownBlocks(
         return openedStandaloneBlock;
       };
     } else if (lineIndex > definitionEnd) {
-      if (inFootnoteDef) {
+      if (inFootnoteDef && quotedNoteEnd >= 0) {
+        if (lineIndex <= quotedNoteEnd) {
+          activeFootnoteLines?.push(line);
+          handledAsFootnote = true;
+        } else {
+          finishFootnoteDef();
+          quotedNoteEnd = -1;
+          interruptedFootnote = true;
+        }
+      } else if (inFootnoteDef) {
         if (BLANK_LINE.test(line)) {
           pendingFootnoteBlanks.push(line);
           handledAsFootnote = true;
@@ -1126,8 +1160,26 @@ function splitMarkdownBlocks(
           }
         }
 
-        const fnMatch =
+        let fnMatch =
           mayHaveFootnotes && line.includes("[^") ? FOOTNOTE_DEFINITION_START.exec(line) : null;
+        if (mayHaveFootnotes && line.includes("[^") && BLOCK_QUOTE.test(line)) {
+          const quotedLabel = FOOTNOTE_DEFINITION_START.exec(line.replace(QUOTE_MARKERS, ""));
+          if (quotedLabel && lineIndex > parsedQuotesThrough && quoteBudget > 0) {
+            let end = lineIndex + 1;
+            while (end < sourceLines.length && !BLANK_LINE.test(sourceLines[end] ?? "")) end++;
+            parsedQuotesThrough = end - 1;
+            const size = (lineStarts[end] ?? text.length) - (lineStarts[flowStart] ?? 0);
+            if (size <= quoteBudget) {
+              quoteBudget -= Math.max(size, MIN_FLOW_PARSE_COST);
+              quotedNotes = quotedFootnoteEnds(sourceLines.slice(flowStart, end), flowStart, math);
+            }
+          }
+          const last = quotedNotes.get(lineIndex);
+          if (quotedLabel && last !== undefined) {
+            quotedNoteEnd = last;
+            fnMatch = quotedLabel;
+          }
+        }
         if (fnMatch) {
           const label = fnMatch[1]!;
           const key = label.toLowerCase();
