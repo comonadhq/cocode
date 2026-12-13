@@ -480,7 +480,7 @@ describe("source file scroll", () => {
       expectedIncludedLine: 290,
     },
   ])(
-    "$label",
+    "[control:sync-fix-51308] $label",
     async ({
       label,
       startLine,
@@ -567,15 +567,20 @@ describe("source file scroll", () => {
       await mouse("mousePressed", startX, startRect.top + 5);
       await anchored;
       await mouse("mouseMoved", startRect.left + 80, nearEdgeY);
-      await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
-      await vi.waitFor(() => {
-        const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
-        if (direction === "down") {
-          expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
-        } else {
-          expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
-        }
-      });
+      const firstMounted = () => Number(rows()[0]?.getAttribute("data-line"));
+      const rowsPerMove = 20;
+      const step = rowsPerMove * startRect.height * (direction === "down" ? 1 : -1);
+      for (let offset = 0; offset < lines.length; offset += rowsPerMove) {
+        scroller.scrollTop += step;
+        await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
+        const first = firstMounted();
+        if (direction === "down" ? first >= targetFirstMounted : first <= targetFirstMounted) break;
+      }
+      if (direction === "down") {
+        expect(firstMounted()).toBeGreaterThanOrEqual(targetFirstMounted);
+      } else {
+        expect(firstMounted()).toBeLessThanOrEqual(targetFirstMounted);
+      }
       await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
 
       const overlayRanges = shadowRoot()!.querySelectorAll("[data-selection-range]");

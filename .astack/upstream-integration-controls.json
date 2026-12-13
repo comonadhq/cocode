@@ -2600,6 +2600,10 @@
     {
       "criterion": "SYNC-FIX-52406",
       "controls": ["sync-fix-52406", "sync-fix-52406-mobile", "native-feed-geometry"]
+    },
+    {
+      "criterion": "SYNC-FIX-51308",
+      "controls": ["sync-fix-51308"]
     }
   ]
 }
