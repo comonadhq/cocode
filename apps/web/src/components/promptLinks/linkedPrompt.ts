@@ -1,6 +1,11 @@
 import type { LinkedPrompt } from "@cocode/shared/promptLinks";
 
-import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
+import { discardComposerDraftContent } from "~/lib/discardComposerDraft";
+import {
+  composerDraftHasUserContent,
+  type ComposerThreadTarget,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 
 import { toastManager } from "../ui/toast";
 
@@ -28,8 +33,12 @@ export function placeLinkedPrompt(
       description: ["Read it before you send.", ...notes].join(" "),
     });
   };
-  const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
-  if (existing.trim().length === 0 || existing === prompt.text) {
+  const draft = useComposerDraftStore.getState().getComposerDraft(target);
+  const existing = draft?.prompt ?? "";
+  if (
+    (existing.trim().length === 0 || existing === prompt.text) &&
+    !composerDraftHasUserContent(draft && { ...draft, prompt: "" })
+  ) {
     place();
     return;
   }
@@ -42,6 +51,7 @@ export function placeLinkedPrompt(
       children: "Replace draft",
       onClick: () => {
         toastManager.close(id);
+        discardComposerDraftContent(target);
         place();
       },
     },

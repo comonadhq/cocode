@@ -1,7 +1,11 @@
 import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";
 
-import { promptLinkSearchFromParams, stepPendingPromptLink } from "./prompt-link-model";
+import {
+  linkedThreadDraftAction,
+  promptLinkSearchFromParams,
+  stepPendingPromptLink,
+} from "./prompt-link-model";
 
 describe("promptLinkSearchFromParams", () => {
   it("round-trips decoded route params into the shared parser", () => {
@@ -26,6 +30,15 @@ describe("promptLinkSearchFromParams", () => {
         model: null,
       },
     });
+  });
+});
+
+describe("linkedThreadDraftAction", () => {
+  it("[control:sync-fix-52015-mobile] asks before replacing a draft that holds attachments, even with no or matching text", () => {
+    expect(linkedThreadDraftAction("   ", "Hello", false)).toBe("fill");
+    expect(linkedThreadDraftAction("Hello", "Hello", false)).toBe("keep");
+    expect(linkedThreadDraftAction("", "Hello", true)).toBe("ask");
+    expect(linkedThreadDraftAction("Hello", "Hello", true)).toBe("ask");
   });
 });
 

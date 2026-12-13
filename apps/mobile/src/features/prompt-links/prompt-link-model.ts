@@ -43,7 +43,12 @@ export function promptLinkNotice(input: {
     .join("\n\n");
 }
 
-export function linkedThreadDraftAction(currentText: string, prompt: string) {
+export function linkedThreadDraftAction(
+  currentText: string,
+  prompt: string,
+  hasAttachments: boolean,
+) {
+  if (hasAttachments) return "ask" as const;
   if (currentText.trim().length === 0) return "fill" as const;
   return currentText === prompt ? ("keep" as const) : ("ask" as const);
 }

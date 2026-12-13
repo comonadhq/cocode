@@ -7622,6 +7622,34 @@
     {
       "path": "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
       "obligation": "SYNC-FIX-53795"
+    },
+    {
+      "path": "apps/mobile/src/features/prompt-links/prompt-link-actions.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/mobile/src/features/prompt-links/prompt-link-model.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/web/src/components/chat/queuedMessageEdit.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/linkedPrompt.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/web/src/lib/discardComposerDraft.test.ts",
+      "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/web/src/lib/discardComposerDraft.ts",
+      "obligation": "SYNC-FIX-52015"
     }
   ],
   "domain": {
@@ -8416,7 +8444,8 @@
         "SYNC-FIX-51343",
         "SYNC-FIX-51660",
         "SYNC-FIX-53795",
-        "SYNC-FIX-53878"
+        "SYNC-FIX-53878",
+        "SYNC-FIX-52015"
       ]
     }
   },
