@@ -572,7 +572,8 @@
     "apps/web/src/lib/composerContextRecords.test.ts",
     "apps/web/src/components/preview/closePreviewSession.test.ts",
     "apps/web/src/components/preview/openPreviewSession.test.ts",
-    "packages/client-runtime/src/preview/serverBrowserStream.test.ts"
+    "packages/client-runtime/src/preview/serverBrowserStream.test.ts",
+    "apps/web/src/browser/browserViewportLayout.test.ts"
   ],
   "links": [
     {
@@ -4169,6 +4170,10 @@
     {
       "criterion": "SYNC-FIX-51341",
       "controls": ["sync-fix-51341"]
+    },
+    {
+      "criterion": "SYNC-FIX-51343",
+      "controls": ["sync-fix-51343"]
     }
   ]
 }
