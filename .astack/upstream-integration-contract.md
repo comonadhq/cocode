@@ -855,3 +855,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53257] Keep hidden agent tabs out of the browser shortcut.
 
 [criterion:SYNC-FIX-53739] Forward shifted bracket shortcuts from rendered documents.
+
+[criterion:SYNC-FIX-51595] Keep footnote order across media tables in pull requests.

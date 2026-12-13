@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { wordsHast } from "~/markdown/wordsHast";
 import {
   pullRequestCommentPreview,
+  splitPullRequestBody,
+  type PullRequestBodySegment,
   pullRequestMarkdownExtensions,
 } from "./pullRequestMarkdown.logic";
 
@@ -76,4 +78,83 @@ describe("pullRequestCommentPreview", () => {
   ])("extracts readable text from %s", (body, expected, provider = "github") => {
     expect(pullRequestCommentPreview(body, provider)).toBe(expected);
   });
+});
+
+function renderFootnotes(segment: PullRequestBodySegment | undefined) {
+  if (segment?.kind !== "markdown") return { anchors: [], text: "" };
+  const tree = wordsHast(segment.text, {
+    math: false,
+    breaks: false,
+    escapeHtml: false,
+    insights: false,
+    extensions: segment.footnotes ? { footnotes: segment.footnotes } : {},
+  });
+  const anchors: Array<[unknown, unknown]> = [];
+  let text = "";
+  const visit = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type === "text") text += child.value;
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") anchors.push([child.properties.id, child.properties.href]);
+      visit(child);
+    }
+  };
+  visit(tree);
+  return { anchors, text };
+}
+
+it("[control:sync-fix-51595] numbers a footnote cited in a media table cell where the cell sits", () => {
+  const table = ["<table>", "<tr><td>", "", "Before[^a]", "", "</td><td>", ""];
+  const video = ["https://example.com/after.mp4", "", "</td></tr>", "</table>", ""];
+  const body = [...table, ...video, "Then[^b].", "", "[^a]: First", "", "[^b]: Second"];
+  const segments = splitPullRequestBody(body.join("\n"));
+  const cell = segments[0]?.kind === "table" ? segments[0].rows[0]?.[0]?.segments[0] : undefined;
+  expect(renderFootnotes(cell).anchors).toEqual([
+    ["user-content-user-content-fnref-1", "#user-content-fn-1"],
+  ]);
+  expect(renderFootnotes(segments[1]).anchors).toEqual([
+    ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+  ]);
+  expect(renderFootnotes(segments[2]).text).toMatch(/First.*Second/su);
+
+  const moved = splitPullRequestBody(
+    [
+      "See[^a]",
+      "",
+      "https://example.org/demo.mp4",
+      "",
+      "Again[^a] and then[^b]",
+      "",
+      "[^a]: First",
+      "",
+      "[^b]: Second",
+    ].join("\n"),
+  );
+  expect(renderFootnotes(moved[2]).anchors).toEqual([
+    ["user-content-user-content-fnref-1-2", "#user-content-fn-1"],
+    ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+  ]);
+  const later = moved[2];
+  if (later?.kind !== "markdown") throw new Error("Missing second citation");
+  expect(later.sourceOffset + later.text.indexOf("Again")).toBe(
+    "See[^a]\n\nhttps://example.org/demo.mp4\n\n".length,
+  );
+
+  const longBody = "See[^a]\n\nhttps://example.org/demo.mp4\n\n".repeat(340) + "[^a]: First";
+  expect(splitPullRequestBody(longBody)).toEqual([
+    { kind: "markdown", id: "markdown:0", text: longBody, sourceOffset: 0 },
+  ]);
+
+  const cellOnly = [...table, ...video, "[^a]: First"].join("\n");
+  expect(renderFootnotes(splitPullRequestBody(cellOnly).at(-1)).text).toContain("First");
+
+  const raw = ["<table>", "<tr><td>Before[^a]</td><td>", "", ...video, "Then[^a] and[^b]."];
+  const rawCell = splitPullRequestBody([...raw, "", "[^a]: First", "", "[^b]: Second"].join("\n"));
+  expect(rawCell[0]?.kind === "table" && rawCell[0].rows[0]?.[0]?.segments[0]).toMatchObject({
+    text: "Before[^a]",
+  });
+  expect(renderFootnotes(rawCell[1]).anchors).toEqual([
+    ["user-content-user-content-fnref-1", "#user-content-fn-1"],
+    ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+  ]);
 });

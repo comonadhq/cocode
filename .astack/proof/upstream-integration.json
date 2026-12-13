@@ -6234,6 +6234,14 @@
     {
       "path": "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx",
       "obligation": "SYNC-FIX-53739"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts",
+      "obligation": "SYNC-FIX-51595"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.ts",
+      "obligation": "SYNC-FIX-51595"
     }
   ],
   "domain": {
@@ -6707,7 +6715,8 @@
         "SYNC-FIX-52359",
         "SYNC-FIX-52915",
         "SYNC-FIX-53257",
-        "SYNC-FIX-53739"
+        "SYNC-FIX-53739",
+        "SYNC-FIX-51595"
       ]
     }
   },

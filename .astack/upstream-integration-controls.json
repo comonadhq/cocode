@@ -423,7 +423,8 @@
     "apps/mobile/src/lib/filePreview.test.ts",
     "apps/web/src/shortcuts/commandPaletteCommands.browser.test.tsx",
     "apps/web/src/components/chat/useRightPanelActions.browser.test.tsx",
-    "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx"
+    "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx",
+    "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts"
   ],
   "links": [
     {
@@ -2635,6 +2636,10 @@
     {
       "criterion": "SYNC-FIX-53739",
       "controls": ["sync-fix-53739"]
+    },
+    {
+      "criterion": "SYNC-FIX-51595",
+      "controls": ["sync-fix-51595"]
     }
   ]
 }
