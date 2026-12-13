@@ -5346,6 +5346,14 @@
     {
       "path": "packages/provider-acp/src/server/runtimeModel.ts",
       "obligation": "SYNC-FIX-53481"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts",
+      "obligation": "SYNC-FIX-52020"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/QueuedRunOrder.ts",
+      "obligation": "SYNC-FIX-52020"
     }
   ],
   "domain": {
@@ -5651,7 +5659,8 @@
         "SYNC-FIX-51238",
         "SYNC-FIX-53141",
         "SYNC-FIX-53481",
-        "SYNC-FIX-53691"
+        "SYNC-FIX-53691",
+        "SYNC-FIX-52020"
       ]
     }
   },
