@@ -662,12 +662,13 @@ it("[control:sync-fix-52182-balanced] keeps a remote base the user picked when A
 });
 
 it("[control:browser-draft-isolation] keeps a flushed routing draft out of other browser files", async () => {
+  const shared = localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
   const { draftId } = setup();
   window.dispatchEvent(new Event("beforeunload"));
+  expect(localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBe(shared);
   const { storage } = useComposerDraftStore.persist.getOptions();
   const saved = await storage?.getItem(COMPOSER_DRAFT_STORAGE_KEY);
   expect(saved?.state).toMatchObject({
     draftsByThreadKey: { [draftId]: { prompt: "Keep this prompt" } },
   });
-  expect(localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) ?? "").not.toContain(draftId);
 });
