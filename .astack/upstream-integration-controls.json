@@ -784,7 +784,8 @@
     "apps/server/src/httpCompression.test.ts",
     "apps/server/src/peer/PeerThreadRelay.test.ts",
     "apps/server/src/guest/http.test.ts",
-    "apps/server/src/guest/GuestShareService.test.ts"
+    "apps/server/src/guest/GuestShareService.test.ts",
+    "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx"
   ],
   "links": [
     {
@@ -5942,6 +5943,10 @@
         "sync-fix-48474-media",
         "sync-fix-48474-bytes"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-48483-WAKE",
+      "controls": ["sync-fix-48483-wake"]
     }
   ]
 }

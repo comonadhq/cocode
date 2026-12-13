@@ -129,3 +129,39 @@ it("does not mark a run that finishes in a background window as seen", async () 
 
   expect(visitedThreadIds()).toEqual(["c", "c"]);
 });
+
+it("[control:sync-fix-48483-wake] advances a visible scheduled wake without waiting for a shell update", async () => {
+  mocks.visitRun.mockReset();
+  mocks.visitRun.mockReturnValue(Effect.void);
+  const ref = { environmentId: ENVIRONMENT, threadId: ThreadId.make("scheduled-wake") };
+  using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  using _timers = fakeTimers();
+  vi.setSystemTime(NOW);
+  const scheduled = "2026-01-04T00:00:01.000Z";
+  const shell = {
+    environmentId: ref.environmentId,
+    id: ref.threadId,
+    updatedAt: "2026-01-03T00:00:00.000Z",
+    lastVisitedAt: "2026-01-02T00:00:00.000Z",
+    snoozedAt: "2026-01-03T00:00:00.000Z",
+    snoozedUntil: scheduled,
+    latestRun: null,
+  };
+  appAtomRegistry.set(shellAtom(shellKey(ref)), shell);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ThreadVisitWatermark threadRef={ref} />
+    </AppAtomRegistryProvider>,
+  );
+  vi.advanceTimersByTime(999);
+  expect(visitedThreadIds()).toEqual(["scheduled-wake"]);
+  vi.advanceTimersByTime(51);
+  expect(visitedThreadIds()).toEqual(["scheduled-wake", "scheduled-wake"]);
+  expect(mocks.visitRun.mock.calls[1]?.[1]).toMatchObject({
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId, visitedAt: scheduled },
+  });
+  appAtomRegistry.set(shellAtom(shellKey(ref)), { ...shell, lastVisitedAt: scheduled });
+  vi.advanceTimersByTime(10_000);
+  expect(visitedThreadIds()).toEqual(["scheduled-wake", "scheduled-wake"]);
+});

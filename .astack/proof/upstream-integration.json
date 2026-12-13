@@ -9922,6 +9922,10 @@
     {
       "path": "packages/source-control-tanstack-source/src/server/tanStackSourceMediaFetch.ts",
       "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
+      "obligation": "SYNC-FIX-48483-WAKE"
     }
   ],
   "domain": {
@@ -11044,7 +11048,8 @@
         "SYNC-FIX-53062-DESCRIPTOR",
         "SYNC-FIX-48490",
         "SYNC-FIX-50503",
-        "SYNC-FIX-48474"
+        "SYNC-FIX-48474",
+        "SYNC-FIX-48483-WAKE"
       ]
     }
   },
