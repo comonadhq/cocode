@@ -512,6 +512,19 @@ describe("chunked Markdown footnotes", () => {
     expect(findFootnoteRefChunkIndex(footnotes!, 1, 3)).toBeNull();
   });
 
+  it.each([
+    ["a self-closed double-dollar line", "$$ x[^1] $$\nthen[^2].", ["1", "2"]],
+    ["prose after an unclosed double-dollar line", "$$ x\n\nthen[^1] and[^2].", ["1", "2"]],
+    ["inline dollars", "See $x[^1]$ and real[^2].", ["1", "2"]],
+    ["a table with a literal dollar", "| a | b |\n| --- | --- |\n| $x[^1]$ | [^2] |", ["1", "2"]],
+  ] as const)(
+    "[control:sync-fix-50955] counts references with math off in %s",
+    (_name, body, refs) => {
+      const text =
+        body + "\n\n" + "filler paragraph text.\n\n".repeat(10) + "[^1]: first\n[^2]: second\n";
+      expect(splitMarkdown(text, 100, { math: false }).footnotes?.chunkRefs.flat()).toEqual(refs);
+    },
+  );
   it("keeps task list offsets exact when footnote seed prefix is prepended", () => {
     const filler = Array.from({ length: 40 }, (_, i) => `Section ${i} ${"x".repeat(120)}`).join(
       "\n\n",

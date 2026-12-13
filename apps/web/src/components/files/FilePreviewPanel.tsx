@@ -1336,6 +1336,7 @@ function RenderedMarkdownSurface({
   readOnly: boolean;
   workspaceMutationId: string | null;
 }) {
+  const math = useClientSettings((settings) => settings.mathRenderingEnabled);
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
   const onTaskListChange = readOnly
@@ -1351,7 +1352,7 @@ function RenderedMarkdownSurface({
 
   return (
     <ChunkedMarkdown
-      {...splitMarkdown(contents)}
+      {...splitMarkdown(contents, undefined, { math })}
       cwd={cwd}
       relativePath={relativePath}
       threadRef={threadRef}

@@ -579,3 +579,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50867] Keep links after headings and code in block quotes.
 
 [criterion:SYNC-FIX-51468] Recognize link definitions after underlined headings in block quotes.
+
+[criterion:SYNC-FIX-50955] Use the file preview math setting to find footnotes.
