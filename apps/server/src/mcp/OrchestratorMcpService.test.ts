@@ -595,8 +595,9 @@ describe("OrchestratorMcpService", () => {
     }),
   );
 
-  it.effect("tells the parent to end its turn only while its task still runs", () =>
+  it.effect("[control:sync-fix-52143] ends the parent turn for active tasks", () =>
     Effect.gen(function* () {
+      const budgets: number[] = [];
       const parentThreadId = ThreadId.make("thread:mcp-next-parent");
       const childThreadId = ThreadId.make("thread:mcp-next-child");
       const taskId = NodeId.make("node:mcp-next-task");
@@ -663,12 +664,14 @@ describe("OrchestratorMcpService", () => {
             Effect.succeed(threadId === parentThreadId ? parentProjection() : childProjection()),
           getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
           getProjectThreadRecords: () => Effect.succeed(childProjection()),
-          waitForThread: () =>
-            Effect.succeed({
+          waitForThread: ({ timeoutMs }) => {
+            budgets.push(timeoutMs);
+            return Effect.succeed({
               threadId: childThreadId,
               run: childRun() as unknown as OrchestrationV2ThreadProjection["runs"][number],
               timedOut: !finished || firstRun,
-            }),
+            });
+          },
           dispatch: () => Effect.succeed(emptyDispatchResult),
         }),
         ServerSettings.layerTest(),
@@ -699,7 +702,25 @@ describe("OrchestratorMcpService", () => {
         const running = yield* service.taskStatus(scope, taskId);
         assert.equal(running.status, "running");
         assert.equal(running.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+        for (const timeoutMs of [45_001, 0]) {
+          const rejected = yield* service
+            .waitForThread(scope, { threadId: childThreadId, timeoutMs })
+            .pipe(Effect.flip);
+          assert.equal(rejected.code, "invalid_request");
+          assert.include(rejected.message, "45000");
+        }
+        assert.deepEqual(budgets, []);
+        yield* service.waitForThread(scope, { threadId: childThreadId, timeoutMs: 45_000 });
+        yield* service.waitForThread(
+          {
+            ...scope,
+            thread: undefined,
+            client: { sessionId: "peer", label: "peer", access: "auto", linked: true },
+          },
+          { threadId: childThreadId, timeoutMs: 50_000 },
+        );
         const waiting = yield* service.waitForThread(scope, { threadId: childThreadId });
+        assert.deepEqual(budgets, [45_000, 45_000, 30_000]);
         assert.isTrue(waiting.timedOut);
         assert.equal(waiting.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
 

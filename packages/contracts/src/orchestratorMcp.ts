@@ -56,8 +56,8 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
-const DEFAULT_MCP_WAIT_TIMEOUT_MS = 30_000;
-const MAX_MCP_WAIT_TIMEOUT_MS = 45_000;
+export const DEFAULT_MCP_WAIT_TIMEOUT_MS = 30_000;
+export const MAX_MCP_WAIT_TIMEOUT_MS = 45_000;
 const MCP_WAIT_TIMEOUT_DESCRIPTION = `Defaults to ${DEFAULT_MCP_WAIT_TIMEOUT_MS / 1_000} seconds. Maximum ${MAX_MCP_WAIT_TIMEOUT_MS / 1_000} seconds.`;
 
 export function clampOrchestratorMcpWaitTimeoutMs(timeoutMs?: number): number {

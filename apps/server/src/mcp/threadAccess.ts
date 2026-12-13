@@ -4,6 +4,8 @@ import type {
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
   CommandId,
+  DEFAULT_MCP_WAIT_TIMEOUT_MS,
+  MAX_MCP_WAIT_TIMEOUT_MS,
   type EnvironmentId,
   isProviderNativeSubagentThread,
   isRuntimeModeAbove,
@@ -342,6 +344,18 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
     );
   return { ...context, projection };
 });
+
+export const validateThreadWaitTimeoutMs = (timeoutMs: number | undefined) => {
+  const value = timeoutMs ?? DEFAULT_MCP_WAIT_TIMEOUT_MS;
+  return Number.isFinite(value) && value >= 1 && value <= MAX_MCP_WAIT_TIMEOUT_MS
+    ? Effect.succeed(value)
+    : Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `timeoutMs (${value}) must be between 1 and ${MAX_MCP_WAIT_TIMEOUT_MS} ms for cocode_thread_wait (default ${DEFAULT_MCP_WAIT_TIMEOUT_MS}). Call again on timeout.`,
+        }),
+      );
+};
 
 export const newCommandId = Effect.fn("mcp.newCommandId")(function* () {
   const random = yield* SecureRandom.SecureRandom;

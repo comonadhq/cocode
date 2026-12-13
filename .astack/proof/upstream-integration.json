@@ -8794,6 +8794,14 @@
     {
       "path": "evals/mcp-tool-use/cases/threads-vs-tasks.ndjson",
       "obligation": "SYNC-FIX-53238"
+    },
+    {
+      "path": "apps/server/src/peer/PeerForwarding.test.ts",
+      "obligation": "SYNC-FIX-52143"
+    },
+    {
+      "path": "apps/server/src/peer/PeerForwarding.ts",
+      "obligation": "SYNC-FIX-52143"
     }
   ],
   "domain": {
@@ -9755,7 +9763,8 @@
         "SYNC-FIX-50815",
         "SYNC-FIX-50828",
         "SYNC-FIX-53238",
-        "SYNC-FIX-53671"
+        "SYNC-FIX-53671",
+        "SYNC-FIX-52143"
       ]
     }
   },
