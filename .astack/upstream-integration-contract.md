@@ -1515,3 +1515,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53121] Show file cards above messages and retry failed uploads.
 
 [criterion:SYNC-FIX-53713] Include image upload status in accessible names.
+
+[criterion:SYNC-FIX-51284-LOCAL] Isolate peer name lookups from other network requests.

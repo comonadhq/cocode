@@ -7694,6 +7694,26 @@
     {
       "path": "apps/web/src/components/composerContextActions.ts",
       "obligation": "SYNC-FIX-53121"
+    },
+    {
+      "path": "apps/server/src/outboundHttp.ts",
+      "obligation": "SYNC-FIX-51284-LOCAL"
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinks.ts",
+      "obligation": "SYNC-FIX-51284-LOCAL"
+    },
+    {
+      "path": "apps/server/src/peer/PeerNameLookup.test.ts",
+      "obligation": "SYNC-FIX-51284-LOCAL"
+    },
+    {
+      "path": "apps/server/src/peer/PeerNameLookup.ts",
+      "obligation": "SYNC-FIX-51284-LOCAL"
+    },
+    {
+      "path": "apps/server/src/peer/peerNameLookupWorker.ts",
+      "obligation": "SYNC-FIX-51284-LOCAL"
     }
   ],
   "domain": {
@@ -8497,7 +8517,8 @@
         "SYNC-FIX-52922",
         "SYNC-FIX-53877",
         "SYNC-FIX-53121",
-        "SYNC-FIX-53713"
+        "SYNC-FIX-53713",
+        "SYNC-FIX-51284-LOCAL"
       ]
     }
   },

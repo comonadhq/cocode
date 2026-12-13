@@ -581,7 +581,8 @@
     "apps/web/src/components/contextChipParts.browser.test.tsx",
     "apps/web/src/lib/imageCompression.test.ts",
     "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx",
-    "apps/web/src/lib/imageCompression.browser.test.ts"
+    "apps/web/src/lib/imageCompression.browser.test.ts",
+    "apps/server/src/peer/PeerNameLookup.test.ts"
   ],
   "links": [
     {
@@ -4230,6 +4231,10 @@
     {
       "criterion": "SYNC-FIX-53713",
       "controls": ["sync-fix-53713"]
+    },
+    {
+      "criterion": "SYNC-FIX-51284-LOCAL",
+      "controls": ["sync-fix-51284-local", "sync-fix-51284-pool", "sync-fix-51284-launch"]
     }
   ]
 }
