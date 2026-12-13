@@ -54,7 +54,7 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput(input)).toBe(expected);
   });
 
-  it("opens what users type as addresses", () => {
+  it("[control:sync-fix-53403] opens addresses with explicit ports and spaces", () => {
     expect(resolveAddressBarInput("localhost:5173")).toBe("http://localhost:5173/");
     expect(resolveAddressBarInput("127.0.0.1:3000/path")).toBe("http://127.0.0.1:3000/path");
     expect(resolveAddressBarInput("my-box.tailnet.ts.net")).toBe("https://my-box.tailnet.ts.net/");
@@ -64,6 +64,20 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput("example.com:8080")).toBe("https://example.com:8080/");
     expect(resolveAddressBarInput("[::1]:3000")).toBe("http://[::1]:3000/");
     expect(resolveAddressBarInput("app.localhost:5173")).toBe("http://app.localhost:5173/");
+    expect(resolveAddressBarInput("app.localhost:5173/hello world")).toBe(
+      "http://app.localhost:5173/hello%20world",
+    );
+    expect(resolveAddressBarInput("api.dev.localhost:3000#my section")).toBe(
+      "http://api.dev.localhost:3000/#my%20section",
+    );
+    expect(resolveAddressBarInput("127.0.0.1:3000/one two")).toBe(
+      "http://127.0.0.1:3000/one%20two",
+    );
+    for (const text of ["localhost:3000 is offline", "-a.localhost:3000/hello world"])
+      expect(resolveAddressBarInput(text)).toBe(
+        `https://duckduckgo.com/?q=${encodeURIComponent(text)}`,
+      );
+
     expect(resolveAddressBarInput("192.168.1.5:3000")).toBe("https://192.168.1.5:3000/");
   });
 
