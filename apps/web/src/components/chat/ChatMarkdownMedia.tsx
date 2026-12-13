@@ -56,7 +56,7 @@ export function markdownImageSource(altSource: string, src: string, titleSuffix 
 }
 
 // Raw HTML sources keep spaces and parentheses that a bare Markdown destination cannot hold.
-function markdownDestination(src: string): string {
+export function markdownDestination(src: string): string {
   if (!/[\s<>()]/.test(src)) return src;
   const escaped = src
     .replaceAll("\\", "\\\\")

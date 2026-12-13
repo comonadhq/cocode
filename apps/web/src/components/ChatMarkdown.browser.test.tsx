@@ -1036,4 +1036,27 @@ describe("ChatMarkdown copy of file link labels", () => {
           : "";
     expect(label(requirePresent(link))).toBe(url);
   });
+
+  it("[control:sync-fix-52908] copies a destination with an unmatched parenthesis that parses back to the file", async () => {
+    setup();
+    const url = "file:///home/me/a(b/page.tsx";
+    await using screen = await renderText(`See <${url}> here`, {
+      className: "user-message-markdown",
+      lineBreaks: true,
+      parseRawHtml: false,
+      extensions: { userMessage: true, leadingWhitespace: true },
+    });
+    const copy = screen.container
+      .querySelector("[data-markdown-copy]")
+      ?.getAttribute("data-markdown-copy");
+    const hrefs = (node: Nodes): unknown[] =>
+      node.type === "element" && node.tagName === "a"
+        ? [node.properties.href]
+        : "children" in node
+          ? node.children.flatMap(hrefs)
+          : [];
+    expect(hrefs(markdownTree(copy ?? "", { singleTilde: false }))).toEqual([
+      "/home/me/a(b/page.tsx",
+    ]);
+  });
 });

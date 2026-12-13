@@ -1091,3 +1091,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52909] Omit pronunciation runs from spreadsheet text.
 
 [criterion:SYNC-FIX-52923] Recognize a dashed filename before a dash joins it to prose.
+
+[criterion:SYNC-FIX-52908] Escape Markdown destinations when users copy a file link.
