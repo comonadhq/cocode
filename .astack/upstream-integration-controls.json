@@ -696,7 +696,8 @@
     "apps/web/src/components/sidebar/SidebarFolderDrop.browser.test.tsx",
     "apps/web/src/components/promptLinks/NewThreadLinkView.browser.test.tsx",
     "apps/web/src/components/BranchToolbar.logic.test.ts",
-    "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx"
+    "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx"
   ],
   "links": [
     {
@@ -5246,6 +5247,10 @@
     {
       "criterion": "SYNC-FIX-52906",
       "controls": ["sync-fix-52906"]
+    },
+    {
+      "criterion": "SYNC-FIX-53023",
+      "controls": ["sync-fix-53023"]
     }
   ]
 }

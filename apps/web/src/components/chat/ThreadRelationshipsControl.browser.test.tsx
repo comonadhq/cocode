@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+  threadTitlesPending: false,
+  threadTitlesFailed: false,
   threadTitles: {} as Record<string, string>,
   archivedThreads: [] as unknown[],
 }));
@@ -34,8 +36,10 @@ vi.mock(import("../../state/query"), async (original) => ({
       ? { data: null, isSuccess: false, isPending: false }
       : {
           data: atom === state.familyQuery ? state.family : state.threadTitles,
-          isSuccess: true,
-          isPending: false,
+          isSuccess:
+            atom === state.familyQuery || (!state.threadTitlesPending && !state.threadTitlesFailed),
+          isPending: atom !== state.familyQuery && state.threadTitlesPending,
+          error: atom !== state.familyQuery && state.threadTitlesFailed ? "Unavailable" : null,
         }) as never,
 }));
 
@@ -107,7 +111,13 @@ import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("fork");
 
-function setup() {
+function setup(
+  contextTransfers: readonly {
+    sourceThreadId: ThreadId;
+    targetThreadId: ThreadId;
+    status: string;
+  }[] = [],
+) {
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   state.commandSucceeds = false;
   state.relatedShells = [];
@@ -116,6 +126,8 @@ function setup() {
   state.family = null;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
+  state.threadTitlesPending = false;
+  state.threadTitlesFailed = false;
   state.archivedThreads = [];
   state.projection = {
     thread: {
@@ -127,7 +139,7 @@ function setup() {
     },
     runs: [{ id: "run", ordinal: 1, status: "completed" }],
     subagents: [],
-    contextTransfers: [],
+    contextTransfers,
     providerThreads: [],
     providerSessions: [{ id: "session", status: "ready" }],
   };
@@ -278,4 +290,29 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
   viewport.scrollTop = 0;
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+});
+
+it("[control:sync-fix-53023] waits for the lookup before listing a transfer with no thread shell", async () => {
+  const deleted = ThreadId.make("deleted-side-chat");
+  setup([{ sourceThreadId: threadId, targetThreadId: deleted, status: "completed" }]);
+  const panel = () => (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />
+  );
+  state.threadTitles = {};
+  state.threadTitlesPending = true;
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("source", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain(deleted);
+  state.threadTitlesPending = false;
+  state.threadTitlesFailed = true;
+  await screen.rerender(panel());
+  await expect.element(screen.getByText(deleted, { exact: true })).toBeVisible();
+  state.threadTitlesFailed = false;
+  await screen.rerender(panel());
+  await expect.element(screen.getByText(deleted, { exact: true })).not.toBeInTheDocument();
 });
