@@ -3468,6 +3468,29 @@ it.effect("preview_open rejects a desktop navigation that failed before automati
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("[control:sync-fix-50640] reports success for a popup already loaded at adoption", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      const opened = yield* manager.open({ threadId: scope.thread.threadId, runtime: "server" });
+      const viewer = yield* browser.attachViewer(viewerInput(opened.tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const url = "http://localhost:5173/popup";
+      const popup = makeContext(undefined, url).page;
+      requirePresent(contexts[0]).page.emit("popup", popup);
+      let message = yield* Queue.take(viewer.output);
+      while (message._tag !== "popup") message = yield* Queue.take(viewer.output);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.find((session) => session.tabId === message.tabId)?.navStatus).toEqual({
+        _tag: "Success",
+        title: "test page",
+        url,
+      });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("[control:sync-fix-50431-owner] a popup opens in its opener's appearance", () =>
   Effect.scoped(
     Effect.gen(function* () {
