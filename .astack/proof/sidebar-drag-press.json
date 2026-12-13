@@ -22,6 +22,14 @@
     {
       "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
       "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/test/sidebarClock.ts",
+      "obligation": "SYNC-DROP"
     }
   ],
   "domain": {
@@ -145,8 +153,8 @@
     "relation": [
       {
         "concrete": {
-          "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
-          "symbol": "drop"
+          "path": "apps/web/test/sidebarClock.ts",
+          "symbol": "sidebarClock"
         },
         "modelAction": "Advance"
       },
@@ -172,7 +180,10 @@
         "modelAction": "Confirm"
       }
     ],
-    "omitted": ["Chromium checks the pointer path, destination, move payload and search title."]
+    "omitted": [
+      "Chromium checks the pointer path, destination, move payload and search title.",
+      "A separate browser case checks rejection just before the boundary and acceptance at the boundary."
+    ]
   },
   "model": {
     "module": ".astack/models/SidebarDragPress.tla",
