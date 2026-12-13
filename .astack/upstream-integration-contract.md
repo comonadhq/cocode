@@ -2145,3 +2145,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-HANDOFF] Release the previous connector when a replacement stops during launch.
 
 [criterion:SYNC-FIX-53062-RENEW] Resolve the current peer record after a concurrent link renewal.
+
+[criterion:SYNC-FIX-53062-DESCRIPTOR] Check the relay environment again when the cached address changes.

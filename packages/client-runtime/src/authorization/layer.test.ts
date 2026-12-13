@@ -1104,6 +1104,32 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-53062-descriptor] refuses a changed relay identity after one fresh lookup",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          initialToken: persistedToken(),
+          descriptor: { ...DESCRIPTOR, environmentId: "other-environment" },
+          responses: [websocketTicket("obsolete-ticket")],
+        });
+        const result = yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          return yield* remote
+            .authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID })
+            .pipe(Effect.result);
+        }).pipe(Effect.provide(harness.layer));
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "ConnectionBlockedError", reason: "configuration" },
+        });
+        expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
+        expect(requestsTo(harness, "/api/auth/websocket-ticket/rpc")).toBe(1);
+        expect(requestsTo(harness, "/oauth/token")).toBe(0);
+        expect((yield* Ref.get(harness.tokens)).has(ENVIRONMENT_ID)).toBe(false);
+      }),
+  );
+
   it.effect("refreshes a cached endpoint after its first transient failure", () =>
     Effect.gen(function* () {
       const cached = new TokenStore.RemoteDpopAccessToken({

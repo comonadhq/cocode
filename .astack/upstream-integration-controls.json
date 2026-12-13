@@ -5905,6 +5905,10 @@
     {
       "criterion": "SYNC-FIX-53062-RENEW",
       "controls": ["sync-fix-53062-renew"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-DESCRIPTOR",
+      "controls": ["sync-fix-53062-descriptor"]
     }
   ]
 }
