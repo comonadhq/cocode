@@ -63,3 +63,32 @@ describe("sidebar list motion", () => {
     expect(viewport.scrollTop).toBe(0);
   });
 });
+
+it("[control:sync-fix-51706] fades a thread across Working and slides its neighbor in place", async () => {
+  await using screen = await render(null);
+  const list = document.createElement("ul");
+  list.style.cssText = "position:relative;margin:0;padding:0";
+  const thread = document.createElement("li");
+  thread.dataset.sidebarSection = "active";
+  thread.style.height = "64px";
+  const neighbor = thread.cloneNode();
+  if (!(neighbor instanceof HTMLElement)) throw new Error("Missing neighbor");
+  list.append(neighbor, thread);
+  screen.container.append(list);
+  const motion = createSidebarListMotion(list);
+  using _motion = { [Symbol.dispose]: () => motion.dispose() };
+  motion.update(false);
+  thread.dataset.sidebarSection = "working";
+  list.prepend(thread);
+  motion.update(true);
+  const frames = (node: Element | null) => {
+    const [animation] = node?.getAnimations() ?? [];
+    animation?.pause();
+    return animation?.effect instanceof KeyframeEffect
+      ? animation.effect.getKeyframes().map((frame) => frame.opacity)
+      : [];
+  };
+  expect(frames(neighbor)).toEqual([undefined, undefined]);
+  expect(frames(thread)).toEqual(["0", "1"]);
+  expect(frames(list.querySelector('[aria-hidden="true"]'))).toEqual(["1", "0"]);
+});

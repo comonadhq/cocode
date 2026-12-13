@@ -3617,6 +3617,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           activeGroup={outline?.active}
                           layout={rowLayout}
+                          section={section}
                           navigationParent={
                             outline?.id ??
                             (section === "working" || section === "snoozed" || section === "settled"

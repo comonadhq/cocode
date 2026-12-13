@@ -2079,3 +2079,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52630] Allow pinch zoom to pan through nested scroll containers.
 
 [criterion:SYNC-FIX-53972] Cancel a sweep that leaves the thread or pull request list.
+
+[criterion:SYNC-FIX-51706] Fade threads that cross the Working section boundary.
