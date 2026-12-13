@@ -189,6 +189,7 @@ import {
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
@@ -3388,7 +3389,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     className="flex h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-sidebar-row-hover hover:ring-1 hover:ring-primary/70 hover:ring-inset"
                   >
                     <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span dir="auto" className="min-w-0 truncate">
+                    <span dir={textDirection(group.displayName)} className="min-w-0 truncate">
                       {group.displayName}
                     </span>
                   </div>
