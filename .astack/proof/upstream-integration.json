@@ -6418,6 +6418,14 @@
     {
       "path": "apps/web/src/components/chat/timelineMinimapItems.ts",
       "obligation": "SYNC-FIX-50260"
+    },
+    {
+      "path": "apps/server/src/watchDirectoryReplacements.test.ts",
+      "obligation": "SYNC-FIX-52052"
+    },
+    {
+      "path": "apps/server/src/watchDirectoryReplacements.ts",
+      "obligation": "SYNC-FIX-52052"
     }
   ],
   "domain": {
@@ -6965,7 +6973,8 @@
         "SYNC-FIX-53314",
         "SYNC-FIX-53407",
         "SYNC-FIX-53641",
-        "SYNC-FIX-53750"
+        "SYNC-FIX-53750",
+        "SYNC-FIX-52052"
       ]
     }
   },

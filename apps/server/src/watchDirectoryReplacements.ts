@@ -60,13 +60,13 @@ const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>) => {
         Effect.try({
           try: () => {
             let watched = identity();
-            const watcher = NodeFS.watch(directory, (event, filename) => {
+            const watcher = NodeFS.watch(directory, (_, filename) => {
               if (filename !== name && filename !== null) return;
               // Windows reports writes inside a directory as changes to its parent entry.
               const current = identity();
               const replaced = current !== watched;
               watched = current;
-              if (replaced || event === "rename" || filename === null) {
+              if (replaced || filename === null) {
                 Queue.offerUnsafe(events, undefined);
               }
             });

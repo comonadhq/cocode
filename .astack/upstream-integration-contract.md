@@ -1003,3 +1003,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53641] Join text in unwrapped inline HTML.
 
 [criterion:SYNC-FIX-53750] Keep summaries and definition text together without merging paragraphs.
+
+[criterion:SYNC-FIX-52052] Keep the Codex directory watch after a permissions update.

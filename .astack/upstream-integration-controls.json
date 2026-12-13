@@ -448,7 +448,8 @@
     "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
     "apps/server/src/provider/antigravityUsageLimits.test.ts",
     "apps/web/src/components/workflows/WorkflowDefinitionEditor.browser.test.tsx",
-    "apps/web/src/components/chat/timelineMinimapItems.test.ts"
+    "apps/web/src/components/chat/timelineMinimapItems.test.ts",
+    "apps/server/src/watchDirectoryReplacements.test.ts"
   ],
   "links": [
     {
@@ -2967,6 +2968,10 @@
     {
       "criterion": "SYNC-FIX-53750",
       "controls": ["sync-fix-53750", "sync-fix-53750-definitions"]
+    },
+    {
+      "criterion": "SYNC-FIX-52052",
+      "controls": ["sync-fix-52052"]
     }
   ]
 }
