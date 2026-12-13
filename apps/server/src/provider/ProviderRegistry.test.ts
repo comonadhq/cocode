@@ -897,11 +897,17 @@ it.layer(
       }),
     );
 
-    it.effect("reports Codex audio support and delayed usage within the probe budget", () =>
+    const checkProbe = (platform: "linux" | "win32") =>
       Effect.gen(function* () {
         const usageRequested = yield* Deferred.make<void>();
-        const spawner = ChildProcessSpawner.make(() =>
+        const closed = yield* Deferred.make<void>();
+        const commands: string[] = [];
+        const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
+            if (command._tag !== "StandardCommand") return yield* Effect.die("Expected a command");
+            commands.push(command.command);
+            if (command.command === "pgrep") return mockHandle({ stdout: "", stderr: "", code: 1 });
+            yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
             const scope = yield* Effect.scope;
             const output = yield* Queue.unbounded<Uint8Array>();
             const send = (message: unknown) =>
@@ -978,7 +984,10 @@ it.layer(
             });
           }),
         );
-        const fiber = yield* checkCodexProviderStatus(defaultCodexSettings).pipe(
+        const fiber = yield* checkCodexProviderStatus(
+          decodeCodexSettings({ binaryPath: "/fixture/codex.exe" }),
+        ).pipe(
+          Effect.provideService(HostProcess.Platform, platform),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.forkChild,
         );
@@ -986,6 +995,11 @@ it.layer(
         yield* TestClock.adjust("25 seconds");
         const status = yield* Fiber.join(fiber);
 
+        yield* Deferred.await(closed);
+        assert.deepStrictEqual(
+          commands,
+          platform === "win32" ? ["/fixture/codex.exe"] : ["/fixture/codex.exe", "pgrep"],
+        );
         assert.strictEqual(status.auth.status, "authenticated");
         assert.isUndefined(status.usageLimits?.unavailable);
         assert.strictEqual(status.usageLimits?.windows[0]?.usedPercent, 42);
@@ -998,7 +1012,10 @@ it.layer(
             ["legacy", undefined],
           ],
         );
-      }),
+      });
+    it.effect.each(["linux", "win32"] as const)(
+      "[control:sync-fix-50554] returns audio and usage, then closes the probe on %s",
+      checkProbe,
     );
   });
 

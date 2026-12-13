@@ -2546,6 +2546,10 @@
     {
       "criterion": "SYNC-FIX-52635",
       "controls": ["text-generation-client-id", "sync-fix-52635"]
+    },
+    {
+      "criterion": "SYNC-FIX-50554",
+      "controls": ["sync-fix-50554"]
     }
   ]
 }
