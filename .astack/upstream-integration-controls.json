@@ -313,7 +313,8 @@
     "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
     "apps/web/src/components/files/officeEncryptedStreams.test.ts",
     "apps/web/src/lib/projectScriptKeybindings.test.ts",
-    "apps/web/src/components/settings/FoldedSettingsSection.browser.test.tsx"
+    "apps/web/src/components/settings/FoldedSettingsSection.browser.test.tsx",
+    "apps/web/src/components/ThreadHoverCard.browser.test.tsx"
   ],
   "links": [
     {
@@ -1703,6 +1704,10 @@
     {
       "criterion": "SYNC-FIX-52623",
       "controls": ["sync-fix-52623"]
+    },
+    {
+      "criterion": "SYNC-FIX-53483",
+      "controls": ["sync-fix-53483"]
     }
   ]
 }

@@ -5214,6 +5214,14 @@
     {
       "path": "apps/web/src/components/settings/FoldedSettingsSection.tsx",
       "obligation": "SYNC-FIX-52623"
+    },
+    {
+      "path": "apps/web/src/components/ThreadHoverCard.browser.test.tsx",
+      "obligation": "SYNC-FIX-53483"
+    },
+    {
+      "path": "apps/web/src/components/ThreadHoverCard.tsx",
+      "obligation": "SYNC-FIX-53483"
     }
   ],
   "domain": {
@@ -5493,7 +5501,8 @@
         "SYNC-ARCHIVE-REQUEST",
         "SYNC-FIX-50228",
         "SYNC-FIX-51646",
-        "SYNC-FIX-52623"
+        "SYNC-FIX-52623",
+        "SYNC-FIX-53483"
       ]
     }
   },
