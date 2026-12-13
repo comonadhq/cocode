@@ -2,7 +2,7 @@ import { PullRequestProviderError } from "@cocode/source-control-core/server/Pul
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@cocode/contracts";
 import { questionRoundRequestQuestions } from "@cocode/shared/questionRound";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@cocode/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -13111,7 +13111,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "stop",
     "stop-before-arm",
     "stop-before-arm-mismatched-recovery",
-  ] as const)("guards a scheduled usage-limit continuation against %s", (scenario) =>
+    "auto-settle",
+    "auto-settle-disabled",
+  ] as const)("[control:sync-fix-47946] guards recovery for %s", (scenario) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const events = yield* EventSink.EventSinkV2;
@@ -13238,6 +13240,60 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.equal(resumeHeldQueue._tag, "Failure");
         assert.isTrue((yield* orchestrator.getThreadProjection(threadId)).runs[1]?.queueHeld);
       }
+      const delegated = scenario === "auto-settle" || scenario === "auto-settle-disabled";
+      if (delegated) {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const { autoResumeLimitedThreads } = yield* settings.getSettings;
+        yield* settings.updateSettings({ autoResumeLimitedThreads: scenario === "auto-settle" });
+        yield* Effect.addFinalizer(() =>
+          settings.updateSettings({ autoResumeLimitedThreads }).pipe(Effect.orDie),
+        );
+        const parentThreadId = ThreadId.make(`recovery:parent:${scenario}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`recovery:create-parent:${scenario}`),
+          threadId: parentThreadId,
+          projectId,
+          title: "Delegating parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make(`recovery:lineage:${scenario}`),
+              type: "thread.metadata-updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                ...projection.thread,
+                lineage: {
+                  parentThreadId,
+                  rootThreadId: parentThreadId,
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+        const result = yield* orchestrator
+          .dispatch({
+            type: "thread.auto-settle",
+            commandId: CommandId.make(`recovery:settle-before-arm:${scenario}`),
+            threadId,
+            snapshotAt: now,
+          })
+          .pipe(Effect.exit);
+        assert.equal(result._tag, scenario === "auto-settle" ? "Failure" : "Success");
+        const current = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.equal(current.settledOverride, scenario === "auto-settle" ? null : "settled");
+        if (scenario === "auto-settle-disabled") return;
+      }
       const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
@@ -13357,6 +13413,38 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       let armedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
+      if (delegated) {
+        assert.equal(DateTime.toEpochMillis(armedShell.updatedAt), DateTime.toEpochMillis(now));
+        const error = yield* orchestrator
+          .dispatch({
+            type: "thread.auto-settle",
+            commandId: CommandId.make(`recovery:settle-after-arm:${scenario}`),
+            threadId,
+            snapshotAt: now,
+          })
+          .pipe(Effect.flip);
+        assert(error._tag === "OrchestratorDispatchError");
+        assert.equal(error.cause, "The delegated thread is waiting for usage-limit recovery.");
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.autoResume,
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`recovery:clear:${scenario}`),
+          threadId,
+          limitRecovery: null,
+        });
+        yield* orchestrator.autoArmLimitRecovery(automaticArm);
+        const restored = (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery;
+        assert.deepInclude(restored, { runId: run.id, autoResume: true });
+        assert.notEqual(restored?.requestId, arm.commandId);
+        yield* orchestrator.autoArmLimitRecovery(automaticArm);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.requestId,
+          restored?.requestId,
+        );
+        return;
+      }
       assert.deepEqual(armedShell.limitRecovery, {
         runId: run.id,
         resetAt,

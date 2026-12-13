@@ -8802,6 +8802,18 @@
     {
       "path": "apps/server/src/peer/PeerForwarding.ts",
       "obligation": "SYNC-FIX-52143"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.test.ts",
+      "obligation": "SYNC-FIX-47946"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts",
+      "obligation": "SYNC-FIX-47946"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/usageLimitRecovery.ts",
+      "obligation": "SYNC-FIX-47946"
     }
   ],
   "domain": {
@@ -9765,7 +9777,8 @@
         "SYNC-FIX-53238",
         "SYNC-FIX-53671",
         "SYNC-FIX-52143",
-        "SYNC-FIX-54111"
+        "SYNC-FIX-54111",
+        "SYNC-FIX-47946"
       ]
     }
   },
