@@ -5334,6 +5334,10 @@
     {
       "criterion": "SYNC-FIX-53127",
       "controls": ["sync-fix-53127-serve", "sync-fix-53127", "sync-fix-53127-order"]
+    },
+    {
+      "criterion": "SYNC-FIX-53292",
+      "controls": ["sync-fix-53292"]
     }
   ]
 }

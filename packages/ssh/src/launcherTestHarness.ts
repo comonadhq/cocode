@@ -70,6 +70,8 @@ export function runLauncher(
   options: {
     readonly marker?: unknown;
     readonly ipv6Runtime?: boolean;
+    readonly lockWritesFailUntil?: number;
+    readonly allowFailure?: boolean;
     readonly archive?: boolean;
     readonly clearMarkerOnReady?: boolean;
     readonly recordedKind?: "managed" | "external";
@@ -286,6 +288,12 @@ esac
     return 1
   fi
 }
+printf() {
+  if [ "$#" -eq 2 ] && [ "$1" = '%s\\n' ] && [ "$2" = "$$" ] && [ "$(cat "$HOME/clock")" -lt "$TEST_LOCK_WRITES_FAIL_UNTIL" ]; then
+    return 1
+  fi
+  command printf "$@"
+}
 ${source}`,
         encoding: "utf8",
         timeout: 30_000,
@@ -303,12 +311,13 @@ ${source}`,
           TEST_ARCHIVE_RECORD:
             options.runningArchiveVersion === undefined && !options.ipv6Runtime ? "0" : "1",
           TEST_IPV6_RUNTIME: options.ipv6Runtime ? "1" : "0",
+          TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
           TEST_ALLOW_REPLACEMENT: options.allowReplacement ? "1" : "0",
           TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
         },
       });
     const result = execute(script);
-    if (result.error || result.status !== 0)
+    if (result.error || (result.status !== 0 && !options.allowFailure))
       throw new Error(
         `launcher failed: ${result.error ?? result.status}\n${result.stderr}\n${result.stdout}\n${NodeFS.readFileSync(NodePath.join(home, "events"), "utf8")}`,
       );
@@ -327,15 +336,20 @@ ${source}`,
       );
     }
     return {
-      output: JSON.parse(result.stdout.trim()),
+      output: result.stdout.trim() ? JSON.parse(result.stdout.trim()) : undefined,
+      status: result.status,
+      stderr: result.stderr,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
       pairingOutput: pairing?.stdout.trim(),
-      runnerSource: NodeFS.readFileSync(
-        NodePath.join(home, ".cocode/ssh-launch/test-target/run-cocode.sh"),
-        "utf8",
-      ),
+      runnerSource:
+        result.status === 0
+          ? NodeFS.readFileSync(
+              NodePath.join(home, ".cocode/ssh-launch/test-target/run-cocode.sh"),
+              "utf8",
+            )
+          : undefined,
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

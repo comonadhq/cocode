@@ -1333,6 +1333,17 @@ describe("SSH launch during desktop update", () => {
       }),
   );
 
+  it.effect("[control:sync-fix-53292] recovers from a failed lock write", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        lockWritesFailUntil: 5_000,
+        allowFailure: true,
+      });
+      assert.equal(result.stderr, "");
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+    }),
+  );
+
   it.effect("starts immediately without a marker", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {});
