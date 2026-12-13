@@ -2096,6 +2096,11 @@ code {
   white-space: nowrap;
 }
 
+:is(em, i) .chat-markdown-file-link {
+  padding-inline-end: 0.2em;
+  margin-inline-end: -0.2em;
+}
+
 .chat-markdown-file-link > :is(svg, img) {
   display: inline;
   margin-inline-end: 0.2em;
