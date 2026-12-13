@@ -6926,6 +6926,18 @@
     {
       "path": "apps/mobile/src/components/ui/SheetOpenContext.ts",
       "obligation": "SYNC-FIX-50577"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/DatabaseStorageNotice.test.tsx",
+      "obligation": "SYNC-FIX-52251"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/DatabaseStorageNotice.tsx",
+      "obligation": "SYNC-FIX-52251"
+    },
+    {
+      "path": "apps/web/src/components/settings/DatabaseStorageNotice.tsx",
+      "obligation": "SYNC-FIX-52251"
     }
   ],
   "domain": {
@@ -7589,7 +7601,8 @@
         "SYNC-FIX-50687",
         "SYNC-FIX-50694",
         "SYNC-FIX-51161",
-        "SYNC-FIX-50577"
+        "SYNC-FIX-50577",
+        "SYNC-FIX-52251"
       ]
     }
   },

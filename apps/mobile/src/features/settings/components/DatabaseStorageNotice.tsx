@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 
+import { useFormattingLocale } from "../../../i18n/formattingLocale";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
@@ -15,6 +16,7 @@ export function DatabaseStorageNotice({
 }: {
   readonly targets: readonly SettingsTarget[];
 }) {
+  const locale = useFormattingLocale();
   const recommendations = useAtomValue(
     serverEnvironment.databaseCompactionRecommendations(
       JSON.stringify(targets.map((target) => target.environmentId)),
@@ -29,6 +31,10 @@ export function DatabaseStorageNotice({
     (recommendation) => !dismissed.includes(recommendation.environmentId),
   );
   if (visible.length === 0) return null;
+  const gib = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
   return (
     <SettingsSection
       title="Reclaim database space"
@@ -40,7 +46,7 @@ export function DatabaseStorageNotice({
           icon="doc.on.doc"
           label={targets.find((target) => target.environmentId === environmentId)?.label ?? ""}
           description={status.compactCommand}
-          detail={`${(status.reclaimableBytes / 1024 ** 3).toFixed(1)} GiB`}
+          detail={`${gib.format(status.reclaimableBytes / 1024 ** 3)} GiB`}
           onPress={() => copyTextWithHaptic(status.compactCommand, { target: "command" })}
         />
       ))}

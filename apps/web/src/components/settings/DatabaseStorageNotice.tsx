@@ -13,6 +13,7 @@ import { type ReactNode, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,8 +36,6 @@ const reclaimPermissionsAtom = environmentAtomList(
   serverEnvironment.reclaimDatabaseSpace.permissionAtom,
 );
 
-const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
-
 /** Offers to reclaim the space on every machine whose database still holds at least 1 GiB of freed pages. */
 export function DatabaseStorageNotice({
   environments,
@@ -44,6 +43,7 @@ export function DatabaseStorageNotice({
   environments: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>;
 }) {
   const environmentIds = environments.map((environment) => environment.environmentId);
+  const locale = useFormattingLocale();
   const recommendations = useAtomValue(
     serverEnvironment.databaseCompactionRecommendations(JSON.stringify(environmentIds)),
   );
@@ -67,6 +67,10 @@ export function DatabaseStorageNotice({
         permissions[environmentIds.indexOf(recommendation.environmentId)] === true,
     }));
   if (visible.length === 0) return null;
+  const gib = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
   return (
     <SettingsSection id="storage-database" title="Database">
       <SettingsRow
@@ -78,6 +82,7 @@ export function DatabaseStorageNotice({
         }`}
       />
       {visible.map(({ environmentId, status, label, reclaimable }) => {
+        const amount = `${gib.format(status.reclaimableBytes / 1024 ** 3)} GiB`;
         const dismiss = (
           <Button
             variant="ghost"
@@ -92,13 +97,14 @@ export function DatabaseStorageNotice({
             key={environmentId}
             environmentId={environmentId}
             label={label}
+            amount={amount}
             status={status}
             dismiss={dismiss}
           />
         ) : (
           <SettingsRow
             key={environmentId}
-            title={`${formatGiB(status.reclaimableBytes)} on ${label}`}
+            title={`${amount} on ${label}`}
             description={<code className="select-text break-all">{status.compactCommand}</code>}
             control={
               <div className="flex flex-wrap items-center gap-1.5">
@@ -122,11 +128,13 @@ export function DatabaseStorageNotice({
 function ReclaimRow({
   environmentId,
   label,
+  amount,
   status,
   dismiss,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly amount: string;
   readonly status: DatabaseStorageStatus;
   readonly dismiss: ReactNode;
 }) {
@@ -136,7 +144,6 @@ function ReclaimRow({
   // A failed repair reports back after the restart, which ends the wait.
   const restarting = requested && status.reclaimFailure === undefined;
   const minutes = databaseReclaimMinutes(status);
-  const amount = formatGiB(status.reclaimableBytes);
   const start = async () => {
     setConfirming(false);
     setRequested(true);
