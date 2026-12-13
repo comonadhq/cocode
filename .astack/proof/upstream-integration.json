@@ -8834,6 +8834,10 @@
     {
       "path": "apps/web/src/components/diffs/useCodeViewFileReveal.ts",
       "obligation": "SYNC-FIX-51347"
+    },
+    {
+      "path": "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
+      "obligation": "SYNC-FIX-51463"
     }
   ],
   "domain": {
@@ -9802,7 +9806,8 @@
         "SYNC-FIX-53385",
         "SYNC-FIX-51233",
         "SYNC-FIX-51331",
-        "SYNC-FIX-51347"
+        "SYNC-FIX-51347",
+        "SYNC-FIX-51463"
       ]
     }
   },

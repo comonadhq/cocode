@@ -681,7 +681,8 @@
     "apps/server/src/orchestration-v2/WireProjection.test.ts",
     "apps/mobile/src/lib/copyTextWithHaptic.test.ts",
     "apps/server/src/peer/PeerForwarding.test.ts",
-    "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx"
+    "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
+    "apps/web/src/components/GitActionsControl.composition.browser.test.tsx"
   ],
   "links": [
     {
@@ -5106,6 +5107,10 @@
     {
       "criterion": "SYNC-FIX-51347",
       "controls": ["sync-fix-51347"]
+    },
+    {
+      "criterion": "SYNC-FIX-51463",
+      "controls": ["sync-fix-51463"]
     }
   ]
 }

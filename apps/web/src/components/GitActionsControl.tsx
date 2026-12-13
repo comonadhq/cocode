@@ -1805,6 +1805,11 @@ function CheckoutGitActionsControl({
                                   className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
                                   disabled={!canOperateThread || workingTreeRoot === null}
                                   aria-label={`Open ${file.path} in editor`}
+                                  aria-description={
+                                    isExcluded
+                                      ? undefined
+                                      : `${file.insertions} additions, ${file.deletions} deletions`
+                                  }
                                   onClick={() => openChangedFileInEditor(file.path)}
                                 >
                                   <StartTruncatedPath
