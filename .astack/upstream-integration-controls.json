@@ -1747,6 +1747,10 @@
     {
       "criterion": "SYNC-PROMOTE-PREVIEWS",
       "controls": ["sync-promote-previews"]
+    },
+    {
+      "criterion": "SYNC-PROMOTE-FILES",
+      "controls": ["sync-promote-files"]
     }
   ]
 }

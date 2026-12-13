@@ -1878,7 +1878,10 @@ function removeDraftThreadReferences(
         if (!retained.has(image.previewUrl)) revokeObjectPreviewUrl(image.previewUrl);
       }
     }
-    restDraftsByThreadKey[destinationKey] = removedComposerDraft;
+    restDraftsByThreadKey[destinationKey] = clearStaleFileUploadMetadata(
+      removedComposerDraft,
+      composerDestination.environmentId,
+    );
   } else {
     revokeDraftThreadPreviewUrls(removedComposerDraft);
   }

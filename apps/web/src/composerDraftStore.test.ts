@@ -922,6 +922,27 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(resolveLiveComposerDraftTarget(draftId)).toBeNull();
   });
 
+  it("[control:sync-promote-files] clears upload references owned by the original host on promotion", () => {
+    const store = useComposerDraftStore.getState();
+    const destination = scopeThreadRef(OTHER_TEST_ENVIRONMENT_ID, threadId);
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    const local = makeFile("local");
+    const remote = { ...makeFile("remote"), name: "notes.pdf", file: null };
+    store.addFiles(draftId, [local, remote]);
+    store.setFileUpload(draftId, local.id, TEST_ENVIRONMENT_ID, "local-id");
+    store.setFileUpload(draftId, remote.id, OTHER_TEST_ENVIRONMENT_ID, "remote-id");
+    store.markDraftThreadPromoting(draftId, destination);
+    store.finalizePromotedDraftThread(draftId);
+    expect(store.getComposerDraft(destination)?.files).toEqual([
+      local,
+      {
+        ...remote,
+        uploadedAttachmentId: "remote-id",
+        uploadEnvironmentId: OTHER_TEST_ENVIRONMENT_ID,
+      },
+    ]);
+  });
+
   it("moves composer edits made during promotion to the canonical thread", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });

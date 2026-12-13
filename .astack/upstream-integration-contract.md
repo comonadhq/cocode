@@ -485,3 +485,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-DRAFT-MERGE-READ] Keep saved drafts when another tab cannot read them.
 
 [criterion:SYNC-PROMOTE-PREVIEWS] Release displaced image previews when a draft becomes a thread.
+
+[criterion:SYNC-PROMOTE-FILES] Remove uploads from other hosts when a draft becomes a thread.
