@@ -951,3 +951,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53452] Find scheduled task destinations by title words in any order.
 
 [criterion:SYNC-FIX-53730] Show whole seconds until the paused workflow resumes.
+
+[criterion:SYNC-FIX-53892] Restore the saved checkout when a task returns to its project.

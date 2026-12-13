@@ -5,6 +5,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
+  ThreadId,
   type ScheduledTask,
 } from "@cocode/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +16,7 @@ import type {
 } from "../../sidebarProjectGrouping";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
+  changeDraftProject,
   matchesScheduledTaskScope,
   scheduledTaskDestinationThreads,
   scheduleFromDraft,
@@ -125,6 +127,26 @@ const legacyTask: ScheduledTask = {
   lastRunError: null,
   runCount: 0,
 };
+
+it("[control:sync-fix-53892] restores a saved checkout when returning to its project without losing task edits", () => {
+  const task: ScheduledTask = {
+    ...legacyTask,
+    threadId: ThreadId.make("bound"),
+    threadMode: "continue",
+    workspaceStrategy: { type: "existing_worktree", worktreePath: "/repos/a" },
+  };
+  const draft = { ...taskToDraft(task), gateScript: "test -f ready", title: "Edited" };
+  const moved = changeDraftProject(draft, "other", task);
+  expect(moved.threadId).toBe("");
+  expect(moved.existingWorktreePath).toBe("");
+  expect(changeDraftProject(moved, task.projectId, task)).toEqual(draft);
+  expect(changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task)).toEqual({
+    ...draft,
+    threadMode: "new_thread",
+    threadId: "",
+  });
+  expect(changeDraftProject(moved, "other", task)).toBe(moved);
+});
 
 describe("fixed-time scheduled tasks", () => {
   it("keeps a fixed run time and rejects a cleared one", () => {
