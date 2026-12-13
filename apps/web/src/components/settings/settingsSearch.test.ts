@@ -1,3 +1,4 @@
+import { foldSearchQuery, scoreSearchTerms } from "@cocode/shared/paletteSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { makeProviderSettingsSchema, SourceControlProviderKind } from "@cocode/contracts";
 import { SharedContextPage } from "@cocode/client-runtime/relay";
@@ -49,6 +50,25 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("[control:sync-fix-53398] finds worktree cleanup settings by their exact displayed titles in the palette", () => {
+    for (const title of [
+      "Automatic worktree cleanup",
+      "Delete merged worktrees",
+      "Delete inactive worktrees",
+      "Delete settled worktrees",
+      "Delete unchanged worktrees",
+    ]) {
+      const [setting] = searchSettings(title);
+      expect(setting?.id).toBe("storage-worktrees");
+      expect(
+        scoreSearchTerms(foldSearchQuery(`"${title}"`), [
+          setting?.title ?? "",
+          ...(setting?.searchTerms ?? []),
+        ])?.strong,
+      ).toBe(true);
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

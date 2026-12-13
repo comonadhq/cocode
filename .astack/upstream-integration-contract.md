@@ -1745,3 +1745,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52027] Find worktree repositories typed without accents.
 
 [criterion:SYNC-FIX-51520] Use the scoped checkout name in project settings.
+
+[criterion:SYNC-FIX-53398] Match exact worktree cleanup titles in search.
