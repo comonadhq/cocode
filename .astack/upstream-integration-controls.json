@@ -398,7 +398,8 @@
     "apps/web/src/components/ui/tooltip.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestStackLayerContent.browser.test.tsx",
     "apps/web/src/components/chat/ThreadDetailsIssueRows.browser.test.tsx",
-    "apps/web/src/components/files/PreviewImageContent.browser.test.tsx"
+    "apps/web/src/components/files/PreviewImageContent.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts"
   ],
   "links": [
     {
@@ -2417,6 +2418,10 @@
     {
       "criterion": "SYNC-FIX-54118",
       "controls": ["sync-fix-54118"]
+    },
+    {
+      "criterion": "SYNC-FIX-39930",
+      "controls": ["sync-fix-39930"]
     }
   ]
 }

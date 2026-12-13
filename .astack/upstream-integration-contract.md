@@ -761,3 +761,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54072] Match the direction of linked issue titles.
 
 [criterion:SYNC-FIX-54118] Cancel unfinished image downloads when previews close.
+
+[criterion:SYNC-FIX-39930] Resume Antigravity after a runtime restart.
