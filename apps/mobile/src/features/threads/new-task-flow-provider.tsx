@@ -54,6 +54,7 @@ import {
   isNewTaskDraftKey,
   removeComposerDraftAttachment,
   replaceComposerDraftAttachments,
+  newWorktreeBase,
   retargetNewTaskDraft,
   setComposerDraftText,
   setStickyComposerModelSelection,
@@ -79,7 +80,7 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import { type VcsRef } from "@cocode/client-runtime/state/vcs";
+import { readRefExists, type VcsRef } from "@cocode/client-runtime/state/vcs";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,
@@ -613,14 +614,39 @@ export function NewTaskFlowProvider(
       projects.filter((project) => project.environmentId === environmentId),
       selectedProject,
     );
+    const draftKey = match
+      ? carryDraftContentTo(match, {
+          keepPullRequestWorkspace: isSameRepository(match, selectedProject),
+          keepWorktreeBase: true,
+        })
+      : readFlow().draftKey;
     updateFlow({
-      draftKey: match
-        ? carryDraftContentTo(match, {
-            keepPullRequestWorkspace: isSameRepository(match, selectedProject),
-          })
-        : readFlow().draftKey,
+      draftKey,
       environmentId,
       projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
+    });
+    const base =
+      match && draftKey !== null
+        ? newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection)
+        : null;
+    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
+    void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
+      environmentId: match.environmentId,
+      cwd: match.workspaceRoot,
+      name: base,
+    }).then((exists) => {
+      const { project, workspaceSelection } = getComposerDraftSnapshot(draftKey);
+      if (
+        exists !== false ||
+        workspaceSelection === undefined ||
+        project?.environmentId !== match.environmentId ||
+        project.projectId !== match.id ||
+        newWorktreeBase(workspaceSelection) !== base
+      )
+        return;
+      updateComposerDraftSettings(draftKey, {
+        workspaceSelection: { ...workspaceSelection, branch: null },
+      });
     });
   };
 

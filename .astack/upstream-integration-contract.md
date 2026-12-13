@@ -1723,3 +1723,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53004] Keep unrelated host changes out of the open thread.
 
 [criterion:SYNC-FIX-53774] Show the instance name while a provider starts.
+
+[criterion:SYNC-FIX-52182] Keep a new worktree base across a change of machine.

@@ -34,7 +34,7 @@ import {
   refreshVcsBranch,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
-import { followStreamInEnvironment } from "./runtime.ts";
+import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
   invalidateCachedVcsRefs,
@@ -426,3 +426,37 @@ export * from "./gitActions.ts";
 export * from "./vcsAction.ts";
 export * from "./vcsRef.ts";
 export * from "./vcsStatusRevalidation.ts";
+
+export async function readRefExists<E>(
+  registry: AtomRegistry.AtomRegistry,
+  readRefs: AtomCommand<
+    { readonly environmentId: EnvironmentId; readonly input: VcsListRefsInput },
+    VcsListRefsResult,
+    E
+  >,
+  target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
+): Promise<boolean | null> {
+  const signal = AbortSignal.timeout(5_000);
+  let cursor: number | undefined;
+  do {
+    const page = await runAtomCommand(
+      registry,
+      readRefs,
+      {
+        environmentId: target.environmentId,
+        input: {
+          cwd: target.cwd,
+          query: target.name.slice(0, 256),
+          includeMatchingRemoteRefs: true,
+          refresh: cursor === undefined,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+      },
+      { signal, reportFailure: false },
+    );
+    if (page._tag !== "Success") return null;
+    if (page.value.refs.some((ref) => ref.name === target.name)) return true;
+    cursor = page.value.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return false;
+}

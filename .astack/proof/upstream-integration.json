@@ -8486,6 +8486,10 @@
     {
       "path": "packages/client-runtime/src/state/threadExecution.test.ts",
       "obligation": "SYNC-FIX-53774"
+    },
+    {
+      "path": "packages/client-runtime/src/state/vcs.ts",
+      "obligation": "SYNC-FIX-52182"
     }
   ],
   "domain": {
@@ -9393,7 +9397,8 @@
         "SYNC-FIX-52773",
         "SYNC-FIX-53973",
         "SYNC-FIX-53004",
-        "SYNC-FIX-53774"
+        "SYNC-FIX-53774",
+        "SYNC-FIX-52182"
       ]
     }
   },

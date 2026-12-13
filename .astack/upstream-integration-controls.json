@@ -645,7 +645,8 @@
     "apps/web/src/components/chat/useComposerSelection.browser.test.tsx",
     "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
     "apps/mobile/src/state/peerLinks.test.tsx",
-    "packages/client-runtime/src/state/threadExecution.test.ts"
+    "packages/client-runtime/src/state/threadExecution.test.ts",
+    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx"
   ],
   "links": [
     {
@@ -4774,6 +4775,18 @@
     {
       "criterion": "SYNC-FIX-53774",
       "controls": ["sync-fix-53774"]
+    },
+    {
+      "criterion": "SYNC-FIX-52182",
+      "controls": [
+        "int-draft-selected-models",
+        "compat-draft-model",
+        "sync-fix-52182",
+        "sync-fix-52182-fallback",
+        "sync-fix-52182-auto",
+        "sync-fix-52182-balanced",
+        "sync-fix-52182-mobile"
+      ]
     }
   ]
 }
