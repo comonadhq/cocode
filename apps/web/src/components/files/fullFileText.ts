@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { createLegacyTextEncodingDetector } from "@cocode/shared/filePreview";
 import { splitMarkdown, type SplitMarkdown } from "@cocode/shared/markdownChunks";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -32,6 +33,46 @@ function countNewlines(text: string): number {
 const tooLarge = (file: Downloaded) =>
   file.lines > RENDERED_MAX_LINES || file.text.length > FULL_TEXT_MAX_BYTES;
 
+function decodeLegacy(chunks: ReadonlyArray<Uint8Array>): string | null {
+  const strict = (encoding: string) => {
+    const decoder = new TextDecoder(encoding, { fatal: true });
+    try {
+      const text = chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("");
+      return text + decoder.decode();
+    } catch {
+      return null;
+    }
+  };
+  if (strict("utf-8") !== null) return null;
+  const detector = createLegacyTextEncodingDetector();
+  for (const chunk of chunks) detector.push(chunk);
+  return strict(detector.encoding());
+}
+
+const decodeText = <E, R>(bytes: Stream.Stream<Uint8Array, E, R>) =>
+  Stream.suspend(() => {
+    const chunks: Array<Uint8Array> = [];
+    let length = 0;
+    let replaced = false;
+    return bytes.pipe(
+      Stream.tap((chunk) =>
+        Effect.sync(() => {
+          length += chunk.byteLength;
+          if (length <= FULL_TEXT_MAX_BYTES) chunks.push(chunk);
+          else chunks.length = 0;
+        }),
+      ),
+      Stream.decodeText,
+      Stream.tap((text) => Effect.sync(() => (replaced ||= text.includes("\uFFFD")))),
+      Stream.concat(
+        Stream.suspend(() => {
+          const whole = replaced && chunks.length ? decodeLegacy(chunks) : null;
+          return whole === null ? Stream.empty : Stream.make({ whole });
+        }),
+      ),
+    );
+  });
+
 /** A file's text so far, at most once per interval, ending at its whole text or past a cap. */
 export const downloadText = (src: string) =>
   HttpClient.get(src).pipe(
@@ -39,11 +80,13 @@ export const downloadText = (src: string) =>
     Effect.map((response) => response.stream),
     Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
     Stream.unwrap,
-    // Drops a leading BOM, as the 1 MB preview read does.
-    Stream.decodeText,
+    decodeText,
     Stream.scan(
       (): Downloaded => ({ text: "", lines: 1 }),
-      (file, chunk) => ({ text: file.text + chunk, lines: file.lines + countNewlines(chunk) }),
+      (file, part) =>
+        typeof part === "string"
+          ? { text: file.text + part, lines: file.lines + countNewlines(part) }
+          : { text: part.whole, lines: 1 + countNewlines(part.whole) },
     ),
     Stream.takeUntil(tooLarge),
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, SWAP_INTERVAL),

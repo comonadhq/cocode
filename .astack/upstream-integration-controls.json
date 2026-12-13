@@ -482,7 +482,8 @@
     "apps/mobile/src/lib/modelOptions.test.ts",
     "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
     "apps/web/src/components/files/imageDecode.browser.test.ts",
-    "apps/web/src/components/files/office/word-glyphs.browser.test.ts"
+    "apps/web/src/components/files/office/word-glyphs.browser.test.ts",
+    "apps/web/src/components/files/fullFileText.test.ts"
   ],
   "links": [
     {
@@ -3404,6 +3405,10 @@
     {
       "criterion": "SYNC-FIX-52101",
       "controls": ["sync-fix-52101"]
+    },
+    {
+      "criterion": "SYNC-FIX-52236",
+      "controls": ["sync-fix-52236"]
     }
   ]
 }
