@@ -10,6 +10,8 @@ import {
 import {
   COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
+  COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX,
+  COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
 } from "@cocode/contracts";
@@ -277,10 +279,13 @@ export function previewAnnotationContextRecord(
   annotation: PreviewAnnotationPayload,
   options?: { screenshotContextId?: string | undefined },
 ): PreviewAnnotationContextRecord {
-  const targets = annotation.elements.flatMap((target) => {
+  const targets = [];
+  for (const target of annotation.elements) {
     const element = normalizeElementContextSelection(target.element);
-    return element ? [{ id: target.id, element }] : [];
-  });
+    if (element) targets.push({ id: target.id, element });
+    if (targets.length === COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX) break;
+  }
+  const styleChanges = annotation.styleChanges.slice(0, COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX);
   return {
     version: 1,
     contextId: previewAnnotationContextId(annotation.id),
@@ -297,7 +302,7 @@ export function previewAnnotationContextRecord(
       COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
     ),
     targetSummary: previewAnnotationTargetSummary(annotation),
-    styleChanges: annotation.styleChanges.map((change) =>
+    styleChanges: styleChanges.map((change) =>
       truncateString(
         `${change.property}: ${change.previousValue || "(unset)"} → ${change.value}`,
         COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
@@ -309,7 +314,7 @@ export function previewAnnotationContextRecord(
           elementIds: targets.map((target) => target.id),
         }
       : {}),
-    styleChangeDetails: annotation.styleChanges.map((change) => ({
+    styleChangeDetails: styleChanges.map((change) => ({
       ...change,
       previousValue: truncateString(
         change.previousValue,

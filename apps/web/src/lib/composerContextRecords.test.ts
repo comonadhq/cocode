@@ -223,6 +223,31 @@ describe("composerContextRecords", () => {
     expect(decodeMessageContext({ version: 1, records: [record] }).records).toEqual([record]);
   });
 
+  it("[control:sync-fix-50553] keeps an annotation with more selected elements and style changes than a record holds", () => {
+    const elements = Array.from({ length: 60 }, (_, index) => ({
+      ...requirePresent(annotation.elements[0]),
+      id: `el_${index}`,
+    }));
+    const styleChanges = elements.flatMap((target) =>
+      ["font-size", "color", "padding", "margin"].map((property) => ({
+        targetId: target.id,
+        selector: "#pay",
+        property,
+        previousValue: "",
+        value: "1px",
+      })),
+    );
+    const record = previewAnnotationContextRecord({ ...annotation, elements, styleChanges });
+
+    expect(decodeMessageContext({ version: 1, records: [record] }).records).toEqual([record]);
+    expect(record.targetSummary).toBe("60 selected elements");
+    expect(record.elements).toHaveLength(50);
+    expect(record.styleChanges).toHaveLength(200);
+    expect(record.styleChangeDetails).toEqual(styleChanges.slice(0, 200));
+    expect(record.elementIds).toHaveLength(50);
+    expect(record.elementIds?.[49]).toBe("el_49");
+  });
+
   it("clamps oversized review and terminal selections so the records still encode", () => {
     const filePath = "x".repeat(2_045) + ".ts";
     const sectionId = `pull-request-guide:${filePath}`;

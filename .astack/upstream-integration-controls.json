@@ -4126,6 +4126,10 @@
     {
       "criterion": "SYNC-FIX-50400",
       "controls": ["int-reply-utf16-boundary", "sync-fix-50400"]
+    },
+    {
+      "criterion": "SYNC-FIX-50553",
+      "controls": ["sync-fix-50553"]
     }
   ]
 }
