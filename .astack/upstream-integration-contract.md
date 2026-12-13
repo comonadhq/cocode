@@ -655,3 +655,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50019] Preserve code indentation in shared prompt links.
 
 [criterion:SYNC-QUOTE-EDITOR] Wait for the file selection anchor before extending a quote.
+
+[criterion:SYNC-FIX-49907] Release comment drafts when a reload removes their line.

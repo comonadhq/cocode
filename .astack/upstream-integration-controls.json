@@ -2156,6 +2156,10 @@
     {
       "criterion": "SYNC-QUOTE-EDITOR",
       "controls": ["sync-quote-dismissal"]
+    },
+    {
+      "criterion": "SYNC-FIX-49907",
+      "controls": ["sync-fix-49907"]
     }
   ]
 }
