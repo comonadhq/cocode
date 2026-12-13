@@ -41,6 +41,7 @@ class FakeText {
 
 class FakeElement {
   readonly nodeType = ELEMENT_NODE;
+  nextSibling: FakeElement | FakeText | null = null;
   checked = false;
   readonly childNodes: Array<FakeElement | FakeText> = [];
   readonly classList = {
@@ -66,6 +67,11 @@ class FakeElement {
   }
 
   append(...children: Array<FakeElement | FakeText>): this {
+    const previous = this.childNodes.at(-1);
+    if (previous instanceof FakeElement) previous.nextSibling = children[0] ?? null;
+    children.forEach((child, index) => {
+      if (child instanceof FakeElement) child.nextSibling = children[index + 1] ?? null;
+    });
     this.childNodes.push(...children);
     return this;
   }
@@ -183,6 +189,20 @@ describe("serializeRenderedMarkdownFragment", () => {
       }
     },
   );
+  it("[control:sync-fix-52880] keeps a copied bare URL separate from a following wildcard", () => {
+    const url = "https://example.com/api/";
+    const anchor = new FakeElement("A", [], { href: url }).append(new FakeText(url));
+    const container = new FakeElement("DIV").append(
+      new FakeText("CORS allows "),
+      anchor,
+      new FakeText("* only"),
+    );
+
+    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+    expect(elementsOf(paragraph)[0]?.properties.href).toBe(url);
+    expect(textOf(paragraph)).toBe(`CORS allows ${url}* only`);
+  });
+
   it("keeps a multi-line code selection plain instead of inline-wrapping it", () => {
     const code = new FakeElement("CODE").append(new FakeText("first line\nsecond line"));
     const container = new FakeElement("DIV").append(code);

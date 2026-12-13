@@ -419,6 +419,15 @@ function serializeAnchor(anchor: Element, inTableCell: boolean): string {
   if (!label) return "";
   // The label arrives escaped; a bare address goes out as shown, since GFM links it again.
   const shown = label.replace(ESCAPED_PUNCTUATION, "$1");
+  if (shown === href && /^https?:/i.test(href)) {
+    let next = anchor.nextSibling;
+    while (next && (next.nodeType === Node.COMMENT_NODE || next.nodeType === Node.TEXT_NODE)) {
+      const token = serializeNode(next, inTableCell);
+      if (token.startsWith("\\")) return markdownAnchor(label, href, inTableCell);
+      if (token) break;
+      next = next.nextSibling;
+    }
+  }
   if (shown === href) return escapeTablePipes(href, inTableCell);
   // GFM autolinks a bare address only when it fits this shape.
   if (href === `mailto:${shown}` && /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?<=[a-zA-Z])$/.test(shown))

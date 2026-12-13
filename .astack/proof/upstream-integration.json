@@ -5730,7 +5730,8 @@
         "SYNC-FIX-54109",
         "SYNC-FIX-54147",
         "SYNC-STYLED-SPACE",
-        "SYNC-FIX-50458"
+        "SYNC-FIX-50458",
+        "SYNC-FIX-52880"
       ]
     }
   },
