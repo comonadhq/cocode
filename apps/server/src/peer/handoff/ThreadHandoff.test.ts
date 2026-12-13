@@ -518,7 +518,9 @@ const idle = (orchestrator: Orchestrator.OrchestratorV2["Service"], id: ThreadId
     (projection) =>
       projection.runs.length > 0 &&
       projection.runs.every(
-        (run) => !["queued", "starting", "running", "waiting", "preparing"].includes(run.status),
+        (run) =>
+          !["queued", "starting", "running", "waiting", "preparing"].includes(run.status) &&
+          (run.status !== "completed" || run.checkpointId !== null),
       ),
   );
 
@@ -633,6 +635,7 @@ it.live.each([
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");
+        expect(there.runs.at(-1)?.checkpointId).toEqual(expect.any(String));
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );
