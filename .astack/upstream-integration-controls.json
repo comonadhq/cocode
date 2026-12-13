@@ -3575,6 +3575,10 @@
     {
       "criterion": "SYNC-FIX-51212",
       "controls": ["sync-fix-51212", "sync-fix-51212-probe", "selected-latin-names"]
+    },
+    {
+      "criterion": "SYNC-FIX-51493",
+      "controls": ["sync-fix-51493"]
     }
   ]
 }
