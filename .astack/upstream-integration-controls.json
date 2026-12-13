@@ -2084,6 +2084,10 @@
         "sync-fix-50743",
         "int-uncaptured-submodule-preserved"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50235",
+      "controls": ["sync-fix-50235"]
     }
   ]
 }
