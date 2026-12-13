@@ -7746,6 +7746,14 @@
     {
       "path": "apps/web/src/components/settings/environmentsMap.logic.ts",
       "obligation": "SYNC-FIX-52392"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.test.ts",
+      "obligation": "SYNC-FIX-50719"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.ts",
+      "obligation": "SYNC-FIX-50719"
     }
   ],
   "domain": {
@@ -8554,7 +8562,8 @@
         "SYNC-FIX-52654",
         "SYNC-FIX-50717",
         "SYNC-FIX-51977",
-        "SYNC-FIX-52392"
+        "SYNC-FIX-52392",
+        "SYNC-FIX-50719"
       ]
     }
   },
