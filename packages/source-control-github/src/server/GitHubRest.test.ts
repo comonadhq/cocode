@@ -10,7 +10,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -368,6 +370,50 @@ describe("GitHubRest", () => {
         Effect.provide(layer.pipe(Layer.provideMerge(FeatureFlags.layerTest()))),
         Effect.provideService(HostProcess.Environment, {}),
       );
+    }),
+  );
+
+  it.effect("[control:sync-fix-49935-socket] only GitHub requests wait for socket discovery", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const events: string[] = [];
+      const host = TestSourceControlHost.layer({
+        process: {
+          run: () =>
+            Effect.gen(function* () {
+              events.push("read");
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              events.push("configured");
+              return TestSourceControlHost.processOutput("");
+            }),
+        },
+      });
+      const fallback = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          events.push("request");
+          return Effect.succeed(HttpClientResponse.fromWeb(request, json({ login: "user" })));
+        }),
+      );
+      const app = Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient;
+        events.push("ready");
+        return yield* Effect.all(
+          [client.get("https://example.test/first"), client.get("https://example.test/second")],
+          { concurrency: "unbounded" },
+        );
+      }).pipe(
+        Effect.provide(GitHubHttpClient.layer.pipe(Layer.provide(Layer.merge(host, fallback)))),
+      );
+      const service = yield* app.pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust(0);
+      expect(events.toSorted()).toEqual(["read", "ready"]);
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(service)).map((response) => response.status)).toEqual([200, 200]);
+      expect(events.slice(2)).toEqual(["configured", "request", "request"]);
     }),
   );
 

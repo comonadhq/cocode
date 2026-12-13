@@ -5947,6 +5947,10 @@
     {
       "criterion": "SYNC-FIX-48483-WAKE",
       "controls": ["sync-fix-48483-wake"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-SOCKET",
+      "controls": ["sync-fix-49935-socket"]
     }
   ]
 }

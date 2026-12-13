@@ -9926,6 +9926,10 @@
     {
       "path": "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
       "obligation": "SYNC-FIX-48483-WAKE"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubHttpClient.ts",
+      "obligation": "SYNC-FIX-49935-SOCKET"
     }
   ],
   "domain": {
@@ -11049,7 +11053,8 @@
         "SYNC-FIX-48490",
         "SYNC-FIX-50503",
         "SYNC-FIX-48474",
-        "SYNC-FIX-48483-WAKE"
+        "SYNC-FIX-48483-WAKE",
+        "SYNC-FIX-49935-SOCKET"
       ]
     }
   },
