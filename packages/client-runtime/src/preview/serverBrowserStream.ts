@@ -118,6 +118,28 @@ export interface PreviewStreamFileChooser {
   readonly credentials: boolean;
 }
 
+export type PreviewFilePrompt = {
+  readonly chooser: PreviewStreamFileChooser;
+  readonly busy: boolean;
+} | null;
+
+export async function answerPreviewFileChooser(
+  prompt: PreviewFilePrompt,
+  update: (change: (current: PreviewFilePrompt) => PreviewFilePrompt) => void,
+  upload: (chooser: PreviewStreamFileChooser) => Promise<void>,
+): Promise<void> {
+  if (!prompt || prompt.busy) return;
+  const pending = { ...prompt, busy: true };
+  update((current) => (current === prompt ? pending : current));
+  try {
+    await upload(prompt.chooser);
+  } catch (cause) {
+    update((current) => (current === pending ? prompt : current));
+    throw cause;
+  }
+  update((current) => (current === pending ? null : current));
+}
+
 const previewStreamUploadUrl = (
   target: Pick<PreviewStreamTarget, "access" | "threadId" | "tabId">,
   chooser: string,

@@ -7,6 +7,8 @@ import {
   previewStreamHostSetupMessage,
   type PreviewStreamControl,
   type PreviewStreamDownload,
+  answerPreviewFileChooser,
+  type PreviewFilePrompt,
   type PreviewStreamFileChooser,
   type PreviewStreamInput,
   type PreviewStreamSelectMenu,
@@ -259,12 +261,11 @@ function PreviewStreamDocumentView({
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
   const [promptText, setPromptText] = useState("");
   const [password, setPassword] = useState("");
-  const [fileChooser, setFileChooser] = useState<PreviewStreamFileChooser | null>(null);
+  const [filePrompt, setFilePrompt] = useState<PreviewFilePrompt>(null);
   const answerFileChooser = (pick: boolean) => {
-    const chooser = fileChooser;
-    if (!chooser) return;
-    setFileChooser(null);
-    void sendFilesToPage(chooser, pick).catch((cause: unknown) =>
+    void answerPreviewFileChooser(filePrompt, setFilePrompt, (chooser) =>
+      sendFilesToPage(chooser, pick),
+    ).catch((cause: unknown) =>
       Dialog.alert(
         "Could not send the files to the page",
         cause instanceof Error ? cause.message : undefined,
@@ -297,7 +298,7 @@ function PreviewStreamDocumentView({
     webView.current?.injectJavaScript("window.CoCodePreviewStream?.stop(); true;");
     onStreamingChange?.(false);
     setControl(null);
-    setFileChooser(null);
+    setFilePrompt(null);
     setSelectMenu(null);
     onControl?.(null);
     setError(message);
@@ -420,7 +421,7 @@ function PreviewStreamDocumentView({
                 offerDownload(message);
                 return;
               case "fileChooser":
-                setFileChooser(message.chooser);
+                setFilePrompt(message.chooser ? { chooser: message.chooser, busy: false } : null);
                 return;
               case "selectMenu":
                 setSelectMenu(message.menu);
@@ -452,16 +453,22 @@ function PreviewStreamDocumentView({
           </View>
         ) : null}
       </View>
-      {!compact && fileChooser && control?.controller === "you" ? (
+      {!compact && filePrompt && control?.controller === "you" ? (
         <View className="absolute inset-x-3 top-16 gap-3 rounded-xl border border-secondary-border bg-secondary p-4">
           <AppText className="text-sm text-secondary-foreground">
-            The page asks for {fileChooser.multiple ? "files" : "a file"}.
+            The page asks for {filePrompt.chooser.multiple ? "files" : "a file"}.
           </AppText>
           <View className="flex-row justify-end gap-3">
-            <Button label="Cancel" tone="text" onPress={() => answerFileChooser(false)} />
             <Button
-              label={`Choose ${fileChooser.multiple ? "files" : "file"}`}
+              label="Cancel"
+              tone="text"
+              disabled={filePrompt.busy}
+              onPress={() => answerFileChooser(false)}
+            />
+            <Button
+              label={`Choose ${filePrompt.chooser.multiple ? "files" : "file"}`}
               tone="secondary"
+              disabled={filePrompt.busy}
               onPress={() => answerFileChooser(true)}
             />
           </View>

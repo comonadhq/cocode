@@ -6,7 +6,8 @@ import {
   type PreviewStreamClient,
   type PreviewStreamControl,
   type PreviewStreamDownload,
-  type PreviewStreamFileChooser,
+  answerPreviewFileChooser,
+  type PreviewFilePrompt,
   uploadPreviewStreamFiles,
   type PreviewStreamInput,
   type PreviewStreamMouseButton,
@@ -188,15 +189,14 @@ export function ServerBrowserSurface(props: {
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const [promptText, setPromptText] = useState("");
   const [password, setPassword] = useState("");
-  const [fileChooser, setFileChooser] = useState<PreviewStreamFileChooser | null>(null);
+  const [filePrompt, setFilePrompt] = useState<PreviewFilePrompt>(null);
   const [agentCursor, setAgentCursor] = useState<AgentCursorPlacement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectMenu, setSelectMenu] = useState<PreviewStreamSelectMenu | null>(null);
   const answerFileChooser = (files: ReadonlyArray<File>) => {
-    const chooser = fileChooser;
-    if (!chooser) return;
-    setFileChooser(null);
-    void uploadPreviewStreamFiles(chooser, files).catch((cause: unknown) =>
+    void answerPreviewFileChooser(filePrompt, setFilePrompt, (chooser) =>
+      uploadPreviewStreamFiles(chooser, files),
+    ).catch((cause: unknown) =>
       toastManager.add({
         type: "error",
         title: "Could not send the files to the page",
@@ -424,7 +424,7 @@ export function ServerBrowserSurface(props: {
         onClipboard: (text) => void copyPageText(text),
         onDownload: offerDownload,
         onPopup: popupOpened,
-        onFileChooser: setFileChooser,
+        onFileChooser: (chooser) => setFilePrompt(chooser ? { chooser, busy: false } : null),
         onSelectMenu: setSelectMenu,
         onViewport: (viewport) => {
           viewportRef.current = viewport;
@@ -462,7 +462,7 @@ export function ServerBrowserSurface(props: {
               }, NO_FRAME_TIMEOUT_MS);
             return;
           }
-          setFileChooser(null);
+          setFilePrompt(null);
           controlRef.current = null;
           setControl(null);
           controlChanged(null);
@@ -902,21 +902,21 @@ export function ServerBrowserSurface(props: {
             </p>
           </div>
         ) : null}
-        {fileChooser && control?.controller === "you" ? (
+        {filePrompt && control?.controller === "you" ? (
           <div
             className="absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg"
             role="dialog"
             aria-label="Choose files for the page"
           >
             <p className="text-sm">
-              The page asks for {fileChooser.multiple ? "files" : "a file"}.
+              The page asks for {filePrompt.chooser.multiple ? "files" : "a file"}.
             </p>
             <input
               ref={fileInputRef}
               type="file"
               className="hidden"
-              multiple={fileChooser.multiple}
-              accept={fileChooser.accept}
+              multiple={filePrompt.chooser.multiple}
+              accept={filePrompt.chooser.accept}
               onChange={(event) => {
                 const files = [...(event.currentTarget.files ?? [])];
                 event.currentTarget.value = "";
@@ -924,11 +924,20 @@ export function ServerBrowserSurface(props: {
               }}
             />
             <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => answerFileChooser([])}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={filePrompt.busy}
+                onClick={() => answerFileChooser([])}
+              >
                 Cancel
               </Button>
-              <Button size="sm" onClick={() => fileInputRef.current?.click()}>
-                Choose {fileChooser.multiple ? "files" : "file"}
+              <Button
+                size="sm"
+                disabled={filePrompt.busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Choose {filePrompt.chooser.multiple ? "files" : "file"}
               </Button>
             </div>
           </div>

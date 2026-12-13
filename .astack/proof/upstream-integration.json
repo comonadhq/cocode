@@ -7590,6 +7590,22 @@
     {
       "path": "apps/web/src/components/preview/openPreviewSession.ts",
       "obligation": "SYNC-FIX-51333"
+    },
+    {
+      "path": "apps/mobile/src/features/browser/PreviewStreamWebView.tsx",
+      "obligation": "SYNC-FIX-51341"
+    },
+    {
+      "path": "apps/web/src/browser/ServerBrowserSurface.tsx",
+      "obligation": "SYNC-FIX-51341"
+    },
+    {
+      "path": "packages/client-runtime/src/preview/serverBrowserStream.test.ts",
+      "obligation": "SYNC-FIX-51341"
+    },
+    {
+      "path": "packages/client-runtime/src/preview/serverBrowserStream.ts",
+      "obligation": "SYNC-FIX-51341"
     }
   ],
   "domain": {
@@ -8379,7 +8395,8 @@
         "SYNC-FIX-50478",
         "SYNC-FIX-52434",
         "SYNC-FIX-53149",
-        "SYNC-FIX-51333"
+        "SYNC-FIX-51333",
+        "SYNC-FIX-51341"
       ]
     }
   },

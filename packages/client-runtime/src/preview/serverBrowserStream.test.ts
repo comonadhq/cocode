@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createPreviewStreamClient, type PreviewStreamControl } from "./serverBrowserStream.ts";
+import {
+  answerPreviewFileChooser,
+  type PreviewFilePrompt,
+  createPreviewStreamClient,
+  type PreviewStreamControl,
+} from "./serverBrowserStream.ts";
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
@@ -40,6 +45,36 @@ const target = {
   maxWidth: 800,
   maxHeight: 600,
 };
+
+it("[control:sync-fix-51341] keeps a rejected file prompt available and ignores late replies to older prompts", async () => {
+  const chooser = { multiple: false, accept: ".csv", uploadUrl: "/files", credentials: false };
+  const first = { chooser, busy: false };
+  let prompt: PreviewFilePrompt = first;
+  const update = (change: (current: PreviewFilePrompt) => PreviewFilePrompt) => {
+    prompt = change(prompt);
+  };
+  const send = Promise.withResolvers<void>();
+  const submission = answerPreviewFileChooser(prompt, update, () => send.promise);
+  expect(prompt).toEqual({ chooser, busy: true });
+  const duplicate = vi.fn(async () => {});
+  await answerPreviewFileChooser(prompt, update, duplicate);
+  expect(duplicate).not.toHaveBeenCalled();
+  const failure = new Error("Too large");
+  send.reject(failure);
+  await expect(submission).rejects.toBe(failure);
+  expect(prompt).toBe(first);
+  await answerPreviewFileChooser(prompt, update, async () => {});
+  expect(prompt).toBeNull();
+
+  prompt = first;
+  const pending = Promise.withResolvers<void>();
+  const previous = answerPreviewFileChooser(prompt, update, () => pending.promise);
+  const replacement = { chooser: { ...chooser, uploadUrl: "/next" }, busy: false };
+  prompt = replacement;
+  pending.resolve();
+  await previous;
+  expect(prompt).toBe(replacement);
+});
 
 describe("preview stream control", () => {
   beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));

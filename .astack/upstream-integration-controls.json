@@ -571,7 +571,8 @@
     "apps/web/src/components/diffs/DiffFileTree.browser.test.tsx",
     "apps/web/src/lib/composerContextRecords.test.ts",
     "apps/web/src/components/preview/closePreviewSession.test.ts",
-    "apps/web/src/components/preview/openPreviewSession.test.ts"
+    "apps/web/src/components/preview/openPreviewSession.test.ts",
+    "packages/client-runtime/src/preview/serverBrowserStream.test.ts"
   ],
   "links": [
     {
@@ -4164,6 +4165,10 @@
     {
       "criterion": "SYNC-FIX-51333",
       "controls": ["sync-fix-51333", "b03-web-open-profile"]
+    },
+    {
+      "criterion": "SYNC-FIX-51341",
+      "controls": ["sync-fix-51341"]
     }
   ]
 }
