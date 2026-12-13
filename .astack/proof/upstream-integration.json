@@ -6118,6 +6118,14 @@
     {
       "path": "apps/web/src/components/diffs/commentSubmitShortcut.ts",
       "obligation": "SYNC-FIX-49976"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
+      "obligation": "SYNC-FIX-52965"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowInbox.tsx",
+      "obligation": "SYNC-FIX-52965"
     }
   ],
   "domain": {
@@ -6557,7 +6565,8 @@
         "SYNC-FIX-53373",
         "SYNC-FIX-54027",
         "SYNC-FIX-52597",
-        "SYNC-FIX-49976"
+        "SYNC-FIX-49976",
+        "SYNC-FIX-52965"
       ]
     }
   },

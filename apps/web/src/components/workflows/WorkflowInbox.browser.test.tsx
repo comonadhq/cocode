@@ -200,7 +200,7 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
-  it("answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
+  it("[control:sync-fix-52965] answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
     setup();
     await using _ = await desktop();
     state.snapshot = {
@@ -233,13 +233,23 @@ describe("WorkflowInbox", () => {
     expect(state.commands).toEqual([]);
     await expect.element(screen.getByText("Answer Bug? Press", { exact: false })).toBeVisible();
 
-    await userEvent.keyboard("{Enter}");
+    const reason = screen.getByRole("textbox", { name: /Reason for/ });
+    await reason.click();
+    for (const modified of [
+      "{Control>}{Alt>}{Enter}{/Alt}{/Control}",
+      "{Control>}{Shift>}{Enter}{/Shift}{/Control}",
+    ]) {
+      await userEvent.keyboard(modified);
+      expect(state.commands).toEqual([]);
+    }
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await expect
       .element(screen.getByText("This question is no longer open", { exact: false }))
       .toBeVisible();
     expect(selectedRow()).toContain("#1 Crash");
 
     state.fail = null;
+    await screen.getByText("a: bug or intended?").click();
     await userEvent.keyboard("1");
     await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("b: bug or intended?")).toBeVisible();
