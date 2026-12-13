@@ -1343,3 +1343,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54174] Distinguish multiple choice questions and omit repeated headings.
 
 [criterion:SYNC-FIX-52326] Apply the selected font to semibold labels.
+
+[criterion:SYNC-FIX-49867] Serialize project folder scans across roots.
