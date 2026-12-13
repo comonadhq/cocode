@@ -8662,6 +8662,10 @@
     {
       "path": "apps/server/src/cli/triage.ts",
       "obligation": "SYNC-FIX-49940"
+    },
+    {
+      "path": "apps/server/src/bin.ts",
+      "obligation": "SYNC-FIX-49813"
     }
   ],
   "domain": {
@@ -9601,7 +9605,8 @@
         "SYNC-FIX-52512",
         "SYNC-FIX-52399",
         "SYNC-FIX-53073",
-        "SYNC-FIX-49940"
+        "SYNC-FIX-49940",
+        "SYNC-FIX-49813"
       ]
     }
   },

@@ -4943,6 +4943,10 @@
     {
       "criterion": "SYNC-FIX-49940",
       "controls": ["sync-fix-49940"]
+    },
+    {
+      "criterion": "SYNC-FIX-49813",
+      "controls": ["sync-fix-49813"]
     }
   ]
 }
