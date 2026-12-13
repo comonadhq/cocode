@@ -1,3 +1,6 @@
+import type { PullRequestLabelCandidate } from "@cocode/contracts";
+import { foldSearchText } from "@cocode/shared/path";
+
 /** Picks that differ from the host, keyed by candidate. Nothing is sent until the picker closes. */
 export type SelectionDraft<T> = ReadonlyMap<
   string,
@@ -40,4 +43,14 @@ export function selectionChanges<T>(
     (selected ? add : remove).push(item);
   }
   return { add, remove };
+}
+
+export function matchingPullRequestLabels<
+  T extends Pick<PullRequestLabelCandidate, "name" | "description">,
+>(labels: ReadonlyArray<T>, query: string): ReadonlyArray<T> {
+  const needle = foldSearchText(query.trim());
+  if (needle.length === 0) return labels;
+  return labels.filter((label) =>
+    foldSearchText(`${label.name} ${label.description ?? ""}`).includes(needle),
+  );
 }

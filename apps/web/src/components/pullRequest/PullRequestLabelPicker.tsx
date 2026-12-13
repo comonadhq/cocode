@@ -1,3 +1,4 @@
+import { matchingPullRequestLabels } from "@cocode/client-runtime/pull-request-selection";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId, PullRequestLabelCandidate, PullRequestRef } from "@cocode/contracts";
 import { CheckIcon, TagIcon } from "lucide-react";
@@ -11,15 +12,6 @@ import { toastManager } from "../ui/toast";
 import { PullRequestCandidatePicker } from "./PullRequestCandidatePicker";
 import { readableFailure } from "./pullRequestDetail.logic";
 import { pullRequestLabelColor } from "./pullRequestList.logic";
-
-function matches(candidate: PullRequestLabelCandidate, query: string): boolean {
-  if (query.length === 0) return true;
-  const needle = query.toLowerCase();
-  return (
-    candidate.name.toLowerCase().includes(needle) ||
-    (candidate.description ?? "").toLowerCase().includes(needle)
-  );
-}
 
 export function PullRequestLabelPicker({
   environmentId,
@@ -40,9 +32,7 @@ export function PullRequestLabelPicker({
     reportFailure: false,
   });
 
-  const candidates = (candidatesQuery.data?.candidates ?? []).filter((entry) =>
-    matches(entry, query),
-  );
+  const candidates = matchingPullRequestLabels(candidatesQuery.data?.candidates ?? [], query);
 
   const toggle = async (candidate: PullRequestLabelCandidate) => {
     const result = await setLabels({

@@ -6270,6 +6270,26 @@
     {
       "path": "apps/mobile/src/features/issues/IssueFilterSearchScreen.tsx",
       "obligation": "SYNC-FIX-51661"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestLabelsScreen.tsx",
+      "obligation": "SYNC-FIX-51927"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestLabelPicker.browser.test.tsx",
+      "obligation": "SYNC-FIX-51927"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestLabelPicker.tsx",
+      "obligation": "SYNC-FIX-51927"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestSelection.test.ts",
+      "obligation": "SYNC-FIX-51927"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestSelection.ts",
+      "obligation": "SYNC-FIX-51927"
     }
   ],
   "domain": {
@@ -6756,7 +6776,8 @@
         "SYNC-FIX-50393",
         "SYNC-FIX-51088",
         "SYNC-FIX-51509",
-        "SYNC-FIX-51661"
+        "SYNC-FIX-51661",
+        "SYNC-FIX-51927"
       ]
     }
   },
