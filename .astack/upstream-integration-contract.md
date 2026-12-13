@@ -1077,3 +1077,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53840] Keep ignored files when rollback recreates a checkout.
 
 [criterion:SYNC-FIX-48575] Load the schedule editor only in settings.
+
+[criterion:SYNC-FIX-49476] Load the snooze calendar only when the dialog opens.

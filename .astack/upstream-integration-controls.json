@@ -465,7 +465,8 @@
     "packages/contracts/src/orchestrationV2.test.ts",
     "apps/server/src/orchestration-v2/ThreadFind.test.ts",
     "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts",
-    "apps/web/src/hooks/useThreadActions.undo.test.ts"
+    "apps/web/src/hooks/useThreadActions.undo.test.ts",
+    "apps/web/src/components/CustomSnoozeDialog.test.ts"
   ],
   "links": [
     {
@@ -3157,6 +3158,10 @@
     {
       "criterion": "SYNC-FIX-48575",
       "controls": ["sync-fix-48575"]
+    },
+    {
+      "criterion": "SYNC-FIX-49476",
+      "controls": ["sync-fix-49476"]
     }
   ]
 }
