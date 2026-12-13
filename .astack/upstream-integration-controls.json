@@ -328,7 +328,8 @@
     "apps/mobile/src/features/files/WorkspaceFileWebPreview.test.tsx",
     "apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts",
     "packages/provider-acp/src/server/runtimeModel.test.ts",
-    "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts"
+    "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts",
+    "apps/server/src/provider/providerMaintenanceRunner.test.ts"
   ],
   "links": [
     {
@@ -1830,6 +1831,10 @@
     {
       "criterion": "SYNC-START-KEYBINDINGS",
       "controls": ["sync-start-keybindings"]
+    },
+    {
+      "criterion": "SYNC-PROVIDER-LEASE",
+      "controls": ["sync-provider-lease"]
     }
   ]
 }

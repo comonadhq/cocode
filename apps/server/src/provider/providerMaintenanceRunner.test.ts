@@ -10,6 +10,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -33,6 +34,7 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import * as ModelManifest from "./ModelManifest.ts";
+import { makeProviderMaintenanceCommandCoordinator } from "./providerMaintenanceCommandCoordinator.ts";
 import * as ProviderMaintenanceRunner from "./providerMaintenanceRunner.ts";
 import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLatestVersions";
 import {
@@ -493,6 +495,45 @@ describe("providerMaintenanceRunner", () => {
       ),
     );
   });
+
+  it.effect(
+    "[control:sync-provider-lease] releases a target interrupted immediately after acquisition",
+    () =>
+      Effect.gen(function* () {
+        const coordinator = yield* makeProviderMaintenanceCommandCoordinator({
+          makeAlreadyRunningError: (target) => "busy: " + target,
+        });
+        const command = coordinator.withCommandLock({
+          targetKey: "test-provider",
+          lockKey: "test-install",
+          onQueued: Effect.fail("queued"),
+          run: Effect.die("The queue refused this update"),
+        });
+        const first = yield* Effect.withFiber((fiber) =>
+          command.pipe(
+            Effect.withTracer(
+              Tracer.make({
+                span(options) {
+                  const span = new Tracer.NativeSpan(options);
+                  if (span.name === "acquireTarget") {
+                    const end = span.end.bind(span);
+                    span.end = (time, exit) => {
+                      end(time, exit);
+                      fiber.interruptUnsafe();
+                    };
+                  }
+                  return span;
+                },
+              }),
+            ),
+            Effect.withTracerEnabled(true),
+          ),
+        ).pipe(Effect.forkChild);
+        const result = yield* Fiber.await(first);
+        assert.isTrue(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause));
+        assert.equal(yield* Effect.flip(command), "queued");
+      }),
+  );
 
   it.effect("prevents concurrent updates for the same provider", () => {
     const startedLatch: { resolve: () => void } = { resolve: () => {} };

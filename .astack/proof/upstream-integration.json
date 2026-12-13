@@ -5354,6 +5354,10 @@
     {
       "path": "apps/server/src/orchestration-v2/QueuedRunOrder.ts",
       "obligation": "SYNC-FIX-52020"
+    },
+    {
+      "path": "apps/server/src/provider/providerMaintenanceCommandCoordinator.ts",
+      "obligation": "SYNC-PROVIDER-LEASE"
     }
   ],
   "domain": {
@@ -5661,7 +5665,8 @@
         "SYNC-FIX-53481",
         "SYNC-FIX-53691",
         "SYNC-FIX-52020",
-        "SYNC-START-KEYBINDINGS"
+        "SYNC-START-KEYBINDINGS",
+        "SYNC-PROVIDER-LEASE"
       ]
     }
   },
