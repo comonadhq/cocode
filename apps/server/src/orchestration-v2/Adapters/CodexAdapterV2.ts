@@ -1779,6 +1779,25 @@ function codexThreadRuntimeParams(input: {
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const mcpServerConfig: Record<string, Schema.Json> =
+    cocodeServer === undefined
+      ? {}
+      : {
+          ...codexUserMcpServers(tools.servers, input.threadId),
+          [`mcp_servers.${CODEX_COCODE_MCP_SERVER}`]: {
+            ...cocodeServer,
+            disabled_tools: CODEX_DIRECT_ONLY_COCODE_TOOLS,
+          },
+          [`mcp_servers.${CODEX_COCODE_DIRECT_MCP_SERVER}`]: {
+            ...cocodeServer,
+            http_headers: {
+              ...cocodeServer.http_headers,
+              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+            },
+            enabled_tools: CODEX_DIRECT_ONLY_COCODE_TOOLS,
+            omit_tools_from: ["code_mode", "deferred"],
+          },
+        };
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
@@ -1794,34 +1813,15 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.mcpServerNames?.stdio ?? []).map((name) => [
-                `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
-                input.threadId,
-              ]),
+              (input.mcpServerNames?.stdio ?? [])
+                .filter((name) => !Object.hasOwn(mcpServerConfig, `mcp_servers.${name}`))
+                .map((name) => [
+                  `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
+                  input.threadId,
+                ]),
             ),
           }),
-      ...(cocodeServer === undefined
-        ? {}
-        : {
-            // Override only CoCode's servers so launch-argument MCP servers survive;
-            // the user's servers go in the same way, one key each.
-            ...codexUserMcpServers(tools.servers),
-            [`mcp_servers.${CODEX_COCODE_MCP_SERVER}`]: {
-              ...cocodeServer,
-              disabled_tools: CODEX_DIRECT_ONLY_COCODE_TOOLS,
-            },
-            // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
-            // keeps polling it. A second, direct-only registration makes it a plain tool call.
-            [`mcp_servers.${CODEX_COCODE_DIRECT_MCP_SERVER}`]: {
-              ...cocodeServer,
-              http_headers: {
-                ...cocodeServer.http_headers,
-                [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
-              },
-              enabled_tools: CODEX_DIRECT_ONLY_COCODE_TOOLS,
-              omit_tools_from: ["code_mode", "deferred"],
-            },
-          }),
+      ...mcpServerConfig,
       ...Object.fromEntries(
         (input.mcpServerNames?.disabled ?? []).map((name) => [
           `mcp_servers.${name}.enabled`,
@@ -1844,6 +1844,7 @@ function codexThreadRuntimeParams(input: {
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
+  threadId: ThreadId | null,
 ): Record<string, Schema.Json> {
   return Object.fromEntries(
     servers.map((server) => [
@@ -1852,7 +1853,10 @@ function codexUserMcpServers(
         ? {
             command: server.transport.command,
             args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
+            env: {
+              ...mcpServerVariableRecord(server.transport.env),
+              ...(threadId === null ? {} : { [PortScanner.AGENT_THREAD_ENV]: threadId }),
+            },
           }
         : {
             url: server.transport.url,

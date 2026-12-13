@@ -1141,3 +1141,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52483] Stream repeated Codex replies with no message phase.
 
 [criterion:SYNC-FIX-52769] Respect a new block when starting a Codex goal.
+
+[criterion:SYNC-FIX-52884] Preserve thread IDs for project MCP servers.
