@@ -10,6 +10,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import "../index.css";
 
+import { getSyntaxHighlighterPromise } from "../lib/syntaxHighlighting";
 import { filesystemEnvironment } from "../state/filesystem";
 import { useRightPanelStore } from "../rightPanelStore";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
@@ -287,6 +288,7 @@ describe("Markdown fence previews", () => {
 describe("ChatMarkdown code block language", () => {
   it("[control:sync-fix-52890] labels a gitignore fence as gitignore while it highlights as ini", async () => {
     setup();
+    await getSyntaxHighlighterPromise("ini");
     await using screen = await render(
       <ChatMarkdown cwd="/tmp/project" text={"```gitignore\n# deps\nnode_modules/\n```"} />,
     );
