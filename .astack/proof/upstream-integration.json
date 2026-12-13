@@ -9034,6 +9034,14 @@
     {
       "path": "apps/web/src/components/chat/SecretRequestCard.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SecretSourceInput.browser.test.tsx",
+      "obligation": "SYNC-FIX-53460"
+    },
+    {
+      "path": "apps/web/src/components/settings/SecretSourceInput.tsx",
+      "obligation": "SYNC-FIX-53460"
     }
   ],
   "domain": {
@@ -10053,7 +10061,8 @@
         "SYNC-FIX-48792",
         "SYNC-FIX-53127",
         "SYNC-FIX-53292",
-        "SYNC-FIX-53320"
+        "SYNC-FIX-53320",
+        "SYNC-FIX-53460"
       ]
     }
   },

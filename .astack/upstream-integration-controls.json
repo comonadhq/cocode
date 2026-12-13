@@ -703,7 +703,8 @@
     "apps/web/src/components/settings/SettingsScopeContext.browser.test.tsx",
     "apps/web/src/components/CommandPaletteSettingsItems.browser.test.tsx",
     "packages/tailscale/src/tailscale.test.ts",
-    "packages/ssh/src/tunnel.test.ts"
+    "packages/ssh/src/tunnel.test.ts",
+    "apps/web/src/components/settings/SecretSourceInput.browser.test.tsx"
   ],
   "links": [
     {
@@ -5342,6 +5343,10 @@
     {
       "criterion": "SYNC-FIX-53320",
       "controls": ["sync-fix-53320"]
+    },
+    {
+      "criterion": "SYNC-FIX-53460",
+      "controls": ["sync-fix-53460"]
     }
   ]
 }
