@@ -8326,6 +8326,18 @@
     {
       "path": "apps/web/src/components/media/MediaActions.test.tsx",
       "obligation": "SYNC-FIX-50492"
+    },
+    {
+      "path": "apps/web/src/components/desktopUpdate.logic.ts",
+      "obligation": "SYNC-FIX-52075"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx",
+      "obligation": "SYNC-FIX-52075"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
+      "obligation": "SYNC-FIX-52075"
     }
   ],
   "domain": {
@@ -9218,7 +9230,8 @@
         "SYNC-FIX-52021",
         "SYNC-FIX-53191",
         "SYNC-FIX-53270",
-        "SYNC-FIX-50492"
+        "SYNC-FIX-50492",
+        "SYNC-FIX-52075"
       ]
     }
   },

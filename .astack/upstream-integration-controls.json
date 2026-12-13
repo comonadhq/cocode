@@ -629,7 +629,8 @@
     "apps/web/src/lib/videoFirstFrame.test.ts",
     "apps/web/src/browser/hostedBrowserWebviewStyle.test.ts",
     "apps/desktop/src/preview/CdpRelay.test.ts",
-    "apps/web/src/components/media/MediaActions.test.tsx"
+    "apps/web/src/components/media/MediaActions.test.tsx",
+    "apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx"
   ],
   "links": [
     {
@@ -4681,6 +4682,10 @@
     {
       "criterion": "SYNC-FIX-50492",
       "controls": ["sync-fix-50492-drag", "sync-fix-50492"]
+    },
+    {
+      "criterion": "SYNC-FIX-52075",
+      "controls": ["sync-fix-52075"]
     }
   ]
 }

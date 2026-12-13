@@ -1693,3 +1693,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53270] Let idle desktop previews stop drawing.
 
 [criterion:SYNC-FIX-50492] Copy images without focus and allow dragging loaded images.
+
+[criterion:SYNC-FIX-52075] Hide unavailable desktop checks and keep other updates.

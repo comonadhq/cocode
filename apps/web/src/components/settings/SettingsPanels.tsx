@@ -251,7 +251,11 @@ function AboutVersionSection() {
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
-  const buttonTooltip = updateState ? getDesktopUpdateButtonTooltip(updateState) : null;
+  const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial);
+  const buttonTooltip =
+    updateState && (action !== "none" || disabledReason === null)
+      ? getDesktopUpdateButtonTooltip(updateState)
+      : null;
   const buttonDisabled =
     action === "none"
       ? !canCheckForUpdate(updateState)
@@ -272,9 +276,7 @@ function AboutVersionSection() {
   const description =
     action === "download" || action === "install"
       ? "Update available."
-      : (getDesktopUpdateDisabledReason(updateState, updatesDenial) ??
-        checkErrorDescription ??
-        "Current version of the application.");
+      : (disabledReason ?? checkErrorDescription ?? "Current version of the application.");
 
   return (
     <>
