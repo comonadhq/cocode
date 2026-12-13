@@ -246,6 +246,41 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
+  it.effect(
+    "[control:sync-fix-51323] updates a script through a linked home after the old executable disappears",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+        const baseDir = path.join(root, ".cocode");
+        const alias = path.join(root, "home-link");
+        const entry = (home: string, version: string) =>
+          path.join(home, "runtime/versions", version, "cocode");
+        const launcher = path.join(root, "bin/cocode");
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(entry(baseDir, "1.0.0")), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(entry(baseDir, "1.1.0")), { recursive: true });
+        yield* fs.writeFileString(entry(baseDir, "1.0.0"), "old");
+        yield* fs.writeFileString(entry(baseDir, "1.1.0"), "new");
+        yield* fs.symlink(baseDir, alias);
+        for (const present of [true, false]) {
+          if (!present) yield* fs.remove(entry(baseDir, "1.0.0"));
+          yield* fs.writeFileString(launcher, posixLauncherScript(entry(alias, "1.0.0")), {
+            mode: 0o755,
+          });
+          yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "1.1.0" }).pipe(
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Environment, { PATH: path.dirname(launcher) }),
+          );
+          assert.equal(
+            yield* fs.readFileString(launcher),
+            posixLauncherScript(entry(baseDir, "1.1.0")),
+          );
+        }
+      }),
+  );
+
   it.effect("leaves unowned install files and PATH symlinks untouched after self-update", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

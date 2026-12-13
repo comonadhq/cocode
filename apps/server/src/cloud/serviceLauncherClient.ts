@@ -13,7 +13,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
 import {
-  isVersionExecutable,
+  ownsVersionExecutable,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
   readPosixLauncher,
@@ -194,9 +194,6 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       }
     }
     const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
-    const realVersionsDir = yield* fs
-      .realPath(versionsDir)
-      .pipe(Effect.orElseSucceed(() => versionsDir));
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
@@ -211,10 +208,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
         const command = yield* readPosixLauncher(launchedAs);
         if (
           command === undefined ||
-          !(
-            isVersionExecutable(path, versionsDir, command.executable) ||
-            isVersionExecutable(path, realVersionsDir, command.executable)
-          )
+          !(yield* ownsVersionExecutable(versionsDir, command.executable))
         )
           return;
         yield* writePosixLauncher({ launcher: launchedAs, executable: target.entryPath });
