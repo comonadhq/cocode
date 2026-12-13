@@ -2322,6 +2322,7 @@ export const make = Effect.gen(function* () {
       | "isCrossRepository"
     >,
     ownerHeadSelector?: string,
+    baseBranch?: string,
   ) {
     const provider = yield* sourceControlProvider(cwd);
     const probe = headBranchProbe(provider, headContext.headSelectors, "open", ownerHeadSelector);
@@ -2330,12 +2331,14 @@ export const make = Effect.gen(function* () {
         cwd,
         headSelector,
         state: "open",
-        limit: probe.limit,
+        limit: baseBranch === undefined ? probe.limit : Math.max(probe.limit, 20),
       });
       const normalizedPullRequests = pullRequests.map(toPullRequestInfo);
 
-      const firstPullRequest = normalizedPullRequests.find((pullRequest) =>
-        matchesBranchHeadContext(pullRequest, headContext),
+      const firstPullRequest = normalizedPullRequests.find(
+        (pullRequest) =>
+          matchesBranchHeadContext(pullRequest, headContext) &&
+          (baseBranch === undefined || pullRequest.baseRefName === baseBranch),
       );
       if (firstPullRequest) {
         return {
@@ -2862,7 +2865,7 @@ export const make = Effect.gen(function* () {
       pushRemoteRef ? { branch, ...pushRemoteRef } : { branch, upstreamRef: details.upstreamRef },
     );
 
-    const existing = yield* findOpenPr(cwd, headContext);
+    const existing = yield* findOpenPr(cwd, headContext, undefined, requestedBase);
     if (existing) {
       return {
         status: "opened_existing" as const,
@@ -2932,7 +2935,7 @@ export const make = Effect.gen(function* () {
       })
       .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
 
-    const created = yield* findOpenPr(cwd, headContext).pipe(
+    const created = yield* findOpenPr(cwd, headContext, undefined, baseBranch).pipe(
       Effect.catch((error) =>
         Effect.logWarning("GitManager.runPrStep lookup after create failed", {
           provider: provider.kind,
@@ -3094,20 +3097,27 @@ export const make = Effect.gen(function* () {
     yield* gitCore
       .setBranchUpstream({ cwd, branch, remoteName, remoteBranch: branch })
       .pipe(Effect.ensuring(invalidateStatus(cwd)));
-    const findOpen = provider
-      .listChangeRequests({ cwd, headSelector: branch, state: "open" })
-      .pipe(
-        Effect.map(
-          (listed) =>
-            listed.find(
-              (pr) =>
-                pr.headRefName === branch &&
-                pr.headRepositoryNameWithOwner?.toLowerCase() ===
-                  companion.repository.toLowerCase(),
-            ) ?? null,
-        ),
-      );
-    const existing = yield* findOpen;
+    const findOpen = (base: string | undefined) =>
+      provider
+        .listChangeRequests({
+          cwd,
+          headSelector: branch,
+          state: "open",
+          ...(base === undefined ? {} : { limit: 20 }),
+        })
+        .pipe(
+          Effect.map(
+            (listed) =>
+              listed.find(
+                (pr) =>
+                  pr.headRefName === branch &&
+                  (base === undefined || pr.baseRefName === base) &&
+                  pr.headRepositoryNameWithOwner?.toLowerCase() ===
+                    companion.repository.toLowerCase(),
+              ) ?? null,
+          ),
+        );
+    const existing = yield* findOpen(input.baseBranch);
     if (existing) {
       return {
         status: "opened_existing" as const,
@@ -3142,7 +3152,7 @@ export const make = Effect.gen(function* () {
         Effect.ensuring(invalidateStatus(cwd)),
       );
     // The PR already exists at this point, so a failed lookup only loses its metadata.
-    const created = yield* findOpen.pipe(Effect.orElseSucceed(() => null));
+    const created = yield* findOpen(baseBranch).pipe(Effect.orElseSucceed(() => null));
     return {
       status: "created" as const,
       ...(created ? { url: created.url, number: created.number } : {}),

@@ -3389,7 +3389,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     );
   });
 
-  it.effect("createPullRequest pushes the branch before opening its PR", () =>
+  it.effect("[control:sync-fix-53814] pushes before opening the requested base", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("cocode-git-manager-");
       yield* initRepo(repoDir);
@@ -3529,6 +3529,39 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { repository: "pingdotgg/codething-mvp", number: 7, action: "draft" },
       ]);
 
+      const intoDevelop = {
+        ...open,
+        number: 8,
+        url: "https://github.com/pingdotgg/codething-mvp/pull/8",
+        baseRefName: "develop",
+      };
+      const otherBaseActions: Array<PullRequestActionInput> = [];
+      const otherBase = yield* makeManager({
+        providerScenario: { prListSequence: [[open], [open, intoDevelop]], headBranchProbe: null },
+        pullRequests: {
+          summary: () => Effect.die(new Error("Unexpected draft check on a PR into main")),
+          runAction: (action) => Effect.sync(() => void otherBaseActions.push(action)),
+        },
+      });
+      expect(
+        yield* otherBase.manager.createPullRequest({
+          cwd: repoDir,
+          projectId: ProjectId.make("project-1"),
+          title: "Feature",
+          body: "Body",
+          baseBranch: "develop",
+          draft: true,
+        }),
+      ).toMatchObject({ status: "created", number: 8, baseBranch: "develop" });
+      expect(created(otherBase.providerCalls)).toMatchObject([{ baseRefName: "develop" }]);
+      expect(otherBase.providerCalls).toContainEqual({
+        operation: "listChangeRequests",
+        headSelector: "feature/unpushed",
+        state: "open",
+        limit: 20,
+      });
+      expect(otherBaseActions).toEqual([]);
+
       // A draft of a PR the host does not list yet fails, so a retry drafts it.
       const unlisted = yield* makeManager({
         providerScenario: { prListSequence: [[], []], createsDraftChangeRequests: false },
@@ -3571,7 +3604,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
   );
 
   it.effect(
-    "createPullRequest opens a private PR from the companion and never pushes to origin",
+    "[control:sync-fix-53814-private] createPullRequest opens a private PR from the companion and never pushes to origin",
     () =>
       Effect.gen(function* () {
         const repoDir = yield* makeTempDir("cocode-git-manager-");
@@ -3661,6 +3694,29 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         ).toContain(localHead);
         expect(yield* heads("origin")).toEqual(["refs/heads/main"]);
         expect(created(again.providerCalls)).toEqual([]);
+        const intoRelease = {
+          ...open,
+          number: 11,
+          baseRefName: "release",
+          url: "https://source.tanstack.com/@pingdotgg/codething-mvp/pull/11",
+        };
+        const otherBase = yield* makeManager({
+          providerScenario: { privateRemote, prListSequence: [[open], [open, intoRelease]] },
+        });
+        expect(
+          yield* otherBase.manager.createPullRequest({
+            cwd: repoDir,
+            projectId: ProjectId.make("project-1"),
+            title: "Fix",
+            body: "Body",
+            private: true,
+            baseBranch: "release",
+          }),
+        ).toMatchObject({ status: "created", number: 11, baseBranch: "release" });
+        expect(
+          otherBase.providerCalls.filter((call) => call.operation === "createChangeRequest"),
+        ).toMatchObject([{ baseRefName: "release", private: true }]);
+        expect(yield* heads("origin")).toEqual(["refs/heads/main"]);
 
         // A lookup answered before the create must not hide the pull request the create returns.
         yield* runGit(repoDir, ["checkout", "-b", "sec/two", "main"]);
