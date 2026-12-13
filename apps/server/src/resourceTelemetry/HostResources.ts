@@ -813,6 +813,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     const ioCgroup = agents === undefined ? serverCgroupPath : `/sys/fs/cgroup${agents.slice}`;
     const ioPsi = linux
       ? (ioCgroup === null ? "" : yield* readFile(`${ioCgroup}/io.pressure`)) ||
+        (yield* readFile("/sys/fs/cgroup/io.pressure")) ||
         (yield* readFile("/proc/pressure/io"))
       : "";
     const agentsPsi =
