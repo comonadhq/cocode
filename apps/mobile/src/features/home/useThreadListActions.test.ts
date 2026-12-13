@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   connectedEnvironmentIds: [] as EnvironmentId[],
   pendingOrder: null as object | null,
   dropBusy: false,
-  holdingRows: false,
+  holdingEnvironmentIds: new Set<EnvironmentId>(),
   heldReplay: false,
   failedAction: null as string | null,
   failedThread: "",
@@ -147,8 +147,8 @@ vi.mock("../../state/atom-registry", () => ({
           ? state.connectedEnvironmentIds
           : atom === "thread-drop-busy"
             ? state.dropBusy
-            : atom === "steady-shells-holding"
-              ? state.holdingRows
+            : atom === "steady-shells-holding-ids"
+              ? state.holdingEnvironmentIds
               : atom === "thread-shells"
                 ? state.shells
                 : atom === "queued-thread-keys" || atom === "pending-sync"
@@ -194,10 +194,10 @@ vi.mock("../../state/thread-order", () => ({
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
   showLatestThreadRows: () => {
-    state.holdingRows = state.heldReplay;
+    if (!state.heldReplay) state.holdingEnvironmentIds.clear();
   },
   steadyNavigationThreadShellsAtom: "thread-shells",
-  steadyShellsHoldingAtom: "steady-shells-holding",
+  steadyShellsHoldingEnvironmentIdsAtom: "steady-shells-holding-ids",
   threadEnvironment: {
     pendingSyncAtom: () => "pending-sync",
     ...Object.fromEntries(
@@ -285,7 +285,7 @@ beforeEach(() => {
   state.archiveActionCompleted.clear();
   state.pendingOrder = null;
   state.dropBusy = false;
-  state.holdingRows = false;
+  state.holdingEnvironmentIds.clear();
   state.heldReplay = false;
   state.scopes = new Map([
     [primaryEnvironmentId, new Set([AuthOrchestrationOperateScope])],
@@ -336,7 +336,7 @@ describe("thread list operation permissions", () => {
 });
 
 describe("pinned thread operation permissions", () => {
-  it("moves a keyed thread past a read-only neighbor without writing that neighbor", async () => {
+  it("[control:sync-fix-50632] moves past a stale read-only neighbor and refuses writes to stale rows", async () => {
     const moved = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "m" });
     state.shells = [
       moved,
@@ -348,11 +348,11 @@ describe("pinned thread operation permissions", () => {
       }),
     ];
 
-    state.holdingRows = true;
     state.heldReplay = true;
+    state.holdingEnvironmentIds.add(primaryEnvironmentId);
     expect(await useThreadListActions().moveThread(moved, "up")).toBe(false);
     expect(state.requests).toEqual([]);
-    state.heldReplay = false;
+    state.holdingEnvironmentIds = new Set([otherEnvironmentId]);
 
     expect(await useThreadListActions().moveThread(moved, "up")).toBe(true);
     expect(state.requests).toEqual([
@@ -406,7 +406,11 @@ describe("thread reorder connection availability", () => {
     expect(state.requests).toEqual([]);
 
     state.connectedEnvironmentIds = [primaryEnvironmentId, otherEnvironmentId];
-
+    state.heldReplay = true;
+    state.holdingEnvironmentIds.add(otherEnvironmentId);
+    expect(await moveThread(moved, "up")).toBe(false);
+    expect(state.requests).toEqual([]);
+    state.heldReplay = false;
     expect(await moveThread(moved, "up")).toBe(true);
     expect(state.requests).toHaveLength(2);
     expect(new Set(state.requests.map(({ environmentId }) => environmentId))).toEqual(

@@ -23,7 +23,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   steadyNavigationThreadShellsAtom,
-  steadyShellsHoldingAtom,
+  steadyShellsHoldingEnvironmentIdsAtom,
   useLiveThreadRows,
 } from "../../state/threads";
 import { sortSettledThreads } from "@cocode/client-runtime/state/thread-sort";
@@ -184,7 +184,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const dropBusy = useAtomValue(threadDropBusyAtom);
   useLiveThreadRows();
-  const holdingRows = useAtomValue(steadyShellsHoldingAtom);
+  const holdingEnvironmentIds = useAtomValue(steadyShellsHoldingEnvironmentIdsAtom);
   const { moveThread } = useThreadListActions();
   const { workingShelfEnabled, boringSidebarEnabled } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(threads);
@@ -238,20 +238,23 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const settledCount = sections.settled.length + olderSettledShelf.unloadedCount(threads);
   const activeAutoSorted = workingShelfEnabled || boringSidebarEnabled;
   const planners = useMemo(() => {
-    const planner = (section: "pinned" | "active") =>
-      createThreadMovePlanner({
+    const planner = (section: "pinned" | "active") => {
+      const candidates =
+        section === "pinned"
+          ? listEnvironments.pinReorderEnvironmentIds
+          : listEnvironments.activeReorderEnvironmentIds;
+      return createThreadMovePlanner({
         ordered: sections[section],
         allThreads: threads,
         section,
         reorderableEnvironmentIds:
-          section === "pinned"
-            ? listEnvironments.pinReorderEnvironmentIds
-            : activeAutoSorted
-              ? new Set()
-              : listEnvironments.activeReorderEnvironmentIds,
+          section === "active" && activeAutoSorted
+            ? new Set()
+            : new Set([...candidates].filter((id) => !holdingEnvironmentIds.has(id))),
       });
+    };
     return { pinned: planner("pinned"), active: planner("active") };
-  }, [sections, threads, listEnvironments, activeAutoSorted]);
+  }, [sections, threads, listEnvironments, activeAutoSorted, holdingEnvironmentIds]);
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
@@ -515,7 +518,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                               disabled={
                                 dropBusy ||
                                 pendingOrder !== null ||
-                                holdingRows ||
+                                holdingEnvironmentIds.has(thread.environmentId) ||
                                 (!listEnvironments.pinReorderEnvironmentIds.has(
                                   thread.environmentId,
                                 ) &&

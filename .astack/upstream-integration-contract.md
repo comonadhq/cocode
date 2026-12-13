@@ -1239,3 +1239,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52251] Use the app locale for reclaimed database space.
 
 [criterion:SYNC-FIX-50702] Clear saved activity preferences after device registration fails.
+
+[criterion:SYNC-FIX-50632] Allow a thread move while another environment catches up.

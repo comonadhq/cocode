@@ -475,13 +475,19 @@ export function createSteadyShellAtoms<E>(input: {
     ).pipe(Atom.withLabel(`steady-shell-snapshot:${environmentId}`)),
   );
 
-  const holdingAtom = Atom.make((get) => {
+  const holdingEnvironmentIdsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
     const { shells } = get(stateAtom);
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      if (shells.get(environmentId)?.shown !== get(input.snapshotAtom(environmentId))) return true;
+    const held = new Set<EnvironmentId>();
+    for (const id of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      if (shells.get(id)?.shown !== get(input.snapshotAtom(id))) held.add(id);
     }
-    return false;
-  }).pipe(Atom.withLabel("steady-shells-holding"));
+    const previous = Option.getOrNull(get.self<ReadonlySet<EnvironmentId>>());
+    return previous !== null &&
+      previous.size === held.size &&
+      [...held].every((id) => previous.has(id))
+      ? previous
+      : held;
+  }).pipe(Atom.withLabel("steady-shells-holding-environments"));
 
   const checkingInAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => checkingIn(get(connectionAtom(environmentId)))),
@@ -554,8 +560,7 @@ export function createSteadyShellAtoms<E>(input: {
   return {
     /** The snapshot a thread list shows for an environment. */
     snapshotAtom,
-    /** True while a list shows rows older than the server data the client holds. */
-    holdingAtom,
+    holdingEnvironmentIdsAtom,
     /** Add one to show every environment's latest rows now, for an action that plans from them. */
     latestRequestsAtom,
     staleRowEnvironmentIdsAtom,

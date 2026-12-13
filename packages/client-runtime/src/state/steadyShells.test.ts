@@ -507,24 +507,25 @@ describe("createSteadyShellAtoms", () => {
     return { registry, steady, cached, liveA, snapshots, shellStates, connections, release };
   };
 
-  it("holds rows for a retry that is connecting, and shows them when the window ends", () => {
+  it("[control:sync-fix-50632-state] tracks only stale environments until the release window ends", () => {
     const { registry, steady, cached, liveA, release } = setup(retry("connecting"));
     expect(registry.get(steady.snapshotAtom(A))).toBe(cached.get(A));
-    expect(registry.get(steady.holdingAtom)).toBe(true);
+    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
 
     vi.advanceTimersByTime(WINDOW);
     expect(registry.get(steady.snapshotAtom(A))).toBe(liveA);
+    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
     release();
   });
 
   it("waits for a retry that starts within the window, and not for one that starts later", () => {
     const soon = setup(retry("backoff", 10_000 + WINDOW));
-    expect(soon.registry.get(soon.steady.holdingAtom)).toBe(true);
+    expect(soon.registry.get(soon.steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
     soon.release();
 
     const later = setup(retry("backoff", 10_000 + WINDOW + 1));
     expect(later.registry.get(later.steady.snapshotAtom(A))).toBe(later.liveA);
-    expect(later.registry.get(later.steady.holdingAtom)).toBe(false);
+    expect(later.registry.get(later.steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
     later.release();
   });
 

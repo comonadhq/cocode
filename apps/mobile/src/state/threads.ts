@@ -84,7 +84,7 @@ const steadyShells = createSteadyShellAtoms({
   foregroundAtom: foregroundReturnsAtom,
   onScreenAtom: Atom.make((get) => get(threadListOnScreen.flag) && !get(liveThreadRowView.flag)),
 });
-export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
+export const steadyShellsHoldingEnvironmentIdsAtom = steadyShells.holdingEnvironmentIdsAtom;
 export const staleThreadRowEnvironmentIdsAtom = steadyShells.staleRowEnvironmentIdsAtom;
 export const syncingThreadsEnvironmentIdsAtom = steadyShells.syncingEnvironmentIdsAtom;
 export const unconfirmedEnvironmentAtom = steadyShells.unconfirmedAtom;

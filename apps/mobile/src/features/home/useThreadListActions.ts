@@ -39,7 +39,7 @@ import {
   environmentThreadShells,
   showLatestThreadRows,
   steadyNavigationThreadShellsAtom,
-  steadyShellsHoldingAtom,
+  steadyShellsHoldingEnvironmentIdsAtom,
   threadEnvironment,
 } from "../../state/threads";
 import { queuedThreadKeysAtom } from "../../state/use-thread-outbox";
@@ -785,8 +785,9 @@ export function useThreadListActions(): {
   ) => {
     if (!checkThreadOperationPermission(thread, "Could not move thread")) return false;
     if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
-    if (appAtomRegistry.get(steadyShellsHoldingAtom)) showLatestThreadRows();
-    if (appAtomRegistry.get(steadyShellsHoldingAtom)) return false;
+    if (appAtomRegistry.get(steadyShellsHoldingEnvironmentIdsAtom).size > 0) showLatestThreadRows();
+    const holdingEnvironmentIds = appAtomRegistry.get(steadyShellsHoldingEnvironmentIdsAtom);
+    if (holdingEnvironmentIds.has(thread.environmentId)) return false;
     const shells = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
     const current = shells.find(
       (row) => row.id === thread.id && row.environmentId === thread.environmentId,
@@ -844,7 +845,10 @@ export function useThreadListActions(): {
       ordered,
       section,
       reorderableEnvironmentIds: new Set(
-        [...configs.keys()].filter((environmentId) => connectedEnvironmentIds.has(environmentId)),
+        [...configs.keys()].filter(
+          (environmentId) =>
+            connectedEnvironmentIds.has(environmentId) && !holdingEnvironmentIds.has(environmentId),
+        ),
       ),
     })(scopedThreadKey(thread.environmentId, thread.id), direction);
     if (assignments === null) return false;
