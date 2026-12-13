@@ -1247,3 +1247,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50419] Resolve relative Git worktree pointers from the physical checkout.
 
 [criterion:SYNC-FIX-50904] Keep setup progress and output on grapheme boundaries.
+
+[criterion:SYNC-FIX-51212] Restore scratch threads when a slow Git check recovers.

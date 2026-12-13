@@ -6950,6 +6950,14 @@
     {
       "path": "apps/server/src/project/WorktreeSetupTracker.test.ts",
       "obligation": "SYNC-FIX-50904"
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.test.ts",
+      "obligation": "SYNC-FIX-51212"
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.ts",
+      "obligation": "SYNC-FIX-51212"
     }
   ],
   "domain": {
@@ -7619,7 +7627,8 @@
         "SYNC-FIX-50632",
         "SYNC-FIX-49955",
         "SYNC-FIX-50419",
-        "SYNC-FIX-50904"
+        "SYNC-FIX-50904",
+        "SYNC-FIX-51212"
       ]
     }
   },

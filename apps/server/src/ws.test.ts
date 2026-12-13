@@ -1734,7 +1734,7 @@ it.effect.each([
   "direct-failed",
   "direct-interrupted",
 ] as const)(
-  "%s endpoint discovery preserves initial config and updates through discovery and ACK",
+  "[control:sync-fix-51212] %s endpoint discovery preserves initial config and updates through discovery and ACK",
   (discovery) =>
     Effect.gen(function* () {
       const keybindings = yield* Keybindings.Keybindings;
@@ -1760,6 +1760,8 @@ it.effect.each([
         { kind: "tailnet" as const, httpBaseUrl: "https://test.ts.net/" },
       ];
       const directStarted = yield* Deferred.make<void>();
+      const scratchAsked = yield* Deferred.make<void>();
+      const gitAnswers = yield* Deferred.make<void>();
       const finishDirect = yield* Deferred.make<void>();
       const directStopped = yield* Deferred.make<void>();
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
@@ -1808,6 +1810,13 @@ it.effect.each([
         }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           scratchRoot: Effect.succeedNone,
+          settledScratchRoot:
+            discovery === "cached"
+              ? Deferred.succeed(scratchAsked, undefined).pipe(
+                  Effect.andThen(Deferred.await(gitAnswers)),
+                  Effect.as(Option.some("/cocode/scratch")),
+                )
+              : Effect.succeedNone,
           namedProjectsRoot: process.cwd(),
         }),
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -1931,6 +1940,14 @@ it.effect.each([
       assert.isEmpty(expectedSettings);
       assert.isEmpty(expectedKeybindings);
       if (discovery === "cached") {
+        assert.isUndefined(snapshot.config.scratchWorkspaceRoot);
+        assert.isTrue(yield* Deferred.isDone(scratchAsked));
+        yield* Deferred.succeed(gitAnswers, undefined);
+        const recovered = yield* Queue.take(responses);
+        if (recovered.type !== "snapshot") return yield* Effect.die("Missing scratch root");
+        assert.equal(recovered.config.scratchWorkspaceRoot, "/cocode/scratch");
+        assert.deepEqual(recovered.config.keybindings, latestKeybindings.keybindings);
+        yield* acknowledge;
         for (const environmentName of ["Studio", ""]) {
           yield* settings.updateSettings({ environmentName });
           const renamed = yield* Queue.take(responses);
@@ -1944,6 +1961,7 @@ it.effect.each([
             renamed.config.environment.label,
             environmentName || snapshot.config.environment.label,
           );
+          assert.equal(renamed.config.scratchWorkspaceRoot, "/cocode/scratch");
           assert.deepEqual(renamed.config.keybindings, latestKeybindings.keybindings);
           yield* acknowledge;
         }
@@ -2362,6 +2380,7 @@ it.effect("[control:sync-fix-50818] on-demand clients keep compact and omit work
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         scratchRoot: Effect.succeedNone,
+        settledScratchRoot: Effect.succeedNone,
         namedProjectsRoot: process.cwd(),
       }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -2752,6 +2771,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         scratchRoot: Effect.succeedNone,
+        settledScratchRoot: Effect.succeedNone,
         namedProjectsRoot: process.cwd(),
       }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
