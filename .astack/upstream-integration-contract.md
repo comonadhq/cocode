@@ -1973,3 +1973,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-30055] Allow observation while a person controls the browser.
 
 [criterion:SYNC-FIX-50907] Identify an environment link that limited a thread write.
+
+[criterion:SYNC-FIX-51807] Split long terminal launches into ordered writes.

@@ -709,7 +709,8 @@
     "apps/web/src/components/chat/V2ItemInspector.logic.test.ts",
     "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx",
     "scripts/build-libghostty-wasm.test.mjs",
-    "apps/server/src/mcp/McpToolAccess.test.ts"
+    "apps/server/src/mcp/McpToolAccess.test.ts",
+    "packages/client-runtime/src/state/terminal.test.ts"
   ],
   "links": [
     {
@@ -5400,6 +5401,10 @@
     {
       "criterion": "SYNC-FIX-50907",
       "controls": ["sync-mcp-history-admission", "sync-fix-50907"]
+    },
+    {
+      "criterion": "SYNC-FIX-51807",
+      "controls": ["sync-fix-51807", "sync-fix-51807-abort"]
     }
   ]
 }

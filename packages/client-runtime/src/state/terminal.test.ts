@@ -3,10 +3,11 @@ import {
   ThreadId,
   type TerminalOpenInput,
   type TerminalResizeInput,
-  type TerminalWriteInput,
+  TerminalWriteInput,
   type TerminalCloseInput,
 } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
@@ -52,6 +53,7 @@ it("reopens an ended terminal on an explicit visit, once until it runs again", (
 
 const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("thread");
+const isTerminalWriteInput = Schema.is(TerminalWriteInput);
 
 type CommandInput =
   | TerminalOpenInput
@@ -64,6 +66,7 @@ function setup(
     readonly initialInput?: string;
     readonly beforeCommand?: (name: string, input: CommandInput) => Promise<void>;
     readonly resizeFailure?: () => boolean;
+    readonly writeFailure?: () => boolean;
   } = {},
 ) {
   // Tests flush the registry's scheduled work to control when driver finalizers run.
@@ -98,7 +101,9 @@ function setup(
         Effect.flatMap(() =>
           name === "resize" && options.resizeFailure?.()
             ? Effect.fail("resize rejected")
-            : Effect.void,
+            : name === "write" && options.writeFailure?.()
+              ? Effect.fail("write rejected")
+              : Effect.void,
         ),
         Effect.ensuring(Effect.sync(settled.resolve)),
       );
@@ -297,6 +302,52 @@ it("writes the launch's initial input once, after the measured resize lands", as
     { threadId, terminalId: "term-1", data: "stty size\r" },
   ]);
   expect(calls.map((call) => call.command)).toEqual(["resize", "resize", "write", "write"]);
+});
+
+it("[control:sync-fix-51807] splits launch input longer than one write into framed writes", async () => {
+  const command = `printf '%s\\n' '${"a".repeat(70_000)}'\r`;
+  const ended = Promise.withResolvers<void>();
+  const { session, attached, emit, mount, of } = setup({
+    initialInput: command,
+    beforeCommand: async (name, input) => {
+      if (name === "write" && (!("plainWrite" in input) || input.plainWrite === "end")) {
+        ended.resolve();
+      }
+    },
+  });
+  session.reportGridSize({ cols: 120, rows: 40 });
+  mount(attached);
+  emit({ status: "running", version: 1 });
+  await ended.promise;
+  const writes = of("write");
+  if (!writes.every(isTerminalWriteInput)) throw new Error("Invalid terminal input");
+  expect(writes.map((write) => write.plainWrite)).toEqual(["start", "end"]);
+  expect(writes.map((write) => write.data).join("")).toBe(command);
+});
+
+it("[control:sync-fix-51807-abort] aborts a rejected split launch before writing another chunk", async () => {
+  const ended = Promise.withResolvers<void>();
+  const { session, attached, emit, mount, of } = setup({
+    initialInput: "a".repeat(140_000),
+    writeFailure: () => true,
+    beforeCommand: async (name, input) => {
+      if (name === "write" && (!("plainWrite" in input) || input.plainWrite !== "start"))
+        ended.resolve();
+    },
+  });
+  session.reportGridSize({ cols: 120, rows: 40 });
+  mount(attached);
+  emit({ status: "running", version: 1 });
+  await ended.promise;
+  expect(
+    of("write").map((input) => ("plainWrite" in input ? input.plainWrite : undefined)),
+  ).toEqual(["start", "abort"]);
+  expect(of("write").at(-1)).toEqual({
+    threadId,
+    terminalId: "term-1",
+    data: "",
+    plainWrite: "abort",
+  });
 });
 
 it.each(["failed resize", "starting snapshot", "unmeasured grid"] as const)(

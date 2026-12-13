@@ -9086,6 +9086,18 @@
     {
       "path": "apps/server/src/mcp/McpToolAccess.ts",
       "obligation": "SYNC-FIX-50907"
+    },
+    {
+      "path": "apps/web/src/components/terminal/useThreadTerminalActions.ts",
+      "obligation": "SYNC-FIX-51807"
+    },
+    {
+      "path": "packages/client-runtime/src/state/terminal.test.ts",
+      "obligation": "SYNC-FIX-51807"
+    },
+    {
+      "path": "packages/client-runtime/src/state/terminal.ts",
+      "obligation": "SYNC-FIX-51807"
     }
   ],
   "domain": {
@@ -10118,7 +10130,8 @@
         "SYNC-FIX-41013",
         "SYNC-FIX-52831",
         "SYNC-FIX-30055",
-        "SYNC-FIX-50907"
+        "SYNC-FIX-50907",
+        "SYNC-FIX-51807"
       ]
     }
   },
