@@ -6166,6 +6166,10 @@
     {
       "path": "apps/server/src/textGeneration/CodexTextGeneration.ts",
       "obligation": "SYNC-FIX-52635"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/CodexManagedProvider.ts",
+      "obligation": "SYNC-FIX-50937"
     }
   ],
   "domain": {
@@ -6620,7 +6624,8 @@
         "SYNC-FIX-50285",
         "SYNC-FIX-53651",
         "SYNC-FIX-52635",
-        "SYNC-FIX-50554"
+        "SYNC-FIX-50554",
+        "SYNC-FIX-50937"
       ]
     }
   },

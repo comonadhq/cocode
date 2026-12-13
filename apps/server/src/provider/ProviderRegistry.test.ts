@@ -47,7 +47,11 @@ import { deepMerge } from "@cocode/shared/Struct";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 
-import { checkCodexProviderStatus, type CodexAppServerProviderSnapshot } from "./CodexProvider.ts";
+import {
+  checkCodexProviderStatus,
+  makePendingCodexProvider,
+  type CodexAppServerProviderSnapshot,
+} from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
 import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -866,35 +870,71 @@ it.layer(
       }),
     );
 
-    it.effect("bounds a hanging Codex --version fallback and releases its process scope", () =>
+    it.effect("[control:sync-fix-50937] keeps built-in commands before the first Codex check", () =>
       Effect.gen(function* () {
-        const started = yield* Deferred.make<void>();
-        const released = yield* Deferred.make<void>();
-        const spawner = ChildProcessSpawner.make(() =>
-          Effect.gen(function* () {
-            yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
-            return ChildProcessSpawner.makeHandle({
-              ...mockHandle({ stdout: "", stderr: "", code: 0 }),
-              exitCode: Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
-              exitStatus: Effect.never,
-            });
-          }),
+        const pending = yield* makePendingCodexProvider(defaultCodexSettings);
+        assert.deepStrictEqual(
+          pending.slashCommands.map(({ name }) => name),
+          ["compact", "goal", "feedback"],
         );
-        const fiber = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
-          Effect.fail(new CodexErrors.CodexAppServerProcessExitedError({ code: 1 })),
-        ).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.forkChild,
-        );
-        yield* Deferred.await(started);
-        yield* TestClock.adjust("4 seconds");
-        const status = yield* Fiber.join(fiber);
-        assert.strictEqual(status.version, null);
-        assert.strictEqual(status.status, "error");
-        assert.strictEqual(status.installed, true);
-        assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
-        assert.isTrue(yield* Deferred.isDone(released));
       }),
+    );
+
+    it.effect(
+      "[control:sync-fix-50937-timeout] keeps built-in commands after a Codex probe timeout",
+      () =>
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<number>();
+          const probe = yield* checkCodexProviderStatus(
+            defaultCodexSettings,
+            ({ probeTimeoutMs }) =>
+              Deferred.succeed(started, probeTimeoutMs).pipe(Effect.andThen(Effect.never)),
+          ).pipe(Effect.forkChild);
+          yield* TestClock.adjust(yield* Deferred.await(started));
+          const status = yield* Fiber.join(probe);
+          assert.strictEqual(status.status, "error");
+          assert.deepStrictEqual(
+            status.slashCommands.map(({ name }) => name),
+            ["compact", "goal", "feedback"],
+          );
+        }),
+    );
+
+    it.effect(
+      "[control:sync-fix-50937-failure] bounds a hanging Codex --version fallback, releases its scope and keeps built-in commands",
+      () =>
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<void>();
+          const released = yield* Deferred.make<void>();
+          const spawner = ChildProcessSpawner.make(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
+              return ChildProcessSpawner.makeHandle({
+                ...mockHandle({ stdout: "", stderr: "", code: 0 }),
+                exitCode: Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+                exitStatus: Effect.never,
+              });
+            }),
+          );
+          const fiber = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
+            Effect.fail(new CodexErrors.CodexAppServerProcessExitedError({ code: 1 })),
+          ).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.forkChild,
+          );
+          yield* Deferred.await(started);
+          yield* TestClock.adjust("4 seconds");
+          const status = yield* Fiber.join(fiber);
+          assert.strictEqual(status.version, null);
+          assert.strictEqual(status.status, "error");
+          assert.strictEqual(status.installed, true);
+          assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
+          assert.isTrue(yield* Deferred.isDone(released));
+          assert.deepStrictEqual(
+            status.slashCommands.map(({ name }) => name),
+            ["compact", "goal", "feedback"],
+          );
+        }),
     );
 
     const checkProbe = (platform: "linux" | "win32") =>

@@ -817,3 +817,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52635] Resolve Codex temporary files through symbolic links.
 
 [criterion:SYNC-FIX-50554] Skip POSIX process groups during Codex probe cleanup on Windows.
+
+[criterion:SYNC-FIX-50937] Retain built-in Codex commands before and after failed checks.
