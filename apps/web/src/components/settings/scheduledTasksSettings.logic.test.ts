@@ -1,3 +1,5 @@
+import { presentThreadShell } from "@cocode/client-runtime/state/shell";
+import { makeThreadFixture } from "../../test-fixtures";
 import {
   EnvironmentId,
   ProjectId,
@@ -14,6 +16,7 @@ import type {
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
   matchesScheduledTaskScope,
+  scheduledTaskDestinationThreads,
   scheduleFromDraft,
   scheduleLabel,
   taskToDraft,
@@ -242,4 +245,20 @@ it("labels the weekdays a schedule runs on, whatever order or repeats it stores"
   expect(label([1, 1, 2, 3, 4])).toBe(`Mon, Tue, Wed, Thu at ${at}`);
   expect(label([0, 1, 2, 3, 4, 5, 6])).toBe(`Daily at ${at}`);
   expect(label([5, 1, 3])).toBe(`Mon, Wed, Fri at ${at}`);
+});
+
+it("[control:sync-fix-50683-web] retains matching task destinations with different accent spellings in the selected environment", () => {
+  const thread = makeThreadFixture({ title: "Résumé café", projectId: first.id }).source;
+  const local = presentThreadShell(laptopId, thread);
+  const remote = presentThreadShell(serverId, thread);
+  for (const query of ["  resume  ", "Cafe\u0301"]) {
+    expect(
+      scheduledTaskDestinationThreads([remote, local], {
+        environmentId: laptopId,
+        projectId: first.id,
+        currentThreadId: null,
+        query,
+      }),
+    ).toEqual([local]);
+  }
 });

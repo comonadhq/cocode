@@ -1,3 +1,4 @@
+import { threadTitleMatchesQuery } from "@cocode/client-runtime/state/thread-search";
 import { SharedContextDestinationControl } from "./SharedContextDestinationControl";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@cocode/client-runtime/connection";
@@ -1374,10 +1375,9 @@ function ScheduledTaskDestination({
     currentThreadId: threadId,
     query,
   });
-  const search = query.trim().toLocaleLowerCase();
   const items: ReadonlyArray<string> = [
-    ...(search ? [] : [NEW_THREAD_DESTINATION]),
-    ...(threadId !== null && currentLabel.toLocaleLowerCase().includes(search) ? [threadId] : []),
+    ...(query.trim() ? [] : [NEW_THREAD_DESTINATION]),
+    ...(threadId !== null && threadTitleMatchesQuery(currentLabel, query) ? [threadId] : []),
     ...threads.map((row) => row.id),
   ];
   const handleOpenChange = (next: boolean) => {

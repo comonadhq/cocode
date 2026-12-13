@@ -1,3 +1,4 @@
+import { threadTitleMatchesQuery } from "@cocode/client-runtime/state/thread-search";
 import { isListedThreadLineage, isWebhookDedupeTemplate } from "@cocode/contracts";
 import {
   EnvironmentId,
@@ -376,7 +377,6 @@ export function scheduledTaskDestinationThreads(
     readonly query: string;
   },
 ): ReadonlyArray<EnvironmentThreadShell> {
-  const search = target.query.trim().toLocaleLowerCase();
   return threads
     .filter(
       (thread) =>
@@ -385,7 +385,7 @@ export function scheduledTaskDestinationThreads(
         thread.id !== target.currentThreadId &&
         thread.archivedAt === null &&
         isListedThreadLineage(thread.lineage) &&
-        thread.title.toLocaleLowerCase().includes(search),
+        threadTitleMatchesQuery(thread.title, target.query),
     )
     .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }

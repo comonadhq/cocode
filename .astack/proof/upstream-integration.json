@@ -6272,7 +6272,8 @@
         "SYNC-FIX-50628",
         "SYNC-FIX-50809",
         "SYNC-FIX-50977",
-        "SYNC-FIX-50683"
+        "SYNC-FIX-50683",
+        "SYNC-FIX-50683-WEB"
       ]
     }
   },

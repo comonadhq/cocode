@@ -380,7 +380,8 @@
     "apps/mobile/src/state/pending-new-tasks-model.test.ts",
     "apps/mobile/src/lib/composerContextClipboard.test.ts",
     "apps/mobile/src/state/use-composer-drafts.test.ts",
-    "packages/client-runtime/src/state/threadSearch.test.ts"
+    "packages/client-runtime/src/state/threadSearch.test.ts",
+    "apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts"
   ],
   "links": [
     {
@@ -2293,6 +2294,10 @@
     {
       "criterion": "SYNC-FIX-50683",
       "controls": ["sync-fix-50683"]
+    },
+    {
+      "criterion": "SYNC-FIX-50683-WEB",
+      "controls": ["sync-fix-50683-web"]
     }
   ]
 }
