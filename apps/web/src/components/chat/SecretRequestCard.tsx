@@ -4,8 +4,8 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestInputs,
-  secretRequestLink,
   secretRequestPrivacyNote,
+  secretRequestReasonParts,
   secretRequestReference,
   secretRequestSources,
   secretRequestValue,
@@ -27,8 +27,8 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@cocode/client-runtime/state/server";
 import {
+  ArrowUpRightIcon,
   CheckIcon,
-  ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
@@ -45,6 +45,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
 
@@ -78,6 +79,29 @@ export function SecretRequestCard(props: {
 }
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
+
+function HostLink(props: { readonly href: string; readonly host: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <a
+            href={props.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-foreground underline underline-offset-4"
+          />
+        }
+      >
+        {props.host}
+        <ArrowUpRightIcon aria-hidden className="ms-0.5 inline size-3.5 align-text-bottom" />
+      </TooltipTrigger>
+      <TooltipPopup variant="code" side="bottom">
+        {props.href}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 function useSecretRequestSources(environmentId: EnvironmentId) {
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -157,7 +181,7 @@ function PendingSecretRequestForm(props: {
     }
   };
 
-  const link = secretRequestLink(item);
+  const reason = secretRequestReasonParts(item);
   const field = (input: SecretRequestInput, index: number) => (
     <SecretRequestField
       key={input.key}
@@ -213,26 +237,14 @@ function PendingSecretRequestForm(props: {
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
-        {item.reason.trim() ? (
+        {reason.before !== "" || reason.link !== null ? (
           <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
-            {item.reason}
-          </p>
-        ) : null}
-        {link !== null ? (
-          <div className="flex min-w-0 flex-col items-start gap-1.5 px-1">
-            <Button
-              variant="outline"
-              size="sm"
-              render={<a href={link.href} target="_blank" rel="noopener noreferrer" />}
-            >
-              Open {link.host}
-              <ExternalLinkIcon aria-hidden />
-            </Button>
-            {/* A link found in the reason is already shown there. */}
-            {item.url !== undefined ? (
-              <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{item.url}</p>
+            {reason.before}
+            {reason.link !== null ? (
+              <HostLink href={reason.link.href} host={reason.link.host} />
             ) : null}
-          </div>
+            {reason.after}
+          </p>
         ) : null}
         {multiple ? <div className="flex min-w-0 flex-col gap-2">{inputs.map(field)}</div> : null}
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">

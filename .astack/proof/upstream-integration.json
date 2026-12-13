@@ -9042,6 +9042,14 @@
     {
       "path": "apps/web/src/components/settings/SecretSourceInput.tsx",
       "obligation": "SYNC-FIX-53460"
+    },
+    {
+      "path": "packages/client-runtime/src/secretRequest.test.ts",
+      "obligation": "SYNC-FIX-53631"
+    },
+    {
+      "path": "packages/client-runtime/src/secretRequest.ts",
+      "obligation": "SYNC-FIX-53631"
     }
   ],
   "domain": {
@@ -10062,7 +10070,8 @@
         "SYNC-FIX-53127",
         "SYNC-FIX-53292",
         "SYNC-FIX-53320",
-        "SYNC-FIX-53460"
+        "SYNC-FIX-53460",
+        "SYNC-FIX-53631"
       ]
     }
   },
