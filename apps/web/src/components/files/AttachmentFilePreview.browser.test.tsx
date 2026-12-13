@@ -1149,12 +1149,12 @@ function officeWorkerReply(
   return response;
 }
 
-it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "unquoted"] as const)(
-  "bounds %s image pixels before returning browser markup",
+it.each(["epub", "odt", "ipynb", "html", "encoded-html", "jpeg", "jpg", "unquoted"] as const)(
+  "[control:sync-fix-52599] bounds %s image pixels before returning browser markup",
   async (kind) => {
-    const isJpeg = kind === "wrapped-jpeg-html";
+    const isJpeg = kind === "jpeg" || kind === "jpg";
     const bare = kind === "unquoted";
-    const isHtml = kind.endsWith("html") || bare;
+    const isHtml = kind.endsWith("html") || bare || isJpeg;
     const canvas = new OffscreenCanvas(2, 3);
     canvas.getContext("2d");
     const blob = await canvas.convertToBlob({ type: isJpeg ? "image/jpeg" : "image/png" });
@@ -1205,7 +1205,7 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "u
                         data: {
                           ...(isHtml
                             ? {
-                                "text/html": `<table><tr><td>retained caption</td></tr></table>${bare ? `<p>"data:image/png;base64,${base64} chart</p>` : ""}<img src=${bare ? "" : '"'}${kind === "encoded-html" ? "&#100ata" : "data"}:image/${isJpeg ? "jpeg" : "png"};base64,${base64}${bare ? ` width=300 srcset="data:image/png;base64,${base64} 1.5x"` : '"'}>`,
+                                "text/html": `<table><tr><td>retained caption</td></tr></table>${bare ? `<p>"data:image/png;base64,${base64} chart</p>` : ""}<img src=${bare ? "" : '"'}${kind === "encoded-html" ? "&#100ata" : "data"}:image/${isJpeg ? kind : "png"};base64,${base64}${bare ? ` width=300 srcset="data:image/png;base64,${base64} 1.5x"` : '"'}>`,
                               }
                             : { "image/png": base64 }),
                           "text/plain": "retained caption",

@@ -751,3 +751,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51821] Deliver a pending SnapShot to its promoted thread.
 
 [criterion:SYNC-FIX-51930] Show reasons for disabled options that accept pointer events.
+
+[criterion:SYNC-FIX-52599] Preserve JPG data images in notebook previews within the pixel limit.
