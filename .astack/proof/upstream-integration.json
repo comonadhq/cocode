@@ -9498,6 +9498,14 @@
     {
       "path": "packages/shared/src/observability.test.ts",
       "obligation": "SYNC-FIX-49935"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-database.test.ts",
+      "obligation": "SYNC-FIX-51419"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-database.ts",
+      "obligation": "SYNC-FIX-51419"
     }
   ],
   "domain": {
@@ -10589,7 +10597,8 @@
         "SYNC-FIX-52141",
         "SYNC-FIX-51141-HANDOFF",
         "SYNC-FIX-51141-MCP-GATEWAY",
-        "SYNC-FIX-49935"
+        "SYNC-FIX-49935",
+        "SYNC-FIX-51419"
       ]
     }
   },

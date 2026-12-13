@@ -2091,3 +2091,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51141-MCP-GATEWAY] Let users silence and restore automatic MCP sign-in notices.
 
 [criterion:SYNC-FIX-49935] Avoid idle timer wakes and repeated metadata reads.
+
+[criterion:SYNC-FIX-51419] Skip schema work when the database is current.
