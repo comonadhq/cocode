@@ -8994,6 +8994,10 @@
     {
       "path": "apps/web/src/components/settings/settingsScopeNavigation.ts",
       "obligation": "SYNC-FIX-53477"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeContext.browser.test.tsx",
+      "obligation": "SYNC-FIX-53578"
     }
   ],
   "domain": {
@@ -10003,7 +10007,8 @@
         "SYNC-FIX-52702",
         "SYNC-FIX-53332",
         "SYNC-FIX-53477",
-        "SYNC-FIX-53497"
+        "SYNC-FIX-53497",
+        "SYNC-FIX-53578"
       ]
     }
   },
