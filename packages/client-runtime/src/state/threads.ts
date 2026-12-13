@@ -50,6 +50,7 @@ import {
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { trackEnvironmentRegistration } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
@@ -249,6 +250,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const registered = yield* trackEnvironmentRegistration(environmentId);
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -308,7 +310,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
   };
-  if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+  const publishResume = registered.pipe(
+    Effect.map((active) => {
+      if (resumeCache?.owner === owner) resumeCache.snapshot = active ? committed : undefined;
+    }),
+  );
+  yield* publishResume;
   const awaitingCompletion = yield* Ref.make(false);
   const applyLock = yield* Semaphore.make(1);
   // Save only completed data/cursor updates. A canceled scope must not cache
@@ -332,7 +339,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
     };
-    if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+    yield* publishResume;
   });
   const persistence = yield* Queue.sliding<OrchestrationV2ThreadDetailSnapshot>(1);
   let queuedSnapshot = Option.getOrUndefined(cached);
@@ -347,7 +354,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     snapshot: OrchestrationV2ThreadDetailSnapshot,
   ) {
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
-    if (committed.state.status === "deleted") return;
+    if (committed.state.status === "deleted" || !(yield* registered)) return;
     if (
       committed.persisted &&
       matchesThreadSnapshot(
@@ -372,8 +379,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           )
             return;
           committed = { ...committed, persisted: true };
-          if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
-        }),
+        }).pipe(Effect.andThen(publishResume)),
       ),
       Effect.catch((error) =>
         Effect.logWarning("Could not persist the thread cache.").pipe(
@@ -388,9 +394,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
 
   yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
+    Effect.gen(function* () {
+      if (!(yield* registered)) {
+        if (resumeCache?.owner === owner) {
+          resumeCache.snapshot = undefined;
+          resumeCache.owner = undefined;
+        }
+        return;
+      }
       const { state: current, sequence: snapshotSequence } = committed;
-      return Option.match(current.data, {
+      yield* Option.match(current.data, {
         onNone: () => Effect.void,
         onSome: (projection) =>
           !current.history.expanded
@@ -1415,6 +1428,7 @@ function threadStateChanges(
     Stream.unwrap(
       makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
     ),
+    () => EMPTY_ENVIRONMENT_THREAD_STATE,
   );
 }
 

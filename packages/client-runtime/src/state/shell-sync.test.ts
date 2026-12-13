@@ -1,3 +1,6 @@
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import * as Layer from "effect/Layer";
 import {
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
@@ -355,6 +358,49 @@ describe("environment shell synchronization", () => {
         { ...resetRow, title: "After completion" },
       ]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-shell] a closing shell cannot repopulate a removed environment",
+    () =>
+      Effect.gen(function* () {
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [TARGET.environmentId, { target: TARGET, profile: Option.none(), enabled: true }],
+          ]),
+        );
+        const registration = Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+          entries,
+          networkStatus: yield* SubscriptionRef.make<"online" | "unknown" | "offline">("online"),
+        });
+        const saves: number[] = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makePersistenceHarness((_id, snapshot) =>
+              Effect.sync(() => {
+                saves.push(snapshot.snapshotSequence);
+              }),
+            ).pipe(Effect.provide(registration));
+            yield* TestClock.adjust("500 millis");
+            expect(saves).toEqual([1]);
+            yield* h.send(
+              {
+                kind: "snapshot",
+                snapshot: {
+                  ...LIVE_SHELL_SNAPSHOT,
+                  snapshotSequence: 2,
+                  projects: [{ ...v2Project, title: "Changed" }],
+                },
+              },
+              (snapshot) => snapshot.snapshotSequence === 2,
+            );
+            yield* SubscriptionRef.set(entries, new Map());
+          }),
+        );
+        expect(saves).toEqual([1]);
+      }),
   );
 
   it.effect("skips unchanged shell writes, persists resets and flushes changed rows", () =>

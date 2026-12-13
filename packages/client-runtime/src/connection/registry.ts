@@ -227,6 +227,7 @@ export class EnvironmentRegistry extends Context.Service<
     readonly followStream: <A, E, R>(
       environmentId: EnvironmentId,
       stream: Stream.Stream<A, E, R>,
+      onRemoval?: () => A,
     ) => Stream.Stream<A, E, Exclude<R, EnvironmentSupervisor.EnvironmentSupervisor>>;
   }
 >()("@cocode/client-runtime/connection/registry/EnvironmentRegistry") {}
@@ -475,6 +476,7 @@ export const make = Effect.gen(function* () {
   const followStream: EnvironmentRegistry["Service"]["followStream"] = <A, E, R>(
     environmentId: EnvironmentId,
     stream: Stream.Stream<A, E, R>,
+    onRemoval?: () => A,
   ) =>
     Stream.concat(
       Stream.fromEffect(SubscriptionRef.get(entries)),
@@ -484,9 +486,10 @@ export const make = Effect.gen(function* () {
       Stream.changesWith(
         (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
       ),
+      Stream.dropWhile(Option.isNone),
       Stream.switchMap(
         Option.match({
-          onNone: () => Stream.empty,
+          onNone: () => (onRemoval === undefined ? Stream.empty : Stream.sync(onRemoval)),
           onSome: () =>
             Stream.unwrap(
               acquireSupervisor(environmentId).pipe(
@@ -866,12 +869,12 @@ export const make = Effect.gen(function* () {
             next.delete(environmentId);
             return next;
           });
-          yield* closeServiceScope(environmentId);
           yield* SubscriptionRef.update(entries, (current) => {
             const next = new Map(current);
             next.delete(environmentId);
             return next;
           });
+          yield* closeServiceScope(environmentId);
           if (entry !== undefined && entry.target._tag === "BearerConnectionTarget") {
             yield* credentials.remove(entry.target.connectionId).pipe(
               Effect.catch((error) =>
@@ -957,12 +960,12 @@ export const make = Effect.gen(function* () {
       next.delete(environmentId);
       return next;
     });
-    yield* closeServiceScope(environmentId);
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.delete(environmentId);
       return next;
     });
+    yield* closeServiceScope(environmentId);
     yield* Effect.all(
       [
         cache.clear(environmentId).pipe(

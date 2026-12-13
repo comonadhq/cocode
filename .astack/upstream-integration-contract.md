@@ -2101,3 +2101,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-SIGNOUT] Finish an active save before signing out.
 
 [criterion:SYNC-FIX-53062-HEADER] Read only supplied webhook signature headers.
+
+[criterion:SYNC-FIX-53062-REMOVAL] Discard cached thread and shell state when an environment leaves.

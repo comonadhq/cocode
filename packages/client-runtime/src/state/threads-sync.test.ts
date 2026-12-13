@@ -1,3 +1,6 @@
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import * as Layer from "effect/Layer";
 import {
   EnvironmentAuthorizationError,
   EnvironmentId,
@@ -1757,6 +1760,49 @@ describe("EnvironmentThreads", () => {
       expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(1);
       expect(yield* Ref.get(harness.removedThreads)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-thread] removal clears the resume snapshot and prevents a closing thread from writing it back",
+    () =>
+      Effect.gen(function* () {
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [TARGET.environmentId, { target: TARGET, profile: Option.none(), enabled: true }],
+          ]),
+        );
+        const registration = Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+          entries,
+          networkStatus: yield* SubscriptionRef.make<"online" | "unknown" | "offline">("online"),
+        });
+        const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+          snapshot: undefined,
+          owner: undefined,
+        };
+        const saves = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makeHarness({ resumeCache }).pipe(Effect.provide(registration));
+            yield* Queue.offer(h.inputs, snapshot(BASE_PROJECTION));
+            yield* awaitThreadState(h.observed, (value) => value.status === "live");
+            yield* TestClock.adjust("500 millis");
+            expect(yield* Ref.get(h.savedThreads)).toHaveLength(1);
+            expect(resumeCache.snapshot?.sequence).toBeDefined();
+            yield* Queue.offer(h.inputs, titleUpdated("After save"));
+            yield* awaitThreadState(
+              h.observed,
+              (value) =>
+                Option.isSome(value.data) && value.data.value.thread.title === "After save",
+            );
+            yield* SubscriptionRef.set(entries, new Map());
+            yield* TestClock.adjust("2 minutes");
+            return h.savedThreads;
+          }),
+        );
+        expect(yield* Ref.get(saves)).toHaveLength(1);
+        expect(resumeCache.snapshot).toBeUndefined();
+      }),
   );
 
   it.effect("does not recreate a deleted cache from a queued save or finalizer", () =>

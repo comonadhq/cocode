@@ -9522,6 +9522,10 @@
     {
       "path": "apps/server/src/scheduledTasks/webhookVerification.ts",
       "obligation": "SYNC-FIX-53062-HEADER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentStreams.ts",
+      "obligation": "SYNC-FIX-53062-REMOVAL"
     }
   ],
   "domain": {
@@ -10618,7 +10622,8 @@
         "SYNC-FIX-53062-CANCEL-BODY",
         "SYNC-FIX-53062-OVERLAP",
         "SYNC-FIX-53062-SIGNOUT",
-        "SYNC-FIX-53062-HEADER"
+        "SYNC-FIX-53062-HEADER",
+        "SYNC-FIX-53062-REMOVAL"
       ]
     }
   },

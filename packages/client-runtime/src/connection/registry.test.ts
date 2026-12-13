@@ -1,3 +1,4 @@
+import * as Queue from "effect/Queue";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   DEFAULT_SERVER_SETTINGS,
@@ -149,6 +150,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
   initialCredentials: ReadonlyArray<readonly [string, ConnectionCredential]> = [],
   options?: {
     readonly prepareError?: ConnectionBlockedError;
+    readonly sessionReleased?: (id: EnvironmentId) => Effect.Effect<void>;
     readonly beforeSessionConnect?: (environmentId: EnvironmentId) => Effect.Effect<void>;
     readonly beforeRegistrationRegister?: (
       registration: ConnectionRegistration,
@@ -473,7 +475,10 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           awaitingReply: Effect.succeed(false),
           closed: Deferred.await(closed),
         } satisfies RpcSession.RpcSession),
-        () => Ref.update(releasedSessions, (count) => count + 1),
+        () =>
+          Ref.update(releasedSessions, (count) => count + 1).pipe(
+            Effect.andThen(options?.sessionReleased?.(target.environmentId) ?? Effect.void),
+          ),
       );
       yield* session.ready;
       return { prepared, session };
@@ -615,6 +620,41 @@ describe("EnvironmentRegistry", () => {
         expect(yield* Ref.get(loadCount)).toBe(2);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-removal] removal withdraws the registration before session cleanup and clears the stream",
+    () =>
+      Effect.gen(function* () {
+        let stillKnown = true;
+        let inspect: Effect.Effect<void> = Effect.void;
+        const harness = yield* makeHarness([TARGET], [], [], {
+          sessionReleased: () => Effect.suspend(() => inspect),
+        });
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const id = TARGET.environmentId;
+          inspect = SubscriptionRef.get(registry.entries).pipe(
+            Effect.map((entries) => {
+              stillKnown = entries.has(id);
+            }),
+          );
+          yield* registry.start;
+          yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+          const values = yield* Queue.unbounded<string>();
+          const follow = yield* registry
+            .followStream(id, Stream.succeed("live"), () => "removed")
+            .pipe(
+              Stream.runForEach((value) => Queue.offer(values, value)),
+              Effect.forkChild,
+            );
+          expect(yield* Queue.take(values)).toBe("live");
+          yield* registry.remove(id);
+          expect(stillKnown).toBe(false);
+          expect(yield* Queue.take(values)).toBe("removed");
+          yield* Fiber.interrupt(follow);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
   );
 
   it.effect("preserves cached data on connection failure and clears it on explicit removal", () =>
