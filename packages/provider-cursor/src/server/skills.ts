@@ -1,6 +1,7 @@
 // Scan skills without opening an ACP session and starting its MCP servers.
 
 import type { ServerProviderSkill } from "@cocode/contracts";
+import { routineSpan } from "@cocode/shared/routineSpan";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -153,7 +154,7 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   input.scannedRoots.add(rootDirectory);
   const visitedDirectories = new Set<string>();
 
-  const visit = Effect.fn("visitCursorSkillDirectory")(function* (
+  const visit = Effect.fn("visitCursorSkillDirectory", { attributes: routineSpan })(function* (
     directory: string,
     depth: number,
   ): Effect.fn.Return<void, never> {

@@ -1,4 +1,5 @@
 import { safeDecodeURIComponent } from "@cocode/shared/markdownLinks";
+import { routineSpan } from "@cocode/shared/observability";
 import { characterEntities } from "character-entities";
 import { characterEntitiesLegacy } from "character-entities-legacy";
 import * as Cache from "effect/Cache";
@@ -414,6 +415,7 @@ const optionOnMissing = <A, R>(
   );
 
 const make = Effect.gen(function* () {
+  const probeScope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -436,7 +438,9 @@ const make = Effect.gen(function* () {
     return candidates;
   };
 
-  const findExistingFile = Effect.fn("ProjectFaviconResolver.findExistingFile")(function* (
+  const findExistingFile = Effect.fn("ProjectFaviconResolver.findExistingFile", {
+    attributes: routineSpan,
+  })(function* (
     projectCwd: string,
     relativeCandidates: ReadonlyArray<string>,
     candidateScope: "workspace" | "filesystem",
@@ -543,12 +547,11 @@ const make = Effect.gen(function* () {
   });
 
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
-  // A failure surfaces only if no earlier probe found a file; scope exit interrupts remaining probes.
   const firstInOrder = Effect.fn("ProjectFaviconResolver.firstInOrder")(function* <A>(
     items: ReadonlyArray<A>,
     probe: (item: A) => Effect.Effect<string | null, ProjectFaviconResolutionError>,
   ) {
-    const fibers = yield* Effect.forEach(items, (item) => Effect.forkScoped(probe(item)));
+    const fibers = yield* Effect.forEach(items, (item) => Effect.forkIn(probe(item), probeScope));
     for (const fiber of fibers) {
       const found = yield* Fiber.join(fiber);
       if (found) {
@@ -556,7 +559,7 @@ const make = Effect.gen(function* () {
       }
     }
     return null;
-  }, Effect.scoped);
+  });
 
   const resolvePathUncached = Effect.fn("ProjectFaviconResolver.resolvePathUncached")(function* (
     cwd: string,

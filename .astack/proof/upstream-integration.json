@@ -9254,6 +9254,30 @@
     {
       "path": "apps/mobile/src/components/ui/Button.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/server/src/observability/BrowserTraceCollector.test.ts",
+      "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "apps/server/src/observability/BrowserTraceCollector.ts",
+      "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "apps/server/src/observability/Observability.ts",
+      "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/client.ts",
+      "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "packages/shared/src/observability.ts",
+      "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "packages/shared/src/routineSpan.ts",
+      "obligation": "SYNC-FIX-50339"
     }
   ],
   "domain": {
@@ -10326,7 +10350,8 @@
         "SYNC-FIX-54041",
         "SYNC-FIX-53210",
         "SYNC-FIX-52542",
-        "SYNC-FIX-53375"
+        "SYNC-FIX-53375",
+        "SYNC-FIX-50339"
       ]
     }
   },
