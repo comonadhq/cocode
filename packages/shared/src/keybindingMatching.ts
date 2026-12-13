@@ -84,12 +84,16 @@ export function normalizeEventKey(key: string): string {
 
 export type ShortcutKeyboardLayoutMap = Pick<ReadonlyMap<string, string>, "get">;
 
+function typesCharacter(key: string) {
+  return key.length === 1 || key === "Dead";
+}
+
 export function shortcutKeyFromEvent(
   event: Pick<ShortcutEventLike, "key" | "code" | "shiftKey" | "altKey">,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): string {
   const layoutKey = normalizeEventKey(event.key);
-  if (/^[a-z]$/.test(layoutKey)) return layoutKey;
+  if (!typesCharacter(event.key) || /^[a-z]$/.test(layoutKey)) return layoutKey;
   const mappedKey = event.code ? keyboardLayoutMap?.get(event.code)?.toLowerCase() : undefined;
   if (mappedKey && /^[a-z]$/.test(mappedKey)) return mappedKey;
   // Only the US layout's glyph at its own key: other layouts and AltGr keep their character.
@@ -108,7 +112,7 @@ export function resolveEventKeys(
 ): Set<string> {
   const layoutKey = normalizeEventKey(event.key);
   const keys = new Set([layoutKey]);
-  const letterCode = event.code?.match(/^Key([A-Z])$/)?.[1];
+  const letterCode = typesCharacter(event.key) ? event.code?.match(/^Key([A-Z])$/)?.[1] : undefined;
   const shortcutKey = shortcutKeyFromEvent(event, keyboardLayoutMap);
   if (letterCode && !/^[a-z]$/.test(shortcutKey)) {
     keys.add(letterCode.toLowerCase());

@@ -408,7 +408,8 @@
     "apps/server/src/serverRuntimeState.test.ts",
     "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
     "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
-    "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx"
+    "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
+    "packages/shared/src/keybindingMatching.test.ts"
   ],
   "links": [
     {
@@ -2488,6 +2489,10 @@
     {
       "criterion": "SYNC-FIX-52965",
       "controls": ["sync-fix-52965"]
+    },
+    {
+      "criterion": "SYNC-FIX-50216",
+      "controls": ["sync-fix-50216"]
     }
   ]
 }

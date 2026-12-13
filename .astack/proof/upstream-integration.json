@@ -6126,6 +6126,10 @@
     {
       "path": "apps/web/src/components/workflows/WorkflowInbox.tsx",
       "obligation": "SYNC-FIX-52965"
+    },
+    {
+      "path": "packages/shared/src/keybindingMatching.test.ts",
+      "obligation": "SYNC-FIX-50216"
     }
   ],
   "domain": {
@@ -6566,7 +6570,8 @@
         "SYNC-FIX-54027",
         "SYNC-FIX-52597",
         "SYNC-FIX-49976",
-        "SYNC-FIX-52965"
+        "SYNC-FIX-52965",
+        "SYNC-FIX-50216"
       ]
     }
   },
