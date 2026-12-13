@@ -2881,6 +2881,10 @@
         "sync-fix-52124-resume",
         "sync-fix-52124-outcome"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-54107",
+      "controls": ["sync-fix-54107"]
     }
   ]
 }
