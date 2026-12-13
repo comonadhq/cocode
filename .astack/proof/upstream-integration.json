@@ -6938,6 +6938,14 @@
     {
       "path": "apps/web/src/components/settings/DatabaseStorageNotice.tsx",
       "obligation": "SYNC-FIX-52251"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
+      "obligation": "SYNC-FIX-50702"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
+      "obligation": "SYNC-FIX-50702"
     }
   ],
   "domain": {
@@ -7602,7 +7610,8 @@
         "SYNC-FIX-50694",
         "SYNC-FIX-51161",
         "SYNC-FIX-50577",
-        "SYNC-FIX-52251"
+        "SYNC-FIX-52251",
+        "SYNC-FIX-50702"
       ]
     }
   },

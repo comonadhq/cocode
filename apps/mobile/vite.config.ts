@@ -6,6 +6,7 @@ import "vite-plus/test/config";
 const reactTests = [
   "src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
   "src/components/ComposerContextAttachment.test.tsx",
+  "src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
   "src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
   "src/features/browser/BrowserPreviewRouteScreen.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",

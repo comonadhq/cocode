@@ -502,7 +502,8 @@
     "packages/client-runtime/src/state/steadyShells.test.ts",
     "apps/mobile/src/features/home/home-empty-state.test.ts",
     "apps/mobile/src/components/ComposerContextAttachment.test.tsx",
-    "apps/mobile/src/features/settings/components/DatabaseStorageNotice.test.tsx"
+    "apps/mobile/src/features/settings/components/DatabaseStorageNotice.test.tsx",
+    "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.test.tsx"
   ],
   "links": [
     {
@@ -3548,6 +3549,10 @@
     {
       "criterion": "SYNC-FIX-52251",
       "controls": ["sync-fix-52251"]
+    },
+    {
+      "criterion": "SYNC-FIX-50702",
+      "controls": ["sync-fix-50702"]
     }
   ]
 }
