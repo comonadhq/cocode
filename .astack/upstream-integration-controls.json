@@ -570,7 +570,8 @@
     "apps/web/src/components/diffs/useCodeViewScrollRestore.browser.test.tsx",
     "apps/web/src/components/diffs/DiffFileTree.browser.test.tsx",
     "apps/web/src/lib/composerContextRecords.test.ts",
-    "apps/web/src/components/preview/closePreviewSession.test.ts"
+    "apps/web/src/components/preview/closePreviewSession.test.ts",
+    "apps/web/src/components/preview/openPreviewSession.test.ts"
   ],
   "links": [
     {
@@ -4159,6 +4160,10 @@
     {
       "criterion": "SYNC-FIX-53149",
       "controls": ["sync-fix-53149", "sync-fix-53149-close"]
+    },
+    {
+      "criterion": "SYNC-FIX-51333",
+      "controls": ["sync-fix-51333", "b03-web-open-profile"]
     }
   ]
 }

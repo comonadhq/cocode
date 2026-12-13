@@ -1485,3 +1485,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52434] Stop floating the browser already visible in the panel.
 
 [criterion:SYNC-FIX-53149] Keep the active preview in step with the visible panel tab.
+
+[criterion:SYNC-FIX-51333] Show a new address bar tab in its panel.
