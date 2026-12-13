@@ -8490,6 +8490,26 @@
     {
       "path": "packages/client-runtime/src/state/vcs.ts",
       "obligation": "SYNC-FIX-52182"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SheetScrollView.tsx",
+      "obligation": "SYNC-FIX-49824"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadGoalSheet.tsx",
+      "obligation": "SYNC-FIX-49824"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/floating-working-control.test.tsx",
+      "obligation": "SYNC-FIX-49824"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/floating-working-control.tsx",
+      "obligation": "SYNC-FIX-49824"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/floating-working-status.ts",
+      "obligation": "SYNC-FIX-49824"
     }
   ],
   "domain": {
@@ -9398,7 +9418,8 @@
         "SYNC-FIX-53973",
         "SYNC-FIX-53004",
         "SYNC-FIX-53774",
-        "SYNC-FIX-52182"
+        "SYNC-FIX-52182",
+        "SYNC-FIX-49824"
       ]
     }
   },

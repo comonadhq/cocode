@@ -646,7 +646,8 @@
     "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
     "apps/mobile/src/state/peerLinks.test.tsx",
     "packages/client-runtime/src/state/threadExecution.test.ts",
-    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx"
+    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+    "apps/mobile/src/features/threads/floating-working-control.test.tsx"
   ],
   "links": [
     {
@@ -4787,6 +4788,10 @@
         "sync-fix-52182-balanced",
         "sync-fix-52182-mobile"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49824",
+      "controls": ["sync-fix-49824"]
     }
   ]
 }

@@ -1725,3 +1725,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53774] Show the instance name while a provider starts.
 
 [criterion:SYNC-FIX-52182] Keep a new worktree base across a change of machine.
+
+[criterion:SYNC-FIX-49824] Open the goal objective and usage from an active thread.
