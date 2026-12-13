@@ -2041,3 +2041,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52780] Keep citation comments visible when the quote scrolls away.
 
 [criterion:SYNC-FIX-52824] Remeasure clipped command descriptions after resize.
+
+[criterion:SYNC-FIX-52856] Respect the focused editor when showing command descriptions.

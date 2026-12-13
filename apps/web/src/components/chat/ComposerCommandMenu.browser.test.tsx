@@ -38,3 +38,16 @@ it("[control:sync-fix-52824] shows the highlighted command description only whil
   await screen.rerender(menu(740, "commands"));
   await vi.waitFor(() => expect(tip()).toBeNull());
 });
+it("[control:sync-fix-52856] keeps a clipped command closed when the menu mounts or switches threads with focus elsewhere", async () => {
+  using terminal = focusInput("terminal");
+  await using screen = await render(menu(190, "commands"));
+  const tip = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
+  expect(document.activeElement).toBe(terminal.input);
+  expect(tip()).toBeNull();
+  using _editor = focusInput("other");
+  await screen.rerender(menu(190, "other"));
+  await vi.waitFor(() => expect(tip()?.textContent).toBe(description));
+  terminal.input.focus();
+  await screen.rerender(menu(190, "third"));
+  await vi.waitFor(() => expect(tip()).toBeNull());
+});
