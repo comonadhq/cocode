@@ -5642,6 +5642,18 @@
     {
       "path": "patches/micromark-extension-llm-math@3.1.0.patch",
       "obligation": "SYNC-FIX-52925"
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+      "obligation": "SYNC-FIX-53213"
+    },
+    {
+      "path": "packages/shared/src/logging.rotation.test.ts",
+      "obligation": "SYNC-FIX-53213"
+    },
+    {
+      "path": "packages/shared/src/logging.ts",
+      "obligation": "SYNC-FIX-53213"
     }
   ],
   "domain": {
@@ -6010,7 +6022,8 @@
         "SYNC-FIX-53402",
         "SYNC-FIX-53092",
         "SYNC-FIX-52925",
-        "SYNC-FIX-53152"
+        "SYNC-FIX-53152",
+        "SYNC-FIX-53213"
       ]
     }
   },

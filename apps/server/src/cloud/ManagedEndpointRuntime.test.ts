@@ -575,6 +575,7 @@ describe("CloudManagedEndpointRuntime", () => {
         if (rotationBlocked) {
           yield* fs.makeDirectory(`${logPath}.2`, { recursive: true });
           yield* fs.writeFileString(`${logPath}.2/blocked`, "blocks rotation");
+          yield* fs.makeDirectory(`${logPath}.2.displaced`);
           yield* fs.writeFileString(logPath, existingLog);
         }
         const warnings: unknown[] = [];
@@ -604,7 +605,9 @@ describe("CloudManagedEndpointRuntime", () => {
 
         const log = yield* fs.readFileString(logPath);
         if (rotationBlocked) {
-          expect(log.length).toBe(existingLog.length);
+          expect(log).toBe(existingLog);
+          expect(yield* fs.readFileString(`${logPath}.2/blocked`)).toBe("blocks rotation");
+          expect(yield* fs.readDirectory(`${logPath}.2.displaced`)).toEqual([]);
           expect(warnings).toHaveLength(1);
           continue;
         }

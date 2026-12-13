@@ -102,7 +102,18 @@ function makeRotation<E>(fs: RotationFileSystem<E>, filePath: string, maxFiles: 
     for (let index = maxFiles; index >= 1; index--) {
       const source = backup(index);
       if (!(yield* fs.exists(source))) continue;
-      if (index === maxFiles && (yield* fs.isDirectory(source))) yield* fs.remove(source);
+      if (index === maxFiles && (yield* fs.isDirectory(source))) {
+        const displaced = `${source}.displaced`;
+        if (yield* fs.exists(displaced)) {
+          return yield* new RotatingFileSinkError({
+            operation: "rotate",
+            filePath,
+            cause: new Error(`Directory destination already exists: ${displaced}`),
+          });
+        }
+        yield* fs.rename(source, displaced);
+        continue;
+      }
       backups.push(index);
     }
     yield* fs.write(draft, yield* encodeRotationPlan({ oldest: maxFiles, backups }));

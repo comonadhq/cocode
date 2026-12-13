@@ -357,7 +357,9 @@
     "apps/server/src/vcs/GitVcsDriver.test.ts",
     "apps/desktop/src/preview/Manager.test.ts",
     "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
-    "packages/shared/src/markdownMath.test.ts"
+    "packages/shared/src/markdownMath.test.ts",
+    "packages/shared/src/logging.rotation.test.ts",
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts"
   ],
   "links": [
     {
@@ -2123,6 +2125,10 @@
     {
       "criterion": "SYNC-FIX-53152",
       "controls": ["sync-fix-53152"]
+    },
+    {
+      "criterion": "SYNC-FIX-53213",
+      "controls": ["sync-fix-53213", "s2-runtime-policy-guard"]
     }
   ]
 }
