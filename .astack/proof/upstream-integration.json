@@ -7474,6 +7474,10 @@
     {
       "path": "apps/web/src/components/issue/issuesSearch.logic.ts",
       "obligation": "SYNC-FIX-50433"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-52595"
     }
   ],
   "domain": {
@@ -8244,7 +8248,8 @@
         "SYNC-SIDEBAR-49673",
         "SYNC-OVERLAY-49673",
         "SYNC-FIX-50433",
-        "SYNC-FIX-50567"
+        "SYNC-FIX-50567",
+        "SYNC-FIX-52595"
       ]
     }
   },
