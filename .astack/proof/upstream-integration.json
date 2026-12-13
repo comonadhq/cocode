@@ -8282,6 +8282,10 @@
     {
       "path": "apps/web/src/components/files/office/slide-text.ts",
       "obligation": "SYNC-FIX-53799"
+    },
+    {
+      "path": "apps/web/src/components/PullRequestThreadDialog.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
