@@ -8114,6 +8114,10 @@
     {
       "path": "apps/web/src/components/cloud/RelayClientInstallDialog.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/chat/VoiceInputSetup.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
