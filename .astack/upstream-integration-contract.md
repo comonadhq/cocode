@@ -1281,3 +1281,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53346] Keep dollar signs in copied image text.
 
 [criterion:SYNC-FIX-50115] Keep the GitLab origin fork as the merge request source.
+
+[criterion:SYNC-FIX-50405] Open GitCafe issues with encoded repository names.

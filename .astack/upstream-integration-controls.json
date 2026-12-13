@@ -514,7 +514,8 @@
     "packages/client-runtime/src/diffFileOrder.test.ts",
     "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
     "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
-    "packages/source-control-gitlab/src/server/GitLabCli.test.ts"
+    "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+    "packages/source-control-gitcafe/src/shared/definition.test.ts"
   ],
   "links": [
     {
@@ -3653,6 +3654,10 @@
     {
       "criterion": "SYNC-FIX-50115",
       "controls": ["sync-fix-50115", "gitlab-description-stdin", "sync-fix-50115-list"]
+    },
+    {
+      "criterion": "SYNC-FIX-50405",
+      "controls": ["sync-fix-50405"]
     }
   ]
 }
