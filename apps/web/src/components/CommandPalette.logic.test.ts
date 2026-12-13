@@ -115,6 +115,27 @@ describe("buildThreadActionItems", () => {
       ["In messages", ["words"]],
     ]);
   });
+  it("[control:sync-fix-51406] keeps the open thread and secondary commands below message phrases", () => {
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [
+        {
+          value: "actions",
+          label: "Actions",
+          items: [{ ...action("shortcut", "New build"), secondary: true }],
+        },
+      ],
+      projectSearchItems: [],
+      isInSubmenu: false,
+      query: "new build",
+      threadSearchItems: [{ ...action("open", "New build"), secondary: true }],
+      threadMessageItems: [messageHit("new build")],
+    });
+    expect(groups.flatMap((group) => group.items.map((item) => item.value))).toEqual([
+      "phrase",
+      "shortcut",
+      "open",
+    ]);
+  });
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
     const threadSearchItems = buildThreadActionItems({
       threads: [makeThread({ title: "Upgrade to pnpm 12" })],

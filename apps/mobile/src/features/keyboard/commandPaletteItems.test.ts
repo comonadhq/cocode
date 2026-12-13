@@ -77,4 +77,21 @@ describe("filterCommandPaletteItems", () => {
       "words",
     ]);
   });
+  it("[control:sync-fix-51406-mobile] keeps the open thread below an exact message phrase", () => {
+    const choices = [
+      { ...item("open", "New build", "thread"), secondary: true },
+      item("phrase", "Summary", "thread"),
+    ];
+    expect(
+      keys(
+        filterCommandPaletteItems(
+          choices,
+          "new build",
+          ["phrase"],
+          NOW,
+          new Map([["phrase", { quality: 1.25 }]]),
+        ),
+      ),
+    ).toEqual(["phrase", "open"]);
+  });
 });
