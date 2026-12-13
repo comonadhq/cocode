@@ -8122,6 +8122,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestMarkdownTextarea.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/pierre-tree-theme.ts",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
