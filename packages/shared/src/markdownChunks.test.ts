@@ -613,6 +613,12 @@ describe("chunked Markdown footnotes", () => {
     expect(split(true)).toEqual([text]);
     expect(split(false)).toEqual(["Intro\n> $$\n> x\n> $$\n<span>", "# literal\n</span>"]);
   });
+
+  it("[control:sync-fix-53426] does not share a bracket math opener as a definition destination when web math is on", () => {
+    const text = "[label]:\n\\[\nx = 1\n\\]\n\n[label] here";
+    expect(splitMarkdown(text, 1, { math: true, mathHtmlBlocks: true }).definitions).toBe("");
+    expect(splitMarkdown(text, 1).definitions).toBe("[label]:\n\\[");
+  });
   it("uses the real quoted note and preserves its source offsets beyond quoted code", () => {
     const code = "> ~~~\n> [^1]: wrong\n> ~~~";
     const note = "> [^1]: right\n> $$x$$ remains";

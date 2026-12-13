@@ -270,7 +270,7 @@ function hasDefinitionLabel(lines: readonly string[], start: number): boolean {
   return false;
 }
 
-function endsDefinitionRun(line: string) {
+function endsDefinitionRun(line: string, texDelimiters: boolean) {
   // The preview treats display math as a block even when plain Remark would consume its opener.
   return (
     BLANK_LINE.test(line) ||
@@ -278,16 +278,22 @@ function endsDefinitionRun(line: string) {
     ATX_HEADING.test(line) ||
     THEMATIC_BREAK.test(line) ||
     FENCE_OPEN.test(line) ||
-    DISPLAY_MATH_OPEN.test(line)
+    DISPLAY_MATH_OPEN.test(line) ||
+    (texDelimiters && BRACKET_MATH_OPEN.test(line))
   );
 }
 
-function findTitleEnd(lines: readonly string[], start: number, opener: RegExpExecArray) {
+function findTitleEnd(
+  lines: readonly string[],
+  start: number,
+  opener: RegExpExecArray,
+  texDelimiters: boolean,
+) {
   const closer = opener[1] === "(" ? ")" : opener[1];
   let column = opener[0].length;
   for (let index = start; index < lines.length; index++) {
     const line = lines[index]!;
-    if (endsDefinitionRun(line)) return;
+    if (endsDefinitionRun(line, texDelimiters)) return;
     for (; column < line.length; column++) {
       const char = line[column];
       if (char === closer) return BLANK_LINE.test(line.slice(column + 1)) ? index : undefined;
@@ -297,7 +303,7 @@ function findTitleEnd(lines: readonly string[], start: number, opener: RegExpExe
   }
 }
 
-function readLinkDefinitions(lines: readonly string[], start: number) {
+function readLinkDefinitions(lines: readonly string[], start: number, texDelimiters: boolean) {
   const definitions = new Map<number, { text?: string; end: number; identifier: string }>();
   let chars = lines[start]!.length;
   if (chars >= SHARED_DEFINITIONS_MAX_CHARS) return definitions;
@@ -305,7 +311,7 @@ function readLinkDefinitions(lines: readonly string[], start: number) {
   let capped = false;
   for (; end < lines.length; end++) {
     const line = lines[end]!;
-    if (endsDefinitionRun(line)) break;
+    if (endsDefinitionRun(line, texDelimiters)) break;
     chars += line.length + 1;
     if (chars >= SHARED_DEFINITIONS_MAX_CHARS) {
       capped = true;
@@ -338,7 +344,7 @@ function readLinkDefinitions(lines: readonly string[], start: number) {
     } else {
       const titleStart = definitions.get(start)!.end + 1;
       const opener = LINK_TITLE_START.exec(lines[titleStart]!)!;
-      const titleEnd = findTitleEnd(lines, titleStart, opener);
+      const titleEnd = findTitleEnd(lines, titleStart, opener, texDelimiters);
       if (titleEnd !== undefined && titleEnd >= end) {
         const full = definitionParser.parse(lines.slice(start, titleEnd + 1).join("\n"))
           .children[0];
@@ -1449,7 +1455,11 @@ function splitMarkdownBlocks(
               definitionChars < SHARED_DEFINITIONS_MAX_CHARS &&
               hasDefinitionLabel(sourceLines, lineIndex)
             ) {
-              pendingDefinitions = readLinkDefinitions(sourceLines, lineIndex);
+              pendingDefinitions = readLinkDefinitions(
+                sourceLines,
+                lineIndex,
+                math && mathHtmlBlocks,
+              );
               definition = pendingDefinitions.get(lineIndex);
             }
             if (definition) {
