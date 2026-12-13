@@ -16,6 +16,23 @@ function foldCharacter(char: string) {
   return char.normalize("NFD").replace(COMBINING_ACCENTS, "");
 }
 
+function composedCharacters(text: string): string[] {
+  const chars: string[] = [];
+  for (const char of text) {
+    const previous = chars.at(-1);
+    if (
+      previous !== undefined &&
+      char >= "\u0300" &&
+      (previous + char).normalize("NFC") !== previous.normalize("NFC") + char.normalize("NFC")
+    ) {
+      chars[chars.length - 1] = previous + char;
+    } else {
+      chars.push(char);
+    }
+  }
+  return chars;
+}
+
 function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -42,9 +59,10 @@ function findMatchIndices(value: string, queryChars: ReadonlyArray<string>): num
   let offset = 0;
   let highlighting = false;
 
-  for (const char of normalizedValue) {
+  for (const char of composedCharacters(normalizedValue)) {
     const folded = foldCharacter(char);
-    const [start, end] = sourceSpans[offset] ?? [offset, offset + char.length];
+    const start = sourceSpans[offset]?.[0] ?? offset;
+    const end = sourceSpans[offset + char.length - 1]?.[1] ?? offset + char.length;
     offset += char.length;
 
     if (folded.length > 0 && queryIndex === queryChars.length) break;
@@ -83,7 +101,7 @@ export function getProjectFilePickerMatches(
 ): ProjectFilePickerMatch[] {
   if (limit <= 0) return [];
 
-  const queryChars = Array.from(
+  const queryChars = composedCharacters(
     normalizeSearchQuery(rawQuery, {
       trimLeadingPattern: /^[@./]+/,
     }).replaceAll(/\s/g, ""),

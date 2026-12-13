@@ -42,4 +42,24 @@ describe("getProjectFilePickerMatches", () => {
     assert.deepEqual(query("Resume", "RÉSUMÉ")?.nameMatchIndices, [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(query("กา", "กิ")?.nameMatchIndices, []);
   });
+  it("[control:sync-fix-51919] maps Korean and Japanese highlights back to each original spelling", () => {
+    for (const name of ["한", "が"]) {
+      for (const [text, query] of [
+        [name.normalize("NFD"), name],
+        [name, name.normalize("NFD")],
+      ] satisfies [string, string][]) {
+        const matches = getProjectFilePickerMatches(
+          [{ kind: "file", path: `📁/${text}.md` }],
+          query,
+        );
+        const indices = Array.from({ length: text.length }, (_, index) => index);
+        assert.deepEqual(matches[0], {
+          name: `${text}.md`,
+          path: `📁/${text}.md`,
+          nameMatchIndices: indices,
+          pathMatchIndices: indices.map((index) => index + 3),
+        });
+      }
+    }
+  });
 });

@@ -1731,3 +1731,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50146] Show the Windows folder name on composer chips.
 
 [criterion:SYNC-FIX-50559] Highlight file names typed without accents.
+
+[criterion:SYNC-FIX-51919] Keep Korean and Japanese highlights across canonical spellings.
