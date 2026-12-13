@@ -1305,3 +1305,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49960] Use the selected decimal separator for compact diff counts.
 
 [criterion:SYNC-FIX-50182] Format fractional agent hours in the selected locale.
+
+[criterion:SYNC-FIX-50123] Show the prompt length limit in the selected locale.

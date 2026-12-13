@@ -10,6 +10,7 @@ import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { isHostedStaticApp } from "~/hostedPairing";
 import { useEnvironments } from "~/state/environments";
@@ -36,10 +37,11 @@ const PROMPT_HEADER = {
 
 function summarize(
   appPath: string,
+  locale: string | undefined,
 ): { ok: true; value: LinkSummary } | { ok: false; error: string } {
   const url = new URL(appPath, window.location.origin);
   if (url.pathname !== "/new") {
-    const prompt = parseThreadLinkPrompt(url.search);
+    const prompt = parseThreadLinkPrompt(url.search, locale);
     if (!prompt.ok) return prompt;
     return {
       ok: true,
@@ -54,7 +56,7 @@ function summarize(
           : { ...PROMPT_HEADER, prompt: prompt.value, details: ["Opens one of your threads."] },
     };
   }
-  const link = parseNewThreadLink(url.search);
+  const link = parseNewThreadLink(url.search, locale);
   if (!link.ok) return link;
   if (link.value.kind === "pull-request") {
     const { repository, number } = link.value.pullRequest;
@@ -120,7 +122,7 @@ function HostedPromptLinkLanding({
   readonly openInAppRemembered: boolean;
   readonly onChoose: (choice: "app" | "browser", remember: boolean) => void;
 }) {
-  const summary = summarize(appPath);
+  const summary = summarize(appPath, useFormattingLocale());
   const [remember, setRemember] = useState(false);
   const deepLink = promptLinkDeepLink(appPath);
   const onPhone = /android|iphone|ipad/i.test(navigator.userAgent);

@@ -3,6 +3,7 @@ import { parseThreadLinkPrompt, withoutPromptLinkParams } from "@cocode/shared/p
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isThreadRoutePathname } from "../../threadRoutes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { placeLinkedPrompt } from "./linkedPrompt";
@@ -10,6 +11,7 @@ import { placeLinkedPrompt } from "./linkedPrompt";
 const handledLinkKeys = new Set<string>();
 
 export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const locale = useFormattingLocale();
   const navigate = useNavigate();
   const location = useLocation({
     select: (current) => ({
@@ -27,7 +29,7 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
     if (!new URLSearchParams(location.search).has("prompt")) return;
     if (!handledLinkKeys.has(location.key)) {
       handledLinkKeys.add(location.key);
-      const parsed = parseThreadLinkPrompt(location.search);
+      const parsed = parseThreadLinkPrompt(location.search, locale);
       if (!parsed.ok) {
         toastManager.add(
           stackedThreadToast({
@@ -44,7 +46,7 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
       href: `${location.pathname}${withoutPromptLinkParams(location.search)}`,
       replace: true,
     });
-  }, [location, navigate, threadRef]);
+  }, [locale, location, navigate, threadRef]);
 
   return null;
 }

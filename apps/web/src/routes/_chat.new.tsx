@@ -1,5 +1,6 @@
 import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -7,7 +8,7 @@ import { SidebarInset } from "../components/ui/sidebar";
 // The query is read raw: the router's own search parsing turns `prompt=123` into a number.
 function NewThreadLinkRoute() {
   const search = useLocation({ select: (location) => location.searchStr });
-  const parsed = parseNewThreadLink(search);
+  const parsed = parseNewThreadLink(search, useFormattingLocale());
   if (!parsed.ok) {
     return (
       <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">

@@ -81,13 +81,21 @@ describe("parseNewThreadLink", () => {
     ]);
   });
 
-  it("refuses links it cannot open safely", () => {
+  it("[control:sync-fix-50123] refuses links it cannot open safely", () => {
     expect(parseNewThreadLink("?repo=a/b", noSourceControl).ok).toBe(false);
     expect(parseNewThreadLink("?prompt=%E2%80%8B", noSourceControl).ok).toBe(false);
     expect(parseThreadLinkPrompt("?prompt=%E2%80%8B").ok).toBe(false);
     expect(parseNewThreadLink("?prompt=x&repo=a/b", noSourceControl).ok).toBe(false);
     expect(parseNewThreadLink("?pr=a/b/1", noSourceControl).ok).toBe(false);
-    expect(parseNewThreadLink(`?prompt=${"x".repeat(8_001)}`, noSourceControl).ok).toBe(false);
+    const longPrompt = `?prompt=${"x".repeat(8_001)}`;
+    expect(parseNewThreadLink(longPrompt, noSourceControl, "de-DE")).toEqual({
+      ok: false,
+      error: "This prompt is longer than 8.000 characters, so CoCode did not open it.",
+    });
+    expect(parseThreadLinkPrompt(longPrompt, "en-US")).toEqual({
+      ok: false,
+      error: "This prompt is longer than 8,000 characters, so CoCode did not open it.",
+    });
   });
 });
 

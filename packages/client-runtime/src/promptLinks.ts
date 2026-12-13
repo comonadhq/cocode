@@ -111,8 +111,11 @@ export const promptLinkSourceControl: PromptLinkSourceControl = {
   },
 };
 
-export function parseNewThreadLink(search: string): PromptLinkResult<NewThreadLink> {
-  return parseNewThreadLinkWith(search, promptLinkSourceControl);
+export function parseNewThreadLink(
+  search: string,
+  locale?: string,
+): PromptLinkResult<NewThreadLink> {
+  return parseNewThreadLinkWith(search, promptLinkSourceControl, locale);
 }
 
 // GitCafe syncs a repository two-way with GitHub under the same path, so a checkout cloned from

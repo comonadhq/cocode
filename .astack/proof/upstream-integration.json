@@ -7106,6 +7106,18 @@
     {
       "path": "apps/web/src/components/chat/AgentElapsed.tsx",
       "obligation": "SYNC-FIX-50182"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx",
+      "obligation": "SYNC-FIX-50123"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/ThreadLinkPrompt.tsx",
+      "obligation": "SYNC-FIX-50123"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.new.tsx",
+      "obligation": "SYNC-FIX-50123"
     }
   ],
   "domain": {
@@ -7804,7 +7816,8 @@
         "SYNC-FIX-51155",
         "SYNC-FIX-49915",
         "SYNC-FIX-49960",
-        "SYNC-FIX-50182"
+        "SYNC-FIX-50182",
+        "SYNC-FIX-50123"
       ]
     }
   },

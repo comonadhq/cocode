@@ -126,13 +126,16 @@ function readPullRequest(
     : sourceControl.pullRequest(`${repositoryUrl}/pull/${short[3]}`);
 }
 
-function readPrompt(params: URLSearchParams): PromptLinkResult<LinkedPrompt | null> {
+function readPrompt(
+  params: URLSearchParams,
+  locale: string | undefined,
+): PromptLinkResult<LinkedPrompt | null> {
   const raw = params.get("prompt");
   if (raw === null) return { ok: true, value: null };
   if (raw.length > PROMPT_LINK_MAX_PROMPT_LENGTH) {
     return {
       ok: false,
-      error: `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so CoCode did not open it.`,
+      error: `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString(locale)} characters, so CoCode did not open it.`,
     };
   }
   const prompt = sanitizeLinkedPrompt(raw);
@@ -151,9 +154,10 @@ const optionalParam = (params: URLSearchParams, key: string) => params.get(key)?
 export function parseNewThreadLink(
   search: string,
   sourceControl: PromptLinkSourceControl,
+  locale?: string,
 ): PromptLinkResult<NewThreadLink> {
   const params = new URLSearchParams(search);
-  const prompt = readPrompt(params);
+  const prompt = readPrompt(params, locale);
   if (!prompt.ok) return prompt;
   const pr = params.get("pr");
   if (pr !== null) {
@@ -181,8 +185,11 @@ export function parseNewThreadLink(
   };
 }
 
-export function parseThreadLinkPrompt(search: string): PromptLinkResult<LinkedPrompt | null> {
-  return readPrompt(new URLSearchParams(search));
+export function parseThreadLinkPrompt(
+  search: string,
+  locale?: string,
+): PromptLinkResult<LinkedPrompt | null> {
+  return readPrompt(new URLSearchParams(search), locale);
 }
 
 export function withoutPromptLinkParams(search: string): string {
