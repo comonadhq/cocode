@@ -579,6 +579,7 @@ export const AntigravityDriver: ProviderDriver<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
         readonly spawn: AcpSessionRuntime.AcpSpawnInput;
+        readonly profileMcpNames: ReadonlyArray<string>;
       },
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
@@ -647,23 +648,23 @@ export const AntigravityDriver: ProviderDriver<
               ),
             ),
       );
+      const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
       const logFile =
-        profileMcpLogFile === undefined
+        profileMcpLogFile === undefined || profileMcpNames.length === 0
           ? undefined
-          : yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-              Effect.flatMap((names) =>
-                names.length === 0
-                  ? Effect.undefined
-                  : fileSystem
-                      .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
-                      .pipe(Effect.as(profileMcpLogFile)),
-              ),
-              Effect.orElseSucceed(() => undefined),
-            );
+          : yield* fileSystem
+              .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
+              .pipe(
+                Effect.as(profileMcpLogFile),
+                Effect.orElseSucceed(() => undefined),
+              );
       return {
         executable,
+        profileMcpNames,
         spawn: buildAntigravityAcpSpawnInput({
           installation: executable,
           profile,
@@ -737,7 +738,7 @@ export const AntigravityDriver: ProviderDriver<
       // `buildAntigravityAcpSpawnInput` sets `extendEnv: false`, so thread variables only reach the
       // agent's shell through `baseEnv`.
       const { processEnvironment: threadEnvironment, profileMcpLogFile, ...runtimeInput } = input;
-      const { executable, spawn } = yield* prepareSpawn(
+      const { executable, spawn, profileMcpNames } = yield* prepareSpawn(
         runtimeInput.cwd,
         threadEnvironment === undefined
           ? processEnvironment
@@ -749,6 +750,7 @@ export const AntigravityDriver: ProviderDriver<
         authMethod: auth.authMethod,
         childProcessSpawner: spawner,
         spawn,
+        profileMcpNames,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const startCompatible = Effect.fn("AntigravityDriver.startCompatible")(function* () {
         // A launcher can select a different runtime based on the thread's environment.

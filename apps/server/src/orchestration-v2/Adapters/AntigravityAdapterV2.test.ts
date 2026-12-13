@@ -40,6 +40,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
@@ -455,6 +456,63 @@ describe("AntigravityAdapterV2 profile MCP wait", () => {
   it.effect(
     "[control:sync-fix-51392] holds the first prompt until an enabled plugin server is ready",
     () => checkPrompt("ready", true),
+  );
+});
+
+describe("AntigravityAdapterV2 profile MCP servers", () => {
+  it.effect(
+    "[control:sync-fix-51858] leaves out of every session a server the profile's mcp_config.json already loads",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mockAgentPath = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const logs = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-ag-profile-mcp-",
+        });
+        const requestLog = path.join(logs, "requests.ndjson");
+        const cocode = { name: "cocode", command: "cocode", args: [], env: [] };
+        const echoes = { name: "echoes", command: "node", args: ["echoes.mjs"], env: [] };
+        const other = { name: "other", command: "node", args: ["other.mjs"], env: [] };
+        const runtime = yield* makeAntigravityAcpRuntime({
+          cwd: logs,
+          childProcessSpawner,
+          spawn: {
+            command: process.execPath,
+            args: [mockAgentPath],
+            cwd: logs,
+            env: { COCODE_ACP_ANTIGRAVITY: "1", COCODE_ACP_REQUEST_LOG_PATH: requestLog },
+          },
+          mcpServers: [cocode, echoes, other],
+          profileMcpNames: ["echoes"],
+        });
+        yield* runtime.start();
+        yield* runtime.newSession({ mcpServers: [cocode, echoes, other] });
+        const decodeRequest = Schema.decodeEffect(
+          Schema.fromJsonString(
+            Schema.Struct({
+              method: Schema.String,
+              params: Schema.optional(
+                Schema.Struct({
+                  mcpServers: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String }))),
+                }),
+              ),
+            }),
+          ),
+        );
+        const lines = (yield* fileSystem.readFileString(requestLog)).trim().split("\n");
+        const requests = yield* Effect.forEach(lines, (line) => decodeRequest(line));
+        const sessionNews = requests
+          .filter((request) => request.method === "session/new")
+          .map((request) => request.params?.mcpServers?.map((server) => server.name));
+        assert.deepEqual(sessionNews, [
+          ["cocode", "other"],
+          ["cocode", "other"],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(layerSession)),
   );
 });
 
