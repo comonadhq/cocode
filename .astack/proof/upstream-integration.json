@@ -7930,6 +7930,14 @@
     {
       "path": "apps/server/src/sourceControl/builtInDrivers.ts",
       "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/web/src/components/DiffWorkerPoolProvider.browser.test.tsx",
+      "obligation": "SYNC-FIX-53262-WARM"
+    },
+    {
+      "path": "apps/web/src/components/DiffWorkerPoolProvider.tsx",
+      "obligation": "SYNC-FIX-53262-WARM"
     }
   ],
   "domain": {
@@ -8753,7 +8761,8 @@
         "SYNC-FIX-48565",
         "SYNC-FIX-49477",
         "SYNC-FIX-51877",
-        "SYNC-FIX-50226"
+        "SYNC-FIX-50226",
+        "SYNC-FIX-53262-WARM"
       ]
     }
   },

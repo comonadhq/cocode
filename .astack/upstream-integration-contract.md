@@ -1555,3 +1555,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51877] Bound mounted project options and count duplicate names once.
 
 [criterion:SYNC-FIX-50226] Load source control and issue tracker drivers on first use.
+
+[criterion:SYNC-FIX-53262-WARM] Keep diff workers available during a short review break.

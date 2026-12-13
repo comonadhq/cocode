@@ -593,7 +593,8 @@
     "apps/web/src/lib/terminalFocus.browser.test.ts",
     "apps/web/src/components/Sidebar.browser.test.tsx",
     "apps/server/src/sourceControl/SourceControlProviderRegistry.test.ts",
-    "apps/server/src/sourceControl/builtInDrivers.test.ts"
+    "apps/server/src/sourceControl/builtInDrivers.test.ts",
+    "apps/web/src/components/DiffWorkerPoolProvider.browser.test.tsx"
   ],
   "links": [
     {
@@ -4327,6 +4328,10 @@
     {
       "criterion": "SYNC-FIX-50226",
       "controls": ["sync-fix-50226-claim", "sync-fix-50226"]
+    },
+    {
+      "criterion": "SYNC-FIX-53262-WARM",
+      "controls": ["sync-fix-53262-warm"]
     }
   ]
 }
