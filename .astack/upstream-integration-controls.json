@@ -650,7 +650,8 @@
     "apps/mobile/src/features/threads/floating-working-control.test.tsx",
     "apps/web/src/components/files/ProjectFilePicker.logic.test.ts",
     "apps/web/src/editorPreferences.test.ts",
-    "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx"
+    "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
+    "apps/web/src/proposedPlan.test.ts"
   ],
   "links": [
     {
@@ -4815,6 +4816,10 @@
     {
       "criterion": "SYNC-FIX-53812",
       "controls": ["sync-fix-53812"]
+    },
+    {
+      "criterion": "SYNC-FIX-53392",
+      "controls": ["sync-fix-53392", "sync-fix-53392-limit"]
     }
   ]
 }

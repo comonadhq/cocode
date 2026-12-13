@@ -1737,3 +1737,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52094] Open exact paths from the commit dialog.
 
 [criterion:SYNC-FIX-53812] Keep typed spaces and case in file search.
+
+[criterion:SYNC-FIX-53392] Keep accented and non-Latin plan titles within the filename limit.
