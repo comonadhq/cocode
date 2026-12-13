@@ -606,6 +606,13 @@ describe("chunked Markdown footnotes", () => {
     },
   );
 
+  it("[control:sync-fix-52975] keeps raw HTML after quoted display math in one chunk when math HTML blocks are on", () => {
+    const text = ["Intro", "> $$", "> x", "> $$", "<span>", "# literal", "</span>"].join("\n");
+    const split = (mathHtmlBlocks: boolean) =>
+      splitMarkdown(text, 1, { mathHtmlBlocks }).chunks.map((chunk) => chunk.text);
+    expect(split(true)).toEqual([text]);
+    expect(split(false)).toEqual(["Intro\n> $$\n> x\n> $$\n<span>", "# literal\n</span>"]);
+  });
   it("uses the real quoted note and preserves its source offsets beyond quoted code", () => {
     const code = "> ~~~\n> [^1]: wrong\n> ~~~";
     const note = "> [^1]: right\n> $$x$$ remains";

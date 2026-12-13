@@ -591,3 +591,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51517] Preserve inline math in quoted footnote definitions.
 
 [criterion:SYNC-FIX-52642] Keep bracket math together across blank lines.
+
+[criterion:SYNC-FIX-52975] Keep raw HTML together after quoted display math.
