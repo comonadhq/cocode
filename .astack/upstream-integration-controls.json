@@ -3882,6 +3882,10 @@
     {
       "criterion": "SYNC-FIX-50749",
       "controls": ["int-retained-history", "int-refused-prompt-files", "sync-fix-50749"]
+    },
+    {
+      "criterion": "SYNC-FIX-50969",
+      "controls": ["sync-fix-50969"]
     }
   ]
 }

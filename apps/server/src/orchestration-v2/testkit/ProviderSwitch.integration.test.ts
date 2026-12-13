@@ -4790,9 +4790,15 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  it.live(
-    "[control:sync-fix-50749] continues the latest scheduled run when a fresh-session schedule launched the thread",
-    () =>
+  it.live.each([
+    { name: "[control:sync-fix-50749] only scheduled runs", userChatsInLaunchSession: false },
+    {
+      name: "[control:sync-fix-50969] a user chat in the launch session",
+      userChatsInLaunchSession: true,
+    },
+  ])(
+    "$name continue the correct session after a fresh scheduled run",
+    ({ userChatsInLaunchSession }) =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("scheduled-fresh-launched");
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -4827,6 +4833,7 @@ describe("orchestration v2 provider switching", () => {
           });
           for (const [name, origin] of [
             ["scheduled-first", "launch"],
+            ...(userChatsInLaunchSession ? ([["user-chat", "user"]] as const) : []),
             ["scheduled-second", "fresh"],
             ["scheduled-third", "fresh"],
             ["user-follow-up", "user"],
@@ -4859,7 +4866,7 @@ describe("orchestration v2 provider switching", () => {
           );
           assert.equal(
             turnFor("user-follow-up").nativeThreadId,
-            turnFor("scheduled-third").nativeThreadId,
+            turnFor(userChatsInLaunchSession ? "user-chat" : "scheduled-third").nativeThreadId,
           );
         }).pipe(
           Effect.provide(

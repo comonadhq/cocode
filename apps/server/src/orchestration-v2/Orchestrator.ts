@@ -1597,7 +1597,8 @@ function conversationProviderThread(
     projection.runs.some(
       (run) =>
         run.ordinal === providerThread.firstRunOrdinal &&
-        (isScheduledFreshRun(run, projection.turnItems) || (run.ordinal === 1 && freshLaunch)),
+        (isScheduledFreshRun(run, projection.turnItems) ||
+          (run.ordinal === 1 && providerThread.lastRunOrdinal === run.ordinal && freshLaunch)),
     );
   const active = projection.providerThreads.find(
     (candidate) => candidate.id === projection.thread.activeProviderThreadId,

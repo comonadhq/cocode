@@ -1375,3 +1375,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53545] Keep Back available on workflow links with a trailing slash.
 
 [criterion:SYNC-FIX-50749] Continue the latest run of a fresh schedule.
+
+[criterion:SYNC-FIX-50969] Preserve the manual conversation after a schedule starts fresh.
