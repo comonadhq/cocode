@@ -91,8 +91,9 @@ function measureSlack(head: HTMLElement) {
   const text = head.firstChild;
   if (!(text instanceof Text)) return 0;
   const range = document.createRange();
-  const left = head.getBoundingClientRect().left;
-  const width = head.clientWidth;
+  const { left, width } = head.getBoundingClientRect();
+  const scale = width / head.clientWidth;
+  if (!(scale > 0)) return 0;
   const widthTo = (end: number) => {
     range.setStart(text, 0);
     range.setEnd(text, end);
@@ -106,7 +107,7 @@ function measureSlack(head: HTMLElement) {
     else over = mid;
   }
   if (/[\uD800-\uDBFF]/.test(text.data[fits - 1] ?? "")) fits -= 1;
-  return Math.max(0, width - widthTo(fits));
+  return Math.max(0, width - widthTo(fits)) / scale;
 }
 
 function collapseSegments(split: { head: string; tail: string }) {
