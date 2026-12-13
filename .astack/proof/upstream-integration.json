@@ -9118,6 +9118,10 @@
     {
       "path": "apps/server/src/mcp/toolkits/device/handlers.ts",
       "obligation": "SYNC-FIX-52852"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/window.test.ts",
+      "obligation": "SYNC-FIX-53719"
     }
   ],
   "domain": {
@@ -10159,7 +10163,8 @@
         "SYNC-FIX-52833",
         "SYNC-FIX-52852",
         "SYNC-FIX-52948",
-        "SYNC-FIX-51984"
+        "SYNC-FIX-51984",
+        "SYNC-FIX-53719"
       ]
     }
   },
