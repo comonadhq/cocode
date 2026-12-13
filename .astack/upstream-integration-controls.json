@@ -352,7 +352,8 @@
     "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
     "apps/server/src/environment/DirectEndpoints.test.ts",
     "apps/desktop/src/backend/DesktopServerExposure.test.ts",
-    "apps/server/src/startupAccess.test.ts"
+    "apps/server/src/startupAccess.test.ts",
+    "packages/provider-opencode/src/server/usage.test.ts"
   ],
   "links": [
     {
@@ -2070,6 +2071,10 @@
     {
       "criterion": "SYNC-FIX-53097",
       "controls": ["sync-fix-53097"]
+    },
+    {
+      "criterion": "SYNC-FIX-50667",
+      "controls": ["sync-fix-50667"]
     }
   ]
 }

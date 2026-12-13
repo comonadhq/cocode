@@ -623,3 +623,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51320] Track active children and unread wakes in long sessions.
 
 [criterion:SYNC-FIX-53097] Distinguish thinking levels from a different model.
+
+[criterion:SYNC-FIX-50667] Retain parsed usage rows across WAL checkpoints.

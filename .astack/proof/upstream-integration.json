@@ -5610,6 +5610,14 @@
     {
       "path": "packages/shared/src/hostClassification.ts",
       "obligation": "SYNC-FIX-52838"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/usage.test.ts",
+      "obligation": "SYNC-FIX-50667"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/usage.ts",
+      "obligation": "SYNC-FIX-50667"
     }
   ],
   "domain": {
@@ -5967,7 +5975,8 @@
         "SYNC-FIX-52838",
         "SYNC-THREAD-TITLE",
         "SYNC-FIX-51320",
-        "SYNC-FIX-53097"
+        "SYNC-FIX-53097",
+        "SYNC-FIX-50667"
       ]
     }
   },
