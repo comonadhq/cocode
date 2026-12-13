@@ -304,6 +304,26 @@ describe("thread navigation helpers", () => {
   });
 });
 
+describe("bracket shortcuts on a Japanese (JIS) Mac keyboard", () => {
+  const options = { platform: "MacIntel", context: { isDesktop: true } };
+
+  it("[control:sync-fix-53244] resolves Cmd+Shift+[ to thread.previous", () => {
+    const input = event({ key: "[", code: "BracketRight", metaKey: true, shiftKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
+      "thread.previous",
+    );
+  });
+
+  it("resolves Cmd+[ to navigation.back", () => {
+    const input = event({ key: "[", code: "BracketRight", metaKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
+      "navigation.back",
+    );
+  });
+});
+
 describe("model picker navigation helpers", () => {
   it("keeps default model jumps off the web even while the picker is open", () => {
     const input = event({ key: "3", metaKey: true });

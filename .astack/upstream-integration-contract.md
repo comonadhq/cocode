@@ -795,3 +795,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50258] Leave browser shortcuts to the app outside the browser panel.
 
 [criterion:SYNC-FIX-51761] Use the current keyboard layout for each terminal key.
+
+[criterion:SYNC-FIX-53244] Prefer typed shortcut symbols on Japanese keyboards.

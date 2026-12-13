@@ -412,7 +412,8 @@
     "packages/shared/src/keybindingMatching.test.ts",
     "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts",
     "apps/web/src/keyboardLayout.test.ts",
-    "apps/web/src/terminal/ghostty/core.test.ts"
+    "apps/web/src/terminal/ghostty/core.test.ts",
+    "apps/web/src/keybindings.test.ts"
   ],
   "links": [
     {
@@ -2504,6 +2505,10 @@
     {
       "criterion": "SYNC-FIX-51761",
       "controls": ["sync-fix-51761-focus", "sync-fix-51761", "sync-fix-51761-modifier"]
+    },
+    {
+      "criterion": "SYNC-FIX-53244",
+      "controls": ["sync-fix-53244", "post-140-send-next"]
     }
   ]
 }

@@ -10,6 +10,7 @@ import {
   type ThreadJumpKeybindingCommand,
 } from "@cocode/contracts";
 import {
+  EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
   matchesKeybindingShortcut,
   matchesKeybindingShortcutModifiers,
@@ -193,6 +194,8 @@ function matchesCommandShortcut(
   return resolveShortcutCommand(event, keybindings, options) === command;
 }
 
+const shortcutSymbols: ReadonlySet<string> = new Set(Object.values(EVENT_CODE_SHORTCUT_KEYS));
+
 export function resolveShortcutCommand(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -204,6 +207,9 @@ export function resolveShortcutCommand(
     context.editableFocus = isEditableFocused(event.target ?? document.activeElement);
   }
 
+  const typedKey = normalizeEventKey(event.key);
+  const preferSymbol = shortcutSymbols.has(typedKey);
+  let fallback: KeybindingCommand | null = null;
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index];
     if (!binding) continue;
@@ -217,9 +223,10 @@ export function resolveShortcutCommand(
       )
     )
       continue;
-    return binding.command;
+    if (!preferSymbol || binding.shortcut.key === typedKey) return binding.command;
+    fallback ??= binding.command;
   }
-  return null;
+  return fallback;
 }
 
 export function resolveChatShortcutCommand(
