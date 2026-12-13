@@ -5586,6 +5586,14 @@
     {
       "path": "packages/issue-tracker-linear/src/server/generated/LinearApi.graphql.ts",
       "obligation": "SYNC-FIX-51269"
+    },
+    {
+      "path": "apps/server/src/environment/DirectEndpoints.test.ts",
+      "obligation": "SYNC-FIX-50174"
+    },
+    {
+      "path": "apps/server/src/startupAccess.ts",
+      "obligation": "SYNC-FIX-50174"
     }
   ],
   "domain": {
@@ -5938,7 +5946,8 @@
         "SYNC-HANDOFF-CLIENT",
         "SYNC-GENERATOR-CLIENT",
         "SYNC-CLI-CLIENT",
-        "SYNC-FIX-51269"
+        "SYNC-FIX-51269",
+        "SYNC-FIX-50174"
       ]
     }
   },

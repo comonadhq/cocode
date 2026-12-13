@@ -115,6 +115,18 @@ describe("resolveBoundEndpoints", () => {
     ]);
   });
 
+  it("[control:sync-fix-50174] omits Kubernetes services and Calico tunnels from direct endpoints", () => {
+    const interfaces = {
+      ...INTERFACES,
+      "kube-ipvs0": [...virtualInterface("10.233.0.1"), ...virtualInterface("10.233.0.3")],
+      tunl0: virtualInterface("10.234.5.1"),
+    };
+    expect(resolveBoundEndpoints({ ...bound, interfaces })).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+    ]);
+  });
+
   it("skips container and VM networks, which only this machine reaches", () => {
     const interfaces = {
       ...INTERFACES,

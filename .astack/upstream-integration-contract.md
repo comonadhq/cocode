@@ -613,3 +613,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CLI-CLIENT] Provide the HTTP client at CLI startup.
 
 [criterion:SYNC-FIX-51269] Preserve labels beyond the first page when editing an issue.
+
+[criterion:SYNC-FIX-50174] Omit Kubernetes service and Calico tunnel addresses from pairing.
