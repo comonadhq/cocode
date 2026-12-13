@@ -7066,6 +7066,18 @@
     {
       "path": "packages/source-control-github/src/server/gitHubGraphQlClient.ts",
       "obligation": "SYNC-FIX-47720"
+    },
+    {
+      "path": "apps/server/src/background/KeepAwake.test.ts",
+      "obligation": "SYNC-FIX-53574"
+    },
+    {
+      "path": "apps/server/src/background/KeepAwake.ts",
+      "obligation": "SYNC-FIX-53574"
+    },
+    {
+      "path": "docs/user/diagnostics.md",
+      "obligation": "SYNC-FIX-53574"
     }
   ],
   "domain": {
@@ -7759,7 +7771,8 @@
         "SYNC-FIX-52376",
         "SYNC-FIX-53814",
         "SYNC-FIX-51894",
-        "SYNC-FIX-47720"
+        "SYNC-FIX-47720",
+        "SYNC-FIX-53574"
       ]
     }
   },

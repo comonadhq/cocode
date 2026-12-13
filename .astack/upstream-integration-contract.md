@@ -1295,3 +1295,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51894] Separate requested pull request credits from implementation metadata.
 
 [criterion:SYNC-FIX-47720] Identify the GitHub account when a repository cannot be read.
+
+[criterion:SYNC-FIX-53574] Keep the host awake while a pull request watch waits for checks.

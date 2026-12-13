@@ -520,7 +520,8 @@
     "packages/provider-core/src/server/textGenerationPrompts.test.ts",
     "packages/source-control-github/src/server/GitHubCredentials.test.ts",
     "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
-    "packages/source-control-github/src/server/GitHubRest.test.ts"
+    "packages/source-control-github/src/server/GitHubRest.test.ts",
+    "apps/server/src/background/KeepAwake.test.ts"
   ],
   "links": [
     {
@@ -3692,6 +3693,10 @@
         "sync-fix-47720-visible",
         "sync-fix-47720-rest"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53574",
+      "controls": ["sync-fix-53574"]
     }
   ]
 }
