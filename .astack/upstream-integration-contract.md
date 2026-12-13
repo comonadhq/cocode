@@ -1639,3 +1639,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51783] Skip disabled or invalid Antigravity plugins during startup.
 
 [criterion:SYNC-FIX-51858] Omit MCP servers that the same Antigravity profile already loads.
+
+[criterion:SYNC-FIX-53053] Keep Antigravity limits with the permitted Google account.

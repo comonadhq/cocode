@@ -4534,6 +4534,16 @@
     {
       "criterion": "SYNC-FIX-51858",
       "controls": ["sync-fix-51858"]
+    },
+    {
+      "criterion": "SYNC-FIX-53053",
+      "controls": [
+        "sync-fix-53053-email",
+        "sync-fix-53053",
+        "sync-fix-53053-switch",
+        "sync-fix-53053-change",
+        "sync-fix-53053-driver"
+      ]
     }
   ]
 }

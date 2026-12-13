@@ -139,6 +139,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly auth?: { readonly type: string; readonly label: string };
     readonly enabled?: boolean;
     readonly safe?: boolean;
+    readonly readAccountEmail?: Effect.Effect<string | undefined>;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
@@ -156,6 +157,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
+      ...(options.readAccountEmail ? { readAccountEmail: options.readAccountEmail } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
@@ -1011,35 +1013,131 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       }),
   );
 
-  it.effect("an explicit usage refresh follows usage access without waiting out the throttle", () =>
-    Effect.gen(function* () {
-      const limits = {
-        checkedAt: "2026-10-09T12:00:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
-      } satisfies ServerProviderUsageLimits;
-      const withdrawn = {
-        checkedAt: "2026-10-09T12:01:00.000Z",
-        windows: [],
-        needsUsageAccess: true,
-      } satisfies ServerProviderUsageLimits;
-      const granted = {
-        checkedAt: "2026-10-09T12:02:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 20 }],
-      } satisfies ServerProviderUsageLimits;
-      const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
-      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      expect((yield* published)?.usageLimits).toEqual(limits);
+  it.effect(
+    "[control:sync-fix-53053] an explicit usage refresh follows usage access without waiting out the throttle",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [
+            { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 },
+          ],
+        } satisfies ServerProviderUsageLimits;
+        const withdrawn = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          needsUsageAccess: true,
+        } satisfies ServerProviderUsageLimits;
+        const granted = {
+          checkedAt: "2026-10-09T12:02:00.000Z",
+          windows: [
+            { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 20 },
+          ],
+        } satisfies ServerProviderUsageLimits;
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const address = yield* Ref.make("first@example.com");
+        const harness = yield* makeHarness({
+          probeUsage: Ref.get(usage),
+          readAccountEmail: Ref.get(address),
+        });
+        const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+        yield* harness.initialize;
+        expect(yield* published).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: limits,
+        });
+        const denied = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.needsUsageAccess === true,
+        );
 
-      yield* Ref.set(usage, withdrawn);
-      yield* harness.provider.snapshot.refreshUsage("access-change");
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
+        yield* Ref.set(usage, withdrawn);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect((yield* denied)?.auth.email).toBeUndefined();
+        const revoked = yield* harness.provider.snapshot.getSnapshot;
+        expect(revoked.usageLimits).toEqual(withdrawn);
+        expect(revoked.auth.email).toBeUndefined();
 
-      yield* Ref.set(usage, granted);
-      yield* harness.provider.snapshot.refreshUsage("access-change");
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(granted);
-    }),
+        yield* Ref.set(usage, granted);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: granted,
+        });
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53053-switch] drops old limits before a failed read under a new account",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 40 }],
+        } satisfies ServerProviderUsageLimits;
+        const failed = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          unavailable: { reason: "probeFailed" },
+        } satisfies ServerProviderUsageLimits;
+        const address = yield* Ref.make("first@example.com");
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const harness = yield* makeHarness({
+          probeUsage: Ref.get(usage),
+          readAccountEmail: Ref.get(address),
+        });
+        const initial = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits !== undefined,
+        );
+        yield* harness.initialize;
+        expect(yield* initial).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: limits,
+        });
+        const next = yield* harness.nextPublish(
+          (snapshot) => snapshot.auth.email === "second@example.com",
+        );
+        const completed = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.unavailable?.reason === "probeFailed",
+        );
+        yield* Ref.set(address, "second@example.com");
+        yield* Ref.set(usage, failed);
+        yield* harness.provider.onSessionStarted(started);
+        expect((yield* next)?.usageLimits?.windows ?? []).toEqual([]);
+        expect(yield* completed).toMatchObject({
+          auth: { email: "second@example.com" },
+          usageLimits: failed,
+        });
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53053-change] discards the old reading when the account changes during a usage probe",
+    () =>
+      Effect.gen(function* () {
+        const address = yield* Ref.make("first@example.com");
+        const usage = yield* Deferred.make<ServerProviderUsageLimits>();
+        const reading = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          probeUsage: Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(usage)),
+          ),
+          readAccountEmail: Ref.get(address),
+        });
+        yield* harness.initialize;
+        yield* Deferred.await(reading);
+        yield* Ref.set(address, "second@example.com");
+        const join = yield* harness.provider.snapshot
+          .refreshUsage("manual")
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(usage, {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 40 }],
+        });
+        yield* Fiber.join(join);
+        const snapshot = yield* harness.provider.snapshot.getSnapshot;
+        expect(snapshot.usageLimits).toBeUndefined();
+        expect(snapshot.auth.email).toBe("second@example.com");
+      }),
   );
 
   it.effect(

@@ -600,7 +600,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       yield* fs.makeDirectory(acpDirectory, { recursive: true });
       yield* fs.writeFileString(
         path.join(acpDirectory, "antigravity-oauth-token"),
-        "fixture-token",
+        JSON.stringify({ id_token_email: "person@example.com" }),
       );
       return path.join(profileDirectory, "usage-home");
     }),
@@ -637,12 +637,13 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   });
 
   it.effect.skipIf(windowsHost)(
-    "[control:sync-agy-usage] reads limits with `agy usage` in a private home once usage access is allowed",
+    "[control:sync-agy-usage] [control:sync-fix-53053-driver] reads limits with `agy usage` in a private home once usage access is allowed",
     () =>
       Effect.gen(function* () {
         const { h, usageHome, snapshot } = yield* startUsageCheck({
           usageAccess: Effect.succeed(true),
         });
+        expect(snapshot?.auth.email).toBe("person@example.com");
         expect(snapshot?.usageLimits?.windows).toEqual([
           {
             id: "gemini-5h",
@@ -676,6 +677,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           config: { authMethod: "gemini-api-key", apiKey: "test-key" },
           usageAccess: Effect.succeed(false),
         });
+        expect(snapshot?.auth.email).toBeUndefined();
         expect(snapshot?.usageLimits).toEqual({
           checkedAt: expect.any(String),
           windows: [],
@@ -691,6 +693,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     () =>
       Effect.gen(function* () {
         const { h, usageHome, snapshot } = yield* startUsageCheck();
+        expect(snapshot?.auth.email).toBeUndefined();
         expect(snapshot?.usageLimits).toEqual({
           checkedAt: expect.any(String),
           windows: [],

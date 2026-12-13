@@ -226,6 +226,44 @@ describe("Antigravity usage limits", () => {
     );
 
     it.effect(
+      "[control:sync-fix-53053-email] reads only the signed-in browser account address",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const profileDirectory = yield* fs.makeTempDirectoryScoped({
+            prefix: "cocode-agy-email-",
+          });
+          const probe = (authMethod: "oauth-personal" | "oauth-business" | "gemini-api-key") =>
+            makeAntigravityUsageProbe({
+              profileDirectory,
+              authMethod,
+              environment: { PATH: "/usr/bin:/bin" },
+              executable: Effect.die("unexpected usage process"),
+            });
+          const personal = yield* probe("oauth-personal");
+          const enterprise = yield* probe("oauth-business");
+          const apiKey = yield* probe("gemini-api-key");
+          const directory = path.join(profileDirectory, "antigravity-acp");
+          const file = path.join(directory, "antigravity-oauth-token");
+          yield* fs.makeDirectory(directory);
+          yield* fs.writeFileString(
+            file,
+            JSON.stringify({ id_token_email: " person@example.com " }),
+          );
+          expect(yield* personal.accountEmail).toBe("person@example.com");
+          expect(yield* enterprise.accountEmail).toBe("person@example.com");
+          expect(yield* apiKey.accountEmail).toBeUndefined();
+          for (const invalid of ["{", '{"id_token_email":"  "}', '{"id_token_email":42}']) {
+            yield* fs.writeFileString(file, invalid);
+            expect(yield* personal.accountEmail).toBeUndefined();
+          }
+          yield* fs.remove(file);
+          expect(yield* personal.accountEmail).toBeUndefined();
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
       "[control:post-140-antigravity-missing-sign-in] asks for sign-in without running agy when the instance has no token",
       () =>
         Effect.gen(function* () {

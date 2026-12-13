@@ -1117,6 +1117,9 @@ export const AntigravityDriver: ProviderDriver<
       probeUsage: antigravityAuthUsesBrowser(auth.authMethod)
         ? withUsageAccess(usageAccess, usage.probe)
         : usage.probe,
+      readAccountEmail: usageAccess.pipe(
+        Effect.flatMap((allowed) => (allowed ? usage.accountEmail : Effect.undefined)),
+      ),
       clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
