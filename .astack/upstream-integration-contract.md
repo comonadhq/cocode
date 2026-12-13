@@ -725,3 +725,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52292] Block stale edits of removed MCP servers.
 
 [criterion:SYNC-FIX-52388] Keep a stale MCP editor from replacing a server with the same name.
+
+[criterion:SYNC-FIX-52417] Block edits after the last selected environment removes a device host.

@@ -5890,6 +5890,14 @@
     {
       "path": "apps/web/src/components/settings/McpServerDialog.tsx",
       "obligation": "SYNC-FIX-52292"
+    },
+    {
+      "path": "apps/web/src/components/settings/DeviceHostEditor.tsx",
+      "obligation": "SYNC-FIX-52417"
+    },
+    {
+      "path": "apps/web/src/components/settings/DeviceSourcesSettings.tsx",
+      "obligation": "SYNC-FIX-52417"
     }
   ],
   "domain": {
@@ -6298,7 +6306,8 @@
         "SYNC-FIX-49862",
         "SYNC-FIX-50418",
         "SYNC-FIX-52292",
-        "SYNC-FIX-52388"
+        "SYNC-FIX-52388",
+        "SYNC-FIX-52417"
       ]
     }
   },

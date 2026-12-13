@@ -49,16 +49,29 @@ export function groupDeviceHosts(
   return [...groups.values()];
 }
 
+const sameDestination = (candidate: SshDeviceHostConfig, other: SshDeviceHostConfig) =>
+  candidate.target === other.target &&
+  candidate.port === other.port &&
+  candidate.identityFile === other.identityFile;
+
+export function deviceHostRemoved(
+  lists: ReadonlyArray<ReadonlyArray<SshDeviceHostConfig>>,
+  original: SshDeviceHostConfig,
+) {
+  return (
+    lists.length > 0 &&
+    !lists.some((hosts) =>
+      hosts.some((host) => host.id === original.id || sameDestination(host, original)),
+    )
+  );
+}
+
 export function updateDeviceHosts(
   hosts: ReadonlyArray<SshDeviceHostConfig>,
   host: SshDeviceHostConfig,
   remove: boolean,
   original = host,
 ): ReadonlyArray<SshDeviceHostConfig> {
-  const sameDestination = (candidate: SshDeviceHostConfig, other: SshDeviceHostConfig) =>
-    candidate.target === other.target &&
-    candidate.port === other.port &&
-    candidate.identityFile === other.identityFile;
   const findDestination = (destination: SshDeviceHostConfig) => {
     const matches = hosts.filter((candidate) => sameDestination(candidate, destination));
     if (matches.length > 1) {
