@@ -356,7 +356,8 @@
     "packages/provider-opencode/src/server/usage.test.ts",
     "apps/server/src/vcs/GitVcsDriver.test.ts",
     "apps/desktop/src/preview/Manager.test.ts",
-    "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts"
+    "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
+    "packages/shared/src/markdownMath.test.ts"
   ],
   "links": [
     {
@@ -2114,6 +2115,10 @@
     {
       "criterion": "SYNC-FIX-53092",
       "controls": ["sync-fix-53092"]
+    },
+    {
+      "criterion": "SYNC-FIX-52925",
+      "controls": ["sync-fix-52925"]
     }
   ]
 }

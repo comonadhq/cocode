@@ -5634,6 +5634,14 @@
     {
       "path": "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
       "obligation": "SYNC-FIX-53092"
+    },
+    {
+      "path": "packages/shared/src/markdownMath.test.ts",
+      "obligation": "SYNC-FIX-52925"
+    },
+    {
+      "path": "patches/micromark-extension-llm-math@3.1.0.patch",
+      "obligation": "SYNC-FIX-52925"
     }
   ],
   "domain": {
@@ -6000,7 +6008,8 @@
         "SYNC-FIX-51665",
         "SYNC-FIX-50619",
         "SYNC-FIX-53402",
-        "SYNC-FIX-53092"
+        "SYNC-FIX-53092",
+        "SYNC-FIX-52925"
       ]
     }
   },
