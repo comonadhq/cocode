@@ -434,7 +434,8 @@
     "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx",
     "apps/mobile/src/features/files/zipTree.test.ts",
     "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx",
-    "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx"
+    "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx",
+    "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx"
   ],
   "links": [
     {
@@ -2718,6 +2719,10 @@
     {
       "criterion": "SYNC-FIX-52648",
       "controls": ["sync-fix-52648"]
+    },
+    {
+      "criterion": "SYNC-FIX-52671",
+      "controls": ["sync-fix-52671"]
     }
   ]
 }

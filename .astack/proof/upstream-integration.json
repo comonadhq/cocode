@@ -6310,6 +6310,14 @@
     {
       "path": "apps/web/src/components/settings/ThemeEditorPanel.tsx",
       "obligation": "SYNC-FIX-52320"
+    },
+    {
+      "path": "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx",
+      "obligation": "SYNC-FIX-52671"
+    },
+    {
+      "path": "apps/web/src/components/settings/CloudVoiceConfiguration.tsx",
+      "obligation": "SYNC-FIX-52671"
     }
   ],
   "domain": {
@@ -6801,7 +6809,8 @@
         "SYNC-FIX-52201",
         "SYNC-FIX-52211",
         "SYNC-FIX-52320",
-        "SYNC-FIX-52648"
+        "SYNC-FIX-52648",
+        "SYNC-FIX-52671"
       ]
     }
   },

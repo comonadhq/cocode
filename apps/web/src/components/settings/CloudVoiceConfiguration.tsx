@@ -88,12 +88,16 @@ type CloudDestination = Extract<VoiceTranscriptionDestination, { kind: "cloud" }
 
 function ModelPicker({
   models,
+  query,
+  onQueryChange,
   value,
   onChange,
   disabled,
   current,
 }: {
   models: ReadonlyArray<CloudSpeechModel>;
+  query: string | undefined;
+  onQueryChange: (query: string | undefined) => void;
   value: string;
   onChange: (next: string) => void;
   disabled: boolean;
@@ -111,6 +115,10 @@ function ModelPicker({
         itemToStringValue={(model: CloudSpeechModel) => model.id}
         filter={(model: CloudSpeechModel, query) =>
           contains(model.name, query) || contains(model.id, query)
+        }
+        inputValue={query ?? selected?.name ?? ""}
+        onInputValueChange={(next, details) =>
+          onQueryChange(details.reason === "input-change" ? next : undefined)
         }
         value={selected}
         onValueChange={(model) => onChange(model?.id ?? "")}
@@ -183,6 +191,7 @@ export function CloudVoiceConfiguration({
   const [remove, setRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [modelQuery, setModelQuery] = useState<string>();
   const [model, setModel] = useState(currentModel ?? "");
   const saved = AsyncResult.isSuccess(presence) ? presence.value?.[provider] : undefined;
   const existing = environment.serverConfig?.settings?.cloudSpeechCredentials?.[provider];
@@ -368,6 +377,8 @@ export function CloudVoiceConfiguration({
                   {listedModels ? (
                     <ModelPicker
                       models={listedModels}
+                      query={modelQuery}
+                      onQueryChange={setModelQuery}
                       value={model}
                       onChange={setModel}
                       disabled={busy}
