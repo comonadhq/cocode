@@ -5,6 +5,7 @@ import {
   chooseSetupSpeechModel,
   recommendSpeechModels,
   decodeSpeechPcmRequest,
+  encodeSpeechPcm16,
   encodeSpeechPcmRequest,
   resolveSpeechVocabulary,
 } from "./speech.ts";
@@ -17,6 +18,28 @@ describe("speech PCM request framing", () => {
     const pool = new Uint8Array(body.length + 3);
     pool.set(body, 3);
     expect(decodeSpeechPcmRequest(pool.subarray(3))).toEqual({ pcm, options });
+  });
+
+  it("[control:sync-fix-52990] decodes signed samples from either byte alignment and rejects an incomplete sample", () => {
+    const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
+    const s16le = new Uint8Array([0, 128, 0, 0, 0, 64, 255, 127]);
+    const body = encodeSpeechPcmRequest({ s16le }, options);
+    const header = new DataView(body.buffer).getUint32(0, true);
+    expect(header).toBeGreaterThan(SPEECH_MAX_OPTIONS_BYTES);
+    const shifted = new Uint8Array(body.byteLength + 1);
+    shifted.set(body, 1);
+    for (const frame of [body, shifted.subarray(1)]) {
+      const { pcm } = decodeSpeechPcmRequest(frame);
+      expect(pcm).toEqual(new Uint8Array(new Float32Array([-1, 0, 0.5, 32767 / 32768]).buffer));
+    }
+    expect(() => decodeSpeechPcmRequest(body.subarray(0, -1))).toThrow(
+      "Invalid 16-bit PCM audio length.",
+    );
+  });
+
+  it("rounds and clamps Float32 to the PCM16 the live stream sends", () => {
+    const pcm16 = encodeSpeechPcm16(new Float32Array([0.5, -1, 2]));
+    expect([...new Int16Array(pcm16.buffer)]).toEqual([16384, -32768, 32767]);
   });
 
   it("accepts recordings from clients that predate silence filtering", () => {

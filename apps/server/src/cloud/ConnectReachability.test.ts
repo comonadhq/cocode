@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -110,6 +111,36 @@ const mockEdgeConnect = () =>
     queueMicrotask(() => socket.emit("connect"));
     return socket;
   });
+
+describe("ConnectReachability latest result", () => {
+  it.effect(
+    "[control:sync-fix-50728] hides a result checked against a connector that has since been replaced",
+    () =>
+      Effect.gen(function* () {
+        using _connect = mockEdgeConnect();
+        const layer = reachabilityLayer(Effect.succeed({ status: 200, body: "" }), () =>
+          Effect.succeed(false),
+        );
+        yield* Effect.gen(function* () {
+          const reachability = yield* ConnectReachability.ConnectReachability;
+          const checked = yield* reachability.check;
+          const running = { configured: true, connectorPid: connected.pid };
+          expect(yield* reachability.latest(running)).toEqual(Option.some(checked));
+          expect(yield* reachability.latest({ ...running, configured: false })).toEqual(
+            Option.none(),
+          );
+          expect(
+            Option.isNone(yield* reachability.latest({ configured: true, connectorPid: null })),
+          ).toBe(true);
+          expect(
+            Option.isNone(
+              yield* reachability.latest({ configured: true, connectorPid: connected.pid + 1 }),
+            ),
+          ).toBe(true);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+});
 
 describe("ConnectReachability stale connector recovery", () => {
   it.effect("restarts cloudflared when Cloudflare has no connector but it reports ready", () =>

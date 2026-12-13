@@ -182,7 +182,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
           ConnectReachability.ConnectReachability,
           ConnectReachability.ConnectReachability.of({
             check: Effect.die("unused"),
-            latest: harness.latestReachability ?? Effect.succeedNone,
+            latest: harness.latestReachability ?? (() => Effect.succeedNone),
           }),
         ),
         Effect.provideService(HttpServer.HttpServer, {
@@ -958,15 +958,16 @@ describe("releaseManagedTunnelOnShutdown", () => {
       const state = yield* (yield* CloudLink.CloudLink).linkState();
 
       expect(state.managedTunnelActive).toBe(true);
-      expect(state.reachability?.status === "unreachable" && state.reachability.cause).not.toBe(
-        "not_linked",
-      );
+      expect(state.reachability).toBeUndefined();
     }).pipe(
       provideReleaseHarness({
         store,
         applyConfigCalls: [],
         requests: [],
-        latestReachability: Effect.succeedSome(notLinked),
+        latestReachability: (tunnel) => {
+          expect(tunnel).toEqual({ configured: true, connectorPid: null });
+          return tunnel.configured ? Effect.succeedNone : Effect.succeedSome(notLinked);
+        },
       }),
     );
   });

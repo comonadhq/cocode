@@ -41,7 +41,10 @@ const id = EnvironmentId.make("voice-host");
 
 async function withVoicePanel(
   route: (url: URL, request: RequestInfo | URL, init?: RequestInit) => Promise<Response> | null,
-  body: (screen: Awaited<ReturnType<typeof render>>) => Promise<void>,
+  body: (
+    screen: Awaited<ReturnType<typeof render>>,
+    reconnect: () => Promise<void>,
+  ) => Promise<void>,
 ) {
   const target = new PrimaryConnectionTarget({
     environmentId: id,
@@ -49,12 +52,13 @@ async function withVoicePanel(
     httpBaseUrl: window.location.origin,
     wsBaseUrl: "ws://localhost",
   });
-  const prepared = Option.some({
+  const connection = {
     ...target,
     target,
     socketUrl: target.wsBaseUrl,
     httpAuthorization: null,
-  });
+  };
+  let prepared = Option.some(connection);
   using cleanup = new DisposableStack();
   cleanup.defer(() => chooseAudioDestination(null));
   const fetch = globalThis.fetch;
@@ -68,12 +72,16 @@ async function withVoicePanel(
       await vi.mocked(usePreparedConnection).withImplementation(
         () => prepared,
         async () => {
-          await using screen = await render(
+          const panel = () => (
             <SettingsScopeProvider search={{}} onChange={() => {}}>
               <VoiceSettingsPanel />
-            </SettingsScopeProvider>,
+            </SettingsScopeProvider>
           );
-          await body(screen);
+          await using screen = await render(panel());
+          await body(screen, async () => {
+            prepared = Option.some({ ...connection });
+            await screen.rerender(panel());
+          });
         },
       );
     },
@@ -165,6 +173,51 @@ it("uses a provider's saved key without writing it, and turns dictation off", as
       await destination.click();
       await page.getByRole("option", { name: "Off", exact: true }).click();
       await expect.element(destination).toHaveTextContent("Off");
+    },
+  );
+});
+
+it("[control:sync-fix-52671] keeps a model search when the same environment reloads its catalog", async () => {
+  chooseAudioDestination({
+    kind: "cloud",
+    provider: "openrouter",
+    model: "vendor/first",
+    environmentId: id,
+  });
+  let reads = 0;
+  await withVoicePanel(
+    (url) => {
+      if (url.pathname === "/api/voice/cloud/keys")
+        return Promise.resolve(Response.json({ openai: false, xai: false, openrouter: true }));
+      if (url.pathname !== "/api/voice/cloud/openrouter/models") return null;
+      reads += 1;
+      return Promise.resolve(
+        Response.json({
+          models: [
+            { id: "vendor/first", name: "First" },
+            { id: "vendor/second", name: reads === 1 ? "Second" : "Second edition" },
+          ],
+        }),
+      );
+    },
+    async (screen, reconnect) => {
+      await userEvent.click(screen.getByRole("button", { name: "Manage OpenRouter" }));
+      const input = page.getByRole("combobox", { name: "OpenRouter model" });
+      await expect.element(input).toHaveValue("First");
+      await userEvent.fill(input, "sec");
+      await expect.element(page.getByRole("option", { name: /Second/ })).toBeVisible();
+      await reconnect();
+      await expect.element(input).toBeVisible();
+      expect(reads).toBe(2);
+      expect(input.element()).toHaveValue("sec");
+      await userEvent.click(input);
+      await expect.element(page.getByRole("option", { name: /Second edition/ })).toBeVisible();
+      expect(page.getByRole("option", { name: /First/ }).query()).toBeNull();
+      await userEvent.click(page.getByRole("option", { name: /Second edition/ }));
+      await expect.element(input).toHaveValue("Second edition");
+      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(screen.getByRole("button", { name: "Manage OpenRouter" }));
+      await expect.element(input).toHaveValue("First");
     },
   );
 });

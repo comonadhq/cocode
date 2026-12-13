@@ -2,6 +2,7 @@ import type { ComposerContextId, ComposerContextKind } from "@cocode/contracts";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
+  followsClosingCodeFence,
   replaceComposerContextReferences,
 } from "@cocode/shared/composerContextReferences";
 
@@ -37,8 +38,9 @@ export function stripInlineContextReferences(prompt: string): string {
   return replaceComposerContextReferences(prompt, () => "");
 }
 
-function isBoundaryWhitespace(char: string | undefined): boolean {
-  return char === undefined || char === " " || char === "\n" || char === "\t" || char === "\r";
+export function leadingBoundary(prompt: string, start: number): "" | " " | "\n" {
+  if (followsClosingCodeFence(prompt, start)) return "\n";
+  return /\s/.test(prompt[start - 1] ?? " ") ? "" : " ";
 }
 
 export function inlineContextReferenceReplacement(
@@ -48,11 +50,10 @@ export function inlineContextReferenceReplacement(
 ): { start: number; end: number; text: string } {
   const start = Math.max(0, Math.min(prompt.length, Math.floor(selection.start)));
   const end = Math.max(start, Math.min(prompt.length, Math.floor(selection.end)));
-  const needsLeadingSpace = !isBoundaryWhitespace(prompt[start - 1]);
   return {
     start,
     end: prompt[end] === " " ? end + 1 : end,
-    text: `${needsLeadingSpace ? " " : ""}${references.map(formatInlineContextReference).join(" ")} `,
+    text: `${leadingBoundary(prompt, start)}${references.map(formatInlineContextReference).join(" ")} `,
   };
 }
 

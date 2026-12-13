@@ -41,10 +41,12 @@ const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join("|")
 export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
 export const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
 const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
-const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
+export const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
 export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
 export const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
 export const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
+export const COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX = 50;
+export const COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX = 200;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
@@ -70,7 +72,10 @@ const ContextAttachmentId = TrimmedNonEmptyString.check(
 );
 const ContextLabel = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_LABEL_MAX_CHARS));
 const BoundedString = (max: number) => Schema.String.check(Schema.isMaxLength(max));
-const ShortString = BoundedString(2_048);
+export const COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS = 2_048;
+const COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS = 4_096;
+export const COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS = 64;
+const ShortString = BoundedString(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS);
 const NullableShortString = Schema.NullOr(ShortString);
 
 export const PullRequestContextMetadata = Schema.Struct({
@@ -159,9 +164,17 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
   pageTitle: NullableShortString,
   comment: BoundedString(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS),
   targetSummary: ShortString,
-  styleChanges: Schema.Array(ShortString).check(Schema.isMaxLength(200)),
-  elements: Schema.optionalKey(Schema.Array(ElementContextDetails).check(Schema.isMaxLength(50))),
-  elementIds: Schema.optionalKey(Schema.Array(ShortString).check(Schema.isMaxLength(50))),
+  styleChanges: Schema.Array(ShortString).check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX),
+  ),
+  elements: Schema.optionalKey(
+    Schema.Array(ElementContextDetails).check(
+      Schema.isMaxLength(COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX),
+    ),
+  ),
+  elementIds: Schema.optionalKey(
+    Schema.Array(ShortString).check(Schema.isMaxLength(COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX)),
+  ),
   regionCount: Schema.optionalKey(NonNegativeInt),
   strokeCount: Schema.optionalKey(NonNegativeInt),
   styleChangeDetails: Schema.optionalKey(
@@ -173,7 +186,7 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
         previousValue: BoundedString(COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS),
         value: BoundedString(COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS),
       }),
-    ).check(Schema.isMaxLength(200)),
+    ).check(Schema.isMaxLength(COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX)),
   ),
   screenshotContextId: Schema.optionalKey(ComposerContextId),
 });
@@ -182,15 +195,17 @@ export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextReco
 export const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("review-comment"),
-  sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+  sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(COMPOSER_CONTEXT_SECTION_ID_MAX_CHARS)),
   sectionTitle: ShortString,
-  filePath: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
+  filePath: Schema.NonEmptyString.check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
+  ),
   startIndex: NonNegativeInt,
   endIndex: NonNegativeInt,
   rangeLabel: ShortString,
   text: BoundedString(COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
   diff: BoundedString(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-  fenceLanguage: Schema.optionalKey(BoundedString(64)),
+  fenceLanguage: Schema.optionalKey(BoundedString(COMPOSER_CONTEXT_FENCE_LANGUAGE_MAX_CHARS)),
   pullRequest: Schema.optionalKey(PullRequestContextMetadata),
 }).check(Schema.makeFilter((record) => record.endIndex >= record.startIndex));
 export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;

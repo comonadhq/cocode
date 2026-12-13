@@ -58,19 +58,20 @@ function message(
 }
 
 describe("deriveThreadCheckpointSummaries", () => {
-  it("preserves checkpoint order, status, file references and ISO dates while filtering null keys", () => {
+  it("[control:sync-diff-51090] preserves checkpoint order, status, file references and ISO dates while filtering null keys and stale turns", () => {
     const files = Object.freeze([
       { path: "src/one.ts", kind: "modified", additions: 10, deletions: 2 },
     ]);
-    const eligible = ["stale", "error", "missing", "ready"].map((status, index) =>
+    const eligible = (["error", "missing", "ready"] as const).map((status, index) =>
       checkpoint(`run-${index}`, {
-        status: status as OrchestrationV2Checkpoint["status"],
+        status,
         appRunOrdinal: 4 - index,
         files,
       }),
     );
     const checkpoints = Object.freeze([
       checkpoint("no-ordinal", { appRunOrdinal: null }),
+      checkpoint("reverted", { status: "stale", appRunOrdinal: 5, files }),
       ...eligible.slice(0, 2),
       checkpoint("no-run", { runId: null }),
       ...eligible.slice(2),

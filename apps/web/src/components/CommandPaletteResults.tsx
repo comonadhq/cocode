@@ -264,6 +264,10 @@ function CommandPaletteResultRow(props: {
   keybindings: ResolvedKeybindingsConfig;
   onExecuteItem: (item: CommandPaletteActionItem | CommandPaletteSubmenuItem) => void;
 }) {
+  const inlineDescription =
+    !props.item.descriptionBelow && !props.item.threadContentMatch && !props.item.matchHint
+      ? props.item.description
+      : null;
   const shortcutLabel = props.item.shortcutCommand
     ? shortcutLabelForCommand(props.keybindings, props.item.shortcutCommand)
     : null;
@@ -294,7 +298,7 @@ function CommandPaletteResultRow(props: {
       }}
     >
       <CommandPaletteTitleIcon>{props.item.icon}</CommandPaletteTitleIcon>
-      {props.item.description || props.item.threadContentMatch ? (
+      {(props.item.description && !inlineDescription) || props.item.threadContentMatch ? (
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-1.5 text-sm text-foreground">
             {props.item.titleLeadingContent}
@@ -315,6 +319,11 @@ function CommandPaletteResultRow(props: {
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-foreground">
           {props.item.titleLeadingContent}
           <CommandPaletteTitle item={props.item} />
+          {inlineDescription ? (
+            <span className="min-w-0 max-w-[45%] shrink-0 truncate text-muted-foreground/70 text-xs">
+              {inlineDescription}
+            </span>
+          ) : null}
         </span>
       )}
       {props.item.titleTrailingContent}
@@ -324,6 +333,7 @@ function CommandPaletteResultRow(props: {
           pinned={props.item.pin.pinned}
           onToggle={props.item.pin.toggle}
           shortcutLabel={shortcutLabelForCommand(props.keybindings, "thread.pin")}
+          active={props.isActive}
         />
       ) : null}
       {props.item.timestamp ? (

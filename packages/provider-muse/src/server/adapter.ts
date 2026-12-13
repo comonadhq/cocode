@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
+import { COCODE_BROWSER_TOOL_INSTRUCTIONS } from "@cocode/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@cocode/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
@@ -71,6 +72,7 @@ import {
 } from "./usageLimits.ts";
 import {
   createMuseSdkHostEffect,
+  isActiveAutoReview,
   MuseSdkError,
   museApprovalMode,
   museCanonicalPath,
@@ -356,6 +358,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       let relaunchable = false;
       let nativeSessionId: string | undefined;
       let thread: OrchestrationV2ProviderThread | undefined;
+      let hasBrowserTools = false;
       let active: ActiveTurn | undefined;
       let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
       let latestSubscriptionUsage: MuseSubscriptionUsage | undefined;
@@ -1792,7 +1795,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const environment = McpProviderSession.withAgentDeviceEnvironment(
-          options.environment,
+          {
+            ...options.environment,
+            COCODE_THREAD_ID: input.threadId,
+          },
           mcpSession,
         );
         const launch = yield* agentScope.wrap({
@@ -1818,6 +1824,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               cwd,
               environment,
               runtimeMode: input.runtimePolicy.runtimeMode,
+              experimentalApi: input.runtimePolicy.runtimeMode === "auto",
               onProcessExit: (exit) => {
                 Deferred.doneUnsafe(processExited, Effect.succeed(exit));
               },
@@ -1992,6 +1999,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           );
           if (result.session.sessionId !== nativeSessionId)
             return yield* protocolError("Muse returned a different session identity");
+          if (
+            args.runtimePolicy.runtimeMode === "auto" &&
+            !isActiveAutoReview(result.session.permissionState)
+          )
+            return yield* protocolError("Muse did not confirm an active Auto reviewer");
           if (result.history?.noneReason === "projectionUnavailable")
             return yield* protocolError(
               "Muse cannot stream this session because its live view is unavailable",
@@ -2030,6 +2042,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 createdAt,
                 updatedAt: createdAt,
               };
+          hasBrowserTools = mcpSession?.capabilities?.has("preview") === true;
           session = {
             ...session,
             model: result.session.modelId ?? args.modelSelection.model,
@@ -2207,12 +2220,14 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 input: [
                   {
                     type: "text",
-                    text: buildRuntimeInstructions({
-                      harness: "Muse Code",
-                      model: session.model ?? undefined,
-                      reasoningEffort: effort,
-                      runtimePolicy: turnInput.runtimePolicy,
-                    }),
+                    text:
+                      buildRuntimeInstructions({
+                        harness: "Muse Code",
+                        model: session.model ?? undefined,
+                        reasoningEffort: effort,
+                        runtimePolicy: turnInput.runtimePolicy,
+                      }) +
+                      (hasBrowserTools ? `\n${COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),
                   },
                   ...parts,
                 ],

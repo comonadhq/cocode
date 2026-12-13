@@ -68,6 +68,29 @@ async function editorElement(selector: string) {
 }
 
 describe("ThemeEditorPanel", () => {
+  it("[control:sync-fix-52320] finds an advanced color through accents in the query", async () => {
+    await using screen = await render(
+      <ThemeEditorPanel
+        open
+        onOpenChange={() => {}}
+        onSaved={() => true}
+        editingTheme={null}
+        initialAppearance="light"
+        restoreTheme={() => applyThemePalette("light")}
+      />,
+    );
+    const advanced = await editorElement('[role="switch"][aria-label="Use advanced theme colors"]');
+    await act(() => advanced.click());
+    const query = screen.getByRole("textbox", { name: "Filter colors" });
+    const background = screen.getByRole("textbox", { name: "Background hex value" });
+    await expect.element(background).toBeVisible();
+    await userEvent.fill(query, "báckground");
+    expect(background.query()).not.toBeNull();
+    expect(screen.getByRole("textbox", { name: "Border hex value" }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(query).toHaveValue("");
+  });
+
   it("previews supported CSS and clears the preview when closed", async () => {
     const restoreTheme = () => applyThemePalette("light");
     function Fixture() {

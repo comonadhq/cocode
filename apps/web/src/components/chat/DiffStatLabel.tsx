@@ -1,18 +1,19 @@
 import { memo } from "react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { formatFraction } from "~/lib/formatFraction";
 import { cn } from "~/lib/utils";
 
-function formatCompactDiffCount(value: number): string {
+function formatCompactDiffCount(value: number, locale: string | undefined): string {
   if (value < 1000) return String(value);
-  if (value < 999_500) {
-    const k = value / 1000;
-    return `${k < 10 ? k.toFixed(1).replace(/\.0$/, "") : Math.round(k)}k`;
-  }
-  if (value < 999_500_000) {
-    const m = value / 1_000_000;
-    return `${m < 10 ? m.toFixed(1).replace(/\.0$/, "") : Math.round(m)}m`;
-  }
-  const b = value / 1_000_000_000;
-  return `${b < 10 ? b.toFixed(1).replace(/\.0$/, "") : Math.round(b)}b`;
+  const [scale, suffix] =
+    value < 999_500
+      ? ([1_000, "k"] as const)
+      : value < 999_500_000
+        ? ([1_000_000, "m"] as const)
+        : ([1_000_000_000, "b"] as const);
+  const rounded =
+    value < 10 * scale ? Math.round(value / (scale / 10)) / 10 : Math.round(value / scale);
+  return `${formatFraction(rounded, locale)}${suffix}`;
 }
 
 export const DiffStatLabel = memo(function DiffStatLabel(props: {
@@ -21,6 +22,7 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
   className?: string;
   layout?: "aligned" | "inline";
 }) {
+  const locale = useFormattingLocale();
   const { additions, deletions, className, layout = "aligned" } = props;
   return (
     <span
@@ -34,10 +36,10 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
       )}
     >
       <span aria-hidden="true" className="font-mono text-diff-addition-foreground">
-        +{formatCompactDiffCount(additions)}
+        +{formatCompactDiffCount(additions, locale)}
       </span>
       <span aria-hidden="true" className="font-mono text-diff-deletion-foreground">
-        -{formatCompactDiffCount(deletions)}
+        -{formatCompactDiffCount(deletions, locale)}
       </span>
     </span>
   );

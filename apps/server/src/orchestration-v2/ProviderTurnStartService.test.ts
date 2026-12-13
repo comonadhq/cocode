@@ -1,3 +1,4 @@
+import * as Context from "effect/Context";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -60,6 +61,7 @@ import {
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -118,8 +120,15 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
-  Layer.mergeAll(Path.layer, worktreeTestConfig(worktreesDir), ServerSettings.layerTest());
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  backgroundCompactionEnabled = false,
+) =>
+  Layer.mergeAll(
+    Path.layer,
+    worktreeTestConfig(worktreesDir),
+    ServerSettings.layerTest({ backgroundCompactionEnabled }),
+  );
 
 function startWithMissingWorktree(
   worktreePath: string,
@@ -165,6 +174,7 @@ function startWithMissingWorktree(
     attempts: [{ id: attemptId }],
     providerThreads: [{ id: providerThreadId, providerSessionId }],
     messages: [{ id: messageId, text: "Continue", attachments: [] }],
+    providerTurns: [],
     checkpointScopes: [{ id: checkpointScopeId }],
     contextHandoffs: [],
     contextTransfers: [],
@@ -187,6 +197,7 @@ function startWithMissingWorktree(
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        BackgroundCompactionService.layer,
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread: () => Effect.succeed({ status: "no-script" }),
         }),
@@ -521,6 +532,7 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly preparedCompaction?: "ready" | "disabled" | "interrupted";
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -561,6 +573,7 @@ function makeLocalCommandHarness(input: {
     readonly interruptCurrentRun?: boolean;
     readonly supersededTurn?: boolean;
   };
+  readonly recoveryAfterRollback?: boolean;
   /**
    * A side chat whose context targets this run, an earlier run that failed or was cancelled before
    * the provider, or an earlier run that delivered it. `nativeForkFrom` plans a native fork of the
@@ -768,7 +781,7 @@ function makeLocalCommandHarness(input: {
   };
   const parentProviderTurn = (ordinal: number, attemptRunId: RunId) => ({
     attempt: {
-      ...projection.attempts[0]!,
+      ...requirePresent(projection.attempts[0]),
       id: RunAttemptId.make(`side-chat-parent-attempt-${ordinal}`),
       runId: attemptRunId,
       providerThreadId: parentProviderThread.id,
@@ -1059,6 +1072,7 @@ function makeLocalCommandHarness(input: {
           id: previousRunId,
           ordinal: 1,
           status: input.previousTurn.runStatus,
+          startedAt: now,
           rootNodeId: activeAttempt.root,
           activeAttemptId: activeAttempt.id,
           providerThreadId: previousProviderThreadId,
@@ -1104,6 +1118,116 @@ function makeLocalCommandHarness(input: {
           completedAt: input.previousTurn.turnStatus === "running" ? null : now,
         },
       ],
+    };
+  }
+  let recoveryHistoryItems: Array<OrchestrationV2TurnItem> = [];
+  if (input.recoveryAfterRollback === true) {
+    const priorSpecs = [
+      { ordinal: 1, status: "completed" },
+      { ordinal: 2, status: "rolled_back" },
+    ] satisfies Array<{ ordinal: number; status: "completed" | "rolled_back" }>;
+    const priors = priorSpecs.map((spec) => {
+      const priorRunId = RunId.make(`recovery-run-${spec.ordinal}`);
+      const priorAttemptId = RunAttemptId.make(`recovery-attempt-${spec.ordinal}`);
+      const priorRootNodeId = NodeId.make(`recovery-root-${spec.ordinal}`);
+      const priorMessageId = MessageId.make(`recovery-message-${spec.ordinal}`);
+      const priorText =
+        spec.status === "completed"
+          ? `Kept request ${spec.ordinal}`
+          : "Rolled back request ".repeat(1200);
+      return {
+        run: {
+          ...run,
+          id: priorRunId,
+          ordinal: spec.ordinal,
+          userMessageId: priorMessageId,
+          rootNodeId: priorRootNodeId,
+          activeAttemptId: priorAttemptId,
+          status: spec.status,
+          startedAt: now,
+          completedAt: now,
+        },
+        attempt: {
+          ...requirePresent(projection.attempts[0]),
+          id: priorAttemptId,
+          runId: priorRunId,
+          rootNodeId: priorRootNodeId,
+          attemptOrdinal: 1,
+          providerTurnId: null,
+          status: "completed",
+          ...(spec.status === "completed" ? { nativeThreadId: "pre-rollback-native-session" } : {}),
+          startedAt: now,
+          completedAt: now,
+        } satisfies OrchestrationV2ThreadProjection["attempts"][number],
+        turn: {
+          id: ProviderTurnId.make(`recovery-turn-${spec.ordinal}`),
+          providerThreadId,
+          nodeId: priorRootNodeId,
+          runAttemptId: priorAttemptId,
+          nativeTurnRef: {
+            driver: providerThread.driver,
+            nativeId: `pre-rollback-turn-${spec.ordinal}`,
+            strength: "strong",
+          },
+          ordinal: spec.ordinal,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        } satisfies OrchestrationV2ThreadProjection["providerTurns"][number],
+        message: {
+          ...message,
+          id: priorMessageId,
+          runId: priorRunId,
+          nodeId: priorRootNodeId,
+          text: priorText,
+        },
+        item: {
+          id: TurnItemId.make(`recovery-item-${spec.ordinal}`),
+          threadId,
+          runId: priorRunId,
+          nodeId: priorRootNodeId,
+          providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: spec.ordinal * 1_000_000 + 1,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          createdBy: "user",
+          creationSource: "server",
+          type: "user_message",
+          messageId: priorMessageId,
+          inputIntent: "turn_start",
+          text: priorText,
+          attachments: [],
+        } satisfies OrchestrationV2TurnItem,
+      };
+    });
+    recoveryHistoryItems = priors.map((prior) => prior.item);
+    projection = {
+      ...projection,
+      runs: [...priors.map((prior) => prior.run), { ...run, ordinal: 3 }],
+      messages: [...priors.map((prior) => prior.message), ...projection.messages],
+      attempts: [...priors.map((prior) => prior.attempt), ...projection.attempts],
+      providerThreads: [
+        {
+          ...providerThread,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          nativeThreadRef: {
+            driver: providerThread.driver,
+            nativeId: "replacement-native-session",
+            strength: "strong",
+          },
+          nativeMetadata: { itemIdentityVersion: 2 },
+        },
+      ],
+      providerTurns: priors.map((prior) => prior.turn),
+      turnItems: recoveryHistoryItems,
     };
   }
   let providerBusy =
@@ -1176,6 +1300,13 @@ function makeLocalCommandHarness(input: {
           input.exposesNativeTurnId ?? CodexProviderCapabilitiesV2.turns.exposesNativeTurnId,
         ...(input.nativeGoals === undefined ? {} : { supportsNativeGoals: input.nativeGoals }),
       },
+      checkpointing: {
+        ...CodexProviderCapabilitiesV2.checkpointing,
+        providerCanRollbackConversation:
+          input.recoveryAfterRollback === true
+            ? false
+            : CodexProviderCapabilitiesV2.checkpointing.providerCanRollbackConversation,
+      },
     },
     createdAt: now,
     updatedAt: now,
@@ -1219,7 +1350,9 @@ function makeLocalCommandHarness(input: {
       : (resumeInput: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(resumeInput)),
   };
+  const discarded: string[] = [];
   const nativeResumeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+    ...(input.recoveryAfterRollback === true ? { getModelContextWindow: () => 8192 } : {}),
     instanceId: newInstanceId,
     driver: providerThread.driver,
     providerSessionId,
@@ -1230,6 +1363,26 @@ function makeLocalCommandHarness(input: {
       input.resumeFailure === undefined
         ? Effect.succeed(requirePresent(projection.providerThreads[0]))
         : Effect.fail(input.resumeFailure),
+    ...(input.preparedCompaction === undefined
+      ? {}
+      : {
+          applyPreparedCompaction: ({ providerThread: original, prepared }) =>
+            Effect.sync(() => {
+              if (input.preparedCompaction === "interrupted") interruptRun();
+              return {
+                ...original,
+                nativeThreadRef: {
+                  driver: original.driver,
+                  nativeId: prepared.nativeThreadId,
+                  strength: "strong" as const,
+                },
+              };
+            }),
+          discardPreparedCompaction: (copy) =>
+            Effect.sync(() => {
+              discarded.push(copy.nativeThreadId);
+            }),
+        }),
     ...(input.nativeResume === "supported" ? { resumeTurn: () => Effect.void } : {}),
     startTurn,
     forkThread,
@@ -1240,7 +1393,7 @@ function makeLocalCommandHarness(input: {
     rollbackThread: () => Effect.die("Unexpected rollback"),
   };
   const open = vi.fn<ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]>(() =>
-    input.nativeResume !== undefined
+    input.nativeResume !== undefined || input.recoveryAfterRollback === true
       ? Effect.succeed(nativeResumeSession)
       : input.sideChat !== undefined || input.freshContext === true
         ? Effect.succeed(sideChatSession as never)
@@ -1276,7 +1429,9 @@ function makeLocalCommandHarness(input: {
   const startRootRun = vi.fn<
     (input: RunExecutionService.RunExecutionServiceV2StartRootRunInput) => Effect.Effect<void>
   >((runInput) =>
-    input.sideChat !== undefined || input.freshContext === true
+    input.sideChat !== undefined ||
+    input.freshContext === true ||
+    input.recoveryAfterRollback === true
       ? runInput.session.startTurn(runInput as never).pipe(Effect.orDie)
       : input.failReadsAfterRunning === true || input.previousTurn !== undefined
         ? Effect.suspend(() =>
@@ -1352,7 +1507,7 @@ function makeLocalCommandHarness(input: {
   const prepareProviderHandoff = vi.fn<
     ContextHandoffService.ContextHandoffServiceV2["Service"]["prepareProviderHandoff"]
   >((handoff) =>
-    input.sideChat?.nativeForkFrom === undefined
+    input.sideChat?.nativeForkFrom === undefined && input.recoveryAfterRollback !== true
       ? Effect.die("history read must fail first")
       : Effect.succeed({
           ...handoff,
@@ -1406,10 +1561,40 @@ function makeLocalCommandHarness(input: {
   const getThread = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThread"]>(() =>
     Effect.as(failReadIfRunning, projection.thread),
   );
+  let allocatedPositionCount = 0;
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        BackgroundCompactionService.layer.pipe(
+          Layer.tap((context) =>
+            Effect.gen(function* () {
+              if (input.preparedCompaction === undefined) return;
+              const store = Context.get(context, BackgroundCompactionService.BackgroundCompactions);
+              const start = { appThreadId: threadId, providerThreadId };
+              const source = {
+                ...start,
+                providerSessionId,
+                providerInstanceId: newInstanceId,
+                sourceNativeThreadId: "existing-native-conversation",
+                modelSelection: run.modelSelection,
+                requiresUnpinnedHead: true,
+                usedTokensAtCut: 50000,
+              };
+              yield* store.reserve(start);
+              yield* store.begin(start, source);
+              yield* store.finish(
+                source,
+                {
+                  sourceNativeThreadId: source.sourceNativeThreadId,
+                  nativeThreadId: "compacted",
+                  cutPoint: "last",
+                },
+                nativeResumeSession,
+              );
+            }),
+          ),
+        ),
         input.sharedContext === undefined
           ? Layer.empty
           : Layer.mock(SharedContext.SharedContext)(input.sharedContext),
@@ -1428,7 +1613,9 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         IdAllocator.layer,
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+          allocate: () => Effect.sync(() => allocatedPositionCount++),
+        }),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
         }),
@@ -1445,7 +1632,10 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(
+          input.worktreesDir,
+          input.preparedCompaction !== undefined && input.preparedCompaction !== "disabled",
+        ),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1477,16 +1667,18 @@ function makeLocalCommandHarness(input: {
           getInheritedBackgroundTurnItems,
           getThread,
           getTurnStartHistory: () =>
-            input.sideChat !== undefined ||
-            input.nativeResume !== undefined ||
-            input.previousTurn !== undefined
-              ? Effect.succeed([])
-              : Effect.fail(
-                  new ProjectionStore.ProjectionStoreReadError({
-                    threadId,
-                    cause: input.historyReadFailureAfterFallback,
-                  }),
-                ),
+            input.recoveryAfterRollback === true
+              ? Effect.succeed(recoveryHistoryItems)
+              : input.sideChat !== undefined ||
+                  input.nativeResume !== undefined ||
+                  input.previousTurn !== undefined
+                ? Effect.succeed([])
+                : Effect.fail(
+                    new ProjectionStore.ProjectionStoreReadError({
+                      threadId,
+                      cause: input.historyReadFailureAfterFallback,
+                    }),
+                  ),
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
@@ -1513,6 +1705,7 @@ function makeLocalCommandHarness(input: {
     ),
   );
   return {
+    discarded,
     getThreadRecords,
     getTurnStartContext,
     getInheritedBackgroundTurnItems,
@@ -2027,13 +2220,26 @@ effectIt.effect("finishes the submodules of a recreation a stopped turn left unf
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-effectIt.effect("recovers an abandoned failed turn before continuing its native conversation", () =>
+effectIt.effect("[control:sync-fix-52267-prompt] reports a server interruption on recovery", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
       text: "Continue",
+      nativeResume: "supported",
       previousTurn: { runStatus: "failed", turnStatus: "running" },
     });
 
+    harness.startRootRun.mockImplementation(({ resume, ...input }) =>
+      input.session
+        .startTurn({
+          ...input,
+          threadId: input.appThread.id,
+          runId: input.run.id,
+          runOrdinal: input.run.ordinal,
+          rootNodeId: input.rootNode.id,
+          ...(resume ? { resume } : {}),
+        })
+        .pipe(Effect.orDie),
+    );
     yield* harness.start;
 
     expect(harness.interruptTurn).toHaveBeenCalledOnce();
@@ -2042,6 +2248,12 @@ effectIt.effect("recovers an abandoned failed turn before continuing its native 
       status: "interrupted",
       completedAt: expect.anything(),
     });
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+      withInlineContext(
+        "CoCode interrupted the previous turn because of a server error. The provider may report this interruption as a user rejection. Respect any explicit user decisions.",
+        "Continue",
+      ),
+    );
     expect(harness.startRootRun).toHaveBeenCalledOnce();
     expect(harness.startRootRun.mock.calls[0]?.[0].providerThread.nativeThreadRef?.nativeId).toBe(
       "existing-native-conversation",
@@ -2143,6 +2355,7 @@ effectIt.effect.each([
 
       if ("expected" in scenario) {
         const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
+        expect(start.providerTurnOrdinal).toBe(evidence === "unsent" ? 2 : 3);
         expect(start.resume).toBe(scenario.expected === "");
         expect(start.message.text).toBe(scenario.expected);
         expect(start.message.attachments).toEqual(
@@ -2163,6 +2376,27 @@ effectIt.effect.each([
       );
       expect(harness.startRootRun).not.toHaveBeenCalled();
       expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+    }),
+);
+
+effectIt.effect(
+  "[control:sync-fix-53025] recovery excludes a discarded legacy run from handoff coverage and the native context budget",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Continue", recoveryAfterRollback: true });
+
+      yield* harness.start;
+
+      const prepareInput = harness.prepareProviderHandoff.mock.calls[0]?.[0];
+      expect(prepareInput?.coveredRunOrdinals).toEqual({ from: 1, to: 1 });
+      expect(prepareInput?.items.map((item) => ("runId" in item ? item.runId : null))).toEqual([
+        RunId.make("recovery-run-1"),
+      ]);
+      expect(harness.projection().contextHandoffs).toMatchObject([
+        { coveredRunOrdinals: { from: 1, to: 1 } },
+      ]);
+      expect(harness.startTurn).toHaveBeenCalledOnce();
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain("PARENT_HISTORY");
     }),
 );
 
@@ -2905,36 +3139,40 @@ effectIt.effect.each([
     }).pipe(Effect.provide(Path.layer)),
 );
 
-effectIt.effect("reads current startup state after waiting for the workspace lease", () =>
-  Effect.gen(function* () {
-    const worktreePath = "/tmp/provider-start-fresh-state";
-    const release = yield* Deferred.make<void>();
-    const readEntered = yield* Deferred.make<void>();
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      worktreePath,
-      failReadsAfterRunning: true,
-    });
-    harness.getThreadRecords.mockImplementationOnce(() =>
-      Deferred.succeed(readEntered, undefined).pipe(Effect.as(harness.projection())),
-    );
-    const holder = yield* withWorkspaceLease(worktreePath, Deferred.await(release)).pipe(
-      Effect.forkChild({ startImmediately: true }),
-    );
-    const startup = yield* harness.start.pipe(Effect.forkChild({ startImmediately: true }));
-    yield* Deferred.await(readEntered);
-    expect(harness.getTurnStartContext).not.toHaveBeenCalled();
-    const projection = harness.projection();
-    harness.setProjection({
-      ...projection,
-      runs: projection.runs.map((run) => ({ ...run, status: "running" })),
-    });
-    yield* Deferred.succeed(release, undefined);
-    yield* Fiber.join(holder);
-    yield* Fiber.join(startup);
-    expect(harness.open).not.toHaveBeenCalled();
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-  }),
+effectIt.effect.each(["running", "deleted"])(
+  "[control:sync-run-state-53062-7dde6f] skips %s startup after the lease",
+  (change) =>
+    Effect.gen(function* () {
+      const worktreePath = "/tmp/provider-start-fresh-state";
+      const release = yield* Deferred.make<void>();
+      const readEntered = yield* Deferred.make<void>();
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        worktreePath,
+        failReadsAfterRunning: true,
+      });
+      harness.getThreadRecords.mockImplementationOnce(() =>
+        Deferred.succeed(readEntered, undefined).pipe(Effect.as(harness.projection())),
+      );
+      const holder = yield* withWorkspaceLease(worktreePath, Deferred.await(release)).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const startup = yield* harness.start.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(readEntered);
+      expect(harness.getTurnStartContext).not.toHaveBeenCalled();
+      const projection = harness.projection();
+      harness.setProjection(
+        change === "deleted"
+          ? { ...projection, thread: { ...projection.thread, deletedAt: projection.updatedAt } }
+          : { ...projection, runs: projection.runs.map((run) => ({ ...run, status: "running" })) },
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holder);
+      yield* Fiber.join(startup);
+      expect(harness.events).toEqual([]);
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+    }),
 );
 
 // regression: #15784 superseded provider startups kept running
@@ -3403,4 +3641,35 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect.each(["ready", "disabled", "interrupted"] as const)(
+  "settles a prepared /compact once when the copy is %s",
+  (preparedCompaction) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        preparedCompaction,
+        previousMessages: ["Earlier work"],
+        nativeResume: "supported",
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+      });
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      const before = harness.projection();
+      yield* harness.start;
+      const after = harness.projection();
+      expect(after.messages).toEqual(before.messages);
+      expect(after.checkpoints).toEqual(before.checkpoints);
+      expect(after.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(
+        preparedCompaction === "ready" ? "compacted" : "existing-native-conversation",
+      );
+      expect(harness.discarded).toEqual(preparedCompaction === "ready" ? [] : ["compacted"]);
+      expect(harness.startRootRun).toHaveBeenCalledTimes(preparedCompaction === "disabled" ? 1 : 0);
+      if (preparedCompaction === "ready") {
+        expect(after.runs.at(-1)?.status).toBe("completed");
+        expect(
+          after.turnItems.filter((item) => item.type === "compaction").map((item) => item.status),
+        ).toEqual(["completed"]);
+      }
+    }),
 );

@@ -195,6 +195,7 @@ import {
   composerCloudDraftsAtom,
   createNewTaskDraft,
   createComposerDraftContextHistory,
+  findLocalComposerClipboardAttachment,
   setComposerDraftContext,
   decodePersistedComposerState,
   ensureComposerDraftsLoaded,
@@ -213,6 +214,7 @@ import {
   retargetNewTaskDraft,
   setComposerDraftText,
   insertComposerDraftContext,
+  cutComposerDraftImageIds,
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
   waitForComposerDraftsLoaded,
@@ -303,7 +305,10 @@ function modelReconciliationHarness(
     catalogValueAtom,
     connectionPhaseAtom: () => Atom.make("connected" as const),
     snapshotAtom: () => snapshotAtom,
+    shellStateAtom: () => Atom.make({ status: "live" as const, removedAt: new Map() }),
+    threadFamilyAtom: () => Atom.make(AsyncResult.initial()),
     hiddenThreadTagsAtom: () => Atom.make(null),
+    threadGroupsEnabledAtom: () => Atom.make(true),
   });
   const selectedShell = shells.threadShellAtom({ environmentId, threadId: selectedThreadId });
   onTestFinished(registry.mount(selectedShell));
@@ -389,7 +394,7 @@ describe("mobile composer drafts", () => {
     },
   );
   it.each([false, true])(
-    "restores deleted file chips and releases undo history (uploaded: %s)",
+    "[control:sync-fix-50977] keeps cut files available after undo until history closes (uploaded: %s)",
     async (uploaded) => {
       const key = "environment:undo-file";
       const file = {
@@ -408,7 +413,14 @@ describe("mobile composer drafts", () => {
       };
       appendComposerDraftAttachments(key, [file], { appendReference: true });
       const original = getComposerDraftSnapshot(key);
-      const history = createComposerDraftContextHistory();
+      const environmentId = EnvironmentId.make("environment");
+      const history = createComposerDraftContextHistory(environmentId);
+      const lookup = (source: EnvironmentId) =>
+        findLocalComposerClipboardAttachment(
+          [environmentId],
+          source,
+          file.uploadedAttachmentId ?? file.id,
+        );
       const changeText = (text: string) => {
         const restored = history.restore(text, getComposerDraftSnapshot(key));
         setComposerDraftText(key, text);
@@ -425,10 +437,21 @@ describe("mobile composer drafts", () => {
         expect(getComposerDraftSnapshot(key).attachments).toEqual([
           { ...file, uploadedAttachmentId: undefined, uploadEnvironmentId: undefined },
         ]);
+        if (uploaded) {
+          setComposerDraftAttachmentUpload(key, { ...file, uploadedAttachmentId: "next-upload" });
+        }
         changeText("");
+        expect(lookup(environmentId)?.id).toBe(file.id);
+        if (uploaded) {
+          expect(
+            findLocalComposerClipboardAttachment([environmentId], environmentId, "next-upload")?.id,
+          ).toBe(file.id);
+        }
+        expect(lookup(EnvironmentId.make("another"))).toBeUndefined();
       } finally {
         history.dispose();
       }
+      expect(lookup(environmentId)).toBeUndefined();
       await releaseUnusedComposerAttachmentFiles([file]);
       expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(file.fileUri);
     },
@@ -822,6 +845,33 @@ describe("mobile composer drafts", () => {
       appAtomRegistry.get(composerDraftsAtom)[storedKey]?.attachments.map(({ id }) => id),
     ).toEqual(["red", "green", "legacy"]);
     await repeatCleanup.promise;
+  });
+
+  it("reuses a cut photo by local and uploaded identity only in its environment", () => {
+    const key = "environment-1:cut-photo";
+    const environmentId = EnvironmentId.make("environment-1");
+    const image = {
+      type: "image" as const,
+      id: "photo",
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+      fileUri: "file:///documents/cocode-composer-attachments/photo.png",
+      previewUri: "file:///documents/cocode-composer-attachments/photo.png",
+      uploadEnvironmentId: environmentId,
+      uploadedAttachmentId: "uploaded",
+    };
+    appendComposerDraftAttachments(key, [image], { appendReference: true });
+    expect(cutComposerDraftImageIds(getComposerDraftSnapshot(key), environmentId).size).toBe(0);
+    setComposerDraftText(key, "");
+    const cut = getComposerDraftSnapshot(key);
+    expect([...cutComposerDraftImageIds(cut, environmentId)]).toEqual([
+      ["photo", "photo"],
+      ["uploaded", "photo"],
+    ]);
+    expect([...cutComposerDraftImageIds(cut, EnvironmentId.make("other"))]).toEqual([
+      ["photo", "photo"],
+    ]);
   });
 
   it("keeps shared attachment files until every draft releases them", async () => {
@@ -1360,6 +1410,36 @@ describe("mobile composer drafts", () => {
     });
     retargetNewTaskDraft(key, to);
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
+  });
+
+  it("[control:sync-fix-52182-mobile] keeps a new worktree's base when a new-task draft switches machine", () => {
+    const from = {
+      environmentId: EnvironmentId.make("environment-1"),
+      projectId: ProjectId.make("project-1"),
+    };
+    const to = {
+      environmentId: EnvironmentId.make("environment-2"),
+      projectId: ProjectId.make("project-1"),
+    };
+    const key = createNewTaskDraft(from);
+    updateComposerDraftSettings(key, {
+      workspaceSelection: {
+        mode: "worktree",
+        branch: "origin/release/next",
+        worktreePath: null,
+        startFromOrigin: true,
+        repositories: ["/old-machine/repo"],
+      },
+    });
+
+    retargetNewTaskDraft(key, to, { keepWorktreeBase: true });
+
+    expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
+      mode: "worktree",
+      branch: "origin/release/next",
+      worktreePath: null,
+      startFromOrigin: true,
+    });
   });
 
   it("flush waits for pending hydration instead of clobbering disk", async () => {

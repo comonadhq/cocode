@@ -86,6 +86,17 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      inputOptions: {
+        treeshake: {
+          moduleSideEffects: [
+            { test: /[\\/]packages[\\/]contracts[\\/]src[\\/]index\.ts$/, sideEffects: false },
+            {
+              test: /[\\/]packages[\\/]client-runtime[\\/]src[\\/](?:connection|platform)[\\/]index\.ts$/,
+              sideEffects: false,
+            },
+          ],
+        },
+      },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
       clean: true,

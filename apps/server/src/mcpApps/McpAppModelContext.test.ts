@@ -32,34 +32,59 @@ const insertAppItem = (itemId: string, runId: string, runStatus: string) =>
   });
 
 layer("McpAppModelContext", (it) => {
-  it.effect("sends only apps still in the thread's history, including a fork's", () =>
-    Effect.gen(function* () {
-      yield* runMigrations();
-      const store = yield* McpAppModelContext.McpAppModelContext;
-      yield* insertAppItem("item-kept", "run-a", "completed");
-      yield* insertAppItem("item-rolled-back", "run-bb", "rolled_back");
-      const set = (thread: ThreadId, itemId: string, text: string) =>
-        store.set({
-          threadId: thread,
-          itemId: TurnItemId.make(itemId),
-          server: "todos",
-          tool: "list_todos",
-          text,
-        });
-      yield* set(threadId, "item-kept", "kept");
-      yield* set(threadId, "item-rolled-back", "from a rolled-back run");
-      yield* set(threadId, "item-deleted", "from an item that is gone");
+  it.effect(
+    "[control:sync-fix-51830] sends only apps still in the thread's history, including a fork's",
+    () =>
+      Effect.gen(function* () {
+        yield* runMigrations();
+        const store = yield* McpAppModelContext.McpAppModelContext;
+        yield* insertAppItem("item-kept", "run-a", "completed");
+        yield* insertAppItem("item-rolled-back", "run-bb", "rolled_back");
+        const set = (thread: ThreadId, itemId: string, text: string) =>
+          store.set({
+            threadId: thread,
+            itemId: TurnItemId.make(itemId),
+            server: "todos",
+            tool: "list_todos",
+            text,
+          });
+        yield* set(threadId, "item-kept", "kept");
+        yield* set(threadId, "item-rolled-back", "from a rolled-back run");
+        yield* set(threadId, "item-deleted", "from an item that is gone");
 
-      yield* set(forkId, "item-kept", "from the fork");
-      yield* set(forkId, "item-rolled-back", "inherited before the rollback");
+        yield* set(forkId, "item-kept", "from the fork");
+        yield* set(forkId, "item-rolled-back", "inherited before the rollback");
 
-      const texts = (thread: ThreadId) =>
-        store.forThread(thread).pipe(Effect.map((entries) => entries.map((entry) => entry.text)));
-      assert.deepEqual(yield* texts(threadId), ["kept"]);
-      assert.deepEqual(yield* texts(forkId), ["from the fork", "inherited before the rollback"]);
+        const texts = (thread: ThreadId) =>
+          store.forThread(thread).pipe(Effect.map((entries) => entries.map((entry) => entry.text)));
+        assert.deepEqual(yield* texts(threadId), ["kept"]);
+        assert.deepEqual(yield* texts(forkId), ["from the fork", "inherited before the rollback"]);
 
-      yield* set(threadId, "item-kept", "");
-      assert.deepEqual(yield* texts(threadId), []);
-    }),
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs
+            (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+          VALUES ('clearing', ${threadId}, 10, 'codex', 'completed', '2026-01-02',
+            '{"freshContext":true,"userMessageId":"scheduled"}')
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          VALUES ('fallback', ${threadId}, 'run-a', 1, 'user_message', 'completed', '2026-01-01',
+            '{"messageId":"scheduled","scheduledTaskId":"task"}')
+        `;
+        assert.deepEqual(yield* texts(threadId), ["kept"]);
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          VALUES ('first', ${threadId}, 'clearing', 2, 'user_message', 'completed', '2026-01-02', '{}')
+        `;
+        assert.deepEqual(yield* texts(threadId), []);
+        assert.deepEqual(yield* texts(forkId), ["from the fork", "inherited before the rollback"]);
+        yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = 'clearing'`;
+        assert.deepEqual(yield* texts(threadId), ["kept"]);
+        yield* set(threadId, "item-kept", "");
+        assert.deepEqual(yield* texts(threadId), []);
+      }),
   );
 });

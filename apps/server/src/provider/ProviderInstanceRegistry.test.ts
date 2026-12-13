@@ -673,15 +673,17 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           undefined,
         );
         const instance = yield* registry.getInstance(instanceId);
-        const before = yield* instance!.snapshot.refresh;
+        if (!instance?.snapshot.refreshUsage)
+          return yield* Effect.die("Missing Claude usage refresh");
+        const before = yield* instance.snapshot.refresh;
         expect(before.usageLimits?.windows[0]?.usedPercent).toBe(100);
         expect(before.usageLimits?.resetCredits).toBeUndefined();
         expect(before.auth.workspaceId).toBeUndefined();
         expect(usageReads()).toBe(0);
 
         // The limits-only refresh waits for usage access too.
-        yield* instance!.snapshot.refreshUsage!;
-        const limitsOnly = yield* instance!.snapshot.getSnapshot;
+        yield* instance.snapshot.refreshUsage("manual");
+        const limitsOnly = yield* instance.snapshot.getSnapshot;
         expect(limitsOnly.usageLimits?.resetCredits).toBeUndefined();
         expect(limitsOnly.auth.workspaceId).toBeUndefined();
         expect(usageReads()).toBe(0);
@@ -689,7 +691,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         yield* mutator.reconcile({ [instanceId]: { ...entry, usageAccess: "allowed" } });
         // Granting access keeps the running instance, so its sessions survive.
         expect(yield* registry.getInstance(instanceId)).toBe(instance);
-        const after = yield* instance!.snapshot.refresh;
+        const after = yield* instance.snapshot.refresh;
         expect(after.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
         expect(after.auth.workspaceId).toBe("fake-org");
       }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),

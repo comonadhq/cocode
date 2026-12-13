@@ -30,6 +30,15 @@ function forward(position: ComposerPromptHistoryPosition | null, currentPrompt: 
 }
 
 describe("recallableComposerPrompt", () => {
+  it("[control:sync-fix-52566] keeps the first line's indentation", () => {
+    const code = '    if ready:\n        print("go")';
+    expect(recallableComposerPrompt(code)).toBe(code);
+    expect(recallableComposerPrompt(`Ultrathink:\n${code}`)).toBe(code);
+    expect(recallableComposerPrompt(`![image](cocode-context://v1/image/img-1)\n${code}`)).toBe(
+      code,
+    );
+  });
+
   it("removes canonical references without restoring dangling chips", () => {
     const sent =
       "Look at [Terminal](cocode-context://v1/terminal/term-1) please\n    indented  code\n![image](cocode-context://v1/image/img-1)";

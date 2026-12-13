@@ -38,6 +38,7 @@ import { usePullRequestListActions } from "./usePullRequestListActions";
 import {
   distinctIgnoringCase,
   filterPullRequestList,
+  pullRequestListCoveredRepositories,
   pullRequestListFacets,
   pullRequestListInput,
   pullRequestListRowsAreEqual,
@@ -181,6 +182,19 @@ export function PullRequestsScreen(
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedPullRequestKey ?? primaryColumn?.selectedPullRequestKey;
   const connectedKey = connectedTargets.map((target) => target.environmentId).join("\n");
+  const connectedEnvironmentIds = useMemo(
+    () => new Set(connectedKey ? connectedKey.split("\n") : []),
+    [connectedKey],
+  );
+  const coveredRepositories = useMemo(
+    () =>
+      pullRequestListCoveredRepositories(
+        result.answeredHeads,
+        allProjects,
+        connectedEnvironmentIds,
+      ),
+    [result.answeredHeads, allProjects, connectedEnvironmentIds],
+  );
   const entries = useMemo(
     () =>
       filterPullRequestList(
@@ -189,9 +203,10 @@ export function PullRequestsScreen(
         result.data?.viewers ?? {},
         query,
         result.data.localSearchHosts,
-        new Set(connectedKey.split("\n")),
+        connectedEnvironmentIds,
+        coveredRepositories,
       ),
-    [result.entries, controls, query, result.data, connectedKey],
+    [result.entries, controls, query, result.data, connectedEnvironmentIds, coveredRepositories],
   );
   const facets = pullRequestListFacets(result.entries);
   const [knownFacets, setKnownFacets] = useState({ environmentId, source: facets, ...facets });
@@ -223,7 +238,9 @@ export function PullRequestsScreen(
     ),
     servesPullRequests: (id) => configs.get(id)?.environment.capabilities.pullRequests === true,
   });
+  const parsedQuery = parsePullRequestQuery(typedQuery);
   const filters = usePullRequestListFilters({
+    conflictingAuthors: parsedQuery.conflictingAuthors === true,
     environments: environments.map((item) => ({
       id: String(item.environmentId),
       label: item.environmentLabel,
@@ -232,10 +249,15 @@ export function PullRequestsScreen(
     onEnvironmentChange: listControls.setEnvironmentId,
     value: {
       ...controls,
-      filters: pullRequestMenuFilters(parsePullRequestQuery(typedQuery).filters, controls.filters),
+      filters: pullRequestMenuFilters(parsedQuery, controls.filters),
     },
-    onChange: (next) => {
-      const update = applyPullRequestFilterChange(typedQuery, controls.filters, next.filters);
+    onChange: (next, action) => {
+      const update = applyPullRequestFilterChange(
+        typedQuery,
+        controls.filters,
+        next.filters,
+        action,
+      );
       listControls.setControls(environmentId, { ...next, filters: update.filters });
       if (update.query !== typedQuery)
         workspace.dispatch({ type: "query", tab: "pullRequests", query: update.query });

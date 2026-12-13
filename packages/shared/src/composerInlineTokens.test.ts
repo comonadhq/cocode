@@ -4,6 +4,8 @@ import {
   collectComposerInlineTokens as collectWithoutMath,
   type CollectComposerInlineTokensOptions,
   composerFileLinksToPlainText,
+  composerMathRanges,
+  restoreTrailingTokenSpace,
 } from "./composerInlineTokens.ts";
 import { markdownMathRanges } from "./markdownMath.ts";
 import { serializeComposerFileLink } from "./composerTrigger.ts";
@@ -42,12 +44,38 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
-  it("leaves digits-only dollar amounts and compact monetary expressions as text", () => {
+  it("[control:sync-skill-names-53325] leaves digits-only dollar amounts and compact monetary expressions as text", () => {
     expect(collectComposerInlineTokens("I'll pay $20 tomorrow")).toEqual([]);
     expect(collectComposerInlineTokens("Budget is $1_000 total")).toEqual([]);
     expect(collectComposerInlineTokens("Budget is $20k tomorrow")).toEqual([]);
     expect(collectComposerInlineTokens("Cost is $100M total")).toEqual([]);
     expect(collectComposerInlineTokens("Limit is $1e6 here")).toEqual([]);
+    expect(collectComposerInlineTokens("Raised $40mn and €40mn, then £1bn and $3tn now")).toEqual(
+      [],
+    );
+    expect(collectComposerInlineTokens("Budget is $50-100k, or $5k-10k now")).toEqual([]);
+    expect(restoreTrailingTokenSpace("Budget is $50-100k", collectComposerInlineTokens)).toBe(
+      "Budget is $50-100k",
+    );
+  });
+
+  it("[control:sync-skill-names-52995] reads skills after full-width punctuation or spaces as skills, not as a formula", () => {
+    const sources = (text: string) => collectComposerInlineTokens(text).map(({ source }) => source);
+    expect(sources("请用 $review，$council ")).toEqual(["$review", "$council"]);
+    expect(sources("请用（$review）和（$council） ")).toEqual(["$review", "$council"]);
+    expect(sources("预算$100，$review ")).toEqual(["$review"]);
+    expect(sources("请用 $review\u3000$council ")).toEqual(["$review", "$council"]);
+    const formulas = composerMathRanges(
+      "   （$a + b$）和（$c + d$），$x$，$y$，$（¥z）$",
+      markdownMathRanges,
+    );
+    expect(formulas.map(({ source }) => source)).toEqual([
+      "$a + b$",
+      "$c + d$",
+      "$x$",
+      "$y$",
+      "$（¥z）$",
+    ]);
   });
 
   it("does not convert incomplete trailing tokens", () => {
@@ -87,6 +115,7 @@ describe("collectComposerInlineTokens", () => {
   );
 
   it.each([
+    ['@"AGENTS.md."', "AGENTS.md."],
     [String.raw`@"C:\My Files\notes.md"`, String.raw`C:\My Files\notes.md`],
     [String.raw`@"C:\\My Files\\notes.md"`, String.raw`C:\My Files\notes.md`],
     [String.raw`@"docs/My \"draft\".md"`, 'docs/My "draft".md'],
@@ -101,6 +130,154 @@ describe("collectComposerInlineTokens", () => {
       },
     ]);
   });
+
+  it("[control:sync-text-50314] keeps a file link chip when sentence punctuation follows it", () => {
+    expect(collectComposerInlineTokens("Check [a.md](a.md). Thanks")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 6, end: 18 },
+    ]);
+    expect(collectComposerInlineTokens("(see [a.md](a.md)), next")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 5, end: 17 },
+    ]);
+    expect(collectComposerInlineTokens("Check [a.md](a.md).x next")).toEqual([]);
+    expect(collectComposerInlineTokens("看 [a.md](a.md)。谢谢")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 2, end: 14 },
+    ]);
+    expect(collectComposerInlineTokens("看（[a.md](a.md)）谢谢")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 2, end: 14 },
+    ]);
+    for (const mark of ["…", "’", "”", "»"]) {
+      expect(collectComposerInlineTokens(`See [a.md](a.md)${mark} then`)).toEqual([
+        { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 4, end: 16 },
+      ]);
+    }
+  });
+
+  it.each([
+    ["Read @AGENTS.md. Thanks", "AGENTS.md", 5],
+    ["see @AGENTS.md, please", "AGENTS.md", 4],
+    ["(see @AGENTS.md). Next", "AGENTS.md", 5],
+    ["Check @dir/file(1). Next", "dir/file(1)", 6],
+    ["看 @AGENTS.md。 谢谢", "AGENTS.md", 2],
+    ["（看 @AGENTS.md）。 谢谢", "AGENTS.md", 3],
+    ["See @AGENTS.md… then", "AGENTS.md", 4],
+    ["看 @文档（旧）。 谢谢", "文档（旧）", 2],
+    ["(see @foo（1) next", "foo（1", 5],
+  ])(
+    "[control:sync-file-chips-50265] drops trailing sentence punctuation from unquoted file mentions in %s",
+    (text, value, start) => {
+      expect(collectComposerInlineTokens(text)).toEqual([
+        { type: "mention", value, source: `@${value}`, start, end: start + 1 + value.length },
+      ]);
+    },
+  );
+  it("rejects punctuation alone and scoped packages after trimming", () => {
+    expect(collectComposerInlineTokens("Ignore @... and @expo/ui, next")).toEqual([]);
+  });
+
+  it("keeps raw full-width punctuation in file link paths", () => {
+    expect(collectComposerInlineTokens("[a.md](資料（[旧]/a.md) ")).toEqual([
+      {
+        type: "mention",
+        value: "資料（[旧]/a.md",
+        source: "[a.md](資料（[旧]/a.md)",
+        start: 0,
+        end: 19,
+      },
+    ]);
+    expect(collectComposerInlineTokens("[報告（~旧）.md](報告（~旧）.md) ")).toEqual([
+      {
+        type: "mention",
+        value: "報告（~旧）.md",
+        source: "[報告（~旧）.md](報告（~旧）.md)",
+        start: 0,
+        end: 22,
+      },
+    ]);
+  });
+
+  it("finds a file link after unclosed ones in full-width text", () => {
+    const unclosed = "（[a.md](aaaaaaaa".repeat(30_000);
+    expect(collectComposerInlineTokens(`${unclosed} （[b.md](b.md)）`)).toEqual([
+      {
+        type: "mention",
+        value: "b.md",
+        source: "[b.md](b.md)",
+        start: unclosed.length + 2,
+        end: unclosed.length + 14,
+      },
+    ]);
+  });
+
+  it("keeps a file link chip inside bold, italic or strikethrough markers", () => {
+    expect(collectComposerInlineTokens("Look **at [a.md](a.md)** now")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 10, end: 22 },
+    ]);
+    expect(collectComposerInlineTokens("*[a.md](a.md) is new* now")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 1, end: 13 },
+    ]);
+    expect(collectComposerInlineTokens("~~[a.md](a.md)~~ now")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 2, end: 14 },
+    ]);
+  });
+
+  it("keeps a skill chip inside bold, italic or strikethrough markers", () => {
+    expect(collectComposerInlineTokens("Look **at $review** now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 10, end: 17 },
+    ]);
+    expect(collectComposerInlineTokens("*$review is new* now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 1, end: 8 },
+    ]);
+    expect(collectComposerInlineTokens("~~$review~~ now")).toEqual([
+      { type: "skill", value: "review", source: "$review", start: 2, end: 9 },
+    ]);
+  });
+
+  it("does not read an earlier skill through an emphasised one as a formula", () => {
+    for (const text of [
+      "Plain $review ok, italic *$review is new*, strike $review end",
+      "Plain $review ok, italic $review is new, strike ~~$review~~ end",
+    ]) {
+      expect(collectComposerInlineTokens(text).map((token) => token.source)).toEqual([
+        "$review",
+        "$review",
+        "$review",
+      ]);
+    }
+    expect(collectComposerInlineTokens("Sum **$a + b$** now")).toEqual([]);
+  });
+
+  it("reads math once however many emphasised skills follow a stray dollar", () => {
+    let parses = 0;
+    const text = `$review ${"*$review text ".repeat(750)}`;
+    const tokens = collectWithoutMath(text, {
+      findMath: (source) => {
+        parses += 1;
+        return markdownMathRanges(source);
+      },
+    });
+    expect(parses).toBe(1);
+    expect(tokens).toHaveLength(751);
+  });
+
+  it("keeps a file link chip wrapped in parentheses", () => {
+    expect(collectComposerInlineTokens("See ([a.md](a.md)) ")).toEqual([
+      { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 5, end: 17 },
+    ]);
+    expect(composerFileLinksToPlainText("See ([a.md](a.md))")).toBe("See (a.md)");
+  });
+
+  it.each(['"', "'", "“”", "‘’", "«»", "»«", "„“", "‚‘", "‹›", "›‹"])(
+    "[control:sync-file-chips-50335] keeps a file link chip wrapped in %s quotes",
+    (quotes) => {
+      const [open = "", close = open] = [...quotes];
+      expect(collectComposerInlineTokens(`See ${open}[a.md](a.md)${close} `)).toEqual([
+        { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 5, end: 17 },
+      ]);
+      expect(composerFileLinksToPlainText(`See ${open}[a.md](a.md)${close}`)).toBe(
+        `See ${open}a.md${close}`,
+      );
+    },
+  );
 
   it("leaves a context reference link alone", () => {
     expect(
@@ -179,4 +356,25 @@ describe("composerFileLinksToPlainText", () => {
       "See [WIP and app.ts please",
     );
   });
+});
+
+it.each([
+  "看 @AGENTS.md。",
+  "See @AGENTS.md…",
+  "See [a.md](a.md)…",
+  "Review [package.json](package.json).",
+  "Check **[a.md](a.md)**",
+  "Check *[a.md](a.md)*",
+  "Check ~~[a.md](a.md)~~",
+])(
+  "[control:sync-file-chips-50350] restores the trailing separator for a formatted file chip in %s",
+  (prompt) => {
+    const restored = restoreTrailingTokenSpace(prompt, collectComposerInlineTokens);
+    expect(restored).toBe(`${prompt} `);
+    expect(restoreTrailingTokenSpace(restored, collectComposerInlineTokens)).toBe(restored);
+  },
+);
+it("keeps prose after the last chip intact", () => {
+  const prompt = "Review [a.md](a.md) later.";
+  expect(restoreTrailingTokenSpace(prompt, collectComposerInlineTokens)).toBe(prompt);
 });

@@ -25,7 +25,7 @@ const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 
 function harness(
   respond: (request: HttpClientRequest.HttpClientRequest) => Response,
-  options?: { readonly appToken?: string },
+  options?: { readonly appToken?: string; readonly account?: string },
 ) {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   let invalidations = 0;
@@ -36,6 +36,7 @@ function harness(
           host,
           token: Redacted.make("secret"),
           source: "gh" as const,
+          ...(options?.account === undefined ? {} : { account: options.account }),
           fingerprint: `${host}:secret`,
         }),
       saved: () => Effect.succeedNone,
@@ -269,23 +270,75 @@ const callStats = (target: Partial<GitHubGraphQlClient.GitHubGraphQlTarget["Serv
   });
 
 describe("call", () => {
-  it.effect("fails an answer whose errors all say NOT_FOUND as a missing resource", () => {
-    const { layer } = harness(() =>
-      json({
-        data: { repository: null },
-        errors: [
-          { type: "NOT_FOUND", path: ["repository"], message: "Could not resolve to a Repository" },
-        ],
-      }),
+  it.effect(
+    "[control:sync-fix-47720-graphql] fails an answer whose errors all say NOT_FOUND as a missing resource",
+    () => {
+      const { layer } = harness(
+        () =>
+          json({
+            data: { repository: null },
+            errors: [
+              {
+                type: "NOT_FOUND",
+                path: ["repository"],
+                message: "Could not resolve to a Repository",
+              },
+            ],
+          }),
+        { account: "work" },
+      );
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(callStats());
+        expect(error).toMatchObject({
+          _tag: "GitHubApiNotFoundError",
+          host: "github.com",
+          operation: "stats",
+          githubErrors: ["Could not resolve to a Repository (at repository)"],
+          credential: "gh",
+          account: "work",
+        });
+        expect(error.message).toContain("the gh account work for github.com");
+        expect(error.message).not.toContain("secret");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+});
+
+it.effect(
+  "[control:sync-fix-47720-visible] a missing PR in a visible repository keeps the original account",
+  () => {
+    const { layer, requests } = harness(
+      () =>
+        json(
+          {
+            data: { repository: { pullRequest: null } },
+            errors: [
+              {
+                type: "NOT_FOUND",
+                path: ["repository", "pullRequest"],
+                message: "No pull request",
+              },
+            ],
+          },
+          {
+            headers: {
+              "x-cocode-credential-account": "unverified",
+              "x-cocode-credential-source": "settings",
+            },
+          },
+        ),
+      { appToken: "app-token" },
     );
     return Effect.gen(function* () {
       const error = yield* Effect.flip(callStats());
       expect(error).toMatchObject({
         _tag: "GitHubApiNotFoundError",
-        host: "github.com",
-        operation: "stats",
-        githubErrors: ["Could not resolve to a Repository (at repository)"],
+        credential: "app",
+        repositoryVisible: true,
       });
+      expect(error.message).not.toContain("Settings");
+      expect(error.message).not.toContain("unverified");
+      expect(requests).toHaveLength(1);
     }).pipe(Effect.provide(layer));
-  });
-});
+  },
+);

@@ -6,6 +6,7 @@ import type {
   PullRequestReviewGuide,
   TextGenerationError,
 } from "@cocode/contracts";
+import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
@@ -55,6 +56,7 @@ export interface BranchNameGenerationInput {
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
 }
 
 export interface BranchNameGenerationResult {

@@ -45,6 +45,23 @@ describe("chat canvas model", () => {
     expect(resolve(1400, 900)).toBe("popover");
   });
 
+  it("[control:sync-fix-49935-lane] keeps chat width stable before measuring an open inline card", () => {
+    const width = (ref: typeof threadRef | null, height: number | null, open = true) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1050),
+        threadRef: ref,
+        preview: null,
+        detailsCardInlineOpen: open,
+        detailsCardMeasurement:
+          height === null ? null : { threadRef, width: 280, fullContentHeight: height },
+      }).layout.chat.width;
+    expect(width(threadRef, 320)).toBe(678);
+    expect(width(threadRef, null)).toBe(678);
+    expect(width(null, 320)).toBe(768);
+    expect(width(threadRef, 0)).toBe(768);
+    expect(width(threadRef, null, false)).toBe(768);
+  });
+
   it("moves the card into a popover when a preview below it leaves too little height", () => {
     const resolve = (fullContentHeight: number) =>
       resolveChatCanvasModel({
@@ -59,6 +76,30 @@ describe("chat canvas model", () => {
     expect(model.detailsCardMode).toBe("popover");
   });
 
+  it("[control:sync-fix-51635] predicts the opening mode without moving a closed card's preview", () => {
+    const resolve = (fullContentHeight: number) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1100, 300),
+        detailsCardMeasurement: { threadRef, width: 280, fullContentHeight },
+        threadRef,
+        preview: { ...preview, position: { x: 760, y: 150 }, lastInteraction: "drag" },
+        detailsCardInlineOpen: false,
+      });
+    const closed = resolve(400);
+    expect(closed.detailsCardMode).toBe("popover");
+    expect(closed.layout).toEqual(resolve(0).layout);
+  });
+  it("[control:sync-fix-52102] predicts a popover before the closed card has measured", () => {
+    const model = resolveChatCanvasModel({
+      measurements: measurements(1100, 300),
+      detailsCardMeasurement: null,
+      threadRef,
+      preview: { ...preview, position: { x: 760, y: 150 }, lastInteraction: "drag" },
+      detailsCardInlineOpen: false,
+    });
+    expect(model.layout.overlapsDetailsCard).toBe(false);
+    expect(model.detailsCardMode).toBe("popover");
+  });
   it("ignores a details card measured for another thread", () => {
     const model = resolveChatCanvasModel({
       measurements: measurements(1100, 300),

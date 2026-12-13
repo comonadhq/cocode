@@ -1,15 +1,20 @@
+import { isIntermediateCheckpointBaseline } from "@cocode/contracts";
 import type {
   CheckpointId,
   MessageId,
   NodeId,
   OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointFileTotals,
   OrchestrationV2DomainEvent,
   OrchestrationV2ContextHandoff,
+  OrchestrationV2ProjectedTurnItem,
   OrchestrationV2StoredEvent,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2GetThreadProjectionInput,
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
+  OrchestrationV2TurnItemStatus,
 } from "@cocode/contracts";
 import {
   dedupeSubagentBodies,
@@ -29,8 +34,348 @@ const MAX_WIRE_CHECKPOINT_FILES = 200;
 const MAX_DETAIL_STRING_BYTES = 32_768;
 const MAX_DYNAMIC_VALUE_BYTES = 16_384;
 const MAX_ON_DEMAND_BYTES = 256 * 1024;
+const COMPACT_REASONING_THRESHOLD_CHARS = 240;
+const COMPACT_REASONING_PREVIEW_CHARS = 200;
+const COMPACT_SUBAGENT_PROMPT_PREVIEW_CHARS = 280;
+const COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS = 320;
+const MARKDOWN_LINK = /!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g;
 const TRUNCATION_MARKER = "\n… output truncated for transport";
 const TRUNCATION_MARKER_BYTES = Buffer.byteLength(TRUNCATION_MARKER, "utf8");
+
+interface WireProjectionOptions {
+  readonly compactItemBodies?: boolean;
+}
+
+function isSettledTurnItemStatus(status: OrchestrationV2TurnItemStatus): boolean {
+  return (
+    status === "completed" ||
+    status === "failed" ||
+    status === "cancelled" ||
+    status === "interrupted"
+  );
+}
+
+const previewGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function cutPreviewGraphemes(text: string, limit: number): string {
+  const boundaries = [0];
+  for (const { index, segment } of previewGraphemes.segment(text)) {
+    if (index + segment.length > limit) break;
+    boundaries.push(index + segment.length);
+  }
+  let end = boundaries.pop() ?? 0;
+  while (end > 0 && /^\p{M}/u.test(text.slice(end, end + 2))) end = boundaries.pop() ?? 0;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
+
+function compactSingleLinePreview(value: string, maxChars: number): string {
+  let out = "";
+  let pendingSpace = false;
+  for (const ch of value) {
+    if (/\s/u.test(ch)) {
+      if (out.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      out += " ";
+      pendingSpace = false;
+    }
+    out += ch;
+    if (out.length > maxChars) break;
+  }
+  return out.length <= maxChars ? out : cutPreviewGraphemes(out, Math.max(0, maxChars - 1));
+}
+function compactReasoningPreview(value: string, maxChars: number): string {
+  const headingMatch = /^\s*(\*\*[^*\r\n]+\*\*)[ \t]*\r?\n/.exec(value);
+  if (headingMatch === null) return compactSingleLinePreview(value, maxChars);
+  const heading = headingMatch[1];
+  if (heading === undefined || heading.length > maxChars)
+    return compactSingleLinePreview(value, maxChars);
+  const rest = value.slice(headingMatch[0].length);
+  const remaining = maxChars - heading.length - 1;
+  if (remaining <= 1) {
+    if (rest.trim().length === 0) return heading;
+    return remaining === 1 ? `${heading}\n…` : heading;
+  }
+  const bodyPreview = compactSingleLinePreview(rest, remaining);
+  return bodyPreview.length === 0 ? heading : `${heading}\n${bodyPreview}`;
+}
+
+function computeCheckpointFilesTotal(
+  files: OrchestrationV2Checkpoint["files"],
+): OrchestrationV2CheckpointFileTotals {
+  let additions = 0;
+  let deletions = 0;
+  for (const file of files) {
+    additions += file.additions;
+    deletions += file.deletions;
+  }
+  return { count: files.length, additions, deletions };
+}
+
+type CompactableSubagent = {
+  readonly status: OrchestrationV2Subagent["status"];
+  readonly title: string | null;
+  readonly prompt: string;
+  readonly progress?: string | undefined;
+  readonly result: string | null;
+  readonly promptOmitted?: true;
+  readonly resultOmitted?: true;
+};
+
+function compactSettledSubagentBodies<T extends CompactableSubagent>(value: T): T {
+  if (!isSettledTurnItemStatus(value.status)) return value;
+  const hasTitle = Boolean(value.title?.trim());
+  const hasFallbackText = Boolean(value.result?.trim() || value.progress?.trim());
+  let nextPrompt = value.prompt;
+  let nextPromptOmitted = value.promptOmitted;
+  if (hasTitle && hasFallbackText) {
+    if (value.prompt.length > 0) {
+      nextPrompt = "";
+      nextPromptOmitted = true;
+    }
+  } else if (value.prompt.length > COMPACT_SUBAGENT_PROMPT_PREVIEW_CHARS) {
+    nextPrompt = compactSingleLinePreview(value.prompt, COMPACT_SUBAGENT_PROMPT_PREVIEW_CHARS);
+    nextPromptOmitted = true;
+  }
+
+  let nextResult = value.result;
+  let nextResultOmitted = value.resultOmitted;
+  if (
+    value.status !== "failed" &&
+    value.result !== null &&
+    value.result.length > COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS
+  ) {
+    nextResult = compactSingleLinePreview(
+      value.result.replace(MARKDOWN_LINK, "$1"),
+      COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS,
+    );
+    nextResultOmitted = true;
+  }
+
+  if (
+    nextPrompt === value.prompt &&
+    nextPromptOmitted === value.promptOmitted &&
+    nextResult === value.result &&
+    nextResultOmitted === value.resultOmitted
+  ) {
+    return value;
+  }
+  return {
+    ...value,
+    prompt: nextPrompt,
+    result: nextResult,
+    ...(nextPromptOmitted === true ? { promptOmitted: true as const } : {}),
+    ...(nextResultOmitted === true ? { resultOmitted: true as const } : {}),
+  };
+}
+
+function compactSubagentRecordForWire(subagent: OrchestrationV2Subagent): OrchestrationV2Subagent {
+  return compactSettledSubagentBodies(subagent);
+}
+
+function omitCheckpointRecordFiles(
+  checkpoint: OrchestrationV2Checkpoint,
+): OrchestrationV2Checkpoint {
+  if (checkpoint.files.length === 0) return checkpoint;
+  return {
+    ...checkpoint,
+    files: [],
+    filesTotal: checkpoint.filesTotal ?? computeCheckpointFilesTotal(checkpoint.files),
+  };
+}
+
+function omitCheckpointTurnItemFiles(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "checkpoint" || item.files.length === 0) return item;
+  return {
+    ...item,
+    files: [],
+    filesTotal: item.filesTotal ?? computeCheckpointFilesTotal(item.files),
+    filesOmitted: true,
+  };
+}
+
+function compactTurnItemBodyForWire(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  switch (item.type) {
+    case "reasoning": {
+      if (
+        item.streaming ||
+        !isSettledTurnItemStatus(item.status) ||
+        item.text.length <= COMPACT_REASONING_THRESHOLD_CHARS
+      ) {
+        return item;
+      }
+      const preview = compactReasoningPreview(item.text, COMPACT_REASONING_PREVIEW_CHARS);
+      if (preview.length === 0) {
+        return { ...item, text: "" };
+      }
+      return {
+        ...item,
+        text: preview,
+        textOmitted: true,
+      };
+    }
+    case "subagent":
+      return compactSettledSubagentBodies(item);
+    case "checkpoint":
+      return omitCheckpointTurnItemFiles(item);
+    default:
+      return item;
+  }
+}
+
+function omitProjectionCheckpointFilesForWire(
+  projection: OrchestrationV2ThreadProjection,
+): OrchestrationV2ThreadProjection {
+  let checkpointsChanged = false;
+  const checkpoints = projection.checkpoints.map((checkpoint) => {
+    const next = omitCheckpointRecordFiles(checkpoint);
+    if (next !== checkpoint) checkpointsChanged = true;
+    return next;
+  });
+
+  const mapped = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
+  let itemsChanged = false;
+  const once = (item: OrchestrationV2TurnItem) => {
+    let next = mapped.get(item);
+    if (next === undefined) {
+      next = omitCheckpointTurnItemFiles(item);
+      mapped.set(item, next);
+      if (next !== item) itemsChanged = true;
+    }
+    return next;
+  };
+  const visibleTurnItems = projection.visibleTurnItems.map((row) => {
+    const item = once(row.item);
+    return item === row.item ? row : { ...row, item };
+  });
+  const turnItems = projection.turnItems.map(once);
+
+  if (!checkpointsChanged && !itemsChanged) return projection;
+  return {
+    ...projection,
+    ...(checkpointsChanged ? { checkpoints } : {}),
+    ...(itemsChanged ? { turnItems, visibleTurnItems } : {}),
+  };
+}
+
+export function selectThreadProjectionForWire(
+  projection: OrchestrationV2ThreadProjection,
+  input: OrchestrationV2GetThreadProjectionInput,
+): OrchestrationV2ThreadProjection {
+  let selected = projection;
+  if (input.fields !== undefined) {
+    const requested = new Set(input.fields);
+    const subagents = requested.has("subagents") ? projection.subagents : [];
+    selected = {
+      ...projection,
+      runs: requested.has("runs") ? projection.runs : [],
+      attempts: requested.has("attempts") ? projection.attempts : [],
+      nodes: requested.has("nodes") ? projection.nodes : [],
+      subagents:
+        input.subagentId === undefined
+          ? subagents
+          : subagents.filter((agent) => agent.id === input.subagentId),
+      providerSessions: requested.has("providerSessions") ? projection.providerSessions : [],
+      providerThreads: requested.has("providerThreads") ? projection.providerThreads : [],
+      providerTurns: requested.has("providerTurns") ? projection.providerTurns : [],
+      runtimeRequests: requested.has("runtimeRequests") ? projection.runtimeRequests : [],
+      messages: requested.has("messages") ? projection.messages : [],
+      plans: requested.has("plans") ? projection.plans : [],
+      turnItems: requested.has("turnItems") ? projection.turnItems : [],
+      checkpointScopes: requested.has("checkpointScopes") ? projection.checkpointScopes : [],
+      checkpoints: requested.has("checkpoints") ? projection.checkpoints : [],
+      contextHandoffs: requested.has("contextHandoffs") ? projection.contextHandoffs : [],
+      contextTransfers: requested.has("contextTransfers") ? projection.contextTransfers : [],
+
+      visibleTurnItems: [],
+    };
+  }
+  return input.omitCheckpointFiles === true
+    ? omitProjectionCheckpointFilesForWire(selected)
+    : selected;
+}
+
+export function compactProjectionItemBodiesForWire(
+  projection: OrchestrationV2ThreadProjection,
+): OrchestrationV2ThreadProjection {
+  let subagentsChanged = false;
+  const subagents = projection.subagents.map((subagent) => {
+    const next = compactSubagentRecordForWire(subagent);
+    if (next !== subagent) subagentsChanged = true;
+    return next;
+  });
+
+  const mapped = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
+  let itemsChanged = false;
+  const once = (item: OrchestrationV2TurnItem) => {
+    let next = mapped.get(item);
+    if (next === undefined) {
+      next = compactTurnItemBodyForWire(item);
+      mapped.set(item, next);
+      if (next !== item) itemsChanged = true;
+    }
+    return next;
+  };
+  const visibleTurnItems = projection.visibleTurnItems.map((row) => {
+    const item = once(row.item);
+    return item === row.item ? row : { ...row, item };
+  });
+  const turnItems = projection.turnItems.map(once);
+
+  if (!subagentsChanged && !itemsChanged) return projection;
+  return {
+    ...projection,
+    ...(subagentsChanged ? { subagents } : {}),
+    ...(itemsChanged ? { turnItems, visibleTurnItems } : {}),
+  };
+}
+
+export function compactHistoryPageForWire<
+  T extends {
+    readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+    readonly subagents?: ReadonlyArray<OrchestrationV2Subagent>;
+  },
+>(page: T): T {
+  let itemsChanged = false;
+  const items = page.items.map((row) => {
+    const item = compactTurnItemBodyForWire(row.item);
+    if (item === row.item) return row;
+    itemsChanged = true;
+    return { ...row, item };
+  });
+  let subagentsChanged = false;
+  const subagents = page.subagents?.map((subagent) => {
+    const next = compactSubagentRecordForWire(subagent);
+    if (next !== subagent) subagentsChanged = true;
+    return next;
+  });
+  if (!itemsChanged && !subagentsChanged) return page;
+  return {
+    ...page,
+    ...(itemsChanged ? { items } : {}),
+    ...(subagentsChanged && subagents !== undefined ? { subagents } : {}),
+  };
+}
+
+export function compactThreadStreamItemForWire(
+  item: OrchestrationV2ThreadStreamItem,
+): OrchestrationV2ThreadStreamItem {
+  if (item.kind !== "event") return item;
+  const { event } = item;
+  switch (event.type) {
+    case "turn-item.updated": {
+      const payload = compactTurnItemBodyForWire(event.payload);
+      return payload === event.payload ? item : { ...item, event: { ...event, payload } };
+    }
+    case "subagent.updated": {
+      const payload = compactSubagentRecordForWire(event.payload);
+      return payload === event.payload ? item : { ...item, event: { ...event, payload } };
+    }
+    default:
+      return item;
+  }
+}
 
 function truncateDetail(
   value: string | undefined,
@@ -117,26 +462,27 @@ function capCheckpointFiles<T extends CheckpointFiles>(value: T): T {
   }
   const cached = cappedCheckpointFiles.get(value);
   if (cached !== undefined) return cached as T;
-  let additions = 0;
-  let deletions = 0;
-  for (const file of value.files) {
-    additions += file.additions;
-    deletions += file.deletions;
-  }
   const capped = {
     ...value,
     files: value.files.slice(0, MAX_WIRE_CHECKPOINT_FILES),
-    filesTotal: { count: value.files.length, additions, deletions },
+    filesTotal: computeCheckpointFilesTotal(value.files),
   };
   cappedCheckpointFiles.set(value, capped);
   return capped;
+}
+
+function projectRewindCheckpoint(checkpoint: OrchestrationV2Checkpoint): OrchestrationV2Checkpoint {
+  const capped = capCheckpointFiles(checkpoint);
+  return isIntermediateCheckpointBaseline(capped) && !capped.conversationOnly
+    ? { ...capped, conversationOnly: true }
+    : capped;
 }
 
 /** Idempotent; bounded snapshots that skip `projectThreadProjectionForWire` still need it. */
 export function capProjectionCheckpointFilesForWire(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadProjection {
-  const checkpoints = projection.checkpoints.map(capCheckpointFiles);
+  const checkpoints = projection.checkpoints.map(projectRewindCheckpoint);
   const turnItems = projection.turnItems.map(capCheckpointItemFiles);
   const visibleTurnItems = projection.visibleTurnItems.map((row) => {
     const item = capCheckpointItemFiles(row.item);
@@ -155,7 +501,7 @@ function capCheckpointItemFiles(item: OrchestrationV2TurnItem): OrchestrationV2T
   return item.type === "checkpoint" ? capCheckpointFiles(item) : item;
 }
 
-export function projectTurnItemForWire(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
     case "checkpoint":
       return capCheckpointFiles(item);
@@ -202,6 +548,14 @@ export function projectTurnItemForWire(item: OrchestrationV2TurnItem): Orchestra
     default:
       return item;
   }
+}
+
+export function projectTurnItemForWire(
+  item: OrchestrationV2TurnItem,
+  options?: WireProjectionOptions,
+): OrchestrationV2TurnItem {
+  const projected = projectTurnItemForWireBase(item);
+  return options?.compactItemBodies === true ? compactTurnItemBodyForWire(projected) : projected;
 }
 
 function hasDynamicValue(value: unknown): boolean {
@@ -267,14 +621,26 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
         input: boundDynamicValue(item.input),
         output: boundToolOutput(item.output),
       };
-    case "subagent":
+    case "reasoning": {
+      if (item.textOmitted === undefined) return item;
+      const { textOmitted: _textOmitted, ...detail } = item;
+      return detail;
+    }
+    case "checkpoint": {
+      if (item.filesOmitted === undefined) return item;
+      const { filesOmitted: _filesOmitted, ...detail } = item;
+      return detail;
+    }
+    case "subagent": {
+      const { promptOmitted: _promptOmitted, resultOmitted: _resultOmitted, ...detail } = item;
       return {
-        ...item,
+        ...detail,
         prompt: truncateDetail(item.prompt, MAX_ON_DEMAND_BYTES) ?? "",
         progress: truncateDetail(item.progress, MAX_ON_DEMAND_BYTES),
         result:
           item.result === null ? null : (truncateDetail(item.result, MAX_ON_DEMAND_BYTES) ?? null),
       };
+    }
     case "file_change":
       return {
         ...projectTurnItemForWire(item),
@@ -298,26 +664,42 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
 export function projectContextHandoffForWire(
   handoff: OrchestrationV2ContextHandoff,
 ): OrchestrationV2ContextHandoff {
-  const { history: _history, delivery: _delivery, ...projected } = handoff;
-  return { ...projected, summaryText: "" };
+  const { history: _history, delivery, ...projected } = handoff;
+  return {
+    ...projected,
+    summaryText: "",
+    ...(delivery === undefined
+      ? {}
+      : {
+          delivery: {
+            nativeThreadId: delivery.nativeThreadId,
+            status: delivery.status,
+            itemIds: [],
+          },
+        }),
+  };
 }
 
 export function projectThreadProjectionForWire(
   projection: OrchestrationV2ThreadProjection,
+  options?: WireProjectionOptions,
 ): OrchestrationV2ThreadProjection {
   const projectedById = new Map<string, OrchestrationV2TurnItem>();
   const project = (item: OrchestrationV2TurnItem) => {
     const key = `${item.threadId}:${item.id}`;
     const existing = projectedById.get(key);
     if (existing !== undefined) return existing;
-    const projected = projectTurnItemForWire(item);
+    const projected = projectTurnItemForWire(item, options);
     projectedById.set(key, projected);
     return projected;
   };
   return {
     ...projection,
-    checkpoints: projection.checkpoints.map(capCheckpointFiles),
+    checkpoints: projection.checkpoints.map(projectRewindCheckpoint),
     contextHandoffs: projection.contextHandoffs.map(projectContextHandoffForWire),
+    ...(options?.compactItemBodies === true
+      ? { subagents: projection.subagents.map(compactSubagentRecordForWire) }
+      : {}),
     turnItems: projection.turnItems.map(project),
     visibleTurnItems: projection.visibleTurnItems.map((row) => ({
       ...row,
@@ -334,7 +716,7 @@ export function projectDomainEventForWire(
     : event.type === "context-handoff.updated"
       ? { ...event, payload: projectContextHandoffForWire(event.payload) }
       : event.type === "checkpoint.captured"
-        ? { ...event, payload: capCheckpointFiles(event.payload) }
+        ? { ...event, payload: projectRewindCheckpoint(event.payload) }
         : event;
 }
 
@@ -399,6 +781,17 @@ export function makeLiveBodyDeduper(): (
       for (const checkpoint of checkpoints)
         remember(checkpointFiles, checkpoint.id, checkpoint.files);
       for (const subagent of records) rememberSubagent(subagent);
+      return item;
+    }
+    if (item.kind === "text-delta") {
+      if (item.target === "message") {
+        const previous = messageText.get(item.id);
+        if (previous !== undefined && previous.length === item.offset) {
+          remember(messageText, item.id, `${previous}${item.chunk}`);
+        } else {
+          messageText.delete(item.id);
+        }
+      }
       return item;
     }
     if (item.kind !== "event") return item;

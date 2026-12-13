@@ -46,7 +46,7 @@ import {
 } from "@cocode/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@cocode/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
-import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
+import type { UpgradedLegacyContext } from "@cocode/shared/composerContextLegacy";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@cocode/shared/composerContextReferences";
 import { trimMessageText } from "@cocode/shared/model";
 import {
@@ -62,6 +62,7 @@ import { makeQueuedMessageMetadata } from "../lib/commandMetadata";
 import {
   describeUnavailableModelSelection,
   isModelSelectionUnavailable,
+  resolveThreadModelSelection,
 } from "../lib/modelOptions";
 
 import {
@@ -156,19 +157,18 @@ const EMPTY_THREAD_SEQUENCE_ATOM = Atom.make(0);
 export function appendReviewCommentToDraft(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  readonly text: string;
+  readonly draft: UpgradedLegacyContext;
   readonly attachments?: ReadonlyArray<DraftComposerImageAttachment>;
-}): void {
+}): boolean {
   const threadKey = scopedThreadKey(input.environmentId, input.threadId);
-  const upgraded = upgradeLegacyContextMessage(input.text);
   if (
     !insertComposerDraftContext(
       threadKey,
-      reidentifyComposerContext(upgraded.text, upgraded.records, uuidv4),
+      reidentifyComposerContext(input.draft.text, input.draft.records, uuidv4),
     )
   ) {
     Dialog.alert("Too many context items", "Remove some context from the draft and try again.");
-    return;
+    return false;
   }
   if (input.attachments && input.attachments.length > 0) {
     const rejectedCount = appendComposerDraftAttachments(threadKey, input.attachments, {
@@ -180,6 +180,7 @@ export function appendReviewCommentToDraft(input: {
       );
     }
   }
+  return true;
 }
 
 /** Resolve per call so callbacks created before editing still target the current draft. */
@@ -331,14 +332,18 @@ export function useThreadComposerState(input: {
   const threadDraftSettings = useComposerDraftSettings(selectedThreadKey);
   const selectedThreadQueueCount = selectedThreadQueuedMessages.length;
   const selectedThread = selectedThreadShell;
-  const modelSelection = selectedDraft.modelSelection ?? selectedThread?.modelSelection ?? null;
   const serverConfig = selectedEnvironmentRuntime?.serverConfig;
+  const threadModelSelection = selectedThread
+    ? resolveThreadModelSelection(serverConfig, selectedThread)
+    : null;
+  const modelSelection = selectedDraft.modelSelection ?? threadModelSelection;
   const pendingHandoff = resolvePendingHandoff(
     selectedThreadProjection?.projection,
     isModelSelectionUnavailable(serverConfig, modelSelection, selectedThread?.projectId ?? null)
       ? null
       : modelSelection,
     serverConfig?.providers ?? [],
+    selectedDraft.freshContext === true,
   );
   const runtimeMode = threadDraftSettings.runtimeMode ?? selectedThread?.runtimeMode ?? null;
   // Plan mode is not offered to users; every send runs in build mode.
@@ -639,8 +644,9 @@ export function useThreadComposerState(input: {
     if (text.length === 0 && attachments.length === 0) {
       return null;
     }
-    const modelSelection = draft.modelSelection ?? thread.modelSelection;
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
+    const modelSelection =
+      draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
     const modelUnavailable =
       selectedEnvironmentRuntime?.connectionState === "connected" &&
       isModelSelectionUnavailable(serverConfig, modelSelection, thread.projectId);
@@ -977,6 +983,7 @@ export function useThreadComposerState(input: {
   const { onPickDraftMedia, onPickDraftFiles, onNativePasteImages, onNativePasteText } =
     useComposerAttachmentActions({
       draftKey: selectedThreadShell ? activeComposerDraftKey(selectedThreadShell) : null,
+      existingAttachmentNames: queuedRunEdit?.existingAttachments.map(({ name }) => name),
       serverConfig: selectedEnvironmentRuntime?.serverConfig,
     });
 

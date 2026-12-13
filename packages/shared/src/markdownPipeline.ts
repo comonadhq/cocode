@@ -62,6 +62,13 @@ function scanRawHtmlAnchors(rawType: "raw" | "html") {
   return (tree: MarkdownImageHastNode) => {
     const anchors: Array<MarkdownImageHastNode | null> = [];
     const anchorAt = new Map<MarkdownImageHastNode, MarkdownImageHastNode | null>();
+    const nested = new Set<MarkdownImageHastNode>();
+    const bare = new Set<MarkdownImageHastNode>();
+    const closeAttributed = () => {
+      const outer = anchors.lastIndexOf(null);
+      if (outer < 0) return;
+      for (const anchor of anchors.splice(outer)) if (anchor) bare.add(anchor);
+    };
     let rawTextTag: string | undefined;
     const visit = (node: MarkdownImageHastNode) => {
       if (node.type === rawType && typeof node.value === "string") {
@@ -88,25 +95,36 @@ function scanRawHtmlAnchors(rawType: "raw" | "html") {
           ) {
             rawTextTag = opening;
           } else if (opening === "a") {
-            anchors.push(node.value === tag && /^<a\s*\/?>$/i.test(tag) ? node : null);
+            const isBare = node.value === tag && /^<a\s*\/?>$/i.test(tag);
+            if (!isBare) closeAttributed();
+            else if (anchors.at(-1) === null) nested.add(node);
+            anchors.push(isBare ? node : null);
           } else if (closing === "a") {
-            anchors.pop();
+            const anchor = anchors.pop();
+            if (anchor && nested.has(anchor)) anchors.pop();
           }
         }
       } else if (rawType === "html" && node.type === "text" && (rawTextTag || anchors.length > 0)) {
-        anchorAt.set(node, rawTextTag || anchors.includes(null) ? null : anchors.at(-1)!);
+        anchorAt.set(node, rawTextTag || anchors.includes(null) ? null : (anchors.at(-1) ?? null));
       }
-      // Like the linker, stay out of Markdown link labels: the browser closes raw anchors there.
-      if (rawType === "html" && (node.type === "link" || node.type === "linkReference")) return;
+      const link =
+        node.type === "link" ||
+        node.type === "linkReference" ||
+        node.type === "footnoteReference" ||
+        node.tagName === "a";
+      if (link && !rawTextTag) closeAttributed();
+      if (link && rawType === "html") return;
       node.children?.forEach(visit);
+      if (link && !rawTextTag) closeAttributed();
     };
-
     visit(tree);
-    const bare = new Set(anchors.filter((anchor) => anchor !== null));
+    for (const anchor of anchors) if (anchor) bare.add(anchor);
     return {
       bare,
-      insideAnchor: (node: MarkdownImageHastNode) =>
-        anchorAt.has(node) && !bare.has(anchorAt.get(node)!),
+      insideAnchor: (node: MarkdownImageHastNode) => {
+        const anchor = anchorAt.get(node);
+        return anchor === null || (anchor !== undefined && !bare.has(anchor));
+      },
     };
   };
 }
@@ -512,8 +530,14 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
     const at = isBareLink(child, source) ? scriptPunctuationIndex(child) : -1;
     const label = child.children[0];
     if (at < 0 || label?.type !== "text") continue;
-    // GFM drops this punctuation from the end of a URL; remarkKeepAutolinkSuffixes restores `_` and `~`.
-    const length = label.value.slice(0, at).replace(/[!"'*,.:;?_~]+$/, "").length;
+    const text = label.value.slice(0, at);
+    let length = text.search(/[!"'),*.:;?_~]*$/);
+    const opens = text.split("(").length - 1;
+    let closes = text.slice(0, length).split(")").length - 1;
+    while (text[length] === ")" && closes < opens) {
+      length++;
+      closes++;
+    }
     const tail: Text = { type: "text", value: label.value.slice(length) };
     const start = child.position?.start;
     if (child.position && start?.offset !== undefined) {
@@ -535,7 +559,7 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
 
 function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Root> {
   return (tree, file) => {
-    const source = String(file);
+    const source = String(file).replace(/^\uFEFF/, "");
     if (!SCRIPT_PUNCTUATION.test(source)) return;
     const visit = (node: RootContent) => {
       if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") {
@@ -549,6 +573,13 @@ function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Roo
     tree.children.forEach(visit);
   };
 }
+
+export const chatDirectiveParser = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkEndAutolinksAtScriptPunctuation)
+  .use(remarkCodexDirectives)
+  .freeze();
 
 function remarkLinkAbsoluteFilePaths(): Transformer<Root> {
   return (tree) => {

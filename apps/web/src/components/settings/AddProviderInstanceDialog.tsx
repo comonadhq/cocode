@@ -30,7 +30,6 @@ import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
-import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { Dialog } from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -368,7 +367,7 @@ export function AddProviderInstanceDialog({
 
   const driverLocks = managedInstanceLocks(managedPolicy, driver);
 
-  const handleSave = async () => {
+  const handleSave = async ({ signIn = false } = {}) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving || createdInstanceId) return;
     setHasAttemptedSubmit(true);
@@ -407,7 +406,7 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(brandedId, driver);
-    if (isAcpRegistry && !isLocalAcp) {
+    if (signIn || (isAcpRegistry && !isLocalAcp)) {
       setCreatedInstanceId(brandedId);
       setIsSaving(false);
       setWizardStep(2);
@@ -472,6 +471,7 @@ export function AddProviderInstanceDialog({
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={createdInstanceId}
+            readOnly={!canManageProviders || !isManagedDriverAllowed(managedPolicy, driver)}
             onFinish={() => onOpenChange(false)}
           />
         ) : (
@@ -489,6 +489,18 @@ export function AddProviderInstanceDialog({
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
+                {canManageProviders &&
+                driver === "codex" &&
+                !driverLocks?.configKeys.has("setupMode") ? (
+                  <Button
+                    variant="ghost-muted"
+                    size="xs"
+                    className="w-fit"
+                    onClick={() => setAddingChatGptAccount(true)}
+                  >
+                    Connect a ChatGPT account instead
+                  </Button>
+                ) : null}
               </div>
 
               {wizardStep === 0 && (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (
@@ -739,12 +751,13 @@ export function AddProviderInstanceDialog({
                   <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
                     Configure manually
                   </Button>
-                  {driverLocks?.configKeys.has("setupMode") ? null : (
-                    <ChatGptConnectionButton
-                      size="sm"
-                      onClick={() => setAddingChatGptAccount(true)}
-                    />
-                  )}
+                  <Button
+                    size="sm"
+                    disabled={isSaving || !canManageProviders || instanceIdError !== null}
+                    onClick={() => void handleSave({ signIn: true })}
+                  >
+                    {isSaving ? `Adding...` : `Sign in to Codex`}
+                  </Button>
                 </>
               ) : wizardStep < (isAcpRegistry ? 1 : 2) ? (
                 <Button

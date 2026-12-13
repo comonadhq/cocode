@@ -1,3 +1,7 @@
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import * as Equal from "effect/Equal";
+import * as SchemaGetter from "effect/SchemaGetter";
+import * as Predicate from "effect/Predicate";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -69,6 +73,7 @@ import {
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
 import {
+  AgentMcpServerSwitchName,
   DisabledSkills,
   DisabledSkillsProjectOverride,
   McpServerConfig,
@@ -430,6 +435,7 @@ export const ClientSettingsSchema = Schema.Struct({
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),
+  usageLimitsShowUsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
@@ -549,6 +555,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  threadPopoutWindowsEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
@@ -1020,6 +1029,9 @@ export const TextGeneratorConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;
+
+export const TextGeneratorUpdate = Schema.Struct({ update: TextGeneratorConfig });
+export type TextGeneratorUpdate = typeof TextGeneratorUpdate.Type;
 
 export const TextGeneratorModel = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -1541,6 +1553,7 @@ export const ServerSettings = Schema.Struct({
    * and tasks on another machine; tasks already running there finish.
    */
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the CoCode home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
@@ -1549,6 +1562,9 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  backgroundCompactionEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1673,12 +1689,70 @@ export const ServerSettings = Schema.Struct({
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   /** MCP servers CoCode adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  /** Skill names hidden from every agent on this environment. */
+  dismissedMcpSignIns: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  disabledAgentMcpServers: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
+const isSwitchableName = Schema.is(AgentMcpServerSwitchName);
+
+export function canDisableAgentMcpServer(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+  name: string,
+): boolean {
+  return (
+    isSwitchableName(name) &&
+    !Object.hasOwn(settings.mcpServers, name) &&
+    !Object.values(settings.projectSettingsOverrides).some(
+      (project) => project.mcpServers?.[name]?.transport !== undefined,
+    )
+  );
+}
+
+const isConfiguredMcpServerName = Schema.is(McpServerName);
+
+export function canDismissMcpSignIn(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+  name: string,
+): boolean {
+  return (
+    name.includes(".") ||
+    (isConfiguredMcpServerName(name) && !canDisableAgentMcpServer(settings, name))
+  );
+}
+
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
+const encodedDefaults = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
+  Schema.encodeSync(Schema.toCodecJson(ServerSettings))(DEFAULT_SERVER_SETTINGS),
+);
+export const SERVER_SETTINGS_DEFAULTS_DIGEST = canonicalJsonDigest(encodedDefaults);
+const settingsJson = Schema.declare(
+  (input: unknown): input is unknown => Predicate.isObject(input),
+  { toCodecJson: () => undefined },
+);
+const settingsWithOptions = ServerSettings.mapFields((fields) => ({
+  ...fields,
+  sparseWire: Schema.optionalKey(Schema.Literal(true)),
+}));
+export const ServerSettingsUpdateResult = settingsJson.pipe(
+  Schema.decodeTo(settingsJson, {
+    decode: SchemaGetter.transform((raw: unknown): unknown => raw),
+    encode: SchemaGetter.transform((raw: unknown): unknown => {
+      if (!Predicate.isObject(raw) || raw.sparseWire !== true) return raw;
+      return Object.fromEntries(
+        Object.entries(raw).filter(
+          ([key, value]) => key !== "sparseWire" && !Equal.equals(value, encodedDefaults[key]),
+        ),
+      );
+    }),
+  }),
+  Schema.decodeTo(Schema.toCodecJson(settingsWithOptions)),
+);
 
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
   if (config === null || typeof config !== "object" || Array.isArray(config)) {
@@ -1993,9 +2067,11 @@ export const ServerSettingsPatch = Schema.Struct({
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
+  threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
@@ -2055,7 +2131,10 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   // Merge per entry like usageLimitSources; null removes an entry.
   textGenerators: Schema.optionalKey(
-    Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),
+    Schema.Record(
+      ProviderInstanceId,
+      Schema.NullOr(Schema.Union([TextGeneratorConfig, TextGeneratorUpdate])),
+    ),
   ),
   secretProviders: Schema.optionalKey(
     Schema.Record(SecretProviderId, Schema.NullOr(SecretProviderConfigWrite)),
@@ -2075,6 +2154,15 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  setMcpSignInNoticeDismissed: Schema.optionalKey(
+    Schema.Struct({ server: TrimmedNonEmptyString, dismissed: Schema.Boolean }),
+  ),
+  setAgentMcpServerDisabled: Schema.optionalKey(
+    Schema.Struct({
+      server: AgentMcpServerSwitchName,
+      disabled: Schema.Boolean,
+    }),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2122,7 +2210,12 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  if (containsSecretReference(patch)) changesProviders = true;
+  if (
+    patch.setAgentMcpServerDisabled !== undefined ||
+    patch.setMcpSignInNoticeDismissed !== undefined ||
+    containsSecretReference(patch)
+  )
+    changesProviders = true;
   // A project's own server is a command too. Switching an inherited one on or off is a setting.
   if (
     Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
@@ -2161,6 +2254,7 @@ export const ClientSettingsPatch = Schema.Struct({
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),
+  usageLimitsShowUsed: Schema.optionalKey(Schema.Boolean),
   effortDisplay: Schema.optionalKey(EffortDisplay),
   loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
   loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),
@@ -2211,6 +2305,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  threadPopoutWindowsEnabled: Schema.optionalKey(Schema.Boolean),
   toolCallVisibility: Schema.optionalKey(ToolCallVisibility),
   screenReaderAnnouncements: Schema.optionalKey(ScreenReaderAnnouncements),
   screenReaderWindowTitle: Schema.optionalKey(Schema.Boolean),

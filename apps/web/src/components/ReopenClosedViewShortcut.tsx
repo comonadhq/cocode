@@ -63,6 +63,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "rightPanel.toggleMaximized",
   "rightPanel.new",
   "rightPanel.close",
+  "thread.copyReference",
   "preview.focusUrl",
   "preview.zoomIn",
   "preview.zoomOut",
@@ -226,14 +227,15 @@ export function ReopenClosedViewShortcut() {
       )
         return;
       const command = resolveShortcutCommand(event, keybindings, {
-        context: {
+        matchCommand: (candidate) => candidate === "view.reopenClosed",
+        readContext: () => ({
           terminalFocus: isTerminalFocused(),
           terminalOpen,
           previewFocus: isPreviewFocused(),
           previewOpen,
           editableFocus: isEditableFocused(event.target),
           modelPickerOpen: isModelPickerOpen(),
-        },
+        }),
       });
       if (command !== "view.reopenClosed") return;
       if (blockConfirmationShortcut(event)) return;

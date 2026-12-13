@@ -20,6 +20,7 @@ import { Label } from "./ui/label";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { textDirection } from "~/textDirection";
 
 export interface SavedView<Preferences> {
   readonly id: string;
@@ -137,7 +138,12 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
           label={selectedView?.name ?? `Saved ${kind.noun} views`}
         >
           <BookmarkIcon aria-hidden className="size-4" />
-          <span className="max-w-40 truncate">{selectedView?.name ?? "Views"}</span>
+          <span
+            dir={selectedView ? textDirection(selectedView.name) : undefined}
+            className="max-w-40 truncate"
+          >
+            {selectedView?.name ?? "Views"}
+          </span>
           {modified ? <span aria-label="Modified view">*</span> : null}
           <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
         </SharedTooltipTrigger>

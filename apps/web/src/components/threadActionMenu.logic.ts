@@ -1,8 +1,11 @@
-import type { ContextMenuItem } from "@cocode/contracts";
+import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@cocode/contracts";
 import type { SnoozePreset } from "@cocode/client-runtime/state/thread-settled";
 
 export type ThreadActionMenuId =
+  | "organize"
+  | "hand-off"
   | "find"
+  | "popout"
   | "new-thread-on-branch"
   | "filter-by-project"
   | "turn-into-project"
@@ -17,6 +20,7 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | GroupMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -30,6 +34,8 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete";
+
+export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
 
 export type DraftActionMenuId =
   | "copy"
@@ -71,13 +77,18 @@ export function buildDraftActionMenuItems(options: {
 
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
+  readonly shortcutLabel?: ((command: KeybindingCommand) => string | null) | undefined;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  readonly canPopout?: boolean;
+  readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
+  readonly grouped?: boolean;
+  readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
-  readonly projectFilter: {
+  readonly projectFilter?: {
     readonly label: string;
     readonly isActive: boolean;
   } | null;
@@ -111,6 +122,7 @@ export interface ThreadActionMenuState {
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "popout",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -143,12 +155,80 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
+export function buildGroupMenuItems(state: {
+  readonly grouped: boolean;
+  readonly groups: ReadonlyArray<ThreadGroup>;
+  readonly disabled?: boolean;
+}): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
+  const { grouped, groups } = state;
+  const lock = state.disabled ? { disabled: true } : {};
+  return [
+    groups.length === 0
+      ? {
+          id: "group",
+          label: grouped ? "Move to group…" : "Add to group…",
+          icon: "list-tree",
+          ...lock,
+        }
+      : {
+          id: "groups",
+          label: grouped ? "Move to group" : "Add to group",
+          icon: "list-tree",
+          ...lock,
+          children: [
+            ...groups.map((group) => ({
+              id: `group:${group.id}` as const,
+              label: group.name,
+              ...lock,
+            })),
+            { id: "group", label: "New group…", separatorBefore: true, ...lock },
+          ],
+        },
+    ...(grouped
+      ? [
+          {
+            id: "ungroup" as const,
+            label: "Remove from group",
+            icon: "ungroup",
+            ...lock,
+          },
+        ]
+      : []),
+  ];
+}
+export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+  popout: "thread.popout",
+  settle: "thread.settle",
+  unsettle: "thread.settle",
+  pin: "thread.pin",
+  unpin: "thread.pin",
+  "regenerate-title": "thread.regenerateTitle",
+};
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+  const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.canPopout && state.isPoppedOut
+      ? [
+          {
+            id: "popout" as const,
+            label: "Return to main window",
+            icon: "square-arrow-down-left",
+          },
+        ]
+      : []),
     ...(state.canFind
       ? [{ id: "find" as const, label: "Find in thread", icon: "text-search" }]
+      : []),
+    ...(state.canPopout && !state.isPoppedOut
+      ? [
+          {
+            id: "popout" as const,
+            label: "Pop out into window",
+            icon: "square-arrow-out-up-right",
+          },
+        ]
       : []),
     ...(state.branch
       ? [
@@ -196,6 +276,9 @@ export function buildThreadActionMenuItems(
                 ],
               },
         ]
+      : []),
+    ...(state.grouped !== undefined
+      ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] })
       : []),
     {
       id: "rename",
@@ -292,7 +375,7 @@ export function buildThreadActionMenuItems(
         ...(state.branch
           ? [{ id: "copy-branch" as const, label: "Branch", icon: "git-branch" }]
           : []),
-        { id: "copy-thread", label: "Thread", icon: "message-square" },
+        { id: "copy-thread", label: "Thread link", icon: "message-square" },
         { id: "copy-thread-id", label: "Thread ID", icon: "hash" },
       ],
     },
@@ -311,6 +394,14 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const { shortcutLabel } = state;
+  const items = shortcutLabel
+    ? menuItems.map((item) => {
+        const command = THREAD_ACTION_SHORTCUTS[item.id];
+        const label = command ? shortcutLabel(command) : null;
+        return label ? { ...item, detail: label } : item;
+      })
+    : menuItems;
   return state.canOperate
     ? items
     : items.map((item) =>
@@ -325,4 +416,33 @@ export function buildThreadActionMenuItems(
             }
           : item,
       );
+}
+
+export function buildSidebarThreadMenuItems(
+  state: ThreadActionMenuState,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const items = buildThreadActionMenuItems(state);
+  const organize = items.filter(
+    ({ id }) =>
+      id === "groups" ||
+      id === "group" ||
+      id === "ungroup" ||
+      id === "move-workspace" ||
+      id === "turn-into-project",
+  );
+  const transfer = items.filter(({ id }) => id === "share-guest" || id === "continue-elsewhere");
+  return items.flatMap((item): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> => {
+    const children = organize.includes(item) ? organize : transfer.includes(item) ? transfer : null;
+    if (!children || children.length < 2) return [item];
+    if (children[0] !== item) return [];
+    const organizing = children === organize;
+    return [
+      {
+        id: organizing ? "organize" : "hand-off",
+        label: organizing ? "Organize" : "Hand off",
+        disabled: children.every((child) => child.disabled),
+        children,
+      },
+    ];
+  });
 }

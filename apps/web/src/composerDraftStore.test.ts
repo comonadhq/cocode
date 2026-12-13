@@ -74,6 +74,7 @@ import {
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
   resolveLiveComposerDraftTarget,
+  queuedRunEditDraftId,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   type ComposerFileAttachment,
@@ -216,6 +217,44 @@ describe("composerDraftStore addImages", () => {
     URL.revokeObjectURL = originalRevokeObjectUrl;
   });
 
+  it("[control:sync-promote-previews] releases only displaced previews when the live thread takes over a draft", () => {
+    const store = useComposerDraftStore.getState();
+    const id = DraftId.make("preview-draft");
+    const shared = makeImage({ id: "shared", previewUrl: "blob:shared" });
+    const stale = makeImage({ id: "stale", previewUrl: "blob:stale", sizeBytes: 6 });
+    store.addImages(threadRef, [shared, stale]);
+    store.setProjectDraftThreadId(scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("p")), id, {
+      threadId,
+    });
+    store.addImages(id, [shared]);
+    store.markDraftThreadPromoting(id, threadRef);
+    store.finalizePromotedDraftThread(id);
+    expect(store.getComposerDraft(threadRef)?.images).toEqual([shared]);
+    expect(revokeSpy.mock.calls).toEqual([["blob:stale"]]);
+  });
+
+  it("[control:sync-draft-hydration] drops undecodable images from the next saved draft", () => {
+    const key = scopedThreadKey(threadRef);
+    const valid = {
+      id: "valid",
+      name: "ok.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      dataUrl: "data:image/png;base64,QQ==",
+    };
+    const invalid = { ...valid, id: "invalid", dataUrl: "data:image/png;base64,?" };
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    if (!merge) throw new Error("Draft merge missing");
+    const hydrated = merge(
+      { draftsByThreadKey: { [key]: { prompt: "Hi", attachments: [valid, invalid] } } },
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(hydrated.draftsByThreadKey[key]?.images.map((image) => image.id)).toEqual(["valid"]);
+    expect(partializeComposerDraftStoreState(hydrated).draftsByThreadKey[key]?.attachments).toEqual(
+      [valid],
+    );
+  });
+
   it("deduplicates byte-identical images across calls and keeps distinct bytes", () => {
     const persisted = (id: string, fill: number) => ({
       id,
@@ -283,6 +322,23 @@ describe("composerDraftStore file attachments", () => {
   beforeEach(() => {
     resetComposerDraftStore();
   });
+
+  it.each([TEST_ENVIRONMENT_ID, OTHER_TEST_ENVIRONMENT_ID])(
+    "[control:sync-queue-host] keeps uploads only for a queued edit on the owning host %s",
+    (environmentId) => {
+      const store = useComposerDraftStore.getState();
+      const file = { ...makeFile("report"), file: null };
+      store.addFiles(threadRef, [file]);
+      store.setFileUpload(threadRef, file.id, TEST_ENVIRONMENT_ID, "uploaded");
+      const destination = queuedRunEditDraftId(scopeThreadRef(environmentId, threadId), "run:1");
+      store.moveComposerContent(threadRef, destination);
+      expect(store.getComposerDraft(destination)?.files).toEqual([
+        environmentId === TEST_ENVIRONMENT_ID
+          ? { ...file, uploadedAttachmentId: "uploaded", uploadEnvironmentId: environmentId }
+          : file,
+      ]);
+    },
+  );
 
   it("persists uploaded file references without including file contents", () => {
     const store = useComposerDraftStore.getState();
@@ -398,6 +454,31 @@ describe("composerDraftStore file attachments", () => {
     const draft = store.getComposerDraft(threadRef);
     expect(draft?.images).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1);
     expect(draft?.files.map((file) => file.id)).toEqual(["file-accepted"]);
+  });
+
+  it("[control:sync-refill-duplicates] fills matching missing files before ignoring an existing copy", () => {
+    const store = useComposerDraftStore.getState();
+    const missing = { ...makeFile("a"), file: null };
+    const present = makeFile("c");
+    store.addFiles(threadRef, [missing, { ...missing, id: "b" }, present], {
+      allowDuplicates: true,
+    });
+    const first = makeFile("first");
+    const second = makeFile("second");
+    store.addFiles(threadRef, [first, second, makeFile("duplicate")]);
+    expect(store.getComposerDraft(threadRef)?.files).toEqual([first, second, present]);
+  });
+
+  it("[control:sync-refill-limit] replaces a missing file after rejecting a new file at the limit", () => {
+    const store = useComposerDraftStore.getState();
+    const retained = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 }, (_, index) => ({
+      ...makeFile(String(index)),
+      name: index + ".pdf",
+    }));
+    store.addFiles(threadRef, [...retained, { ...makeFile("marker"), file: null }]);
+    const replacement = makeFile("replacement");
+    store.addFiles(threadRef, [{ ...makeFile("extra"), name: "extra.pdf" }, replacement]);
+    expect(store.getComposerDraft(threadRef)?.files).toEqual([...retained, replacement]);
   });
 
   it("replaces a needs-reattach marker when the same file is picked again", () => {
@@ -539,6 +620,63 @@ describe("composerDraftStore context persistence", () => {
       expect(draft?.prompt).toBe(prompt);
       expect(draft?.terminalContexts).toEqual([terminal]);
       expect(draft?.previewAnnotations).toEqual([annotation]);
+    }
+  });
+
+  it("[control:sync-blocked-drafts] retains drafts in memory when access to local storage is denied", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("localStorage", undefined);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("Storage disabled");
+      },
+    });
+    vi.resetModules();
+    try {
+      const { useComposerDraftStore: drafts } = await import("./composerDraftStore");
+      const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("blocked"));
+      drafts.getState().setPrompt(ref, "unsent");
+      window.dispatchEvent(new Event("beforeunload"));
+      await drafts.persist.rehydrate();
+      expect(drafts.getState().getComposerDraft(ref)?.prompt).toBe("unsent");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("[control:sync-draft-merge-read] preserves both tabs when the merged draft cannot be read", async () => {
+    vi.useFakeTimers();
+    const storage = createMockStorage();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    try {
+      const { useComposerDraftStore: first } = await import("./composerDraftStore");
+      vi.resetModules();
+      const { useComposerDraftStore: other } = await import("./composerDraftStore");
+      const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("first"));
+      const otherRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("other"));
+      other.getState().setPrompt(otherRef, "other");
+      window.dispatchEvent(new Event("beforeunload"));
+      const original = storage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+      expect(original).toContain('"other"');
+      storage.getItem.mockImplementationOnce(() => {
+        throw new Error("Read failed");
+      });
+      first.getState().setPrompt(ref, "unsent");
+      vi.runOnlyPendingTimers();
+      expect(storage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBe(original);
+      first.getState().setPrompt(ref, "edited");
+      vi.runOnlyPendingTimers();
+      await first.persist.rehydrate();
+      expect(first.getState().getComposerDraft(ref)?.prompt).toBe("edited");
+      expect(first.getState().getComposerDraft(otherRef)?.prompt).toBe("other");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
     }
   });
 
@@ -722,6 +860,41 @@ describe("composerDraftStore project draft thread mapping", () => {
     }
   });
 
+  it("keeps a group draft apart from the project's ordinary draft, through a reload", () => {
+    const store = useComposerDraftStore.getState();
+    const group = { id: "group-1", name: "Launch" };
+    const logicalKey = scopedProjectKey(projectRef);
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store.setPrompt(draftId, "ordinary draft");
+    store.setLogicalProjectDraftThreadId(logicalKey, projectRef, otherDraftId, {
+      threadId: otherThreadId,
+      group,
+    });
+
+    const next = useComposerDraftStore.getState();
+    expect(next.getDraftSessionByLogicalProjectKey(logicalKey)?.draftId).toBe(draftId);
+    expect(next.getComposerDraft(draftId)?.prompt).toBe("ordinary draft");
+    expect(next.getDraftSessionByLogicalProjectKey(logicalKey, group.id)?.draftId).toBe(
+      otherDraftId,
+    );
+
+    next.setDraftThreadContext(otherDraftId, { projectRef: remoteProjectRef });
+    const state = useComposerDraftStore.getState();
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    if (!merge) throw new Error("Missing draft hydration function");
+    const hydrated = merge(
+      JSON.parse(JSON.stringify(partializeComposerDraftStoreState(state))),
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(hydrated.draftThreadsByThreadKey[otherDraftId]).toMatchObject({
+      environmentId: OTHER_TEST_ENVIRONMENT_ID,
+      logicalProjectKey: logicalKey,
+      group,
+    });
+    expect(hydrated.draftThreadsByThreadKey[draftId]?.group).toBeUndefined();
+    expect(hydrated.logicalProjectDraftThreadKeyByLogicalProjectKey[logicalKey]).toBe(draftId);
+  });
+
   it("rotates a failed bootstrap thread id without losing its draft", () => {
     const store = useComposerDraftStore.getState();
     const retryThreadId = ThreadId.make("thread-retry");
@@ -812,6 +985,27 @@ describe("composerDraftStore project draft thread mapping", () => {
     store.clearDraftThread(draftId);
 
     expect(resolveLiveComposerDraftTarget(draftId)).toBeNull();
+  });
+
+  it("[control:sync-promote-files] clears upload references owned by the original host on promotion", () => {
+    const store = useComposerDraftStore.getState();
+    const destination = scopeThreadRef(OTHER_TEST_ENVIRONMENT_ID, threadId);
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    const local = makeFile("local");
+    const remote = { ...makeFile("remote"), name: "notes.pdf", file: null };
+    store.addFiles(draftId, [local, remote]);
+    store.setFileUpload(draftId, local.id, TEST_ENVIRONMENT_ID, "local-id");
+    store.setFileUpload(draftId, remote.id, OTHER_TEST_ENVIRONMENT_ID, "remote-id");
+    store.markDraftThreadPromoting(draftId, destination);
+    store.finalizePromotedDraftThread(draftId);
+    expect(store.getComposerDraft(destination)?.files).toEqual([
+      local,
+      {
+        ...remote,
+        uploadedAttachmentId: "remote-id",
+        uploadEnvironmentId: OTHER_TEST_ENVIRONMENT_ID,
+      },
+    ]);
   });
 
   it("moves composer edits made during promotion to the canonical thread", () => {
@@ -981,7 +1175,10 @@ function modelReconciliationHarness(
     catalogValueAtom,
     connectionPhaseAtom: () => Atom.make("connected" as const),
     snapshotAtom: () => visibleSnapshotAtom,
+    shellStateAtom: () => Atom.make({ status: "live" as const, removedAt: new Map() }),
+    threadFamilyAtom: () => Atom.make(AsyncResult.initial()),
     hiddenThreadTagsAtom: () => Atom.make(null),
+    threadGroupsEnabledAtom: () => Atom.make(true),
   });
   const selectedShell = shells.threadShellAtom({ environmentId, threadId: selectedThreadId });
   onTestFinished(registry.mount(selectedShell));
@@ -1250,6 +1447,30 @@ describe("composerDraftStore modelSelection", () => {
       expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("keep this follow-up");
     },
   );
+
+  it("[control:sync-cost-52901-2543d9] keeps empty collections when clearing a prompt with a saved runtime mode", () => {
+    const store = useComposerDraftStore.getState();
+    store.setRuntimeMode(threadRef, "approval-required");
+    store.setPrompt(threadRef, "unsent");
+    const before = store.getComposerDraft(threadRef);
+    store.clearComposerContent(threadRef);
+    const after = store.getComposerDraft(threadRef);
+    expect(before?.prompt).toBe("unsent");
+    expect(after).toMatchObject({ prompt: "", runtimeMode: "approval-required" });
+    if (!before || !after) throw new Error("Expected a draft with a saved runtime mode");
+    const fields = [
+      "images",
+      "files",
+      "nonPersistedImageIds",
+      "persistedAttachments",
+      "terminalContexts",
+      "previewAnnotations",
+      "reviewComments",
+      "threadContexts",
+      "environmentContexts",
+    ] as const;
+    expect(fields.filter((field) => before[field] !== after[field])).toEqual([]);
+  });
 
   it("releases an inactive thread pick only after its queued model becomes durable", () => {
     const store = useComposerDraftStore.getState();
@@ -1709,6 +1930,41 @@ describe("createDeferredStorage", () => {
     vi.useRealTimers();
   });
 
+  it("[control:sync-tear-storage] retains a new value and removal when the browser rejects writes", () => {
+    const values = new Map([
+      ["draft", "old"],
+      ["other", "unaffected"],
+    ]);
+    let available = false;
+    const storage = createDeferredStorage(
+      {
+        getItem: (name) => values.get(name) ?? null,
+        setItem: (name, value) => {
+          if (!available) throw new Error("Storage full");
+          values.set(name, value);
+        },
+        removeItem: (name) => {
+          if (!available) throw new Error("Storage disabled");
+          values.delete(name);
+        },
+      },
+      serialize,
+    );
+    storage.setItem("draft", "new");
+    storage.flush();
+    expect(storage.getItem("draft")).toBe("s:new");
+    expect(storage.getItem("other")).toBe("unaffected");
+    storage.removeItem("draft");
+    expect(storage.getItem("draft")).toBeNull();
+    expect(values.get("draft")).toBe("old");
+    available = true;
+    storage.setItem("draft", "saved");
+    storage.flush();
+    expect(values.get("draft")).toBe("s:saved");
+    values.set("draft", "newer");
+    expect(storage.getItem("draft")).toBe("newer");
+  });
+
   it("flush serializes and writes the pending value immediately", () => {
     const base = createMockStorage();
     const storage = createDeferredStorage(base, serialize);
@@ -1745,7 +2001,7 @@ describe("composerDraftStore inline context references", () => {
     resetComposerDraftStore();
   });
 
-  it("appends a link when a review comment is added and strips it on removal", () => {
+  it("[control:sync-fix-52077] appends a link when a review comment is added and strips it on removal", () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(threadRef, "look");
     store.addReviewComment(threadRef, reviewComment);
@@ -1754,6 +2010,20 @@ describe("composerDraftStore inline context references", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(`look ${reviewLink} `);
     store.removeReviewComment(threadRef, "rc-1");
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("look");
+
+    store.setPrompt(threadRef, "~~~");
+    store.addReviewComment(threadRef, reviewComment);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("~~~ " + reviewLink + " ");
+    store.removeReviewComment(threadRef, "rc-1");
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("~~~");
+
+    store.setPrompt(threadRef, "```ts\nconst x = 1;\n```");
+    store.addReviewComment(threadRef, reviewComment);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(
+      `\`\`\`ts\nconst x = 1;\n\`\`\`\n${reviewLink} `,
+    );
+    store.removeReviewComment(threadRef, "rc-1");
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("```ts\nconst x = 1;\n```");
   });
 });
 

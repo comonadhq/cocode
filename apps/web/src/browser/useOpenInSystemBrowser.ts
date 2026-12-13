@@ -1,4 +1,5 @@
 import { AuthTerminalOperateScope, type EnvironmentId } from "@cocode/contracts";
+import { isWildcardHost } from "@cocode/shared/hostClassification";
 import { isLoopbackHost } from "@cocode/shared/preview";
 
 import { isElectron } from "~/env";
@@ -17,12 +18,11 @@ import {
   tunnelsEnvironmentLoopback,
 } from "./browserTargetResolver";
 
-/** The port of an http(s) URL on localhost, 127.0.0.1 or ::1; null for any other URL. */
 export function loopbackWebPort(url: string): number | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    if (!isLoopbackHost(parsed.hostname)) return null;
+    if (!isLoopbackHost(parsed.hostname) && !isWildcardHost(parsed.hostname)) return null;
     return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
   } catch {
     return null;

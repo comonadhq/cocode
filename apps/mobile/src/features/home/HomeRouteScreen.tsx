@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
@@ -105,6 +107,7 @@ export function HomeRouteScreen() {
   };
 
   const {
+    applySelection,
     archiveThread,
     confirmDeleteThread,
     settleThread,
@@ -121,7 +124,11 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
-  const environments = homeListFilterEnvironments(workspaceEnvironments);
+  const machines = useAtomValue(
+    threadListEnvironmentsAtom,
+    (state) => state.machineByEnvironmentId,
+  );
+  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
@@ -199,6 +206,8 @@ export function HomeRouteScreen() {
           environments={environments}
           savedConnectionsById={savedConnectionsById}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          applySelection={applySelection}
+          onOpenThread={selectThreadRoute}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}
@@ -240,7 +249,9 @@ export function HomeRouteScreen() {
           threads={threads}
           visible={visible}
         />
-        <ThreadUndoNotice visible={visible} onOpenThread={selectThreadRoute} />
+        {Platform.OS === "android" ? (
+          <ThreadUndoNotice visible={visible} onOpenThread={selectThreadRoute} />
+        ) : null}
       </>
     </AndroidHomeFabLayout>
   );

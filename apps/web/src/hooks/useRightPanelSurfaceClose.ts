@@ -10,12 +10,13 @@ import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
 import { setActivePreviewTab, useThreadPreviewState } from "../previewStateStore";
 import {
-  selectActiveRightPanelSurface,
+  withoutConversationSurfaces,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -37,6 +38,7 @@ export function useRightPanelSurfaceClose(input: {
   readonly terminalLabelsById: ReadonlyMap<string, string>;
 }) {
   const { threadRef, terminalLabelsById } = input;
+  const view = useOwnerWindow();
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const deleteThread = useAtomCommand(threadEnvironment.delete, "side chat delete");
   const canOperatePreview = useEnvironmentScope(
@@ -46,9 +48,12 @@ export function useRightPanelSurfaceClose(input: {
   const previewState = useThreadPreviewState(threadRef);
   const terminalActions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
-  const surfaces = useRightPanelStore(
-    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
+  const storedPanel = useRightPanelStore((state) =>
+    selectThreadRightPanelState(state.byThreadKey, threadRef),
   );
+  const visiblePanel = (panel: typeof storedPanel) =>
+    view === window ? panel : withoutConversationSurfaces(panel);
+  const { surfaces } = visiblePanel(storedPanel);
 
   const releaseSurfaceResources = (ref: ScopedThreadRef, surface: RightPanelSurface) => {
     // Without preview access, server state remains until an authorized close or restart.
@@ -119,7 +124,9 @@ export function useRightPanelSurfaceClose(input: {
   const finishClose = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     const store = useRightPanelStore.getState();
-    const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
+    const { activeSurfaceId, surfaces } = visiblePanel(
+      selectThreadRightPanelState(store.byThreadKey, threadRef),
+    );
     const openIds = new Set(surfaces.map((surface) => surface.id));
     const closingSurfaces = toClose.filter((surface) => openIds.has(surface.id));
     if (closingSurfaces.length === 0) return;
@@ -135,10 +142,12 @@ export function useRightPanelSurfaceClose(input: {
     for (const surface of releaseOrder) {
       releaseSurfaceResources(threadRef, surface);
     }
-    const nextActiveSurface = selectActiveRightPanelSurface(
-      useRightPanelStore.getState().byThreadKey,
-      threadRef,
+    const next = visiblePanel(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef),
     );
+    const nextActiveSurface = next.isOpen
+      ? next.surfaces.find((surface) => surface.id === next.activeSurfaceId)
+      : null;
     if (nextActiveSurface?.kind === "preview" && nextActiveSurface.resourceId) {
       setActivePreviewTab(threadRef, nextActiveSurface.resourceId);
     }
@@ -159,7 +168,7 @@ export function useRightPanelSurfaceClose(input: {
         finishClose(toClose);
         return;
       }
-      void confirmTerminalClose([first, ...rest]).then((confirmed) => {
+      void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
         if (confirmed) finishClose(toClose);
       });
     });
@@ -181,7 +190,7 @@ export function useRightPanelSurfaceClose(input: {
     const otherLabels = surface.terminalIds
       .filter((terminalId) => terminalId !== surface.activeTerminalId)
       .map(labelFor);
-    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels]).then(
+    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view).then(
       (confirmed) => {
         if (confirmed) finishClose([surface]);
       },

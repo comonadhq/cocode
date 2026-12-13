@@ -13,7 +13,10 @@ export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {
   readonly authLabel?: string;
   /** A full reading replaces sparse windows and clears a previous probe failure. */
   readonly complete?: boolean;
+  readonly needsUsageAccess?: true;
 };
+
+export type UsageRefreshReason = "automatic" | "manual" | "access-change";
 
 export interface ManagedServerProvider {
   /** Cached; pass { fresh: true } before executing updates. */
@@ -24,8 +27,7 @@ export interface ManagedServerProvider {
   /** True while getSnapshot still returns the placeholder from before the first completed check. */
   readonly isAwaitingFirstCheck?: Effect.Effect<boolean>;
   readonly refresh: Effect.Effect<ServerProvider>;
-  readonly refreshUsage?: Effect.Effect<void, ServerSettingsError>;
+  readonly refreshUsage?: (reason: UsageRefreshReason) => Effect.Effect<void, ServerSettingsError>;
   readonly streamChanges: Stream.Stream<ServerProvider>;
-  /** Merge windows by ID and set any authLabel; an update with no window leaves the snapshot untouched. */
   readonly applyUsageLimits: (update: ProviderUsageLimitsReport) => Effect.Effect<void>;
 }

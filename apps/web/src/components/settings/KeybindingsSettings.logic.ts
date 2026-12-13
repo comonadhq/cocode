@@ -13,6 +13,7 @@ import {
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@cocode/shared/keybindings";
+import { foldSearchText } from "@cocode/shared/path";
 
 import {
   formatShortcutLabel,
@@ -370,19 +371,18 @@ export function filterKeybindingRows(
   query: string,
   platform = navigator.platform,
 ): ReadonlyArray<KeybindingRow> {
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   if (normalizedQuery.length === 0) return rows;
-  return rows.filter((row) => {
-    return (
-      row.command.toLowerCase().includes(normalizedQuery) ||
-      commandLabel(row.command).toLowerCase().includes(normalizedQuery) ||
-      row.key.toLowerCase().includes(normalizedQuery) ||
-      // The row shows the platform label ("Ctrl+K"), not the stored "mod+k".
-      formatShortcutLabel(row.binding.shortcut, platform).toLowerCase().includes(normalizedQuery) ||
-      row.when.toLowerCase().includes(normalizedQuery) ||
-      row.source.toLowerCase().includes(normalizedQuery)
-    );
-  });
+  const matches = (text: string) => foldSearchText(text).includes(normalizedQuery);
+  return rows.filter(
+    (row) =>
+      matches(row.command) ||
+      matches(commandLabel(row.command)) ||
+      matches(row.key) ||
+      matches(formatShortcutLabel(row.binding.shortcut, platform)) ||
+      matches(row.when) ||
+      matches(row.source),
+  );
 }
 
 function collectWhenIdentifiersFromNode(
@@ -451,7 +451,8 @@ export function commandLabel(command: KeybindingCommand): string {
   if (command === "composer.dictation") return "Composer: Start or Finish Dictation";
   if (command === "thread.steerQueuedMessage") return "Queue: Send First Queued Message";
   if (command === "thread.editQueuedMessage") return "Queue: Edit Last Queued Message";
-  if (command === "thread.copyReference") return "Pull Request: Copy Link or Thread";
+  if (command === "thread.popout") return "Thread: Pop Out into Window";
+  if (command === "thread.copyReference") return "Copy Link: Right Panel or Thread";
   if (command === "usage.open") return "Usage: Toggle";
   const usageMetric = METRIC_OPTIONS.find((option) => option.command === command);
   if (usageMetric) return `Usage: ${usageMetric.label}`;
@@ -526,17 +527,23 @@ function normalizeShortcutKeyToken(key: string): string | null {
 }
 
 export function keybindingFromKeyboardEvent(
-  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
+    Partial<Pick<KeyboardEvent, "getModifierState">>,
   platform: string,
   options?: {
     readonly layoutCharacter?: boolean;
   },
 ): string | null {
-  const keyToken = normalizeShortcutKeyToken(
-    options?.layoutCharacter
-      ? recordedLayoutShortcutKey(event, platform)
-      : shortcutKeyFromEvent(event, platform),
-  );
+  const key = options?.layoutCharacter
+    ? recordedLayoutShortcutKey(event, platform)
+    : shortcutKeyFromEvent(event, platform);
+  const deadLetter =
+    key === "dead" &&
+    (event.altKey || event.metaKey || event.ctrlKey) &&
+    (isMacPlatform(platform) || !event.getModifierState?.("AltGraph"))
+      ? event.code.match(/^Key([A-Z])$/)?.[1]
+      : undefined;
+  const keyToken = normalizeShortcutKeyToken(deadLetter ?? key);
   if (!keyToken) return null;
 
   const parts: string[] = [];

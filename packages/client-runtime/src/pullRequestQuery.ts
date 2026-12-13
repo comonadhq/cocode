@@ -16,7 +16,9 @@ const CHECKS_VALUES: Record<string, PullRequestListFilters["checks"]> = {
   failing: "failing",
 };
 
-const QUERY_TOKEN = /(?:[^\s"]|"[^"]*")+/g;
+const QUOTED = String.raw`"((?:[^"\\]|\\"(?![\s,]|$)|\\)*)"`;
+const QUERY_TOKEN = new RegExp(String.raw`(?:[^\s"]|${QUOTED})+`, "g");
+const QUOTED_PHRASE = new RegExp(String.raw`^${QUOTED}$`);
 const MAX_QUALIFIER_VALUES = 10;
 const MAX_QUALIFIER_LENGTH = 200;
 const MAX_TEXT_LENGTH = 200;
@@ -47,10 +49,13 @@ function boundedNames(names: ReadonlyArray<string>): string[] {
     .filter((name) => name.length > 0);
 }
 
-export function parsePullRequestQuery(raw: string): {
+interface ParsedPullRequestQuery {
+  readonly conflictingAuthors?: true;
   readonly text: string;
   readonly filters: PullRequestListFilters;
-} {
+}
+
+export function parsePullRequestQuery(raw: string): ParsedPullRequestQuery {
   const text: string[] = [];
   const labels: string[][] = [];
   const excludedLabels: string[] = [];
@@ -129,10 +134,13 @@ export function parsePullRequestQuery(raw: string): {
           continue;
         }
     }
-    text.push(token);
+    const phrase = QUOTED_PHRASE.exec(token)?.[1];
+    const words = phrase?.replaceAll('\\"', '"').trim() ?? token;
+    if (words.length > 0) text.push(words);
   }
   return {
     text: boundedText(text.join(" "), MAX_TEXT_LENGTH),
+    ...(author === null ? { conflictingAuthors: true } : {}),
     filters: {
       ...(labels.length === 0 ? {} : { labels: labels.slice(0, MAX_QUALIFIER_VALUES) }),
       ...(excludedLabels.length === 0
@@ -147,19 +155,25 @@ export function parsePullRequestQuery(raw: string): {
 }
 
 /** The Filters menu's radio qualifiers: it shows a typed one in place of its own value. */
-const MENU_QUALIFIERS = ["draft", "review", "checks"] as const;
+const MENU_QUALIFIERS = ["author", "draft", "review", "checks"] satisfies ReadonlyArray<
+  keyof PullRequestListFilters
+>;
 type MenuQualifier = (typeof MENU_QUALIFIERS)[number];
 
-export function pullRequestMenuFilters(
-  typed: PullRequestListFilters,
+export function combinePullRequestFilters(
+  typed: ParsedPullRequestQuery,
   menuFilters: PullRequestListFilters,
 ): PullRequestListFilters {
-  return {
-    ...menuFilters,
-    draft: typed.draft ?? menuFilters.draft,
-    review: typed.review ?? menuFilters.review,
-    checks: typed.checks ?? menuFilters.checks,
-  };
+  const { author, ...rest } = { ...menuFilters, ...typed.filters };
+  return typed.conflictingAuthors || author === undefined ? rest : { ...rest, author };
+}
+
+export function pullRequestMenuFilters(
+  typed: ParsedPullRequestQuery,
+  menuFilters: PullRequestListFilters,
+): PullRequestListFilters {
+  const { author, draft, review, checks } = combinePullRequestFilters(typed, menuFilters);
+  return { ...menuFilters, author, draft, review, checks };
 }
 
 /**
@@ -170,31 +184,40 @@ export function applyPullRequestFilterChange(
   query: string,
   menuFilters: PullRequestListFilters,
   next: PullRequestListFilters,
+  action: "change" | "reset" = "change",
 ) {
-  const typed = parsePullRequestQuery(query).filters;
-  const changed = (key: MenuQualifier) => next[key] !== (typed[key] ?? menuFilters[key]);
-  const replaced = MENU_QUALIFIERS.filter((key) => typed[key] !== undefined && changed(key));
-  const removes = (token: string) => {
-    const filters = parsePullRequestQuery(token).filters;
-    return replaced.some((key) => filters[key] !== undefined);
+  const typed = parsePullRequestQuery(query);
+  const shown = pullRequestMenuFilters(typed, menuFilters);
+  const changed = (key: MenuQualifier) => {
+    if (action === "reset") return true;
+    if (key === "author" && next.author !== undefined && shown.author !== undefined) {
+      return authorKey(next.author) !== authorKey(shown.author);
+    }
+    return next[key] !== shown[key];
   };
+  const replaced = MENU_QUALIFIERS.filter(changed);
+  const cuts =
+    replaced.length === 0
+      ? []
+      : [...query.matchAll(QUERY_TOKEN)].filter(([token]) => {
+          const filters = parsePullRequestQuery(token).filters;
+          return replaced.some((key) => filters[key] !== undefined);
+        });
   return {
     // Cut by source span so text the tokenizer skips, like an unclosed quote, stays as typed.
     query:
-      replaced.length === 0
+      cuts.length === 0
         ? query
-        : [...query.matchAll(QUERY_TOKEN)]
+        : cuts
             .reduceRight(
               (rest, match) =>
-                removes(match[0])
-                  ? rest.slice(0, match.index) +
-                    rest.slice(match.index + match[0].length).trimStart()
-                  : rest,
+                rest.slice(0, match.index) + rest.slice(match.index + match[0].length).trimStart(),
               query,
             )
             .trim(),
     filters: {
       ...next,
+      author: changed("author") ? next.author : menuFilters.author,
       draft: changed("draft") ? next.draft : menuFilters.draft,
       review: changed("review") ? next.review : menuFilters.review,
       checks: changed("checks") ? next.checks : menuFilters.checks,

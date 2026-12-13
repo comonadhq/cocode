@@ -6,20 +6,24 @@ import {
   ThreadId,
   type AuthSessionState,
   type ScopedThreadRef,
+  ThreadIssueLink,
   type ThreadPullRequestLink,
   type VcsRef,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.cocode/scratch";
 
 const state = vi.hoisted(() => ({
   workspaceRoot: "",
   folder: "",
   pullRequests: [] as unknown[],
+  issues: new Array<ThreadIssueLink>(),
   configLoaded: true,
   hasServerThread: true,
   statusAtom: null as unknown,
@@ -79,6 +83,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           branch: null,
           runtime: null,
           pullRequests: state.pullRequests,
+          issues: state.issues,
         };
   return {
     ...(await importOriginal()),
@@ -172,7 +177,8 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { BranchToolbarBranchSelector } from "../BranchToolbarBranchSelector";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
@@ -189,8 +195,10 @@ function setup(input: {
   workspaceRoot: string;
   folder: string;
   pullRequests?: ThreadPullRequestLink[];
+  issues?: ThreadIssueLink[];
   configLoaded?: boolean;
   hasServerThread?: boolean;
+  workingTree?: { insertions: number; deletions: number };
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   draftId?: DraftId;
 }) {
@@ -198,6 +206,7 @@ function setup(input: {
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
+  state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
   state.statusAtom = input.repo
     ? Atom.make(
@@ -206,8 +215,13 @@ function setup(input: {
           hasPrimaryRemote: true,
           isDefaultRef: false,
           refName: input.repo.currentBranch,
-          hasWorkingTreeChanges: false,
-          workingTree: { rootPath: input.workspaceRoot, files: [], insertions: 0, deletions: 0 },
+          hasWorkingTreeChanges: input.workingTree !== undefined,
+          workingTree: {
+            rootPath: input.workspaceRoot,
+            files: [],
+            insertions: input.workingTree?.insertions ?? 0,
+            deletions: input.workingTree?.deletions ?? 0,
+          },
           hasUpstream: false,
           aheadCount: 0,
           behindCount: 0,
@@ -384,4 +398,85 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+it("[control:sync-fix-52595] lists a linked issue when the project root is not a repository", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/plain",
+    folder: "/work/plain",
+    issues: [
+      decodeIssueLink({
+        tracker: "jira",
+        host: "example.atlassian.net",
+        scope: "PROJ",
+        key: "PROJ-7",
+        projectId: "project",
+        url: "https://example.atlassian.net/browse/PROJ-7",
+        source: "agent",
+        linkedAt: "2026-12-10T00:00:00.000Z",
+        displayKey: "PROJ-7",
+        title: "Linked from a plain folder",
+      }),
+    ],
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} />);
+
+  await expect
+    .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
+    .toBeInTheDocument();
+});
+
+it("[control:sync-fix-51899] opens linked items from a repository branch toolbar issue badge", async () => {
+  using _fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: { currentBranch: "main", refs: [] },
+    issues: [
+      decodeIssueLink({
+        tracker: "jira",
+        host: "example.atlassian.net",
+        scope: "PROJ",
+        key: "PROJ-7",
+        projectId: "project",
+        url: "https://example.atlassian.net/browse/PROJ-7",
+        source: "agent",
+        linkedAt: "2026-12-10T00:00:00.000Z",
+        displayKey: "PROJ-7",
+        title: "Linked issue",
+      }),
+    ],
+  });
+  useRightPanelStore.setState({ byThreadKey: {} });
+  await using screen = await render(
+    <BranchToolbarBranchSelector
+      environmentId={threadRef.environmentId}
+      threadId={threadRef.threadId}
+      envLocked
+      startFromOrigin={false}
+      onStartFromOriginChange={() => {}}
+    />,
+  );
+  const badge = screen.getByRole("button", { name: "Issue PROJ-7: Linked issue" });
+  await expect.element(badge).toBeVisible();
+  await badge.click();
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id,
+  ).toBe("pull-requests");
+});
+
+it("[control:sync-fix-51233] names the Changes row's line counts in words for screen readers", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 84, deletions: 2 },
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+
+  const changes = page.getByRole("button", { name: /^Changes/ });
+  await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
 });

@@ -68,6 +68,16 @@ function textRects(element: Element): DOMRect[] {
 }
 
 describe("renderTablePng", () => {
+  it("[control:sync-fix-53506] exports punctuation in mixed cells as it does in directional spans", async () => {
+    const render = async (content: string) => {
+      using mounted = mountTable(`<tr><td>${content}</td></tr>`);
+      const png = await renderTablePng(mounted.table);
+      const digest = await crypto.subtle.digest("SHA-256", await png.arrayBuffer());
+      return new Uint8Array(digest);
+    };
+    const expected = await render('Build <span style="direction:rtl">שלומכם:</span> עוד');
+    expect(await render("Build שלומכם: עוד")).toEqual(expected);
+  });
   it("draws the table at its layout size over the backdrop behind it", async () => {
     using mounted = mountTable(
       `<tr><td style="border-bottom: 2px solid rgb(255, 0, 0); padding: 8px">Name</td><td style="padding: 8px"></td></tr>`,

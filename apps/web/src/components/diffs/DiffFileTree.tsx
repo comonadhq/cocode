@@ -30,8 +30,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
+const collapsedDirectoriesByExpansionKey = new Map<string, ReadonlyArray<string>>();
+
 interface DiffFileTreeProps {
   readonly entries: ReadonlyArray<DiffFileTreeEntry>;
+  readonly expansionKey?: string | undefined;
   readonly onSelectFile: (path: string) => void;
   readonly selectedPath?: string | null;
   readonly revealRequestId?: number;
@@ -43,6 +46,7 @@ interface DiffFileTreeProps {
 
 export function DiffFileTree({
   entries,
+  expansionKey,
   onSelectFile,
   selectedPath = null,
   revealRequestId = 0,
@@ -98,8 +102,25 @@ export function DiffFileTree({
     sort: ordering.sort,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
   });
+  const appliedDirectories = useRef<{ key: string; paths: ReadonlySet<string> } | null>(null);
+  const rememberCollapsedDirectories = useStableCallback(() => {
+    const applied = appliedDirectories.current;
+    if (expansionKey === undefined || applied?.key !== expansionKey) return;
+    const collapsed = new Set(collapsedDirectoriesByExpansionKey.get(expansionKey));
+    for (const path of applied.paths) {
+      const directory = model.getItem(path);
+      if (directory === null || !("isExpanded" in directory)) continue;
+      if (directory.isExpanded()) collapsed.delete(path);
+      else collapsed.add(path);
+    }
+    collapsedDirectoriesByExpansionKey.set(expansionKey, [...collapsed]);
+  });
   const allDirectoriesExpanded = useSyncExternalStore(
-    (listener) => subscribeOncePerTask(model, listener),
+    (listener) =>
+      subscribeOncePerTask(model, () => {
+        rememberCollapsedDirectories();
+        listener();
+      }),
     () => areAllDirectoriesExpanded(model, directoryPaths),
   );
 
@@ -112,7 +133,7 @@ export function DiffFileTree({
   useEffect(() => {
     ordering.update(positions);
     const mounted = mountedPresentationRef.current;
-    if (mounted?.paths === modelPaths) return;
+    if (mounted?.paths === modelPaths && expansionKey === appliedDirectories.current?.key) return;
     mountedPresentationRef.current = presented;
     if (mounted === null) {
       model.resetPaths(modelPaths);
@@ -151,8 +172,21 @@ export function DiffFileTree({
         model.focusPath(nextFocusedPath);
       }
     }
+    if (expansionKey !== undefined) {
+      const applied = appliedDirectories.current;
+      const shown = applied?.key === expansionKey ? applied.paths : new Set<string>();
+      const collapsed = collapsedDirectoriesByExpansionKey.get(expansionKey) ?? [];
+      for (const path of directoryPaths) {
+        if (shown.has(path)) continue;
+        const directory = model.getItem(path);
+        if (directory === null || !("expand" in directory)) continue;
+        if (collapsed.includes(path)) directory.collapse();
+        else directory.expand();
+      }
+      appliedDirectories.current = { key: expansionKey, paths: new Set(directoryPaths) };
+    }
     model.setGitStatus(gitStatus);
-  }, [directoryPaths, gitStatus, model, modelPaths, ordering, positions, presented]);
+  }, [directoryPaths, expansionKey, gitStatus, model, modelPaths, ordering, positions, presented]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- expands ancestors, selects and scrolls to the requested file in the Pierre tree model
   useEffect(() => {

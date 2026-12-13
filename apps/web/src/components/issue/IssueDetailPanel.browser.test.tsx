@@ -86,6 +86,7 @@ const state = vi.hoisted(() => ({
     | ((command: DirectAccountControlCommand) => ControlReceipt | Promise<ControlReceipt>)
     | null,
   refreshAccount: vi.fn(),
+  refreshLists: vi.fn(),
 }));
 
 vi.mock(import("~/browser/useOpenLink"), () => ({ useOpenLink: () => state.openLink }));
@@ -151,6 +152,7 @@ vi.mock(import("~/state/issues"), async (original) => {
   const allowed = Atom.make(true);
   return {
     ...actual,
+    refreshIssueLists: state.refreshLists,
     issueEnvironment: {
       ...actual.issueEnvironment,
       detail: (() => Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail))) as never,
@@ -175,6 +177,7 @@ vi.mock(import("~/state/issues"), async (original) => {
   };
 });
 
+import { issueEnvironment } from "~/state/issues";
 import { sharedContextAccount } from "~/cloud/sharedContextState";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { IssueDetailPanel } from "./IssueDetailPanel";
@@ -189,6 +192,7 @@ const reference = {
 function setDetail(next: IssueDetail) {
   state.openLink.mockClear();
   state.refreshAccount.mockClear();
+  state.refreshLists.mockClear();
   state.draftCalls = [];
   state.controlCalls = [];
   state.controlKeys = [];
@@ -322,6 +326,42 @@ describe("IssueDetailPanel", () => {
     await expect
       .element(screen.getByRole("link", { name: /Fix the parser/ }))
       .toHaveAttribute("href", linkUrl);
+  });
+
+  it("[control:sync-fix-50027] [control:sync-fix-50567] posts a comment with Ctrl+Enter but keeps the draft when Alt is held", async () => {
+    setDetail({
+      ...defaultDetail,
+      capabilities: { ...defaultDetail.capabilities, comment: true },
+      viewerPermissions: { ...defaultDetail.viewerPermissions, comment: true },
+    });
+    using post = vi.spyOn(issueEnvironment.comment, "run").mockReturnValue(Effect.void);
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    const comment = screen.getByRole("textbox", { name: "Add a comment" });
+    await comment.fill("Keep this draft");
+    await userEvent.keyboard("{Control>}{Alt>}{Enter}{/Alt}{/Control}");
+    expect(post).not.toHaveBeenCalled();
+    expect(state.refreshLists).not.toHaveBeenCalled();
+    await expect.element(comment).toHaveValue("Keep this draft");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      input: { ...reference, body: "Keep this draft" },
+    });
+    await expect.element(comment).toHaveValue("");
+    expect(state.refreshLists.mock.calls).toEqual([[EnvironmentId.make("env-1")]]);
+  });
+
+  it("[control:sync-fix-54012] reads a right-to-left issue title in its own direction", async () => {
+    const title = "إصلاح تحميل الصور في صفحة الإعدادات (v2)";
+    setDetail({ ...defaultDetail, title });
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    await expect
+      .element(screen.getByRole("heading", { level: 2, name: title }))
+      .toHaveAttribute("dir", "rtl");
   });
 
   it("Escape cancels the title edit without closing the right panel sheet", async () => {

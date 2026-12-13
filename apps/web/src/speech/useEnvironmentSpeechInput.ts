@@ -75,6 +75,12 @@ type DraftInput = {
   readonly selection: { readonly start: number; readonly end: number };
 };
 
+export type VoiceInputPersistentDraft = {
+  readonly readStoredText: () => string | null;
+  readonly commitStoredText: (text: string) => void;
+  readonly open: () => void;
+};
+
 type HookInput = {
   readonly environmentId: EnvironmentId;
 
@@ -84,6 +90,7 @@ type HookInput = {
   readonly disabled?: boolean | undefined;
 
   readonly offerSetup?: boolean | undefined;
+  readonly activity?: "level" | "preview";
 
   readonly cleanup?: boolean | undefined;
   readonly readDraft: () => DraftInput;
@@ -95,14 +102,7 @@ type HookInput = {
   readonly label?: string | null | undefined;
 
   readonly presented?: boolean | undefined;
-
-  readonly persistentDraft?:
-    | {
-        readonly readStoredText: () => string | null;
-        readonly commitStoredText: (text: string) => void;
-        readonly open: () => void;
-      }
-    | undefined;
+  readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
 };
 
 /**
@@ -199,7 +199,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const activity = useVoiceInputSessionActivity(
-    input.presented === false ? null : session,
+    input.presented === false || input.activity === undefined ? null : session,
     input.ownerKey,
   );
   const state = owns ? snapshot.state : IDLE_VOICE_STATE;
@@ -302,6 +302,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
+        partialText: current.input.activity === "preview",
       };
     };
     const startContext = readContext();
@@ -379,7 +380,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   );
 
   const start = useStableCallback(async () => {
-    if (latestRef.current.input.disabled || (setup.open && setup.downloading)) return;
+    if (latestRef.current.input.disabled) return;
+    if (setup.downloading) {
+      setSetup((current) => ({ ...current, open: true }));
+      return;
+    }
     if (!grantId) {
       if (destination.offerFirstRunSetup && latestRef.current.input.offerSetup !== false)
         await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
@@ -544,13 +549,24 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     preview:
       state.phase === "recording" || state.phase === "transcribing" ? activity.preview : null,
     level: activity.level,
-    recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
+    draftHadText: owns && snapshot.draftHadText,
+    busyElsewhere,
     preparing: state.phase === "preparing",
     blocksSubmission: voiceInputBlocksSubmission(state),
     freezesEditor: voiceInputBlocksSubmission(state),
     start,
     submitAfterDictation,
     stop: useStableCallback(() => (owns && session ? session.stop() : Promise.resolve())),
+    /** Controls this draft's recording later, even once the editor shows another draft. */
+    bindRecording: useStableCallback(() => {
+      const owner = latestRef.current.input.ownerKey;
+      return {
+        stop: () => (session?.ownerKey === owner ? session.stop() : Promise.resolve()),
+        cancel: () => {
+          if (session?.ownerKey === owner) session.cancel();
+        },
+      };
+    }),
     cancel: useStableCallback(() => {
       startRequestRef.current += 1;
       setSetup(INITIAL_SETUP);

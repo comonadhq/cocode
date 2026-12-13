@@ -321,11 +321,15 @@ describe("fleetLinkAction", () => {
 });
 
 describe("selecting and finding machines", () => {
-  it("finds machines by name wherever they are drawn, in name order", () => {
+  it("[control:sync-fix-52392] finds machine names without accents and keeps names in order", () => {
     const graph = largeSetup();
     expect(fleetSearch(graph, " FS-1 ").slice(0, 3)).toEqual(["fs-1", "fs-10", "fs-11"].map(node));
     expect(fleetSearch(graph, "")).toEqual([]);
     expect(fleetSearch(graph, "this browser")).toEqual([]);
+    const accented = build([environment("desk", [], { label: "Büro-Mac" })]);
+    expect(fleetSearch(accented, " BURO ")).toEqual([node("desk")]);
+    expect(fleetSearch(accented, "kitchen")).toEqual([]);
+    expect(fleetSearch(accented, "\u0301")).toEqual([]);
   });
 });
 

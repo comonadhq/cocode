@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { routineSpan } from "@cocode/shared/routineSpan";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -51,6 +52,9 @@ import {
   findRouteToSameAddress,
   hasSavedBearerRoute,
   isCoCodeConnectRoute,
+  isPairedOverConnect,
+  isRelayLearnedRoute,
+  routesAfterSignOut,
   mergeLearnedRoutes,
   routesAfterRemoving,
   routesWithLabel,
@@ -93,6 +97,13 @@ export class PlatformEnvironmentRemovalError extends Schema.TaggedError<Platform
   }
 }
 
+interface RegistrationOptions {
+  readonly knownAddressOnly?: boolean;
+  readonly sshTunnelClaim?: string;
+  readonly adopt?: number;
+  readonly directPairing?: { readonly generation: number; readonly routeId: string };
+}
+
 export class EnvironmentRegistry extends Context.Service<
   EnvironmentRegistry,
   {
@@ -109,11 +120,7 @@ export class EnvironmentRegistry extends Context.Service<
      */
     readonly register: (
       registration: ConnectionRegistration,
-      options?: {
-        readonly knownAddressOnly?: boolean;
-        readonly sshTunnelClaim?: string;
-        readonly adopt?: number;
-      },
+      options?: RegistrationOptions,
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /** Counts sign-out cleanups, each of which ends the CoCode Connect listings before it. */
     readonly relayGeneration: Effect.Effect<number>;
@@ -184,6 +191,13 @@ export class EnvironmentRegistry extends Context.Service<
       | Persistence.ConnectionPersistenceError
       | ConnectionBlockedError
     >;
+    readonly setPinned: (
+      environmentId: EnvironmentId,
+      pinned: boolean,
+    ) => Effect.Effect<
+      void,
+      EnvironmentNotRegisteredError | Persistence.ConnectionPersistenceError
+    >;
     readonly setCompatibility: (
       environmentId: EnvironmentId,
       error: ConnectionBlockedError | null,
@@ -213,6 +227,7 @@ export class EnvironmentRegistry extends Context.Service<
     readonly followStream: <A, E, R>(
       environmentId: EnvironmentId,
       stream: Stream.Stream<A, E, R>,
+      onRemoval?: () => A,
     ) => Stream.Stream<A, E, Exclude<R, EnvironmentSupervisor.EnvironmentSupervisor>>;
   }
 >()("@cocode/client-runtime/connection/registry/EnvironmentRegistry") {}
@@ -239,6 +254,7 @@ export const make = Effect.gen(function* () {
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
+  const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
   ) {
@@ -275,6 +291,7 @@ export const make = Effect.gen(function* () {
               target: first.target,
               profile: first.profile,
               enabled: !disabledEnvironmentIds.has(environmentId),
+              ...(initialPinnedEnvironmentIds.has(environmentId) ? { pinned: true } : {}),
             },
             routes,
           ),
@@ -292,6 +309,9 @@ export const make = Effect.gen(function* () {
   const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
   const persistedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(persistedRoutesByEnvironment.keys()),
+  );
+  const pinnedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
+    initialPinnedEnvironmentIds,
   );
   interface LeaseLock {
     readonly semaphore: Semaphore.Semaphore;
@@ -346,19 +366,19 @@ export const make = Effect.gen(function* () {
             return next;
           }),
         ),
-    ).pipe(Effect.withSpan("EnvironmentRegistry.withLeaseLock"));
+    ).pipe(Effect.withSpan("EnvironmentRegistry.withLeaseLock", { attributes: routineSpan }));
 
-  const getEntry = Effect.fn("EnvironmentRegistry.getEntry")(function* (
-    environmentId: EnvironmentId,
-  ) {
-    const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
-    if (entry === undefined) {
-      return yield* new EnvironmentNotRegisteredError({
-        environmentId,
-      });
-    }
-    return entry;
-  });
+  const getEntry = Effect.fn("EnvironmentRegistry.getEntry", { attributes: routineSpan })(
+    function* (environmentId: EnvironmentId) {
+      const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+      if (entry === undefined) {
+        return yield* new EnvironmentNotRegisteredError({
+          environmentId,
+        });
+      }
+      return entry;
+    },
+  );
 
   const closeServiceScope = Effect.fn("EnvironmentRegistry.closeServiceScope")(function* (
     environmentId: EnvironmentId,
@@ -411,9 +431,9 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const acquireSupervisor = Effect.fn("EnvironmentRegistry.acquireSupervisor")(function* (
-    environmentId: EnvironmentId,
-  ) {
+  const acquireSupervisor = Effect.fn("EnvironmentRegistry.acquireSupervisor", {
+    attributes: routineSpan,
+  })(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
@@ -456,6 +476,7 @@ export const make = Effect.gen(function* () {
   const followStream: EnvironmentRegistry["Service"]["followStream"] = <A, E, R>(
     environmentId: EnvironmentId,
     stream: Stream.Stream<A, E, R>,
+    onRemoval?: () => A,
   ) =>
     Stream.concat(
       Stream.fromEffect(SubscriptionRef.get(entries)),
@@ -465,9 +486,10 @@ export const make = Effect.gen(function* () {
       Stream.changesWith(
         (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
       ),
+      Stream.dropWhile(Option.isNone),
       Stream.switchMap(
         Option.match({
-          onNone: () => Stream.empty,
+          onNone: () => (onRemoval === undefined ? Stream.empty : Stream.sync(onRemoval)),
           onSome: () =>
             Stream.unwrap(
               acquireSupervisor(environmentId).pipe(
@@ -581,11 +603,7 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
-    options?: {
-      readonly knownAddressOnly?: boolean;
-      readonly sshTunnelClaim?: string;
-      readonly adopt?: number;
-    },
+    options?: RegistrationOptions,
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
@@ -609,10 +627,25 @@ export const make = Effect.gen(function* () {
         ) {
           return false;
         }
-        let entry = registered;
+        const existing = previous === undefined ? [] : connectionRoutes(previous);
+        const sameAddress = findRouteToSameAddress(existing, incoming);
+        const pairing = options?.directPairing;
+        if (pairing !== undefined) {
+          if (pairing.generation !== (yield* Ref.get(relayGeneration))) return false;
+          if (
+            sameAddress === undefined ||
+            connectionRouteId(sameAddress.target) !== pairing.routeId ||
+            !isRelayLearnedRoute(sameAddress)
+          ) {
+            return yield* new ConnectionBlockedError({
+              reason: "configuration",
+              detail: "This route changed or was removed while pairing.",
+            });
+          }
+        }
+        const pinned = (yield* Ref.get(pinnedEnvironmentIds)).has(environmentId);
+        let entry: ConnectionCatalogEntry = pinned ? { ...registered, pinned: true } : registered;
         if (previous !== undefined) {
-          const existing = connectionRoutes(previous);
-          const sameAddress = findRouteToSameAddress(existing, incoming);
           const routes = existing.filter(
             (existing) =>
               existing !== sameAddress ||
@@ -636,7 +669,9 @@ export const make = Effect.gen(function* () {
         return true;
       }),
     );
-    return yield* options?.adopt === undefined ? save : relayAdoptionLock.withPermits(1)(save);
+    return yield* options?.adopt === undefined && options?.directPairing === undefined
+      ? save
+      : relayAdoptionLock.withPermits(1)(save);
   });
 
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
@@ -675,12 +710,14 @@ export const make = Effect.gen(function* () {
             !(yield* Ref.get(platformEnvironmentIds)).has(target.environmentId)
               ? registered
               : entryWithLabel(registered, previous.target.label);
-          const entry: ConnectionCatalogEntry =
+          const pinned = (yield* Ref.get(pinnedEnvironmentIds)).has(target.environmentId);
+          const baseEntry: ConnectionCatalogEntry =
             previous?.unsupportedReason !== undefined &&
             pullRequestRoutingConnectionKey(previous) ===
               pullRequestRoutingConnectionKey(registered)
               ? { ...labelled, ...unsupportedState(previous) }
               : labelled;
+          const entry: ConnectionCatalogEntry = pinned ? { ...baseEntry, pinned: true } : baseEntry;
           const persisted = (yield* Ref.get(persistedEnvironmentIds)).has(target.environmentId);
           if (
             persisted ||
@@ -721,25 +758,27 @@ export const make = Effect.gen(function* () {
           }
 
           if (persisted) {
-            const removed = yield* registrations.remove(target.environmentId).pipe(
-              Effect.tap(() =>
-                Ref.update(persistedEnvironmentIds, (current) => {
-                  const next = new Set(current);
-                  next.delete(target.environmentId);
-                  return next;
-                }),
-              ),
-              Effect.as(true),
-              Effect.catch((error) =>
-                Effect.logWarning(
-                  "Could not remove a persisted registration shadowed by a platform environment.",
-                  {
-                    environmentId: target.environmentId,
-                    error,
-                  },
-                ).pipe(Effect.as(false)),
-              ),
-            );
+            const removed = yield* registrations
+              .remove(target.environmentId, { preservePin: true })
+              .pipe(
+                Effect.tap(() =>
+                  Ref.update(persistedEnvironmentIds, (current) => {
+                    const next = new Set(current);
+                    next.delete(target.environmentId);
+                    return next;
+                  }),
+                ),
+                Effect.as(true),
+                Effect.catch((error) =>
+                  Effect.logWarning(
+                    "Could not remove a persisted registration shadowed by a platform environment.",
+                    {
+                      environmentId: target.environmentId,
+                      error,
+                    },
+                  ).pipe(Effect.as(false)),
+                ),
+              );
             applied &&= removed;
           }
 
@@ -830,12 +869,12 @@ export const make = Effect.gen(function* () {
             next.delete(environmentId);
             return next;
           });
-          yield* closeServiceScope(environmentId);
           yield* SubscriptionRef.update(entries, (current) => {
             const next = new Map(current);
             next.delete(environmentId);
             return next;
           });
+          yield* closeServiceScope(environmentId);
           if (entry !== undefined && entry.target._tag === "BearerConnectionTarget") {
             yield* credentials.remove(entry.target.connectionId).pipe(
               Effect.catch((error) =>
@@ -915,12 +954,18 @@ export const make = Effect.gen(function* () {
       next.delete(environmentId);
       return next;
     });
-    yield* closeServiceScope(environmentId);
+    yield* Ref.update(pinnedEnvironmentIds, (current) => {
+      if (!current.has(environmentId)) return current;
+      const next = new Set(current);
+      next.delete(environmentId);
+      return next;
+    });
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.delete(environmentId);
       return next;
     });
+    yield* closeServiceScope(environmentId);
     yield* Effect.all(
       [
         cache.clear(environmentId).pipe(
@@ -971,6 +1016,7 @@ export const make = Effect.gen(function* () {
     readonly environmentId: EnvironmentId;
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
+    readonly publish: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
   }) {
     // Keep lock acquisition interruptible. Once locked, publish the result of a
     // catalog write even if the session closes while desktop IPC is pending.
@@ -978,17 +1024,17 @@ export const make = Effect.gen(function* () {
       input.environmentId,
       Effect.gen(function* () {
         if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
-          return Option.none<ConnectionCatalogEntry>();
+          return false;
         }
         const entry = (yield* SubscriptionRef.get(entries)).get(input.environmentId);
-        if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
+        if (entry === undefined) return false;
         const routes = mergeLearnedRoutes({
           entry,
           activeRoute: input.activeRoute,
           reported: input.reported,
           allowInsecure: allowInsecureRoutes,
         });
-        if (routes === null) return Option.none<ConnectionCatalogEntry>();
+        if (routes === null) return false;
         const next = entryWithRoutes(entry, routes);
         const previousProfiles = new Map(
           connectionRoutes(entry).map((route) => [
@@ -1007,6 +1053,7 @@ export const make = Effect.gen(function* () {
           yield* profiles.put(profile);
         }
         yield* registrations.setRoutes(input.environmentId, persistedRoutes(next));
+        yield* input.publish(next);
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(input.environmentId);
         if (lease !== undefined) {
           yield* SubscriptionRef.update(serviceScopes, (current) =>
@@ -1016,7 +1063,7 @@ export const make = Effect.gen(function* () {
         yield* SubscriptionRef.update(entries, (current) =>
           new Map(current).set(input.environmentId, next),
         );
-        return Option.some(next);
+        return true;
       }).pipe(Effect.uninterruptible),
     ).pipe(
       Effect.tapError((error) =>
@@ -1108,7 +1155,11 @@ export const make = Effect.gen(function* () {
     function* () {
       yield* Ref.update(relayGeneration, (current) => current + 1);
       const relayEnvironmentIds = [...(yield* SubscriptionRef.get(entries)).values()]
-        .filter((entry) => connectionRoutes(entry).some(isCoCodeConnectRoute))
+        .filter((entry) =>
+          connectionRoutes(entry).some(
+            (route) => isCoCodeConnectRoute(route) || isPairedOverConnect(route),
+          ),
+        )
         .map((entry) => entry.target.environmentId);
 
       yield* Effect.forEach(
@@ -1119,7 +1170,7 @@ export const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const entry = yield* userEntry(environmentId);
               const routes = connectionRoutes(entry);
-              const remaining = routes.filter((route) => !isCoCodeConnectRoute(route));
+              const remaining = routesAfterSignOut(routes);
               if (remaining.length === routes.length) return;
               if (remaining.length === 0) return yield* removeLocked(environmentId);
               yield* replaceRoutesLocked(entry, remaining);
@@ -1196,6 +1247,43 @@ export const make = Effect.gen(function* () {
           }
         }
       }),
+    );
+  });
+
+  const setPinned = Effect.fn("EnvironmentRegistry.setPinned")(function* (
+    environmentId: EnvironmentId,
+    pinned: boolean,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = yield* getEntry(environmentId);
+        if ((entry.pinned === true) === pinned) {
+          return;
+        }
+        yield* registrations.setPinned(environmentId, pinned);
+        yield* Ref.update(pinnedEnvironmentIds, (current) => {
+          const next = new Set(current);
+          if (pinned) next.add(environmentId);
+          else next.delete(environmentId);
+          return next;
+        });
+        const { pinned: _previousPinned, ...rest } = entry;
+        const next: ConnectionCatalogEntry = pinned ? { ...rest, pinned: true } : rest;
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          yield* SubscriptionRef.update(serviceScopes, (current) => {
+            const nextScopes = new Map(current);
+            nextScopes.set(environmentId, { ...lease, entry: next });
+            return nextScopes;
+          });
+        }
+        yield* SubscriptionRef.update(entries, (current) => {
+          const nextEntries = new Map(current);
+          nextEntries.set(environmentId, next);
+          return nextEntries;
+        });
+      }).pipe(Effect.uninterruptible),
     );
   });
 
@@ -1291,6 +1379,7 @@ export const make = Effect.gen(function* () {
     removeRelayEnvironments,
     retryNow,
     setEnabled,
+    setPinned,
     setCompatibility,
     state,
     stateChanges,

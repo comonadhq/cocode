@@ -1,3 +1,5 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { foldSearchQuery, scoreSearchTerms } from "@cocode/shared/paletteSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { makeProviderSettingsSchema, SourceControlProviderKind } from "@cocode/contracts";
 import { SharedContextPage } from "@cocode/client-runtime/relay";
@@ -49,12 +51,69 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("[control:sync-fix-53332] finds settings under their section headings", () => {
+    const ids = (query: string) => searchSettings(query).map((item) => item.id);
+    expect(ids("creation")).toEqual(
+      expect.arrayContaining([
+        "storage-worktrees-location",
+        "worktree-submodules",
+        "start-from-origin",
+      ]),
+    );
+    expect(ids("confirmations")).toEqual(
+      expect.arrayContaining([
+        "unpin-confirmation",
+        "archive-confirmation",
+        "delete-confirmation",
+        "terminal-close-confirmation",
+      ]),
+    );
+    expect(ids("new projects")).toEqual(
+      expect.arrayContaining(["add-project-starts-in", "ghq-clone-layout"]),
+    );
+    expect(ids("commits & pull requests")).toEqual(
+      expect.arrayContaining([
+        "source-control-writing-style",
+        "follow-change-request-templates",
+        "source-control-writer-model",
+        "review-guides",
+      ]),
+    );
+    expect(ids("resource timeline")).toContain("diagnostics");
+    expect(ids("browsing")).toContain("browser-profiles");
+    expect(ids("branches")).toContain("worktree-branch-naming");
+    expect(ids("follow-ups")).toContain("follow-up-behavior");
+  });
+
+  it("[control:sync-fix-53398] finds worktree cleanup settings by their exact displayed titles in the palette", () => {
+    for (const title of [
+      "Automatic worktree cleanup",
+      "Delete merged worktrees",
+      "Delete inactive worktrees",
+      "Delete settled worktrees",
+      "Delete unchanged worktrees",
+    ]) {
+      const [setting] = searchSettings(title);
+      expect(setting?.id).toBe("storage-worktrees");
+      expect(
+        scoreSearchTerms(foldSearchQuery(`"${title}"`), [
+          setting?.title ?? "",
+          ...(setting?.searchTerms ?? []),
+        ])?.strong,
+      ).toBe(true);
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
+    expect(searchSettings("usage consumed")[0]).toMatchObject({
+      id: "usage-limits-show-used",
+      to: "/settings/general",
+    });
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",
@@ -151,6 +210,69 @@ describe("searchSettings", () => {
 });
 
 describe("settings search targets", () => {
+  it("[control:sync-fix-52702] targets the environment identification row only on channels that show it", () => {
+    const results = (hasEnvironmentIdentification: boolean) => {
+      const availability = {
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasEnvironmentIdentification,
+      };
+      return searchSettings(
+        "Environment identification",
+        filterAvailableSettingsSearchItems(availability),
+      ).map((item) => [item.to, item.targetId ?? item.id]);
+    };
+    expect(results(true)).toEqual([["/settings/appearance", "environment-identification"]]);
+    expect(results(false)).toEqual([]);
+  });
+
+  it("[control:sync-fix-50152] opens Labs defaults for all environments and keeps fast checkout specific to a machine", () => {
+    const availability = {
+      hasCloudPublicConfig: true,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+      hasBackgroundCompactionEnvironment: true,
+      hasFastWorktreeCheckoutEnvironment: true,
+    };
+    const labs = filterAvailableSettingsSearchItems(availability).filter(
+      (item) => item.to === "/settings/labs",
+    );
+    const targets = labs.map((item) => ({
+      id: item.id,
+      scope: requirePresent(getSettingsSearchTargetScope(item.targetId ?? item.id)).scope,
+    }));
+    expect(
+      targets
+        .filter(({ scope }) => !isSettingsSearchScopeAvailable(scope, "all"))
+        .map(({ id }) => id),
+    ).toEqual(["worktree-fast-checkout"]);
+    expect(
+      targets
+        .filter(({ scope }) => isSettingsSearchScopeAvailable(scope, "project"))
+        .map(({ id }) => id),
+    ).toEqual(["thread-popout-windows"]);
+    expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
+      true,
+    );
+    const oldHost = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBackgroundCompactionEnvironment: false,
+      hasFastWorktreeCheckoutEnvironment: false,
+    });
+    expect(
+      oldHost.filter(
+        ({ id }) => id === "worktree-fast-checkout" || id === "background-compaction-beta",
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps environment-wide settings out of project scopes", () => {
     const updates = getSettingsSearchTargetScope("provider-update-checks")!;
     expect(updates.scope).toBe("environment-defaults");
@@ -293,5 +415,14 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
+  });
+
+  it("[control:sync-writing-50172] opens commit and pull request writing targets from project and checkout scopes", () => {
+    for (const id of ["source-control-writing-style", "follow-change-request-templates"]) {
+      const scope = getSettingsSearchTargetScope(id)?.scope;
+      if (!scope) throw new Error(id);
+      expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
+      expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
+    }
   });
 });

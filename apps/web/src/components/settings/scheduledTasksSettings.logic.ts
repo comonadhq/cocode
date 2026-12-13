@@ -1,3 +1,4 @@
+import { threadTitleMatchesQuery } from "@cocode/client-runtime/state/thread-search";
 import { isListedThreadLineage, isWebhookDedupeTemplate } from "@cocode/contracts";
 import {
   EnvironmentId,
@@ -31,11 +32,28 @@ import {
   type LegacyProjectSettingsFields,
 } from "@cocode/shared/projectSettings";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { formatDateTimeTimestamp, formatTimeOfDay } from "../../timestampFormat";
+import {
+  formatDateTimeTimestamp,
+  formatRelativeTimeLabel,
+  formatTimeOfDay,
+} from "../../timestampFormat";
 
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+export function scheduledRelativeLabel(value: string | null, nowMs: number): string {
+  if (!value) return "Not scheduled";
+  const diffMs = Date.parse(value) - nowMs;
+  if (!Number.isFinite(diffMs)) return "Not scheduled";
+  if (diffMs <= 0) return formatRelativeTimeLabel(value, nowMs);
+  const minutes = Math.ceil(diffMs / 60_000);
+  if (minutes < 2) return "in under a minute";
+  if (minutes < 60) return `in ${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in ${hours}h`;
+  return `in ${Math.round(hours / 24)}d`;
+}
 
 export function scheduleLabel(
   schedule: ScheduledTaskSchedule,
@@ -119,6 +137,7 @@ export interface DraftState {
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  readonly gateScript: string;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -274,6 +293,15 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
   };
 }
 
+function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
+  return {
+    workspaceMode: strategy.type,
+    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
+    existingWorktreePath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
+    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
+  };
+}
+
 export function taskToDraft(task: ScheduledTask): DraftState {
   const schedule = task.schedule;
   const filters = webhookFilterDrafts(schedule.type === "webhook" ? schedule.filters : undefined);
@@ -298,19 +326,11 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     threadId: task.threadId ?? "",
     savedThreadId: task.threadId ?? "",
     threadMode: scheduledTaskThreadMode(task),
-    workspaceMode: task.workspaceStrategy.type,
-    baseRef: task.workspaceStrategy.type === "worktree" ? task.workspaceStrategy.baseRef : "",
-    startFromOrigin:
-      task.workspaceStrategy.type === "worktree"
-        ? (task.workspaceStrategy.startFromOrigin ?? false)
-        : true,
-    existingWorktreePath:
-      task.workspaceStrategy.type === "existing_worktree"
-        ? task.workspaceStrategy.worktreePath
-        : "",
+    ...workspaceDraft(task.workspaceStrategy),
     modelSelection: task.modelSelection,
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
+    gateScript: task.gateScript ?? "",
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -359,8 +379,21 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
   };
 }
 
-export function changeDraftProject(draft: DraftState, projectId: string): DraftState {
+export function changeDraftProject(
+  draft: DraftState,
+  projectId: string,
+  saved: ScheduledTask | null,
+): DraftState {
   if (projectId === draft.projectId) return draft;
+  if (saved && projectId === saved.projectId) {
+    const restored = {
+      ...draft,
+      ...workspaceDraft(saved.workspaceStrategy),
+      projectId,
+      threadId: saved.threadId ?? "",
+    };
+    return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
+  }
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
 }
 
@@ -374,7 +407,6 @@ export function scheduledTaskDestinationThreads(
     readonly query: string;
   },
 ): ReadonlyArray<EnvironmentThreadShell> {
-  const search = target.query.trim().toLocaleLowerCase();
   return threads
     .filter(
       (thread) =>
@@ -383,7 +415,7 @@ export function scheduledTaskDestinationThreads(
         thread.id !== target.currentThreadId &&
         thread.archivedAt === null &&
         isListedThreadLineage(thread.lineage) &&
-        thread.title.toLocaleLowerCase().includes(search),
+        threadTitleMatchesQuery(thread.title, target.query),
     )
     .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }

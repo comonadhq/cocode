@@ -4,8 +4,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import { useRef, useState } from "react";
+import { View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppText as Text } from "../../components/ui/AppText";
 
 import { SettingsScreen } from "./components/SettingsScreen";
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
@@ -31,6 +34,7 @@ export function SettingsEnvironmentsRouteScreen() {
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
+    onSetEnvironmentPinned,
     onUpdateEnvironment,
   } = useRemoteConnections();
   const navigation = useNavigation();
@@ -45,6 +49,16 @@ export function SettingsEnvironmentsRouteScreen() {
   const connectedCloudEnvironments = SHOWCASE_ENABLED
     ? SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS
     : environmentSections.connectedCloudEnvironments;
+  const pinnedEnvironments = [
+    ...localEnvironments.filter((environment) => environment.isPinned),
+    ...connectedCloudEnvironments.filter((environment) => environment.isPinned),
+  ];
+  const unpinnedLocalEnvironments = localEnvironments.filter(
+    (environment) => !environment.isPinned,
+  );
+  const unpinnedCloudEnvironments = connectedCloudEnvironments.filter(
+    (environment) => !environment.isPinned,
+  );
   const headerIconColor = useUniwindTheme()["--color-icon"];
   const relaySession = useAtomValue(managedRelaySessionAtom);
   const refreshRelayEnvironments = useAtomCommand(
@@ -128,22 +142,57 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
-        <LocalEnvironmentList
-          environments={localEnvironments}
-          expandedId={null}
-          onToggle={openEnvironment}
-          opensDetails
-          onReconnect={onReconnectEnvironment}
-          onRemove={onRemoveEnvironmentPress}
-          onSetEnabled={onSetEnvironmentEnabled}
-          onUpdate={handleUpdateEnvironment}
-        />
+        {pinnedEnvironments.length > 0 ? (
+          <View collapsable={false} className="mb-5 gap-3">
+            <View className="px-1">
+              <Text className="text-sm font-cocode-bold uppercase text-foreground-muted">
+                Pinned
+              </Text>
+            </View>
+            <LocalEnvironmentList
+              environments={pinnedEnvironments}
+              expandedId={null}
+              onToggle={openEnvironment}
+              opensDetails
+              onReconnect={onReconnectEnvironment}
+              onRemove={onRemoveEnvironmentPress}
+              onSetEnabled={onSetEnvironmentEnabled}
+              onSetPinned={onSetEnvironmentPinned}
+              onUpdate={handleUpdateEnvironment}
+            />
+          </View>
+        ) : null}
+
+        {unpinnedLocalEnvironments.length > 0 ||
+        (pinnedEnvironments.length === 0 && connectedCloudEnvironments.length === 0) ? (
+          <View collapsable={false} className={pinnedEnvironments.length > 0 ? "gap-3" : undefined}>
+            {pinnedEnvironments.length > 0 ? (
+              <View className="px-1">
+                <Text className="text-sm font-cocode-bold uppercase text-foreground-muted">
+                  Other environments
+                </Text>
+              </View>
+            ) : null}
+            <LocalEnvironmentList
+              environments={unpinnedLocalEnvironments}
+              expandedId={null}
+              onToggle={openEnvironment}
+              opensDetails
+              onReconnect={onReconnectEnvironment}
+              onRemove={onRemoveEnvironmentPress}
+              onSetEnabled={onSetEnvironmentEnabled}
+              onSetPinned={onSetEnvironmentPinned}
+              onUpdate={handleUpdateEnvironment}
+            />
+          </View>
+        ) : null}
 
         {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
         <CloudEnvironmentRows
-          connectedCloudEnvironments={connectedCloudEnvironments}
+          connectedCloudEnvironments={unpinnedCloudEnvironments}
           onOpenEnvironment={openEnvironment}
           onSetEnvironmentEnabled={onSetEnvironmentEnabled}
+          onSetEnvironmentPinned={onSetEnvironmentPinned}
           onRemoveEnvironment={onRemoveEnvironmentPress}
           {...(SHOWCASE_ENABLED
             ? {

@@ -56,10 +56,12 @@ const BRANCH_SEARCH_DEBOUNCE_MS = 150;
 function EnvironmentPickerRow(props: {
   environmentId: EnvironmentId;
   title: string;
+  pinned: boolean;
   selected: boolean;
   disabled: boolean;
   isLast: boolean;
   onPress: () => void;
+  onTogglePinned: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { presentation } = useEnvironmentPresentation(props.environmentId);
@@ -99,6 +101,20 @@ function EnvironmentPickerRow(props: {
           {props.selected ? (
             <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" />
           ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={props.pinned ? `Unpin ${props.title}` : `Pin ${props.title}`}
+          accessibilityState={{ selected: props.pinned }}
+          onPress={props.onTogglePinned}
+          className="min-h-11 min-w-10 items-center justify-center active:opacity-65"
+        >
+          <SymbolView
+            name="pin"
+            size={14}
+            tintColorClassName={props.pinned ? "accent-foreground" : "accent-icon-muted"}
+            style={{ opacity: props.pinned ? 1 : 0.45 }}
+          />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -179,8 +195,36 @@ function PickerSurface(props: { readonly children: ReactNode }) {
 
 export function NewTaskEnvironmentPickerRouteScreen() {
   const flow = useNewTaskFlow();
+  const { onSetEnvironmentPinned } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const pinnedEnvironments = flow.environments.filter((environment) => environment.isPinned);
+  const otherEnvironments = flow.environments.filter((environment) => !environment.isPinned);
+  const renderRows = (environments: typeof flow.environments) => (
+    <PickerSurface>
+      {environments.map((environment, index) => (
+        <EnvironmentPickerRow
+          key={String(environment.environmentId)}
+          environmentId={environment.environmentId}
+          pinned={environment.isPinned}
+          isLast={index === environments.length - 1}
+          disabled={flow.switchingToEnvironmentId !== null}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            void flow.switchEnvironment(environment.environmentId).then((switched) => {
+              if (switched) navigation.goBack();
+            });
+          }}
+          onTogglePinned={() => {
+            void Haptics.selectionAsync();
+            void onSetEnvironmentPinned(environment.environmentId, !environment.isPinned);
+          }}
+          selected={flow.selectedEnvironmentId === environment.environmentId}
+          title={environment.environmentLabel}
+        />
+      ))}
+    </PickerSurface>
+  );
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
       <AppBar title="Environment" hideBottomBorder onBack={() => navigation.goBack()} />
@@ -191,27 +235,30 @@ export function NewTaskEnvironmentPickerRouteScreen() {
             paddingBottom: Math.max(insets.bottom, 16) + 16,
             paddingHorizontal: 16,
             paddingTop: 16,
+            gap: 20,
           }}
           showsVerticalScrollIndicator={false}
         >
-          <PickerSurface>
-            {flow.environments.map((environment, index) => (
-              <EnvironmentPickerRow
-                key={String(environment.environmentId)}
-                environmentId={environment.environmentId}
-                isLast={index === flow.environments.length - 1}
-                disabled={flow.switchingToEnvironmentId !== null}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  void flow.switchEnvironment(environment.environmentId).then((switched) => {
-                    if (switched) navigation.goBack();
-                  });
-                }}
-                selected={flow.selectedEnvironmentId === environment.environmentId}
-                title={environment.environmentLabel}
-              />
-            ))}
-          </PickerSurface>
+          {pinnedEnvironments.length > 0 ? (
+            <>
+              <View className="gap-2">
+                <Text className="px-1 text-xs font-cocode-bold uppercase text-foreground-muted">
+                  Pinned
+                </Text>
+                {renderRows(pinnedEnvironments)}
+              </View>
+              {otherEnvironments.length > 0 ? (
+                <View className="gap-2">
+                  <Text className="px-1 text-xs font-cocode-bold uppercase text-foreground-muted">
+                    Other environments
+                  </Text>
+                  {renderRows(otherEnvironments)}
+                </View>
+              ) : null}
+            </>
+          ) : (
+            renderRows(flow.environments)
+          )}
         </ScrollView>
       </ScreenContent>
     </View>

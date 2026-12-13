@@ -7,6 +7,7 @@ import {
   buildProjectGroups,
   derivePhysicalProjectKey,
   isPickableProjectMember,
+  pickableProjectGroups,
   resolveScratchProjectScopeKey,
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
@@ -118,6 +119,26 @@ export function resolveSidebarProjectScopeKeys(input: {
   return [
     ...new Set(input.keys.flatMap((key) => resolveSidebarProjectScopeKey({ ...input, key }) ?? [])),
   ];
+}
+
+export function resolveSidebarProjectScope(
+  input: Parameters<typeof resolveSidebarProjectScopeKeys>[0],
+) {
+  const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter(
+    (key) => !input.groups.some((group) => group.projectKey === key && group.archived),
+  );
+  const projectGroups = pickableProjectGroups(input.groups).filter((group) =>
+    projectScopeKeys.includes(group.projectKey),
+  );
+  const scopedProjectKeys =
+    projectGroups.length === 0
+      ? null
+      : new Set(
+          projectGroups.flatMap((group) =>
+            group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+          ),
+        );
+  return { projectScopeKeys, projectGroups, scopedProjectKeys };
 }
 
 export function buildPhysicalToLogicalProjectKeyMap(input: {
@@ -246,4 +267,16 @@ export function buildSidebarProjectPickerEntries(input: {
   const preferred = entries.find((entry) => entry.isPreferred);
   if (!preferred) return entries;
   return [preferred, ...entries.filter((entry) => entry !== preferred)];
+}
+
+export function threadMoveFolders(
+  groups: ReadonlyArray<SidebarProjectSnapshot>,
+  source: ScopedProjectRef,
+) {
+  return buildSidebarProjectPickerEntries({ groups, preferredProjectRef: source }).filter(
+    ({ isPreferred, targetProject }) =>
+      !isPreferred &&
+      targetProject.environmentId === source.environmentId &&
+      !targetProject.isScratch,
+  );
 }

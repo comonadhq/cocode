@@ -120,6 +120,18 @@ function keepLastGoodReadings(
   });
 }
 
+export function watchedUsageLimitSettings(
+  settings: Pick<ServerSettings, "usageLimitSources" | "secretProviders">,
+) {
+  const hasEnabledSecretSource = Object.values(settings.usageLimitSources).some(
+    (config) => config.enabled && typeof config.managementKey !== "string",
+  );
+  return {
+    usageLimitSources: settings.usageLimitSources,
+    ...(hasEnabledSecretSource ? { secretProviders: settings.secretProviders } : {}),
+  };
+}
+
 function missingManagementKey(config: UsageLimitSourceConfig): string {
   return typeof config.managementKey === "string"
     ? "No management key configured."
@@ -272,9 +284,17 @@ export const make = Effect.gen(function* () {
     return result;
   }, refreshLock.withPermits(1));
 
-  yield* settingsService.streamChanges.pipe(
-    Stream.map((settings) => settings.usageLimitSources),
-    Stream.changes,
+  const changesStream = yield* settingsService.subscribeChanges;
+  const initial = yield* settingsService.getSettings.pipe(
+    Effect.map(watchedUsageLimitSettings),
+    Effect.option,
+  );
+  yield* Stream.concat(
+    Stream.fromIterable(initial),
+    changesStream.pipe(Stream.map(watchedUsageLimitSettings)),
+  ).pipe(
+    Stream.changesWith((previous, next) => Equal.equals(previous, next)),
+    Stream.drop(initial._tag === "Some" ? 1 : 0),
     Stream.runForEach(() => refresh),
     Effect.forkScoped,
   );

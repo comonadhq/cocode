@@ -2,6 +2,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   type CommandId,
+  isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   type OrchestrationV2DomainEvent,
   ProviderThreadId,
@@ -147,6 +148,30 @@ export const layer: Layer.Layer<
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
+    const moveMissingEntries = Effect.fn("orchestrationV2.checkpointRollback.moveMissingEntries")(
+      function* (from: string, to: string) {
+        if ((yield* fileSystem.lstat(from)).type !== "Directory") return;
+        const pending = [{ from, to }];
+        for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+          for (const name of yield* fileSystem.readDirectory(next.from)) {
+            const source = path.join(next.from, name);
+            const target = path.join(next.to, name);
+            const existing = yield* fileSystem
+              .lstat(target)
+              .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)));
+            if (existing === null) {
+              yield* fileSystem.rename(source, target);
+            } else if (
+              existing.type === "Directory" &&
+              (yield* fileSystem.lstat(source)).type === "Directory"
+            ) {
+              pending.push({ from: source, to: target });
+            }
+          }
+        }
+      },
+    );
+
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
@@ -157,13 +182,6 @@ export const layer: Layer.Layer<
     }) {
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt !== null) return;
-      const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
-        context;
-      const restoreFiles = input.restoreFiles !== false;
-      const { worktreePath, branch } = context.thread;
-      const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
-      // A linked project folder is not a repository: it has no snapshot, by design.
-      const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
       const invalidTarget = () =>
         new CheckpointRollbackExecutionError({
           reason: "rollback-target-invalid",
@@ -171,6 +189,14 @@ export const layer: Layer.Layer<
           providerThreadId: input.providerThreadId,
           checkpointId: input.checkpointId,
         });
+      if (context.hasActiveRun) return yield* invalidTarget();
+      const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
+        context;
+      const restoreFiles = input.restoreFiles !== false;
+      const { worktreePath, branch } = context.thread;
+      const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
+      // A linked project folder is not a repository: it has no snapshot, by design.
+      const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
       if (
         providerThread === undefined ||
         providerThread.providerSessionId === null ||
@@ -199,9 +225,14 @@ export const layer: Layer.Layer<
         });
       }
 
-      const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
+      const intermediateBaseline = isIntermediateCheckpointBaseline(checkpoint);
+      const rewindHandoff = context.rewindHandoff;
+      if (intermediateBaseline && (restoreFiles || rewindHandoff?.delivery?.status !== "inline")) {
+        return yield* invalidTarget();
+      }
+      const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
       const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget =
-        targetOrdinal === 0
+        targetOrdinal === 0 || intermediateBaseline
           ? {
               type: "thread_start",
               checkpointId: checkpoint.id,
@@ -309,7 +340,7 @@ export const layer: Layer.Layer<
                 () => recreate,
                 (aside, exit) =>
                   (Exit.isSuccess(exit)
-                    ? Effect.void
+                    ? moveMissingEntries(path.join(aside, "folder"), worktreePath)
                     : fileSystem
                         .remove(worktreePath, { recursive: true, force: true })
                         .pipe(
@@ -488,11 +519,37 @@ export const layer: Layer.Layer<
               occurredAt: now,
               payload: {
                 ...snapshot.providerThread,
+                contextUsage: null,
+                ...(intermediateBaseline
+                  ? { firstRunOrdinal: providerThread.firstRunOrdinal }
+                  : {}),
                 lastRunOrdinal: targetOrdinal === 0 ? null : targetOrdinal,
                 updatedAt: now,
               },
             }),
           );
+          const handoffsToClear = [
+            ...(rewindHandoff === undefined ? [] : [rewindHandoff]),
+            ...(context.discardedInlineHandoffs ?? []).filter(
+              (candidate) => candidate.id !== rewindHandoff?.id,
+            ),
+          ];
+          for (const discarded of handoffsToClear) {
+            const { delivery: _discarded, ...handoff } = discarded;
+            events.push(
+              yield* makeEvent({
+                type: "context-handoff.updated",
+                threadId: input.threadId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...handoff,
+                  toProviderThreadId: snapshot.providerThread.id,
+                  updatedAt: now,
+                },
+              }),
+            );
+          }
           for (const staleCheckpoint of staleCheckpoints) {
             events.push(
               yield* makeEvent({
@@ -503,6 +560,19 @@ export const layer: Layer.Layer<
                 providerInstanceId: providerThread.providerInstanceId,
                 occurredAt: now,
                 payload: { ...staleCheckpoint, status: "stale" },
+              }),
+            );
+          }
+          for (const plan of context.discardedPlans ?? []) {
+            events.push(
+              yield* makeEvent({
+                type: "plan.updated",
+                threadId: input.threadId,
+                ...(plan.runId === null ? {} : { runId: plan.runId }),
+                nodeId: plan.nodeId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: now,
+                payload: { ...plan, status: "superseded" },
               }),
             );
           }

@@ -28,6 +28,7 @@ import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
@@ -39,14 +40,16 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import packageJson from "../package.json" with { type: "json" };
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
   guardHttpResponseWriteErrors,
+  exemptLongUploadsFromRequestTimeout,
   keepIdleConnections,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
-import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
+import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
@@ -88,7 +91,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
-import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "./sourceControl/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitions.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
@@ -145,6 +148,7 @@ import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
+import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -254,6 +258,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
+import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
@@ -268,8 +273,7 @@ import * as NetService from "@cocode/shared/Net";
 import * as RelayClient from "@cocode/shared/relayClient";
 import {
   layerTailscaleServeOwnership,
-  readTailscaleServeRootHolder,
-  type TailscaleServeLease,
+  manageTailscaleServe,
   TailscaleServeOwnership,
 } from "@cocode/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
@@ -406,7 +410,9 @@ const makeLayerHttpServer = (bindHost: string) =>
           return NodeHttpServer.layer(
             () => {
               const server = rejectRequestsUntilServing(
-                keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+                exemptLongUploadsFromRequestTimeout(
+                  keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+                ),
                 () => Ref.getUnsafe(migrationProgress.current),
               );
               if (config.privateNetworkOnly) {
@@ -453,7 +459,9 @@ const layerRepositoryIdentityResolver = Layer.effect(
     const registry = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
     return yield* RepositoryIdentityResolver.make({
       refine: Effect.fn(function* (identity: RepositoryIdentity) {
-        for (const { kind } of BUILT_IN_SOURCE_CONTROL_DRIVER_LIST) {
+        const claimed = identity.provider !== undefined && identity.provider !== "unknown";
+        for (const { kind } of sourceControlDefinitions.definitions) {
+          if (claimed && kind !== identity.provider) continue;
           const provider = yield* registry.get(kind);
           if (provider.refineRepositoryIdentity === undefined) continue;
           const refined = yield* provider.refineRepositoryIdentity({
@@ -700,6 +708,10 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerBackgroundCompactionWorker = Layer.effectDiscard(
+  BackgroundCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(ProjectionStoreV2.layer));
+
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -865,6 +877,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
           Layer.provide(layerServerSettings),
         ),
         CodexInstallation.CodexInstallation.layer,
+        VendorCliInstallation.layer,
       ),
     ),
   );
@@ -1083,7 +1096,7 @@ export const prepareServerStartup = Effect.fn("server.prepareServerStartup")(fun
     tailscaleServeEnabled: input.config.tailscaleServeEnabled,
     privateNetworkOnly: input.config.privateNetworkOnly,
   });
-  return { ownership, tailscaleServe, bindHost };
+  return { ownership, bindHost };
 });
 
 const layerMakeServer = Layer.unwrap(
@@ -1091,15 +1104,20 @@ const layerMakeServer = Layer.unwrap(
     const config = yield* ServerConfig.ServerConfig;
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
-    const { ownership, tailscaleServe, bindHost } = yield* prepareServerStartup({
+    const { managed } = yield* ServiceLauncherClient.resolveServiceLauncherMode();
+    const { ownership, bindHost } = yield* prepareServerStartup({
       config,
-      preparePath: fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared }),
+      preparePath: Effect.gen(function* () {
+        if (managed) yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
+        yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+      }),
     });
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
     const runtimeStateParked = yield* Deferred.make<void>();
     const tailscaleParked = yield* Deferred.make<void>();
+    const tailscaleServePublished = yield* Deferred.make<boolean>();
     const cloudLinkParked = yield* Deferred.make<void>();
     const routesReady = yield* Deferred.make<void>();
     const layerLauncher = ServiceLauncherClient.layer;
@@ -1148,119 +1166,25 @@ const layerMakeServer = Layer.unwrap(
           );
       }),
     );
-    const tailscaleServeRootHolder = (target: { readonly host: string; readonly port: number }) =>
-      readTailscaleServeRootHolder(config.tailscaleServePort, target);
     const layerTailscaleServe = config.tailscaleServeEnabled
       ? Layer.effectDiscard(
           Effect.gen(function* () {
-            const leaseRef = yield* Ref.make<TailscaleServeLease | null>(null);
-            const publishRoute = (route: {
-              readonly localPort: number;
-              readonly urlHost: string;
-              readonly servePort: number;
-            }) =>
-              tailscaleServe
-                .publish({
-                  servePort: route.servePort,
-                  mount: "/",
-                  localHost: route.urlHost,
-                  localPort: route.localPort,
-                })
-                .pipe(Effect.tap((lease) => Ref.set(leaseRef, lease)));
-            return yield* Effect.acquireRelease(
-              Effect.gen(function* () {
-                yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
-                yield* awaitActivation;
-                const server = yield* HttpServer.HttpServer;
-                const address = server.address;
-                if (typeof address === "string" || !("port" in address)) {
-                  return null;
-                }
-
-                const localPort = address.port;
-                const localHost = loopbackUrlHostForAddress(address);
-                const route = {
-                  localPort,
-                  urlHost: localHost,
-                  localHost: localHost.replace(/^\[|\]$/gu, ""),
-                  servePort: config.tailscaleServePort,
-                };
-                const holder = yield* tailscaleServeRootHolder({
-                  host: route.localHost,
-                  port: localPort,
-                }).pipe(Effect.orElseSucceed(() => "unreadable" as const));
-                if (holder === "other" || holder === "unreadable") {
-                  yield* Effect.logWarning(
-                    holder === "other"
-                      ? "Tailscale Serve left off; its port already serves another server or app"
-                      : "Tailscale Serve left off; its current routes could not be read",
-                    { localPort, servePort: config.tailscaleServePort },
-                  );
-                  return route;
-                }
-                return yield* publishRoute(route).pipe(
-                  Effect.tap((lease) =>
-                    Effect.logInfo("Tailscale Serve configured", {
-                      localPort,
-                      servePort: config.tailscaleServePort,
-                      leaseKind: lease.kind,
-                    }),
-                  ),
-                  Effect.as(route),
-                  Effect.catch((cause) =>
-                    Effect.logWarning(
-                      cause._tag === "TailscaleCommandExitError" &&
-                        cause.stderrDiagnostic === "unsupported-target"
-                        ? `Tailscale Serve left off; this Tailscale install can only proxy to localhost, not ${localHost}. Bind --host 127.0.0.1 or 0.0.0.0 instead`
-                        : "Failed to configure Tailscale Serve",
-                      { cause, localPort, servePort: config.tailscaleServePort },
-                    ).pipe(Effect.as(null)),
-                  ),
-                );
-              }),
-              () =>
-                Ref.getAndSet(leaseRef, null).pipe(
-                  Effect.flatMap((lease) =>
-                    lease === null
-                      ? Effect.void
-                      : tailscaleServe.release(lease).pipe(
-                          Effect.tap((closure) =>
-                            closure === "closed"
-                              ? Effect.logInfo("Tailscale Serve disabled", {
-                                  servePort: lease.servePort,
-                                })
-                              : Effect.void,
-                          ),
-                        ),
-                  ),
-                ),
-            ).pipe(
-              Effect.tap((configured) =>
-                configured === null
-                  ? Effect.void
-                  : Effect.sleep("30 seconds").pipe(
-                      Effect.andThen(
-                        tailscaleServeRootHolder({
-                          host: configured.localHost,
-                          port: configured.localPort,
-                        }),
-                      ),
-                      Effect.flatMap((holder) =>
-                        holder === "dead"
-                          ? publishRoute(configured).pipe(
-                              Effect.andThen(
-                                Effect.logInfo("Tailscale Serve repaired", {
-                                  localPort: configured.localPort,
-                                  servePort: configured.servePort,
-                                }),
-                              ),
-                            )
-                          : Effect.void,
-                      ),
-                      Effect.ignore,
-                      Effect.forever,
-                      Effect.forkScoped,
-                    ),
+            yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
+            yield* awaitActivation;
+            yield* Effect.gen(function* () {
+              const server = yield* HttpServer.HttpServer;
+              const address = server.address;
+              if (typeof address === "string" || !("port" in address)) {
+                return false;
+              }
+              return yield* manageTailscaleServe({
+                localPort: address.port,
+                servePort: config.tailscaleServePort,
+                localHost: loopbackUrlHostForAddress(address),
+              });
+            }).pipe(
+              Effect.onExit((exit) =>
+                Deferred.succeed(tailscaleServePublished, Exit.isSuccess(exit) && exit.value),
               ),
             );
           }),
@@ -1504,6 +1428,7 @@ const layerMakeServer = Layer.unwrap(
     const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
       abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
+      awaitTailscaleServePublished: Deferred.await(tailscaleServePublished),
       awaitAuxiliaryParked: Effect.all(
         [
           Deferred.await(runtimeStateParked),
@@ -1523,6 +1448,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
     const layerServerApplication = Layer.mergeAll(
+      layerBackgroundCompactionWorker,
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,

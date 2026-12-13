@@ -56,6 +56,12 @@ describe("mobile pull request actions", () => {
       ),
     ).toBe(false);
     expect(mergeUnavailableReason(detail(), false, GITHUB)).toContain("read-only");
+    const queued = detail({
+      autoMergeEnabled: true,
+      mergeQueue: { id: "Q_1", position: 1, state: "queued" },
+    });
+    expect(allowedMergeMethods(queued)).toEqual([]);
+    expect(canPerformPullRequestAction(queued, "disable-auto-merge")).toBe(true);
   });
 
   it("picks the chosen, project default, then last used merge method the repository allows", () => {

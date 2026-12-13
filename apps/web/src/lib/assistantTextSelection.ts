@@ -1,6 +1,6 @@
 import { type AssistantCitation } from "@cocode/contracts";
 
-import { mathWrapperOf } from "../markdown-clipboard";
+import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "../markdown-clipboard";
 
 export {
   createAssistantTextSelector,
@@ -19,6 +19,27 @@ export type AssistantCitationSourceAnchor = {
   range: Range;
   viewport: HTMLElement;
 };
+
+export const citationAnchorsByAction = new WeakMap<
+  HTMLButtonElement,
+  AssistantCitationSourceAnchor
+>();
+
+export function hasCurrentCitationSelection(action: HTMLButtonElement): boolean {
+  const anchor = citationAnchorsByAction.get(action);
+  if (!anchor) return false;
+  const current = captureAssistantTextSelection(
+    anchor.viewport,
+    action.ownerDocument.getSelection(),
+  );
+  return (
+    current?.source === anchor.source &&
+    current.range.startContainer === anchor.range.startContainer &&
+    current.range.startOffset === anchor.range.startOffset &&
+    current.range.endContainer === anchor.range.endContainer &&
+    current.range.endOffset === anchor.range.endOffset
+  );
+}
 
 export function findAssistantCitationSourceAnchor(
   document: Document,
@@ -39,7 +60,7 @@ export function findAssistantCitationSourceAnchor(
 }
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -108,6 +129,7 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
+  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }

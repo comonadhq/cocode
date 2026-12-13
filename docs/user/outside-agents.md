@@ -56,6 +56,19 @@ Tools that act as a running CoCode thread (`delegate_task`, `create_threads`, `r
 - Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `cocode_thread_list`).
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `COCODE_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
+### Request a completion notice
+
+An agent inside CoCode can pass `notifyOnCompletion: true` to `cocode_thread_launch`.
+CoCode queues one notice for that agent after the first run and its delegated work finish.
+The notice can start another paid turn. A restart, a lost connection or a wait over 24 hours can prevent delivery.
+Outside clients can use `cocode_thread_wait` with the returned run ID.
+
+### Stop a run that does not respond
+
+An outside client with write access can use `cocode_thread_force_stop` when a run ignores Stop.
+Supply the thread ID and the run ID that you saw. A newer run invalidates the request.
+Only use this command when you want to end the agent process. Use `task_cancel` for delegated work.
+
 ## Host scripts (`cocode thread`)
 
 On the server machine itself, drive threads directly without OAuth:
@@ -69,6 +82,31 @@ cocode thread list
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+
+### Change the model
+
+Run `cocode thread configure "$id"` to see the saved provider, model and options. Add `--json` for scripts.
+Give both `--provider` and `--model` to save a selection. Repeat `--option` for each model option.
+
+```sh
+cocode thread configure "$id" --provider codex --model gpt-6.3-astra --option reasoningEffort=high
+```
+
+The command prints the saved selection. It leaves the permission mode unchanged.
+
+### Answer a question
+
+`cocode thread list` shows `needs input` when a thread needs a response. `thread send` still queues a message behind the current turn.
+
+Run `cocode thread questions "$id"` to find the request ID, question ID, and option values. Add `--json` for scripts.
+For a request with one question, pass the exact option value or your own text if the question allows it.
+
+```sh
+cocode thread answer "$id" "blue-1" --request request-2 --question color
+```
+
+Use CoCode for approvals, structured questionnaires, requests with several questions, and questions that allow multiple selections.
+If a request closes, check the current questions before you answer again.
 
 ## See and revoke agents
 

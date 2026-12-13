@@ -176,11 +176,11 @@ function registryProblems(source: string) {
 const registrySource = NodeFS.readFileSync(NodePath.join(persistence, "Migrations.ts"), "utf8");
 
 describe("installed migration identities", () => {
-  it("[control:post-140-migration-identities] preserves the installed registry and files through 130", () => {
+  it("[control:post-140-migration-identities] preserves the installed registry and files through 137", () => {
     const entries = readRegistry(registrySource);
-    const installed = entries.filter(({ id }) => id <= 130);
+    const installed = entries.filter(({ id }) => id <= 137);
     expect(installed.map(({ id }) => id)).toEqual(
-      Array.from({ length: 130 }, (_, index) => index + 1),
+      Array.from({ length: 137 }, (_, index) => index + 1),
     );
     const digest = NodeCrypto.createHash("sha256");
     for (const { id, name } of installed) {
@@ -195,7 +195,7 @@ describe("installed migration identities", () => {
       digest.update(`${id}:${name}:${sha256}\n`);
     }
     expect(digest.digest("hex")).toBe(
-      "fde80f20bed80f7edcd03d0d2a69f359ddc7e806525ce0f5e8c8c717836a2519",
+      "05e7f349463bcbfa5c0a0f0c587302980632db8244b8826faf4348f2b6d16011",
     );
     expect(entries.filter(({ id }) => id >= 131 && id <= 132)).toEqual([
       { id: 131, name: "DropCommandReceiptSequenceIndex" },

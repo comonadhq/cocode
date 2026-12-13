@@ -1,6 +1,10 @@
+import { graphemePrefix } from "@cocode/shared/String";
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import type {
+  NodeId,
+  RunId,
+  ThreadId,
   ModelSelection,
   OrchestrationV2AppThread,
   OrchestrationV2Subagent,
@@ -182,13 +186,7 @@ function workflowMembersToRuntime(
 
 export function promptTitle(prompt: string): string {
   if (prompt.length <= 80) return prompt;
-  let end = 77;
-  const previous = prompt.charCodeAt(end - 1);
-  const next = prompt.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  return `${prompt.slice(0, end)}...`;
+  return `${graphemePrefix(prompt, 77)}...`;
 }
 
 export function workflowMemberModelSelection(
@@ -452,5 +450,34 @@ export function workflowOpeningHeadline(opening: WorkflowOpening): {
     description:
       opening.description !== null && opening.description !== title ? opening.description : null,
     agents,
+  };
+}
+
+export function createSubagentWakeMatcher() {
+  const tasks = new Map<NodeId, RunId>();
+  const threads = new Map<ThreadId, RunId>();
+  return {
+    record(item: OrchestrationV2TurnItem, runId: RunId) {
+      if (item.type !== "subagent") return;
+      tasks.set(item.subagentId, runId);
+      if (item.childThreadId != null) threads.set(item.childThreadId, runId);
+    },
+    matches(item: OrchestrationV2TurnItem | undefined, runId: RunId) {
+      if (
+        item?.type !== "notification" ||
+        item.outcome === "updated" ||
+        item.outcome === "unknown"
+      ) {
+        return false;
+      }
+      const { source } = item;
+      if (source.kind === "delegated_task") {
+        return source.taskIds.length > 0 && source.taskIds.every((id) => tasks.get(id) === runId);
+      }
+      return (
+        source.kind === "subagent" &&
+        (item.sourceRunId ?? (source.childThreadId && threads.get(source.childThreadId))) === runId
+      );
+    },
   };
 }

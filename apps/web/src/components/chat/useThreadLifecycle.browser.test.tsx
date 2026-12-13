@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import * as Cause from "effect/Cause";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
@@ -37,7 +38,10 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
   useChildThreadInputs: (() => state.childThreadInputs) as never,
 }));
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { useThreadLifecycle } from "./useThreadLifecycle";
 
 const environmentId = EnvironmentId.make("environment:test");
@@ -64,39 +68,66 @@ function threadInput(threadId: string, branch: string) {
 type ThreadInput = ReturnType<typeof threadInput>;
 
 it.each([
-  { remote: false, approval: false, link: "Open question" },
-  { remote: true, approval: false, link: "Open question" },
-  { remote: true, approval: false, link: "Child" },
-  { remote: true, approval: true, link: "Open approval" },
-])("opens the child in its environment ($remote, $link)", async ({ remote, approval, link }) => {
-  setup();
-  const parent = threadInput("parent", "main");
-  const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
-  state.childThreadInputs = [
-    {
-      id: ThreadId.make("child"),
-      environmentId: childEnvironmentId,
-      title: "Child",
-      hasPendingApprovals: approval,
-      lineage: { sideChat: false },
-    } as EnvironmentThreadShell,
-  ];
-  await using screen = await render(
-    <RestoreBranchHarness
-      thread={parent}
-      currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
-      refreshGitStatus={() => undefined}
-      focusComposer={() => undefined}
-    />,
-    { router: "/environment:test/parent" },
-  );
-  await screen.getByRole("button", { name: link, exact: true }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(
-      `/${encodeURIComponent(childEnvironmentId)}/child`,
-    ),
-  );
-});
+  { remote: false, approval: false, link: "Open question", main: false },
+  { remote: false, approval: false, link: "Open question", main: true },
+  { remote: true, approval: false, link: "Open question", main: false },
+  { remote: true, approval: false, link: "Child", main: false },
+  { remote: true, approval: true, link: "Open approval", main: false },
+])(
+  "[control:sync-panel-49751] opens the child in its environment ($remote, $link, main preference $main)",
+  async ({ remote, approval, link, main }) => {
+    setup();
+    const preferences = getClientSettings();
+    const panel = useRightPanelStore.getState();
+    using _restore = {
+      [Symbol.dispose]: () => {
+        __setClientSettingsForTests(preferences);
+        useRightPanelStore.setState(panel);
+      },
+    };
+    useRightPanelStore.setState(useRightPanelStore.getInitialState());
+    if (main) __setClientSettingsForTests({ ...preferences, sideThreadOpenTarget: "main" });
+    const parent = threadInput("parent", "main");
+    const activePanel = () =>
+      selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        parent.activeThreadRef,
+      );
+    const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
+    state.childThreadInputs = [
+      {
+        id: ThreadId.make("child"),
+        environmentId: childEnvironmentId,
+        title: "Child",
+        hasPendingApprovals: approval,
+        lineage: { sideChat: false },
+      } as EnvironmentThreadShell,
+    ];
+    await using screen = await render(
+      <RestoreBranchHarness
+        thread={parent}
+        currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+      />,
+      { router: "/environment:test/parent" },
+    );
+    await screen.getByRole("button", { name: link, exact: true }).click();
+    if (!remote && !main) {
+      await vi.waitFor(() =>
+        expect(activePanel()).toEqual({ kind: "thread", id: "thread:child", threadId: "child" }),
+      );
+      expect(screen.router?.state.location.pathname).toBe("/environment:test/parent");
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe(
+        `/${encodeURIComponent(childEnvironmentId)}/child`,
+      ),
+    );
+    expect(activePanel()).toBeNull();
+  },
+);
 
 function RestoreBranchHarness(props: {
   readonly thread: ThreadInput;
@@ -126,7 +157,7 @@ function RestoreBranchHarness(props: {
     gitStatusQuery: { refresh: props.refreshGitStatus },
     nowMinute: "",
     composerRef: { current: { focusAtEnd: props.focusComposer } } as never,
-    composerDraftTarget: { kind: "thread", ref: props.thread.activeThreadRef } as never,
+    composerDraftTarget: props.thread.activeThreadRef,
     sendInFlightRef: { current: false },
     setOptimisticUserMessages: () => undefined,
     setThreadError: () => undefined,
@@ -138,6 +169,7 @@ function RestoreBranchHarness(props: {
   });
   return (
     <>
+      {lifecycle.showBranchMismatchBanner ? <span>Branch mismatch</span> : null}
       {lifecycle.childInputNow?.description}
       {lifecycle.childInputNow?.actions}
       {lifecycle.workNow?.actions}
@@ -269,3 +301,31 @@ it.each(["Success", "Failure"] as const)(
     completions[1]!({ _tag: "Success", value: undefined });
   },
 );
+
+it("[control:sync-fix-52901] clearing a draft keeps the visible branch warning without another render", async () => {
+  setup();
+  const thread = threadInput("branch-warning", "topic");
+  const drafts = useComposerDraftStore.getState();
+  using _restore = { [Symbol.dispose]: () => useComposerDraftStore.setState(drafts) };
+  const onRender = vi.fn();
+  await using screen = await render(
+    <Profiler id="thread" onRender={onRender}>
+      <RestoreBranchHarness
+        thread={thread}
+        currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+      />
+    </Profiler>,
+  );
+  const warning = screen.getByText("Branch mismatch");
+  await expect.element(warning).not.toBeInTheDocument();
+  const initial = onRender.mock.calls.length;
+  await act(() => drafts.setPrompt(thread.activeThreadRef, "First edit"));
+  await expect.element(warning).toBeVisible();
+  const revealed = onRender.mock.calls.length;
+  expect(revealed).toBeGreaterThan(initial);
+  await act(() => drafts.clearComposerContent(thread.activeThreadRef));
+  await expect.element(warning).toBeVisible();
+  expect(onRender).toHaveBeenCalledTimes(revealed);
+});

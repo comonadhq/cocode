@@ -17,13 +17,14 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitBar,
   type ResetCreditChoice,
   resetCreditChoices,
 } from "@cocode/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -114,23 +115,25 @@ export function usePaceMark(timeLeft: number | null) {
 }
 
 function WindowBar({
+  bar,
+  timeLeft,
   color,
   window,
   now,
 }: {
+  readonly bar: ReturnType<typeof usageLimitBar>;
+  readonly timeLeft: number | null;
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const remaining = remainingPercent(window);
-  const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(timeLeft);
+  const [barRef, paceMark] = usePaceMark(bar.tick);
   const resetsIn = formatResetsIn(window, now);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now)
     : null;
-  const summary = `${window.label}: ${remaining}% left${
+  const summary = `${window.label}: ${bar.label}${
     timeLeft === null ? "" : `, ${timeLeft}% of the window left`
   }${resetsIn ? `, ${resetsIn}` : ""}`;
 
@@ -148,7 +151,8 @@ function WindowBar({
       label={
         <div className="flex flex-col gap-0.5">
           <span className="text-foreground">
-            {remaining}% left{timeLeft !== null ? ` · ${timeLeft}% of the window left` : ""}
+            {bar.label}
+            {timeLeft !== null ? ` · ${timeLeft}% of the window left` : ""}
           </span>
           {timeLeft !== null ? (
             <span className="text-muted-foreground">The line is where even spending would be.</span>
@@ -165,10 +169,10 @@ function WindowBar({
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
         <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {remaining > 0 ? (
+        {bar.percent > 0 ? (
           <div
             className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${remaining}%`, backgroundColor: color }}
+            style={{ width: `${bar.percent}%`, backgroundColor: color }}
           />
         ) : null}
       </div>
@@ -197,6 +201,7 @@ export function LimitWindows({
   readonly compact?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   return (
     <div
       className={
@@ -207,16 +212,18 @@ export function LimitWindows({
     >
       {windows.map((window) => {
         const pace = paceOf(window, now);
+        const timeLeft = paceRemainingPercent(window, now);
+        const bar = usageLimitBar(remainingPercent(window), showUsed, timeLeft);
         const resetsIn = formatResetsIn(window, now);
         return (
           <Fragment key={window.id}>
             <span className="flex min-w-0 items-center gap-2 text-xs">
               <span className="truncate text-muted-foreground">{window.label}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {remainingPercent(window)}% left
+                {bar.label}
               </span>
             </span>
-            <WindowBar color={color} window={window} now={now} />
+            <WindowBar bar={bar} timeLeft={timeLeft} color={color} window={window} now={now} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
               <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>

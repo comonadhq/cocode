@@ -150,7 +150,12 @@ function revealThreadFindMatch(
   );
   const top = viewport.top + margin;
   const bottom = viewport.bottom - margin - contentInsetEndAdjustment;
-  const delta = rect.top < top ? rect.top - top : rect.bottom > bottom ? rect.bottom - bottom : 0;
+  const delta =
+    rect.top < top
+      ? rect.top - top
+      : rect.bottom > bottom
+        ? Math.min(rect.bottom - bottom, rect.top - top)
+        : 0;
   // DOM text can precede settled row sizes; wait before measuring offscreen matches.
   if (
     Math.abs(delta) >= 1 &&
@@ -191,6 +196,7 @@ export function useThreadFindNavigation({
   contentInsetEndAdjustment,
   listReady,
   historyControls,
+  deferredTurnKey = null,
 }: {
   container: HTMLElement | null;
   query: string;
@@ -206,9 +212,10 @@ export function useThreadFindNavigation({
         readonly hasMoreHistory: boolean;
         readonly loading: boolean;
         readonly error: string | null;
-        readonly onLoadEarlier: (throughEntryId?: string) => void;
+        readonly onLoadEarlier: (throughEntryId?: string, runId?: ThreadFindMatch["runId"]) => void;
       }
     | undefined;
+  deferredTurnKey?: string | null;
 }) {
   const matchKey = match ? `${navigationId}:${query}:${match.entryId}:${match.occurrence}` : null;
   const historyLoading = historyControls?.loading ?? false;
@@ -271,14 +278,19 @@ export function useThreadFindNavigation({
       entries.some((entry) => entry.id === match.entryId)
     )
       return;
-    if (!historyControls?.hasMoreHistory || historyControls.loading || historyControls.error)
+    if (
+      !historyControls ||
+      (!historyControls.hasMoreHistory && deferredTurnKey === null) ||
+      historyControls.loading ||
+      historyControls.error
+    )
       return;
-    const cursor = entries[0]?.id ?? "first";
+    const cursor = `${entries[0]?.id ?? "first"}:${deferredTurnKey ?? ""}`;
     if (requestedPagesRef.current.pages.has(cursor)) return;
     requestedPagesRef.current.pages.add(cursor);
 
-    historyControls.onLoadEarlier(match.entryId);
-  }, [entries, historyControls, listReady, match, matchKey, rowIndex]);
+    historyControls.onLoadEarlier(match.entryId, match.runId);
+  }, [deferredTurnKey, entries, historyControls, listReady, match, matchKey, rowIndex]);
   const reveal = useEffectEvent((range: Range | null, inputs: RevealInputs) =>
     revealThreadFindMatch(range, inputs, { state: stateRef.current, listRef, readInputs }),
   );
@@ -288,6 +300,7 @@ export function useThreadFindNavigation({
     query,
     activeRowId: match?.entryId ?? null,
     activeOccurrence: match?.occurrence ?? 0,
+    navigationId,
     onActiveRange: (range) => reveal(range, readInputs()),
   });
   // Positioning also depends on the list: a loaded page or a shifted row must

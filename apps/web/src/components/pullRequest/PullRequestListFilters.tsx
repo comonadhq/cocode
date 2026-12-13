@@ -111,9 +111,14 @@ export function PullRequestSearchInput({
   label: string;
   placeholder: string;
   onChange: (value: string) => void;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string) => boolean | void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const submit = (query: string) => {
+    if (onSubmit(query) !== true) return false;
+    setDraft("");
+    return true;
+  };
   return (
     <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
       <InputGroupAddon>
@@ -127,15 +132,19 @@ export function PullRequestSearchInput({
         onFocus={() => setDraft(value)}
         onBlur={() => setDraft(null)}
         onChange={(event) => {
-          setDraft(event.currentTarget.value);
-          onChange(event.currentTarget.value);
-          if ((event.nativeEvent as InputEvent).inputType === "insertFromPaste") {
-            onSubmit(event.currentTarget.value);
-          }
+          const query = event.currentTarget.value;
+          if (
+            "inputType" in event.nativeEvent &&
+            event.nativeEvent.inputType === "insertFromPaste" &&
+            submit(query)
+          )
+            return;
+          setDraft(query);
+          onChange(query);
         }}
         onKeyDown={(event) => {
           const composing = event.nativeEvent.isComposing || event.keyCode === 229;
-          if (event.key === "Enter" && !composing) onSubmit(event.currentTarget.value);
+          if (event.key === "Enter" && !composing) submit(event.currentTarget.value);
           if (event.key !== "Escape" || event.defaultPrevented) return;
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           if (!composing && !event.currentTarget.value) return;
@@ -218,7 +227,14 @@ function PullRequestFilterRadioGroup<Value extends string>({
           </MenuRadioItem>
         );
         if (!option.unavailable) return item;
-        return <SharedTooltipTrigger key={option.value} render={item} label={option.unavailable} />;
+        return (
+          <SharedTooltipTrigger
+            key={option.value}
+            render={item}
+            label={option.unavailable}
+            disabled={false}
+          />
+        );
       })}
     </MenuRadioGroup>
   );
@@ -535,11 +551,12 @@ export function PullRequestFiltersMenu({
   onProject: (projectId: ProjectId | undefined, environmentId: EnvironmentId | undefined) => void;
 }) {
   const selectedLabels = (filters.labels ?? []).flatMap((group) => group);
+  const showsServerFilter = serverOptions.length > 2;
   const filterCount = [
     state !== "open",
     involvement !== "all",
     host,
-    server,
+    showsServerFilter && server,
     projectId,
     filters.draft,
     filters.review,
@@ -649,7 +666,7 @@ export function PullRequestFiltersMenu({
             />
           </>
         ) : null}
-        {serverOptions.length > 2 ? (
+        {showsServerFilter ? (
           <>
             <MenuSeparator />
             <PullRequestFilterRadioSubmenu

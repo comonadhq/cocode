@@ -73,6 +73,8 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly environmentIdentificationOnly?: boolean;
+  readonly backgroundCompactionOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -89,6 +91,8 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly hasEnvironmentIdentification?: boolean;
+  readonly hasBackgroundCompactionEnvironment?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -293,7 +297,12 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
+      "Automatic worktree cleanup",
       "Delete worktrees with deleted threads",
+      "Delete merged worktrees",
+      "Delete inactive worktrees",
+      "Delete settled worktrees",
+      "Delete unchanged worktrees",
       "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
     ],
   },
@@ -302,7 +311,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Worktree location",
     to: "/settings/worktrees",
     scope: "environment-defaults",
-    searchTerms: ["worktree location folder directory path drive external disk"],
+    searchTerms: ["Creation", "worktree location folder directory path drive external disk"],
   },
   {
     id: "storage-artifacts",
@@ -438,7 +447,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Environment identification",
     to: "/settings/appearance",
     searchTerms: ["dev nightly artwork pill label hide none"],
-    targetId: "appearance-interface",
+    environmentIdentificationOnly: true,
   },
   {
     id: "interface-font",
@@ -532,6 +541,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["hide fold running monitoring threads inbox sidebar shelf"],
   },
+  {
+    id: "thread-popout-windows",
+    title: "Thread pop-out windows",
+    to: "/settings/labs",
+    searchTerms: ["beta popout pop out detach floating standalone thread window"],
+    desktopOnly: true,
+  },
 
   {
     id: "tool-call-visibility",
@@ -561,21 +577,28 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "guest-links",
     title: "Guest links",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["experiments beta share guest invite link teammate watch cocode connect tunnel"],
+  },
+  {
+    id: "thread-groups",
+    title: "Thread groups",
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: ["experiments beta group related threads sidebar machines"],
   },
   {
     id: "linked-environments-beta",
     title: "Linked environments",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["experiments beta link another machine vps peer agents work there delegate"],
   },
   {
     id: "workflows-beta",
     title: "Workflows",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["beta workflow durable runs automation steps schedule webhook folder"],
   },
   {
@@ -584,28 +607,38 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     // Shown only while workflows are on, so search lands on the switch that turns them on.
     targetId: "workflows-beta",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["workflow history retention delete old skipped runs webhook"],
   },
   {
     id: "prompt-suggestions-beta",
     title: "Suggest next prompt",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["experiments beta tab autocomplete predict next message claude codex ghost text"],
+  },
+  {
+    id: "background-compaction-beta",
+    title: "Background compaction",
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    backgroundCompactionOnly: true,
+    searchTerms: [
+      "beta compact compaction context window summarize pause codex claude pi opencode",
+    ],
   },
   {
     id: "mcp-gateway-beta",
     title: "MCP gateway",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["experiments beta MCP gateway shared MCP sign in OAuth sign in tools servers"],
   },
   {
     id: "simlock-hosts",
     title: "Simlock device hosts (alpha)",
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [
       "experiments beta alpha simlock callstack simulator emulator ios android pool lease gateway",
     ],
@@ -776,6 +809,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["notification toast popup completion input approval failure"],
   },
   {
+    id: "usage-limits-show-used",
+    title: "Show usage consumed",
+    to: "/settings/general",
+    searchTerms: ["usage limits bars direction used remaining quota percent"],
+  },
+  {
     id: "time-format",
     title: "Time format",
     to: "/settings/general",
@@ -808,9 +847,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "proactive-panels",
-    title: "Open pull requests and changes panels proactively",
+    title: "Open subagents, pull requests, and changes panels proactively",
     to: "/settings/diffs",
-    searchTerms: ["proactive automatically open diff pull request pr right panel agent completion"],
+    searchTerms: [
+      "proactive automatically open subagents agents diff pull request pr right panel agent completion",
+    ],
   },
   {
     id: "skills-in-slash-menu",
@@ -834,7 +875,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "follow-up-behavior",
     title: "Follow-up behavior",
     to: "/settings/chat",
-    searchTerms: ["queue steer running turn send default behavior composer"],
+    searchTerms: ["Follow-ups", "queue steer running turn send default behavior composer"],
   },
   {
     id: "side-thread-open-target",
@@ -890,58 +931,61 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Submodules",
     to: "/settings/worktrees",
     scope: "project-defaults",
-    searchTerms: ["git submodule init recursive top-level none worktree cocode.json"],
+    searchTerms: ["Creation", "git submodule init recursive top-level none worktree cocode.json"],
   },
   {
     id: "start-from-origin",
     title: "Start from remote",
     to: "/settings/worktrees",
     scope: "project-defaults",
-    searchTerms: ["new worktrees start remote origin latest fetched branch local"],
+    searchTerms: ["Creation", "new worktrees start remote origin latest fetched branch local"],
   },
   {
     id: "add-project-starts-in",
     title: "Add project starts in",
     to: "/settings/threads",
     scope: "environment-defaults",
-    searchTerms: ["base directory folder browser path home"],
+    searchTerms: ["New projects", "base directory folder browser path home"],
   },
   {
     id: "ghq-clone-layout",
     title: "Clone into host folders",
     to: "/settings/threads",
     scope: "environment-defaults",
-    searchTerms: ["ghq clone destination host owner repository root layout"],
+    searchTerms: ["New projects", "ghq clone destination host owner repository root layout"],
   },
   {
     id: "unpin-confirmation",
     title: "Unpin confirmation",
     to: "/settings/general",
-    searchTerms: ["ask before thread pinned section"],
+    searchTerms: ["Confirmations", "ask before thread pinned section"],
   },
   {
     id: "archive-confirmation",
     title: "Archive confirmation",
     to: "/settings/general",
-    searchTerms: ["ask before thread second click inline action"],
+    searchTerms: ["Confirmations", "ask before thread second click inline action"],
   },
   {
     id: "delete-confirmation",
     title: "Delete confirmation",
     to: "/settings/general",
-    searchTerms: ["ask before thread chat history"],
+    searchTerms: ["Confirmations", "ask before thread chat history"],
   },
   {
     id: "terminal-close-confirmation",
     title: "Terminal close confirmation",
     to: "/settings/general",
-    searchTerms: ["ask before delete stop process shell console history"],
+    searchTerms: ["Confirmations", "ask before delete stop process shell console history"],
   },
   {
     id: "quit-confirmation",
     title: "Quit shortcut",
     to: "/settings/general",
-    searchTerms: ["confirmation desktop app exit direct hold double click press twice"],
+    searchTerms: [
+      "Confirmations",
+      "confirmation desktop app exit direct hold double click press twice",
+    ],
     desktopOnly: true,
   },
   {
@@ -1003,6 +1047,11 @@ const SETTINGS_SEARCH_ITEMS = [
       "Most Common Failures",
       "Slowest Spans",
       "Top Span Names",
+      "Resource monitor",
+      "Host & collection",
+      "Resource timeline",
+      "Live process tree",
+      "Instrumented application I/O",
     ],
   },
   {
@@ -1156,6 +1205,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Browser profiles",
     to: "/settings/browser",
     targetId: "browser",
+    searchTerms: ["Browsing"],
   },
   {
     id: "browser-default-profile",
@@ -1291,7 +1341,10 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "worktree-branch-naming",
     title: "Worktree branch naming",
     to: "/settings/worktrees",
-    searchTerms: ["static semantic prefix custom prompt instructions feat fix refactor chore"],
+    searchTerms: [
+      "Branches",
+      "static semantic prefix custom prompt instructions feat fix refactor chore",
+    ],
     environmentOnly: true,
     scope: "project-defaults",
   },
@@ -1301,22 +1354,29 @@ const SETTINGS_SEARCH_ITEMS = [
     title: "Commit and pull request writing",
     to: "/settings/source-control",
     searchTerms: [
+      "Commits & pull requests",
       "repository conventions conventional commits custom instructions commit messages change pr pull request merge request titles descriptions body style prompt write my own",
     ],
     environmentOnly: true,
+    scope: "project-defaults",
   },
   {
     id: "follow-change-request-templates",
     title: "Follow pull request templates",
     to: "/settings/source-control",
-    searchTerms: ["repository pr pull request merge request change request description structure"],
+    searchTerms: [
+      "Commits & pull requests",
+      "repository pr pull request merge request change request description structure",
+    ],
     environmentOnly: true,
+    scope: "project-defaults",
   },
   {
     id: "source-control-writer-model",
     title: "Source control writer model",
     to: "/settings/source-control",
     searchTerms: [
+      "Commits & pull requests",
       "override generated commit change request pr titles descriptions branch bookmark",
     ],
     environmentOnly: true,
@@ -1326,7 +1386,10 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "review-guides",
     title: "Review guides (experimental)",
     to: "/settings/source-control",
-    searchTerms: ["pull request pr guided review guide tour beta experimental"],
+    searchTerms: [
+      "Commits & pull requests",
+      "pull request pr guided review guide tour beta experimental",
+    ],
     environmentOnly: true,
   },
   {
@@ -1691,6 +1754,9 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.environmentIdentificationOnly || availability.hasEnvironmentIdentification === true) &&
+      (!item.backgroundCompactionOnly ||
+        availability.hasBackgroundCompactionEnvironment === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&

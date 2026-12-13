@@ -323,6 +323,70 @@ import * as Effect from "effect/Effect";
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect(
+  "[control:sync-workflow-line-50742] a load error points at the file's line when a helper has a similar name",
+  () =>
+    Effect.gen(function* () {
+      const { fileSystem, at, runtime } = yield* setup();
+      yield* fileSystem.writeFileString(
+        at("_greet.ts"),
+        'export const fail = () => {\n  throw new Error("no");\n};\n',
+      );
+      yield* fileSystem.writeFileString(
+        at("greet.ts"),
+        'import { fail } from "./_greet.ts";\n\nfail();\n',
+      );
+      const { files } = yield* Effect.flatMap(
+        WorkflowRuntime.WorkflowDefinitions,
+        (definitions) => definitions.read,
+      ).pipe(Effect.provide(runtime), Effect.scoped);
+      assert.deepStrictEqual(
+        files
+          .find((file) => file.name === "greet.ts")
+          ?.problems.map((problem) => [problem.file, problem.line]),
+        [["greet.ts", 3]],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "[control:sync-fix-51573] a definition without a payload is reported and keeps the other files' workflows",
+  () =>
+    Effect.gen(function* () {
+      const { fileSystem, at, runtime } = yield* setup();
+      yield* fileSystem.writeFileString(
+        at("invalidresult.ts"),
+        'CoCode.workflow("invalidresult", { version: 1, payload: Schema.Struct({}), returns: 1 }, () => Effect.succeed("hi"));\n',
+      );
+      yield* fileSystem.writeFileString(
+        at("nopayload.ts"),
+        'CoCode.workflow("nopayload", { version: 1 }, () => Effect.succeed("hi"));\n',
+      );
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const started = yield* workflows
+          .start("hold", {}, { idempotencyKey: "h" })
+          .pipe(Effect.mapError(String), Effect.exit);
+        assert.isTrue(Exit.isSuccess(started), String(started));
+        const { files } = yield* Effect.flatMap(
+          WorkflowRuntime.WorkflowDefinitions,
+          (definitions) => definitions.read,
+        );
+        assert.include(
+          files.find((file) => file.name === "invalidresult.ts")?.problems[0]?.message ?? "",
+          "returns",
+        );
+        assert.include(
+          files
+            .find((file) => file.name === "nopayload.ts")
+            ?.problems.map((problem) => problem.message)
+            .join("\n") ?? "",
+          "payload",
+        );
+      }).pipe(Effect.provide(runtime), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 // Node keeps an imported module by its address, so a helper the file imports must load again too.
 it.live("a file loads again with the current version of the helpers it imports", () =>
   Effect.gen(function* () {
@@ -408,21 +472,23 @@ it.effect("a change held back by a run goes in once that run ends, with no furth
 
 // A rescan loads a file again only when it or a helper it imports changed, so a load that fails
 // on a missing helper must count that helper as imported for its creation to be seen.
-it.live("a load that cannot find a helper counts it among the files it imports", () =>
-  Effect.gen(function* () {
-    const { at, fileSystem } = yield* setup();
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    yield* fileSystem.writeFileString(
-      at("demo.ts"),
-      'import { value } from "./helpers/value.ts";\nCoCode.workflow("demo", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.succeed(value));\n',
-    );
-    const twice = `
+it.live(
+  "[control:sync-workflow-import-path] a load that cannot find a helper counts it among the files it imports",
+  () =>
+    Effect.gen(function* () {
+      const { at, fileSystem } = yield* setup();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* fileSystem.writeFileString(
+        at("demo.ts"),
+        'import { value } from "./helpers/value.ts";\nCoCode.workflow("demo", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.succeed(value));\n',
+      );
+      const twice = `
       import * as NodeFS from "node:fs";
       import * as NodePath from "node:path";
       import * as NodeServices from "@effect/platform-node/NodeServices";
       import * as Effect from "effect/Effect";
       import { loadDefinitions } from ${JSON.stringify(new URL("./WorkflowRuntime.ts", import.meta.url).href)};
-      const file = process.argv.at(-1);
+      const file = NodeFS.realpathSync(process.argv.at(-1));
       const helpers = NodePath.join(NodePath.dirname(file), "helpers");
       const program = Effect.gen(function* () {
         const missing = new Set();
@@ -440,29 +506,33 @@ it.live("a load that cannot find a helper counts it among the files it imports",
       });
       console.log(JSON.stringify(await Effect.runPromise(Effect.provide(program, NodeServices.layer))));
     `;
-    const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, ["--input-type=module", "--eval", twice, at("demo.ts")], {
-        cwd: import.meta.dirname,
-      }),
-    );
-    const [stdout, stderr] = yield* Effect.all(
-      [
-        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-      ],
-      { concurrency: "unbounded" },
-    );
-    assert.equal(
-      stdout.trim(),
-      JSON.stringify([
-        "WorkflowDefinitionsLoadError",
-        ["helpers/value.ts"],
-        ["helpers/value.ts"],
-        1,
-      ]),
-      stderr,
-    );
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          process.execPath,
+          ["--input-type=module", "--eval", twice, at("demo.ts")],
+          {
+            cwd: import.meta.dirname,
+          },
+        ),
+      );
+      const [stdout, stderr] = yield* Effect.all(
+        [
+          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.equal(
+        stdout.trim(),
+        JSON.stringify([
+          "WorkflowDefinitionsLoadError",
+          ["helpers/value.ts"],
+          ["helpers/value.ts"],
+          1,
+        ]),
+        stderr,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.effect("with no engine up, a change still keeps a version a waiting run needs", () =>

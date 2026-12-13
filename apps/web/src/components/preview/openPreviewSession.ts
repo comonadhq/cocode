@@ -16,6 +16,7 @@ import { resolveBrowserDefaults } from "~/browser/browserDefaults";
 import { BrowserSettingsReadError, isBrowserSettingsReadError } from "~/browser/openFileInPreview";
 import { previewRuntimeFor } from "~/browser/previewRuntime";
 import { resolvePreviewOpenProfileId } from "~/browser/projectBrowserProfile";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { applyPreviewServerSnapshot, rememberPreviewUrl } from "~/previewStateStore";
 
 interface OpenPreviewSessionInput<E> {
@@ -25,6 +26,7 @@ interface OpenPreviewSessionInput<E> {
   }) => Promise<AtomCommandResult<PreviewSessionSnapshot, E>>;
   threadRef: ScopedThreadRef;
   url?: string;
+  activatePanel?: boolean;
   viewport?: PreviewViewportSetting;
   profileId?: string;
   zoomFactor?: PreviewZoomFactor;
@@ -70,6 +72,8 @@ export async function openPreviewSession<E>(
   }
   const snapshot = result.value;
   applyPreviewServerSnapshot(input.threadRef, snapshot);
+  if (input.activatePanel)
+    useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId);
   if (input.url !== undefined) {
     rememberPreviewUrl(
       input.threadRef,

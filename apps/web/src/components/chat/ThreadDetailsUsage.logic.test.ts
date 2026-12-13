@@ -112,6 +112,33 @@ function shown(
 }
 
 describe("resolveThreadDetailsLimits", () => {
+  it("[control:sync-fix-49811-card] groups the stored windows of an offline Antigravity instance", () => {
+    const instance = {
+      ...claudeInstance({
+        checkedAt,
+        windows: [
+          {
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude and GPT models · 5-hour",
+            usedPercent: 10,
+          },
+          { id: "gemini-weekly", kind: "weekly", label: "Gemini Models · Weekly", usedPercent: 50 },
+          { id: "gemini-5h", kind: "session", label: "Gemini Models · 5-hour", usedPercent: 40 },
+        ],
+      }),
+      instanceId: ProviderInstanceId.make("offline"),
+      driver: ProviderDriverKind.make("antigravity"),
+      enabled: false,
+    };
+    const result = resolveThreadDetailsLimits(instance.instanceId, null, [instance], [], now);
+    expect(result?.kind === "instance" && result.limits.windows.map((row) => row.id)).toEqual([
+      "gemini-5h",
+      "gemini-weekly",
+      "3p-5h",
+    ]);
+  });
+
   it("pools only the accounts the hub routes the model to, even of another driver", () => {
     const sources = [
       hub("Hub", [

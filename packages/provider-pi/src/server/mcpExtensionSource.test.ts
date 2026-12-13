@@ -4,12 +4,16 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@cocode/provider-core/server/runtimeInstructions";
 
 import {
   PI_COCODE_MCP_EXTENSION_SOURCE,
   PI_COCODE_SERVICE_TIER_COMMAND,
+  PI_COCODE_COMPACTION_POINT_COMMAND,
+  PI_COCODE_COMPACTION_POINT_STATUS,
+  PI_COCODE_PREPARED_COMPACTION_COMMAND,
   PI_MCP_HIDDEN_PREFIX,
   PI_MCP_PUBLIC_PREFIX,
 } from "./mcpExtensionSource.ts";
@@ -17,7 +21,14 @@ import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
   event: { payload: unknown },
-  ctx: { model: { provider: string; serviceTiers?: ReadonlyArray<{ id: string }> } },
+  ctx: {
+    model: {
+      provider: string;
+      id?: string;
+      api?: string;
+      serviceTiers?: ReadonlyArray<{ id: string }>;
+    };
+  },
 ) => Record<string, unknown> | undefined;
 
 type CommandHandler = (args: string) => Promise<void>;
@@ -90,6 +101,19 @@ describe("Pi orchestration prompt section", () => {
     }
   });
 
+  it("[control:sync-fix-31540-pi] gates browser instructions in both Pi prompt formats", async () => {
+    for (const browserToolsAvailable of [false, true]) {
+      const bridge = await loadMcpBridge({ browserToolsAvailable });
+      const hook = bridge.handlers.get("before_agent_start");
+      if (!hook) throw new Error("Missing prompt hook");
+      const context = { ui: { notify: assert.fail } };
+      const appended = await hook({ systemPrompt: "base" }, context);
+      assert.equal(appended?.systemPrompt.includes("## CoCode browser"), browserToolsAvailable);
+      const sections: Record<string, string> = {};
+      await hook({ systemPrompt: "base", systemPromptOptions: { sections } }, context);
+      assert.equal(JSON.stringify(sections).includes("## CoCode browser"), browserToolsAvailable);
+    }
+  });
   it("sets the guidance section on Pi builds with prompt sections", async () => {
     const bridge = await loadMcpBridge();
     const sections: Record<string, string> = {};
@@ -529,7 +553,7 @@ async function loadRequestHook() {
 }
 
 describe("Pi service tier", () => {
-  it("sends only a tier the active model advertises, until Standard clears it", async () => {
+  it("[control:sync-fix-40919] sets speed for Anthropic Fast and clears it on Standard", async () => {
     const hook = await loadRequestHook();
     const sol = {
       provider: "columbia-codex",
@@ -547,8 +571,29 @@ describe("Pi service tier", () => {
     assert.isUndefined(hook({ payload }, { model: fastOnly }));
     assert.isUndefined(hook({ payload }, { model: { provider: "anthropic" } }));
 
+    const opus = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages" };
+    const request = { payload: { model: opus.id, messages: [] } };
+    await hook.setServiceTier("priority");
+    assert.deepEqual(hook(request, { model: { ...opus, serviceTiers: [{ id: "priority" }] } }), {
+      ...request.payload,
+      service_tier: "priority",
+    });
+    await hook.setServiceTier("fast");
+    assert.deepEqual(hook(request, { model: opus }), { ...request.payload, speed: "fast" });
+    assert.isUndefined(hook(request, { model: { ...opus, serviceTiers: [] } }));
+    assert.isUndefined(hook(request, { model: { ...opus, serviceTiers: [{ id: "priority" }] } }));
+    const sonnet = { provider: "anthropic", id: "claude-sonnet-4", api: "anthropic-messages" };
+    const sonnetRequest = { payload: { model: sonnet.id, messages: [] } };
+    assert.isUndefined(hook(sonnetRequest, { model: sonnet }));
+    const advertisedFast = { ...sonnet, serviceTiers: [{ id: "fast" }] };
+    assert.deepEqual(hook(sonnetRequest, { model: advertisedFast }), {
+      ...sonnetRequest.payload,
+      speed: "fast",
+    });
+
     await hook.setServiceTier("");
     assert.isUndefined(hook({ payload }, { model: sol }));
+    assert.isUndefined(hook(request, { model: opus }));
   });
 });
 
@@ -593,7 +638,7 @@ describe("Pi skill references", () => {
         { name: "skill:beta", source: "skill", sourceInfo: { path: beta } },
       ]);
       const text =
-        "Please use the $alpha philosophy, then $beta and $alpha\n```ts\n  const x = 1;\n```";
+        "Please use the $alpha philosophy，＄beta。 And $alpha.\n```ts\n  const x = 1;\n```";
       const images = [{ type: "image", data: "fixture" }];
       const result = await hook({ text, images }, { ui: { notify: assert.fail } });
       assert.equal(result?.action, "transform");
@@ -602,6 +647,15 @@ describe("Pi skill references", () => {
       assert.equal(result?.text.split("BETA_INSTRUCTIONS").length, 2);
       assert.include(result?.text ?? "", `References are relative to ${directory}.`);
       assert.strictEqual(result?.images, images);
+      const punctuation = await hook(
+        { text: "Use $beta, then continue" },
+        { ui: { notify: assert.fail } },
+      );
+      assert.include(punctuation?.text ?? "", "BETA_INSTRUCTIONS");
+      const fullWidthOnly = await hook({ text: "＄beta" }, { ui: { notify: assert.fail } });
+      assert.include(fullWidthOnly?.text ?? "", "BETA_INSTRUCTIONS");
+      const bold = await hook({ text: "Use **$beta** now" }, { ui: { notify: assert.fail } });
+      assert.include(bold?.text ?? "", "BETA_INSTRUCTIONS");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
     }
@@ -610,16 +664,207 @@ describe("Pi skill references", () => {
   it("leaves unknown references and native skill commands for Pi", async () => {
     const hook = await loadInputHook([
       { name: "skill:alpha", source: "skill", sourceInfo: { path: "/unused" } },
+      ...["40mn", "1bn", "50-100k"].map((name) => ({
+        name: "skill:" + name,
+        source: "skill",
+        sourceInfo: { path: "/unused" },
+      })),
     ]);
     for (const text of [
       "Explain $HOME",
+      "The budget is $40mn, then £1bn or $50-100k.",
       "/skill:alpha use $alpha",
       "Hello",
       "$missing",
-      "Use $alpha, then continue",
       "Use ($alpha)",
+      "Use the formula $alpha$ here.",
     ]) {
       assert.isUndefined(await hook({ text }, { ui: { notify: assert.fail } }));
     }
+  });
+});
+
+describe("Pi background compaction", () => {
+  type CompactionCommand = (args: string, ctx?: unknown) => unknown;
+  type Handler = (event: unknown, ctx: unknown) => unknown;
+  const load = async (settings?: Record<string, unknown>) => {
+    const handlers = new Map<string, Handler>();
+    const commands = new Map<string, CompactionCommand>();
+    const source = NodeModule.stripTypeScriptTypes(
+      PI_COCODE_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        "export default async function",
+        "async function",
+      ),
+    );
+    await NodeVM.runInNewContext(`${source}\ncocodeMcpExtension(pi)`, {
+      process: { env: {} },
+      Buffer,
+      pi: {
+        on: (name: string, handler: Handler) => handlers.set(name, handler),
+        registerCommand: (name: string, options: { handler: CompactionCommand }) =>
+          commands.set(name, options.handler),
+        ...(settings === undefined ? {} : { getSettings: () => settings }),
+      },
+    });
+    return { handlers, commands };
+  };
+
+  it("reports where Pi compacts for the current model", async () => {
+    const big = { provider: "openai", id: "big", contextWindow: 500_000 };
+    const reported = async (settings: Record<string, unknown> | undefined) => {
+      const { handlers, commands } = await load(settings);
+      const statuses: Array<[string, string | undefined]> = [];
+      const ctx = {
+        model: big,
+        ui: { setStatus: (key: string, text?: string) => statuses.push([key, text]) },
+      };
+      requirePresent(handlers.get("agent_start"))({}, ctx);
+      assert.deepEqual(statuses, []);
+      await requirePresent(commands.get(PI_COCODE_COMPACTION_POINT_COMMAND))("", ctx);
+      requirePresent(handlers.get("model_select"))(
+        { model: { provider: "openai", id: "small", contextWindow: 32_000 } },
+        { ui: { setStatus: (key: string, text?: string) => statuses.push([key, text]) } },
+      );
+      assert.isTrue(statuses.every(([key]) => key === PI_COCODE_COMPACTION_POINT_STATUS));
+      return statuses.map(([, text]) => (text === undefined ? undefined : JSON.parse(text)));
+    };
+    assert.deepEqual(await reported({}), [
+      { model: "openai/big", tokens: 500_000 - 16_384 },
+      { model: "openai/small", tokens: 32_000 - 16_384 },
+    ]);
+    assert.deepEqual(await reported({ compaction: { reserveTokens: 8_000 } }), [
+      { model: "openai/big", tokens: 492_000 },
+      { model: "openai/small", tokens: 24_000 },
+    ]);
+    assert.deepEqual(
+      await reported({
+        compaction: {
+          reserveTokens: 8_000,
+          modelOverrides: { "openai/big": { reserveTokens: 400_000 } },
+        },
+      }),
+      [
+        { model: "openai/big", tokens: 100_000 },
+        { model: "openai/small", tokens: 24_000 },
+      ],
+    );
+    assert.deepEqual(await reported({ compaction: { enabled: false } }), [undefined, undefined]);
+    assert.deepEqual(await reported(undefined), [undefined, undefined]);
+
+    const { handlers, commands } = await load({});
+    const statuses: Array<[string, string | undefined]> = [];
+    const ctx = {
+      model: big,
+      ui: { setStatus: (key: string, text?: string) => statuses.push([key, text]) },
+    };
+    const command = requirePresent(commands.get(PI_COCODE_COMPACTION_POINT_COMMAND));
+    await command("", ctx);
+    await command("off", ctx);
+    requirePresent(handlers.get("agent_start"))({}, ctx);
+    assert.deepEqual(statuses.at(-1), [PI_COCODE_COMPACTION_POINT_STATUS, undefined]);
+    assert.equal(statuses.length, 2);
+  });
+
+  it("uses a prepared compaction only while its cut is still current", async () => {
+    const { handlers, commands } = await load({});
+    const prepared = {
+      sessionFile: "/s/live.jsonl",
+      model: "openai/big",
+      leafId: "e3",
+      summary: "Earlier work",
+      firstKeptEntryId: "e2",
+      tokensBefore: 100_000,
+      estimatedTokensAfter: 20_000,
+      usage: { input: 90_000, output: 2_000, cost: { total: 0.4 } },
+      details: { readFiles: [] },
+    };
+    const hand = (value?: unknown) =>
+      requirePresent(commands.get(PI_COCODE_PREPARED_COMPACTION_COMMAND))(
+        value === undefined ? "" : Buffer.from(JSON.stringify(value)).toString("base64"),
+      );
+    const entry = (id: string, type = "message") => ({ id, type });
+    const branch = [entry("e1"), entry("e2"), entry("e3"), entry("e4")];
+    const compact = (
+      overrides: {
+        branchEntries?: ReadonlyArray<ReturnType<typeof entry>>;
+        customInstructions?: string;
+        sessionFile?: string;
+        tokensBefore?: number;
+        settings?: { reserveTokens?: number };
+        modelId?: string;
+      } = {},
+    ) =>
+      requirePresent(handlers.get("session_before_compact"))(
+        {
+          preparation: {
+            firstKeptEntryId: "e4",
+            tokensBefore: overrides.tokensBefore ?? 150_000,
+            settings: overrides.settings ?? { reserveTokens: 16_384 },
+          },
+          branchEntries: overrides.branchEntries ?? branch,
+          customInstructions: overrides.customInstructions,
+          reason: "threshold",
+        },
+        {
+          model: { provider: "openai", id: overrides.modelId ?? "big", contextWindow: 200_000 },
+          sessionManager: { getSessionFile: () => overrides.sessionFile ?? prepared.sessionFile },
+        },
+      );
+
+    assert.isUndefined(compact());
+    await hand(prepared);
+    for (const stale of [
+      { sessionFile: "/s/other.jsonl" },
+      { branchEntries: [entry("e1"), entry("e2"), entry("e5")] },
+      { branchEntries: [...branch, entry("c1", "compaction")] },
+      {
+        branchEntries: [
+          ...branch,
+          { ...entry("edit", "context_edit"), targetId: "e1", replacement: null },
+        ],
+      },
+      { customInstructions: "Focus on tests" },
+      { modelId: "small" },
+      { tokensBefore: 270_000 },
+      { tokensBefore: Number.NaN },
+      { settings: {} },
+    ]) {
+      assert.isUndefined(compact(stale), JSON.stringify(stale));
+    }
+    assert.deepEqual(compact(), {
+      compaction: {
+        summary: "Earlier work",
+        firstKeptEntryId: "e2",
+        tokensBefore: 150_000,
+        usage: prepared.usage,
+        details: { readFiles: [] },
+      },
+    });
+    requirePresent(handlers.get("session_compact"))({}, {});
+    assert.isUndefined(compact());
+    await hand(prepared);
+    await hand();
+    assert.isUndefined(compact());
+    let status: string | undefined;
+    const ui = {
+      setStatus: (_key: string, text?: string) => {
+        status = text;
+      },
+    };
+    await requirePresent(commands.get(PI_COCODE_COMPACTION_POINT_COMMAND))("", { ui });
+    await hand(prepared);
+    requirePresent(handlers.get("model_select"))(
+      { model: { provider: "openai", id: "small", contextWindow: 32_000 } },
+      { ui },
+    );
+    assert.isTrue(JSON.parse(requirePresent(status)).cleared);
+    assert.isUndefined(compact());
+    await hand(prepared);
+    requirePresent(handlers.get("session_shutdown"))({ reason: "reload" }, { ui });
+    assert.deepEqual(JSON.parse(requirePresent(status)), { tokens: 0, cleared: true });
+    assert.isUndefined(compact());
+    await hand(prepared);
+    await requirePresent(commands.get(PI_COCODE_COMPACTION_POINT_COMMAND))("off", { ui });
+    assert.isUndefined(compact());
   });
 });

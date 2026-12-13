@@ -168,7 +168,7 @@ it.effect("coalesces savepoints with queries and preserves nested rollback", () 
     const { filename } = yield* makeTempDatabase;
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const worker = startedWorkers.filter((entry) => !checkpointWorkers.includes(entry)).at(-1)!;
+      const worker = startedWorkers.findLast((entry) => !checkpointWorkers.includes(entry))!;
       using messages = vi.spyOn(worker, "postMessage");
       yield* sql.withTransaction(
         Effect.forEach(Array.from({ length: 53 }), () => sql.withTransaction(Effect.void)),
@@ -799,10 +799,113 @@ it.effect("keeps writes moving while an outside reader pins the WAL, then trims 
         });
       });
       // The worker checkpoints the released frames; the next write restarts the WAL at the limit.
-      yield* Effect.all([caughtUp, sql`DELETE FROM blobs WHERE rowid = 1`], { concurrency: 2 });
+      yield* Effect.all(
+        [
+          caughtUp,
+          sql`DELETE FROM blobs WHERE rowid = 1`.pipe(Effect.andThen(TestClock.adjust(50))),
+        ],
+        { concurrency: 2 },
+      );
       yield* sql`DELETE FROM blobs WHERE rowid = 2`;
       assert.isAtMost(yield* walSize, limit);
       assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([false, true])(
+  "[control:sync-fix-53062-commit] rolls back a failed deferred constraint before reusing the writer (worker=%s)",
+  (writerWorker) =>
+    Effect.gen(function* () {
+      const { filename, other } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* sql`CREATE TABLE children(
+          parent_id INTEGER REFERENCES counters(id) DEFERRABLE INITIALLY DEFERRED
+        )`;
+        const failed = yield* sql
+          .withTransaction(sql`INSERT INTO children VALUES (99)`)
+          .pipe(Effect.flip);
+        assert.include(String(failed.reason.cause), "FOREIGN KEY constraint failed");
+        assert.deepEqual(yield* sql`SELECT parent_id FROM children`.values, []);
+        const ended = yield* sql.withTransaction(sql`ROLLBACK`).pipe(Effect.flip);
+        assert.include(String(ended.reason.cause), "cannot commit - no transaction is active");
+        yield* sql.withTransaction(sql`INSERT INTO children VALUES (1)`);
+        assert.deepEqual(
+          other
+            .prepare("SELECT parent_id FROM children")
+            .all()
+            .map((row) => row.parent_id),
+          [1],
+        );
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-fix-53062-post] releases the writer after a request cannot transfer to the worker",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const worker = requirePresent(
+          startedWorkers.findLast((entry) => !checkpointWorkers.includes(entry)),
+        );
+        using hold = vi.spyOn(worker, "ref");
+        using release = vi.spyOn(worker, "unref");
+        const failed = yield* sql.unsafe("SELECT ?", [() => 1]).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(failed));
+        const held = () => hold.mock.calls.length - release.mock.calls.length;
+        const afterFailure = held();
+        assert.deepEqual(yield* sql`SELECT value FROM counters`.values, [[0]]);
+        assert.deepEqual([afterFailure, held()], [0, 0]);
+        assert.equal(release.mock.calls.length, 1);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-fix-53062-unref] leaves an idle checkpoint port out of process shutdown",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepEqual(yield* sql`SELECT value FROM counters`.values, [[0]]);
+        const worker = requirePresent(checkpointWorkers.at(-1));
+        const ports = () =>
+          process.getActiveResourcesInfo().filter((name) => name === "MessagePort").length;
+        const initial = ports();
+        worker.ref();
+        const held = ports();
+        worker.unref();
+        assert.deepEqual([initial, held], [ports(), ports() + 1]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-fix-45709] notifies the checkpoint worker once per write window without delaying the last reply",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const worker = requirePresent(checkpointWorkers.at(-1));
+        using notifications = vi.spyOn(worker, "postMessage");
+        for (let value = 1; value <= 20; value++) {
+          yield* sql`UPDATE counters SET value = ${value} WHERE id = 1`;
+        }
+        yield* TestClock.adjust(49);
+        assert.equal(notifications.mock.calls.length, 0);
+        yield* sql`UPDATE counters SET value = 21 WHERE id = 1`;
+        yield* TestClock.adjust(1);
+        assert.deepEqual(notifications.mock.calls, [[0]]);
+        yield* sql`UPDATE counters SET value = 22 WHERE id = 1`;
+        yield* TestClock.adjust(50);
+        assert.deepEqual(notifications.mock.calls, [[0], [0]]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -104,3 +104,20 @@ const models: ServerProviderModel[] = ["a", "b", "c", "d", "e"].map((id) => ({
   isCustom: false,
   capabilities: null,
 }));
+
+it("[control:sync-fix-50371] matches equivalent accents in the model name and slug", async () => {
+  const filterModels = Array.from({ length: 4 }, (_, i) => ({
+    slug: i === 1 ? "cafe\u0301-fast" : "model-" + i,
+    name: i === 0 ? "Café" : "Model " + i,
+    isCustom: false,
+    capabilities: null,
+  }));
+  await using screen = await render(section({ models: [...models, ...filterModels] }));
+  const filter = screen.getByRole("textbox", { name: "Filter models" });
+  for (const text of ["Cafe\u0301", "CAFÉ"]) {
+    await userEvent.fill(filter, text);
+    expect(screen.getByText("Café", { exact: true }).query()).toBeVisible();
+    expect(screen.getByText("Model 1", { exact: true }).query()).toBeVisible();
+    expect(screen.getByText("Model 2", { exact: true }).query()).toBeNull();
+  }
+});

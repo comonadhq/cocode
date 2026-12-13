@@ -1,7 +1,13 @@
+import type { ComposerMediaSource } from "../../lib/composerImages";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import {
+  leaveWorkspaceThreadPosition,
+  workspaceThreadKeepsPosition,
+  workspaceThreadReturnPosition,
+} from "../layout/workspace/workspace-selection-store";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -79,6 +85,7 @@ import {
   type BackgroundWorkStopRequest,
   isBackgroundWorkStopPending,
   limitRecoveryOwnsSnooze,
+  compactBackgroundWorkLabels,
   presentPendingBackgroundWork,
   presentProviderGoal,
   providerGoalControls,
@@ -209,6 +216,7 @@ import {
   type FloatingStatusAction,
   type FloatingWorkingStatus,
 } from "./floating-working-status";
+import { ThreadGoalSheet } from "./ThreadGoalSheet";
 import type { ThreadStatusLineModel } from "./thread-context-divider";
 import {
   deriveComposerNoticeMaxHeight,
@@ -257,7 +265,9 @@ export interface ThreadDetailScreenProps {
   readonly selectedThread: EnvironmentThreadShell;
   /** Use this for detail reads; it stays null until queued creation reaches the server. */
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
+  readonly onOpenAgentsInspector?: () => void;
   readonly contentPresentation: ThreadContentPresentation;
+  readonly syncing?: boolean;
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
@@ -317,7 +327,7 @@ export interface ThreadDetailScreenProps {
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: (source: ComposerMediaSource) => Promise<void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -471,10 +481,13 @@ function ThreadDetailBody(
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession } = useGlobalVoiceInput();
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
-  const devicePreviewCount = useThreadDevicePreviewCount(
-    props.environmentId,
-    props.selectedThread.id,
-  );
+  const deviceSupportEnabled =
+    !props.draftMode && props.serverConfig?.settings.enableDeviceSupport === true;
+  const devicePreviewCount = useThreadDevicePreviewCount({
+    environmentId: props.environmentId,
+    threadId: props.selectedThread.id,
+    enabled: deviceSupportEnabled,
+  });
   const openDevicePreview = () => {
     Keyboard.dismiss();
     if (
@@ -579,6 +592,27 @@ function ThreadDetailBody(
     return () => cancelAnimationFrame(frame);
   }, [editingRunId, composerEditorRef]);
   const listRef = useRef<LegendListRef>(null);
+  const { environmentId } = props;
+  const threadId = props.selectedThread.id;
+  const [resumePosition] = useState(() => workspaceThreadReturnPosition(environmentId, threadId));
+  const leaveReadingPosition = useCallback(
+    (list: LegendListRef) => {
+      if (!workspaceThreadKeepsPosition(environmentId, threadId)) return;
+      const state = list.getState();
+      const first =
+        state.isFollowingEnd || state.isAtEnd
+          ? undefined
+          : list.anchorVisibleContent({ hold: false });
+      leaveWorkspaceThreadPosition(
+        environmentId,
+        threadId,
+        first
+          ? { rowId: first.key, offsetWithinRow: first.offset, scrollOffset: state.scroll }
+          : undefined,
+      );
+    },
+    [environmentId, threadId],
+  );
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   // Aborted when this thread's body unmounts, so async work started for it
   // stops touching a list or composer that now shows another thread.
@@ -777,6 +811,7 @@ function ThreadDetailBody(
     }
   };
   const [goalCommandPending, setGoalCommandPending] = useState(false);
+  const [goalSheetThreadKey, setGoalSheetThreadKey] = useState<string | null>(null);
   const runGoalCommand = async (command: string) => {
     if (goalCommandPending || !props.canOperateThread) return;
     setGoalCommandPending(true);
@@ -805,7 +840,9 @@ function ThreadDetailBody(
         key: "background",
         icon: pendingBackgroundWork.waiting ? "person.2" : "terminal",
         label: pendingBackgroundWork.title,
-        accessibilityLabel: `${pendingBackgroundWork.title}: ${pendingBackgroundWork.items
+        accessibilityLabel: `${pendingBackgroundWork.title}: ${compactBackgroundWorkLabels(
+          pendingBackgroundWork.items,
+        )
           .map((item) => item.label)
           .join(", ")}`,
         onOpen: () => {
@@ -894,6 +931,30 @@ function ThreadDetailBody(
       statusLines.push({ key: "starting", icon: "arrow.triangle.branch", label: "Starting…" });
     }
   }
+  const goalPresentation =
+    props.selectedThread.goal !== null && contentPresentationKind === "ready"
+      ? presentProviderGoal(props.selectedThread.goal, props.activeThreadBusy)
+      : null;
+  const goalControls =
+    props.selectedThread.goal !== null
+      ? providerGoalControls({
+          goal: props.selectedThread.goal,
+          driver: props.serverConfig?.providers.find(
+            (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
+          )?.driver,
+          busy: props.activeThreadBusy,
+        })
+      : null;
+  const goalActionsDisabled = !props.canOperateThread || goalCommandPending;
+  const canClearGoal = goalControls?.canClear ?? false;
+  const canResumeGoal = goalControls?.canResume ?? false;
+  if (
+    goalSheetThreadKey !== null &&
+    (goalPresentation === null || goalSheetThreadKey !== selectedThreadKey)
+  ) {
+    setGoalSheetThreadKey(null);
+  }
+  const goalSheetOpen = goalSheetThreadKey === selectedThreadKey && goalPresentation !== null;
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus({
       connectionError: props.connectionError,
@@ -923,15 +984,7 @@ function ThreadDetailBody(
         },
       };
     }
-    if (props.selectedThread.goal !== null) {
-      const goal = presentProviderGoal(props.selectedThread.goal, false);
-      const goalControls = providerGoalControls({
-        goal: props.selectedThread.goal,
-        driver: props.serverConfig?.providers.find(
-          (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
-        )?.driver,
-        busy: props.activeThreadBusy,
-      });
+    if (goalPresentation !== null) {
       const goalAction = (
         label: string,
         accessibilityLabel: string,
@@ -939,17 +992,27 @@ function ThreadDetailBody(
       ): FloatingStatusAction => ({
         label,
         accessibilityLabel,
-        disabled: !props.canOperateThread || goalCommandPending,
+        disabled: goalActionsDisabled,
         onPress: () => void runGoalCommand(command),
       });
+      const goalActions = [
+        ...(canResumeGoal ? [goalAction("Resume", "Resume goal", "/goal resume")] : []),
+        ...(canClearGoal ? [goalAction("Clear", "Clear goal", "/goal clear")] : []),
+      ];
       return {
         kind: "goal",
-        label: goal.title,
-        accessibilityLabel: `${goal.title}: ${goal.objective}`,
-        actions: [
-          ...(goalControls.canResume ? [goalAction("Resume", "Resume goal", "/goal resume")] : []),
-          ...(goalControls.canClear ? [goalAction("Clear", "Clear goal", "/goal clear")] : []),
-        ],
+        label: goalPresentation.title,
+        usage: goalPresentation.usage,
+        objective: goalPresentation.objective,
+        accessibilityLabel:
+          goalPresentation.usage === null
+            ? `${goalPresentation.title}: ${goalPresentation.objective}`
+            : `${goalPresentation.title}, ${goalPresentation.usage}: ${goalPresentation.objective}`,
+        onPress: () => {
+          Keyboard.dismiss();
+          setGoalSheetThreadKey(selectedThreadKey);
+        },
+        actions: goalActions,
       };
     }
     if (extensionStatus !== null) {
@@ -1001,7 +1064,10 @@ function ThreadDetailBody(
   useEffect(() => {
     if (jumpMessageId === null || jumpMessageLoaded || contentPresentationKind !== "ready") return;
     if (historyForJump?.loading) return;
-    if (!historyForJump?.hasMoreHistory || historyForJump.error !== null) {
+    if (
+      (!historyForJump?.hasMoreHistory && !historyForJump?.hasDeferredTurnWork) ||
+      historyForJump?.error !== null
+    ) {
       finishThreadMessageJump(selectedThreadKey);
       return;
     }
@@ -1009,6 +1075,7 @@ function ThreadDetailBody(
   }, [
     contentPresentationKind,
     historyForJump?.error,
+    historyForJump?.hasDeferredTurnWork,
     historyForJump?.hasMoreHistory,
     historyForJump?.loading,
     jumpMessageId,
@@ -1730,6 +1797,7 @@ function ThreadDetailBody(
                 <McpServerIconsProvider environmentId={props.environmentId}>
                   <ThreadFeed
                     toolCallVisibility={toolCallVisibility}
+                    windowsHost={props.serverConfig?.environment.platform.os === "windows"}
                     environmentId={props.environmentId}
                     threadId={props.selectedThread.id}
                     detailRef={props.selectedThreadDetailRef}
@@ -1756,6 +1824,7 @@ function ThreadDetailBody(
                         : handleEditPendingMessage
                     }
                     contentPresentation={props.contentPresentation}
+                    syncing={props.syncing}
                     threadTitle={props.selectedThread.title}
                     latestRun={props.activityRun}
                     activeWorkStartedAt={props.activeWorkStartedAt}
@@ -1763,6 +1832,8 @@ function ThreadDetailBody(
                     listRef={listRef}
                     freeze={freeze}
                     anchorMessageId={anchorMessageId}
+                    resumePosition={resumePosition}
+                    onListDetached={leaveReadingPosition}
                     jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
                     onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
@@ -1894,6 +1965,10 @@ function ThreadDetailBody(
                     agents={agentsSegment}
                     onOpenAgents={() => {
                       Keyboard.dismiss();
+                      if (props.onOpenAgentsInspector) {
+                        props.onOpenAgentsInspector();
+                        return;
+                      }
                       navigation.navigate("ThreadAgents", {
                         environmentId: props.environmentId,
                         threadId: props.selectedThread.id,
@@ -2137,6 +2212,15 @@ function ThreadDetailBody(
             </Animated.View>
           </ComposerPopoverHost>
         </KeyboardStickyView>
+      ) : null}
+      {goalSheetOpen ? (
+        <ThreadGoalSheet
+          presentation={goalPresentation}
+          actionsDisabled={goalActionsDisabled}
+          onClose={() => setGoalSheetThreadKey(null)}
+          {...(canResumeGoal ? { onResume: () => void runGoalCommand("/goal resume") } : {})}
+          {...(canClearGoal ? { onClear: () => void runGoalCommand("/goal clear") } : {})}
+        />
       ) : null}
     </View>
   );

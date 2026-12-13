@@ -30,13 +30,24 @@ import {
 } from "../ui/menu";
 import { ProjectActionsList } from "./ProjectActionsList";
 import { useProjectScriptSettings } from "./useProjectScriptSettings";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsInertControl,
+  SettingsRow,
+  SettingsSection,
+  useSettingsControlLock,
+} from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
+
+const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
 
 export function ProjectActionsSettings() {
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  const actionsLock = useSettingsControlLock({
+    serverScoped: true,
+    settingKeys: ACTION_SETTING_KEYS,
+  });
   const representativeConfig = target
     ? environments.find((environment) => environment.environmentId === target.environmentId)
         ?.serverConfig
@@ -111,70 +122,63 @@ export function ProjectActionsSettings() {
     }
   };
 
-  return (
-    <SettingsSection id="project-actions" title="Actions">
-      <SettingsRow
-        serverScoped
-        settingKeys={["defaultProjectScripts"]}
-        mixed={mixed}
-        title="Actions"
-        description="Commands that run in this project's checkout or its worktree, with optional shortcuts."
-        onResetOverride={() => void persist(() => null)}
-        control={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {importableScripts.length > 0 ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      id="import-scripts"
-                      size="xs"
-                      variant="ghost"
-                      disabled={saving || !canWriteSettings}
-                      type="button"
-                    />
-                  }
-                >
-                  Import scripts
-                  <ChevronDownIcon className="size-3.5" />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuGroup>
-                    <MenuGroupLabel>Import from cocode.json</MenuGroupLabel>
-                    <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-                      Add actions declared by this checkout without editing them first.
-                    </p>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  {importableScripts.map((fileScript) => (
-                    <MenuItem
-                      key={`${fileScript.name} ${fileScript.command}`}
-                      onClick={() => void importFileScript(fileScript)}
-                    >
-                      <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium">{fileScript.name}</div>
-                        <div className="truncate font-mono text-muted-foreground">
-                          {fileScript.command}
-                        </div>
-                      </div>
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            ) : null}
+  const importMenu =
+    importableScripts.length > 0 ? (
+      <Menu>
+        <MenuTrigger
+          render={
             <Button
+              id="import-scripts"
               size="xs"
-              variant="outline"
-              disabled={saving || !canWriteSettings || targets.length === 0}
-              onClick={() => setRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT })}
+              variant="ghost"
+              disabled={saving || !canWriteSettings}
+              type="button"
+            />
+          }
+        >
+          Import scripts
+          <ChevronDownIcon className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>Import from cocode.json</MenuGroupLabel>
+            <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
+              Add actions declared by this checkout without editing them first.
+            </p>
+          </MenuGroup>
+          <MenuSeparator />
+          {importableScripts.map((fileScript) => (
+            <MenuItem
+              key={`${fileScript.name} ${fileScript.command}`}
+              onClick={() => void importFileScript(fileScript)}
             >
-              <PlusIcon className="size-3.5" />
-              Add action
-            </Button>
-          </div>
-        }
-      />
+              <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{fileScript.name}</div>
+                <div className="truncate font-mono text-muted-foreground">{fileScript.command}</div>
+              </div>
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+  return (
+    <SettingsSection
+      id="project-actions"
+      title={isProjectScope ? "Actions" : "Default actions"}
+      description={
+        isProjectScope
+          ? undefined
+          : "Inherited by every project on this environment unless overridden."
+      }
+      headerAction={
+        importMenu && actionsLock.reason !== undefined ? (
+          <SettingsInertControl reason={actionsLock.reason}>{importMenu}</SettingsInertControl>
+        ) : (
+          importMenu
+        )
+      }
+    >
       {mixed ? (
         <SettingsRow
           title="Different actions across checkouts"
@@ -195,6 +199,34 @@ export function ProjectActionsSettings() {
           className="text-warning"
         />
       ) : null}
+      <SettingsRow
+        serverScoped
+        settingKeys={ACTION_SETTING_KEYS}
+        mixed={mixed}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <PlusIcon className="size-3.5 text-muted-foreground" />
+            Add action
+          </span>
+        }
+        description={
+          isProjectScope
+            ? "Runs in this checkout or its worktree, with an optional shortcut."
+            : "Runs in each project's checkout or worktree, with an optional shortcut."
+        }
+        onResetOverride={() => void persist(() => null)}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={saving || !canWriteSettings || targets.length === 0}
+            onClick={() => setRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT })}
+          >
+            <PlusIcon className="size-3.5" />
+            Add
+          </Button>
+        }
+      />
       {target && (
         <ProjectScriptEditorDialog
           environmentId={target.environmentId}

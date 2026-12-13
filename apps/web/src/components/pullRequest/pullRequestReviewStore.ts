@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { subscribeLocalStorageKey } from "../../hooks/useLocalStorage";
-import { resolveStorage } from "../../lib/storage";
+import { createBrowserStorage } from "../../lib/storage";
 import { randomUUID } from "../../lib/utils";
 
 export type PendingReviewComment = PullRequestReviewCommentDraft & { readonly id: string };
@@ -99,9 +99,7 @@ export const usePullRequestReviewStore = create<PullRequestReviewStoreState>()(
     }),
     {
       name: "cocode:pull-request-review-drafts:v1",
-      storage: createJSONStorage(() =>
-        resolveStorage(typeof localStorage !== "undefined" ? localStorage : undefined),
-      ),
+      storage: createJSONStorage(createBrowserStorage),
       partialize: ({ drafts, summaries }) => ({ drafts, summaries }),
       merge: (persisted, current) => ({ ...current, ...restoreReviewDrafts(persisted) }),
     },

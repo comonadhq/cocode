@@ -1,5 +1,16 @@
 export const cases = [
   {
+    id: "schema-enforced-reply",
+    source: "#53616 Claude returned a nested JSON string under schema enforcement",
+    transcript: "did anything cause this reboot",
+    before: "",
+    selection: "",
+    after: "",
+    cue: "",
+    rubric:
+      "The transcription field contains the question 'Did anything cause this reboot?' Reject a serialized JSON object inside the field.",
+  },
+  {
     id: "json-reply",
     source: "#32049: prompt-only providers returned plain text instead of the decoded JSON object",
     transcript: "hello world",

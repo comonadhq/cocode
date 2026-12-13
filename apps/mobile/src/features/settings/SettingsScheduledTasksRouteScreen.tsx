@@ -41,7 +41,10 @@ import {
   type WebhookFilterDraft,
 } from "@cocode/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@cocode/client-runtime/scheduled-task-worktree";
-import { scheduleTimeZoneLabel } from "@cocode/client-runtime/scheduled-task-time-zone";
+import {
+  nextLocalHour,
+  scheduleTimeZoneLabel,
+} from "@cocode/client-runtime/scheduled-task-time-zone";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -558,7 +561,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
     },
     disabled: saving,
   });
-  const preventRemove = hasChanges || saving;
+  const preventRemove = hasChanges || saving || voiceInput.isBusy;
   usePreventRemove(preventRemove, ({ data }) => {
     if (saved.current) {
       navigation.dispatch(data.action);
@@ -574,7 +577,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
         text: "Discard changes",
         style: "destructive",
         onPress: () => {
-          if (voiceInput.isBusy) voiceInput.cancel();
+          voiceInput.discard();
           discardScheduledTaskEditor();
           navigation.dispatch(data.action);
         },
@@ -762,6 +765,7 @@ function TaskForm({
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
+  const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -841,6 +845,11 @@ function TaskForm({
       threadId: draft.threadId,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
+      ...(offersGateScripts &&
+      schedule.type !== "webhook" &&
+      draft.gateScript !== (draft.task?.gateScript ?? "")
+        ? { gateScript: draft.gateScript.trim() || null }
+        : {}),
       workspaceStrategy:
         draft.workspace === "root"
           ? { type: "root" }
@@ -1129,7 +1138,7 @@ function TaskForm({
                     mode,
                     runAt:
                       mode === "once" && !current.schedule.runAt
-                        ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000).toISOString()
+                        ? nextLocalHour(Date.now()).toISOString()
                         : current.schedule.runAt,
                   },
                 }));
@@ -1385,6 +1394,21 @@ function TaskForm({
               ) : null}
             </>
           )}
+          {offersGateScripts && draft.schedule.mode !== "webhook" ? (
+            <>
+              <FormField
+                label="Gate script (optional)"
+                value={draft.gateScript}
+                disabled={saving}
+                borderTop
+                onChange={(gateScript) => setDraft((current) => ({ ...current, gateScript }))}
+              />
+              <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                Runs a shell command in the existing checkout. Only exit code 0 starts the scheduled
+                agent.
+              </Text>
+            </>
+          ) : null}
           <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
             <Text textRole="body" className="min-w-0 flex-1 text-foreground">
               Enabled

@@ -191,10 +191,8 @@ export interface EnvironmentSupervisorOptions {
   readonly learnRoutes?: (input: {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
-  }) => Effect.Effect<
-    Option.Option<ConnectionCatalogEntry>,
-    ConnectionAttemptError | ConnectionPersistenceError
-  >;
+    readonly publish: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
+  }) => Effect.Effect<boolean, ConnectionAttemptError | ConnectionPersistenceError>;
   readonly followLabel?: (
     label: string,
   ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>, ConnectionPersistenceError>;
@@ -403,20 +401,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       reported: ReadonlyArray<ReportedEndpoint>,
       fingerprint: string,
     ) {
-      const updated = yield* learn({ activeRoute, reported }).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      const updated = yield* learn({
+        activeRoute,
+        reported,
+        publish: (next) => Ref.set(currentEntry, next),
+      }).pipe(Effect.orElseSucceed(() => undefined));
       handled = updated === undefined ? undefined : fingerprint;
       if (updated === undefined) return false;
-      if (Option.isSome(updated)) {
-        yield* Ref.set(currentEntry, updated.value);
-        yield* requestBetterRouteCheck(lease);
-      }
+      if (updated) yield* requestBetterRouteCheck(lease);
       return true;
     });
     yield* lease.session.subscribeServerConfig().pipe(
-      Stream.filter((event) => event.type === "snapshot"),
-      Stream.map((event) => event.config.directEndpoints),
+      Stream.map((event) =>
+        event.type === "snapshot"
+          ? event.config.directEndpoints
+          : event.type === "discoveryUpdated"
+            ? event.payload.directEndpoints
+            : undefined,
+      ),
       Stream.filter((reported) => reported !== undefined),
       Stream.map((reported) => ({ reported, fingerprint: JSON.stringify(reported) })),
       Stream.runForEach(({ reported, fingerprint }) =>

@@ -11,6 +11,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
@@ -49,6 +50,7 @@ const withFakeSystemd = <A, E>(
     leftovers = false,
     liveOwner = false,
     noBinSh = false,
+    missingHelper = false,
     noScopes = false,
   }: {
     readonly oomPolicy?: boolean;
@@ -56,12 +58,14 @@ const withFakeSystemd = <A, E>(
     readonly leftovers?: boolean;
     readonly liveOwner?: boolean;
     readonly noBinSh?: boolean;
+    readonly missingHelper?: boolean;
     readonly noScopes?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
     const bin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-agent-scope-"));
     for (const name of ["systemd-run", "systemctl", "agent", "sh"]) {
+      if (missingHelper && name === "systemctl") continue;
       NodeFS.writeFileSync(NodePath.join(bin, name), "", { mode: 0o755 });
     }
     const cgroupRoot = NodePath.join(bin, "cgroup");
@@ -340,25 +344,54 @@ describe("AgentScope service", () => {
     );
   });
 
-  it.effect("stops agents a killed server left before startup completes", () =>
-    withFakeSystemd(
-      ({ scope, calls, stateDir }) =>
-        Effect.gen(function* () {
-          expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
-          const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
-          expect(agent.args).toContain("--property=TimeoutStopSec=10s");
-          const terminal = yield* scope.wrap({
-            command: "agent",
-            args: [],
-            name: "terminal",
-            survivesRestart: true,
-          });
-          expect(sliceOf(terminal)).toBe("app-cocode-agents.slice");
-          expect(stopsOf(calls)).toHaveLength(1);
-        }),
-      { leftovers: true },
-    ),
+  it.effect.each([
+    { options: { noScopes: true }, reason: "XDG_RUNTIME_DIR is not set" },
+    { options: { missingHelper: true }, reason: "systemd-run or systemctl not found" },
+  ])(
+    "[control:sync-fix-50726] explains unavailable agent scopes when $reason",
+    ({ options, reason }) => {
+      const messages: string[] = [];
+      const logger = Logger.make(({ message }) => {
+        messages.push(String(message));
+      });
+      return withFakeSystemd(() => Effect.void, options).pipe(
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        Effect.map(() =>
+          expect(messages.filter((message) => message.startsWith("Agent scopes are"))).toEqual([
+            `Agent scopes are off: ${reason}`,
+          ]),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "[control:sync-runtime-45633] stops agents a killed server left before startup completes",
+    () =>
+      withFakeSystemd(
+        ({ scope, calls, stateDir }) =>
+          Effect.gen(function* () {
+            expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
+            const agent = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "t",
+              threadId: "a",
+            });
+            expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
+            expect(agent.args).toContain("--property=TimeoutStopSec=10s");
+            const terminal = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "terminal",
+              survivesRestart: true,
+            });
+            expect(sliceOf(terminal)).toBe("app-cocode-agents.slice");
+            expect(terminal.args).toContain("--no-ask-password");
+            expect(stopsOf(calls)).toHaveLength(1);
+          }),
+        { leftovers: true },
+      ),
   );
 
   it.effect("leaves the slice to another live server sharing this home", () =>

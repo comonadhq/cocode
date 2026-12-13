@@ -1,3 +1,4 @@
+import { countProjectMonogramGraphemes } from "@cocode/shared/projectMonogram";
 import type { ProjectIconColor } from "@cocode/contracts";
 import { projectIconColorClassName } from "../projectIconColors";
 import { cn } from "~/lib/utils";
@@ -37,7 +38,7 @@ export function ProjectMonogram({
           className="font-mono"
           fontSize="8.25"
           fontWeight="700"
-          textLength={Array.from(monogramSegmenter.segment(text)).length === 1 ? 6 : 12}
+          textLength={countProjectMonogramGraphemes(text, monogramSegmenter) === 1 ? 6 : 12}
           lengthAdjust="spacingAndGlyphs"
           textRendering="geometricPrecision"
         >

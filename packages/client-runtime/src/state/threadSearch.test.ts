@@ -16,10 +16,36 @@ import {
   makeThreadSearchKey,
   threadSearchMatchKey,
   threadSearchSubject,
+  threadTitleMatchesQuery,
 } from "./threadSearch.ts";
 
 const envA = EnvironmentId.make("env-a");
 const envB = EnvironmentId.make("env-b");
+
+it("[control:sync-fix-50683] matches destination titles without accents in either the title or query", () => {
+  expect(threadTitleMatchesQuery("Résumé draft", "resume")).toBe(true);
+  expect(threadTitleMatchesQuery("Resume draft", " RÉSUMÉ ")).toBe(true);
+  expect(threadTitleMatchesQuery("Cafe\u0301 menu", "café")).toBe(true);
+  expect(threadTitleMatchesQuery("İstanbul trip", "istanbul")).toBe(true);
+  expect(threadTitleMatchesQuery("Anything", "")).toBe(true);
+  expect(threadTitleMatchesQuery("Résumé draft", "invoice")).toBe(false);
+});
+
+it("[control:sync-fix-51469] searches for the words inside paired destination quotes", () => {
+  expect(threadTitleMatchesQuery("Fix sidebar layout", ' "fix sidebar" ')).toBe(true);
+  expect(threadTitleMatchesQuery("Résumé draft", "“resume draft”")).toBe(true);
+  expect(threadTitleMatchesQuery("Fix the sidebar", '"fix sidebar"')).toBe(false);
+});
+
+it("[control:sync-fix-53452] finds every destination word in any order but keeps quoted words together", () => {
+  const title = "Fix mobile sidebar scroll";
+  expect(threadTitleMatchesQuery(title, "fix scroll")).toBe(true);
+  expect(threadTitleMatchesQuery(title, "sidebar  fix")).toBe(true);
+  expect(threadTitleMatchesQuery(title, '"mobile  sidebar"')).toBe(true);
+  expect(threadTitleMatchesQuery(title, '"fix scroll"')).toBe(false);
+  expect(threadTitleMatchesQuery(title, "fix invoice")).toBe(false);
+  expect(threadTitleMatchesQuery("Julius’s PR", "julius's")).toBe(true);
+});
 
 it("merges successful environments, and reports a failure only when none answered", () => {
   const result: OrchestrationSearchThreadsResult = {

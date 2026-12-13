@@ -237,10 +237,7 @@ export interface EventSinkV2Shape {
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
-    readonly cancelUnsettledEffects?: {
-      readonly effectTypes: ReadonlyArray<EffectOutbox.OrchestrationEffectRequestV2["type"]>;
-      readonly reason: string;
-    };
+    readonly cancelUnsettledEffects?: EffectOutbox.EffectCancellation;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
   }) => Effect.Effect<
@@ -452,7 +449,8 @@ const layerBase: Layer.Layer<
         const requests = new Map<string, OrchestrationV2RuntimeRequest | undefined>();
         const staleRequests = new Set<string>();
         const staleNodes = new Set<string>();
-        for (const event of events) {
+        let restored: OrchestrationV2DomainEvent[] | undefined;
+        for (const [index, event] of events.entries()) {
           const requestId =
             event.type === "runtime-request.updated"
               ? event.payload.id
@@ -481,6 +479,48 @@ const layerBase: Layer.Layer<
             );
           }
           const current = requests.get(key);
+          if (
+            current?.kind === "user_input" &&
+            current.status === "resolved" &&
+            current.answers !== undefined &&
+            runtimeRequestDelivery(current) === "provider_callback"
+          ) {
+            if (
+              event.type === "runtime-request.updated" &&
+              event.payload.kind === "user_input" &&
+              event.payload.status === "resolved" &&
+              event.payload.nodeId === current.nodeId &&
+              event.payload.answers === undefined
+            ) {
+              restored ??= [...events];
+              restored[index] = {
+                ...event,
+                payload: { ...event.payload, answers: current.answers },
+              };
+            }
+            if (
+              event.type === "turn-item.updated" &&
+              event.payload.type === "user_input_request" &&
+              event.payload.status === "completed" &&
+              event.payload.questionAnswer === undefined
+            ) {
+              const stored = yield* projectionStore.getTurnItem({
+                threadId: event.threadId,
+                itemId: event.payload.id,
+              });
+              if (
+                stored?.type === "user_input_request" &&
+                stored.questionAnswer?.requestId === event.payload.requestId
+              ) {
+                restored ??= [...events];
+                restored[index] = {
+                  ...event,
+                  payload: { ...event.payload, questionAnswer: stored.questionAnswer },
+                };
+              }
+            }
+            continue;
+          }
           const questionnaire =
             current === undefined
               ? event.type === "runtime-request.updated" &&
@@ -501,7 +541,9 @@ const layerBase: Layer.Layer<
             return yield* new QuestionnaireResponseConflict({ requestId });
           }
         }
-        return events.filter((event) => {
+        const normalized = restored ?? events;
+        if (staleRequests.size === 0) return normalized;
+        return normalized.filter((event) => {
           switch (event.type) {
             case "runtime-request.updated":
               return !staleRequests.has(`${event.threadId}:${event.payload.id}`);
@@ -1024,20 +1066,26 @@ const layerBase: Layer.Layer<
       },
     );
 
-    const existingCommandResult =
-      /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (commandId: CommandId) {
-        const existing = yield* commandReceipts.getByCommandId(commandId);
-        if (Option.isNone(existing)) {
-          return yield* new EventSinkWriteError({
-            commandId,
-            eventCount: 0,
-            cause: "Conflicting receipt is not a thread command receipt.",
-          });
+    const existingThreadReceipt = Effect.fn("orchestrationV2.EventSink.existingThreadReceipt")(
+      function* (commandId: CommandId) {
+        const receipt = yield* commandReceipts.getByCommandId(commandId);
+        if (Option.isSome(receipt)) return receipt.value;
+        if (Option.isSome(yield* commandReceipts.getProjectByCommandId(commandId))) {
+          return yield* Effect.fail(`Command ${commandId} was already used by a project command.`);
         }
-        const storedEvents = yield* readBoundedCommandEvents(existing.value);
-        return { receipt: existing.value, storedEvents };
-      });
+        return yield* Effect.fail(
+          `Command receipt ${commandId} disappeared during its transaction.`,
+        );
+      },
+    );
+
+    const existingCommandResult = Effect.fn("orchestrationV2.EventSink.existingCommandResult")(
+      function* (commandId: CommandId) {
+        const receipt = yield* existingThreadReceipt(commandId);
+        const storedEvents = yield* readBoundedCommandEvents(receipt);
+        return { receipt, storedEvents };
+      },
+    );
 
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
@@ -1135,6 +1183,13 @@ const layerBase: Layer.Layer<
             );
           }
           const outcomes = yield* applyStoredEvents(storedEvents);
+          const cancelledEffectIds =
+            input.cancelUnsettledEffects === undefined
+              ? []
+              : yield* effectOutbox.cancelUnsettled({
+                  threadId: input.threadId,
+                  ...input.cancelUnsettledEffects,
+                });
           yield* effectOutbox.enqueue(input.effects);
           const receipt: CommandReceiptStore.CommandReceiptV2 = {
             commandId: input.commandId,
@@ -1147,13 +1202,6 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
-          const cancelledEffectIds =
-            input.cancelUnsettledEffects === undefined
-              ? []
-              : yield* effectOutbox.cancelUnsettled({
-                  threadId: input.threadId,
-                  ...input.cancelUnsettledEffects,
-                });
           return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
         }),
         (result) =>
@@ -1223,8 +1271,7 @@ const layerBase: Layer.Layer<
           if (inserted) {
             return receipt;
           }
-          const existing = yield* commandReceipts.getByCommandId(input.commandId);
-          return Option.getOrElse(existing, () => receipt);
+          return yield* existingThreadReceipt(input.commandId);
         }),
       );
     });

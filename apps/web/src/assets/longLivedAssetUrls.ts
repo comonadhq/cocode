@@ -5,8 +5,7 @@ import {
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
 } from "@cocode/client-runtime/state/assets";
-import { AssetResource, type AssetCreateUrlResult, EnvironmentId } from "@cocode/contracts";
-import * as Schema from "effect/Schema";
+import type { AssetCreateUrlResult, AssetResource, EnvironmentId } from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { assetEnvironment } from "~/state/assets";
@@ -17,8 +16,6 @@ type AssetUrlTarget = {
   readonly environmentId: EnvironmentId;
   readonly input: { readonly resource: AssetResource };
 };
-
-const decodeAssetUrlKey = Schema.decodeUnknownSync(Schema.Tuple([EnvironmentId, AssetResource]));
 
 /**
  * Asset URLs for documents that cannot report a failed load, such as frames. A
@@ -32,9 +29,8 @@ export function makeLongLivedAssetUrlFamily(
   options: { readonly minLifeMs: number; readonly now?: () => number },
 ) {
   const now = options.now ?? Date.now;
-  const family = Atom.family((key: string) => {
-    const [environmentId, resource] = decodeAssetUrlKey(JSON.parse(key));
-    const query = createUrl({ environmentId, input: { resource } });
+  return Atom.family((target: AssetUrlTarget) => {
+    const query = createUrl(target);
     return Atom.transform(
       query,
       (get) => {
@@ -59,8 +55,6 @@ export function makeLongLivedAssetUrlFamily(
       // Each mount gets its own node, so a later mount may mint again.
     ).pipe(Atom.setIdleTTL(0));
   });
-  return (target: AssetUrlTarget) =>
-    family(JSON.stringify([target.environmentId, target.input.resource]));
 }
 
 const longLivedAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createUrl, {

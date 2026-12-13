@@ -23,6 +23,8 @@ import {
   type AuthWebSocketTicketUse,
   DpopFailureReason,
   type DpopFailureReason as DpopFailureReasonType,
+  EnvironmentAuthCredentialFailureReason,
+  type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
   mcpClientScopes,
 } from "@cocode/contracts";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
@@ -405,6 +407,7 @@ export class ServerAuthInvalidCredentialError extends Schema.TaggedError<ServerA
   "ServerAuthInvalidCredentialError",
   {
     diagnostic: Schema.optional(Schema.String),
+    credentialFailureReason: Schema.optionalKey(EnvironmentAuthCredentialFailureReason),
     dpopFailureReason: Schema.optionalKey(DpopFailureReason),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -424,6 +427,11 @@ export const serverAuthCredentialReason = (
   error: ServerAuthCredentialError,
 ): "missing_credential" | "invalid_credential" =>
   error._tag === "ServerAuthMissingCredentialError" ? "missing_credential" : "invalid_credential";
+
+export const serverAuthCredentialFailureReason = (
+  error: ServerAuthCredentialError,
+): EnvironmentAuthCredentialFailureReasonType | undefined =>
+  error._tag === "ServerAuthInvalidCredentialError" ? error.credentialFailureReason : undefined;
 
 export const serverAuthDpopFailureReason = (
   error: ServerAuthCredentialError,
@@ -579,8 +587,16 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly issueDirectPairingCredential: (
+      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint" | "expiresAt">,
+    ) => Effect.Effect<
+      AuthPairingCredentialResult,
+      | ServerAuthInternalError
+      | ServerAuthInvalidCredentialError
+      | ManagedLimits.ManagedPolicyRefusedError
+    >;
     readonly issuePairingCredential: (
-      input?: AuthCreatePairingCredentialInput,
+      input?: Exclude<AuthCreatePairingCredentialInput, { bindToSessionKey: true }>,
     ) => Effect.Effect<
       AuthPairingCredentialResult,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -705,10 +721,28 @@ const rejectMcpClientAudience = <S extends { readonly subject: string }>(session
       ).pipe(Effect.tap(() => Effect.logWarning("Rejected an MCP client session outside /mcp.")))
     : Effect.succeed(session);
 
-const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) =>
-  SessionStore.isSessionCredentialInvalidError(cause)
-    ? new ServerAuthInvalidCredentialError({ cause })
-    : new ServerAuthSessionCredentialValidationError({ cause });
+const sessionCredentialFailureReason = (
+  cause: SessionStore.SessionCredentialInvalidError,
+): EnvironmentAuthCredentialFailureReasonType | undefined => {
+  if (cause._tag === "SessionTokenRevokedError" || cause._tag === "WebSocketSessionRevokedError") {
+    return "session_revoked";
+  }
+  if (cause._tag === "SessionTokenExpiredError" || cause._tag === "WebSocketSessionExpiredError") {
+    return "session_expired";
+  }
+  return undefined;
+};
+
+const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) => {
+  if (!SessionStore.isSessionCredentialInvalidError(cause)) {
+    return new ServerAuthSessionCredentialValidationError({ cause });
+  }
+  const credentialFailureReason = sessionCredentialFailureReason(cause);
+  return new ServerAuthInvalidCredentialError({
+    ...(credentialFailureReason === undefined ? {} : { credentialFailureReason }),
+    cause,
+  });
+};
 
 export const mapSessionVerificationErrors = <A, R>(
   effect: Effect.Effect<A, SessionStore.SessionCredentialError, R>,
@@ -948,6 +982,7 @@ export const make = Effect.gen(function* () {
           : Effect.fail(
               new ServerAuthInvalidCredentialError({
                 diagnostic: "All other sessions were revoked before this one was issued.",
+                credentialFailureReason: "session_revoked",
               }),
             ),
       ),
@@ -1281,6 +1316,7 @@ export const make = Effect.gen(function* () {
 
   const revokePairingLink: EnvironmentAuth["Service"]["revokePairingLink"] = (id) =>
     bootstrapCredentials.revoke(id).pipe(
+      connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
@@ -1465,6 +1501,37 @@ export const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
+
+  const issueDirectPairingCredential: EnvironmentAuth["Service"]["issueDirectPairingCredential"] =
+    Effect.fn("EnvironmentAuth.issueDirectPairingCredential")(function* (session) {
+      if (!ManagedLimits.allowsConnect(managedPolicy)) {
+        return yield* ManagedLimits.refuseConnect(managedPolicy);
+      }
+      const access = yield* sessionAccessOf(session.sessionId);
+      const key = session.proofKeyThumbprint;
+      if (
+        key === undefined ||
+        access?.subject !== CLOUD_CONNECT_SUBJECT ||
+        access.proofKeyThumbprint !== key ||
+        (session.expiresAt !== undefined &&
+          session.expiresAt.epochMilliseconds <= (yield* DateTime.now).epochMilliseconds) ||
+        !(yield* bootstrapCredentials
+          .isConnectDeviceTrusted(key)
+          .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))))
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "Direct pairing requires a trusted CoCode Connect device.",
+        });
+      }
+      return toPairingCredential(
+        yield* createPairingLink({
+          subject: PAIRING_LINK_SUBJECT,
+          scopes: AuthStandardClientScopes,
+          proofKeyThumbprint: key,
+          ttl: CONNECT_CREDENTIAL_TTL,
+        }),
+      );
+    }, connectTrustLock.withPermits(1));
 
   const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
     "EnvironmentAuth.issuePairingCredential",
@@ -1773,6 +1840,7 @@ export const make = Effect.gen(function* () {
     connectDevicesShowingCode,
     listConnectDevices,
     revokeConnectDevice,
+    issueDirectPairingCredential,
     issuePairingCredential,
     issueStartupPairingCredential,
     listPairingLinks,

@@ -14,6 +14,7 @@ Run your existing [Pi](https://pi.dev) (**0.84.3+**, Node.js **22.19+**) install
 ## Features and extensions
 
 - **Models, thinking & speed**: Discovers Pi models, thinking levels, and `serviceTiers` (exposed as a speed picker).
+- On Anthropic's Messages API, you can select **Fast** for Claude Fable 5.2, Mythos 5.2, and Opus 5.5 without a custom model definition. If a Pi extension lists speed options, that list takes precedence. Select **Standard** to use the provider's default.
 - **Native sessions**: Resume, rollback, and same-instance forks use Pi's native session files; switching providers uses a [portable handoff](./portable-handoffs.md).
 - **Skills & extensions**: Pi user and trusted project skills appear in `$`. Extension `select`, `confirm`, `input`, and `editor` dialogs render in the composer, notifications appear in the activity log, and status text appears near the composer.
 - **Subagents**: CoCode's `delegate_task` creates full child threads; Pi's example `subagent` extension also displays task progress/results (read-only).

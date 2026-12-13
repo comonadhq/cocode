@@ -35,12 +35,50 @@ export function isChunkLoadError(error: unknown): boolean {
 
 export const chunkLoadState = { reloadScheduled: false };
 
+let pendingSpeculativePreloads = 0;
+const speculativePreloadErrors = new WeakSet<object>();
+const requiredChunkLoadErrors = new WeakSet<object>();
+
+export function preloadChunk(load: () => Promise<unknown>): void {
+  pendingSpeculativePreloads += 1;
+  async function warm() {
+    try {
+      await load();
+    } catch (error) {
+      if (typeof error === "object" && error !== null) speculativePreloadErrors.add(error);
+    } finally {
+      pendingSpeculativePreloads -= 1;
+    }
+  }
+  void warm();
+}
+
+export async function trackRequiredChunkLoad<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) requiredChunkLoadErrors.add(error);
+    throw error;
+  }
+}
+
+function scheduleChunkReload(): boolean {
+  if (!reloadOnceForChunkLoadError()) return false;
+  chunkLoadState.reloadScheduled = true;
+  return true;
+}
+
 // Registered from the entry before main loads, so main-chunk and route-chunk failures share one decision.
 export function handleChunkLoadErrors() {
   window.addEventListener("vite:preloadError", (event) => {
-    if (reloadOnceForChunkLoadError()) {
-      chunkLoadState.reloadScheduled = true;
-      event.preventDefault();
+    const payload = "payload" in event ? event.payload : undefined;
+    if (pendingSpeculativePreloads > 0 && typeof payload === "object" && payload !== null) {
+      setTimeout(() => {
+        if (speculativePreloadErrors.has(payload) && !requiredChunkLoadErrors.has(payload)) return;
+        scheduleChunkReload();
+      }, 0);
+      return;
     }
+    if (scheduleChunkReload()) event.preventDefault();
   });
 }

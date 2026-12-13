@@ -86,7 +86,13 @@ describe("reviewPositionInPatch", () => {
     ["a renamed file addressed by its old path", "src/old.ts", 2, "old", null],
     ["a line outside every hunk", "src/a.ts", 30, "new", null],
     ["a line of a file the patch lacks", "src/b.ts", 11, "new", null],
-  ] as const)("places %s", (_name, path, line, side, expected) => {
-    expect(reviewPositionInPatch(patch, path, line, side)).toStrictEqual(expected);
-  });
+  ] as const)(
+    "[control:sync-patch-53062-efb40c] places %s",
+    (_name, path, line, side, expected) => {
+      expect(reviewPositionInPatch(patch, path, line, side)).toStrictEqual(expected);
+      expect(reviewPositionInPatch(patch.replaceAll("\n", "\r\n"), path, line, side)).toStrictEqual(
+        expected,
+      );
+    },
+  );
 });

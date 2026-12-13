@@ -1,6 +1,7 @@
 import { ProjectId, type ThreadPullRequestLink } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { linkedPullRequestMenuSubtitle } from "../features/threads/ThreadGitControls.logic";
 import { resolveThreadPrSource } from "./thread-pr-presentation";
 
 function linkedPr(
@@ -54,4 +55,17 @@ describe("resolveThreadPrSource compatibility", () => {
       ),
     ).toEqual({ linkedPresentation: null, pullRequestRef: branchRef });
   });
+});
+
+it("[control:sync-fix-49809-mobile] includes host state in the menu and bounds long subtitles", () => {
+  const entry = linkedPr(42);
+  expect(linkedPullRequestMenuSubtitle(entry)).toBe("Open · Change 42");
+  expect(linkedPullRequestMenuSubtitle(linkedPr(43, { snapshot: null }))).toBe(
+    "Waiting for host state",
+  );
+  if (!entry.snapshot) throw new Error("Missing snapshot");
+  const title = "a".repeat(35) + "👩‍💻";
+  expect(
+    linkedPullRequestMenuSubtitle(linkedPr(44, { snapshot: { ...entry.snapshot, title } })),
+  ).toBe(`Open · ${"a".repeat(35)}…`);
 });

@@ -1,5 +1,7 @@
 import { normalizeSearchQuery, scoreQueryMatch } from "@cocode/shared/searchRanking";
 
+const normalizeModelSearchText = (value: string) => normalizeSearchQuery(value).normalize("NFC");
+
 export type ModelPickerSearchableModel = {
   driverKind: string;
   providerDisplayName: string;
@@ -15,13 +17,13 @@ const MODEL_PICKER_EXACT_NAME_SCORE = -1000;
 
 function getModelPickerSearchFields(model: ModelPickerSearchableModel): string[] {
   return [
-    normalizeSearchQuery(model.name),
-    ...(model.shortName ? [normalizeSearchQuery(model.shortName)] : []),
-    ...(model.subProvider ? [normalizeSearchQuery(model.subProvider)] : []),
-    normalizeSearchQuery(model.driverKind),
-    normalizeSearchQuery(model.providerDisplayName),
+    normalizeModelSearchText(model.name),
+    normalizeModelSearchText(model.shortName ?? ""),
+    normalizeModelSearchText(model.subProvider ?? ""),
+    normalizeModelSearchText(model.driverKind),
+    normalizeModelSearchText(model.providerDisplayName),
     buildModelPickerSearchText(model),
-    ...(model.slug ? [normalizeSearchQuery(model.slug)] : []),
+    normalizeModelSearchText(model.slug ?? ""),
   ];
 }
 
@@ -43,11 +45,11 @@ function scoreModelPickerSearchToken(
 }
 
 function normalizeModelName(name: string): string {
-  return normalizeSearchQuery(name).replace(/\s+/gu, " ");
+  return normalizeModelSearchText(name).replace(/\s+/gu, " ");
 }
 
 function buildModelPickerSearchText(model: ModelPickerSearchableModel): string {
-  return normalizeSearchQuery(
+  return normalizeModelSearchText(
     [model.name, model.shortName, model.subProvider, model.driverKind, model.providerDisplayName]
       .filter((value): value is string => typeof value === "string" && value.length > 0)
       .join(" "),
@@ -58,7 +60,7 @@ export function scoreModelPickerSearch(
   model: ModelPickerSearchableModel,
   query: string,
 ): number | null {
-  const tokens = normalizeSearchQuery(query)
+  const tokens = normalizeModelSearchText(query)
     .split(/\s+/u)
     .filter((token) => token.length > 0);
 
@@ -79,8 +81,9 @@ export function scoreModelPickerSearch(
 
   for (const token of tokens) {
     const tokenScores: Array<number> = [];
-    for (let index = 0; index < fields.length; index += 1) {
-      const fieldScore = scoreModelPickerSearchToken(fields[index]!, token, index * 10);
+    for (const [index, field] of fields.entries()) {
+      if (!field) continue;
+      const fieldScore = scoreModelPickerSearchToken(field, token, index * 10);
       if (fieldScore !== null) {
         tokenScores.push(fieldScore);
       }

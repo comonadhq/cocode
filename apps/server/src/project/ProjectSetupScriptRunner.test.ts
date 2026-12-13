@@ -171,6 +171,17 @@ describe("ProjectSetupScriptRunner", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-50904-shell] clips terminal lines before the first incomplete flag",
+    () =>
+      Effect.gen(function* () {
+        const { outputLines, emit } = yield* setup();
+        const prefix = "x".repeat(398);
+        yield* emit({ ...event, type: "output", data: prefix + "🇬🇧!\r\n" });
+        expect(yield* Queue.takeAll(outputLines)).toEqual([prefix]);
+      }),
+  );
+
   it.effect("replaces a surviving setup shell and types only once the line editor starts", () =>
     Effect.gen(function* () {
       const { result, completion, openedSessions, writes, outputLines, emit } = yield* setup({
@@ -200,6 +211,18 @@ describe("ProjectSetupScriptRunner", () => {
       yield* emit({ ...event, type: "output", data: `${sentinel}0\r\n% ` });
       expect(yield* completion).toMatchObject({ exitCode: 0 });
     }),
+  );
+
+  it.effect(
+    "[control:sync-setup-paste-53951] pastes a one-line command so line-editor plugins cannot edit it",
+    () =>
+      Effect.gen(function* () {
+        const { writes, emit } = yield* setup({ command: "skillshare sync -p" });
+        yield* emit({ ...event, type: "output", data: "% \x1b[?2004h" });
+        const submitted = yield* Queue.take(writes);
+        expect(submitted).toContain("skillshare sync -p");
+        expect(submitted.startsWith("\x1b[200~")).toBe(true);
+      }),
   );
 
   it.effect("skips the setup command if permission changes while the shell starts", () =>

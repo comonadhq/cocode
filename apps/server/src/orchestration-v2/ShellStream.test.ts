@@ -5,7 +5,7 @@ import type {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
-import { ProjectId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
+import { EventId, NodeId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,6 +26,7 @@ import {
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
+  shellStreamItemsFromResumeSnapshot,
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
   toShellApplicationEvent,
@@ -43,7 +44,7 @@ describe("subagent shell events", () => {
   const stored = (threadId: string, type: string, itemType = "command_execution") =>
     ({ event: { threadId, type, payload: { type: itemType } } }) as ApplicationStoredEvent;
 
-  it("keeps regular threads and subagent state changes while omitting subagent transcript updates", () => {
+  it("[control:sync-fix-53965-shell] publishes subagent activity and omits transcript updates", () => {
     const subagents = new Set(["child"]);
     expect(
       shouldPublishShellApplicationEvent(stored("parent", "turn-item.updated"), subagents),
@@ -60,6 +61,42 @@ describe("subagent shell events", () => {
       ).toBe(true);
     }
     expect(shouldPublishShellApplicationEvent(stored("child", "node.updated"), subagents)).toBe(
+      false,
+    );
+    const rootTurn = (runId: RunId | null): ApplicationStoredEvent => {
+      const threadId = ThreadId.make("child");
+      const nodeId = NodeId.make("node:child");
+      const now = DateTime.makeUnsafe(0);
+      return {
+        sequence: 1,
+        commandId: null,
+        event: {
+          id: EventId.make("event:child"),
+          threadId,
+          type: "node.updated",
+          occurredAt: now,
+          payload: {
+            id: nodeId,
+            threadId,
+            runId,
+            kind: "root_turn",
+            parentNodeId: null,
+            rootNodeId: nodeId,
+            status: "running",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: null,
+            checkpointScopeId: null,
+            startedAt: now,
+            completedAt: null,
+          },
+        },
+      };
+    };
+    expect(shouldPublishShellApplicationEvent(rootTurn(null), subagents)).toBe(true);
+    expect(shouldPublishShellApplicationEvent(rootTurn(RunId.make("run:child")), subagents)).toBe(
       false,
     );
     expect(
@@ -557,6 +594,39 @@ describe("dedupeShellEnrichment", () => {
     snapshot: { ...emptyShellSnapshot, projects: [project] },
   };
   const marked = { ...initial, resolvedRepositoryIdentityRoots: [project.workspaceRoot] };
+
+  it("[control:sync-cost-48467-d15339] sends resolved identities once on open and still confirms cleared identities and resumes", () => {
+    const resolved = {
+      ...project,
+      id: ProjectId.make("project-b"),
+      workspaceRoot: "/workspace/b",
+      repositoryIdentity: {
+        canonicalKey: "github.com/test/repo",
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "origin",
+          remoteUrl: "https://github.com/test/repo.git",
+        },
+      },
+    };
+    const snapshot = { ...emptyShellSnapshot, projects: [project, resolved] };
+    const input = { snapshot, resolvedRepositoryIdentityRoots: [resolved.workspaceRoot] };
+    const authoritative = { kind: "snapshot", snapshot };
+    expect(shellStreamItemsFromInitialSnapshot(input)).toEqual([authoritative]);
+    expect(
+      shellStreamItemsFromInitialSnapshot({
+        snapshot,
+        resolvedRepositoryIdentityRoots: [project.workspaceRoot, resolved.workspaceRoot],
+      }),
+    ).toEqual([authoritative, marked]);
+    expect(shellStreamItemsFromResumeSnapshot(input)).toEqual([
+      {
+        kind: "snapshot",
+        snapshot: { ...emptyShellSnapshot, projects: [resolved] },
+        resolvedRepositoryIdentityRoots: [resolved.workspaceRoot],
+      },
+    ]);
+  });
 
   it.effect(
     "keeps initial/resume resolution and real changes but drops sequence-only repeats",

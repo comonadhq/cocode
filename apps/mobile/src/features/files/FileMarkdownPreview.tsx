@@ -97,6 +97,7 @@ export function FileMarkdownPreview(props: {
   readonly threadId: ThreadId | null;
   readonly onRefresh?: () => Promise<void> | void;
 }) {
+  const { mathRenderingEnabled } = useAppearancePreferences();
   const navigation = useNavigation();
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [expandedFile, setExpandedFile] = useState<FilePreviewSource | null>(null);
@@ -269,7 +270,9 @@ export function FileMarkdownPreview(props: {
   const markdown = maskMarkdownFrontmatter(props.markdown);
 
   // Only chunks near the viewport mount, so only they pay for the JS rewrites and native parse.
-  const { chunks, definitions } = splitMarkdown(markdown);
+  const { chunks, definitions } = splitMarkdown(markdown, undefined, {
+    math: mathRenderingEnabled,
+  });
   if (chunks.some((chunk) => chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)) {
     return (
       <SourceFileSurface

@@ -18,6 +18,10 @@ import {
 } from "../core/report.ts";
 import { CallSite, TraceStep } from "./trace.ts";
 
+const SCROLL_TOLERANCE_PX = 24;
+export const isCompleteScroll = (travelled: number, requested: number): boolean =>
+  Math.abs(travelled - requested) <= SCROLL_TOLERANCE_PX;
+
 /** Thread switches: each case is its own thread, switched to from a small hub thread. */
 export const SWITCH_CASES = [
   "short",

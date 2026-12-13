@@ -1,6 +1,7 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
 import type { XlsxAnchor } from "@betteroffice/xlsx";
 import {
+  extendTo,
   normalizeRange,
   selectionAt,
   type CellAddr,
@@ -150,6 +151,10 @@ export function settleMerges(
   const landed = merges.find((candidate) => contains(candidate, cell));
 
   return selectionAt(mergeFocus(cell, landed, hidden));
+}
+
+export function extendSelection(from: Selection, cell: CellAddr, merges: readonly CellRange[]) {
+  return sameMerge(from.anchor, cell, merges) ? selectionAt(from.anchor) : extendTo(from, cell);
 }
 
 /**

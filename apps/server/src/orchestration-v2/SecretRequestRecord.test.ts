@@ -18,7 +18,6 @@ import {
   TurnItemId,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -36,38 +35,42 @@ import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdap
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-const FixtureSession = Context.Service<ProviderAdapter.ProviderAdapterV2SessionRuntime>(
-  "secret-request-record/provider",
-);
+const driver = ProviderDriverKind.make("codex");
+const unexpectedProviderCall = () => Effect.die(new Error("Unexpected provider call"));
 const adapter = {
   instanceId,
-  driver: ProviderDriverKind.make("codex"),
+  driver,
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: (input) =>
-    FixtureSession.pipe(
-      Effect.provide(
-        Layer.mock(FixtureSession)({
-          instanceId,
-          driver: ProviderDriverKind.make("codex"),
-          providerSessionId: input.providerSessionId,
-          providerSession: {
-            id: input.providerSessionId,
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: instanceId,
-            status: "ready",
-            cwd: input.runtimePolicy.cwd ?? "/fixture",
-            model: modelSelection.model,
-            capabilities: CodexProviderCapabilitiesV2,
-            createdAt: now,
-            updatedAt: now,
-            lastError: null,
-          },
-          events: Stream.never,
-        }),
-      ),
-    ),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+    Effect.succeed({
+      instanceId,
+      driver,
+      providerSessionId: input.providerSessionId,
+      providerSession: {
+        id: input.providerSessionId,
+        driver,
+        providerInstanceId: instanceId,
+        status: "ready",
+        cwd: input.runtimePolicy.cwd ?? "/fixture",
+        model: modelSelection.model,
+        capabilities: CodexProviderCapabilitiesV2,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      },
+      events: Stream.never,
+      ensureThread: unexpectedProviderCall,
+      resumeThread: unexpectedProviderCall,
+      startTurn: unexpectedProviderCall,
+      steerTurn: unexpectedProviderCall,
+      interruptTurn: unexpectedProviderCall,
+      respondToRuntimeRequest: unexpectedProviderCall,
+      readThreadSnapshot: unexpectedProviderCall,
+      rollbackThread: unexpectedProviderCall,
+      forkThread: unexpectedProviderCall,
+    } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime),
+} satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,

@@ -2,12 +2,14 @@
 import * as NodeHttp from "node:http";
 
 import { assert, it } from "@effect/vitest";
+import * as Layer from "effect/Layer";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as Effect from "effect/Effect";
 
 import * as McpServerIcons from "./McpServerIcons.ts";
 import { faviconCandidates, redirectAllowed } from "./McpServerIcons.ts";
 
-it("looks for a favicon at the server's own address, then its registrable domain", () => {
+it("[control:sync-fix-52005] looks for a favicon at the server's own address, then its registrable domain", () => {
   assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.example.com/mcp")), [
     "https://mcp.example.com/favicon.ico",
     "https://example.com/favicon.ico",
@@ -24,6 +26,16 @@ it("looks for a favicon at the server's own address, then its registrable domain
   // A local server's own port, not whatever listens on port 80.
   assert.deepStrictEqual(faviconCandidates(new URL("http://localhost:3000/mcp")), [
     "http://localhost:3000/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("http://app.localhost:3000/mcp")), [
+    "http://app.localhost:3000/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("https://my-mcp.vercel.app/mcp")), [
+    "https://my-mcp.vercel.app/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("https://api.my-mcp.vercel.app/mcp")), [
+    "https://api.my-mcp.vercel.app/favicon.ico",
+    "https://my-mcp.vercel.app/favicon.ico",
   ]);
 });
 
@@ -90,6 +102,34 @@ const iconServer = Effect.acquireRelease(
   (server) => Effect.sync(server.close),
 );
 
+it.effect(
+  "[control:sync-icon-client] fetches a cached favicon once through the configured client",
+  () =>
+    Effect.gen(function* () {
+      const urls: string[] = [];
+      const client = HttpClient.make((request) => {
+        urls.push(request.url);
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response("ico", { headers: { "content-type": "image/x-icon" } }),
+          ),
+        );
+      });
+      const icons = yield* McpServerIcons.McpServerIcons.pipe(
+        Effect.provide(
+          McpServerIcons.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+        ),
+      );
+      const url = "https://example.test/mcp";
+      assert.strictEqual(yield* icons.iconFor(url), "data:image/x-icon;base64,aWNv");
+      assert.strictEqual(yield* icons.iconFor(url), "data:image/x-icon;base64,aWNv");
+      assert.deepStrictEqual(urls, ["https://example.test/favicon.ico"]);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, async () => new Response(null, { status: 404 })),
+    ),
+);
+
 it.effect("asks a signed-in server for its advertised icon, and falls back to its favicon", () =>
   Effect.gen(function* () {
     const { url } = yield* iconServer;
@@ -99,7 +139,10 @@ it.effect("asks a signed-in server for its advertised icon, and falls back to it
       yield* icons.iconFor(url),
       `data:image/x-icon;base64,${Buffer.from("ico").toString("base64")}`,
     );
-  }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(McpServerIcons.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+  ),
 );
 
 it.effect("never follows a cross-origin redirect when probing an advertised icon", () =>
@@ -151,5 +194,8 @@ it.effect("never follows a cross-origin redirect when probing an advertised icon
       }),
     );
     assert.deepStrictEqual(leaked, []);
-  }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(McpServerIcons.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+  ),
 );

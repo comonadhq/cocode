@@ -116,10 +116,10 @@ type EnvironmentDraftRow = {
 
 function makeEnvironmentDraftRow(
   variable: ProviderInstanceEnvironmentVariable,
-  index: number,
+  id: string,
 ): EnvironmentDraftRow {
   return {
-    id: `${index}:${variable.name}`,
+    id,
     name: variable.name,
     value: variable.value,
     sensitive: variable.sensitive,
@@ -136,8 +136,20 @@ function environmentRowBlocksPublish(row: EnvironmentDraftRow): boolean {
   );
 }
 
-const toEnvironmentDraftRows = (environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) =>
-  environment.map(makeEnvironmentDraftRow);
+function toEnvironmentDraftRows(
+  environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>,
+  previousRows: ReadonlyArray<EnvironmentDraftRow> = [],
+) {
+  const unclaimed = [...previousRows];
+  return environment.map((variable) => {
+    const match = unclaimed.findIndex((row) => row.name === variable.name);
+    const [previous] = match < 0 ? [] : unclaimed.splice(match, 1);
+    return makeEnvironmentDraftRow(
+      variable,
+      previous?.id ?? `saved-env-${environmentVariableDraftId++}`,
+    );
+  });
+}
 
 function environmentValuesEqual(
   left: ProviderInstanceEnvironmentVariable["value"],
@@ -418,7 +430,7 @@ export function ProviderEnvironmentSection(props: {
     storedDraft,
     props.environment,
     providerEnvironmentsEqual,
-    toEnvironmentDraftRows,
+    (environment) => toEnvironmentDraftRows(environment, storedDraft.rows),
   );
   if (draft.rows !== storedDraft.rows) {
     const acknowledged = new Set(storedDraft.seen.map((variable) => variable.name));
@@ -1171,7 +1183,9 @@ export function ProviderInstanceCard({
         data-slot="settings-row"
         className={cn(
           "group relative flex min-h-18 items-center gap-3 px-3 py-3 transition-colors sm:px-4",
-          selected ? "bg-foreground/[0.06]" : "hover:bg-muted/25",
+          selected
+            ? "bg-foreground/[0.06] forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+            : "hover:bg-muted/25",
         )}
       >
         <div

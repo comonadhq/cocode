@@ -1,3 +1,4 @@
+import { graphemePrefix, trimCutPrefix } from "@cocode/shared/String";
 import type {
   ModelSelection,
   OrchestrationV2TurnItemStatus,
@@ -133,28 +134,57 @@ export function subagentDetailPreview(input: {
       if (index === detail.length) break;
       if (compact.length > 0) compact += " ";
     }
-    compact += detail[index];
+    const codePoint = detail.codePointAt(index);
+    if (codePoint === undefined) break;
+    const character = String.fromCodePoint(codePoint);
+    index += character.length - 1;
+    compact += character;
     if (compact.length > 280) {
-      let end = 280;
-      const previous = compact.charCodeAt(end - 1);
-      const next = compact.charCodeAt(end);
-      if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-        end -= 1;
-      }
-      return `${compact.slice(0, end).trimEnd()}…`;
+      const prefix = graphemePrefix(compact, 280);
+      return `${trimCutPrefix(prefix, compact.slice(prefix.length))}…`;
     }
   }
   return compact || null;
 }
 
+const CHILD_TASK_ENDED = /^Child task ended with status\b/i;
+
+function markdownText(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=\S)/gm, "")
+
+    .split(/(`[^`\n]+`)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part.slice(1, -1)
+        : part
+            .replace(/`/g, "")
+
+            .replace(/(?<![\w*\\/])(\*{2,3})(?=[^\s*/])([^\n]+?)(?<=[^\s*/])\1(?![\w*/])/g, "$2")
+            .replace(
+              /(?<![\w*\\/])([*_])(?=[\p{L}\p{N}"'(])([^*_\n]+?)(?<=[^\s*_/])\1(?![\w*/])/gu,
+              "$2",
+            ),
+    )
+    .join("");
+}
+
 export function subagentCardDetail(detail: string | null | undefined): string | null {
-  if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
-  return (
-    detail
-      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
-      .replace(/`/g, "")
-      .replace(/^[ \t]*[-*][ \t]+/gm, "")
-      .replace(/\s+/g, " ")
-      .trim() || null
-  );
+  if (!detail || CHILD_TASK_ENDED.test(detail)) return null;
+  return markdownText(detail).replace(/\s+/g, " ").trim() || null;
+}
+
+export function subagentCardPreview(input: {
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly result?: string | null | undefined;
+  readonly progress?: string | null | undefined;
+}): string | null {
+  const preview = subagentDetailPreview({
+    status: input.status,
+    result: input.result && markdownText(input.result),
+    progress: input.progress && markdownText(input.progress),
+  });
+  return preview === null || CHILD_TASK_ENDED.test(preview) ? null : preview;
 }

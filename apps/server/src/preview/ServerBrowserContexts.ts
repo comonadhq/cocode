@@ -255,7 +255,10 @@ export class ServerBrowserContexts {
     if (cached) return cached;
     const cleared = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
-      .then(() => this.createContext(profileId, isolationKey))
+      .then(() => {
+        if (this.closing) throw new Error("The preview browser is closed.");
+        return this.createContext(profileId, isolationKey);
+      })
       .then(async (context) => {
         context.on("close", () => {
           if (this.contexts.get(key) === pending) this.contexts.delete(key);

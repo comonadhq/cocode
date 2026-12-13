@@ -71,6 +71,25 @@ afterEach(() => {
 });
 
 describe("openPreviewSession", () => {
+  it("[control:sync-fix-51333] selects the returned tab for an address entered in a desktop panel only after success", async () => {
+    const active = () =>
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id;
+    useRightPanelStore.getState().openBrowser(threadRef, "desktop");
+    const input = { threadRef, url: "https://work.test/", activatePanel: true };
+    await openPreviewSession({
+      ...input,
+      openPreview: async () => AsyncResult.failure(Cause.fail("busy")),
+    });
+    expect(active()).toBe("browser:desktop");
+    await openPreviewSession({ ...input, openPreview: async () => AsyncResult.success(snapshot) });
+    expect(active()).toBe("browser:tab-1");
+    await openPreviewSession({
+      threadRef,
+      openPreview: async () => AsyncResult.success({ ...snapshot, tabId: "other" }),
+    });
+    expect(active()).toBe("browser:tab-1");
+  });
+
   it("duplicates a browser beside its source using its URL, profile, viewport and runtime", async () => {
     const source: PreviewSessionSnapshot = {
       ...snapshot,

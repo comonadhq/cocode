@@ -9,6 +9,7 @@ import {
   createPastedTextComposerAttachment,
   pickComposerFiles,
   pickComposerMedia,
+  type ComposerMediaSource,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../lib/composerImages";
@@ -25,6 +26,7 @@ export function useComposerAttachmentActions(props: {
   readonly draftKey: string | null;
   readonly serverConfig: ServerConfig | null | undefined;
   readonly locked?: boolean;
+  readonly existingAttachmentNames?: ReadonlyArray<string> | undefined;
 }) {
   const reservedNames = useRef(new Map<string, Set<string>>());
   const capabilities = props.serverConfig?.environment.capabilities;
@@ -58,12 +60,14 @@ export function useComposerAttachmentActions(props: {
     ];
     if (problems.length) Dialog.alert(title, problems.join("\n\n"));
   };
-  const onPickDraftMedia = async () => {
+  const onPickDraftMedia = async (source: ComposerMediaSource) => {
     const key = props.draftKey;
     if (!key || props.locked) return;
     const insertion = captureComposerDraftInsertion(key);
     await withDraftOperation(key, async (signal) => {
       const result = await pickComposerMedia({
+        source,
+        acceptSelection: () => !signal.aborted,
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
         maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
       });
@@ -124,8 +128,11 @@ export function useComposerAttachmentActions(props: {
     if (maxBytes === undefined) return;
     const names = reservedNames.current.get(key) ?? new Set<string>();
     reservedNames.current.set(key, names);
-    for (const attachment of getComposerDraftSnapshot(key).attachments) names.add(attachment.name);
-    const name = nextPastedTextFileName([...names]);
+    const name = nextPastedTextFileName([
+      ...names,
+      ...(props.existingAttachmentNames ?? []),
+      ...getComposerDraftSnapshot(key).attachments.map((attachment) => attachment.name),
+    ]);
     names.add(name);
     await withDraftOperation(key, async (signal) => {
       try {
@@ -146,6 +153,9 @@ export function useComposerAttachmentActions(props: {
           error instanceof Error ? error.message : "Try again.",
         );
       }
+    }).finally(() => {
+      names.delete(name);
+      if (names.size === 0) reservedNames.current.delete(key);
     });
   };
   return { onPickDraftMedia, onPickDraftFiles, onNativePasteImages, onNativePasteText };

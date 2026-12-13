@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -20,6 +21,7 @@ import "~/index.css";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { act, render } from "../../../test/render";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
+import { Route } from "../../routes/_chat.settings";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 
 const environmentId = EnvironmentId.make("laptop");
@@ -60,7 +62,6 @@ const threadFamilyRead = {
 };
 
 const state = vi.hoisted(() => ({
-  connected: true,
   tasksLoaded: true,
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
@@ -83,7 +84,6 @@ function taskList(id: string) {
 }
 
 function setup() {
-  state.connected = true;
   state.tasksLoaded = true;
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.tasks = [task];
@@ -102,18 +102,36 @@ function secondaryEnvironment() {
   return { ...environment(), environmentId: secondaryId, label: "Secondary" };
 }
 
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Outlet: () => <ScheduledTasksSettings environmentId={environmentId} taskId={task.id} />,
+}));
+vi.mock("./useRenderedSettingsPathname", () => ({
+  useRenderedSettingsPathname: () => "/settings/scheduled-tasks",
+}));
+vi.mock("../AppRouteModal", () => ({
+  AppRouteModal: ({ children }: { children: React.ReactNode }) => children,
+  AppRouteModalClose: () => null,
+}));
+vi.mock("./SettingsBreadcrumb", () => ({ SettingsBreadcrumb: () => null }));
+vi.mock("./SettingsSidebarNav", () => ({ SettingsSidebarNav: () => null }));
+vi.mock("./SettingsPanels", () => ({ useSettingsRestore: () => ({}) }));
+
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
 }));
 
+const MachineConnection = createContext<boolean | null>(null);
+
 function environment() {
+  const connected = use(MachineConnection) ?? true;
   return {
     environmentId,
     label: "Laptop",
     entry: { target: { _tag: "PrimaryConnectionTarget" } },
-    connection: { phase: state.connected ? "connected" : "disconnected" },
-    serverConfig: state.connected
+    connection: { phase: connected ? "connected" : "disconnected" },
+    serverConfig: connected
       ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
       : null,
   };
@@ -122,10 +140,20 @@ function environment() {
 vi.mock(import("./SettingsScopeContext"), async (original) => {
   const scope = () => {
     const entry = environment();
+    const scoped = use(MachineConnection) !== null;
     return {
-      scope: { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
+      scope: scoped
+        ? {
+            kind: "environment",
+            label: entry.label,
+            environmentId,
+            members: [],
+            environmentIds: [environmentId],
+          }
+        : { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
+      search: scoped ? { machine: environmentId } : {},
       environments: state.secondary ? [entry, secondaryEnvironment()] : [entry],
-      connectedEnvironments: state.connected
+      connectedEnvironments: entry.serverConfig
         ? state.secondary
           ? [entry, secondaryEnvironment()]
           : [entry]
@@ -137,6 +165,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => {
   };
   return {
     ...(await original()),
+    SettingsScopeProvider: ({ children }) => <>{children}</>,
     useSettingsScope: scope as never,
   };
 });
@@ -250,6 +279,37 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
+  it("[control:sync-fix-51330] keeps an open machine task draft through disconnect and blocks offline saves", async () => {
+    setupEffortTask();
+    const Layout = Route.options.component;
+    if (!Layout) throw new Error("Missing settings layout");
+    using _search = vi.spyOn(Route, "useSearch").mockReturnValue({ machine: environmentId });
+    const layout = (connected: boolean) => (
+      <MachineConnection value={connected}>
+        <Layout />
+      </MachineConnection>
+    );
+    await using screen = await render(layout(true));
+    const name = page.getByRole("textbox", { name: "Name" });
+    const save = page.getByRole("button", { name: "Save task" });
+    await expect.element(name).toHaveValue(task.title);
+    await userEvent.fill(name, "Edited draft");
+    await screen.rerender(layout(false));
+    expect(name.query()).not.toBeNull();
+    await expect.element(name).toHaveValue("Edited draft");
+    expect(save.element()).toBeDisabled();
+    expect(state.upsert).not.toHaveBeenCalled();
+    await screen.rerender(layout(true));
+    await expect.element(name).toHaveValue("Edited draft");
+    await expect.element(save).toBeEnabled();
+    await userEvent.click(save);
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({ id: task.id, title: "Edited draft" }),
+      }),
+    );
+  });
   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
     setup();
     await using screen = await render(
@@ -339,6 +399,51 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
   });
+  it.each([
+    {
+      title: "Nightly dependency check",
+      schedule: { type: "fixed_time", timeOfDay: "02:00" },
+    },
+    {
+      title: "Triage new issues",
+      schedule: { type: "fixed_time", timeOfDay: "09:30", weekdays: [1, 2, 3, 4, 5] },
+    },
+    {
+      title: "Watch flaky tests",
+      schedule: { type: "interval", everyMs: 21_600_000 },
+    },
+  ])(
+    "[control:sync-task-53221] opens $title as an editable draft and saves only on confirmation",
+    async ({ title, schedule }) => {
+      setupEffortTask();
+      state.tasks = [];
+      await using screen = await render(<ScheduledTasksSettings />);
+      const example = screen.getByRole("button", { name: `Use template: ${title}` });
+      await expect.element(example).toBeVisible();
+      await example.click();
+      await expect.element(page.getByRole("textbox", { name: "Name" })).toHaveValue(title);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      expect(state.upsert).not.toHaveBeenCalled();
+      await example.click();
+      await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "My task");
+      await page.getByRole("combobox", { name: "Workspace" }).click();
+      await page.getByRole("option", { name: "Use the project checkout" }).click();
+      await page.getByRole("button", { name: "Create task" }).click();
+      await vi.waitFor(() =>
+        expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+          environmentId,
+          input: expect.objectContaining({
+            title: "My task",
+            projectId,
+            schedule,
+            prompt: expect.stringMatching(/\S/),
+          }),
+        }),
+      );
+    },
+  );
+
   it("creates on a permitted secondary and reacts to permission changes", async () => {
     setup();
     state.secondary = true;
@@ -351,11 +456,22 @@ describe("ScheduledTasksSettings", () => {
       </RegistryContext.Provider>,
     );
     const create = screen.getByRole("button", { name: "New task" });
+    const template = screen.getByRole("button", { name: "Use template: Triage new issues" });
+    const empty = AsyncResult.success({ tasks: [], timeZone: "UTC" });
+    await act(() => registry.set(taskList(environmentId), empty));
+    await expect.element(template).not.toBeInTheDocument();
+    await act(() => registry.set(taskList(secondaryId), empty));
+    await expect.element(template).toBeVisible();
     await expect.element(create).toBeEnabled();
     await act(() => registry.set(permissions.get(secondaryId)!, false));
     await expect.element(create).toBeDisabled();
+    await expect.element(template).not.toBeInTheDocument();
     await act(() => registry.set(permissions.get(secondaryId)!, true));
     await expect.element(create).toBeEnabled();
+    await template.click();
+    await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await create.click();
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
   });

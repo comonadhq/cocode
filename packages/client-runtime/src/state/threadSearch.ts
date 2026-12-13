@@ -12,10 +12,12 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
   foldSearchQuery,
+  foldWords,
   messageSearchTokens,
   THREAD_OPEN_DEDUPE_MS,
   type ThreadSearchSubject,
 } from "@cocode/shared/paletteSearch";
+import { foldSearchText } from "@cocode/shared/path";
 import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -101,6 +103,14 @@ export function makeThreadSearchKey(
 
 function parseThreadSearchKey(key: string) {
   return decodeThreadSearchKey(key);
+}
+
+export function threadTitleMatchesQuery(title: string, query: string): boolean {
+  const needle = foldSearchQuery(foldSearchText(query));
+  if (needle.length === 0) return true;
+  const folded = foldWords(foldSearchText(title));
+  if (needle.startsWith('"')) return folded.includes(needle.slice(1, -1));
+  return needle.split(" ").every((word) => folded.includes(word));
 }
 
 export function threadSearchMatchKey(
@@ -214,7 +224,12 @@ export type ThreadSearchShell = Pick<
   | "latestUserAuthoredMessageAt"
   | "opens"
 > &
-  Partial<Pick<EnvironmentThreadShell, "pullRequests" | "linkedPullRequest" | "branchPullRequest">>;
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      "pullRequests" | "linkedPullRequest" | "branchPullRequest" | "issues"
+    >
+  >;
 
 /**
  * What the web and mobile palettes rank a thread shell by. Pass the
@@ -268,6 +283,7 @@ function buildThreadSearchSubject(
     projectTitle: projectTitle ?? null,
     environmentLabel: environmentLabel ?? null,
     pullRequests: threadSearchPullRequests(thread),
+    ...(thread.issues?.length ? { issues: thread.issues } : {}),
     activityAt: Number.isFinite(activityAt) ? activityAt : null,
     // This client's own latest open counts too: the server merged it, or has
     // no record yet (an older server ignores opens).

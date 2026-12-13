@@ -13,7 +13,12 @@ import { PullRequestGlyph } from "./pullRequestGlyphs";
 
 type ActionDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "autoMergeEnabled" | "workflowApprovalsRequired"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "autoMergeEnabled"
+  | "mergeQueue"
+  | "workflowApprovalsRequired"
 > & {
   readonly capabilities: Pick<
     PullRequestDetail["capabilities"],
@@ -84,6 +89,7 @@ export const PR_ACTION_ICONS = {
 } as const satisfies Record<PullRequestAction, AppSymbolName>;
 
 export function allowedMergeMethods(pr: ActionDetail) {
+  if (pr.mergeQueue) return [];
   return pr.capabilities.mergeMethods.filter((method) => pr.mergeCapabilities[method]);
 }
 

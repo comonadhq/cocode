@@ -32,11 +32,15 @@ import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
 // Subscribe to every environment's themes; primary can change without reconnecting or updating the subscription.
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
+  keybindingsOverridesOnly: true,
+  sparseSettings: true,
   environmentThemes: true,
   usageLimitSources: true,
   hostPressure: true,
   usageLimitsCommand: true,
   modelCapabilityProfiles: true,
+  discoveryDeltas: true,
+  checkStampDeltas: true,
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
@@ -118,6 +122,7 @@ export const primaryServerProvidersAtom = Atom.make(
 /** Without a primary, global shortcuts follow unscoped Settings. */
 export function createShortcutKeybindingsAtom(input: {
   readonly primaryEnvironmentIdAtom: Atom.Atom<EnvironmentId | null>;
+  readonly localEnvironmentIdAtom: Atom.Atom<EnvironmentId | null>;
   readonly primaryConfigAtom: Atom.Atom<ServerConfig | null>;
   readonly environmentsAtom: Atom.Atom<
     ReadonlyMap<EnvironmentId, Pick<EnvironmentPresentation, "connection" | "serverConfig">>
@@ -129,8 +134,14 @@ export function createShortcutKeybindingsAtom(input: {
       // A primary stays authoritative while its config loads.
       return get(input.primaryConfigAtom)?.keybindings ?? null;
     }
-    const environments = [...get(input.environmentsAtom).values()];
-    return environments.find(isConnectedWithConfig)?.serverConfig?.keybindings ?? null;
+    const environments = get(input.environmentsAtom);
+    const localEnvironmentId = get(input.localEnvironmentIdAtom);
+    const local = localEnvironmentId === null ? undefined : environments.get(localEnvironmentId);
+    const source =
+      local !== undefined && isConnectedWithConfig(local)
+        ? local
+        : [...environments.values()].find(isConnectedWithConfig);
+    return source?.serverConfig?.keybindings ?? null;
   });
   return Atom.make((get): ServerConfig["keybindings"] =>
     mergeWithDefaultKeybindings(get(customAtom) ?? []),
@@ -162,6 +173,7 @@ const environmentConnectionsAtom = Atom.make((get) => {
 
 export const primaryServerKeybindingsAtom = createShortcutKeybindingsAtom({
   primaryEnvironmentIdAtom,
+  localEnvironmentIdAtom,
   primaryConfigAtom: primaryServerConfigAtom,
   environmentsAtom: environmentConnectionsAtom,
 }).pipe(Atom.withLabel("web-primary-server-keybindings"));
@@ -200,4 +212,19 @@ export const providersIgnoringCheckedAtAtom = Atom.family((environmentId: Enviro
       get(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
     ),
   ).pipe(Atom.withLabel(`web-providers-ignoring-checked-at:${environmentId}`)),
+);
+
+export function createProviderLastCheckedAtAtom(
+  providersAtom: Atom.Atom<ReadonlyArray<Pick<ServerProvider, "checkedAt">> | null>,
+) {
+  return Atom.make((get) =>
+    (get(providersAtom) ?? EMPTY_SERVER_PROVIDERS).reduce<string | null>(
+      (latest, provider) =>
+        latest === null || provider.checkedAt > latest ? provider.checkedAt : latest,
+      null,
+    ),
+  );
+}
+export const providerLastCheckedAtAtom = Atom.family((environmentId: EnvironmentId) =>
+  createProviderLastCheckedAtAtom(serverEnvironment.providersValueAtom(environmentId)),
 );

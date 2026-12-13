@@ -32,7 +32,6 @@ import {
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { connectionStatusText } from "@cocode/client-runtime/connection";
-import { resolveThreadReferenceCopyTarget } from "@cocode/client-runtime/thread-reference";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -61,6 +60,7 @@ import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -86,6 +86,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -105,7 +106,7 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
+import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
@@ -120,7 +121,6 @@ import {
 import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -137,6 +137,7 @@ import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
+import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
@@ -146,15 +147,18 @@ import {
 } from "../state/environments";
 import {
   useAnyEnvironmentHiding,
+  useDescendantSubagentShells,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
   useProjects,
+  useQuietThreadProjection,
   useServerConfigs,
   useDelegatedUnderParent,
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
 import { isShownUnderParent, visibleLinkedThreads } from "@cocode/client-runtime/state/threads";
+import { hasAnyThreadSubagents } from "@cocode/client-runtime/state/thread-subagents";
 import {
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
@@ -176,10 +180,12 @@ import { resolvePastedPath } from "@cocode/shared/path";
 import {
   dispatchCommandPalette,
   getCommandPaletteReturnFocus,
+  registerCommandPalettePopup,
   useCommandPaletteMount,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
 import {
+  ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
   selectActiveRightPanel,
   useRightPanelStore,
@@ -398,6 +404,7 @@ function CommandPaletteDialog(props: {
             : "Command palette"
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
+      render={<div ref={registerCommandPalettePopup} />}
       data-command-palette="true"
       data-palette-mode={props.mode}
       data-testid="command-palette"
@@ -446,6 +453,7 @@ function OpenCommandPaletteDialog(props: {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
+  const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
     props.openIntent?.kind === "change-workspace-folder" ? props.openIntent.target : null,
   );
@@ -529,15 +537,32 @@ function OpenCommandPaletteDialog(props: {
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
-  const referenceThreadRef =
+  const issuesPanelEnvironmentId =
+    environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
+      ?.environmentId ?? null;
+  const referencePanelRef =
     pathname === "/pull-requests"
       ? environments.some((environment) => environment.serverConfig !== null)
         ? PULL_REQUESTS_PANEL_REF
         : null
-      : activeThread
-        ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-        : null;
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+      : pathname === "/issues"
+        ? issuesPanelEnvironmentId !== null
+          ? ISSUES_PANEL_REF
+          : null
+        : activeThread
+          ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+          : paletteRouteTarget?.kind === "draft" && activeDraftThread?.threadId
+            ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
+            : null;
+  const activeCopyThreadOrDraft =
+    activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
+  const activeCopyProject = activeCopyThreadOrDraft
+    ? projects.find(
+        (project) =>
+          project.environmentId === activeCopyThreadOrDraft.environmentId &&
+          project.id === activeCopyThreadOrDraft.projectId,
+      )
+    : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -545,21 +570,25 @@ function OpenCommandPaletteDialog(props: {
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
-  const activeThreadReferenceCopyTarget =
-    referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
-      ? null
-      : resolveThreadReferenceCopyTarget({
-          threadRef: referenceThreadRef,
-          title: activeThread?.title ?? "",
-          openPanelPullRequestUrl,
-          pullRequests: activeThread?.pullRequests,
-          linkedPullRequestUrl:
-            activeThread?.linkedPullRequest?.url ?? activeThread?.branchPullRequest?.url ?? null,
-          hostedAppUrl: configuredHostedAppUrl(),
-        });
+  const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
+    panelRef: referencePanelRef,
+    fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
+    workspaceRoot:
+      activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+    thread:
+      pathname === "/pull-requests" || pathname === "/issues" || !activeThread
+        ? null
+        : {
+            threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
+            title: activeThread.title,
+            pullRequests: activeThread.pullRequests,
+            linkedPullRequestUrl:
+              activeThread.linkedPullRequest?.url ?? activeThread.branchPullRequest?.url ?? null,
+          },
+  });
   const copyActiveThreadReference = async () => {
     if (activeThreadReferenceCopyTarget === null) return;
-    await copyThreadReference(activeThreadReferenceCopyTarget);
+    await copyThreadReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
   const delegatedUnderParent = useDelegatedUnderParent();
   const threads = useVisibleThreadShells().filter(
@@ -572,6 +601,12 @@ function OpenCommandPaletteDialog(props: {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
+  const activeThreadRefForSubagents = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
+  const activeThreadProjection =
+    useQuietThreadProjection(activeThreadRefForSubagents)?.projection ?? null;
+  const activeDescendantSubagentShells = useDescendantSubagentShells(activeThreadRefForSubagents);
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -642,6 +677,13 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
+  const openProjectNewThread = (projectRef: ScopedProjectRef) => {
+    const group =
+      addProjectDraftId === null
+        ? undefined
+        : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
+    return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
+  };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
     project: EnvironmentProject | null,
@@ -650,7 +692,7 @@ function OpenCommandPaletteDialog(props: {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
-      await handleNewThread(projectRef);
+      await openProjectNewThread(projectRef);
     }
   };
   const openAddedProject = async (
@@ -704,6 +746,18 @@ function OpenCommandPaletteDialog(props: {
       : null;
   };
 
+  const compareAddProjectEnvironmentBaseOrder = (
+    left: AddProjectEnvironmentOption,
+    right: AddProjectEnvironmentOption,
+  ) => {
+    if (left.isPrimary !== right.isPrimary) {
+      return left.isPrimary ? -1 : 1;
+    }
+    return (
+      left.label.localeCompare(right.label) ||
+      String(left.environmentId).localeCompare(String(right.environmentId))
+    );
+  };
   const addProjectEnvironmentOptions = (() => {
     const options = environments
       .filter((environment) => canCreateProjectInEnvironment(environment.connection.phase))
@@ -717,6 +771,7 @@ function OpenCommandPaletteDialog(props: {
             runtimeLabel: environment.label,
           }),
           isPrimary,
+          pinned: environment.pinned,
           machine: resolveEnvironmentMachineKind(environment.serverConfig),
           isConnected: canCreateProjectInEnvironment(environment.connection.phase),
           status: connectionStatusText(environment.connection),
@@ -724,28 +779,34 @@ function OpenCommandPaletteDialog(props: {
       });
 
     options.sort((left, right) => {
-      if (left.isPrimary !== right.isPrimary) {
-        return left.isPrimary ? -1 : 1;
+      const leftPinned = left.pinned === true;
+      const rightPinned = right.pinned === true;
+      if (leftPinned !== rightPinned) {
+        return leftPinned ? -1 : 1;
       }
-      return left.label.localeCompare(right.label);
+      return compareAddProjectEnvironmentBaseOrder(left, right);
     });
 
     return options;
   })();
   const defaultAddProjectEnvironmentId =
-    addProjectEnvironmentOptions.find((option) => option.isConnected)?.environmentId ?? null;
+    addProjectEnvironmentOptions
+      .filter((option) => option.isConnected)
+      .toSorted(compareAddProjectEnvironmentBaseOrder)[0]?.environmentId ?? null;
   const wslAddProjectEnvironmentOption =
-    addProjectEnvironmentOptions.find((option) => {
-      if (!option.isConnected) {
-        return false;
-      }
-      const environment = environments.find(
-        (candidate) => candidate.environmentId === option.environmentId,
-      );
-      return environment
-        ? desktopLocalBackendId(environment.entry.target)?.startsWith("wsl:") === true
-        : false;
-    }) ?? null;
+    addProjectEnvironmentOptions
+      .filter((option) => {
+        if (!option.isConnected) {
+          return false;
+        }
+        const environment = environments.find(
+          (candidate) => candidate.environmentId === option.environmentId,
+        );
+        return environment
+          ? desktopLocalBackendId(environment.entry.target)?.startsWith("wsl:") === true
+          : false;
+      })
+      .toSorted(compareAddProjectEnvironmentBaseOrder)[0] ?? null;
   const browseEnvironmentId =
     workspaceFolder?.thread.environmentId ??
     addProjectEnvironmentId ??
@@ -1329,19 +1390,29 @@ function OpenCommandPaletteDialog(props: {
       : option.status,
     disabled: !option.isConnected,
     icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
+    pin: {
+      name: option.label,
+      pinned: option.pinned === true,
+      toggle: () => setEnvironmentPinned(option.environmentId, !option.pinned),
+    },
     keepOpen: true,
     run: async () => {
       run(option.environmentId);
     },
   });
-  const addProjectEnvironmentItems = addProjectEnvironmentOptions.map((option) =>
+  const orderedAddProjectEnvironmentOptions = useOrderWhileOpen(
+    addProjectEnvironmentOptions,
+    (option) => option.environmentId,
+    true,
+  );
+  const addProjectEnvironmentItems = orderedAddProjectEnvironmentOptions.map((option) =>
     buildEnvironmentItem(
       option,
       `action:add-project:environment:${option.environmentId}`,
       startAddProjectSourceSelection,
     ),
   );
-  const newProjectEnvironmentOptions = addProjectEnvironmentOptions.filter(
+  const newProjectEnvironmentOptions = orderedAddProjectEnvironmentOptions.filter(
     (option) => option.isConnected && newProjectsRootFor(option.environmentId) !== null,
   );
 
@@ -1419,8 +1490,10 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const openNewProjectFlow = () => {
-    const firstOption = newProjectEnvironmentOptions[0];
-    if (firstOption) startNewProject(firstOption.environmentId, null);
+    const defaultOption = newProjectEnvironmentOptions.toSorted(
+      compareAddProjectEnvironmentBaseOrder,
+    )[0];
+    if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
@@ -1574,12 +1647,8 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:copy-thread-reference",
-      searchTerms:
-        activeThreadReferenceCopyTarget.kind === "pull-request"
-          ? ["copy", "pull request", "link", "reference"]
-          : ["copy", "thread", "thread id", "reference"],
-      title:
-        activeThreadReferenceCopyTarget.kind === "pull-request" ? "Copy PR link" : "Copy thread",
+      searchTerms: [...activeThreadReferenceCopyTarget.paletteSearchTerms],
+      title: activeThreadReferenceCopyTarget.paletteTitle,
       description: activeThreadReferenceCopyTarget.description,
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.copyReference",
@@ -1613,6 +1682,29 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
+      },
+    });
+  }
+
+  if (activeThread != null) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const hasSubagents =
+      activeThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
+      (activeThread.runningSubagentCount ?? 0) > 0 ||
+      hasAnyThreadSubagents({
+        currentThreadId: activeThread.id,
+        projection: activeThreadProjection,
+        shells: activeDescendantSubagentShells,
+      });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-subagents",
+      searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
+      title: "Show subagents",
+      disabled: !hasSubagents,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
   }
@@ -1961,22 +2053,24 @@ function OpenCommandPaletteDialog(props: {
         )
       : currentView?.groups[0]?.value === ADD_PROJECT_ENTRY_GROUP
         ? addProjectEntryGroups()
-        : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
-          ? [
-              {
-                value: NEW_THREAD_IN_GROUP,
-                label: "Projects",
-                // Every project archived and no "No project" home leaves only adding one.
-                items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
-              },
-            ]
-          : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
-            ? portForwardItem.groups
-            : currentView?.groups[0]?.value === "themes"
-              ? changeThemeItem.groups
-              : currentView?.groups[0]?.value === "appearance"
-                ? changeAppearanceItem.groups
-                : (currentView?.groups ?? rootGroups);
+        : currentView?.groups[0]?.value === "environments"
+          ? addProjectEnvironmentGroups
+          : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
+            ? [
+                {
+                  value: NEW_THREAD_IN_GROUP,
+                  label: "Projects",
+                  // Every project archived and no "No project" home leaves only adding one.
+                  items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
+                },
+              ]
+            : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
+              ? portForwardItem.groups
+              : currentView?.groups[0]?.value === "themes"
+                ? changeThemeItem.groups
+                : currentView?.groups[0]?.value === "appearance"
+                  ? changeAppearanceItem.groups
+                  : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
@@ -2125,7 +2219,7 @@ function OpenCommandPaletteDialog(props: {
         });
       } else {
         const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+          openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);
@@ -2823,10 +2917,12 @@ function OpenCommandPaletteDialog(props: {
     return useMetaForMod ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+  function handleKeyDown(
+    event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void },
+  ): void {
     if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
       // Confirming an IME candidate must not submit a path or select a row.
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventBaseUIHandler?.();
       return;
     }
 
@@ -2862,7 +2958,7 @@ function OpenCommandPaletteDialog(props: {
             .find((item) => item.shortcutCommand === command)
         : undefined;
     if (isJump || matchingItem) {
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventBaseUIHandler?.();
       event.preventDefault();
       event.stopPropagation();
       if (matchingItem) {
@@ -2908,7 +3004,7 @@ function OpenCommandPaletteDialog(props: {
       event.keyCode !== 229
     ) {
       // Base UI would otherwise also click the highlighted row.
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventBaseUIHandler?.();
       event.preventDefault();
       void submitNewProject();
       return;
@@ -2926,6 +3022,11 @@ function OpenCommandPaletteDialog(props: {
       } else {
         void submitBrowseFolder(resolvedAddProjectPath);
       }
+      return;
+    }
+
+    if (event.shiftKey && (event.key === "Home" || event.key === "End")) {
+      event.preventBaseUIHandler?.();
       return;
     }
 
@@ -2947,7 +3048,7 @@ function OpenCommandPaletteDialog(props: {
     if (event.key === "Tab" && isBrowsing && !relativePathNeedsActiveProject) {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       const claimTab = () => {
-        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        event.preventBaseUIHandler?.();
         event.preventDefault();
       };
       if (highlightedItemValue === "browse:up") {
@@ -2982,7 +3083,7 @@ function OpenCommandPaletteDialog(props: {
       firstItemValue &&
       !event.nativeEvent.isComposing
     ) {
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventBaseUIHandler?.();
       event.preventDefault();
       highlightClearedRef.current = false;
       setHighlightedItemValue(firstItemValue);
@@ -3001,7 +3102,7 @@ function OpenCommandPaletteDialog(props: {
         highlightedItemValue ?? firstItemValue ?? null,
       );
       if (highlightedItem) {
-        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        event.preventBaseUIHandler?.();
         event.preventDefault();
         event.stopPropagation();
         executeItem(highlightedItem);
@@ -3325,6 +3426,7 @@ function OpenCommandPaletteDialog(props: {
         if (eventDetails.reason === "none" && highlightClearedRef.current) return;
         highlightClearedRef.current = false;
         setHighlightedItemValue(typeof value === "string" ? value : null);
+        if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
         const rowIndex = resultRows.rowIndexByItemIndex[eventDetails.index];
         if (eventDetails.reason === "keyboard" && rowIndex !== undefined) {
           scrollCommandPaletteRowIntoView(

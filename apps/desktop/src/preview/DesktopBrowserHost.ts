@@ -35,6 +35,7 @@ const AGENT_INPUT_METHOD = /^(?:Input\.|Page\.navigate$|Runtime\.(?:evaluate|cal
 const AGENT_INPUT_WINDOW_MS = 5_000;
 /** A viewer's pointer travelling over the stream activates nothing on the page. */
 const POINTER_TRAVEL = new Set<unknown>(["mouseMoved", "mouseWheel"]);
+const LEAVE_METHODS = new Set(["Page.navigate", "Page.navigateToHistoryEntry", "Page.reload"]);
 const ANNOTATING_MESSAGE =
   "This page is being annotated in the desktop app. Input resumes when the annotation ends.";
 const FOCUS_IDLE = "5 seconds";
@@ -83,16 +84,31 @@ const trackFrameSession = (
       tab.frameSessions.set(targetInfo.targetId, sessionId);
     }
   } else if (method === "Target.detachedFromTarget") {
-    const { sessionId } = params as { readonly sessionId?: string };
+    if (
+      typeof params !== "object" ||
+      params === null ||
+      !("sessionId" in params) ||
+      typeof params.sessionId !== "string"
+    )
+      return;
+    const { sessionId } = params;
     for (const [frameId, frameSession] of tab.frameSessions) {
       if (frameSession === sessionId) tab.frameSessions.delete(frameId);
     }
-    if (sessionId === undefined) return;
     const listeners = tab.frameDetachListeners.get(sessionId);
     tab.frameDetachListeners.delete(sessionId);
     for (const listener of listeners ?? []) listener();
+    return sessionId;
   }
 };
+
+const mayWaitOnFrame = (
+  frameSessions: ReadonlyMap<string, string>,
+  method: string,
+  sessionId: string | undefined,
+) =>
+  !method.startsWith("Target.") &&
+  (sessionId === undefined || [...frameSessions.values()].includes(sessionId));
 
 const watchFrameDetach =
   (tab: {
@@ -133,8 +149,10 @@ interface AttachedTab {
   focusEmulated: boolean;
   focusChange: Promise<void> | null;
   focusUses: number;
-  /** Each pending command, by the extra session waiting on it; the main connection's have none. */
-  readonly focusPending: Map<object, string | undefined>;
+  readonly focusPending: Map<
+    object,
+    { readonly owner: string | undefined; readonly sessionId: string | undefined }
+  >;
   readonly capturing: Set<object>;
   /** Each wait on the guest's next frame, as whether it still waits; the guest is prodded until none do. */
   readonly frameWaits: Set<() => boolean>;
@@ -162,6 +180,15 @@ interface AttachedTab {
     sessionId: string,
   ) => void;
   readonly onNewDocument: () => void;
+  leave: {
+    readonly method: string;
+    readonly params: Record<string, unknown>;
+    state: "sent" | "blocked" | "approved";
+  } | null;
+  readonly onPreventUnload: (event: Electron.Event) => void;
+  readonly onNavigationStarted: (
+    event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+  ) => void;
   stopWaiting: (() => void) | null;
 }
 
@@ -394,9 +421,14 @@ export const make = Effect.gen(function* () {
   };
 
   /** A command may wait on the page's next frame, so the guest stays focused until it settles. */
-  const holdFocus = <A>(tab: AttachedTab, owner: string | undefined, work: () => Promise<A>) => {
+  const holdFocus = <A>(
+    tab: AttachedTab,
+    owner: string | undefined,
+    sessionId: string | undefined,
+    work: () => Promise<A>,
+  ) => {
     const pending = {};
-    tab.focusPending.set(pending, owner);
+    tab.focusPending.set(pending, { owner, sessionId });
     tab.focusUses += 1;
     setFocusEmulation(tab, true);
     releaseFocusWhenIdle(tab);
@@ -460,7 +492,7 @@ export const make = Effect.gen(function* () {
   const dropSessionHolds = (tab: AttachedTab, owner: string) => {
     leaveScreencast(tab, owner);
     for (const [pending, holder] of tab.focusPending) {
-      if (holder === owner) tab.focusPending.delete(pending);
+      if (holder.owner === owner) tab.focusPending.delete(pending);
     }
     releaseFocusWhenIdle(tab);
     syncPainting(tab);
@@ -503,6 +535,24 @@ export const make = Effect.gen(function* () {
         if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
       };
       refuseAnnotated();
+      if (sessionId === undefined) {
+        const blocked = tab.leave?.state === "blocked" ? tab.leave : null;
+        if (blocked && method === "Page.handleJavaScriptDialog") {
+          const accept = params["accept"] === true;
+          if (accept) blocked.state = "approved";
+          else tab.leave = null;
+          tab.relay?.event("Page.javascriptDialogClosed", { result: accept, userInput: "" }, "");
+          if (accept) {
+            void sendPageCommand(webContents, debuggee, blocked.method, blocked.params).catch(
+              () => {
+                if (tab.leave === blocked) tab.leave = null;
+              },
+            );
+          }
+          return {};
+        }
+        if (LEAVE_METHODS.has(method)) tab.leave = { method, params, state: "sent" };
+      }
       const result = await sendPageCommand(
         webContents,
         debuggee,
@@ -567,10 +617,12 @@ export const make = Effect.gen(function* () {
                 relay,
                 () => owner === undefined || !detachedOwners.has(owner),
                 (current, held) =>
-                  held ? holdFocus(tab, owner, () => forward(current)) : forward(current),
+                  held
+                    ? holdFocus(tab, owner, sessionId, () => forward(current))
+                    : forward(current),
               ).then((result) => flattenScreenshot(result, params))
             : method === "Page.startScreencast"
-              ? holdFocus(tab, owner, forward).then(
+              ? holdFocus(tab, owner, sessionId, forward).then(
                   (result) => {
                     if (stream) {
                       stream.pending -= 1;
@@ -597,7 +649,9 @@ export const make = Effect.gen(function* () {
                     throw cause;
                   },
                 )
-              : holdFocus(tab, owner, forward);
+              : mayWaitOnFrame(tab.frameSessions, method, sessionId)
+                ? holdFocus(tab, owner, sessionId, forward)
+                : forward();
         },
         sessionDetached: (owner) => {
           detachedOwners.add(owner);
@@ -668,6 +722,8 @@ export const make = Effect.gen(function* () {
     tab.relay = null;
     tab.debuggee.debugger.off("message", tab.onMessage);
     tab.debuggee.webContents.off("did-navigate", tab.onNewDocument);
+    tab.debuggee.webContents.off("will-prevent-unload", tab.onPreventUnload);
+    tab.debuggee.webContents.off("did-start-navigation", tab.onNavigationStarted);
     // Input routed to a frame would wait for a detach event the tab no longer hears.
     const listeners = [...tab.frameDetachListeners.values()].flatMap((set) => [...set]);
     tab.frameDetachListeners.clear();
@@ -711,8 +767,45 @@ export const make = Effect.gen(function* () {
           const guid = (params as { guid?: unknown } | undefined)?.guid;
           tab.pendingDownloadGuid = typeof guid === "string" ? guid : null;
         }
-        trackFrameSession(tab, method, params);
+        if (method === "Page.javascriptDialogOpening") {
+          if (
+            typeof params !== "object" ||
+            params === null ||
+            !("type" in params) ||
+            params.type !== "beforeunload"
+          )
+            tab.leave = null;
+          else if (tab.leave?.state === "approved") return;
+        }
+        if (method === "Page.javascriptDialogClosed") {
+          if (tab.leave?.state === "blocked") return;
+          if (tab.leave?.state === "approved") {
+            tab.leave = null;
+            return;
+          }
+        }
+        const detached = trackFrameSession(tab, method, params);
+        if (detached !== undefined) {
+          for (const [pending, holder] of tab.focusPending) {
+            if (holder.sessionId === detached) tab.focusPending.delete(pending);
+          }
+          releaseFocusWhenIdle(tab);
+        }
         tab.relay?.event(method, params, sessionId);
+      },
+      leave: null,
+      onPreventUnload: (event) => {
+        if (tab.leave?.state === "approved") event.preventDefault();
+        else if (tab.leave?.state === "sent" && !event.defaultPrevented)
+          tab.leave.state = "blocked";
+      },
+      onNavigationStarted: (event) => {
+        if (!event.isMainFrame || tab.leave === null) return;
+        if (tab.leave.state === "blocked") {
+          if (event.isSameDocument) return;
+          tab.relay?.event("Page.javascriptDialogClosed", { result: true, userInput: "" }, "");
+        }
+        tab.leave = null;
       },
       // A screenshot pending when the page loads a new document, a reload included, can
       // stay unanswered. A crashed page lands here once it reloads, well after its renderer died.
@@ -726,6 +819,8 @@ export const make = Effect.gen(function* () {
     tabs.set(id, tab);
     debuggee.debugger.on("message", tab.onMessage);
     debuggee.webContents.on("did-navigate", tab.onNewDocument);
+    debuggee.webContents.on("will-prevent-unload", tab.onPreventUnload);
+    debuggee.webContents.on("did-start-navigation", tab.onNavigationStarted);
     const announce = () => {
       emit({ type: "attached", ...key });
       const shown = shownTabs.get(id);

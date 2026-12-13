@@ -1,5 +1,7 @@
 import type { ModelPreferences } from "@cocode/contracts/settings";
 import {
+  canDisableAgentMcpServer,
+  canDismissMcpSignIn,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -22,6 +24,7 @@ import {
   type ServerProvider,
   ServerSettings,
   type ServerSettingsPatch,
+  type TextGeneratorConfig,
   withIdleCompaction,
 } from "@cocode/contracts";
 import * as Option from "effect/Option";
@@ -405,6 +408,8 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    setAgentMcpServerDisabled,
+    setMcpSignInNoticeDismissed,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -412,6 +417,22 @@ export function applyServerSettingsPatch(
     projectScriptOverrides: _legacyScripts,
     ...patchForMerge
   } = patch;
+  let dismissedMcpSignIns = current.dismissedMcpSignIns;
+  if (setMcpSignInNoticeDismissed !== undefined) {
+    const { server, dismissed } = setMcpSignInNoticeDismissed;
+    const names = new Set(dismissedMcpSignIns);
+    if (!dismissed) names.delete(server);
+    else if (canDismissMcpSignIn(current, server)) names.add(server);
+    dismissedMcpSignIns = [...names];
+  }
+  let disabledAgentMcpServers = current.disabledAgentMcpServers;
+  if (setAgentMcpServerDisabled !== undefined) {
+    const { server, disabled } = setAgentMcpServerDisabled;
+    const names = new Set(disabledAgentMcpServers);
+    if (!disabled) names.delete(server);
+    else if (canDisableAgentMcpServer(current, server)) names.add(server);
+    disabledAgentMcpServers = [...names];
+  }
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -619,7 +640,21 @@ export function applyServerSettingsPatch(
         }
       : {}),
     ...(textGeneratorsPatch !== undefined
-      ? { textGenerators: mergeSettingsEntries(current.textGenerators, textGeneratorsPatch) }
+      ? {
+          textGenerators: mergeSettingsEntries(
+            current.textGenerators,
+            Object.fromEntries(
+              Object.entries(textGeneratorsPatch).flatMap<[string, TextGeneratorConfig | null]>(
+                ([id, entry]) =>
+                  entry === null || !("update" in entry)
+                    ? [[id, entry]]
+                    : Object.hasOwn(current.textGenerators, id)
+                      ? [[id, entry.update]]
+                      : [],
+              ),
+            ),
+          ),
+        }
       : {}),
     ...(secretProvidersPatch !== undefined
       ? { secretProviders: mergeSettingsEntries(current.secretProviders, secretProvidersPatch) }
@@ -645,6 +680,8 @@ export function applyServerSettingsPatch(
     ...(mcpServersPatch !== undefined
       ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
       : {}),
+    disabledAgentMcpServers,
+    dismissedMcpSignIns,
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
@@ -697,6 +734,53 @@ export function resolveModelPreferences(
     providerModelPreferences:
       settings.providerModelPreferences ?? legacy.providerModelPreferences ?? {},
   };
+}
+
+type ModelFavorite = ModelPreferences["favorites"][number];
+type FavoriteCatalog = ReadonlyArray<Pick<ServerProvider, "instanceId" | "models">>;
+
+const slugsByModelName = new WeakMap<ServerProvider["models"], Map<string, string>>();
+
+export function resolveModelFavoriteSlug(
+  providers: FavoriteCatalog,
+  favorite: ModelFavorite,
+): string {
+  const models = providers.find((provider) => provider.instanceId === favorite.provider)?.models;
+  if (!models) return favorite.model;
+  let slugs = slugsByModelName.get(models);
+  if (!slugs) {
+    slugs = new Map();
+    for (const model of models) {
+      for (const alias of model.aliases ?? []) {
+        if (!slugs.has(alias)) slugs.set(alias, model.slug);
+      }
+    }
+    for (const model of models) slugs.set(model.slug, model.slug);
+    slugsByModelName.set(models, slugs);
+  }
+  return slugs.get(favorite.model) ?? favorite.model;
+}
+
+export function modelFavoriteChanges(
+  providers: FavoriteCatalog,
+  favorites: ReadonlyArray<ModelFavorite>,
+  row: ModelFavorite,
+  favorite: boolean,
+): NonNullable<ServerSettingsPatch["setModelFavorites"]> {
+  const saved = favorite
+    ? []
+    : favorites
+        .filter(
+          (candidate) =>
+            candidate.provider === row.provider &&
+            resolveModelFavoriteSlug(providers, candidate) === row.model,
+        )
+        .map((candidate) => candidate.model);
+  return [...new Set([row.model, ...saved])].map((model) => ({
+    provider: row.provider,
+    model,
+    favorite,
+  }));
 }
 
 /** Empty legacy values do not claim ownership before another client can migrate its saved list. */

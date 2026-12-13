@@ -34,7 +34,7 @@ import { Command } from "effect/cli";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { cli } from "../binCli.ts";
+import { cli, layerCliRuntime } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
@@ -58,8 +58,6 @@ import {
 
 import packageJson from "../../package.json" with { type: "json" };
 import { buildPairingAppLink } from "@cocode/shared/remote";
-
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
 const baseState = {
   version: 1,

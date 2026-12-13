@@ -41,6 +41,19 @@ describe("WebSocket RPC contracts", () => {
     }
   });
 
+  it("[control:sync-fix-51141-handoff-contract] keeps a failed move id distinct from a pending cancellation", () => {
+    const cancel = WsRpcGroup.requests.get(WS_METHODS.threadHandoffCancel);
+    if (cancel === undefined) throw new Error("threadHandoff.cancel is not registered");
+    const decode = Schema.decodeUnknownExit(cancel.payloadSchema);
+    const threadId = "thread-1";
+    const dismissal = { threadId, handoffId: "move-1" };
+    expect(decode(dismissal)).toEqual(Exit.succeed(dismissal));
+    expect(Exit.isFailure(decode({ threadId, handoffId: " " }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...dismissal, turnItemId: "card-1" }))).toBe(true);
+    expect(Exit.isSuccess(decode({ threadId }))).toBe(true);
+    expect(Exit.isSuccess(decode({ threadId, turnItemId: "card-1" }))).toBe(true);
+  });
+
   it("rejects server-internal commands sent to dispatchCommand", () => {
     const dispatchCommand = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
     if (dispatchCommand === undefined) throw new Error("dispatchCommand is not registered");

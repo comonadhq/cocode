@@ -16,10 +16,14 @@ export interface VcsStatusRevalidationTarget {
  */
 export function createVcsStatusRevalidationAtomFamily<R>(input: {
   readonly refreshStatus: AtomCommand<
-    { readonly environmentId: EnvironmentId; readonly input: { readonly cwd: string } },
+    {
+      readonly environmentId: EnvironmentId;
+      readonly input: { readonly cwd: string; readonly omitResult?: boolean };
+    },
     R,
     unknown
   >;
+  readonly omitResult?: boolean;
   readonly connected?: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly subscribeWake?: (wake: () => void) => () => void;
   readonly wakeDebounceMs?: number;
@@ -33,7 +37,7 @@ export function createVcsStatusRevalidationAtomFamily<R>(input: {
       const result = await runAtomCommand(
         registry,
         input.refreshStatus,
-        { environmentId, input: { cwd } },
+        { environmentId, input: input.omitResult ? { cwd, omitResult: true } : { cwd } },
         { reportFailure: false },
       );
       input.onRefreshed?.(result);

@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "re
 import { isElectron } from "~/env";
 import { type FileContextMenuAction, useFileContextMenu } from "../../fileContextMenu";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -20,6 +21,7 @@ import { useWorkflowEnvironmentIds, useWorkflowsStarting } from "./useWorkflowEn
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset, useSidebar } from "../ui/sidebar";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   WorkspaceBreadcrumb,
@@ -155,7 +157,11 @@ export function WorkflowsPage() {
     if (api === undefined || directory === undefined || search.file === undefined) return;
     event.preventDefault();
     const path = `${directory}/${search.file}`;
-    const target = { environmentId: fileEnvironmentId, filePath: path, workspaceRoot: undefined };
+    const target = {
+      environmentId: fileEnvironmentId,
+      filePath: search.file,
+      workspaceRoot: directory,
+    };
     void api.contextMenu
       .show([{ id: COPY_PATH, label: gt("Copy path") }, ...fileMenu.buildItems(target)], {
         x: event.clientX,
@@ -163,7 +169,17 @@ export function WorkflowsPage() {
       })
       .then((picked) => {
         if (picked === null) return;
-        if (picked === COPY_PATH) return void navigator.clipboard.writeText(path);
+        if (picked === COPY_PATH) {
+          return void writeTextToClipboard(path, "workflow path").catch((error: unknown) => {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Failed to copy path"),
+                description: error instanceof Error ? error.message : gt("An error occurred."),
+              }),
+            );
+          });
+        }
         return fileMenu.activate(picked as FileContextMenuAction, target);
       });
   };

@@ -16,4 +16,17 @@ describe("splitForMiddleTruncate", () => {
     );
     expect(splitForMiddleTruncate("cocode/परीक्षणशाखानयापेजबदलावक")?.tail).toBe("यापेजबदलावक");
   });
+
+  it("[control:sync-fix-52689] never cuts inside a grapheme cluster", () => {
+    expect(splitForMiddleTruncate("readme-file-👨‍👩‍👧", 2)).toEqual({
+      head: "readme-file-",
+      tail: "👨‍👩‍👧",
+    });
+    expect(splitForMiddleTruncate("thumbs-up-👍🏽", 1)).toEqual({
+      head: "thumbs-up-",
+      tail: "👍🏽",
+    });
+    expect(splitForMiddleTruncate("report-🇨🇦", 1)).toEqual({ head: "report-", tail: "🇨🇦" });
+    expect(splitForMiddleTruncate("👨‍👩‍👧‍👦", 2)).toBeNull();
+  });
 });

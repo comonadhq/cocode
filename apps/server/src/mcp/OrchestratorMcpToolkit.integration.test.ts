@@ -207,7 +207,7 @@ describe("orchestrator MCP toolkit", () => {
     { label: "identical", result: delegatedResult, latestSummary: null },
     { label: "emoji", result: "😀", latestSummary: "😀" },
     { label: "long", result: longFollowupResult, latestSummary: longFollowupResult },
-  ])("reports $label child results", ({ result, latestSummary }) =>
+  ])("[control:sync-fix-50787] reports $label child results", ({ result, latestSummary }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("delegated-task-status");
       const rawTranscript = yield* readDelegatedTaskStatusTranscript(result);
@@ -709,7 +709,7 @@ describe("orchestrator MCP toolkit", () => {
         ).toHaveLength(1);
         expect(
           messageReads.filter((query) => !query.includes("$.notification.source.kind")),
-        ).toHaveLength(1);
+        ).toHaveLength(0);
         const parentlessRead = yield* invoke(
           "cocode_thread_read",
           {

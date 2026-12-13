@@ -1,11 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type AssetCreateUrlResult,
   type AssetResource,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
   ThreadId,
   WS_METHODS,
 } from "@cocode/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -374,5 +376,20 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+
+  it("[control:sync-fix-52403-client] reports a rejected path without throwing during render", () => {
+    const resource: AssetResource = { ...revisionedResource, path: `/${"d/".repeat(2100)}x.png` };
+    const requested: Array<AssetResource> = [];
+    const revisioned = makeRevisionedAssetUrlFamily(({ input }) => {
+      requested.push(input.resource);
+      return Atom.make(AsyncResult.failure<AssetCreateUrlResult, string>(Cause.fail("too long")));
+    });
+    const target = { environmentId: revisionedEnvironmentId, input: { resource }, revision: null };
+    const query = revisioned(target);
+    expect(revisioned({ ...target, input: { resource: { ...resource } } })).toBe(query);
+    const result = AtomRegistry.make().get(query);
+    expect(requested).toEqual([resource]);
+    expect(result._tag).toBe("Failure");
   });
 });

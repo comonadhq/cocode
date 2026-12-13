@@ -45,6 +45,7 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as TextGenerationOperations from "@cocode/provider-core/server/textGenerationOperations";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -140,6 +141,9 @@ const claudeAdapter = {
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
 interface HarnessOptions {
+  readonly databaseLayer?: NonNullable<
+    Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]
+  >["databaseLayer"];
   readonly closeTerminal?: TerminalManager.TerminalManager["Service"]["close"];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>;
   readonly managedFolders?: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>;
@@ -166,7 +170,7 @@ interface HarnessOptions {
 }
 
 function makeHarness(options: HarnessOptions = {}) {
-  const layerDatabase = SqlitePersistence.layerMemory;
+  const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
@@ -232,6 +236,7 @@ function makeHarness(options: HarnessOptions = {}) {
       create: () => Effect.die("unused"),
       bootstrap: () => Effect.die("unused"),
       update: () => Effect.die("unused"),
+      finishClone: () => Effect.die("unused"),
       delete: () => Effect.die("unused"),
       listPage: () => Effect.die("unused"),
       getById: (id) =>
@@ -247,6 +252,7 @@ function makeHarness(options: HarnessOptions = {}) {
       snapshot: Effect.die("unused"),
       getShell: () => Effect.die("unused"),
       listShells: () => Effect.die("unused"),
+      topologyRevision: Effect.succeed(0),
     }),
     Layer.mock(GitWorkflow.GitWorkflowService)({
       repositoryRoot: () => Effect.succeed(project.workspaceRoot),
@@ -1860,6 +1866,122 @@ it.effect("keeps the first message from starting during blocking worktree setup"
   }),
 );
 
+it.effect(
+  "[control:sync-fix-50836] finishes an empty worktree launch retried after a server restart",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "empty-worktree-restart-" });
+      const databaseLayer = SqlitePersistence.layerFromPath(
+        path.join(directory, "statev2.sqlite"),
+      ).pipe(Layer.provide(NodeServices.layer));
+      const setupStarted = yield* Deferred.make<void>();
+      const beforeRestart = makeHarness({
+        databaseLayer,
+        runSetup: ({ worktreePath }) =>
+          Effect.succeed({
+            status: "started",
+            scriptId: "prepare",
+            scriptName: "Prepare",
+            scriptCommand: "node setup.cjs",
+            terminalId: "prepare-terminal",
+            cwd: worktreePath,
+            async: false,
+            completion: Deferred.succeed(setupStarted, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          }),
+      });
+      const input = {
+        ...launchInput({
+          command: "command:launch:empty-worktree-restart",
+          thread: "thread:launch:empty-worktree-restart",
+          workspace: { type: "worktree", baseRef: "main", branch: "feature/restart" },
+        }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      } satisfies ThreadLaunch.ThreadLaunchInput;
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* launches.launch(input);
+        yield* Deferred.await(setupStarted);
+      }).pipe(Effect.provide(beforeRestart.layer));
+
+      const afterRestart = makeHarness({ databaseLayer });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const changed = yield* launches.launch({
+          ...input,
+          workspaceStrategy: { ...input.workspaceStrategy, branch: "feature/different" },
+        });
+        yield* tracker.awaitWorkspaceRelease(changed.threadId);
+        assert.isEmpty(afterRestart.createWorktree.mock.calls);
+        const retry = yield* launches.launch(input);
+        assert.equal(retry.threadId, input.threadId);
+        yield* tracker.awaitWorkspaceRelease(retry.threadId);
+        const { thread } = yield* threads.getThreadProjection(retry.threadId);
+        assert.equal(thread.worktreePath, "/repo-worktrees/feature");
+      }).pipe(Effect.provide(afterRestart.layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-fix-53369] rejects a message in the project root after an empty worktree launch fails",
+  () => {
+    const harness = makeHarness({
+      createWorktree: (input) =>
+        Effect.fail(
+          new GitCommandError({
+            operation: "GitVcsDriver.createWorktree",
+            command: "git worktree add",
+            cwd: input.cwd,
+            detail: "fatal: could not create work tree dir",
+            exitCode: 128,
+          }),
+        ),
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:empty-worktree-failure",
+          thread: "thread:launch:empty-worktree-failure",
+          workspace: { type: "worktree", baseRef: "main", branch: "feature/failed" },
+        }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* tracker.awaitWorkspaceRelease(threadId);
+      const sent = yield* Effect.exit(
+        threads.sendToThread({
+          commandId: CommandId.make("command:send:empty-worktree-failure"),
+          projectId,
+          threadId,
+          messageId: MessageId.make("message:empty-worktree-failure"),
+          text: "Work on the feature",
+          attachments: [],
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "mcp",
+        }),
+      );
+      assert.isTrue(Exit.isFailure(sent));
+      if (Exit.isFailure(sent)) {
+        assert.include(Cause.pretty(sent.cause), "could not create work tree dir");
+      }
+      const { thread, runs, messages } = yield* threads.getThreadProjection(threadId);
+      assert.isNull(thread.worktreePath);
+      assert.deepEqual(runs, []);
+      assert.deepEqual(messages, []);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
 it.effect("replays a server-allocated launch", () =>
   Effect.gen(function* () {
     const setupEntered = yield* Deferred.make<void>();
@@ -3090,41 +3212,43 @@ it.effect("names a new worktree thread's branch while its worktree is being crea
   }),
 );
 
-it.effect("starts the agent on the temporary branch when branch naming hangs", () =>
-  Effect.gen(function* () {
-    const branchNameStarted = yield* Deferred.make<void>();
-    const harness = makeHarness({
-      // A rate-limited provider retries until the CLI's own timeout, minutes later.
-      generateBranchName: () =>
-        Deferred.succeed(branchNameStarted, undefined).pipe(Effect.andThen(Effect.never)),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "launch:rename-hangs",
-          thread: "thread:rename-hangs",
-          message: "Start",
-          workspace: { type: "worktree", baseRef: "main" },
-        }),
-      );
-      yield* Deferred.await(branchNameStarted);
-      yield* TestClock.adjust("20 seconds");
-      yield* tracker.stream(launched.threadId).pipe(
-        Stream.filter((snapshot) => snapshot?.phase === "done"),
-        Stream.runHead,
-      );
-      assert.equal(harness.renameBranch.mock.calls.length, 0);
-      const projection = yield* threads.getThreadProjection(launched.threadId);
-      const notice = projection.turnItems.find((item) => item.type === "system_notice");
-      assert.include(
-        notice?.type === "system_notice" ? notice.message : "",
-        `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Timed out after 20 seconds.`,
-      );
-    }).pipe(Effect.provide(harness.layer));
-  }),
+it.effect(
+  "[control:sync-fix-50992-fallback] starts the agent on the temporary branch when branch naming hangs",
+  () =>
+    Effect.gen(function* () {
+      const branchNameStarted = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        generateBranchName: TextGenerationOperations.fromRunner("BranchNameTest", () =>
+          Deferred.succeed(branchNameStarted, undefined).pipe(Effect.andThen(Effect.never)),
+        ).generateBranchName,
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launched = yield* launches.launch(
+          launchInput({
+            command: "launch:rename-hangs",
+            thread: "thread:rename-hangs",
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        yield* Deferred.await(branchNameStarted);
+        yield* TestClock.adjust("20 seconds");
+        yield* tracker.stream(launched.threadId).pipe(
+          Stream.filter((snapshot) => snapshot?.phase === "done"),
+          Stream.runHead,
+        );
+        assert.equal(harness.renameBranch.mock.calls.length, 0);
+        const projection = yield* threads.getThreadProjection(launched.threadId);
+        const notice = projection.turnItems.find((item) => item.type === "system_notice");
+        assert.include(
+          notice?.type === "system_notice" ? notice.message : "",
+          `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Timed out after 20 seconds.`,
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
 it.effect.each([0, 1])("releases an async setup before its completion with exit %s", (exitCode) =>
@@ -3280,6 +3404,45 @@ it.effect.each([
       );
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect(
+  "[control:sync-fix-53726] accepts a base ref that exists only in a selected repository",
+  () =>
+    Effect.gen(function* () {
+      const app = "/repo/app";
+      const harness = makeHarness({
+        hasCommit: ({ cwd, refName }) =>
+          Effect.succeed(refName === "HEAD" || (cwd === app && refName === "origin/release")),
+        fetchWorktreeBaseCommit: () => Effect.succeed(null),
+        git: { hasRefNamed: ({ cwd }) => Effect.succeed(cwd === app) },
+        taskFolders: Layer.mock(TaskFolders.TaskFolders)({
+          plan: () =>
+            Effect.succeed({
+              projectId,
+              projectRoot: project.workspaceRoot,
+              projectIsRepository: true,
+              anchor: project.workspaceRoot,
+              repositories: [{ path: app, name: "app" }],
+              trackedRepositories: [app],
+              laysOutFolder: false,
+            }),
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* launches.checkWorktreeBase({
+          projectId,
+          workspaceStrategy: {
+            type: "worktree",
+            baseRef: "origin/release",
+            startFromOrigin: true,
+            branch: "fix/example",
+            repositories: [{ path: app }],
+          },
+        });
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
 it.effect("refuses occupied explicit worktree branches and preserves a late branch owner", () =>

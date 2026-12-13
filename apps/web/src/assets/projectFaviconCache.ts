@@ -11,8 +11,12 @@ const STORE_NAME = "images";
 let database: Promise<IDBDatabase> | undefined;
 
 function openDatabase() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
+  if (database) return database;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    const forget = () => {
+      if (database === opening) database = undefined;
+    };
     request.addEventListener("upgradeneeded", () => {
       for (const name of request.result.objectStoreNames) {
         if (name !== STORE_NAME) request.result.deleteObjectStore(name);
@@ -21,10 +25,30 @@ function openDatabase() {
         request.result.createObjectStore(STORE_NAME);
       }
     });
-    request.addEventListener("success", () => resolve(request.result));
-    request.addEventListener("error", () => reject(request.error));
-    request.addEventListener("blocked", () => reject(new Error("Project icon cache is blocked.")));
-  }));
+    request.addEventListener("success", () => {
+      const db = request.result;
+      if (database !== opening) {
+        db.close();
+        return;
+      }
+      db.addEventListener("close", forget);
+      db.addEventListener("versionchange", () => {
+        forget();
+        db.close();
+      });
+      resolve(db);
+    });
+    request.addEventListener("error", () => {
+      forget();
+      reject(request.error);
+    });
+    request.addEventListener("blocked", () => {
+      forget();
+      reject(new Error("Project icon cache is blocked."));
+    });
+  });
+  database = opening;
+  return opening;
 }
 
 function completed(transaction: IDBTransaction) {
@@ -38,8 +62,20 @@ function completed(transaction: IDBTransaction) {
 async function withStore<A>(
   mode: IDBTransactionMode,
   use: (store: IDBObjectStore) => IDBRequest<A> | void,
-) {
-  const transaction = (await openDatabase()).transaction(STORE_NAME, mode);
+  retry = true,
+): Promise<A | undefined> {
+  const opening = openDatabase();
+  const db = await opening;
+  let transaction: IDBTransaction;
+  try {
+    transaction = db.transaction(STORE_NAME, mode);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "InvalidStateError") {
+      if (database === opening) database = undefined;
+      if (retry) return withStore(mode, use, false);
+    }
+    throw error;
+  }
   const request = use(transaction.objectStore(STORE_NAME));
   await completed(transaction);
   return request?.result;

@@ -660,7 +660,7 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("recovers the login-shell PATH when the first probe outlasts the timeout", () =>
+  it.effect("[control:sync-fix-53400] keeps the cold login shell alive for one probe", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
       const output = envOutput({ PATH: "/opt/homebrew/bin:/usr/bin" });
@@ -674,7 +674,6 @@ describe("DesktopShellEnvironment", () => {
             return Effect.succeed(makeProcess(""));
           }
           shellProbes += 1;
-          if (shellProbes > 1) return Effect.succeed(makeProcess(output));
           const slow = Effect.sleep("7 seconds");
           const stdout = Stream.fromEffect(slow.pipe(Effect.as(textEncoder.encode(output))));
           return Effect.succeed(
@@ -699,7 +698,9 @@ describe("DesktopShellEnvironment", () => {
         use: (service) =>
           Effect.gen(function* () {
             yield* service.installIntoProcess;
-            yield* TestClock.adjust("10 minutes");
+            yield* TestClock.adjust("10 seconds");
+            assert.equal(shellProbes, 1);
+            assert.isTrue(yield* service.awaitUserShellDiscovery);
             return true;
           }),
       }).pipe(Effect.provide(Logger.layer([])));

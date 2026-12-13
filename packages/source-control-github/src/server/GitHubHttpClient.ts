@@ -2,6 +2,7 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
@@ -80,5 +81,16 @@ export const layer = Layer.effect(
         }
       }),
     );
-  }),
+  }).pipe(
+    Effect.forkScoped,
+    Effect.map((configuredClient) =>
+      HttpClient.makeWith(
+        (request: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
+          Effect.flatMap(Fiber.join(configuredClient), (client) =>
+            Effect.flatMap(request, client.execute),
+          ),
+        Effect.succeed,
+      ),
+    ),
+  ),
 );

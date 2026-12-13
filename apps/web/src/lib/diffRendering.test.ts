@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { hydratePartialDiff } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveDiffReviewPosition } from "../reviewCommentContext";
@@ -105,20 +106,48 @@ describe("getRenderablePatch", () => {
     ["  const x = 1;\t", "\tconst x=1;", 0, 0],
     ["const x = 1;", "const x = 2;", 1, 1],
     ["const x = 1;", "const x = 1;\n", 1, 0],
-  ])("filters whitespace in %j to %j", (before, after, additions, deletions) => {
+    ["const x = 1;", "const\u00a0x = 1;", 1, 1],
+    ["const x = 1;", "\ufeffconst x = 1;", 1, 1],
+  ])(
+    "[control:sync-fix-53183] filters whitespace in %j to %j",
+    (before, after, additions, deletions) => {
+      const patch = [
+        "diff --git a/example.ts b/example.ts",
+        "--- a/example.ts",
+        "+++ b/example.ts",
+        `@@ -1 +1,${after.split("\n").length} @@`,
+        `-${before}`,
+        ...after.split("\n").map((line) => `+${line}`),
+        "",
+      ].join("\n");
+      const filtered = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
+      expect(filtered?.kind).toBe("files");
+      if (filtered?.kind !== "files") return;
+      expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
+    },
+  );
+
+  it("[control:sync-diff-50392] keeps a pure insertion where git placed it when hiding whitespace", () => {
     const patch = [
       "diff --git a/example.ts b/example.ts",
       "--- a/example.ts",
       "+++ b/example.ts",
-      `@@ -1 +1,${after.split("\n").length} @@`,
-      `-${before}`,
-      ...after.split("\n").map((line) => `+${line}`),
-      "",
+      "@@ -1,5 +1,8 @@",
+      " function f() {",
+      "   if (a) {",
+      "     b();",
+      "+    if (c) {",
+      "+      d();",
+      "+    }",
+      "   }",
+      " }",
     ].join("\n");
-    const filtered = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
-    expect(filtered?.kind).toBe("files");
-    if (filtered?.kind !== "files") return;
-    expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
+    const shown = getRenderablePatch(patch, "pr");
+    const hidden = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
+    if (shown?.kind !== "files" || hidden?.kind !== "files") throw new Error("expected files");
+    const hunk = shown.files[0]?.hunks[0];
+    if (!hunk) throw new Error("Missing insertion hunk");
+    expect(hidden.files[0]?.hunks[0]?.hunkContent).toEqual(hunk.hunkContent);
   });
 
   it.each([
@@ -198,6 +227,48 @@ describe("getRenderablePatch", () => {
     expect(parsed?.kind).toBe("files");
     if (parsed?.kind !== "files") return;
     expect(parsed.files[0]?.hunks[0]?.unifiedLineStart).toBe(47);
+  });
+  it("[control:sync-fix-53262] caches parsed file patches by scope and options without caching raw fallbacks", () => {
+    const patch = [
+      "diff --git a/cached.ts b/cached.ts",
+      "--- a/cached.ts",
+      "+++ b/cached.ts",
+      "@@ -1 +1 @@",
+      "-const a = 1;",
+      "+const a = 2;",
+    ].join("\n");
+
+    const first = getRenderablePatch(patch, "cache-scope");
+    const second = getRenderablePatch(patch, "cache-scope");
+    const differentScope = getRenderablePatch(patch, "other-scope");
+    const differentOption = getRenderablePatch(patch, "cache-scope", { ignoreWhitespace: true });
+
+    expect(first?.kind).toBe("files");
+    expect(second).toEqual(first);
+    expect(differentScope).not.toEqual(first);
+    expect(differentOption).not.toEqual(first);
+
+    if (first?.kind === "files" && second?.kind === "files") {
+      expect(second.sourceFiles).toBe(first.sourceFiles);
+      expect(second.files[0]).not.toBe(first.files[0]);
+      const originalCacheKey = first.files[0]?.cacheKey;
+      requirePresent(first.files[0]).cacheKey = "mutated:hydrated";
+      expect(second.files[0]?.cacheKey).toBe(originalCacheKey);
+      const third = getRenderablePatch(patch, "cache-scope");
+      expect(third?.kind === "files" ? third.files[0]?.cacheKey : null).toBe(originalCacheKey);
+    }
+
+    const changed = getRenderablePatch(patch.replace("a = 2", "a = 3"), "cache-scope");
+    expect(changed?.kind === "files" ? changed.files[0]?.additionLines : null).toEqual([
+      "const a = 3;",
+    ]);
+    const raw = getRenderablePatch("not a diff", "raw-scope");
+    expect(raw).toMatchObject({ kind: "raw", text: "not a diff" });
+    expect(getRenderablePatch("not a diff", "raw-scope")).not.toBe(raw);
+    for (let i = 0; i < 32; i++) getRenderablePatch(patch, `evict-${i}`);
+    const expired = getRenderablePatch(patch, "cache-scope");
+    if (first?.kind === "files" && expired?.kind === "files")
+      expect(expired.sourceFiles).not.toBe(first.sourceFiles);
   });
 });
 

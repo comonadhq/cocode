@@ -17,7 +17,11 @@ import { stackedThreadToast } from "../ui/toastHelpers";
 const isActivationPlatform = Schema.is(DesktopAppActivationPlatform);
 
 function isFileDrag(event: DragEvent) {
-  return event.dataTransfer.types.includes("Files");
+  return (
+    event.dataTransfer.types.includes("Files") &&
+    event.target instanceof Node &&
+    event.currentTarget.contains(event.target)
+  );
 }
 
 export function SidebarFolderDrop(props: { children: ReactNode }) {

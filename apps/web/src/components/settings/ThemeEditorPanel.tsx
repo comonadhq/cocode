@@ -1,3 +1,4 @@
+import { foldSearchText } from "@cocode/shared/path";
 import {
   MousePointer2Icon,
   PaintbrushIcon,
@@ -425,14 +426,15 @@ export function ThemeEditorPanel({
   }
 
   const nameTargetId = themeIdFromName(name);
-  const normalizedName = name.trim().toLowerCase();
+  const normalizedName = name.trim().normalize("NFC").toLowerCase();
   const mergeTarget =
     normalizedName === ""
       ? null
       : (getCustomThemes().find(
           (theme) =>
             theme.id !== editingTheme?.id &&
-            (theme.id === nameTargetId || theme.label.trim().toLowerCase() === normalizedName),
+            (theme.id === nameTargetId ||
+              theme.label.trim().normalize("NFC").toLowerCase() === normalizedName),
         ) ?? null);
   const takenAppearances = mergeTarget ? getThemeModes(mergeTarget) : [];
   const editableAppearances = editingTheme ? getThemeModes(editingTheme) : null;
@@ -1079,16 +1081,15 @@ export function ThemeEditorPanel({
   );
 
   const renderColorFields = () => {
-    const query = roleQuery.trim().toLowerCase();
+    const query = foldSearchText(roleQuery.trim());
     const groups = THEME_EDITOR_ROLE_GROUPS.map((group) => ({
       ...group,
       families: group.families.filter(
         (family) =>
           !query ||
-          [family.label, ...family.roles.map((role) => getThemeRoleLabel(role))]
-            .join(" ")
-            .toLowerCase()
-            .includes(query),
+          foldSearchText(
+            [family.label, ...family.roles.map((role) => getThemeRoleLabel(role))].join(" "),
+          ).includes(query),
       ),
     })).filter((group) => group.families.length > 0);
     return isAdvanced ? (

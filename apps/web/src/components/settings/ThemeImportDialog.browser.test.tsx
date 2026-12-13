@@ -172,7 +172,9 @@ it("sizes an oversized theme file just under 1 MB as 1.00 MB", async () => {
 
 function themeJsonc(name: string, background: string) {
   return `{
-    // VS Code themes use JSONC even with a .json extension.
+    // Tuned for 16" MacBook display
+    "$schema": "https://example.com/color-theme.json",
+    /* "night" variant */
     "name": "${name}",
     "colors": {
       "editor.background": "${background}",
@@ -182,29 +184,44 @@ function themeJsonc(name: string, background: string) {
 }
 
 describe("ThemeImportDialog JSONC imports", () => {
-  it.each(["paste", "file"])("imports a VS Code JSONC theme from %s", async (source) => {
-    using _themes = isolateThemes();
-    await using _screen = await render(
-      <ThemeImportDialog
-        open
-        onOpenChange={() => {}}
-        onImported={() => true}
-        onImportedMany={() => {}}
-      />,
-    );
-    const json = themeJsonc("JSONC Night", "#002b36");
-    if (source === "paste") {
-      await page.getByRole("textbox", { name: "Theme JSON" }).fill(json);
-    } else {
-      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-      await userEvent.upload(input, new File([json], "night.json", { type: "application/json" }));
-      await expect.element(page.getByRole("textbox", { name: "Theme JSON" })).toHaveValue(json);
-    }
-    await page.getByRole("button", { name: "Add theme", exact: true }).click();
+  it.each(["paste", "file"])(
+    "[control:sync-theme-jsonc-52347] imports a VS Code JSONC theme from %s",
+    async (source) => {
+      using _themes = isolateThemes();
+      await using _screen = await render(
+        <ThemeImportDialog
+          open
+          onOpenChange={() => {}}
+          onImported={() => true}
+          onImportedMany={() => {}}
+        />,
+      );
+      const json = themeJsonc("JSONC Night", "#002b36");
+      if (source === "paste") {
+        await page.getByRole("textbox", { name: "Theme JSON" }).fill(json);
+      } else {
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        await userEvent.upload(input, new File([json], "night.json", { type: "application/json" }));
+        await expect.element(page.getByRole("textbox", { name: "Theme JSON" })).toHaveValue(json);
+      }
+      expect(
+        Array.from(document.querySelectorAll("pre code span"), (token) => token.textContent),
+      ).toEqual([
+        '"$schema"',
+        '"https://example.com/color-theme.json"',
+        '"name"',
+        '"JSONC Night"',
+        '"colors"',
+        '"editor.background"',
+        '"#002b36"',
+        '"tokenColors"',
+      ]);
+      await page.getByRole("button", { name: "Add theme", exact: true }).click();
 
-    expect(getCustomThemes().map((theme) => theme.label)).toEqual(["JSONC Night"]);
-    expect(themeColorToHex(getCustomThemes()[0]!.colors.canvas)).toBe("#002b36");
-  });
+      expect(getCustomThemes().map((theme) => theme.label)).toEqual(["JSONC Night"]);
+      expect(themeColorToHex(getCustomThemes()[0]!.colors.canvas)).toBe("#002b36");
+    },
+  );
 
   it("imports each VS Code JSONC theme in a file batch", async () => {
     using _themes = isolateThemes();

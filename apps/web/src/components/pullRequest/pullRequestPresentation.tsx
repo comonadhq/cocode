@@ -511,9 +511,17 @@ export function PullRequestDiffStat({
     return null;
   }
   return (
-    <span className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}>
-      <span className="text-diff-addition-foreground">+{formatDiffCount(additions)}</span>
-      <span className="text-diff-deletion">-{formatDiffCount(deletions)}</span>
+    <span
+      role="group"
+      aria-label={`${additions} additions, ${deletions} deletions`}
+      className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}
+    >
+      <span aria-hidden="true" className="text-diff-addition-foreground">
+        +{formatDiffCount(additions)}
+      </span>
+      <span aria-hidden="true" className="text-diff-deletion">
+        -{formatDiffCount(deletions)}
+      </span>
     </span>
   );
 }

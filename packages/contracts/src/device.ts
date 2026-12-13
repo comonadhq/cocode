@@ -244,6 +244,7 @@ export const DeviceSession = Schema.Struct({
   threadId: ThreadId,
   hostId: DeviceHostId,
   deviceId: DeviceId,
+  openedAs: Schema.optional(DeviceId),
   platform: DevicePlatform,
   openedAt: Schema.String,
 });

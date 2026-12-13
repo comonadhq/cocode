@@ -4,6 +4,7 @@ import {
   DeviceOperationError,
   type DevicePlatform,
 } from "@cocode/contracts";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -17,6 +18,10 @@ const SCREENSHOT_TIMEOUT = Duration.seconds(20);
 // The hub's Android shutdown waits up to 30 s for the emulator to leave adb after the kill.
 const ANDROID_SHUTDOWN_TIMEOUT = Duration.seconds(45);
 const ADB_DEVICES_TIMEOUT = Duration.seconds(10);
+const EMULATOR_SERIAL = /^emulator-\d+$/;
+const ANDROID_BOOT_POLL_INTERVAL = Duration.millis(1_500);
+const ANDROID_EXIT_PROBE_TIMEOUT = Duration.seconds(2);
+const ANDROID_SPAWN_REGISTER_TIMEOUT = Duration.seconds(30);
 // Let the hub's 30 s simctl timeout report its cause first.
 const LIST_TIMEOUT_SECONDS = 40;
 // expo-device-hub 0.19.1 reports a failed simulator listing only as text; its error ids are hashes.
@@ -25,6 +30,7 @@ const SIMULATOR_LIST_FAILED =
 // The hub passes numeric display IDs that Xcode 26 rejects; iOS 27 needs them for multiple displays.
 // expo-device-hub 0.22.1 returns no Android devices when avdmanager fails, before it runs adb.
 const AVDMANAGER_LIST_FAILED = "[android-utils] Failed to run `avdmanager list avd`";
+const HUB_EMULATOR_PROCESS_ENDED = "The emulator process for ";
 const GETPROP_LINE = /^\[([^\]]+)\]: \[(.*)\]$/;
 const runsOnXcode26Runtime = (version: string) => Number(/^iOS (\d+)/.exec(version)?.[1]) <= 26;
 const DEFAULT_DISPLAY_SCREENSHOT = `f=$(mktemp -t cocode-screenshot) || exit 1
@@ -315,6 +321,32 @@ export const makeDeviceHubOperations = (options: {
       ]
         .filter((text) => text?.trim())
         .join("\n\n");
+      if (
+        device.platform === "android" &&
+        !device.physical &&
+        result.serial &&
+        EMULATOR_SERIAL.test(result.serial) &&
+        !result.error?.startsWith(HUB_EMULATOR_PROCESS_ENDED)
+      ) {
+        const serial = result.serial;
+        yield* waitForEmulatorListed(serial).pipe(
+          Effect.flatMap((listed) =>
+            listed
+              ? shutdown({ ...device, id: serial })
+              : Effect.logWarning("The emulator a failed boot spawned never reached adb", {
+                  hostId,
+                  serial,
+                }),
+          ),
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to stop the emulator a failed boot left running", {
+              hostId,
+              serial,
+              cause,
+            }),
+          ),
+        );
+      }
       return yield* new DeviceBootError({
         hostId,
         deviceId: device.id,
@@ -341,17 +373,31 @@ export const makeDeviceHubOperations = (options: {
   // The hub rejects a shutdown once `adb emu kill` has no serial left, as on a retry after an
   // exit that outlasted the request. Like the hub, count an emulator as off once adb no longer
   // lists its serial in any state.
-  const emulatorExited = (serial: string) =>
-    /^emulator-\d+$/.test(serial)
-      ? run("adb", ["devices"], { timeoutMs: Duration.toMillis(ADB_DEVICES_TIMEOUT) }).pipe(
-          Effect.map(
-            ({ code, stdout }) =>
-              code === 0 &&
-              !stdout.split(/\r?\n/).some((line) => line.trim().split(/\s+/)[0] === serial),
-          ),
-          Effect.orElseSucceed(() => false),
-        )
+  const adbListsSerial = (serial: string, timeoutMs: number) =>
+    run("adb", ["devices"], { timeoutMs }).pipe(
+      Effect.map(({ code, stdout }) =>
+        code === 0
+          ? stdout.split(/\r?\n/).some((line) => line.trim().split(/\s+/)[0] === serial)
+          : undefined,
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+  const emulatorExited = (serial: string, timeoutMs = Duration.toMillis(ADB_DEVICES_TIMEOUT)) =>
+    EMULATOR_SERIAL.test(serial) && timeoutMs > 0
+      ? adbListsSerial(serial, timeoutMs).pipe(Effect.map((listed) => listed === false))
       : Effect.succeed(false);
+
+  const waitForEmulatorListed = Effect.fn("DeviceHubOperations.waitForEmulatorListed")(function* (
+    serial: string,
+  ) {
+    const deadlineMs =
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(ANDROID_SPAWN_REGISTER_TIMEOUT);
+    while (true) {
+      if (yield* adbListsSerial(serial, Duration.toMillis(ANDROID_EXIT_PROBE_TIMEOUT))) return true;
+      if ((yield* Clock.currentTimeMillis) >= deadlineMs) return false;
+      yield* Effect.sleep(ANDROID_BOOT_POLL_INTERVAL);
+    }
+  });
 
   const shutdown: DeviceOperations["shutdown"] = Effect.fn("DeviceHubOperations.shutdown")(
     function* (device) {

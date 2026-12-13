@@ -5,22 +5,45 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { renderBootServicePlist, renderBootServiceUnit } from "./cloud/bootService.ts";
 import { ServiceLauncherHostProcess } from "./cloud/serviceLauncherClient.ts";
-import { SERVICE_LAUNCHER_CONTEXT_ENV } from "./cloud/serviceProtocol.ts";
+import {
+  SERVICE_LAUNCHER_CONTEXT_ENV,
+  SERVICE_LAUNCHER_PROTOCOL,
+  type SupportedLauncherProtocol,
+} from "./cloud/serviceProtocol.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as ServerRuntimeState from "./serverRuntimeState.ts";
+
+const monitor = vi.hoisted(() => vi.fn<(path: string) => Promise<void>>());
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      stat: async (...args: Parameters<typeof fs.promises.stat>) => {
+        if (String(args[0]).endsWith("server-owner.sqlite")) await monitor(String(args[0]));
+        return fs.promises.stat(...args);
+      },
+    },
+  };
+});
 
 const startBesideBootService = Effect.fn("test.startBesideBootService")(function* (input: {
   readonly platform: "darwin" | "linux";
   readonly outputs: Readonly<Record<string, { readonly code: number; readonly stdout?: string }>>;
   readonly unitServesOtherHome?: boolean;
   readonly restartPending?: boolean;
+  readonly pendingUpdateProtocol?: SupportedLauncherProtocol;
   readonly activeVersion?: string;
   readonly npmRuntime?: boolean;
   readonly missingServiceState?: boolean;
@@ -40,7 +63,20 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
   if (!input.missingServiceState) {
     yield* fs.writeFileString(
       path.join(serviceHome, "runtime", "service-state.json"),
-      JSON.stringify({ protocol: input.npmRuntime ? 2 : 3, activeVersion }),
+      JSON.stringify({
+        protocol: input.pendingUpdateProtocol ?? (input.npmRuntime ? 2 : 3),
+        activeVersion,
+        update:
+          input.pendingUpdateProtocol !== undefined
+            ? {
+                id: "handoff",
+                fromVersion: activeVersion,
+                targetVersion: "0.1.15",
+                dbPath: path.join(serviceHome, "userdata", "statev2.sqlite"),
+                status: "pending",
+              }
+            : undefined,
+      }),
     );
   }
   if (input.npmRuntime) {
@@ -146,6 +182,36 @@ describe("server ownership", () => {
     port: 3773,
   });
 
+  it.effect(
+    "[control:sync-fix-50583] checks the lock asynchronously and reports a replaced state directory once",
+    () => {
+      const messages: string[] = [];
+      const logger = Logger.make(({ message }) => messages.push(String(message)));
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-stat-" });
+        yield* ServerOwnership.acquireServerOwnership(path.join(root, "server-runtime.json"));
+        monitor
+          .mockReset()
+          .mockRejectedValueOnce(Object.assign(new Error("Not a directory"), { code: "ENOTDIR" }));
+        yield* TestClock.adjust("10 seconds");
+        const lock = path.join(root, "server-owner.sqlite");
+        assert.deepEqual(monitor.mock.calls, [[lock]]);
+        assert.equal(
+          messages.filter((message) =>
+            message.includes(`Server ownership lock at ${lock} was deleted or replaced.`),
+          ).length,
+          1,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(layerOwnership, Logger.layer([logger], { mergeWithExisting: false })),
+        ),
+      );
+    },
+  );
+
   it.effect("lets only one of two racing starts own a state directory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -215,6 +281,25 @@ describe("server ownership", () => {
   );
 
   describe("beside an installed boot service", () => {
+    it.effect.each(["active", "deactivating"])(
+      "[control:sync-fix-54027] keeps a service home reserved during a legacy update (%s)",
+      (status) =>
+        Effect.gen(function* () {
+          const { result } = yield* startBesideBootService({
+            platform: "linux",
+            activeVersion: "0.1.14",
+            pendingUpdateProtocol: 3,
+            outputs: {
+              "systemctl is-active": { code: status === "active" ? 0 : 3, stdout: status },
+            },
+          });
+          assert.equal(result._tag, "Failure");
+          if (result._tag !== "Failure") return;
+          assert.equal(Runtime.getErrorExitCode(result.failure), 78);
+          assert.equal(result.failure._tag, "BootServiceUpdatingError");
+        }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    );
+
     it.effect("refuses an old active or scheduled service even without its runtime record", () =>
       Effect.gen(function* () {
         for (const fixture of [
@@ -270,6 +355,11 @@ describe("server ownership", () => {
       Effect.gen(function* () {
         for (const fixture of [
           {
+            platform: "linux",
+            pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL,
+            outputs: { "systemctl is-active": { code: 0, stdout: "active\n" } },
+          },
+          {
             platform: "darwin",
             outputs: {
               "launchctl print": { code: 0 },
@@ -301,6 +391,7 @@ describe("server ownership", () => {
             outputs,
             environment: { [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" },
             connected: true,
+            pendingUpdateProtocol: 3,
           },
           {
             platform: "darwin",

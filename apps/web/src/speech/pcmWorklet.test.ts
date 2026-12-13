@@ -59,6 +59,12 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
   expect(microphone.port.postMessage.mock.calls.every(([data]) => typeof data === "number")).toBe(
     true,
   );
+  transcription.port.onmessage?.({ data: "stop" });
+  const frames = transcription.port.postMessage.mock.calls.flatMap(([data]) =>
+    data instanceof Float32Array ? [data.length] : [],
+  );
+  expect(frames).toEqual([...Array<number>(11).fill(1_600), 20]);
+  expect(transcription.port.postMessage).toHaveBeenLastCalledWith("stopped");
   microphone.port.onmessage?.({ data: "stop" });
   expect(microphone.port.postMessage).toHaveBeenLastCalledWith("stopped");
 });

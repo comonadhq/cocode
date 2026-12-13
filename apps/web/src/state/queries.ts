@@ -1,3 +1,4 @@
+import { normalizeThreadSearchQuery } from "@cocode/shared/String";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type CheckpointDiffTarget,
@@ -15,7 +16,6 @@ import {
 import {
   ProjectSearchContentsError,
   PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
-  THREAD_SEARCH_QUERY_MAX_LENGTH,
 } from "@cocode/contracts";
 import { messageSearchTokens } from "@cocode/shared/paletteSearch";
 import { type VcsRefTarget } from "@cocode/client-runtime/state/vcs";
@@ -119,7 +119,7 @@ export function useThreadSearch(
   readonly failed: boolean;
 } {
   // A pasted wall of text searches by its start rather than failing the request.
-  const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
+  const normalizedQuery = normalizeThreadSearchQuery(query);
   const debouncedQuery = useDebouncedValue(normalizedQuery, THREAD_SEARCH_DEBOUNCE_MS);
   const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(environmentIds)));
   // Messages need a word of three or more letters; older settled titles match from two.

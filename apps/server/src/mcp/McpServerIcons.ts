@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { McpClient, McpProtocol } from "effect/ai";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { getDomain } from "tldts";
+import { parse } from "tldts";
 
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
@@ -55,8 +55,11 @@ const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
  */
 export function faviconCandidates(url: URL): ReadonlyArray<string> {
   const own = `${url.protocol}//${url.host}/favicon.ico`;
-  const domain = getDomain(url.hostname);
-  const fallback = domain === null ? undefined : `${url.protocol}//${domain}/favicon.ico`;
+  const { domain, isIcann, isPrivate } = parse(url.hostname, { allowPrivateDomains: true });
+  const fallback =
+    domain !== null && (isIcann || isPrivate)
+      ? `${url.protocol}//${domain}/favicon.ico`
+      : undefined;
   return fallback === undefined || fallback === own ? [own] : [own, fallback];
 }
 
@@ -214,4 +217,4 @@ const make = Effect.gen(function* () {
   return McpServerIcons.of({ iconFor });
 });
 
-export const layer = Layer.effect(McpServerIcons, make).pipe(Layer.provide(FetchHttpClient.layer));
+export const layer = Layer.effect(McpServerIcons, make);

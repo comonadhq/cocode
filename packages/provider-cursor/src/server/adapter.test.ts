@@ -953,10 +953,12 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.effect("restores CoCode instructions after a Cursor conversation is rewound", () =>
+  it.effect("[control:sync-fix-31540-cursor] restores guidance on rewind", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-device-" });
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cursor-v2-device-",
+      });
       const sentMessages: Array<string> = [];
       const rewoundAfter: Array<string> = [];
       let failRewind = false;
@@ -978,7 +980,7 @@ describe("CursorAdapterV2", () => {
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer synthetic-cursor-token",
           browserToolsAvailable: true,
-          capabilities: new Set(device ? ["device"] : []),
+          capabilities: new Set(device ? ["device", "preview"] : []),
         });
       const modelSelection = { instanceId, model: "composer-2.5" };
       const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -1158,12 +1160,14 @@ describe("CursorAdapterV2", () => {
         return {
           orchestration: sent.includes("## CoCode orchestration"),
           devices: sent.includes("## CoCode devices"),
+          browser: sent.includes("## CoCode browser"),
           runtime: sent.includes("<runtime_info>"),
         };
       });
       const told = (orchestration: boolean, devices: boolean, runtime: boolean) => ({
         orchestration,
         devices,
+        browser: devices,
         runtime,
       });
 
@@ -2383,7 +2387,7 @@ describe("CursorAdapterV2", () => {
   );
 
   it.effect(
-    "lists background shells, holds for awaited ones, stops them on Stop or rollback and wakes when one exits",
+    "[control:sync-wait-cursor] lists background shells, holds for awaited ones, stops them on Stop or rollback and wakes when one exits",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -2533,7 +2537,8 @@ describe("CursorAdapterV2", () => {
               ? [
                   {
                     tasks: (event.providerThread.pendingBackgroundTasks ?? []).map(
-                      ({ taskId, awaited }) => `${taskId}${awaited === true ? " awaited" : ""}`,
+                      ({ taskId, awaited, needsUserAction }) =>
+                        `${taskId}${awaited === true ? " awaited" : ""}${needsUserAction === true ? " input" : ""}`,
                     ),
                     sessionScoped: event.sessionScoped === true,
                   },
@@ -2555,9 +2560,18 @@ describe("CursorAdapterV2", () => {
             providerThread,
             taskIds: ["70", "missing"],
             awaited: true,
+            needsUserAction: true,
           }),
           { matched: ["70"] },
         );
+        assert.deepStrictEqual(yield* nextUpdate, [
+          { tasks: ["7 awaited input", "8"], sessionScoped: true },
+        ]);
+        const mark = runtime.awaitBackgroundTasks;
+        if (!mark) throw new Error("Cursor cannot mark a background task");
+        assert.deepStrictEqual(yield* mark({ providerThread, taskIds: ["7"], awaited: true }), {
+          matched: ["7"],
+        });
         assert.deepStrictEqual(yield* nextUpdate, [
           { tasks: ["7 awaited", "8"], sessionScoped: true },
         ]);

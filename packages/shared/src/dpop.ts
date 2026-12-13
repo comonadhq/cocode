@@ -74,7 +74,9 @@ export type DpopVerificationResult =
     };
 
 function base64UrlToBytes(value: string): Uint8Array {
-  return Result.getOrThrow(Base64Url.decode(value));
+  const bytes = Result.getOrThrow(Base64Url.decode(value));
+  if (Base64Url.encode(bytes) !== value) throw new Error("Invalid base64url encoding.");
+  return bytes;
 }
 
 function decodeBase64UrlDpopJwtHeader(value: string) {

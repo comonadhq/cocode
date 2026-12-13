@@ -1,3 +1,4 @@
+import * as NodeVM from "node:vm";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   chromium,
@@ -465,6 +466,39 @@ describe("server browser element refs", () => {
     },
   );
 
+  it.each([
+    ['<option value="eu">Paris</option><option value="eu"> Berlin </option>', "Berlin"],
+    [
+      '<option value="a" label="Room 1">A</option><option value="b" label="Room  1">B</option>',
+      "Room  1",
+    ],
+  ])(
+    "[control:sync-fix-50605] selects the named option, not an earlier look-alike (%s)",
+    async (options, name) => {
+      await page.setContent(`<select>${options}</select>`);
+      await ServerBrowserPage.select(page, { selector: "select", values: [name] });
+      expect(await page.evaluate("document.querySelector('select').selectedIndex")).toBe(1);
+    },
+  );
+
+  it("keeps a resolved option exact while waiting for another that loads later", async () => {
+    await page.setContent(`
+      <select multiple><option value="a" label="Room 1">A</option><option value="b" label="Room  1">B</option></select>
+      <script>
+        const select = document.querySelector("select");
+        const options = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "options").get;
+        Object.defineProperty(select, "options", {
+          get() {
+            queueMicrotask(() => options.call(select).length === 2 && select.append(new Option("Later", "late")));
+            return options.call(this);
+          },
+        });
+      </script>`);
+    await expect(
+      ServerBrowserPage.select(page, { selector: "select", values: ["Room  1", "late"] }),
+    ).resolves.toEqual({ selected: ["b", "late"] });
+  });
+
   it("evaluates top-level await and returns the last expression's value", async () => {
     await page.setContent("<title>Ready</title>");
     const result = await ServerBrowserPage.evaluate(
@@ -828,4 +862,64 @@ describe("server browser wait", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("[control:sync-clip-52993-ca0db8] glides a recorded cursor from its current position and rings only on arrival", async () => {
+  let now = 0;
+  const positions: number[] = [];
+  const rings: number[] = [];
+  const context = {
+    drawImage() {},
+    save() {},
+    restore() {},
+    scale() {},
+    fill() {},
+    stroke() {},
+    beginPath() {},
+    translate: (x: number) => positions.push(x + 2),
+    arc: (x: number) => rings.push(x),
+  };
+  class Recorder {
+    static isTypeSupported = () => true;
+    onstart = () => {};
+    start() {
+      this.onstart();
+    }
+  }
+  const window: {
+    __cocodeRecorder?: {
+      frame(data: string, width: number): Promise<boolean>;
+      cursor(x: number, y: number, click: boolean): void;
+    };
+  } = {};
+  NodeVM.runInNewContext(ServerBrowserPage.recordingEncoderScript(30), {
+    window,
+    Blob,
+    Path2D: function Path2D() {},
+    MediaRecorder: Recorder,
+    performance: { now: () => now },
+    setInterval: () => 0,
+    clearInterval() {},
+    createImageBitmap: async () => ({ width: 100, height: 100, close() {} }),
+    document: { createElement: () => ({ getContext: () => context, captureStream: () => ({}) }) },
+  });
+  const recorder = requirePresent(window.__cocodeRecorder);
+  await recorder.frame("", 100);
+  recorder.cursor(0, 0, false);
+  recorder.cursor(80, 0, false);
+  now = 150;
+  recorder.cursor(80, 0, true);
+  expect(positions).toEqual([0, 0, 70]);
+  expect(rings).toEqual([]);
+  now = 300;
+  await recorder.frame("", 100);
+  expect(positions.at(-1)).toBe(80);
+  expect(rings).toEqual([80]);
+  recorder.cursor(0, 0, false);
+  now = 450;
+  recorder.cursor(90, 0, false);
+  expect(positions.at(-1)).toBe(10);
+  now = 600;
+  await recorder.frame("", 100);
+  expect(positions.at(-1)).toBe(80);
 });

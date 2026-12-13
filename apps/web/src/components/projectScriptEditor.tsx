@@ -190,6 +190,7 @@ export function ProjectScriptEditorDialog({
   }
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useComposerMenuState(!canEditActions);
   const [deleteName, setDeleteName] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <>
@@ -202,10 +203,11 @@ export function ProjectScriptEditorDialog({
         }}
       >
         {/* The form owns its fields so a keystroke re-renders it, not the dialog chrome. */}
-        <DialogPopup>
+        <DialogPopup {...(canEditActions ? { initialFocus: nameInputRef } : {})}>
           {shown ? (
             <ProjectScriptEditorForm
               key={shown.key}
+              nameInputRef={nameInputRef}
               environmentId={environmentId}
               editScope={editScope}
               request={shown.request}
@@ -264,6 +266,7 @@ function ProjectScriptEditorForm({
   onSubmit,
   onRequestDelete,
   onClose,
+  nameInputRef,
 }: {
   environmentId: EnvironmentId;
   editScope: typeof AuthOrchestrationOperateScope | typeof AuthSettingsWriteScope;
@@ -274,6 +277,7 @@ function ProjectScriptEditorForm({
   onSubmit: ProjectScriptSubmit;
   onRequestDelete: (name: string) => void;
   onClose: () => void;
+  nameInputRef: React.Ref<HTMLInputElement>;
 }) {
   const canEditActions = useEnvironmentScope(environmentId, editScope);
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -305,6 +309,10 @@ function ProjectScriptEditorForm({
   );
 
   const isEditing = request.scriptId != null;
+  const [removed, setRemoved] = useState(false);
+  if (!removed && isEditing && !scripts.some((script) => script.id === request.scriptId)) {
+    setRemoved(true);
+  }
 
   const close = () => {
     pendingSubmissionRef.current = null;
@@ -327,7 +335,7 @@ function ProjectScriptEditorForm({
       setKeybinding("");
       return;
     }
-    const next = keybindingFromKeyboardEvent(event, navigator.platform);
+    const next = keybindingFromKeyboardEvent(event, navigator.platform, { layoutCharacter: true });
     if (!next) return;
     setKeybinding(next);
   };
@@ -357,6 +365,10 @@ function ProjectScriptEditorForm({
       return;
     }
 
+    if (removed) {
+      setValidationError("Script not found.");
+      return;
+    }
     setValidationError(null);
     const createdScriptId = createdScriptIdRef.current;
     const scriptId = request.scriptId ?? createdScriptId;
@@ -483,7 +495,7 @@ function ProjectScriptEditorForm({
                 </Popover>
                 <Input
                   id="script-name"
-                  autoFocus
+                  ref={nameInputRef}
                   placeholder="Test"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
@@ -584,7 +596,7 @@ function ProjectScriptEditorForm({
             variant="destructive-outline"
             className="mr-auto"
             disabled={isSaving || !canEditActions}
-            onClick={() => onRequestDelete(name)}
+            onClick={() => onRequestDelete(request.initial.name)}
           >
             Delete
           </Button>

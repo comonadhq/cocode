@@ -136,7 +136,7 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     }
     return state.message ?? "Update failed";
   }
-  return "Up to date";
+  return getDesktopUpdateDisabledReason(state) ?? "Up to date";
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(

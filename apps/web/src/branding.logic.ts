@@ -53,7 +53,7 @@ export function resolveServerBackedAppDisplayName(input: {
 
 export function resolveWindowTitle(input: {
   readonly appDisplayName: string;
-  readonly projectTitle: string | null;
+  readonly project: { readonly title: string; readonly isScratch?: boolean } | null;
   readonly threadTitle: string | null;
   readonly screenReader?: { readonly threadStatus: string | null };
   readonly desktop: boolean;
@@ -64,7 +64,9 @@ export function resolveWindowTitle(input: {
     return status ? `${status}: ${input.appDisplayName}` : input.appDisplayName;
   }
 
-  const projectTitle = input.projectTitle?.trim() ?? "";
+  const projectTitle = input.project?.isScratch
+    ? "No project"
+    : (input.project?.title.trim() ?? "");
   const context =
     projectTitle === ""
       ? threadTitle

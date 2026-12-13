@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   routeParams: {} as Record<string, string>,
   preview: vi.fn(),
   openLink: vi.fn(async () => undefined),
+  push: vi.fn(),
   navigate: vi.fn(async (): Promise<void> => undefined),
   openScratchProject: vi.fn(async () => null),
   confirm: vi.fn(async (_message: string) => true),
@@ -24,6 +25,7 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => state.navigate) as never,
   useRouter: (() => ({
+    history: { push: state.push },
     navigate: state.navigate,
     state: { matches: [{ params: state.routeParams }] },
   })) as never,
@@ -71,6 +73,7 @@ vi.mock(import("../../hooks/useScratchProject"), async (original) => ({
   ...(await original()),
   useScratchProject: (() => ({
     scratchEnvironmentId: () => "local",
+    scratchWorkspaceRootFor: () => "/scratch",
     openScratchProject: state.openScratchProject,
   })) as never,
 }));
@@ -229,9 +232,10 @@ it.each([["github.com", "pull/9339/commits"]])(
         "diff",
       );
     });
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "commit", sha });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), threadRef)).toMatchObject({
+      kind: "commit",
+      sha,
+    });
     expect(state.preview).toHaveBeenCalledExactlyOnceWith({
       environmentId,
       input: expect.objectContaining({ cwd: "/workspace/effect", commitSha: sha }),
@@ -240,6 +244,14 @@ it.each([["github.com", "pull/9339/commits"]])(
     expect(state.openLink).not.toHaveBeenCalled();
   },
 );
+
+it("[control:sync-web-link-host-51812] starts a webpage's browser thread on the backend of the thread on screen", async () => {
+  setup();
+  state.routeParams = { environmentId: "vps", threadId: "remote-thread" };
+  await using _coordinator = await mount("https://example.com/docs");
+  await vi.waitFor(() => expect(state.openScratchProject).toHaveBeenCalled());
+  expect(state.openScratchProject).toHaveBeenCalledExactlyOnceWith("vps", expect.any(String));
+});
 
 it("adds the backend from a pairing link after the user confirms its host", async () => {
   setup();
@@ -264,4 +276,13 @@ it("does not spend the pairing token when the user declines", async () => {
   await vi.waitFor(() => expect(state.connectPairing).toHaveBeenCalled());
   expect(state.confirm).toHaveBeenCalledTimes(2);
   expect(state.connectPairing).toHaveBeenCalledExactlyOnceWith({ pairingUrl: otherPairingUrl });
+});
+
+it("[control:sync-fix-53458-desktop] passes the original prompt query to history", async () => {
+  setup();
+  await using _coordinator = await mount("cocode://new?prompt=%22review%22");
+  await vi.waitFor(() =>
+    expect(state.push.mock.calls.length + state.navigate.mock.calls.length).toBe(1),
+  );
+  expect(state.push).toHaveBeenCalledExactlyOnceWith("/new?prompt=%22review%22");
 });

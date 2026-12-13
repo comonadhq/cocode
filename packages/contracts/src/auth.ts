@@ -502,12 +502,20 @@ const PairingCredentialLabel = Schema.optionalKey(TrimmedNonEmptyString);
 
 export const AuthCreatePairingCredentialInput = Schema.Union([
   Schema.Struct({
+    bindToSessionKey: Schema.Literal(true),
+    scopes: Schema.optionalKey(Schema.Undefined),
+    purpose: Schema.optionalKey(Schema.Undefined),
+    access: Schema.optionalKey(Schema.Undefined),
+  }),
+  Schema.Struct({
+    bindToSessionKey: Schema.optionalKey(Schema.Undefined),
     label: PairingCredentialLabel,
     scopes: Schema.optionalKey(AuthGrantScopes),
     purpose: Schema.optionalKey(Schema.Undefined),
     access: Schema.optionalKey(Schema.Undefined),
   }),
   Schema.Struct({
+    bindToSessionKey: Schema.optionalKey(Schema.Undefined),
     label: PairingCredentialLabel,
     scopes: Schema.optionalKey(Schema.Undefined),
     purpose: Schema.optionalKey(Schema.Literal("peer-link")),

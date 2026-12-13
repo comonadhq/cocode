@@ -1,6 +1,7 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { VcsProcessTimeoutError } from "@cocode/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -244,7 +245,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
   );
 
   it.effect(
-    "moves pushed submodule and nested submodule pins without mutating shared config, and rolls back cleanly",
+    "[control:sync-handoff-git-50614] moves pushed submodule and nested submodule pins without mutating shared config, and rolls back cleanly",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -297,6 +298,9 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           const moduleDir = path.join(laptop, "module");
           yield* sh(moduleDir, ["pull", "--quiet", "origin", "main"]);
           const bumped = yield* sh(moduleDir, ["rev-parse", "HEAD"]);
+          yield* sh(moduleDir, ["config", "status.showStash", "true"]);
+          yield* fileSystem.writeFileString(path.join(moduleDir, "outer.ts"), "saved for later\n");
+          yield* sh(moduleDir, ["stash", "push", "--quiet"]);
 
           const boxConfigBefore = yield* fileSystem.readFileString(
             path.join(box, ".git", "config"),
@@ -1116,6 +1120,246 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
       ),
   );
 
+  it.effect(
+    "[control:sync-fix-51155-lfs] moves Git LFS files the remote has as pointers, and refuses ones it lacks",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          const pointer = (digit: string) =>
+            `version https://git-lfs.github.com/spec/v1\noid sha256:${digit.repeat(64)}\nsize 123\n`;
+          yield* fileSystem.writeFileString(
+            path.join(laptop, ".gitattributes"),
+            "*.bin filter=lfs\n",
+          );
+          yield* fileSystem.writeFileString(path.join(laptop, "asset.bin"), pointer("a"));
+          yield* sh(laptop, ["add", ".gitattributes", "asset.bin"]);
+          yield* sh(laptop, ["commit", "--quiet", "-m", "an asset in LFS"]);
+          yield* sh(laptop, ["push", "--quiet", "--no-verify", "origin", "main"]);
+
+          yield* fileSystem.writeFileString(path.join(laptop, "note.md"), "draft\n");
+          const onPushed = yield* handoff.pack({ cwd: laptop, handoffId: "lfs-on-pushed", outDir });
+          assert.isTrue(onPushed.lfs);
+          yield* fileSystem.remove(path.join(laptop, "note.md"));
+          yield* workOnLaptop(laptop);
+
+          yield* sh(box, ["config", "filter.lfs.process", "git-lfs-missing filter-process"]);
+          yield* sh(box, ["config", "filter.lfs.smudge", "git-lfs-missing smudge -- %f"]);
+          yield* sh(box, ["config", "filter.lfs.required", "true"]);
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "lfs-pushed", outDir });
+          const worktree = path.join(root, "box-worktree");
+          yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "lfs-pushed",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          });
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(worktree, "asset.bin")),
+            pointer("a"),
+          );
+
+          yield* fileSystem.writeFileString(path.join(laptop, "asset.bin"), pointer("b"));
+          const changed = yield* Effect.flip(
+            handoff.pack({ cwd: laptop, handoffId: "lfs-changed", outDir }),
+          );
+          assert.match(changed.message, /Git LFS files changed here are not on the remote/);
+          yield* fileSystem.writeFileString(path.join(laptop, "asset.bin"), pointer("a"));
+          yield* fileSystem.makeDirectory(path.join(laptop, "nested"));
+          yield* fileSystem.writeFileString(path.join(laptop, "more.bin"), pointer("c"));
+          const added = yield* Effect.flip(
+            handoff.pack({ cwd: path.join(laptop, "nested"), handoffId: "lfs-added", outDir }),
+          );
+          assert.match(added.message, /Git LFS files changed here are not on the remote/);
+          yield* fileSystem.remove(path.join(laptop, "more.bin"));
+          yield* fileSystem.rename(
+            path.join(laptop, "asset.bin"),
+            path.join(laptop, " renamed.bin"),
+          );
+          const unstaged = yield* Effect.flip(
+            handoff.pack({ cwd: laptop, handoffId: "lfs-unstaged", outDir }),
+          );
+          assert.match(unstaged.message, /Stage the changes to Git LFS files/);
+          yield* sh(laptop, ["add", "--all"]);
+          yield* handoff.pack({ cwd: laptop, handoffId: "lfs-renamed", outDir });
+
+          yield* sh(laptop, ["rm", "--force", " renamed.bin"]);
+          yield* sh(laptop, ["commit", "--quiet", "-m", "Remove the asset"]);
+          yield* sh(laptop, ["push", "--quiet", "--no-verify", "origin", "HEAD"]);
+          yield* fileSystem.writeFileString(path.join(laptop, "asset.bin"), pointer("a"));
+          yield* sh(laptop, ["add", "asset.bin"]);
+          const restored = yield* handoff.pack({ cwd: laptop, handoffId: "lfs-restored", outDir });
+          assert.isTrue(restored.lfs);
+        }),
+      ),
+  );
+
+  it.effect(
+    "[control:sync-fix-51155-branch] brings the work in a subagent's own checkout as a branch",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          yield* workOnLaptop(laptop);
+          const busy = path.join(root, "laptop-subagent");
+          const idle = path.join(root, "laptop-idle");
+          yield* sh(laptop, ["worktree", "add", "--quiet", "-b", "sub/bisect", busy, "main"]);
+          yield* sh(laptop, ["worktree", "add", "--quiet", "--detach", idle, "main"]);
+          yield* fileSystem.writeFileString(path.join(busy, "bisect.md"), "# first bad commit\n");
+          yield* sh(busy, ["add", "bisect.md"]);
+          yield* sh(busy, ["commit", "--quiet", "-m", "subagent: bisect notes"]);
+          yield* fileSystem.writeFileString(path.join(busy, "scratch.txt"), "half done\n");
+
+          const branch = "cocode/moved/hsub/1-sub-bisect";
+          const isolated = { cwd: busy, branch };
+          const packed = yield* handoff.pack({
+            cwd: laptop,
+            handoffId: "h-sub",
+            outDir,
+            extras: [isolated, { cwd: idle, branch: "cocode/moved/hsub/2-idle" }],
+          });
+          const heads = yield* sh(laptop, ["bundle", "list-heads", packed.bundlePath]);
+          assert.include(heads, "refs/cocode/handoff/h-sub/snapshot");
+          assert.include(heads, "refs/cocode/handoff/h-sub/branches");
+          const [carried, nothing] = packed.extras;
+          if (carried?.commit == null) return assert.fail("The subagent branch is missing.");
+          assert.isTrue(carried?.uncommitted);
+          assert.isNull(nothing?.commit);
+          assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+          assert.deepEqual(yield* status(busy), ["?? scratch.txt"]);
+
+          const worktree = path.join(root, "box-worktree");
+          const applied = yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "h-sub",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+            extras: [{ branch, commit: carried.commit }],
+          });
+          assert.equal(
+            yield* sh(box, ["log", "-1", "--format=%s", `${branch}~1`]),
+            "subagent: bisect notes",
+          );
+          assert.equal(yield* sh(box, ["show", `${branch}:scratch.txt`]), "half done");
+          assert.equal(yield* sh(box, ["show", `${branch}:bisect.md`]), "# first bad commit");
+          assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+          assert.equal(
+            (yield* sh(box, ["worktree", "list", "--porcelain"])).split("worktree ").length,
+            3,
+          );
+
+          const onward = yield* handoff.pack({
+            cwd: worktree,
+            handoffId: "onward",
+            outDir,
+            extras: [{ branch }],
+          });
+          const third = path.join(root, "third");
+          yield* sh(root, ["clone", "--quiet", path.join(root, "origin.git"), third]);
+          yield* sh(third, ["branch", branch, "main"]);
+          const previous = yield* sh(third, ["rev-parse", branch]);
+          const [forwarded] = onward.extras;
+          if (forwarded?.commit == null) return assert.fail("The forwarded branch is missing.");
+          const next = {
+            repoRoot: third,
+            worktreePath: path.join(root, "third-worktree"),
+            handoffId: "onward",
+            bundlePath: onward.bundlePath,
+            branch: onward.branch,
+            tip: onward.tip,
+            snapshot: onward.snapshot,
+            extras: [{ branch, commit: forwarded.commit }],
+          };
+          const occupied = path.join(root, "occupied");
+          yield* sh(third, ["worktree", "add", "--quiet", occupied, branch]);
+          const blocked = yield* Effect.flip(handoff.apply(next));
+          assert.match(blocked.message, /subagent branch .* already has a checkout/);
+          assert.equal(yield* sh(occupied, ["rev-parse", "HEAD"]), previous);
+          assert.equal(yield* sh(third, ["for-each-ref", "refs/cocode"]), "");
+          yield* sh(third, ["worktree", "remove", occupied]);
+          const returned = yield* handoff.apply(next);
+          assert.equal(yield* sh(third, ["show", `${branch}:scratch.txt`]), "half done");
+          assert.equal(yield* sh(third, ["rev-parse", branch]), forwarded.commit);
+          yield* returned.undo;
+          assert.equal(yield* sh(third, ["rev-parse", branch]), previous);
+
+          const refused = yield* Effect.flip(
+            handoff.apply({
+              repoRoot: box,
+              worktreePath: path.join(root, "box-other"),
+              handoffId: "h-sub",
+              bundlePath: packed.bundlePath,
+              branch: null,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+              extras: [{ branch: "main", commit: carried.commit }],
+            }),
+          );
+          assert.match(refused.message, /subagent work/);
+          const mismatch = yield* Effect.flip(
+            handoff.apply({
+              repoRoot: box,
+              worktreePath: path.join(root, "box-other"),
+              handoffId: "h-sub",
+              bundlePath: packed.bundlePath,
+              branch: null,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+              extras: [{ branch: "cocode/moved/hsub/3-other", commit: packed.snapshot }],
+            }),
+          );
+          assert.match(mismatch.message, /subagent work/);
+          assert.equal(yield* sh(box, ["rev-parse", branch]), carried.commit);
+          const missing = yield* Effect.flip(
+            handoff.apply({
+              repoRoot: box,
+              worktreePath: path.join(root, "box-other"),
+              handoffId: "h-sub",
+              bundlePath: packed.bundlePath,
+              branch: null,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+            }),
+          );
+          assert.match(missing.message, /subagent work/);
+          yield* applied.undo;
+          assert.equal(yield* sh(box, ["branch", "--list", "cocode/moved/*"]), "");
+          assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+
+          yield* fileSystem.writeFileString(path.join(idle, "index.md"), "staged only");
+          yield* sh(idle, ["add", "index.md"]);
+          yield* fileSystem.remove(path.join(idle, "index.md"));
+          yield* fileSystem.remove(path.join(busy, "scratch.txt"));
+          yield* sh(busy, ["push", "--quiet", "origin", "HEAD"]);
+          const staged = yield* handoff.pack({
+            cwd: laptop,
+            handoffId: "staged-child",
+            outDir,
+            extras: [{ cwd: idle, branch: "cocode/moved/hsub/2-idle" }, isolated],
+          });
+          assert.isNull(staged.extras[1]?.commit);
+          assert.equal(staged.extras[1]?.pushedCommit, yield* sh(busy, ["rev-parse", "HEAD"]));
+          assert.isTrue(staged.extras[0]?.separateIndex);
+          assert.equal(
+            yield* sh(laptop, ["show", `${staged.extras[0]?.commit}^:index.md`]),
+            "staged only",
+          );
+        }),
+      ),
+  );
+
   it.effect("refuses an LFS pointer added to the workspace", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1255,14 +1499,56 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           " D old.ts",
           " M app.ts",
           "?? .gitignore",
-          "?? new.ts",
           "A  checked.log",
+          "A  new.ts",
         ]);
         // Ignored files stay where they were.
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, ".env")));
         assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
       }),
     ),
+  );
+
+  it.effect(
+    "[control:sync-fix-49970] applies a retried move over the ref an interrupted try left behind",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          yield* workOnLaptop(laptop);
+
+          const first = yield* handoff.pack({ cwd: laptop, handoffId: "retry", outDir });
+          const ref = "refs/cocode/handoff/retry/snapshot";
+          yield* sh(box, ["fetch", "--quiet", "--no-tags", first.bundlePath, `${ref}:${ref}`]);
+          assert.equal(yield* sh(box, ["rev-parse", ref]), first.snapshot);
+
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "app.ts"),
+            "export const version = 4;\n",
+          );
+          const retry = yield* handoff.pack({ cwd: laptop, handoffId: "retry", outDir });
+          assert.notEqual(retry.snapshot, first.snapshot);
+
+          const worktree = path.join(root, "box-retry");
+          yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "retry",
+            bundlePath: retry.bundlePath,
+            branch: retry.branch,
+            tip: retry.tip,
+            snapshot: retry.snapshot,
+          });
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+            "export const version = 4;\n",
+          );
+          assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+        }),
+      ),
   );
 
   it.effect("refuses a branch that moved on here, and leaves everything as it was", () =>
@@ -1381,68 +1667,115 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           " D old.ts",
           " M app.ts",
           "?? .gitignore",
-          "?? new.ts",
           "?? packages/",
+          "A  new.ts",
         ]);
       }),
     ),
   );
 
-  it.effect("runs no repository hooks, and its undo keeps a branch someone moved since", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const handoff = yield* HandoffGit.HandoffGit;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { laptop, box, outDir } = yield* repos;
-        yield* workOnLaptop(laptop);
-        const ran = path.join(path.dirname(box), "hook-ran");
-        const installHook = (repo: string, name: string) =>
-          Effect.gen(function* () {
-            const hooks = yield* sh(repo, [
-              "rev-parse",
-              "--path-format=absolute",
-              "--git-path",
-              "hooks",
-            ]);
-            const hook = path.join(hooks, name);
-            yield* fileSystem.makeDirectory(hooks, { recursive: true });
-            yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
-            yield* fileSystem.chmod(hook, 0o755);
+  it.effect(
+    "[control:sync-fix-49963] finds an LFS pointer among many files, and passes larger files that quote one",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"c".repeat(64)}\nsize 42\n`;
+          yield* fileSystem.makeDirectory(path.join(laptop, "many"));
+          for (let index = 0; index < 300; index++) {
+            yield* fileSystem.writeFileString(
+              path.join(laptop, "many", `${index}.ts`),
+              `export const n = ${index};\n`,
+            );
+          }
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "lfs-notes.md"),
+            pointer.padEnd(1024, "x"),
+          );
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "zz-pointer.bin"),
+            pointer.padEnd(1023, " "),
+          );
+
+          const refused = yield* Effect.flip(
+            handoff.pack({ cwd: laptop, handoffId: "lfs-batched", outDir }),
+          );
+          assert.match(refused.message, /Git LFS files/);
+
+          yield* fileSystem.remove(path.join(laptop, "zz-pointer.bin"));
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "lfs-quoted", outDir });
+          assert.isTrue(packed.bundleBytes > 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "[control:sync-fix-50276] runs no repository hooks, and its undo keeps a branch someone moved since",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handoff = yield* HandoffGit.HandoffGit;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { laptop, box, outDir } = yield* repos;
+          yield* workOnLaptop(laptop);
+          const sharedHooks = path.join(path.dirname(box), "shared-hooks");
+          yield* fileSystem.makeDirectory(sharedHooks);
+          for (const repo of [laptop, box]) {
+            yield* sh(repo, ["config", "core.hooksPath", sharedHooks]);
+          }
+          const ran = path.join(path.dirname(box), "hook-ran");
+          const installHook = (repo: string, name: string) =>
+            Effect.gen(function* () {
+              const gitDir = yield* sh(repo, [
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+              ]);
+              const hooks = path.join(gitDir, "hooks");
+              yield* sh(repo, ["config", "core.hooksPath", hooks]);
+              const hook = path.join(hooks, name);
+              yield* fileSystem.makeDirectory(hooks, { recursive: true });
+              yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
+              yield* fileSystem.chmod(hook, 0o755);
+            });
+          yield* installHook(laptop, "reference-transaction");
+          yield* installHook(laptop, "post-index-change");
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h7", outDir });
+          assert.isFalse(yield* fileSystem.exists(ran));
+          // Checkout and ref hooks must not run with this machine's rights on content another one sent.
+          yield* installHook(box, "post-checkout");
+          yield* installHook(box, "reference-transaction");
+
+          const applied = yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: path.join(path.dirname(box), "box-worktree"),
+            handoffId: "h7",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
           });
-        yield* installHook(laptop, "reference-transaction");
-        yield* installHook(laptop, "post-index-change");
-        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h7", outDir });
-        assert.isFalse(yield* fileSystem.exists(ran));
-        // Checkout and ref hooks must not run with this machine's rights on content another one sent.
-        yield* installHook(box, "post-checkout");
-        yield* installHook(box, "reference-transaction");
+          assert.isFalse(yield* fileSystem.exists(ran));
 
-        const applied = yield* handoff.apply({
-          repoRoot: box,
-          worktreePath: path.join(path.dirname(box), "box-worktree"),
-          handoffId: "h7",
-          bundlePath: packed.bundlePath,
-          branch: packed.branch,
-          tip: packed.tip,
-          snapshot: packed.snapshot,
-        });
-        assert.isFalse(yield* fileSystem.exists(ran));
-
-        // Someone moves the branch the apply created; taking the apply back leaves it theirs.
-        const moved = yield* sh(box, ["rev-parse", "main"]);
-        yield* sh(box, [
-          "-c",
-          "core.hooksPath=/dev/null",
-          "update-ref",
-          "refs/heads/fix/login",
-          moved,
-        ]);
-        yield* applied.undo;
-        assert.isFalse(yield* fileSystem.exists(ran));
-        assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), moved);
-      }),
-    ),
+          // Someone moves the branch the apply created; taking the apply back leaves it theirs.
+          const moved = yield* sh(box, ["rev-parse", "main"]);
+          yield* sh(box, [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "update-ref",
+            "refs/heads/fix/login",
+            moved,
+          ]);
+          yield* applied.undo;
+          assert.isFalse(yield* fileSystem.exists(ran));
+          assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), moved);
+          assert.deepEqual(yield* fileSystem.readDirectory(sharedHooks), []);
+        }),
+      ),
   );
 
   it.effect("carries commits only another remote has, and takes the whole apply back", () =>
@@ -1457,7 +1790,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const fork = path.join(root, "fork.git");
         yield* sh(root, ["init", "--quiet", "--bare", fork]);
         yield* sh(laptop, ["remote", "add", "fork", fork]);
-        yield* sh(laptop, ["push", "--quiet", "fork", "fix/login"]);
+        yield* sh(laptop, ["push", "--quiet", "-u", "fork", "fix/login"]);
         yield* sh(laptop, ["fetch", "--quiet", "fork"]);
 
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h6", outDir });
@@ -1614,5 +1947,336 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, "only.ts")));
       }),
     ),
+  );
+
+  it.effect("[control:sync-fix-49968] fetches omitted history from a renamed remote", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* sh(laptop, ["remote", "rename", "origin", "gitlab"]);
+        yield* sh(box, ["remote", "rename", "origin", "gitlab"]);
+        yield* sh(laptop, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "pushed.ts"), "export const p = 1;\n");
+        yield* sh(laptop, ["add", "."]);
+        yield* sh(laptop, ["commit", "--quiet", "-m", "pushed"]);
+        yield* sh(laptop, ["push", "--quiet", "-u", "gitlab", "fix/login"]);
+        const published = yield* sh(laptop, ["rev-parse", "HEAD"]);
+
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "gitlab", outDir });
+        const header =
+          (yield* fileSystem.readFileString(packed.bundlePath, "latin1")).split("\n\n")[0] ?? "";
+        assert.isTrue(header.split("\n").some((line) => line.startsWith(`-${published}`)));
+
+        const applied = yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: path.join(root, "box-worktree"),
+          handoffId: "gitlab",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+        assert.equal(applied.branch, "fix/login");
+        assert.isTrue(yield* fileSystem.exists(path.join(root, "box-worktree", "pushed.ts")));
+      }),
+    ),
+  );
+
+  it.effect("[control:sync-fix-50135] keeps staged content separate from later edits", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* sh(laptop, ["checkout", "--quiet", "-b", "fix/staged"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "staged content\n");
+        yield* sh(laptop, ["add", "app.ts"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "unstaged content\n");
+
+        const index = path.join(laptop, ".git", "index");
+        const before = yield* fileSystem.readFile(index);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "staged", outDir });
+        assert.deepEqual(yield* fileSystem.readFile(index), before);
+        assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+        const worktree = path.join(root, "box-staged");
+        yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: worktree,
+          handoffId: "staged",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+          "unstaged content\n",
+        );
+        assert.equal(yield* sh(worktree, ["show", ":app.ts"]), "staged content");
+        assert.deepEqual(yield* status(worktree), ["MM app.ts"]);
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+      }),
+    ),
+  );
+
+  it.effect(
+    "[control:sync-fix-50135-write] aborts both handoff refs if the index ref cannot be written",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          yield* workOnLaptop(laptop);
+          const before = yield* sh(laptop, ["ls-files", "--stage"]);
+          const refs = path.join(laptop, ".git", "refs", "cocode", "handoff", "blocked");
+          yield* fileSystem.makeDirectory(refs, { recursive: true });
+          const lock = path.join(refs, "index.lock");
+          yield* fileSystem.writeFileString(lock, "busy\n");
+          const pack = handoff.pack({ cwd: laptop, handoffId: "blocked", outDir });
+          const result = yield* Effect.result(pack);
+          assert.equal(
+            result._tag === "Failure" && result.failure.message,
+            "git update-ref failed.",
+          );
+          assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+          assert.equal(yield* fileSystem.readFileString(lock), "busy\n");
+          assert.equal(yield* sh(laptop, ["ls-files", "--stage"]), before);
+          assert.deepEqual(yield* fileSystem.readDirectory(outDir), []);
+          yield* fileSystem.remove(lock);
+          const packed = yield* pack;
+          const refsAfter = yield* sh(laptop, ["bundle", "list-heads", packed.bundlePath]);
+          assert.include(refsAfter, "refs/cocode/handoff/blocked/index");
+          assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+        }),
+      ),
+  );
+
+  it.effect("[control:sync-fix-50859] carries unstaged edits to a force-added ignored file", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* sh(laptop, ["checkout", "--quiet", "-b", "fix/force-added"]);
+        yield* fileSystem.writeFileString(path.join(laptop, ".gitignore"), "fixture.txt\n");
+        yield* fileSystem.writeFileString(path.join(laptop, "fixture.txt"), "staged content\n");
+        yield* sh(laptop, ["add", "-f", "fixture.txt"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "fixture.txt"), "unstaged content\n");
+
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "force-added", outDir });
+        const worktree = path.join(root, "box-force-added");
+        yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: worktree,
+          handoffId: "force-added",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+
+        assert.equal(yield* sh(worktree, ["show", ":fixture.txt"]), "staged content");
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "fixture.txt")),
+          "unstaged content\n",
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "[control:sync-fix-50859-directory] leaves ignored files behind when a force-added file became a directory",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          yield* fileSystem.writeFileString(path.join(laptop, ".gitignore"), "fixture\n");
+          yield* fileSystem.writeFileString(path.join(laptop, "fixture"), "staged content\n");
+          yield* sh(laptop, ["add", "-f", "fixture"]);
+          yield* fileSystem.remove(path.join(laptop, "fixture"));
+          yield* fileSystem.makeDirectory(path.join(laptop, "fixture"));
+          yield* fileSystem.writeFileString(path.join(laptop, "fixture", "secret.env"), "token\n");
+
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "force-dir", outDir });
+
+          const files = yield* sh(laptop, ["ls-tree", "-r", "--name-only", packed.snapshot]);
+          assert.notInclude(files.split("\n"), "fixture/secret.env");
+        }),
+      ),
+  );
+
+  it.effect(
+    "[control:sync-fix-50647] refuses to move a thread mid-merge and keeps the conflict",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          const app = path.join(laptop, "app.ts");
+          yield* sh(laptop, ["checkout", "-qb", "incoming"]);
+          yield* fileSystem.writeFileString(app, "export const version = 2;\n");
+          yield* sh(laptop, ["commit", "-qam", "incoming change"]);
+          yield* sh(laptop, ["checkout", "-qb", "fix/login", "main"]);
+          yield* fileSystem.writeFileString(app, "export const version = 3;\n");
+          yield* sh(laptop, ["commit", "-qam", "local change"]);
+          const processes = yield* VcsProcess.VcsProcess;
+          const merge = yield* processes.run({
+            operation: "HandoffGit.test",
+            command: "git",
+            cwd: laptop,
+            args: ["merge", "-q", "incoming"],
+            env: {
+              ...process.env,
+              GIT_COMMITTER_NAME: "Test",
+              GIT_COMMITTER_EMAIL: "test@example.com",
+            },
+            allowNonZeroExit: true,
+          });
+          assert.equal(merge.exitCode, 1);
+          const unmerged = yield* sh(laptop, ["ls-files", "--unmerged"]);
+          assert.include(unmerged, "app.ts");
+
+          const refused = yield* Effect.flip(
+            handoff.pack({ cwd: laptop, handoffId: "unresolved-merge", outDir }),
+          );
+          assert.match(
+            refused.message,
+            /Resolve the merge conflicts in app\.ts, then move again\./,
+          );
+          assert.equal(yield* sh(laptop, ["ls-files", "--unmerged"]), unmerged);
+        }),
+      ),
+  );
+
+  it.effect("[control:sync-fix-50611] tries the next local remote after a fetch timeout", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root, origin } = yield* repos;
+        yield* workOnLaptop(laptop);
+        yield* sh(laptop, ["push", "--quiet", "-u", "origin", "fix/login"]);
+        yield* sh(box, ["remote", "add", "backup", origin]);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "fallback", outDir });
+        const processes = yield* VcsProcess.VcsProcess;
+        const attempts: string[] = [];
+        const remoteProcess = Layer.succeed(
+          VcsProcess.VcsProcess,
+          VcsProcess.VcsProcess.of({
+            run: (input) => {
+              const remote = input.args.at(-1);
+              if (input.args.includes("fetch") && (remote === "origin" || remote === "backup")) {
+                attempts.push(remote);
+                if (remote === "origin")
+                  return Effect.fail(
+                    new VcsProcessTimeoutError({
+                      operation: input.operation,
+                      command: input.command,
+                      cwd: input.cwd,
+                      timeoutMs: 120_000,
+                    }),
+                  );
+              }
+              return processes.run(input);
+            },
+          }),
+        );
+        const worktree = path.join(root, "box-worktree");
+        const moved = yield* HandoffGit.HandoffGit.pipe(
+          Effect.flatMap((service) =>
+            service.apply({
+              repoRoot: box,
+              worktreePath: worktree,
+              handoffId: "fallback",
+              bundlePath: packed.bundlePath,
+              branch: packed.branch,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+            }),
+          ),
+          Effect.provide(Layer.fresh(HandoffGit.layer).pipe(Layer.provide(remoteProcess))),
+        );
+        assert.deepEqual(attempts, ["origin", "backup"]);
+        assert.equal(moved.branch, "fix/login");
+        assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "new.ts")),
+          "export const fresh = true;\n",
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "[control:sync-fix-51562] leaves a branch checked out here alone and detaches the moved work",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "app.ts"),
+            "export const version = 2;\n",
+          );
+          yield* sh(laptop, ["commit", "--quiet", "-am", "unpushed: bump version"]);
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "app.ts"),
+            "export const version = 3;\n",
+          );
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h-main", outDir });
+          assert.equal(packed.branch, "main");
+
+          yield* fileSystem.writeFileString(path.join(box, "box.ts"), "export const mine = 1;\n");
+          yield* sh(box, ["add", "."]);
+          yield* sh(box, ["commit", "--quiet", "-m", "box-only work"]);
+          yield* fileSystem.writeFileString(
+            path.join(box, "old.ts"),
+            "export const gone = false;\n",
+          );
+          const boxMain = yield* sh(box, ["rev-parse", "main"]);
+
+          const worktree = path.join(root, "box-worktree");
+          const applied = yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "h-main",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          });
+          assert.isNull(applied.branch);
+          assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
+          assert.equal(yield* sh(worktree, ["branch", "--show-current"]), "");
+          assert.deepEqual(yield* status(worktree), [" M app.ts"]);
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+            "export const version = 3;\n",
+          );
+          assert.equal(yield* sh(box, ["rev-parse", "main"]), boxMain);
+          assert.deepEqual(yield* status(box), [" M old.ts"]);
+
+          yield* applied.undo;
+          assert.equal(yield* sh(box, ["rev-parse", "main"]), boxMain);
+          assert.deepEqual(yield* status(box), [" M old.ts"]);
+          assert.isFalse(yield* fileSystem.exists(worktree));
+        }),
+      ),
   );
 });

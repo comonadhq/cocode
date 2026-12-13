@@ -23,6 +23,7 @@ import {
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -742,6 +743,33 @@ it.effect("keeps the snapshot text under the agent's output ceiling", () =>
       });
     }),
   ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:sync-fix-53062-ask] asking for changed input retires the previous question",
+  () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
+      const ask = (state: string, requestState?: string) =>
+        McpClientInput.askApproval({ key: "go", state, message: state }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpClientInput.McpClientInput, { sessions, request }),
+          Effect.provideService(McpSchema.McpRequestContext, {
+            clientId: 1,
+            protocolVersion: "2025-11-25",
+            clientCapabilities: new McpSchema.ClientCapabilities({ elicitation: { form: {} } }),
+            requestState,
+          }),
+        );
+      expect(yield* ask("first")).toBe("asked");
+      const prior = (yield* Ref.get(request))?.requestState;
+      expect(prior).toBeDefined();
+      expect(yield* sessions.findApprovalRequest(threadId, "first")).toBeDefined();
+      expect(yield* ask("second", prior)).toBe("asked");
+      expect(yield* sessions.findApprovalRequest(threadId, "second")).toBeDefined();
+      expect(yield* sessions.findApprovalRequest(threadId, "first")).toBeUndefined();
+    }).pipe(Effect.provide(McpProviderSessions.layer)),
 );
 
 it.effect(

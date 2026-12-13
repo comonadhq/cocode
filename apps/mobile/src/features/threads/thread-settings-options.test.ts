@@ -18,6 +18,7 @@ import {
 import {
   RUNTIME_MODE_CHOICES,
   resolveNewThreadRuntimeMode,
+  runtimeModeChoicesForBoth,
   withManagedRuntimeModeLimits,
 } from "./thread-settings-options";
 
@@ -28,6 +29,32 @@ const policy = (organization: string, maxRuntimeMode?: RuntimeMode): ManagedPoli
 });
 
 describe("managed runtime mode limits", () => {
+  it("[control:sync-fix-50630] permits only runtime modes available on both models while a pick is pending", () => {
+    const staged = RUNTIME_MODE_CHOICES.filter(({ mode }) => mode !== "auto-accept-edits");
+    const applied = withManagedRuntimeModeLimits(
+      RUNTIME_MODE_CHOICES.filter(({ mode }) => mode !== "auto"),
+      [policy("Work", "auto")],
+    );
+    expect(
+      runtimeModeChoicesForBoth(staged, applied).map(({ mode, disabledReason }) => [
+        mode,
+        disabledReason,
+      ]),
+    ).toEqual([
+      ["approval-required", undefined],
+      ["full-access", "Work limits threads to Auto."],
+    ]);
+    expect(
+      runtimeModeChoicesForBoth(applied, staged).map(({ mode, disabledReason }) => [
+        mode,
+        disabledReason,
+      ]),
+    ).toEqual([
+      ["approval-required", undefined],
+      ["full-access", "Work limits threads to Auto."],
+    ]);
+  });
+
   it("[control:policy-ios-ceiling] disables modes above the strictest target's ceiling with that target's reason", () => {
     const choices = withManagedRuntimeModeLimits(RUNTIME_MODE_CHOICES, [
       policy("Wide Corp", "auto"),

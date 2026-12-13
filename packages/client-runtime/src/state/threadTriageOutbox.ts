@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import {
@@ -123,13 +124,17 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
             : stored,
         ).pipe(provideAtomRuntime(registry, input.runtime), Effect.ignore);
 
+  const replayed = new Map<EnvironmentId, ReadonlySet<CommandId>>();
   // The live shell is the server's state: it wins over a change made against an older one.
   const replay = Effect.fnUntraced(function* (
     registry: AtomRegistry.AtomRegistry,
     environmentId: EnvironmentId,
   ) {
-    for (const entry of yield* read(registry)) {
-      if (entry.environmentId !== environmentId) continue;
+    const entries = (yield* read(registry)).filter(
+      (entry) => entry.environmentId === environmentId,
+    );
+    replayed.set(environmentId, new Set(entries.map((entry) => entry.commandId)));
+    for (const entry of entries) {
       // Read again: this or another tab may have cancelled or replaced it while an earlier
       // change was being sent.
       const stored = yield* read(registry);
@@ -151,15 +156,35 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
   // Rebuilt on each shell status, which stops a replay when the shell is no longer synchronized
   // and so keeps one replay per environment. Any other status only loads what is stored.
   const syncAtom = Atom.family((environmentId: EnvironmentId) =>
-    input.runtime.atom((get) =>
-      get(input.shellStatusAtom(environmentId)) === "live"
+    input.runtime.atom((get) => {
+      get.addFinalizer(() => replayed.delete(environmentId));
+      return get(input.shellStatusAtom(environmentId)) === "live"
         ? replay(get.registry, environmentId)
-        : Effect.asVoid(read(get.registry)),
-    ),
+        : Effect.asVoid(read(get.registry));
+    }),
+  );
+  const storeChangesAtom = input.runtime.atom((get) =>
+    Effect.gen(function* () {
+      const store = yield* ThreadTriageOutboxStore;
+      yield* Stream.runForEach(store.changes, () =>
+        read(get.registry).pipe(
+          Effect.map((entries) => {
+            const refresh = new Set<EnvironmentId>();
+            for (const { environmentId, commandId } of entries) {
+              const seen = replayed.get(environmentId);
+              if (seen && !seen.has(commandId)) refresh.add(environmentId);
+            }
+            for (const environmentId of refresh) get.registry.refresh(syncAtom(environmentId));
+          }),
+          Effect.ignore,
+        ),
+      );
+    }),
   );
   const environmentEntriesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       get.mount(syncAtom(environmentId));
+      get.mount(storeChangesAtom);
       return get(entriesAtom).filter((entry) => entry.environmentId === environmentId);
     }),
   );

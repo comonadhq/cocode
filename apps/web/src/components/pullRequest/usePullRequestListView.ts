@@ -1,6 +1,9 @@
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
-import { parsePullRequestQuery } from "@cocode/client-runtime/pull-request-query";
+import {
+  combinePullRequestFilters,
+  parsePullRequestQuery,
+} from "@cocode/client-runtime/pull-request-query";
 import {
   type EnvironmentId,
   type ProjectId,
@@ -219,9 +222,9 @@ export function usePullRequestQueryFilters(search: PullRequestsSearch, typedQuer
     ...(search.labels ? { labels: search.labels.map((label) => [label]) } : {}),
   };
   const menuFiltered = Object.keys(menuFilters).length > 0;
-  const filters = { ...menuFilters, ...sentParsed.filters };
+  const filters = combinePullRequestFilters(sentParsed, menuFilters);
   const hasFilters = Object.keys(filters).length > 0;
-  const localFilters = { ...menuFilters, ...typedParsed.filters };
+  const localFilters = combinePullRequestFilters(typedParsed, menuFilters);
   const hasLocalFilters = Object.keys(localFilters).length > 0;
   return {
     sentQuery,

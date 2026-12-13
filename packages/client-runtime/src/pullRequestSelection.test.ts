@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   emptySelection,
   isSelected,
+  matchingPullRequestLabels,
   selectionChanges,
   toggleSelection,
   type SelectionDraft,
@@ -26,4 +27,16 @@ describe("pull request selection draft", () => {
       remove: ["bug"],
     });
   });
+});
+
+it("[control:sync-fix-51927] finds labels by name and description while keeping host order and identities", () => {
+  const labels = [
+    { name: "Priorité", description: null },
+    { name: "ux", description: "Expérience utilisateur" },
+    { name: "bug", description: "priorite" },
+  ];
+  expect(matchingPullRequestLabels(labels, "PRIORITE")).toEqual([labels[0], labels[2]]);
+  expect(matchingPullRequestLabels(labels, "expérience")).toEqual([labels[1]]);
+  expect(matchingPullRequestLabels(labels, " ux experience ")).toEqual([labels[1]]);
+  expect(matchingPullRequestLabels(labels, " ")).toBe(labels);
 });

@@ -47,6 +47,7 @@ import { quoteGitPatchPath } from "@cocode/shared/gitPatchPath";
 import {
   makeGitVcsDriverCore,
   PATCH_RENDER_PREFIX_ARGS,
+  WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
   splitNullSeparatedGitStdoutPaths,
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
@@ -66,6 +67,7 @@ export interface ExecuteGitInput {
   readonly appendTruncationMarker?: boolean;
   /** With appendTruncationMarker, line callbacks continue beyond the buffer cap for progress-only consumers. */
   readonly keepLineCallbacksAfterTruncation?: boolean;
+  readonly stopAtOutputLimit?: boolean;
   readonly progress?: ExecuteGitProgress;
   /** Writes .git/config, which every worktree shares and Git locks without waiting. */
   readonly writesSharedConfig?: boolean;
@@ -607,13 +609,6 @@ function parseCheckpointReflogEntry(line: string) {
 function isLocalReflogCreation(entry: ReturnType<typeof parseCheckpointReflogEntry>) {
   return !entry.fetched && !REF_MOVE_REFLOG_SUBJECT.test(entry.subject);
 }
-
-const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.untrackedCache=false",
-] as const;
 
 const nowFreshness = Effect.fn("GitVcsDriver.nowFreshness")(function* () {
   const now = yield* DateTime.now;
@@ -2308,16 +2303,22 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         cwd: input.cwd,
         args: ["ls-files", "--cached", `--with-tree=${commitOid}`, "-z", "--", ...scope],
       });
-      const sparseConfig =
+      const config =
         tracked.stdout.length > 0
           ? yield* execute({
               operation,
               cwd: input.cwd,
-              args: ["config", "--bool", "core.sparseCheckout"],
+              args: ["config", "--null", "--get-regexp", "^core\\.(sparsecheckout|ignorecase)$"],
               allowNonZeroExit: true,
             })
           : null;
-      const sparseCheckout = sparseConfig?.stdout.trim() === "true";
+      const configEnabled = (key: string) => {
+        const value =
+          config === null ? undefined : CheckpointCaptureIndex.lastConfigValue(config.stdout, key);
+        return value !== undefined && CheckpointCaptureIndex.gitBool(value);
+      };
+      const sparseCheckout = configEnabled("core.sparsecheckout");
+      const ignoreCase = configEnabled("core.ignorecase");
       // Restoring away the last tracked file can remove a nested workspace directory.
       const recreateWorkspace = fileSystem.makeDirectory(input.cwd, { recursive: true }).pipe(
         Effect.mapError(
@@ -2361,7 +2362,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         ];
         // restore leaves skip-worktree paths alone. Outside a sparse checkout every such bit was
         // set by hand and capture recorded the file, so override them all.
-        yield* execute({
+        const restoreAll = execute({
           operation,
           cwd: input.cwd,
           args: [
@@ -2372,6 +2373,18 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           ],
           onSpawn,
         });
+        yield* restoreAll;
+        yield* recreateWorkspace;
+        if (ignoreCase) {
+          const missing = yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: [...longPaths, "ls-files", "--deleted", "-z", "--", ...scope],
+            maxOutputBytes: 1,
+            outputMode: "truncate",
+          });
+          if (missing.stdout.length > 0) yield* restoreAll;
+        }
         if (sparseCheckout) {
           // Sparse exclusions stay excluded; only skip-worktree paths the rules select are manual.
           const manual = yield* Effect.gen(function* () {
@@ -2441,7 +2454,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           }
         }
       }
-      yield* recreateWorkspace;
       const clean = execute({
         operation,
         cwd: input.cwd,

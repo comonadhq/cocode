@@ -146,8 +146,8 @@ export function confirmProjectFileQueryData(
     saved: true,
     confirmingQuery: queryAtom,
   });
-  releaseUnsavedFile(atom);
   appAtomRegistry.refresh(queryAtom);
+  releaseUnsavedFile(atom);
   return true;
 }
 

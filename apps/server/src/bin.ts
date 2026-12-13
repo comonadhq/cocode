@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The service launcher starts before the CLI runtime.
+import * as NodeFS from "node:fs";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeModule from "node:module";
 import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
@@ -54,6 +56,13 @@ if (
 ) {
   process.stdout.on("error", ignoreOutputError);
   process.stderr.on("error", ignoreOutputError);
+  if (HostProcess.Platform.defaultValue() === "linux") {
+    try {
+      NodeFS.writeFileSync("/proc/self/comm", "cocode");
+    } catch (cause) {
+      if (!(cause instanceof Error && "code" in cause)) throw cause;
+    }
+  }
   if (process.argv[2] === "__service-launcher" && process.argv.length === 3) {
     const { runServiceLauncherCli } = await import("./cli/serviceLauncher.ts");
     await runServiceLauncherCli();

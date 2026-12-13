@@ -203,111 +203,120 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
-    it.effect("renews a pairing-link DPoP session in place while its device keeps using it", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const sessions = yield* SessionStore.SessionStore;
-        const admin = yield* serverAuth.issueSession({ label: "Owner" });
-        const key = makeDpopKey();
-        const other = makeDpopKey();
-        const pair = (proofKeyThumbprint?: string) =>
-          serverAuth
-            .issuePairingCredential({ scopes: ["orchestration:read"] })
-            .pipe(
-              Effect.flatMap((pairing) =>
-                serverAuth.exchangeBootstrapCredentialForAccessToken(
-                  pairing.credential,
-                  undefined,
-                  requestMetadata,
-                  proofKeyThumbprint ? { proofKeyThumbprint } : undefined,
+    it.effect(
+      "[control:sync-fix-49759-11] renews a pairing-link DPoP session in place while its device keeps using it",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const admin = yield* serverAuth.issueSession({ label: "Owner" });
+          const key = makeDpopKey();
+          const other = makeDpopKey();
+          const pair = (proofKeyThumbprint?: string) =>
+            serverAuth
+              .issuePairingCredential({ scopes: ["orchestration:read"] })
+              .pipe(
+                Effect.flatMap((pairing) =>
+                  serverAuth.exchangeBootstrapCredentialForAccessToken(
+                    pairing.credential,
+                    undefined,
+                    requestMetadata,
+                    proofKeyThumbprint ? { proofKeyThumbprint } : undefined,
+                  ),
                 ),
-              ),
-            );
-        const sessionExpiry = (sessionId: string) =>
-          serverAuth
-            .listClientSessions(admin.sessionId)
-            .pipe(
-              Effect.map(
-                (sessions) =>
-                  sessions.find((session) => session.sessionId === sessionId)?.expiresAt
-                    .epochMilliseconds,
-              ),
-            );
+              );
+          const sessionExpiry = (sessionId: string) =>
+            serverAuth
+              .listClientSessions(admin.sessionId)
+              .pipe(
+                Effect.map(
+                  (sessions) =>
+                    sessions.find((session) => session.sessionId === sessionId)?.expiresAt
+                      .epochMilliseconds,
+                ),
+              );
 
-        const paired = yield* pair(key.thumbprint);
-        expect(paired.expires_in).toBe(60 * 60);
-        const { sessionId } = yield* sessions.verify(paired.access_token);
-        const pairedAt = (yield* DateTime.now).epochMilliseconds;
-        // Listed for the whole renewal window, so an idle device can still be revoked.
-        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
+          const paired = yield* pair(key.thumbprint);
+          expect(paired.expires_in).toBe(60 * 60);
+          const { sessionId } = yield* sessions.verify(paired.access_token);
+          const pairedAt = (yield* DateTime.now).epochMilliseconds;
+          // Listed for the whole renewal window, so an idle device can still be revoked.
+          expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
 
-        yield* TestClock.adjust("20 days");
-        const replay = new EnvironmentAuth.ServerAuthInvalidCredentialError({
-          dpopFailureReason: "replay",
-        });
-        const rejected = yield* serverAuth
-          .renewAccessToken(paired.access_token, key.thumbprint, Effect.fail(replay))
-          .pipe(Effect.flip);
-        expect(rejected).toBe(replay);
-        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
+          yield* TestClock.adjust("20 days");
+          const replay = new EnvironmentAuth.ServerAuthInvalidCredentialError({
+            dpopFailureReason: "replay",
+          });
+          const rejected = yield* serverAuth
+            .renewAccessToken(paired.access_token, key.thumbprint, Effect.fail(replay))
+            .pipe(Effect.flip);
+          expect(rejected).toBe(replay);
+          expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
 
-        const renewed = yield* serverAuth.renewAccessToken(
-          paired.access_token,
-          key.thumbprint,
-          Effect.void,
-        );
-        expect(renewed.scope).toBe("orchestration:read");
-        const verified = yield* sessions.verify(renewed.access_token);
-        expect(verified.sessionId).toBe(sessionId);
-        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 50 * 24 * 60 * 60 * 1000);
+          const renewed = yield* serverAuth.renewAccessToken(
+            paired.access_token,
+            key.thumbprint,
+            Effect.void,
+          );
+          expect(renewed.scope).toBe("orchestration:read");
+          const verified = yield* sessions.verify(renewed.access_token);
+          expect(verified.sessionId).toBe(sessionId);
+          expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 50 * 24 * 60 * 60 * 1000);
 
-        const refused = (token: string, thumbprint: string) =>
-          serverAuth
-            .renewAccessToken(
-              token,
-              thumbprint,
-              Effect.die("Invalid credentials cannot consume a proof."),
-            )
-            .pipe(
-              Effect.flip,
-              Effect.map((error) => error._tag),
-            );
-        expect(yield* refused(renewed.access_token, other.thumbprint)).toBe(
-          "ServerAuthInvalidCredentialError",
-        );
-        // Bearer and CoCode Connect sessions keep their fixed lifetimes, so unlinking still cuts off.
-        const bearer = yield* pair();
-        expect(yield* refused(bearer.access_token, key.thumbprint)).toBe(
-          "ServerAuthInvalidCredentialError",
-        );
-        const connect = yield* serverAuth.createPairingLink({
-          subject: "cloud-connect",
-          label: "CoCode Connect",
-          proofKeyThumbprint: key.thumbprint,
-        });
-        const connected = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
-          connect.credential,
-          undefined,
-          requestMetadata,
-          { proofKeyThumbprint: key.thumbprint },
-        );
-        expect(yield* refused(connected.access_token, key.thumbprint)).toBe(
-          "ServerAuthInvalidCredentialError",
-        );
+          const refused = (token: string, thumbprint: string) =>
+            serverAuth
+              .renewAccessToken(
+                token,
+                thumbprint,
+                Effect.die("Invalid credentials cannot consume a proof."),
+              )
+              .pipe(Effect.flip);
+          const wrongKey = yield* refused(renewed.access_token, other.thumbprint);
+          expect(wrongKey._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(wrongKey).not.toHaveProperty("credentialFailureReason");
+          // Bearer and CoCode Connect sessions keep their fixed lifetimes, so unlinking still cuts off.
+          const bearer = yield* pair();
+          const nonRenewableBearer = yield* refused(bearer.access_token, key.thumbprint);
+          expect(nonRenewableBearer._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(nonRenewableBearer).not.toHaveProperty("credentialFailureReason");
+          const connect = yield* serverAuth.createPairingLink({
+            subject: "cloud-connect",
+            label: "CoCode Connect",
+            proofKeyThumbprint: key.thumbprint,
+          });
+          const connected = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            connect.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: key.thumbprint },
+          );
+          const nonRenewableConnect = yield* refused(connected.access_token, key.thumbprint);
+          expect(nonRenewableConnect._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(nonRenewableConnect).not.toHaveProperty("credentialFailureReason");
 
-        // Inside the renewed window, so only the revocation can refuse it.
-        expect(yield* serverAuth.revokeClientSession(admin.sessionId, sessionId)).toBe(true);
-        expect(yield* refused(renewed.access_token, key.thumbprint)).toBe(
-          "ServerAuthInvalidCredentialError",
-        );
+          // Inside the renewed window, so only the revocation can refuse it.
+          expect(yield* serverAuth.revokeClientSession(admin.sessionId, sessionId)).toBe(true);
+          expect(yield* refused(renewed.access_token, key.thumbprint)).toMatchObject({
+            _tag: "ServerAuthInvalidCredentialError",
+            credentialFailureReason: "session_revoked",
+          });
 
-        // Idle past the window, the device pairs again.
-        const idle = yield* pair(key.thumbprint);
-        yield* TestClock.adjust("31 days");
-        expect(yield* refused(idle.access_token, key.thumbprint)).toBe(
-          "ServerAuthInvalidCredentialError",
-        );
-      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+          // Idle past the window, the device pairs again.
+          const idle = yield* pair(key.thumbprint);
+          yield* TestClock.adjust("31 days");
+          expect(yield* refused(idle.access_token, key.thumbprint)).toMatchObject({
+            _tag: "ServerAuthInvalidCredentialError",
+            credentialFailureReason: "session_expired",
+          });
+          expect(
+            yield* serverAuth
+              .authenticateHttpRequest(makeBearerRequest(bearer.access_token))
+              .pipe(Effect.flip),
+          ).toMatchObject({
+            _tag: "ServerAuthInvalidCredentialError",
+            credentialFailureReason: "session_expired",
+          });
+        }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
     it.effect(
@@ -355,7 +364,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(yield* serverAuth.approveConnectDevice(request.id)).toBe(true);
           expect(yield* waitingRequests).toEqual([]);
           expect(yield* serverAuth.revokePairingLink(request.id)).toBe(false);
-          yield* exchange(requested.credential);
+          const relay = yield* sessions.verify(
+            (yield* exchange(requested.credential)).access_token,
+          );
+          const pair = serverAuth.issueDirectPairingCredential(relay);
+          const direct = yield* pair;
+          const refused = yield* serverAuth
+            .exchangeBootstrapCredentialForAccessToken(
+              direct.credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: "other-device" },
+            )
+            .pipe(Effect.flip);
+          expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(
+            (yield* serverAuth
+              .exchangeBootstrapCredentialForAccessToken(
+                direct.credential,
+                undefined,
+                requestMetadata,
+              )
+              .pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          const paired = yield* exchange(direct.credential);
+          const directSession = yield* sessions.verify(paired.access_token);
+          expect(directSession.subject).toBe("one-time-token");
+          expect((yield* exchange(direct.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* serverAuth.issueDirectPairingCredential(directSession).pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          const cancelled = yield* pair;
+          expect(yield* serverAuth.revokePairingLink(cancelled.id)).toBe(true);
+          expect((yield* exchange(cancelled.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          const expiring = yield* pair;
+          yield* TestClock.adjust("2 minutes");
+          expect((yield* exchange(expiring.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
           expect(
             (yield* serverAuth.listConnectDevices()).map((device) => device.proofKeyThumbprint),
           ).toEqual([deviceKey]);
@@ -387,6 +437,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           );
           expect(yield* serverAuth.listConnectDevices()).toEqual([]);
 
+          expect((yield* pair.pipe(Effect.flip))._tag).toBe("ServerAuthInvalidCredentialError");
           const afterRevoke = yield* mint;
           expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
             "ServerAuthConnectApprovalPendingError",
@@ -399,70 +450,97 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             "ServerAuthConnectApprovalDeniedError",
           );
           expect(yield* waitingRequests).toEqual([]);
+          expect((yield* pair.pipe(Effect.flip))._tag).toBe("ServerAuthInvalidCredentialError");
+
+          yield* TestClock.adjust("2 hours");
+          const renewed = yield* serverAuth.renewAccessToken(
+            paired.access_token,
+            deviceKey,
+            Effect.void,
+          );
+          expect((yield* sessions.verify(renewed.access_token)).sessionId).toBe(
+            directSession.sessionId,
+          );
+          expect(
+            yield* serverAuth.revokeClientSession(admin.sessionId, directSession.sessionId),
+          ).toBe(true);
+          const revoked = yield* serverAuth
+            .renewAccessToken(renewed.access_token, deviceKey, Effect.void)
+            .pipe(Effect.flip);
+          expect(revoked._tag).toBe("ServerAuthInvalidCredentialError");
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
-    it.effect("runs a device revoke after an approval of the same device has finished", () =>
-      Effect.gen(function* () {
-        const store = yield* PairingGrantStore.PairingGrantStore;
-        const approving = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const events: Array<string> = [];
-        const serverAuth = yield* EnvironmentAuth.make.pipe(
-          Effect.provideService(PairingGrantStore.PairingGrantStore, {
-            ...store,
-            approveConnectRequest: (pairingLinkId) =>
-              Deferred.succeed(approving, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(store.approveConnectRequest(pairingLinkId)),
-                Effect.tap(() => Effect.sync(() => events.push("approve"))),
-              ),
-            revokeConnectDevice: (proofKeyThumbprint) =>
-              Effect.sync(() => events.push("revoke")).pipe(
-                Effect.andThen(store.revokeConnectDevice(proofKeyThumbprint)),
-              ),
-          }),
-          Effect.provide(
-            Layer.mergeAll(
-              ServerSecretStore.layer,
-              ServerEnvironment.layerIdentity,
-              ManagedPolicy.layerTest(),
-            ).pipe(Layer.provideMerge(layerServerConfig())),
-          ),
-        );
-        const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
-        const requested = yield* serverAuth.issueConnectCredential({
-          proofKeyThumbprint: deviceKey,
-          requireApproval: true,
-        });
-        yield* serverAuth
-          .exchangeBootstrapCredentialForAccessToken(
-            requested.credential,
-            undefined,
-            requestMetadata,
-            { proofKeyThumbprint: deviceKey },
-          )
-          .pipe(Effect.flip);
-        const [request] = (yield* serverAuth.listPairingLinks()).filter(
-          (link) => link.connectDeviceRequest !== undefined,
-        );
-        assert.isDefined(request);
+    it.effect.each(["device", "request"])(
+      "[control:sync-fix-53062-approval] runs a %s revoke only after the pending approval has finished",
+      (kind) =>
+        Effect.gen(function* () {
+          const store = yield* PairingGrantStore.PairingGrantStore;
+          const approving = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const events: Array<string> = [];
+          const serverAuth = yield* EnvironmentAuth.make.pipe(
+            Effect.provideService(PairingGrantStore.PairingGrantStore, {
+              ...store,
+              approveConnectRequest: (pairingLinkId) =>
+                Deferred.succeed(approving, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(store.approveConnectRequest(pairingLinkId)),
+                  Effect.tap(() => Effect.sync(() => events.push("approve"))),
+                ),
+              revoke: (id) =>
+                Effect.sync(() => events.push("request")).pipe(Effect.andThen(store.revoke(id))),
+              revokeConnectDevice: (proofKeyThumbprint) =>
+                Effect.sync(() => events.push("revoke")).pipe(
+                  Effect.andThen(store.revokeConnectDevice(proofKeyThumbprint)),
+                ),
+            }),
+            Effect.provide(
+              Layer.mergeAll(
+                ServerSecretStore.layer,
+                ServerEnvironment.layerIdentity,
+                ManagedPolicy.layerTest(),
+              ).pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          );
+          const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
+          const requested = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: deviceKey,
+            requireApproval: true,
+          });
+          yield* serverAuth
+            .exchangeBootstrapCredentialForAccessToken(
+              requested.credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: deviceKey },
+            )
+            .pipe(Effect.flip);
+          const [request] = (yield* serverAuth.listPairingLinks()).filter(
+            (link) => link.connectDeviceRequest !== undefined,
+          );
+          assert.isDefined(request);
 
-        const approval = yield* Effect.forkChild(serverAuth.approveConnectDevice(request.id), {
-          startImmediately: true,
-        });
-        yield* Deferred.await(approving);
-        const revocation = yield* Effect.forkChild(serverAuth.revokeConnectDevice(deviceKey), {
-          startImmediately: true,
-        });
-        expect(events).toEqual([]);
-        yield* Deferred.succeed(release, undefined);
-        expect(yield* Fiber.join(approval)).toBe(true);
-        yield* Fiber.join(revocation);
+          const approval = yield* Effect.forkChild(serverAuth.approveConnectDevice(request.id), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(approving);
+          const revocation = yield* Effect.forkChild(
+            kind === "device"
+              ? serverAuth.revokeConnectDevice(deviceKey)
+              : serverAuth.revokePairingLink(request.id),
+            {
+              startImmediately: true,
+            },
+          );
+          expect(events).toEqual([]);
+          yield* Deferred.succeed(release, undefined);
+          expect(yield* Fiber.join(approval)).toBe(true);
+          yield* Fiber.join(revocation);
 
-        expect(events).toEqual(["approve", "revoke"]);
-        expect(yield* serverAuth.listConnectDevices()).toEqual([]);
-      }).pipe(Effect.provide(layerEnvironmentAuth())),
+          expect(events).toEqual(["approve", kind === "device" ? "revoke" : "request"]);
+          expect(yield* serverAuth.listConnectDevices()).toHaveLength(kind === "device" ? 0 : 1);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("preserves pairing grants after rejecting scopes they do not grant", () =>
@@ -1743,6 +1821,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(failedRevoke._tag).toBe("ServerAuthSessionRevocationError");
           // Trust removal was committed and published even though session revoke failed.
           expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          expect(
+            (yield* serverAuth.issueDirectPairingCredential(retrySession).pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
           const afterFailureEvents = yield* Queue.takeAll(changeQueue);
           expect(afterFailureEvents).toContain("grant:connectDevicesChanged");
 

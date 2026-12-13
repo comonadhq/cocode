@@ -58,6 +58,25 @@ describe("sidebar shift guard", () => {
     expect(list.pressed).toEqual(["B"]);
   });
 
+  it("[control:sync-fix-49935-sidebar] accepts a stationary row when the empty message disappears", async () => {
+    await using screen = await render(null);
+    const header = document.createElement("div");
+    header.style.height = "32px";
+    screen.container.append(header);
+    using list = mountList(screen.container, ["A"]);
+    using _clock = manualClock();
+    const button = list.button("A");
+    const container = button.closest("ul");
+    if (!container) throw new Error("Missing sidebar list");
+    const before = button.getBoundingClientRect().top;
+    header.remove();
+    container.style.paddingTop = "32px";
+    expect(button.getBoundingClientRect().top).toBe(before);
+    list.guard.update();
+    await userEvent.click(button);
+    expect(list.pressed).toEqual(["A"]);
+  });
+
   it("keeps rows that did not move, or barely moved, clickable", async () => {
     await using screen = await render(null);
     using list = mountList(screen.container, ["A", "B", "C"]);

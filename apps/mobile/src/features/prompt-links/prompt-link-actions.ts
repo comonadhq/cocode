@@ -4,6 +4,7 @@ import { buildNewThreadLink, type LinkedPrompt } from "@cocode/shared/promptLink
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import {
   getComposerDraftSnapshot,
+  replaceComposerDraftAttachments,
   setComposerDraftText,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
@@ -11,6 +12,11 @@ import { linkedThreadDraftAction } from "./prompt-link-model";
 
 export function showPromptLinkNotice(notice: string): void {
   Dialog.alert("Prompt from a link", notice);
+}
+
+function replaceDraftWithPrompt(draftKey: string, text: string): void {
+  replaceComposerDraftAttachments(draftKey, []);
+  setComposerDraftText(draftKey, text);
 }
 
 export async function applyLinkedPromptToThreadDraft(
@@ -24,7 +30,8 @@ export async function applyLinkedPromptToThreadDraft(
     Dialog.alert("Could not open link", "Drafts could not be loaded, so the prompt was not added.");
     return;
   }
-  const action = linkedThreadDraftAction(getComposerDraftSnapshot(draftKey).text, prompt.text);
+  const draft = getComposerDraftSnapshot(draftKey);
+  const action = linkedThreadDraftAction(draft.text, prompt.text, draft.attachments.length > 0);
   if (action !== "ask") {
     if (action === "fill") setComposerDraftText(draftKey, prompt.text);
     showPromptLinkNotice(notice);
@@ -32,7 +39,7 @@ export async function applyLinkedPromptToThreadDraft(
   }
   Dialog.alert("Linked prompt ready. Replace draft?", notice, [
     { text: "Keep mine", style: "cancel" },
-    { text: "Replace", onPress: () => setComposerDraftText(draftKey, prompt.text) },
+    { text: "Replace", onPress: () => replaceDraftWithPrompt(draftKey, prompt.text) },
   ]);
 }
 

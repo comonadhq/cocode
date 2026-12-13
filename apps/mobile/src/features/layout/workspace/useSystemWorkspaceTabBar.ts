@@ -4,7 +4,7 @@ import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
-import { workspaceUsesColumns } from "./workspace-tabs-state";
+import { workspaceComposePlacement, workspaceUsesColumns } from "./workspace-tabs-state";
 
 function useWorkspacePage() {
   const workspace = useWorkspaceTabs();
@@ -60,4 +60,15 @@ export function useSystemWorkspaceTabBar() {
     sidebarTabs === null &&
     !compactTabs
   );
+}
+
+export function useWorkspaceComposePlacement() {
+  const { layout } = useAdaptiveWorkspaceLayout();
+  return workspaceComposePlacement({
+    device: useDeviceType(),
+    floating: useFloatingWorkspaceTabs(),
+    sidebarPicker: useSidebarWorkspaceTabs() === "picker",
+    split: layout.usesSplitView,
+    page: useWorkspacePage(),
+  });
 }

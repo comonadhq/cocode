@@ -6,6 +6,7 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { ProviderSetupSection } from "./ProviderSetupSection";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
@@ -13,11 +14,13 @@ export function ProviderWizardAuthenticationStep({
   environmentId,
   environmentLabel,
   instanceId,
+  readOnly,
   onFinish,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
+  readonly readOnly: boolean;
   readonly onFinish: () => void;
 }) {
   const providers =
@@ -39,7 +42,18 @@ export function ProviderWizardAuthenticationStep({
     <>
       <WizardPanel className="min-h-72">
         <SettingsGroup variant="plain">
-          {provider && (canAuthenticate || signedIn) ? (
+          {provider?.setup?.canInstall ? (
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={instanceId}
+              provider={provider}
+              enabled={provider.enabled}
+              readOnly={readOnly}
+              onEnable={() => undefined}
+              displayName={provider.displayName ?? provider.driver}
+            />
+          ) : provider && (canAuthenticate || signedIn) ? (
             <ProviderAuthenticationSection
               environmentId={environmentId}
               environmentLabel={environmentLabel}
@@ -52,7 +66,7 @@ export function ProviderWizardAuthenticationStep({
                   canAuthenticate,
                 },
               }}
-              readOnly={false}
+              readOnly={readOnly}
             />
           ) : (
             <SettingsRow

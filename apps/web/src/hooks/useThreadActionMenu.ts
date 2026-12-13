@@ -1,3 +1,9 @@
+import {
+  joinableGroups,
+  openThreadGroupDialog,
+  ungrouped,
+  useSetThreadGroups,
+} from "../components/ThreadGroupDialog";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
@@ -23,10 +29,14 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
+  type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { popOutThread } from "../threadPopoutActions";
+import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@cocode/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -49,6 +59,7 @@ import {
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
+import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -79,6 +90,7 @@ export function useThreadActionMenu(input: {
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
+  readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest } = input;
   const router = useRouter();
@@ -103,6 +115,7 @@ export function useThreadActionMenu(input: {
     markThreadUnread,
     turnThreadIntoProject,
   } = useThreadActions();
+  const setThreadGroups = useSetThreadGroups();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -113,6 +126,7 @@ export function useThreadActionMenu(input: {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast("Failed to copy path", error),
   });
@@ -140,13 +154,18 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const groups = joinableGroups([thread]);
     const items = buildThreadActionMenuItems({
+      shortcutLabel: input.shortcutLabel,
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
+      canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+      isPoppedOut: wasPoppedOut,
       canRename: onStartRename !== undefined,
+      ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
-      projectFilter: null,
       isPinned: thread.pinnedAt != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -188,11 +207,16 @@ export function useThreadActionMenu(input: {
                 timestampFormat,
                 threadRef.environmentId,
               );
-        if (!preset) return;
+        if (!preset || snoozeAndAdvance(threadRef, preset)) return;
         const result = await snoozeThread(threadRef, preset.snoozedUntil);
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast("Failed to snooze thread", squashAtomCommandFailure(result));
         }
+        return;
+      }
+      if (action.startsWith("group:")) {
+        const group = joinableGroups([thread])?.find((g) => g.id === action.slice("group:".length));
+        if (group) void setThreadGroups([{ thread, group }]);
         return;
       }
       const reportFailure = async (
@@ -205,8 +229,25 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "group":
+          openThreadGroupDialog({ kind: "add", threads: [thread] });
+          return;
+        case "ungroup":
+          void setThreadGroups(ungrouped([thread]));
+          return;
         case "find":
           onFind?.(threadRef);
+          return;
+        case "popout":
+          if (!wasPoppedOut) {
+            popOutThread(threadRef);
+            return;
+          }
+          closeThreadPopout(threadRef);
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(threadRef),
+          });
           return;
         case "project-settings": {
           const project = projects.find(
@@ -238,6 +279,7 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "settle":
+          if (settleAndAdvance(threadRef)) return;
           await reportFailure("Failed to settle thread", () => settleThread(threadRef));
           return;
         case "unsettle":

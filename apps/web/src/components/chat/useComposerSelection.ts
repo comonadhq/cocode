@@ -169,7 +169,13 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       settings,
       providerStatuses,
       model,
-      { preserveUnavailableSelection: true },
+      {
+        preserveUnavailableSelection: true,
+        preserveHiddenSelection:
+          threadHasStarted(activeThread) &&
+          activeThread.modelSelection.instanceId === instanceId &&
+          activeThread.modelSelection.model === model,
+      },
     );
     const storedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draft = draftModelSelectionApplies(storedDraft, threadHasStarted(activeThread))

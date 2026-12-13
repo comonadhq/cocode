@@ -6,7 +6,7 @@ import {
 } from "@cocode/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@cocode/contracts";
-import { fileBasename } from "@cocode/shared/path";
+import { fileBasename, foldSearchText } from "@cocode/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
@@ -66,15 +66,15 @@ export function filterProjectScopes(
   scopes: ReadonlyArray<HomeProjectScope>,
   searchText: string,
 ): ReadonlyArray<HomeProjectScope> {
-  const query = searchText.trim().toLowerCase();
+  const query = foldSearchText(searchText.trim());
   if (!query) return scopes;
   return scopes.filter(
     (scope) =>
-      scope.title.toLowerCase().includes(query) ||
+      foldSearchText(scope.title).includes(query) ||
       scope.projects.some(
         (project) =>
-          project.title.toLowerCase().includes(query) ||
-          project.workspaceRoot.toLowerCase().includes(query),
+          foldSearchText(project.title).includes(query) ||
+          foldSearchText(project.workspaceRoot).includes(query),
       ),
   );
 }

@@ -24,6 +24,7 @@ export type CitationPhase =
 export interface CitedThreadSnapshot {
   readonly message: "assistant" | "other" | null;
   readonly hasMoreHistory: boolean;
+  readonly deferredTurnFolds: number;
   readonly loadFailed?: true;
 }
 
@@ -62,7 +63,9 @@ export async function loadCitedHistory(input: {
   readonly readThread: () => Promise<CitedThreadSnapshot | null>;
   readonly loadThrough: () => Promise<HistoryPageResult>;
 }): Promise<CitedHistoryOutcome> {
-  for (let attempts = 0; ; attempts += 1) {
+  let attempts = 0;
+  let folds = Number.POSITIVE_INFINITY;
+  while (true) {
     const thread = await input.readThread();
     if (thread === null || input.signal.aborted) return { _tag: "aborted" };
     if (thread.loadFailed) return COULD_NOT_LOAD;
@@ -75,6 +78,8 @@ export async function loadCitedHistory(input: {
       };
     }
     if (!thread.hasMoreHistory) return UNAVAILABLE;
+    if (thread.deferredTurnFolds >= folds) attempts += 1;
+    folds = thread.deferredTurnFolds;
     if (attempts >= MAX_CITATION_PAGES) return COULD_NOT_LOAD;
     const result = await input.loadThrough();
     if (input.signal.aborted) return { _tag: "aborted" };
@@ -133,10 +138,12 @@ function citedThreadSnapshot(input: {
 }): CitedThreadSnapshot | null {
   if (input.history.loading) return null;
   if (input.thread === null) {
-    if (input.status === "deleted") return { message: null, hasMoreHistory: false };
-    return input.error === null ? null : { message: null, hasMoreHistory: false, loadFailed: true };
+    if (input.status === "deleted")
+      return { message: null, hasMoreHistory: false, deferredTurnFolds: 0 };
+    return input.error === null
+      ? null
+      : { message: null, hasMoreHistory: false, deferredTurnFolds: 0, loadFailed: true };
   }
-  // Older pages merge into the visible turn items, not the message list.
   const item = input.thread.projection.visibleTurnItems.find(
     ({ item }) =>
       ((item.type === "assistant_message" || item.type === "user_message") &&
@@ -145,9 +152,13 @@ function citedThreadSnapshot(input: {
         item.id === input.messageId &&
         sentMessageFromToolItem(item) !== undefined),
   )?.item;
+  const deferredTurnFolds = input.thread.projection.visibleTurnItems.filter(
+    (row) => row.item.deferredWork?.deferredTurn === true,
+  ).length;
   return {
     message: item === undefined ? null : item.type === "user_message" ? "other" : "assistant",
-    hasMoreHistory: input.history.hasMoreHistory,
+    hasMoreHistory: input.history.hasMoreHistory || deferredTurnFolds > 0,
+    deferredTurnFolds,
   };
 }
 

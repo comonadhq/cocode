@@ -1,0 +1,92 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  resolveOverviewSubagentStopTarget,
+  type OverviewSubagentStopTarget,
+} from "@cocode/client-runtime/state/thread-subagents";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@cocode/contracts";
+import { useState } from "react";
+
+import * as Dialog from "../../components/ui/Dialog";
+import type { TreeRowStop } from "../../components/ui/TreeRow.types";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
+
+export function useSubagentStop(props: {
+  readonly environmentId: EnvironmentId;
+  readonly subagent: OrchestrationV2Subagent | null;
+  readonly childThreadId?: ThreadId | null;
+  readonly childShell?: OrchestrationV2ThreadShell | null;
+  readonly active?: boolean;
+  readonly stopTarget?: OverviewSubagentStopTarget | null;
+}): TreeRowStop | null {
+  const target =
+    props.stopTarget !== undefined
+      ? props.stopTarget
+      : resolveOverviewSubagentStopTarget({
+          subagent: props.subagent,
+          childThreadId: props.childThreadId ?? props.subagent?.childThreadId ?? null,
+          childShell: props.childShell ?? null,
+          active: props.active ?? false,
+        });
+  const canStopWorkflow = useAtomValue(
+    orchestrationEnvironment.stopWorkflow.permissionAtom(props.environmentId),
+  );
+  const canInterrupt = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const stopWorkflow = useAtomCommand(orchestrationEnvironment.stopWorkflow);
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn);
+  const [phase, setPhase] = useState<"idle" | "confirming" | "stopping">("idle");
+
+  const workflow = target?.kind === "workflow";
+  if (target === null || !(workflow ? canStopWorkflow : canInterrupt)) return null;
+
+  const busy = phase !== "idle";
+  const stopping = phase === "stopping";
+  const label =
+    props.subagent?.workflow?.name ??
+    (props.subagent !== null
+      ? resolveSubagentRowPresentation(props.subagent).title
+      : props.childShell?.title?.trim() || "Subagent");
+  const stop = async () => {
+    setPhase("stopping");
+    const result = await (
+      target.kind === "workflow"
+        ? stopWorkflow({ environmentId: props.environmentId, input: target.input })
+        : interruptTurn({ environmentId: props.environmentId, input: target.input })
+    ).finally(() => setPhase("idle"));
+    if (result._tag === "Failure") {
+      Dialog.alert(workflow ? "Could not stop workflow" : "Could not stop agent");
+    }
+  };
+
+  return {
+    accessibilityLabel: workflow
+      ? stopping
+        ? `Stopping workflow ${label}`
+        : `Stop workflow ${label}`
+      : stopping
+        ? `Stopping agent ${label}`
+        : `Stop agent ${label}`,
+    disabled: busy,
+    onPress: () => {
+      if (busy) return;
+      setPhase("confirming");
+      Dialog.confirm({
+        title: workflow ? "Stop workflow?" : "Stop agent?",
+        message: workflow ? `Every running agent in ${label} stops.` : `Stop ${label}?`,
+        confirmText: "Stop",
+        destructive: true,
+        onCancel: () => setPhase("idle"),
+        onConfirm: () => void stop(),
+      });
+    },
+  };
+}

@@ -10,6 +10,8 @@ import {
   type McpGatewayServer,
   type McpServerConfig,
 } from "@cocode/contracts";
+import { agentMcpServerSwitch } from "@cocode/client-runtime/state/server";
+import { disabledAgentMcpServers } from "@cocode/shared/agentTools";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -109,7 +111,8 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const gt = useGT();
   const { scope, target } = useSettingsScope();
   const projects = useProjects();
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const settings = config?.settings ?? null;
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
@@ -230,6 +233,11 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       {canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}
+          serversOff={
+            config?.environment.capabilities.agentMcpServerSwitch === true
+              ? disabledAgentMcpServers(config.settings)
+              : []
+          }
           configs={configs}
           canAdd={canEdit}
           addLockedReason={addLockedReason}
@@ -878,8 +886,46 @@ function EditControl({
   );
 }
 
+function TurnOnAgentMcpServer({
+  environmentId,
+  server,
+  disabledReason,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly server: string;
+  readonly disabledReason: string | undefined;
+}) {
+  const gt = useGT();
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const change = agentMcpServerSwitch(config, server);
+  const allowed = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId, change?.input),
+  );
+  const update = useAtomCommand(serverEnvironment.updateSettings);
+  if (!change?.disabled) return null;
+  const reason =
+    disabledReason ??
+    (allowed
+      ? undefined
+      : gt("This connection lacks permission to change MCP servers on the selected environment."));
+  return (
+    <EditControl lockedReason={change.lockedReason} disabledReason={reason}>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={gt("Turn {server} back on for agents in CoCode", { server })}
+        disabled={reason !== undefined || change.lockedReason !== undefined}
+        onClick={() => void update({ environmentId, input: change.input })}
+      >
+        <T>Turn on</T>
+      </Button>
+    </EditControl>
+  );
+}
+
 function AgentMcpServerRows({
   environmentId,
+  serversOff,
   configs,
   canAdd,
   addLockedReason,
@@ -888,6 +934,7 @@ function AgentMcpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
+  readonly serversOff: ReadonlyArray<string>;
   readonly canAdd: boolean;
   readonly addLockedReason: string | undefined;
   readonly editDisabledReason: string | undefined;
@@ -898,7 +945,16 @@ function AgentMcpServerRows({
     serverEnvironment.agentMcpServers({ environmentId, input: {} }),
   );
   const [agentFilter, setAgentFilter] = useState<string>("all");
-  const section = (children: ReactNode, filter?: ReactNode) => (
+  const turnOn = (server: string) => (
+    <TurnOnAgentMcpServer
+      environmentId={environmentId}
+      server={server}
+      disabledReason={editDisabledReason}
+    />
+  );
+  const found = new Set(query.data?.servers.map((server) => server.name));
+  const unlisted = serversOff.filter((name) => !found.has(name));
+  const section = (children: ReactNode, filter?: ReactNode, showUnlisted = true) => (
     <SettingsSection
       id="agent-mcp-servers"
       title={gt("Found in your agents")}
@@ -910,6 +966,11 @@ function AgentMcpServerRows({
       }
       headerAction={filter}
     >
+      {showUnlisted
+        ? unlisted.map((server) => (
+            <SettingsRow key={server} title={server} control={turnOn(server)} />
+          ))
+        : null}
       {children}
     </SettingsSection>
   );
@@ -957,6 +1018,7 @@ function AgentMcpServerRows({
     configs,
   );
   if (servers.length === 0) {
+    if (unlisted.length > 0) return section(null);
     return section(
       <SettingsRow
         title={<T>No MCP servers found</T>}
@@ -1020,7 +1082,8 @@ function AgentMcpServerRows({
         {servers.map((server, index) => {
           const added = isAgentMcpServerInCoCode(server, configs);
           const unsupported = server.transport === undefined;
-          const quiet = added || unsupported;
+          const off = serversOff.includes(server.name);
+          const quiet = added || unsupported || off;
           const compactSources = formatAgentSourcesCompact(server.sources);
           const detailSources = formatAgentSourcesDetail(server.sources);
           const summary =
@@ -1072,7 +1135,9 @@ function AgentMcpServerRows({
               </div>
 
               <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
-                {added ? (
+                {off ? (
+                  turnOn(server.name)
+                ) : added ? (
                   <SharedTooltipTrigger
                     render={
                       <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
@@ -1115,6 +1180,7 @@ function AgentMcpServerRows({
       </div>
     </div>,
     filter,
+    shown === "all",
   );
 }
 

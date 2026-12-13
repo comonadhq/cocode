@@ -15,6 +15,7 @@ import {
   groupWorkflowRuns,
   readWorkflowQuestion,
   workflowAgentSummary,
+  workflowChip,
   workflowFlowFocus,
   workflowPausedBeat,
   workflowRunInvolves,
@@ -25,6 +26,7 @@ import {
   workflowRunState,
   workflowStepTime,
   workflowOneLine,
+  workflowSaidStart,
   workflowTriggerLine,
 } from "./workflows.ts";
 
@@ -157,6 +159,28 @@ describe("the list of runs", () => {
     );
   });
 
+  it.each([
+    { status: "waiting", detail: "agent review" },
+    { status: "waiting", detail: "sleep night" },
+    { status: "waiting", detail: "queue builders" },
+    { status: "running", detail: null },
+  ] satisfies Partial<WorkflowRun>[])(
+    "[control:sync-fix-51497] shows a child question over $status ($detail)",
+    (fields) => {
+      const groups = groupWorkflowRuns(
+        [],
+        [
+          run("parent", fields),
+          run("child", { workflow: "check", status: "waiting", parentRunId: "parent" }),
+        ],
+        [question("child")],
+      );
+      expect(groups.needsYou.map((node) => [workflowRunState(node), workflowRunNow(node)])).toEqual(
+        [[{ word: "Needs you", tone: "input" }, "child: Asks: Ship?"]],
+      );
+    },
+  );
+
   it("sorts runs into what waits on a person, what is under way, and everything", () => {
     const groups = groupWorkflowRuns(
       [],
@@ -216,6 +240,17 @@ describe("applyWorkflowRunsUpdate", () => {
   });
 });
 
+describe("workflowChip", () => {
+  it("[control:sync-fix-50996] keeps combining marks and joined emoji whole", () => {
+    expect(workflowChip("e\u0301clair build").letters).toBe("E\u0301B");
+    expect(workflowChip("\u{1F469}\u200D\u{1F4BB}").letters).toBe("\u{1F469}\u200D\u{1F4BB}");
+  });
+
+  it("[control:sync-fix-50996-bound] reads only the start of a name with a long run of combining marks", () => {
+    expect([...workflowChip(`a${"\u0301".repeat(12_000)}!`).letters]).toHaveLength(32);
+  });
+});
+
 describe("workflowRunRefreshKey", () => {
   it("reads an ended run again only when it changes, and one under way on any change", () => {
     const snapshot = (runs: ReadonlyArray<WorkflowRun>) => ({ workflows: [], runs, questions: [] });
@@ -246,6 +281,31 @@ describe("workflowAgentSummary", () => {
         { label: "surfaces", value: "web, desktop" },
       ],
     });
+  });
+});
+
+describe("workflowSaidStart", () => {
+  it("[control:sync-fix-50773] keeps blank lines inside a fenced example when cutting the preview", () => {
+    const example = "~~~ts\nlet x=1;\n\nlet y=2;\n~~~";
+    const reply = example + "\n\nMore explanation follows.";
+    expect(workflowSaidStart(reply, 18)).toBe(example);
+    expect(workflowSaidStart("Intro.\n\n" + reply, 24)).toBe("Intro.");
+    const nested = "````md\n```\n\n~~~\n````";
+    expect(workflowSaidStart(nested + "\n\nTail", 14)).toBe(nested);
+    expect(workflowSaidStart("```inline```\n\nMore text follows.", 14)).toBe("```inline```");
+  });
+
+  it("[control:sync-text-50879] cuts long replies before an entire joined emoji or flag", () => {
+    expect(workflowSaidStart("abc🇩🇪moretext", 5)).toBe("abc…");
+    expect(workflowSaidStart("abc👨‍👩‍👧moretext", 5)).toBe("abc…");
+    expect(workflowSaidStart("abc🇩🇪moretextmore", 7)).toBe("abc🇩🇪…");
+  });
+  it("[control:sync-text-50270] cuts at a paragraph whatever the line endings", () => {
+    const first = "Reproduced on main.";
+    const rest = "The fix normalizes line endings before it splits the reply.";
+    expect(workflowSaidStart(`${first}\n\n${rest}`, 30)).toBe(first);
+    expect(workflowSaidStart(`${first}\r\n\r\n${rest}`, 30)).toBe(first);
+    expect(workflowSaidStart(`${first}\r\r${rest}`, 30)).toBe(first);
   });
 });
 
@@ -412,7 +472,27 @@ describe("workflowStepTime", () => {
 });
 
 describe("workflowOneLine", () => {
-  it("reads a reply's first sentence as plain words", () => {
+  it("[control:sync-fix-52422] keeps quoted punctuation in the first sentence", () => {
+    expect(workflowOneLine('Split on "." and "?" only. Tests pass.')).toBe(
+      'Split on "." and "?" only.',
+    );
+    expect(workflowOneLine("‘!’ means urgent. More.")).toBe("‘!’ means urgent.");
+  });
+
+  it("[control:sync-fix-51447] ends a sentence after its closing quote", () => {
+    expect(workflowOneLine('I set the flag to "on." Tests pass.')).toBe('I set the flag to "on."');
+    expect(workflowOneLine("He asked “Why?” She smiled.")).toBe("He asked “Why?”");
+    expect(workflowOneLine("Renamed it to ‘draft.’ Tests pass.")).toBe("Renamed it to ‘draft.’");
+  });
+
+  it("[control:sync-fix-50770] ignores sentence endings inside inline code", () => {
+    expect(workflowOneLine("Ran `vp test run a.ts b.ts` and `echo hi! done` once. More.")).toBe(
+      "Ran vp test run a.ts b.ts and echo hi! done once.",
+    );
+    expect(workflowOneLine("Use `。` as the delimiter. More.")).toBe("Use 。 as the delimiter.");
+  });
+
+  it("[control:sync-text-50331] reads a reply's first sentence as plain words", () => {
     expect(workflowOneLine("## Done\n\nI added `clamp` next to **sum**. Tests pass.")).toBe(
       "I added clamp next to sum.",
     );
@@ -436,5 +516,7 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine("#4512 is merged.\nTests pass.")).toBe("#4512 is merged.");
     expect(workflowOneLine("> ## Summary\n\nAll good.")).toBe("All good.");
     expect(workflowOneLine("####### Seven hashes.\nok.")).toBe("####### Seven hashes.");
+    expect(workflowOneLine("我修复了这个错误。测试全部通过。")).toBe("我修复了这个错误。");
+    expect(workflowOneLine("「修正しました。」テストも通ります。")).toBe("「修正しました。」");
   });
 });

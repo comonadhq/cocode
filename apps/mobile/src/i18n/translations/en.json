@@ -116,5 +116,10 @@
   "e374560884a7e12b": "{environment} · {detail}",
   "77bc7873d636e9b6": "Allow",
   "a5120a92dce4546a": "Don't allow",
-  "46d614fa7b4bf1e5": "Workflow runs"
+  "46d614fa7b4bf1e5": "Workflow runs",
+  "e4301242f28b48eb": "Could not pair directly",
+  "427e0cfa3bcd1772": "A direct pairing works without CoCode Connect. Revoke its separate session on the host under Sharing & access. Signing out or switching accounts removes the route from this device.",
+  "92b1b74890f98887": "Paired directly",
+  "1aefbfcbf259e72a": "Pairing…",
+  "3f60f6b330eadfbc": "Pair directly"
 }

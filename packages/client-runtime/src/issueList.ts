@@ -7,8 +7,10 @@ import type {
   IssueListSort,
   IssueScopeRef,
   IssueTrackerSummary,
+  ProjectId,
 } from "@cocode/contracts";
 
+import { pullRequestFilterProjects } from "./pullRequestProjectFilter.ts";
 import { mergeIssueListPage } from "./state/issues.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
@@ -302,4 +304,34 @@ export function issueFilterScopes(
     }
   }
   return scopes;
+}
+
+export interface IssueProjectFilter {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+type IssueFilterProject = Parameters<typeof pullRequestFilterProjects>[0][number];
+
+export function issueProjectChoiceKey(environmentId: EnvironmentId, projectId: ProjectId): string {
+  return JSON.stringify([environmentId, projectId]);
+}
+
+export function issueProjectChoices<Project extends IssueFilterProject>(
+  projects: ReadonlyArray<Project>,
+  input: {
+    readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
+    readonly servesIssues: (environmentId: EnvironmentId) => boolean;
+    readonly selected?: IssueProjectFilter | null | undefined;
+  },
+) {
+  const isSelected = (project: Project) =>
+    project.id === input.selected?.projectId &&
+    project.environmentId === input.selected?.environmentId;
+  return pullRequestFilterProjects(
+    projects
+      .filter((project) => input.servesIssues(project.environmentId) || isSelected(project))
+      .map((project) => ({ ...project, repositoryIdentity: null })),
+    input.environmentLabels,
+  );
 }

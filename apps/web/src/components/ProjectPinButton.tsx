@@ -30,13 +30,16 @@ export function ProjectPinButton(props: {
   readonly pinned: boolean;
   readonly onToggle: () => void;
   readonly shortcutLabel?: string | null;
+  readonly active?: boolean;
 }) {
   const action = `${props.pinned ? "Unpin" : "Pin"} ${props.name}`;
   return (
     <span
       className={cn(
         "group/pin ml-auto flex",
-        !props.pinned && "opacity-0 in-data-highlighted:opacity-100 pointer-coarse:opacity-100",
+        !(props.pinned || props.active) && "opacity-0 pointer-coarse:opacity-100",
+        !props.pinned && props.active === undefined && "in-data-highlighted:opacity-100",
+        props.active === false && "in-[[data-highlighted]:hover]:opacity-100",
       )}
     >
       <Button
@@ -46,7 +49,9 @@ export function ProjectPinButton(props: {
         aria-hidden="true"
         title={props.shortcutLabel ? `${action} (${props.shortcutLabel})` : action}
         onPointerDown={(event) => event.stopPropagation()}
+        onPointerUp={(event) => event.stopPropagation()}
         onMouseDown={(event) => event.preventDefault()}
+        onMouseUp={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

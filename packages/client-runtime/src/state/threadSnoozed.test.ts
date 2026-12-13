@@ -6,6 +6,7 @@ import { TurnId } from "@cocode/contracts";
 import type { SnoozePresetSetting } from "@cocode/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
+import { planThreadUndo } from "./threadUndo.ts";
 import {
   canSnooze,
   effectiveSnoozed,
@@ -287,4 +288,18 @@ it("dismisses a wake at its timestamp without hiding a later wake", () => {
   expect(isThreadWokeUnseen(state)).toBe(true);
   expect(isThreadWokeUnseen({ ...state, lastVisitedAt: firstWake })).toBe(false);
   expect(isThreadWokeUnseen({ ...state, lastVisitedAt: firstWake, wokeAt: NOW })).toBe(true);
+});
+
+it("[control:sync-ios-pinned] restores a pinned thread's active order before its pin when undoing settle", () => {
+  const pinned = {
+    pinnedAt: SNOOZED_AT,
+    pinOrderKey: "p1",
+    activeOrderKey: "a1",
+    unsettledAt: null,
+  };
+  expect(planThreadUndo("settle", pinned)).toEqual([
+    { action: "unsettle", restoreUnsettledAt: null },
+    { action: "reorderActive", orderKey: "a1" },
+    { action: "pin", orderKey: "p1" },
+  ]);
 });

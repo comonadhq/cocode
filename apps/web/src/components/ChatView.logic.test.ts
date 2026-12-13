@@ -1,27 +1,44 @@
 import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
+import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
+import { findRevertCheckpoint } from "@cocode/client-runtime/state/thread-checkpoints";
+import { rewindFileRestore } from "@cocode/client-runtime/state/thread-repositories";
 import { rewindToMessage } from "./chat/chatViewSend";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as session from "../state/session";
 import {
   environmentContextRecord,
   environmentContextReference,
+  reviewCommentContextRecord,
+  terminalContextRecord,
   threadContextReference,
 } from "../lib/composerContextRecords";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import {
   planComposerTurn,
+  hasThreadStartCheckpoint,
   deriveAvailableRevertTurnCounts,
+  threadLinkOriginLabel,
   deriveThreadPendingBackgroundTasks,
   snapshotComposerSend,
+  resolveProactiveSubagentsOfferRevision,
 } from "./ChatView.logic";
+import {
+  deriveProactiveSubagentsKey,
+  reconcileProjectedSubagent,
+} from "./chat/threadSubagentsPanel.logic";
 import { resolveThreadErrorBanner } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@cocode/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import {
+  CheckpointRef,
+  CheckpointId,
+  CheckpointScopeId,
+  ContextHandoffId,
   CommandId,
   EnvironmentId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -104,6 +121,12 @@ const readySession = {
   updatedAt: "2026-03-29T00:00:10.000Z",
 };
 
+it("[control:sync-fix-49993] follows a renamed delegation source only for linked threads", () => {
+  expect(threadLinkOriginLabel("Old workstation", "Studio")).toBe("Studio");
+  expect(threadLinkOriginLabel("Old workstation", undefined)).toBe("Old workstation");
+  expect(threadLinkOriginLabel(undefined, "Studio")).toBeNull();
+  expect(threadLinkOriginLabel(null, "Studio")).toBeNull();
+});
 describe("hasServerAcknowledgedLocalDispatch", () => {
   it("acknowledges a settled newer background turn", () => {
     const localDispatch = createLocalDispatchSnapshot(
@@ -504,7 +527,7 @@ describe("waitForRevertedMessage", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("restores the rewound message's thread and machine mentions beside the existing draft", async () => {
+  it("[control:sync-rewind-terminal-52358] [control:sync-fix-52920] restores the rewound message's mentions, terminal excerpts and review comments beside the existing draft", async () => {
     const { state, projection } = projectionAtom();
     const target = new PrimaryConnectionTarget({
       environmentId: threadRef.environmentId,
@@ -529,6 +552,27 @@ describe("waitForRevertedMessage", () => {
     const drafted = thread("drafted-thread", "Drafted thread");
     const mentioned = thread("referenced-thread", "Other thread");
     const machine = environmentContextRecord(EnvironmentId.make("env-2"), "Build box");
+    const excerpt = terminalContextRecord({
+      id: "excerpt",
+      threadId: threadRef.threadId,
+      createdAt: "2026-03-29T00:00:00.000Z",
+      terminalId: "default",
+      terminalLabel: "Terminal 1",
+      lineStart: 2,
+      lineEnd: 3,
+      text: "build failed\nmissing dependency",
+    });
+    const review = reviewCommentContextRecord({
+      id: "review",
+      sectionId: "working-tree",
+      sectionTitle: "Working tree",
+      filePath: "notes.txt",
+      startIndex: 1,
+      endIndex: 1,
+      rangeLabel: "L2",
+      text: "Verify the release date.",
+      diff: "+New release note",
+    });
     useComposerDraftStore.getState().addThreadContexts(threadRef, [drafted]);
     const draftPrompt = requirePresent(
       useComposerDraftStore.getState().getComposerDraft(threadRef),
@@ -536,6 +580,8 @@ describe("waitForRevertedMessage", () => {
     const sentPrompt = ensureInlineContextReferences("Review", [
       threadContextReference(mentioned),
       environmentContextReference(machine),
+      { kind: "terminal", contextId: excerpt.contextId, label: excerpt.label },
+      { kind: "review-comment", contextId: review.contextId, label: review.label },
     ]).trim();
 
     const result = await rewindToMessage({
@@ -547,7 +593,7 @@ describe("waitForRevertedMessage", () => {
         createdAt: "2026-03-29T00:00:10.000Z",
         updatedAt: "2026-03-29T00:00:10.000Z",
         text: sentPrompt,
-        context: { version: 1, records: [mentioned, machine] },
+        context: { version: 1, records: [mentioned, machine, excerpt, review] },
       },
       environmentId: threadRef.environmentId,
       routeThreadRef: threadRef,
@@ -583,6 +629,8 @@ describe("waitForRevertedMessage", () => {
       prompt,
       threadContexts: [drafted, mentioned],
       environmentContexts: [machine],
+      terminalContexts: [{ id: "excerpt", terminalId: "default", text: excerpt.text }],
+      reviewComments: [{ id: "review", filePath: "notes.txt", text: review.text }],
     });
   });
 
@@ -604,12 +652,13 @@ describe("waitForRevertedMessage", () => {
   });
 
   it.each([
-    ["same", "streamed"],
-    ["replacement", "streamed"],
-    ["replacement", "refetched"],
+    ["same", "streamed", 0],
+    ["replacement", "streamed", 0],
+    ["replacement", "refetched", 0],
+    ["replacement", "streamed", 1],
   ] as const)(
-    "waits for the retained rollback suffix when the edited message and run are paged out (%s provider, %s)",
-    async (providerIdentity, projectionSource) => {
+    "waits for the retained rollback suffix when the edited message and run are paged out (%s provider, %s, ordinal %d)",
+    async (providerIdentity, projectionSource, turnCount) => {
       vi.useFakeTimers();
       const { state, projection } = projectionAtom();
       const latestRunId = RunId.make("latest-run-9");
@@ -625,6 +674,7 @@ describe("waitForRevertedMessage", () => {
         messages: [],
         providerThreads: projection.providerThreads.map((thread) => ({
           ...thread,
+          firstRunOrdinal: turnCount + 1,
           lastRunOrdinal: 9,
         })),
         runs: [
@@ -644,11 +694,11 @@ describe("waitForRevertedMessage", () => {
         ...(providerIdentity === "replacement"
           ? { id: ProviderThreadId.make("replacement-provider-thread"), firstRunOrdinal: null }
           : {}),
-        lastRunOrdinal: null,
+        lastRunOrdinal: turnCount || null,
       };
       appAtomRegistry.set(state, { data: Option.some(bounded) });
       let outcome = "pending";
-      const waiting = waitForRevertedMessage(threadRef, 0, requestId, async () => {}).then(
+      const waiting = waitForRevertedMessage(threadRef, turnCount, requestId, async () => {}).then(
         () => {
           outcome = "reverted";
         },
@@ -815,6 +865,11 @@ describe("deriveAvailableRevertTurnCounts", () => {
         },
       ],
       runs: [run(1), run(2), run(3)],
+      checkpoints: [1, 2, 3].map((ordinal) => ({
+        runId: run(ordinal).id,
+        appRunOrdinal: ordinal,
+        status: "ready",
+      })),
       attempts: [1, 2, 3].map((ordinal) => ({ id: `attempt-${ordinal}`, providerTurnId: null })),
       // Run 2's latest turn moved to another provider thread, so its checkpoint cannot restore
       // this conversation.
@@ -827,11 +882,114 @@ describe("deriveAvailableRevertTurnCounts", () => {
     } as unknown as ReturnType<typeof makeThreadProjectionFixture>;
   }
 
+  it.each([
+    [false, "inline"],
+    [true, "inline"],
+    [true, "injected"],
+  ] satisfies Array<[boolean, "inline" | "injected"]>)(
+    "[control:sync-fix-49762-client] offers conversation-only edit after the failed source run (delivered=%s, handoff=%s)",
+    (delivered, handoffDelivery) => {
+      const base = projection({ providerSessionId: ProviderSessionId.make("session") });
+      const [a, b, c] = [
+        requirePresent(base.runs[0]),
+        requirePresent(base.runs[1]),
+        requirePresent(base.runs[2]),
+      ];
+      const handoffId = ContextHandoffId.make("handoff");
+      const state: typeof base = {
+        ...base,
+        providerThreads: base.providerThreads.map((pt) => ({ ...pt, firstRunOrdinal: 2 })),
+        runs: [
+          { ...a, status: "failed", checkpointId: null, providerThreadId: otherProviderThreadId },
+          { ...b, status: "completed", contextHandoffId: handoffId },
+          { ...c, status: "completed" },
+        ],
+        providerTurns: base.providerTurns
+          .filter(
+            (turn) =>
+              turn.runAttemptId !== b.activeAttemptId || turn.providerThreadId === providerThreadId,
+          )
+          .flatMap((turn) =>
+            turn.runAttemptId === a.activeAttemptId
+              ? delivered
+                ? [{ ...turn, providerThreadId: otherProviderThreadId }]
+                : []
+              : [turn],
+          ),
+        checkpoints: [
+          {
+            ...requirePresent(base.checkpoints[0]),
+            id: CheckpointId.make("before-b"),
+            scopeId: CheckpointScopeId.make("root"),
+            runId: null,
+            ordinalWithinScope: 1,
+            appRunOrdinal: null,
+            status: "ready",
+            conversationOnly: true,
+          },
+          ...base.checkpoints.slice(1),
+        ],
+        contextHandoffs: [
+          {
+            id: handoffId,
+            threadId: base.thread.id,
+            createdAt: base.updatedAt,
+            updatedAt: base.updatedAt,
+            createdByProviderInstanceId: null,
+            summaryMessageId: null,
+            summaryText: "",
+            targetRunId: b.id,
+            toProviderThreadId: providerThreadId,
+            fromProviderThreadIds: [otherProviderThreadId],
+            coveredRunOrdinals: { from: 1, to: 1 },
+            strategy: "full_thread_summary",
+            status: "ready",
+            delivery: { nativeThreadId: "native", status: handoffDelivery, itemIds: [] },
+          },
+        ],
+      };
+      const targets = deriveRevertTurnCountByUserMessageId({
+        timelineEntries: state.runs.map((run) => {
+          const id = MessageId.make(run.id);
+          return {
+            kind: "message",
+            id,
+            createdAt: now,
+            message: {
+              id,
+              role: "user",
+              runId: run.id,
+              inputIntent: "turn_start",
+              text: run.id,
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          };
+        }),
+        checkpoints: [],
+        availableRevertTurnCounts: deriveAvailableRevertTurnCounts(state),
+        threadStartCheckpointAvailable: true,
+      });
+      expect(targets.get(MessageId.make(b.id))).toBe(handoffDelivery === "inline" ? 1 : undefined);
+      expect(targets.get(MessageId.make(c.id))).toBe(2);
+      const checkpoint = findRevertCheckpoint(state, 1);
+      expect(checkpoint?.id).toBe("before-b");
+      expect(
+        rewindFileRestore({
+          projection: state,
+          checkpoint,
+          taskFolder: { projectIsWorktree: false },
+        }),
+      ).toBeNull();
+    },
+  );
+
   it("offers the thread start and runs whose latest turn is on the active provider thread", () => {
     const available = deriveAvailableRevertTurnCounts(
       projection({ providerSessionId: ProviderSessionId.make("session") }),
     );
-    expect([...available].toSorted()).toEqual([0, 1, 3]);
+    expect([...available.values()].toSorted()).toEqual([0, 1, 3]);
   });
 });
 
@@ -946,5 +1104,260 @@ describe("snapshotComposerSend", () => {
     const fragment = '    if ready:\n        print("go")';
     expect(snapshotComposerSend(contents(`\n  \n${fragment}\n\n`)).messageText).toBe(fragment);
     expect(snapshotComposerSend(contents("  one line  ")).messageText).toBe("one line");
+  });
+});
+
+describe("resolveProactiveSubagentsOfferRevision", () => {
+  it("[control:sync-panel-web] refreshes revision only when a new active subagent spawns while closed", () => {
+    const base = {
+      panelIsOpen: false,
+      observedUserActionRevision: 1,
+      currentUserActionRevision: 2,
+    };
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        ...base,
+        previousSubagentsKey: undefined,
+        nextSubagentsKey: "a1",
+        activeSubagentsKey: "a1",
+      }),
+    ).toBe(1);
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        ...base,
+        previousSubagentsKey: "a1,a2",
+        nextSubagentsKey: "a1,a2,thread:g1",
+        activeSubagentsKey: "a1",
+      }),
+    ).toBe(1);
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        ...base,
+        panelIsOpen: true,
+        previousSubagentsKey: "a1",
+        nextSubagentsKey: "a1,a2",
+        activeSubagentsKey: "a1,a2",
+      }),
+    ).toBe(1);
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        ...base,
+        previousSubagentsKey: "a1",
+        nextSubagentsKey: "a1,a2",
+        activeSubagentsKey: "a1,a2",
+      }),
+    ).toBe(2);
+  });
+});
+
+describe("deriveProactiveSubagentsKey", () => {
+  it("excludes workflow member threads and idle descendants while tracking active nested children", () => {
+    const workflowId = NodeId.make("wf-1");
+    const memberId = ThreadId.make("member-1");
+    expect(
+      deriveProactiveSubagentsKey({
+        subagents: [
+          {
+            id: workflowId,
+            childThreadId: null,
+            status: "running",
+            workflow: {
+              name: "Review",
+              phases: [],
+              agents: [{ index: 0, label: "Auditor", state: "running", childThreadId: memberId }],
+            },
+          },
+        ],
+        childSubagentShells: [
+          { id: memberId, status: "running", activityRunStatus: "running" },
+          { id: ThreadId.make("grandchild-idle"), status: "completed", activityRunStatus: null },
+        ],
+      }),
+    ).toEqual({ key: "wf-1", activeKey: "wf-1" });
+    expect(
+      deriveProactiveSubagentsKey({
+        subagents: [
+          { id: workflowId, childThreadId: null, status: "running", workflow: undefined },
+        ],
+        childSubagentShells: [
+          {
+            id: ThreadId.make("grandchild-active"),
+            status: "running",
+            activityRunStatus: "running",
+          },
+        ],
+      }),
+    ).toEqual({ key: "thread:grandchild-active,wf-1", activeKey: "thread:grandchild-active,wf-1" });
+  });
+
+  it("treats a new remote destination as a new agent even when the IDs contain separators", () => {
+    const remote = (host: string, thread: string, id: string) => ({
+      id: NodeId.make(id),
+      childThreadId: null,
+      status: "running" as const,
+      remoteChild: {
+        environmentId: EnvironmentId.make(host),
+        threadId: ThreadId.make(thread),
+        label: host,
+      },
+    });
+    const { key } = deriveProactiveSubagentsKey({
+      subagents: [remote("host:a", "b", "one"), remote("host", "a:b", "two")],
+      childSubagentShells: [],
+    });
+    expect(key).toBe("one|remote:host%3Aa:b,remote:host:a%3Ab|two");
+  });
+
+  it("[control:sync-panel-follow] groups follow-ups with their child's spawn record so they do not look like new subagents", () => {
+    const childThreadId = ThreadId.make("child-1");
+    const remoteChild = {
+      environmentId: EnvironmentId.make("env-remote"),
+      threadId: ThreadId.make("remote-thread"),
+      label: "Remote",
+    };
+    const spawned = deriveProactiveSubagentsKey({
+      subagents: [
+        { id: NodeId.make("task-1"), childThreadId, status: "completed", workflow: undefined },
+        {
+          id: NodeId.make("remote-1"),
+          childThreadId: null,
+          remoteChild,
+          status: "completed",
+          workflow: undefined,
+        },
+      ],
+      childSubagentShells: [],
+    });
+    const followedUp = deriveProactiveSubagentsKey({
+      subagents: [
+        { id: NodeId.make("task-1"), childThreadId, status: "completed", workflow: undefined },
+        { id: NodeId.make("task-2"), childThreadId, status: "running", workflow: undefined },
+        {
+          id: NodeId.make("remote-1"),
+          childThreadId: null,
+          remoteChild,
+          status: "completed",
+          workflow: undefined,
+        },
+        {
+          id: NodeId.make("remote-2"),
+          childThreadId: null,
+          remoteChild,
+          status: "completed",
+          workflow: undefined,
+        },
+      ],
+      childSubagentShells: [],
+    });
+    expect(spawned.key).toBe("remote-1|remote:env-remote:remote-thread,task-1|thread:child-1");
+    expect(followedUp).toEqual({
+      key: "remote-1|remote-2|remote:env-remote:remote-thread,task-1|task-2|thread:child-1",
+      activeKey: "task-1|task-2|thread:child-1",
+    });
+  });
+});
+
+describe("reconcileProjectedSubagent", () => {
+  const settledAgent = {
+    id: "agent-1",
+    title: "Metrics Reviewer",
+    model: "gemini-4-neon",
+    status: "completed" as const,
+    progress: null,
+    result: "All metrics verified",
+    error: null,
+    startedAt: "2026-03-29T00:00:01.000Z",
+    completedAt: "2026-03-29T00:00:10.000Z",
+    updatedAt: "2026-03-29T00:00:10.000Z",
+  };
+  it("keeps same-run results and reconciles queued follow-up runs", () => {
+    expect(
+      reconcileProjectedSubagent(settledAgent, {
+        status: "completed",
+        latestRunRequestedAt: DateTime.makeUnsafe("2026-03-29T00:00:00.000Z"),
+        latestRunStartedAt: DateTime.makeUnsafe("2026-03-29T00:00:01.000Z"),
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-03-29T00:00:10.500Z"),
+      }),
+    ).toBe(settledAgent);
+    const reconciled = reconcileProjectedSubagent(settledAgent, {
+      status: "completed",
+      latestRunRequestedAt: DateTime.makeUnsafe("2026-03-29T00:00:09.000Z"),
+      latestRunStartedAt: DateTime.makeUnsafe("2026-03-29T00:00:12.000Z"),
+      latestRunCompletedAt: DateTime.makeUnsafe("2026-03-29T00:00:20.000Z"),
+    });
+    expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
+    expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
+    expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("hasThreadStartCheckpoint", () => {
+  const base = makeThreadProjectionFixture();
+  const threadId = base.thread.id;
+  const nodeId = NodeId.make("node");
+  const id = TurnItemId.make("fork");
+  const projection = {
+    ...base,
+    checkpoints: [
+      {
+        id: CheckpointId.make("start"),
+        scopeId: CheckpointScopeId.make("root"),
+        threadId,
+        runId: null,
+        nodeId,
+        parentCheckpointId: null,
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+        status: "ready",
+        files: [],
+        ref: CheckpointRef.make("refs/cocode/start"),
+        capturedAt: base.thread.createdAt,
+      },
+    ],
+  } satisfies typeof base;
+  function marker(targetThreadId: ThreadId): OrchestrationV2ProjectedTurnItem {
+    return {
+      position: 0,
+      visibility: "synthetic",
+      sourceThreadId: ThreadId.make("parent"),
+      sourceItemId: id,
+      item: {
+        id,
+        threadId,
+        nodeId,
+        runId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: base.thread.updatedAt,
+        type: "fork",
+        targetThreadId,
+        source: { type: "node", nodeId },
+      },
+    };
+  }
+  it("[control:sync-fix-54176] recognizes a paged thread start only at its own synthetic fork marker", () => {
+    const fork = { ...projection, visibleTurnItems: [marker(threadId)] };
+    expect(hasThreadStartCheckpoint(projection, false)).toBe(true);
+    expect(hasThreadStartCheckpoint(projection, true)).toBe(false);
+    expect(
+      hasThreadStartCheckpoint(
+        { ...projection, visibleTurnItems: [marker(ThreadId.make("parent"))] },
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      hasThreadStartCheckpoint(
+        { ...projection, visibleTurnItems: [{ ...marker(threadId), visibility: "inherited" }] },
+        true,
+      ),
+    ).toBe(false);
+    expect(hasThreadStartCheckpoint({ ...fork, checkpoints: [] }, true)).toBe(false);
+    expect(hasThreadStartCheckpoint(fork, true)).toBe(true);
   });
 });

@@ -6,11 +6,17 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as ProcessRunner from "../processRunner.ts";
+import { SERVICE_LOG_MAX_BYTES } from "../serviceLauncher.ts";
+import { BOOT_SERVICE_LOG_FILE, BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import { posixLauncherScript } from "./pinnedRuntime.ts";
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
+  SERVICE_UNIT_ENV,
   type ServiceLauncherChildMessage,
   type ServiceLauncherParentMessage,
 } from "./serviceProtocol.ts";
@@ -52,11 +58,11 @@ const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
   ServiceLauncherClient.make({ currentVersion }).pipe(
     Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
     Effect.provideService(HostProcess.Environment, host.env),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   );
 
 it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
-  "waits for a protocol-%i launcher to durably commit the trial update ID, then moves owned launchers",
+  "[control:sync-fix-50718] waits for a protocol-%i launcher to durably commit the trial update ID, then moves owned launchers",
   (protocol) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -65,12 +71,19 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       const baseDir = path.join(root, ".cocode");
       const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "cocode");
       const installed = path.join(root, ".local/bin/cocode");
-      for (const file of [exe("1.0.0"), exe("1.1.0")]) {
+      const recordedLauncher = path.join(root, "custom/bin/cocode");
+      for (const version of ["1.0.0", "1.1.0"]) {
+        const file = exe(version);
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "");
+        yield* fs.writeFileString(file, `#!/bin/sh\necho '${version}'\n`, { mode: 0o755 });
       }
       yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
       yield* fs.symlink(exe("1.0.0"), installed);
+      yield* fs.makeDirectory(path.dirname(recordedLauncher), { recursive: true });
+      yield* fs.writeFileString(recordedLauncher, posixLauncherScript(exe("1.0.0")), {
+        mode: 0o755,
+      });
+      yield* fs.writeFileString(path.join(baseDir, "runtime/launchers"), `${recordedLauncher}\n`);
 
       const pending = {
         id: "update-1",
@@ -119,6 +132,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       );
       expect(host.sent).toEqual([{ type: "prepared", updateId: "update-1" }]);
       assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* fs.readFileString(recordedLauncher), posixLauncherScript(exe("1.0.0")));
 
       const committed = {
         id: pending.id,
@@ -129,6 +143,9 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       host.emit({ type: "committed", updateId: committed.id });
       expect(yield* Fiber.join(prepared)).toEqual(committed);
       assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.1.0")));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const version = yield* spawner.string(ChildProcess.make(recordedLauncher, ["--version"]));
+      expect(version.trim()).toBe("1.1.0");
 
       yield* fs.remove(installed);
       yield* fs.symlink(exe("1.0.0"), installed);
@@ -234,6 +251,41 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
+  it.effect(
+    "[control:sync-fix-51323] updates a script through a linked home after the old executable disappears",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+        const baseDir = path.join(root, ".cocode");
+        const alias = path.join(root, "home-link");
+        const entry = (home: string, version: string) =>
+          path.join(home, "runtime/versions", version, "cocode");
+        const launcher = path.join(root, "bin/cocode");
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(entry(baseDir, "1.0.0")), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(entry(baseDir, "1.1.0")), { recursive: true });
+        yield* fs.writeFileString(entry(baseDir, "1.0.0"), "old");
+        yield* fs.writeFileString(entry(baseDir, "1.1.0"), "new");
+        yield* fs.symlink(baseDir, alias);
+        for (const present of [true, false]) {
+          if (!present) yield* fs.remove(entry(baseDir, "1.0.0"));
+          yield* fs.writeFileString(launcher, posixLauncherScript(entry(alias, "1.0.0")), {
+            mode: 0o755,
+          });
+          yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "1.1.0" }).pipe(
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Environment, { PATH: path.dirname(launcher) }),
+          );
+          assert.equal(
+            yield* fs.readFileString(launcher),
+            posixLauncherScript(entry(baseDir, "1.1.0")),
+          );
+        }
+      }),
+  );
+
   it.effect("leaves unowned install files and PATH symlinks untouched after self-update", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -261,5 +313,55 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       assert.equal(yield* fs.readFileString(installed), "user-owned file");
       assert.equal(yield* fs.readLink(onPath), foreign);
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+});
+
+it.layer(NodeServices.layer)("legacy launcher log", (it) => {
+  it.effect(
+    "[control:sync-fix-52096] caps the log a launchd unit appends to, and only for a server the unit started",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-legacy-log-" });
+        const log = path.join(root, "logs", BOOT_SERVICE_LOG_FILE);
+        const plist = path.join(root, "Library/LaunchAgents", BOOT_SERVICE_PLIST_FILE);
+        yield* fs.makeDirectory(path.dirname(log), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(plist), { recursive: true });
+        const setOutput = (file: string) =>
+          fs.writeFileString(
+            plist,
+            `<plist><dict>\n<key>StandardOutPath</key>\n<string>${file}</string>\n</dict></plist>\n`,
+          );
+        yield* setOutput(log);
+        const oversized = "x".repeat(SERVICE_LOG_MAX_BYTES + 1);
+        yield* fs.writeFileString(log, oversized);
+        const cap = (environment: Record<string, string>) =>
+          ServiceLauncherClient.capLegacyLauncherLog().pipe(
+            Effect.provideService(HostProcess.Environment, environment),
+            Effect.provideService(HostProcess.HomeDirectory, root),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provide(ProcessRunner.layer),
+          );
+
+        yield* cap({});
+        assert.equal((yield* fs.stat(log)).size, BigInt(oversized.length));
+
+        const custom = path.join(root, "custom-output.txt");
+        yield* fs.rename(log, custom);
+        yield* setOutput(custom);
+        const service = { [SERVICE_UNIT_ENV]: BOOT_SERVICE_PLIST_FILE };
+        yield* cap(service);
+        assert.equal((yield* fs.stat(custom)).size, BigInt(oversized.length));
+        yield* fs.symlink(custom, log);
+        yield* setOutput(log);
+        yield* cap(service);
+        assert.equal((yield* fs.stat(custom)).size, BigInt(oversized.length));
+        yield* fs.remove(log);
+        yield* fs.rename(custom, log);
+        yield* cap(service);
+        assert.equal((yield* fs.stat(log)).size, 0n);
+        assert.equal(yield* fs.readFileString(`${log}.1`), oversized);
+      }),
   );
 });

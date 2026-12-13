@@ -1,3 +1,9 @@
+import { UsageLimitSourceId, type UsageLimitSourceSnapshot } from "@cocode/contracts";
+import {
+  KEYBINDINGS_DEFAULTS_DIGEST,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@cocode/shared/keybindings";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST, DEFAULT_SERVER_SETTINGS } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -25,6 +31,7 @@ import {
   GitManagerError,
   IssueTrackerKind,
   MessageId,
+  ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   SOCKET_COMPRESSION_QUERY_PARAM,
@@ -51,6 +58,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ShellStreamItem,
   type OrchestrationProjectShell,
   type ServerConfigStreamEvent,
   type ServerProvider,
@@ -203,7 +211,10 @@ import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
-import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
+import {
+  applyShellStreamWireOptions,
+  projectIdentitiesDigest,
+} from "./orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -480,15 +491,17 @@ it.effect.each(["thread", "shell"] as const)(
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-it.effect("coalesces streaming replay before synchronization and the live tail", () =>
-  Effect.gen(function* () {
-    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
-    const sql = yield* SqlClient.SqlClient;
-    const threadId = ThreadId.make("thread:streaming-replay");
-    const now = "2026-10-27T00:00:00.000Z";
-    const insert = (version: number, text: string, streaming: boolean) => sql<{
-      sequence: number;
-    }>`
+it.effect.each([false, true])(
+  "coalesces streaming replay before synchronization and the live tail with text deltas %s",
+  (acceptTextDeltas) =>
+    Effect.gen(function* () {
+      const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:streaming-replay");
+      const now = "2026-10-27T00:00:00.000Z";
+      const insert = (version: number, text: string, streaming: boolean) => sql<{
+        sequence: number;
+      }>`
       INSERT INTO orchestration_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
@@ -510,42 +523,62 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
         })}, '{}', 2
       ) RETURNING sequence
     `;
-    yield* insert(0, "H", true);
-    yield* insert(1, "He", true);
-    const [latest] = yield* insert(2, "Hello", true);
-    const [completed] = yield* insert(3, "Hello!", false);
-    const items = yield* subscribeOrchestrationV2Thread({
-      threadId,
-      afterSequence: 0,
-      requestCompletionMarker: true,
-    }).pipe(
-      Effect.flatMap(Stream.runCollect),
-      Effect.provideService(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
-        streamStoredEventsFrom: () =>
-          Stream.unwrap(
-            insert(4, "Next", false).pipe(
-              Effect.map(() =>
-                store.readAgentEvents({ threadId, afterSequence: completed!.sequence }),
-              ),
-            ),
-          ),
-      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
-    );
-    assert.deepEqual(
-      items.map((item) =>
-        item.kind === "event"
-          ? [item.sequence, item.event.type === "message.updated" ? item.event.payload.text : null]
-          : [item.kind],
-      ),
-      [
-        [latest!.sequence, "Hello"],
-        [completed!.sequence, "Hello!"],
-        ["synchronized"],
-        [completed!.sequence + 1, "Next"],
-      ],
-    );
-  }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+      yield* insert(0, "H", true);
+      yield* insert(1, "He", true);
+      const [latest] = yield* insert(2, "Hello", true);
+      const [completed] = yield* insert(3, "Hello!", false);
+      const items = yield* subscribeOrchestrationV2Thread({
+        threadId,
+        afterSequence: 0,
+        requestCompletionMarker: true,
+        ...(acceptTextDeltas ? { acceptTextDeltas: true } : {}),
+      }).pipe(
+        Effect.flatMap(Stream.runCollect),
+        Effect.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            ensureLegacyTranscript: () => Effect.void,
+            streamStoredEventsFrom: () =>
+              Stream.unwrap(
+                insert(4, "Next", false).pipe(
+                  Effect.map(() =>
+                    store.readAgentEvents({
+                      threadId,
+                      afterSequence: requirePresent(completed).sequence,
+                    }),
+                  ),
+                ),
+              ).pipe(Stream.orDie),
+          }),
+        ),
+      );
+      assert.deepEqual(
+        items.map((item) =>
+          item.kind === "event"
+            ? [
+                item.sequence,
+                item.event.type === "message.updated" ? item.event.payload.text : null,
+              ]
+            : item.kind === "text-delta" && item.target === "message"
+              ? [item.sequence, item.offset, item.chunk, item.done]
+              : [item.kind],
+        ),
+        [
+          [requirePresent(latest).sequence, "Hello"],
+          acceptTextDeltas
+            ? [requirePresent(completed).sequence, 5, "!", true]
+            : [requirePresent(completed).sequence, "Hello!"],
+          ["synchronized"],
+          [requirePresent(completed).sequence + 1, "Next"],
+        ],
+      );
+      const original = yield* store
+        .readAgentEvents({ threadId, afterSequence: 0 })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        original.map(({ event }) => (event.type === "message.updated" ? event.payload.text : null)),
+        ["H", "He", "Hello", "Hello!", "Next"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
 it.effect("shell groups read distinct threads once and keep each event's own sequence", () =>
@@ -1343,6 +1376,55 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+it.effect(
+  "[control:sync-fix-48467-ws] sends patches only after a complete row on the same stream",
+  () =>
+    Effect.gen(function* () {
+      const thread = liveThreadShell(ThreadId.make("live"), { activeRunId: null });
+      const update = (
+        sequence: number,
+        row: OrchestrationV2ThreadShell,
+      ): Extract<OrchestrationV2ShellStreamItem, { kind: "thread.updated" }> => ({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: row,
+      });
+      const start = update(10, thread);
+      const next = update(11, { ...thread, title: "Revised" });
+      const removed: OrchestrationV2ShellStreamItem = {
+        kind: "thread.removed",
+        sequence: 12,
+        threadId: thread.id,
+        location: "active",
+      };
+      const again = update(13, { ...thread, title: "Another" });
+      const input = [start, next, removed, again];
+      const stream = Stream.fromIterable(input);
+      assert.deepStrictEqual(
+        yield* Stream.runCollect(applyShellStreamWireOptions(stream, {})),
+        input,
+      );
+      const compact = applyShellStreamWireOptions(stream, {
+        compactShell: true,
+        acceptShellDeltas: true,
+      });
+      const expected: OrchestrationV2ShellStreamItem[] = [
+        { ...start, compactShell: true },
+        {
+          kind: "thread.patched",
+          sequence: 11,
+          location: "active",
+          threadId: thread.id,
+          patch: { title: "Revised" },
+        },
+        removed,
+        { ...again, compactShell: true },
+      ];
+      assert.deepStrictEqual(yield* Stream.runCollect(compact), expected);
+      assert.deepStrictEqual(yield* Stream.runCollect(compact), expected);
+    }),
+);
 it.effect("shell snapshots omit idle children and older settled threads only on request", () =>
   Effect.gen(function* () {
     const shell = (
@@ -1479,7 +1561,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
   Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
   Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-  Layer.mock(AntigravityInstallation.AntigravityInstallation)({ managedDirectory: "/unused" }),
+  Layer.mock(AntigravityInstallation.AntigravityInstallation)({
+    managedDirectory: "/unused",
+    supported: true,
+  }),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
@@ -1574,7 +1659,7 @@ const layerConfigSources = Layer.mergeAll(
       ServerConfigModule.layerTest(process.cwd(), { prefix: "cocode-config-subscription-test-" }),
     ),
   ),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
 );
 
 it.live.each([
@@ -1706,10 +1791,12 @@ it.effect.each([
   "cached",
   "direct-pending",
   "direct-cached",
+  "direct-settled",
+  "direct-reversed-completion",
   "direct-failed",
   "direct-interrupted",
 ] as const)(
-  "%s endpoint discovery preserves initial config and updates through discovery and ACK",
+  "[control:sync-fix-51212] %s endpoint discovery preserves initial config and updates through discovery and ACK",
   (discovery) =>
     Effect.gen(function* () {
       const keybindings = yield* Keybindings.Keybindings;
@@ -1730,13 +1817,24 @@ it.effect.each([
       const targets = [{ kind: "mdns" as const, host: "test.local" }];
       const direct = discovery.startsWith("direct-");
       const bound = [{ kind: "lan" as const, httpBaseUrl: "http://192.168.1.10:3773/" }];
-      const endpoints = [
+      const fresherBound: typeof bound = [
         ...bound,
-        { kind: "tailnet" as const, httpBaseUrl: "https://test.ts.net/" },
+        { kind: "lan", httpBaseUrl: "http://192.168.1.20:3773/" },
       ];
+      const tailnet: { kind: "tailnet"; httpBaseUrl: string } = {
+        kind: "tailnet",
+        httpBaseUrl: "https://test.ts.net/",
+      };
+      const endpoints = [...bound, tailnet];
+      const mergedEndpoints = [...fresherBound, tailnet];
       const directStarted = yield* Deferred.make<void>();
+      const scratchAsked = yield* Deferred.make<void>();
+      const gitAnswers = yield* Deferred.make<void>();
       const finishDirect = yield* Deferred.make<void>();
       const directStopped = yield* Deferred.make<void>();
+      const availableStarted = yield* Deferred.make<void>();
+      const finishAvailable = yield* Deferred.make<void>();
+      let resolveAvailableCalls = 0;
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const configRpcServices = Layer.mergeAll(
         layerUnusedConfigRpcServices,
@@ -1765,17 +1863,37 @@ it.effect.each([
             ),
         }),
         Layer.mock(DirectEndpoints.DirectEndpoints)({
-          resolveAvailable: () => Effect.succeed(discovery === "direct-cached" ? endpoints : bound),
+          resolveAvailable: () =>
+            Effect.suspend(() => {
+              resolveAvailableCalls += 1;
+              return discovery === "direct-reversed-completion"
+                ? Deferred.succeed(availableStarted, undefined).pipe(
+                    Effect.andThen(Deferred.await(finishAvailable)),
+                    Effect.as(bound),
+                  )
+                : Effect.succeed(discovery === "direct-cached" ? endpoints : bound);
+            }),
           resolve: () =>
             direct
               ? Deferred.succeed(directStarted, undefined).pipe(
                   Effect.andThen(
-                    discovery === "direct-cached" ? Effect.void : Deferred.await(finishDirect),
+                    discovery === "direct-cached" || discovery === "direct-settled"
+                      ? Effect.void
+                      : discovery === "direct-reversed-completion"
+                        ? Deferred.await(availableStarted)
+                        : Deferred.await(finishDirect),
                   ),
                   Effect.andThen(
                     discovery === "direct-failed"
                       ? Effect.die("probe failed")
-                      : Effect.succeed(endpoints),
+                      : Effect.succeed(
+                          discovery === "direct-reversed-completion" ? mergedEndpoints : endpoints,
+                        ),
+                  ),
+                  Effect.tap(() =>
+                    discovery === "direct-reversed-completion"
+                      ? Deferred.succeed(finishAvailable, undefined)
+                      : Effect.void,
                   ),
                   Effect.onExit(() => Deferred.succeed(directStopped, undefined)),
                 )
@@ -1783,6 +1901,13 @@ it.effect.each([
         }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           scratchRoot: Effect.succeedNone,
+          settledScratchRoot:
+            discovery === "cached"
+              ? Deferred.succeed(scratchAsked, undefined).pipe(
+                  Effect.andThen(Deferred.await(gitAnswers)),
+                  Effect.as(Option.some("/cocode/scratch")),
+                )
+              : Effect.succeedNone,
           namedProjectsRoot: process.cwd(),
         }),
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -1860,14 +1985,22 @@ it.effect.each([
       const snapshot = yield* Queue.take(responses);
       assert.equal(snapshot.type, "snapshot");
       if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+      assert.isUndefined(snapshot.config.environment.capabilities.wsAckWindow);
       assert.deepEqual(
         snapshot.config.remoteOpenTargets,
         discovery === "cached" || direct ? targets : [],
       );
       assert.deepEqual(
         snapshot.config.directEndpoints,
-        discovery === "direct-cached" ? endpoints : bound,
+        discovery === "direct-reversed-completion"
+          ? mergedEndpoints
+          : discovery === "direct-cached" || discovery === "direct-settled"
+            ? endpoints
+            : bound,
       );
+      if (discovery === "direct-settled") {
+        assert.equal(resolveAvailableCalls, 0);
+      }
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
       assert.deepEqual(snapshot.config.keybindings, initialKeybindings);
       const duringAck = yield* keybindings.upsertKeybindingRule({
@@ -1905,6 +2038,14 @@ it.effect.each([
       assert.isEmpty(expectedSettings);
       assert.isEmpty(expectedKeybindings);
       if (discovery === "cached") {
+        assert.isUndefined(snapshot.config.scratchWorkspaceRoot);
+        assert.isTrue(yield* Deferred.isDone(scratchAsked));
+        yield* Deferred.succeed(gitAnswers, undefined);
+        const recovered = yield* Queue.take(responses);
+        if (recovered.type !== "snapshot") return yield* Effect.die("Missing scratch root");
+        assert.equal(recovered.config.scratchWorkspaceRoot, "/cocode/scratch");
+        assert.deepEqual(recovered.config.keybindings, latestKeybindings.keybindings);
+        yield* acknowledge;
         for (const environmentName of ["Studio", ""]) {
           yield* settings.updateSettings({ environmentName });
           const renamed = yield* Queue.take(responses);
@@ -1918,6 +2059,7 @@ it.effect.each([
             renamed.config.environment.label,
             environmentName || snapshot.config.environment.label,
           );
+          assert.equal(renamed.config.scratchWorkspaceRoot, "/cocode/scratch");
           assert.deepEqual(renamed.config.keybindings, latestKeybindings.keybindings);
           yield* acknowledge;
         }
@@ -2253,7 +2395,7 @@ it.effect(
     ),
 );
 
-it.effect("on-demand clients get provider config without workspace snapshots", () =>
+it.effect("[control:sync-fix-50818] on-demand clients keep compact and omit workspace data", () =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("claudeAgent");
     const snapshotFor = (cwd: string, checkedAt: string) => ({
@@ -2336,6 +2478,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         scratchRoot: Effect.succeedNone,
+        settledScratchRoot: Effect.succeedNone,
         namedProjectsRoot: process.cwd(),
       }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -2345,7 +2488,10 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
           label: "Config test",
           platform: { os: "linux", arch: "x64" },
           serverVersion: "0.0.0",
-          capabilities: { repositoryIdentity: false },
+          capabilities: {
+            repositoryIdentity: false,
+            fileAttachments: { maxUploadBytes: 50 * 1024 * 1024 },
+          },
         }),
       }),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({
@@ -2383,6 +2529,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
+          { ackWindow: 4, directFileAttachments: { maxUploadBytes: 2 * 1024 ** 3 } },
         ).pipe(Layer.provide(configRpcServices)),
       ),
     );
@@ -2396,6 +2543,10 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     });
     const snapshot = (yield* Queue.take(responses)) as ServerConfigStreamEvent;
     if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    assert.equal(snapshot.config.environment.capabilities.wsAckWindow, 4);
+    assert.deepEqual(snapshot.config.environment.capabilities.fileAttachments, {
+      maxUploadBytes: 2 * 1024 ** 3,
+    });
     assert.isUndefined(snapshot.config.providers[0]?.workspaceSnapshots);
     assert.deepEqual(snapshot.config.providers[0]?.slashCommands, [{ name: "machine-command" }]);
     assert.deepEqual(snapshot.config.providers[0]?.skills, [
@@ -2479,10 +2630,13 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
 
     const heavy: ServerProvider = {
       ...provider,
-      slashCommands: Array.from({ length: 250 }, (_, index) => ({
-        name: `command-${index}`,
-        description: "d".repeat(400),
-      })),
+      slashCommands: [
+        ...Array.from({ length: 250 }, (_, index) => ({
+          name: `command-${index}`,
+          description: "d".repeat(400),
+        })),
+        { name: "compact", description: "Compact the conversation" },
+      ],
       skills: Array.from({ length: 200 }, (_, index) => ({
         name: `skill-${index}`,
         description: "d".repeat(500),
@@ -2510,7 +2664,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     assert.isString(digest);
     assert.deepEqual(
       [light.config.providers[0]?.slashCommands, light.config.providers[0]?.skills],
-      [[], []],
+      [[{ name: "compact" }], []],
     );
     assert.isBelow(JSON.stringify(light.config.providers).length, 1024);
     yield* server.write(0, { _tag: "Ack", requestId: lightRequest });
@@ -2715,6 +2869,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         scratchRoot: Effect.succeedNone,
+        settledScratchRoot: Effect.succeedNone,
         namedProjectsRoot: process.cwd(),
       }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -2804,8 +2959,7 @@ it.effect(
               Effect.sync(() => seen.push(options.projectCommands)).pipe(
                 Effect.as({ worktree: { path: "/repo-worktrees/feature", refName: "feature" } }),
               ),
-            removeIfTaskFolder: (input) =>
-              Effect.sync(() => seen.push(input.projectCommands)).pipe(Effect.as(true)),
+            removeWorktree: (input) => Effect.sync(() => seen.push(input.projectCommands)),
           }),
           Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
             refreshStatus: () => Effect.die("unused"),
@@ -4122,4 +4276,383 @@ it.effect(
       assert.deepEqual(allowed, { _tag: "unavailable", reason: "no-text-generation-model" });
       assert.strictEqual(draftCalls, 1);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "[control:sync-fix-53454] retains archived and nested worktree aliases except deleted threads and their side chats",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const tmp = yield* fs.makeTempDirectoryScoped();
+      const worktree = `${tmp}/feature`;
+      const alias = `${tmp}/alias`;
+      yield* fs.makeDirectory(`${worktree}/child`, { recursive: true });
+      yield* fs.symlink(worktree, alias);
+      const now = DateTime.makeUnsafe("2026-10-23T00:00:00.000Z");
+      const root = ThreadId.make("thread:owner");
+      const chat = ThreadId.make("thread:chat");
+      const other = ThreadId.make("thread:archived");
+      const instanceId = ProviderInstanceId.make("codex-worktree");
+      for (const [id, worktreePath] of new Map([
+        [root, worktree],
+        [chat, `${alias}/child`],
+        [other, alias],
+        [ThreadId.make("thread:sibling"), `${worktree}-2`],
+      ])) {
+        yield* projections.apply({
+          id: EventId.make(`event:${id}`),
+          type: "thread.created",
+          threadId: id,
+          occurredAt: now,
+          payload: {
+            id,
+            worktreePath,
+            createdBy: "user",
+            creationSource: "web",
+            projectId: ProjectId.make("project:alias"),
+            title: id,
+            providerInstanceId: instanceId,
+            modelSelection: { instanceId, model: "default" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            activeProviderThreadId: null,
+            lineage:
+              id === chat
+                ? {
+                    parentThreadId: root,
+                    relationshipToParent: "fork",
+                    rootThreadId: root,
+                    sideChat: true,
+                  }
+                : { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: id === other ? now : null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+          },
+        });
+      }
+      const projectionError = (cause: unknown) =>
+        new Orchestrator.OrchestratorProjectionError({ threadId: root, cause });
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          readShellSnapshot: (options) =>
+            projections
+              .readShellSnapshot(options)
+              .pipe(Effect.mapError(projectionError), Effect.map(Effect.mapError(projectionError))),
+        }),
+        Layer.mock(TaskFolders.TaskFolders)({
+          worktreeThreadIds: (target) =>
+            projections.getThreadWorktreePaths({ includeArchived: true }).pipe(
+              Effect.orDie,
+              Effect.flatMap((bindings) => TaskFolders.findWorktreeThreadIds(bindings, target)),
+              Effect.provideService(FileSystem.FileSystem, fs),
+            ),
+        }),
+        Layer.succeed(
+          OrchestrationEventStore.OrchestrationEventStore,
+          yield* OrchestrationEventStore.OrchestrationEventStore,
+        ),
+      );
+      const scopes = [AuthOrchestrationReadScope];
+      const client = yield* RpcTest.makeClient(WsRpcGroup).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("worktree-test"),
+              subject: "worktree-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+      const owners = client[ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds];
+      assert.sameMembers(
+        [...(yield* owners({ worktreePath: worktree })).threadIds],
+        [root, chat, other],
+      );
+      assert.deepEqual(yield* owners({ worktreePath: alias, deletedThreadIds: [root] }), {
+        threadIds: [other],
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(ProjectionStore.layer, OrchestrationEventStore.layer).pipe(
+          Layer.provideMerge(layerWorkflowRpcTest),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+it.effect(
+  "[control:sync-fix-48506-delta] settled reasoning keeps its final chunk as a delta before compaction, live and on replay",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = DateTime.makeUnsafe("2026-10-13T00:00:00.000Z");
+      const later = DateTime.makeUnsafe("2026-10-13T00:00:01.000Z");
+      const threadId = ThreadId.make("thread:reasoning-compact-delta");
+      const itemId = TurnItemId.make("item:reasoning-compact-delta");
+
+      const streamedText = "Reasoning step that keeps going. ".repeat(10);
+      const reasoning = (text: string, streaming: boolean, updatedAt: DateTime.Utc) => ({
+        id: itemId,
+        type: "reasoning" as const,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: streaming ? ("running" as const) : ("completed" as const),
+        title: null,
+        startedAt: now,
+        completedAt: streaming ? null : updatedAt,
+        updatedAt,
+        text,
+        streaming,
+      });
+      const events = [
+        { occurredAt: now, payload: reasoning(streamedText, true, now) },
+        { occurredAt: later, payload: reasoning(`${streamedText}Final tail.`, false, later) },
+      ];
+      const subscribe = (
+        live: ReadonlyArray<OrchestrationV2StoredEvent>,
+        acceptTextDeltas = true,
+      ) =>
+        subscribeOrchestrationV2Thread({
+          threadId,
+          afterSequence: 0,
+          acceptDedupedBodies: true,
+          acceptTextDeltas,
+          acceptCompactItemBodies: true,
+        }).pipe(
+          Effect.flatMap(Stream.runCollect),
+          Effect.map((items) => Array.from(items)),
+          Effect.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              ensureLegacyTranscript: () => Effect.void,
+              streamStoredEventsFrom: () => Stream.fromIterable(live),
+            }),
+          ),
+        );
+      const finalDelta = (sequence: number) => ({
+        kind: "text-delta" as const,
+        sequence,
+        target: "turn-item" as const,
+        id: itemId,
+        offset: streamedText.length,
+        chunk: "Final tail.",
+        occurredAt: later,
+        done: true as const,
+      });
+
+      const liveItems = yield* subscribe(
+        events.map((event, index) => ({
+          sequence: index + 1,
+          commandId: null,
+          event: {
+            id: EventId.make(`reasoning-delta:${index}`),
+            threadId,
+            type: "turn-item.updated" as const,
+            ...event,
+          },
+        })),
+      );
+      assert.deepEqual(liveItems.at(-1), finalDelta(2));
+
+      let lastSequence = 0;
+      for (const [version, event] of events.entries()) {
+        const [row] = yield* sql<{ sequence: number }>`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`reasoning-replay:${version}`}, 'thread', ${threadId}, ${version}, 'turn-item.updated',
+          ${DateTime.formatIso(event.occurredAt)}, 'server',
+          ${JSON.stringify(event.payload)}, '{}', 2
+        ) RETURNING sequence
+      `;
+        if (!row) throw new Error("Missing event sequence");
+        lastSequence = row.sequence;
+      }
+      const replayItems = yield* subscribe([]);
+      assert.deepEqual(replayItems.at(-1), finalDelta(lastSequence));
+      const records = yield* subscribe([], false);
+      const final = records.at(-1);
+      if (
+        final?.kind !== "event" ||
+        final.event.type !== "turn-item.updated" ||
+        final.event.payload.type !== "reasoning"
+      )
+        throw new Error("Missing settled reasoning");
+      assert.isTrue(final.event.payload.textOmitted);
+      assert.equal(final.event.payload.status, "completed");
+      const first = records.at(0);
+      if (
+        first?.kind !== "event" ||
+        first.event.type !== "turn-item.updated" ||
+        first.event.payload.type !== "reasoning"
+      )
+        throw new Error("Missing running reasoning");
+      assert.equal(first.event.payload.text, streamedText);
+      assert.equal(first.event.payload.status, "running");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it("[control:sync-fix-48480-wire] omits refresh details only on request", () => {
+  const fullStatus = {
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: false,
+    refName: "feature/opt",
+    hasWorkingTreeChanges: true,
+    workingTree: {
+      files: [{ path: "a.ts", insertions: 10, deletions: 2 }],
+      insertions: 10,
+      deletions: 2,
+    },
+    hasUpstream: true,
+    aheadCount: 1,
+    behindCount: 0,
+    pr: null,
+    refsDigest: "digest-1",
+  };
+
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus), fullStatus);
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus, false), fullStatus);
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus, true), {
+    omitted: true,
+    refsDigest: "digest-1",
+  });
+  const { refsDigest: _digest, ...status } = fullStatus;
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(status, true), { omitted: true });
+});
+
+it.effect(
+  "[control:sync-fix-48486-peer] sends complete settings and shortcuts when a peer has different defaults",
+  () =>
+    Effect.sync(() => {
+      const settings: ServerConfigStreamEvent = {
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings: DEFAULT_SERVER_SETTINGS },
+      };
+      const keys: ServerConfigStreamEvent = {
+        version: 1,
+        type: "keybindingsUpdated",
+        payload: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, issues: [] },
+      };
+      for (const digest of ["old", undefined]) {
+        const project = Ws.compactConfigEvent({
+          sparseSettings: true,
+          keybindingsOverridesOnly: true,
+          ...(digest === undefined
+            ? {}
+            : { settingsDefaultsDigest: digest, keybindingsDefaultsDigest: digest }),
+        });
+        assert.deepStrictEqual(project(settings), settings);
+        assert.deepStrictEqual(project(keys), keys);
+      }
+      const project = Ws.compactConfigEvent({
+        sparseSettings: true,
+        keybindingsOverridesOnly: true,
+        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
+        keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+      });
+      assert.deepStrictEqual(project(settings), {
+        ...settings,
+        payload: { settings: { ...DEFAULT_SERVER_SETTINGS, sparseWire: true } },
+      });
+      assert.deepStrictEqual(project(keys), {
+        ...keys,
+        payload: { keybindings: [], overridesOnly: true, issues: [] },
+      });
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-48446-pool] retains quota changes and account rotation between compact checks",
+  () =>
+    Effect.gen(function* () {
+      const checkedAt = "2026-10-01T00:00:00.000Z",
+        fresh = "2026-10-01T00:10:00.000Z";
+      const first = {
+        id: "one",
+        driver: ProviderDriverKind.make("codex"),
+        usageLimits: { checkedAt, windows: [] },
+      };
+      const second = { ...first, id: "two" };
+      const pool: UsageLimitSourceSnapshot = {
+        id: UsageLimitSourceId.make("pool"),
+        kind: "cliproxy",
+        label: "Pool",
+        checkedAt,
+        accounts: [first, second],
+      };
+      const updated = {
+        ...pool,
+        checkedAt: fresh,
+        accounts: [{ ...first, usageLimits: { ...first.usageLimits, checkedAt: fresh } }, second],
+      };
+      const rotated = { ...updated, accounts: updated.accounts.toReversed() };
+      const changed = {
+        ...rotated,
+        accounts: rotated.accounts.map((account) => ({
+          ...account,
+          usageLimits: { ...account.usageLimits, zeroSpendCap: true },
+        })),
+      };
+      const events = [pool, updated, rotated, changed].map((source): ServerConfigStreamEvent => ({
+        version: 1,
+        type: "usageLimitSourcesUpdated",
+        payload: { sources: [source] },
+      }));
+      const run = (checkStampDeltas: boolean) =>
+        Stream.fromIterable(events).pipe(
+          Ws.withConfigDeltas([], { checkStampDeltas }),
+          Stream.runCollect,
+        );
+      assert.deepStrictEqual(yield* run(false), events);
+      assert.deepStrictEqual(yield* run(true), [
+        events[0],
+        {
+          version: 1,
+          type: "checkStampsUpdated",
+          payload: {
+            usageLimitSources: [
+              {
+                id: pool.id,
+                checkedAt: fresh,
+                accounts: [{ index: 0, id: first.id, checkedAt: fresh }],
+              },
+            ],
+          },
+        },
+        events[2],
+        events[3],
+      ]);
+    }),
 );

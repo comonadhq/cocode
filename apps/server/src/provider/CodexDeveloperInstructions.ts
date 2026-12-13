@@ -43,10 +43,13 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
+  const sections = cocodeCodeOrchestrationSections(availability.nativeSubagents, {
+    themeRouting: true,
+  });
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      cocodeCodeOrchestrationSections(availability.nativeSubagents).map((section, index) => [
+      sections.map((section, index) => [
         `cocode_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
       ]),

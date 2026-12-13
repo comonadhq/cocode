@@ -1,3 +1,9 @@
+import {
+  selectRetainedTurnFoldAssistantIds,
+  selectTurnFoldSteerAnswerIds,
+  turnItemFoldReplyEntry,
+  type TurnFoldReplyEntry,
+} from "@cocode/shared/turnFoldReplies";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -6,6 +12,7 @@ import { linkRequestTargetName } from "@cocode/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@cocode/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import {
+  createSubagentWakeMatcher,
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from "@cocode/client-runtime/state/subagentRuntime";
@@ -24,6 +31,7 @@ import {
   contextCompactionLabel,
   liveThoughtLine,
   toolItemForDisplay,
+  workEntryIsFoldableTrailingActivity,
   workEntryDisplayIndicatesToolFailure,
   liveActivityToolStatus,
   toolGroupAction,
@@ -51,6 +59,7 @@ import type {
   OrchestrationV2CreationSource,
   OrchestrationV2ExecutionNode,
   OrchestrationMessageContext,
+  OrchestrationV2GetTurnItemInput,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RunAttempt,
   OrchestrationV2RunStatus,
@@ -344,16 +353,14 @@ const localMessageEntriesCache = new WeakMap<
   Extract<RawThreadFeedEntry, { readonly type: "message" }>
 >();
 const activityGroupsCache = new WeakMap<ThreadFeedActivity, ThreadFeedActivityGroup>();
-const failedActivityGroupsCache = new WeakMap<
-  ThreadFeedActivityGroup,
-  ReadonlyArray<ThreadFeedActivityGroup>
->();
 const presentedActivityGroupsCache = new WeakMap<
   ThreadFeedActivityGroup,
   {
     readonly activeRunId: RunId | null;
     readonly isWorking: boolean;
+    readonly failedRun: boolean;
     readonly activeTail: boolean;
+    readonly windowsHost: boolean;
     readonly rows: ReadonlyArray<ThreadFeedEntry>;
   }
 >();
@@ -705,10 +712,12 @@ function itemPreview(item: OrchestrationV2TurnItem): string | null {
       return item.prompt ?? null;
     case "user_input_request":
       return item.questions.map((question) => question.question).join(" · ") || null;
-    case "checkpoint":
-      return item.files.length === 1
+    case "checkpoint": {
+      const count = item.filesTotal?.count ?? item.files.length;
+      return item.files.length === 1 && count === 1
         ? (item.files[0]?.path ?? null)
-        : `${item.files.length} changed files`;
+        : `${count} changed ${count === 1 ? "file" : "files"}`;
+    }
     case "run_interrupt_request":
     case "run_interrupt_result":
       return item.message || null;
@@ -832,6 +841,157 @@ export function formatItemFullDetail(
     null,
     2,
   );
+}
+
+export function formatItemCopyText(
+  row: OrchestrationV2ProjectedTurnItem,
+  item: OrchestrationV2TurnItem,
+  options?: { readonly isRead?: boolean },
+): string {
+  if (item.type === "proposed_plan") {
+    return `${item.markdown.trimEnd()}\n`;
+  }
+  const summary = itemSummary(item, itemToolPresentation(item));
+  const detail = item.type === "notification" ? null : itemPreview(item);
+  const fullDetail =
+    item.type === "dynamic_tool" && options?.isRead
+      ? collectToolFilePaths(item).join("\n") || null
+      : item.type === "notification"
+        ? item.detail?.trim() || null
+        : formatItemFullDetail(row, item);
+  return [summary, detail, fullDetail]
+    .filter(
+      (value, index, values): value is string => Boolean(value) && values.indexOf(value) === index,
+    )
+    .join("\n");
+}
+
+const COPY_DETAIL_FETCH_TIMEOUT_MS = 3_000;
+
+export type WorkRowTurnItemFetcher = (
+  request: OrchestrationV2GetTurnItemInput,
+  signal: AbortSignal,
+) => Promise<OrchestrationV2TurnItem | null>;
+
+export async function resolveWorkRowCopyText(input: {
+  readonly row: ThreadFeedActivity;
+  readonly fetchedItem: OrchestrationV2TurnItem | null;
+  readonly isRead: boolean;
+  readonly fetchTurnItem: WorkRowTurnItemFetcher;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}): Promise<string | null> {
+  if (input.fetchedItem !== null) {
+    return formatItemCopyText(input.row.projectedItem, input.fetchedItem, {
+      isRead: input.isRead,
+    });
+  }
+  if (!input.row.fetchesDetail) {
+    return input.row.getCopyText();
+  }
+  if (input.signal?.aborted) {
+    return null;
+  }
+  const fetchController = new AbortController();
+  const abortFetch = () => fetchController.abort();
+  input.signal?.addEventListener("abort", abortFetch, { once: true });
+  const timeoutMs = input.timeoutMs ?? COPY_DETAIL_FETCH_TIMEOUT_MS;
+  const timer = timeoutMs > 0 ? setTimeout(() => fetchController.abort(), timeoutMs) : undefined;
+  try {
+    const item = await input.fetchTurnItem(
+      {
+        threadId: input.row.projectedItem.sourceThreadId,
+        itemId: input.row.projectedItem.sourceItemId,
+        revision: turnItemDetailRevision(input.row.projectedItem.item),
+      },
+      fetchController.signal,
+    );
+    if (input.signal?.aborted) {
+      return null;
+    }
+    return item !== null
+      ? formatItemCopyText(input.row.projectedItem, item, { isRead: input.isRead })
+      : input.row.getCopyText();
+  } catch {
+    return input.signal?.aborted ? null : input.row.getCopyText();
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    input.signal?.removeEventListener("abort", abortFetch);
+  }
+}
+
+export interface WorkRowCopyRequest {
+  readonly row: ThreadFeedActivity;
+  readonly fetchedItem: OrchestrationV2TurnItem | null;
+  readonly isRead: boolean;
+  readonly fetchTurnItem: WorkRowTurnItemFetcher;
+}
+
+export interface WorkRowCopyCoordinator {
+  copy(
+    input: WorkRowCopyRequest & {
+      readonly onCopy: (rowId: string, value: string) => void;
+      readonly timeoutMs?: number;
+    },
+  ): Promise<void>;
+  cancel(): void;
+}
+
+export interface WorkRowCopyCoordinatorOptions {
+  readonly onCopyStart?: () => void;
+}
+
+export function createWorkRowCopyCoordinator(
+  options?: WorkRowCopyCoordinatorOptions,
+): WorkRowCopyCoordinator {
+  let activeController: AbortController | null = null;
+
+  const cancel = () => {
+    activeController?.abort();
+    activeController = null;
+  };
+
+  const copy: WorkRowCopyCoordinator["copy"] = (input) => {
+    options?.onCopyStart?.();
+    cancel();
+
+    if (input.fetchedItem !== null) {
+      input.onCopy(
+        input.row.id,
+        formatItemCopyText(input.row.projectedItem, input.fetchedItem, {
+          isRead: input.isRead,
+        }),
+      );
+      return Promise.resolve();
+    }
+    if (!input.row.fetchesDetail) {
+      input.onCopy(input.row.id, input.row.getCopyText());
+      return Promise.resolve();
+    }
+
+    const controller = new AbortController();
+    activeController = controller;
+    return resolveWorkRowCopyText({
+      row: input.row,
+      fetchedItem: null,
+      isRead: input.isRead,
+      signal: controller.signal,
+      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+      fetchTurnItem: input.fetchTurnItem,
+    })
+      .then((text) => {
+        if (text !== null && activeController === controller && !controller.signal.aborted) {
+          input.onCopy(input.row.id, text);
+        }
+      })
+      .finally(() => {
+        if (activeController === controller) {
+          activeController = null;
+        }
+      });
+  };
+
+  return { copy, cancel };
 }
 
 function toFeedActivity(
@@ -1025,6 +1185,20 @@ function maxIsoTimestamp(left: string | null, right: string | null): string | nu
   return Date.parse(right) > Date.parse(left) ? right : left;
 }
 
+function feedEntryEnd(entry: ThreadFeedEntry): string {
+  if (entry.type === "message") return entry.message.updatedAt;
+  if (entry.type !== "activity-group") return entry.createdAt;
+  return entry.activities.reduce((end, { createdAt, projectedItem: { item } }) => {
+    const activityEnd =
+      item.type !== "subagent" &&
+      item.completedAt &&
+      (item.status === "interrupted" || item.status === "cancelled")
+        ? DateTime.formatIso(item.completedAt)
+        : createdAt;
+    return maxIsoTimestamp(end, activityEnd) ?? end;
+  }, entry.createdAt);
+}
+
 function unsettledRunId(latestRun: ThreadFeedLatestRun | null): RunId | null {
   return threadFeedRunIsUnsettled(latestRun) ? latestRun.runId : null;
 }
@@ -1085,11 +1259,50 @@ export function failedFeedRunIds(
   return failed;
 }
 
+function subagentWakeTargets(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  latestRun: ThreadFeedLatestRun | null,
+) {
+  const targets = new Map<RunId, RunId>();
+  const entryIds = new Set<string>();
+  const wakes = createSubagentWakeMatcher();
+  let previous: RunId | null = null;
+  for (const entry of feed) {
+    const ownRunId = feedEntryRunId(entry);
+    if (entry.type === "message" && entry.message.role === "user" && !isSteerMessage(entry.message))
+      previous = ownRunId;
+    if (ownRunId === null) continue;
+    if (entry.type === "activity-group") {
+      if (
+        previous !== null &&
+        ownRunId !== previous &&
+        (latestRun?.runId !== ownRunId || latestRun.status === "completed") &&
+        wakes.matches(entry.activities[0]?.projectedItem.item, previous)
+      ) {
+        targets.set(ownRunId, previous);
+        entryIds.add(entry.id);
+      }
+      if (entry.activities[0]?.projectedItem.item.type === "subagent") {
+        for (const activity of entry.activities)
+          wakes.record(activity.projectedItem.item, targets.get(ownRunId) ?? ownRunId);
+      }
+    }
+    previous = targets.get(ownRunId) ?? ownRunId;
+  }
+  return { targets, entryIds };
+}
+
 export function messageFoldRunId(
   feed: ReadonlyArray<ThreadFeedEntry>,
   entryId: string,
   presented: ReadonlyArray<{ readonly type: string; readonly runId?: RunId | null }>,
+  latestRun: ThreadFeedLatestRun | null = null,
 ): RunId | null {
+  const { targets } = subagentWakeTargets(feed, latestRun);
+  const foldKey = (runId: RunId) =>
+    presented.some((row) => row.type === "run-fold" && row.runId === runId)
+      ? runId
+      : (targets.get(runId) ?? runId);
   let runlessKey: RunId | null = null;
   const lastSteerIdByRunId = new Map<RunId, string>();
   for (const entry of feed) {
@@ -1097,11 +1310,12 @@ export function messageFoldRunId(
     if (entry.message.role === "user") {
       if (entry.id === entryId) return null;
       if (isSteerMessage(entry.message) && entry.message.runId != null) {
-        lastSteerIdByRunId.set(entry.message.runId, entry.id);
+        lastSteerIdByRunId.set(foldKey(entry.message.runId), entry.id);
       }
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
     } else if (entry.id === entryId) {
-      const runId = entry.message.runId ?? runlessKey;
+      const ownRunId = entry.message.runId ?? runlessKey;
+      const runId = ownRunId === null ? null : foldKey(ownRunId);
       const steerId = runId === null ? undefined : lastSteerIdByRunId.get(runId);
       if (runId === null || steerId === undefined) return runId;
       const steerKey = steerFoldRunId(runId, steerId);
@@ -1148,12 +1362,11 @@ function deriveThreadFeedRunFolds(
   feed: ReadonlyArray<ThreadFeedEntry>,
   latestRun: ThreadFeedLatestRun | null,
   runlessWorkActive: boolean,
-  feedFailedRunIds: ReadonlySet<RunId>,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
+  const { targets, entryIds: wakeEntryIds } = subagentWakeTargets(feed, latestRun);
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
   const retainedAnswerIds = finalAnswerIds(feed);
   const interruptedRunIds = new Set<RunId>();
-  const failedRunIds = new Set(feedFailedRunIds);
   const promptIndexByRunId = new Map<RunId, number>();
   for (const [index, entry] of feed.entries()) {
     if (
@@ -1182,7 +1395,7 @@ function deriveThreadFeedRunFolds(
     if (entry.type === "message" && entry.message.role === "user") {
       const steerGroup =
         isSteerMessage(entry.message) && entry.message.runId != null
-          ? groupsByRunId.get(entry.message.runId)
+          ? groupsByRunId.get(targets.get(entry.message.runId) ?? entry.message.runId)
           : undefined;
       if (steerGroup && steerGroup.entries.length > 0) {
         if (steerGroup.steerSegments.at(-1)?.startIndex === steerGroup.entries.length) {
@@ -1198,10 +1411,11 @@ function deriveThreadFeedRunFolds(
     const ownRunId = feedEntryFoldRunId(entry, runlessKey);
     if (!ownRunId) continue;
     // Resumed subagents keep their original turn position and fold, leaving later run folds under their own prompts.
-    const runId =
+    const resolvedRunId =
       responseKey !== null && (promptIndexByRunId.get(ownRunId) ?? -1) > index
         ? responseKey
         : ownRunId;
+    const runId = targets.get(resolvedRunId) ?? resolvedRunId;
     let group = groupsByRunId.get(runId);
     if (!group) {
       group = { entries: [], startBoundary: pendingUserBoundary, steerSegments: [] };
@@ -1209,21 +1423,19 @@ function deriveThreadFeedRunFolds(
       groupsByRunId.set(runId, group);
     }
     group.entries.push(entry);
-    if (entry.type === "message") {
+    if (
+      entry.type === "message" &&
+      !(
+        entry.message.projectedItem?.item.type === "assistant_message" &&
+        entry.message.projectedItem.item.delivery === "async"
+      )
+    ) {
       terminalAssistantMessageIdByRun.set(runId, entry.id);
     }
     if (entry.type !== "activity-group") continue;
     for (const activity of entry.activities) {
       const item = activity.projectedItem.item;
       if (item.type === "run_interrupt_result") interruptedRunIds.add(runId);
-      if (
-        runId === runlessKey &&
-        item.type === "error" &&
-        item.status === "failed" &&
-        item.parentItemId === null
-      ) {
-        failedRunIds.add(runId);
-      }
     }
   }
 
@@ -1233,24 +1445,65 @@ function deriveThreadFeedRunFolds(
     if (
       runId === activeRunId ||
       (runlessWorkActive && runId === runlessKey) ||
-      interruptedRunIds.has(runId) ||
-      failedRunIds.has(runId) ||
+      (interruptedRunIds.has(runId) && (latestRun === null || latestRun.runId === runId)) ||
       group.entries.some((entry) => entry.type === "message" && entry.message.streaming)
     ) {
       continue;
     }
+    const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const replies: TurnFoldReplyEntry[] = [];
+    for (const [index, entry] of group.entries.entries()) {
+      if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (entry.type === "message" && entry.message.role === "assistant") {
+        const item = entry.message.projectedItem?.item;
+        const assistant = item?.type === "assistant_message" ? item : undefined;
+        replies.push({
+          kind: "assistant",
+          id: entry.id,
+          text: entry.message.text,
+          phase: assistant?.phase,
+          delivery: assistant?.delivery,
+        });
+      } else if (entry.type === "activity-group") {
+        for (const activity of entry.activities) {
+          replies.push(
+            activity.workEntry.questionAnswer !== undefined
+              ? { kind: "question-answer" }
+              : turnItemFoldReplyEntry(activity.projectedItem.item),
+          );
+        }
+      } else {
+        replies.push(turnItemFoldReplyEntry(undefined));
+      }
+    }
+    const retained = selectRetainedTurnFoldAssistantIds(replies);
+    const steerAnswers = selectTurnFoldSteerAnswerIds(replies, { includeConfirmingReply: true });
     const terminalAssistantId = terminalAssistantMessageIdByRun.get(runId);
     const visibleCompactionId = group.entries.findLast(
       (entry) => entry.type === "activity-group" && isContextCompactionActivityGroup(entry),
     )?.id;
+    const terminalIndex =
+      terminalAssistantId === undefined
+        ? group.entries.length
+        : group.entries.findIndex((entry) => entry.id === terminalAssistantId);
     const hiddenEntryIds = new Set(
       group.entries
         .filter(
-          (entry) =>
+          (entry, index) =>
+            (index <= terminalIndex ||
+              (entry.type === "activity-group" &&
+                (isContextCompactionActivityGroup(entry) ||
+                  entry.activities.every(
+                    (activity) =>
+                      activity.projectedItem.item.type !== "subagent" &&
+                      workEntryIsFoldableTrailingActivity(activity.workEntry),
+                  )))) &&
             entry.id !== terminalAssistantId &&
+            !retained.has(entry.id) &&
+            !steerAnswers.has(entry.id) &&
             !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
             entry.id !== visibleCompactionId &&
-            !staysOutOfFold(entry),
+            (!staysOutOfFold(entry) || wakeEntryIds.has(entry.id)),
         )
         .map((entry) => entry.id),
     );
@@ -1268,8 +1521,7 @@ function deriveThreadFeedRunFolds(
       ? group.entries.find((entry) => entry.id === terminalAssistantId)
       : null;
     const latestRunMatches = latestRun?.runId === runId;
-    const lastEntryEnd =
-      lastEntry.type === "message" ? lastEntry.message.updatedAt : lastEntry.createdAt;
+    const lastEntryEnd = feedEntryEnd(lastEntry);
     const elapsedMs =
       latestRunMatches && latestRun.startedAt && latestRun.completedAt
         ? computeElapsedMs(latestRun.startedAt, latestRun.completedAt)
@@ -1282,7 +1534,9 @@ function deriveThreadFeedRunFolds(
           );
     const duration = elapsedMs === null ? null : formatDuration(elapsedMs);
     const interrupted =
-      latestRunMatches && (latestRun.status === "interrupted" || latestRun.status === "cancelled");
+      interruptedRunIds.has(runId) ||
+      (latestRunMatches &&
+        (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
     const label = interrupted
       ? duration
         ? `You stopped after ${duration}`
@@ -1300,9 +1554,7 @@ function deriveThreadFeedRunFolds(
         const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
         const segmentMs = computeElapsedMs(
           steer.createdAt,
-          entries
-            .map((entry) => (entry.type === "message" ? entry.message.updatedAt : entry.createdAt))
-            .reduce<string | null>(maxIsoTimestamp, null) ?? steer.createdAt,
+          entries.map(feedEntryEnd).reduce<string | null>(maxIsoTimestamp, null) ?? steer.createdAt,
         );
         return {
           runId: steerFoldRunId(runId, steer.id),
@@ -1352,6 +1604,39 @@ function deriveThreadFeedRunFolds(
     });
   }
   return foldsByAnchorId;
+}
+
+const trailingActivityGroups = new WeakMap<
+  ThreadFeedActivityGroup,
+  ReadonlyArray<ThreadFeedActivityGroup>
+>();
+
+function splitTrailingActivityGroup(entry: ThreadFeedActivityGroup) {
+  const cached = trailingActivityGroups.get(entry);
+  if (cached) return cached;
+  const groups: Array<ThreadFeedActivityGroup & { activities: ThreadFeedActivity[] }> = [];
+  for (const activity of entry.activities) {
+    const group = groups.at(-1);
+    const first = group?.activities[0];
+    if (
+      group &&
+      first &&
+      workEntryIsFoldableTrailingActivity(first.workEntry) &&
+      workEntryIsFoldableTrailingActivity(activity.workEntry)
+    ) {
+      group.activities.push(activity);
+    } else {
+      groups.push({
+        ...entry,
+        id: activity.id,
+        createdAt: activity.createdAt,
+        activities: [activity],
+      });
+    }
+  }
+  const split = groups.length === 1 ? [entry] : groups;
+  trailingActivityGroups.set(entry, split);
+  return split;
 }
 
 const supersededReasoningGroups = new WeakMap<ThreadFeedActivityGroup, ThreadFeedActivityGroup>();
@@ -1464,6 +1749,7 @@ function presentationRestart(
     previous.activeWorkStartedAt !== activeWorkStartedAt ||
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
+    previous.display.windowsHost !== display.windowsHost ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
@@ -1513,7 +1799,8 @@ function activityGroupForVisibility(
   const activities = entry.activities.filter((activity) =>
     visibility === "zen"
       ? zenKeepsActivity(activity)
-      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility),
+      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
+        activity.projectedItem.item.deferredWork?.deferredTurn === true,
   );
   const group =
     activities.length === 0
@@ -1571,10 +1858,15 @@ function zenAnswerMessageIds(
       awaitingReply = isSteerMessage(entry.message);
     } else if (reply !== null) {
       replies.push({ message: reply, index });
-      lastReplyByResponse.set(reply.runId ?? `runless:${userMessages}`, reply.id);
-      if (awaitingReply) {
-        candidate = reply.id;
-        awaitingReply = false;
+      const isAsync =
+        reply.projectedItem?.item.type === "assistant_message" &&
+        reply.projectedItem.item.delivery === "async";
+      if (!isAsync) {
+        lastReplyByResponse.set(reply.runId ?? `runless:${userMessages}`, reply.id);
+        if (awaitingReply) {
+          candidate = reply.id;
+          awaitingReply = false;
+        }
       }
     }
   }
@@ -1615,6 +1907,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
 }
 
 export interface ThreadFeedDisplay {
+  readonly windowsHost?: boolean;
   readonly toolCallVisibility: ToolCallVisibility;
   readonly revealedMessageId: MessageId | null;
 }
@@ -1703,9 +1996,42 @@ export function deriveThreadFeedPresentation(
     retainedFeed.push(entry);
     retainedFeedIndices.push(index);
   }
-  const sourceFeed = retainedFeed.map((entry, index) =>
-    settleSupersededReasoning(entry, index === retainedFeed.length - 1),
-  );
+  const sourceFeed: typeof retainedFeed = [];
+  const sourceFeedIndices: number[] = [];
+  const terminalByRun = new Map<RunId, number>();
+  const streaming = new Set<RunId>();
+  for (const [index, entry] of retainedFeed.entries()) {
+    if (entry.type !== "message" || entry.message.role !== "assistant" || !entry.message.runId)
+      continue;
+    if (
+      entry.message.projectedItem?.item.type === "assistant_message" &&
+      entry.message.projectedItem.item.delivery === "async"
+    )
+      continue;
+    terminalByRun.set(entry.message.runId, index);
+    if (entry.message.streaming) streaming.add(entry.message.runId);
+  }
+  for (const [index, raw] of retainedFeed.entries()) {
+    const entry = settleSupersededReasoning(raw, index === retainedFeed.length - 1);
+    const feedIndex = retainedFeedIndices[index];
+    if (feedIndex === undefined) continue;
+    if (
+      entry.type === "activity-group" &&
+      entry.runId !== null &&
+      entry.runId !== activeRunId &&
+      index > (terminalByRun.get(entry.runId) ?? Infinity) &&
+      !streaming.has(entry.runId) &&
+      entry.activities[0]?.projectedItem.item.type !== "subagent"
+    ) {
+      for (const group of splitTrailingActivityGroup(entry)) {
+        sourceFeed.push(group);
+        sourceFeedIndices.push(feedIndex);
+      }
+    } else {
+      sourceFeed.push(entry);
+      sourceFeedIndices.push(feedIndex);
+    }
+  }
   const failedRunIds = failedFeedRunIds(sourceFeed, latestRun);
   const activeTailGroup = sourceFeed.at(-1);
   // A bare `/compact` turn is the compaction itself: its compaction row stands in for the prompt
@@ -1733,7 +2059,7 @@ export function deriveThreadFeedPresentation(
   }
   const foldsByAnchorId = zen
     ? new Map<string, ThreadFeedRunFold>()
-    : deriveThreadFeedRunFolds(sourceFeed, latestRun, isWorking && runlessWorkActive, failedRunIds);
+    : deriveThreadFeedRunFolds(sourceFeed, latestRun, isWorking && runlessWorkActive);
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
     if (!expandedRunIds.has(fold.runId)) {
@@ -1764,7 +2090,7 @@ export function deriveThreadFeedPresentation(
     !sourceFeed.some((entry) => isUserMessageEntry(entry) && feedEntryRunId(entry) === activeRunId);
   for (let sourceIndex = 0; sourceIndex < sourceFeed.length; sourceIndex += 1) {
     const entry = sourceFeed[sourceIndex];
-    const feedIndex = retainedFeedIndices[sourceIndex];
+    const feedIndex = sourceFeedIndices[sourceIndex];
     if (!entry || feedIndex === undefined) continue;
     if (liveFold !== null && !liveFoldPlaced && feedEntryRunId(entry) === activeRunId) {
       if (isUserMessageEntry(entry)) {
@@ -1826,38 +2152,36 @@ export function deriveThreadFeedPresentation(
       continue;
     }
     if (!collapsedEntryIds.has(entry.id)) {
+      let visibleEntry: typeof entry = entry;
       if (
-        entry.type === "activity-group" &&
-        entry.runId !== null &&
-        failedRunIds.has(entry.runId)
+        visibleEntry.type === "activity-group" &&
+        toolCallVisibility !== "showAll" &&
+        toolCallVisibility !== "zen"
       ) {
-        let rows = failedActivityGroupsCache.get(entry);
-        if (!rows) {
-          rows =
-            entry.activities.length === 1
-              ? [entry]
-              : entry.activities.map((activity) => ({
-                  type: "activity-group" as const,
-                  id: activity.id,
-                  createdAt: activity.createdAt,
-                  runId: activity.runId,
-                  activities: [activity],
-                }));
-          failedActivityGroupsCache.set(entry, rows);
-        }
-        result.push(...rows);
-        continue;
+        const activities = visibleEntry.activities.filter(
+          (activity) =>
+            !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
+        );
+        if (activities.length === 0) continue;
+        if (activities.length !== visibleEntry.activities.length)
+          visibleEntry = { ...visibleEntry, activities };
       }
       appendPresentedFeedEntry(
         result,
-        entry,
+        visibleEntry,
         expandedWorkGroupIds,
         activeRunId,
         isWorking,
         isActiveTailGroup,
+        entry.type === "activity-group" &&
+          entry.runId !== null &&
+          entry.runId !== activeRunId &&
+          failedRunIds.has(entry.runId),
+        display.windowsHost ?? false,
       );
     }
   }
+  const lastContentRow = result.at(-1);
   if (liveFold !== null && !liveFoldPlaced) result.push(liveFold);
   const latestRow = result.at(-1);
   const replyIsStreaming =
@@ -1880,15 +2204,24 @@ export function deriveThreadFeedPresentation(
     )
   ) {
     const waitingOn = activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
-    result.push(
-      thinkingRow(
-        activeWorkStartedAt,
-        activeRunId,
-        waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn) : zen ? liveAnswerPreview(feed) : null,
-        latestRun?.providerStartingLabel,
-        latestRun?.providerStarting?.driver,
-      ),
-    );
+    const waitAlreadyShown =
+      waitingOn > 0 &&
+      lastContentRow?.type === "activity-group" &&
+      lastContentRow.runId === activeRunId &&
+      lastContentRow.activities.filter(({ projectedItem }) =>
+        isLiveSubagentTurnItem(projectedItem.item),
+      ).length === waitingOn;
+    if (!waitAlreadyShown || latestRun?.providerStartingLabel !== undefined) {
+      result.push(
+        thinkingRow(
+          activeWorkStartedAt,
+          activeRunId,
+          waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn) : zen ? liveAnswerPreview(feed) : null,
+          latestRun?.providerStartingLabel,
+          latestRun?.providerStarting?.driver,
+        ),
+      );
+    }
   }
   // Reused rows are final: the user message after them never continues a work log.
   for (let index = tailStart; index < result.length; index += 1) {
@@ -2036,12 +2369,19 @@ function appendPresentedFeedEntry(
   activeRunId: RunId | null,
   isWorking: boolean,
   activeTail: boolean,
+  failedRun: boolean,
+  windowsHost: boolean,
 ): void {
   if (entry.type !== "activity-group") {
     result.push(entry);
     return;
   }
+  const singleActivity = entry.activities.length === 1 ? entry.activities[0] : undefined;
   if (
+    singleActivity?.prominent ||
+    singleActivity?.projectedItem.item.type === "notification" ||
+    (singleActivity?.projectedItem.item.type === "error" &&
+      singleActivity.projectedItem.item.status === "failed") ||
     isContextCompactionActivityGroup(entry) ||
     isContextHandoffActivityGroup(entry) ||
     isUserInputActivityGroup(entry) ||
@@ -2057,13 +2397,24 @@ function appendPresentedFeedEntry(
     cached.activeRunId !== activeRunId ||
     cached.isWorking !== isWorking ||
     cached.activeTail !== activeTail ||
+    cached.failedRun !== failedRun ||
+    cached.windowsHost !== windowsHost ||
     cached.rows.some(
       (row) => row.type === "work-toggle" && expandedWorkGroupIds.has(row.groupId) !== row.expanded,
     )
   ) {
     const rows: ThreadFeedEntry[] = [];
-    appendActivityGroupRows(rows, entry, expandedWorkGroupIds, activeRunId, isWorking, activeTail);
-    cached = { activeRunId, isWorking, activeTail, rows };
+    appendActivityGroupRows(
+      rows,
+      entry,
+      expandedWorkGroupIds,
+      activeRunId,
+      isWorking,
+      activeTail,
+      failedRun,
+      windowsHost,
+    );
+    cached = { activeRunId, isWorking, activeTail, failedRun, windowsHost, rows };
     presentedActivityGroupsCache.set(entry, cached);
   }
   for (const row of cached.rows) {
@@ -2078,6 +2429,8 @@ function appendActivityGroupRows(
   activeRunId: RunId | null,
   isWorking: boolean,
   activeTail: boolean,
+  failedRun: boolean,
+  windowsHost: boolean,
 ): void {
   const groupAnchorIdByActivityId = new Map<string, string>();
   let groupAnchorId: string | null = null;
@@ -2093,7 +2446,8 @@ function appendActivityGroupRows(
   const activities = entry.activities.filter(
     (activity) =>
       threadFeedActivityIsVisible(activity) ||
-      (isWorking && activity.lifecycleStatus === "inProgress" && activity.runId === activeRunId),
+      (activity.lifecycleStatus === "inProgress" &&
+        (failedRun || (isWorking && activity.runId === activeRunId))),
   );
   if (activities.length === 0) {
     return;
@@ -2112,6 +2466,7 @@ function appendActivityGroupRows(
       activeRunId,
       isWorking,
       activeTail && isTrailingRun,
+      windowsHost,
     );
     const images = workEntriesViewedImages(groupableRun.map((activity) => activity.workEntry));
     if (images.length > 0) {
@@ -2153,6 +2508,7 @@ function appendToolGroupRows(
   activeRunId: RunId | null,
   isWorking: boolean,
   activeTail: boolean,
+  windowsHost: boolean,
 ): void {
   const expanded = expandedWorkGroupIds.has(groupId);
   const latestActiveActivity = activities.findLast(
@@ -2179,7 +2535,7 @@ function appendToolGroupRows(
       ? latestActivity.lifecycleStatus === "inProgress"
         ? "Thinking"
         : "Thought"
-      : liveToolActivitySummary(latestActivity, live)
+      : liveToolActivitySummary(latestActivity, live, windowsHost)
     : singleActivity !== null &&
         singleActivity.toolLike &&
         toolGroupAction(singleActivity.workEntry) !== "edit"
@@ -2269,7 +2625,11 @@ function appendToolGroupRows(
   });
 }
 
-function liveToolActivitySummary(activity: ThreadFeedActivity, presentTense: boolean): string {
+function liveToolActivitySummary(
+  activity: ThreadFeedActivity,
+  presentTense: boolean,
+  windowsHost: boolean,
+): string {
   const status = liveActivityToolStatus(activity.lifecycleStatus, presentTense);
   if (activity.workEntry.itemType === "reasoning") {
     return compactWorkEntryText(
@@ -2283,7 +2643,7 @@ function liveToolActivitySummary(activity: ThreadFeedActivity, presentTense: boo
   if (presentation) return presentation.displayName;
   const command = activity.workEntry.command?.trim();
   if (command) {
-    const program = commandProgramName(command);
+    const program = commandProgramName(command, windowsHost);
     const verb =
       status === "inProgress"
         ? "Running"

@@ -55,6 +55,20 @@ export function getCommandPaletteOpener(): HTMLElement | null {
   return returnFocus.element;
 }
 
+let mountedPopups = 0;
+
+export function registerCommandPalettePopup(element: HTMLDivElement | null) {
+  if (!element) return;
+  mountedPopups += 1;
+  return () => {
+    mountedPopups -= 1;
+  };
+}
+
+export function isCommandPalettePopupMounted() {
+  return mountedPopups > 0;
+}
+
 // The palette is only mounted on app-shell routes (not /pair, sign-in or
 // landings), so its shortcuts must stay inert elsewhere.
 let mountedPalettes = 0;

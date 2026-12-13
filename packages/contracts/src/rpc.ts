@@ -51,7 +51,7 @@ import {
   ThreadHandoffError,
   PeerLinkSummary,
   PeerLinkThreadHistoryInput,
-  PeerLinkThreadInput,
+  PeerLinkSubscribeThreadInput,
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
@@ -204,7 +204,7 @@ import {
   VcsStatusInput,
   VcsBranchStatus,
   VcsStatusSubscriptionInput,
-  VcsRefreshStatusResult,
+  VcsRefreshStatusResponse,
   VcsStatusStreamEvent,
 } from "./git.ts";
 import {
@@ -283,7 +283,9 @@ import {
   PullRequestDiffFileContentsResult,
   PullRequestFilesViewedResult,
   PullRequestInvalidateInput,
+  PullRequestRefreshSignal,
   PullRequestReportStateInput,
+  PullRequestSubscribeRefreshesInput,
   PullRequestListInput,
   PullRequestListResult,
   PullRequestListStatsInput,
@@ -462,6 +464,7 @@ import {
   DatabaseStorageStatus,
   ServerSettings,
   ServerSettingsError,
+  ServerSettingsUpdateResult,
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
   TextGeneratorError,
@@ -1086,9 +1089,17 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
 
+const ThreadHandoffCancelInput = Schema.Struct({
+  threadId: ThreadId,
+  turnItemId: Schema.optional(TurnItemId),
+  handoffId: Schema.optional(TrimmedNonEmptyString),
+}).check(
+  Schema.makeFilter((input) => input.turnItemId === undefined || input.handoffId === undefined),
+);
+export type ThreadHandoffCancelInput = typeof ThreadHandoffCancelInput.Type;
+
 const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
-  /** With `turnItemId` it declines that request; without, it cancels a move waiting on its turn. */
-  payload: Schema.Struct({ threadId: ThreadId, turnItemId: Schema.optional(TurnItemId) }),
+  payload: ThreadHandoffCancelInput,
   success: Schema.Struct({}),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
@@ -1132,7 +1143,7 @@ const WsPeerLinksUnlinkRpc = Rpc.make(WS_METHODS.peerLinksUnlink, {
 
 /** A linked environment's thread, as its own thread subscription streams it. */
 const WsPeerLinksSubscribeThreadRpc = Rpc.make(WS_METHODS.peerLinksSubscribeThread, {
-  payload: PeerLinkThreadInput,
+  payload: PeerLinkSubscribeThreadInput,
   success: OrchestrationV2RpcSchemas.subscribeThread.output,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
   stream: true,
@@ -1177,8 +1188,10 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   payload: Schema.Struct({
     patch: ClientServerSettingsPatch,
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
+    sparseResult: Schema.optionalKey(Schema.Boolean),
+    settingsDefaultsDigest: Schema.optionalKey(TrimmedNonEmptyString),
   }),
-  success: ServerSettings,
+  success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -1583,8 +1596,8 @@ const WsPullRequestsReportStateRpc = Rpc.make(WS_METHODS.pullRequestsReportState
 });
 
 const WsPullRequestsSubscribeRefreshesRpc = Rpc.make(WS_METHODS.pullRequestsSubscribeRefreshes, {
-  payload: Schema.Struct({}),
-  success: NonNegativeInt,
+  payload: PullRequestSubscribeRefreshesInput,
+  success: PullRequestRefreshSignal,
   error: EnvironmentAuthorizationError,
   stream: true,
 });
@@ -2087,8 +2100,9 @@ const WsVcsRefreshStatusRpc = Rpc.make(WS_METHODS.vcsRefreshStatus, {
   payload: Schema.Struct({
     ...VcsStatusInput.fields,
     localOnly: Schema.optional(Schema.Boolean),
+    omitResult: Schema.optional(Schema.Boolean),
   }),
-  success: VcsRefreshStatusResult,
+  success: VcsRefreshStatusResponse,
   error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
 });
 
@@ -2585,6 +2599,10 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
   payload: Schema.Struct({
     /** Omit keybindings and their issues when this client never reads them (e.g. mobile). */
     omitKeybindings: Schema.optional(Schema.Boolean),
+    keybindingsOverridesOnly: Schema.optional(Schema.Boolean),
+    keybindingsDefaultsDigest: Schema.optional(TrimmedNonEmptyString),
+    sparseSettings: Schema.optional(Schema.Boolean),
+    settingsDefaultsDigest: Schema.optional(TrimmedNonEmptyString),
     /** Opt-in protects older clients that reject unknown theme event types. */
     environmentThemes: Schema.optional(Schema.Boolean),
     usageLimitSources: Schema.optional(Schema.Boolean),
@@ -2607,6 +2625,8 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
      * pointing at them by `optionProfileId`. A snapshot that uses it arrives as `compactSnapshot`.
      */
     modelCapabilityProfiles: Schema.optional(Schema.Boolean),
+    discoveryDeltas: Schema.optional(Schema.Boolean),
+    checkStampDeltas: Schema.optional(Schema.Boolean),
   }),
   success: ServerConfigStreamEvent,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),

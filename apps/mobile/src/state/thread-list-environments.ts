@@ -111,7 +111,7 @@ function selectEnvironment(
   };
 }
 
-interface ThreadListEnvironments {
+export interface ThreadListEnvironments {
   readonly providersByEnvironmentId: Map<EnvironmentId, ReadonlyArray<ThreadListProvider>>;
   readonly machineByEnvironmentId: Map<EnvironmentId, EnvironmentMachineKind>;
   readonly settlementEnvironmentIds: Set<EnvironmentId>;

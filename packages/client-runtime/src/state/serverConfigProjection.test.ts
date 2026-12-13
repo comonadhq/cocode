@@ -1,3 +1,4 @@
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import { type ServerConfig, type ServerConfigStreamEvent } from "@cocode/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
@@ -44,6 +45,25 @@ describe("applyServerConfigProjection provider catalogs", () => {
     Option.getOrThrow(applyServerConfigProjection(current, event as ServerConfigStreamEvent)).config
       .providers[0]!;
 
+  it("[control:sync-fix-48446-discovery] clears stale editor data while preserving provider catalogs", () => {
+    const before = projection([provider({})]);
+    const first = applyServerConfigProjection(before, {
+      version: 1,
+      type: "discoveryUpdated",
+      payload: { availableEditors: ["file-manager"], shellRevealInFileManager: true },
+    });
+    expect(Option.getOrThrow(first).config.shellRevealInFileManager).toBe(true);
+    const next = applyServerConfigProjection(first, {
+      version: 1,
+      type: "discoveryUpdated",
+      payload: { availableEditors: [], directEndpoints: [] },
+    });
+    expect(Option.getOrThrow(next).config).toEqual({
+      ...Option.getOrThrow(before).config,
+      availableEditors: [],
+      directEndpoints: [],
+    });
+  });
   it("keeps held slash commands and skills when the server sends a digest in their place", () => {
     const slashCommands = [{ name: "compact" }];
     const skills = [{ name: "review", path: "/skills/review", enabled: true }];
@@ -121,5 +141,19 @@ describe("expandServerConfigStreamEvent", () => {
       type: "providerStatusDeltas",
       payload: { providers: expected },
     });
+  });
+});
+
+it("[control:sync-fix-48486-reset] restores shortcuts when the last override goes away", () => {
+  expect(
+    expandServerConfigStreamEvent({
+      version: 1,
+      type: "keybindingsUpdated",
+      payload: { overridesOnly: true, keybindings: [], issues: [] },
+    }),
+  ).toEqual({
+    version: 1,
+    type: "keybindingsUpdated",
+    payload: { keybindings: DEFAULT_RESOLVED_KEYBINDINGS, issues: [] },
   });
 });

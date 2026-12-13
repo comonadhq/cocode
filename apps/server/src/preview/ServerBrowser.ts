@@ -383,6 +383,7 @@ export type ServerBrowserViewerOutput =
 
 export interface ServerBrowserViewer {
   readonly output: Queue.Dequeue<ServerBrowserViewerOutput>;
+  readonly setFrameCap: (width: number, height: number) => Effect.Effect<void>;
   readonly input: (message: unknown) => Effect.Effect<void>;
 }
 
@@ -480,15 +481,13 @@ interface ViewerState {
   requestedSize: { width: number; height: number; order: number } | null;
 }
 
-interface EncoderWindow {
-  __cocodeRecorder: {
-    cursor(x: number, y: number, click: boolean): void;
-    frame(data: string, width: number): Promise<boolean>;
-    stop(): Promise<{ mimeType: string | null; count: number; bytes: number }>;
-    chunk(index: number): Promise<string>;
-    download(): void;
-  };
-}
+declare const __cocodeRecorder: {
+  cursor(x: number, y: number, click: boolean): void;
+  frame(data: string, width: number): Promise<boolean>;
+  stop(): Promise<{ mimeType: string | null; count: number; bytes: number }>;
+  chunk(index: number): Promise<string>;
+  download(): void;
+};
 
 interface Recording {
   readonly encoder: Page;
@@ -537,6 +536,7 @@ interface ServerTab {
   readonly isolatedContext: boolean;
 
   readonly desktop: { readonly close: () => Promise<void> } | null;
+  readonly desktopMissed: boolean;
   readonly profileId: string | undefined;
   readonly openerTabId: string | undefined;
 
@@ -560,6 +560,7 @@ interface ServerTab {
   desktopViewportNext: Promise<ServerTab["desktopViewport"]> | null;
   desktopViewportStale: boolean;
   desktopViewportChanges: number;
+  measuredViewportRevision: number;
   desktopResize: PromiseWithResolvers<void>;
   /** The last resize failed undrawn, so the tab's setting is a size the page never took. */
   desktopResizeUndrawn: boolean;
@@ -668,7 +669,8 @@ const editingCommand = (key: string, modifiers: number) => {
 };
 
 const TITLE_WORLD = "cocode-preview-title";
-const titleChange = (reported: string) => `new Promise((resolve) => {
+const TITLE_BINDING = "__cocodePreviewTitleChanged";
+const titleChange = (reported: string) => `void new Promise((resolve) => {
   const changed = () => document.title.slice(0, ${PREVIEW_TITLE_MAX_LENGTH}).replace(/[\\uD800-\\uDBFF]$/u, '') !== ${JSON.stringify(reported)};
   if (changed()) return resolve();
   let head;
@@ -698,7 +700,7 @@ const titleChange = (reported: string) => `new Promise((resolve) => {
     }
   };
   observe();
-})`;
+}).then(() => ${TITLE_BINDING}(""))`;
 
 const CLIPBOARD_TEXT_LIMIT = 1024 * 1024;
 const CLIPBOARD_WORLD = "cocode-preview-clipboard";
@@ -798,7 +800,10 @@ const make = Effect.gen(function* () {
   >();
 
   const closedPendingTabs = new Set<string>();
-  const adoptedPages = new Map<string, { readonly page: Page; readonly openerTabId: string }>();
+  const adoptedPages = new Map<
+    string,
+    { readonly page: Page; readonly openerTabId: string; readonly desktopMissed: boolean }
+  >();
   const closedSessions = new Set<string>();
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
@@ -1063,25 +1068,30 @@ const make = Effect.gen(function* () {
           worldName: TITLE_WORLD,
         }),
       )
+      .then((world) =>
+        tab.cdp
+          .send("Runtime.addBinding", { name: TITLE_BINDING, executionContextName: TITLE_WORLD })
+          .then(() => world),
+      )
       .catch(() => null);
     if (!world) return;
     const watch = { contextId: world.executionContextId, title };
     if (tab.titleWatch?.contextId === watch.contextId && tab.titleWatch.title === title) return;
     tab.titleWatch = watch;
-    const changed = await tab.cdp
-      .send("Runtime.evaluate", {
-        contextId: watch.contextId,
-        expression: titleChange(title),
-        awaitPromise: true,
-      })
+    const watching = await tab.cdp
+      .send("Runtime.evaluate", { contextId: watch.contextId, expression: titleChange(title) })
       .then(
         ({ exceptionDetails }) => exceptionDetails === undefined,
         () => false,
       );
-    if (tab.titleWatch !== watch) return;
+    if (!watching && tab.titleWatch === watch) tab.titleWatch = null;
+  };
+
+  const titleChanged = async (tab: ServerTab, contextId: number) => {
+    if (tab.titleWatch?.contextId !== contextId) return;
     tab.titleWatch = null;
     // A dropped tab's page can still change its title while it unloads.
-    if (changed && !tab.closing && !tab.loadError) await reportLoaded(tab);
+    if (!tab.closing && !tab.loadError) await reportLoaded(tab);
   };
 
   const reportLiveTabs = () => {
@@ -1109,6 +1119,7 @@ const make = Effect.gen(function* () {
   // Desktop pages have no Playwright viewport; an isolated world keeps page script
   // from overriding the CSS size. A failed read answers null and keeps the last usable size.
   const readDesktopViewport = async (tab: ServerTab) => {
+    const changes = tab.desktopViewportChanges;
     const readSize = async () => {
       const { frameTree } = await tab.cdp.send("Page.getFrameTree");
       const { executionContextId } = await tab.cdp.send("Page.createIsolatedWorld", {
@@ -1131,8 +1142,10 @@ const make = Effect.gen(function* () {
     );
     const width = size?.width;
     const height = size?.height;
-    if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0)
+    if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0) {
+      tab.measuredViewportRevision = changes;
       return (tab.desktopViewport = { width, height });
+    }
     tab.desktopViewportStale = true;
     return null;
   };
@@ -1145,6 +1158,9 @@ const make = Effect.gen(function* () {
       return (tab.desktopViewportRead = readDesktopViewport(tab));
     }));
 
+  const cssPixels = (pixels: number, zoomFactor: number) =>
+    Math.max(1, Math.round(pixels / zoomFactor));
+
   const layoutSize = async (tab: ServerTab) => {
     // A dialog blocks page script; its close measures again.
     if (tab.desktop) {
@@ -1155,8 +1171,8 @@ const make = Effect.gen(function* () {
     const size = tab.page.viewportSize();
     if (!size) return size;
     return {
-      width: Math.max(1, Math.round(size.width / tab.zoomFactor)),
-      height: Math.max(1, Math.round(size.height / tab.zoomFactor)),
+      width: cssPixels(size.width, tab.zoomFactor),
+      height: cssPixels(size.height, tab.zoomFactor),
     };
   };
 
@@ -1433,6 +1449,7 @@ const make = Effect.gen(function* () {
       },
       isolatedContext,
       desktop: desktop === null ? null : { close: desktop.close },
+      desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
       profileId: snapshot.profileId,
       openerTabId: adopted?.openerTabId,
       downloads: [],
@@ -1447,6 +1464,7 @@ const make = Effect.gen(function* () {
       desktopViewportNext: null,
       desktopViewportStale: true,
       desktopViewportChanges: 0,
+      measuredViewportRevision: -1,
       desktopResize: Promise.withResolvers<void>(),
       desktopResizeUndrawn: false,
       loading: false,
@@ -1484,6 +1502,9 @@ const make = Effect.gen(function* () {
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
     if (!desktop) await presentAsChrome(cdp, host);
     if (!desktop) await recordCopies(cdp);
+    cdp.on("Runtime.bindingCalled", ({ name, executionContextId }) => {
+      if (name === TITLE_BINDING) return titleChanged(tab, executionContextId);
+    });
     if (!desktop) {
       await page.setViewportSize(fixedViewportSize(tab.setting) ?? UNATTACHED_FILL_VIEWPORT);
     }
@@ -1493,7 +1514,7 @@ const make = Effect.gen(function* () {
       const remeasure = () => {
         tab.desktopViewportStale = true;
         tab.desktopViewportChanges += 1;
-        if (tab.viewers.size > 0) return broadcastViewport(tab).catch(constVoid);
+        if (tab.viewers.size > 0 || tab.recording) return broadcastViewport(tab).catch(constVoid);
       };
       cdp.on("Page.frameResized", () => {
         const drawn = tab.desktopResize;
@@ -1505,7 +1526,9 @@ const make = Effect.gen(function* () {
       cdp.on("Page.loadEventFired", remeasure);
       // Closing a dialog resizes nothing, and the host can close it without us.
       cdp.on("Page.javascriptDialogClosed", () => {
+        const shown = tab.dialog !== null;
         tab.dialog = null;
+        if (shown) broadcastControl(tab);
         return remeasure();
       });
       await cdp.send("Page.enable");
@@ -1676,8 +1699,8 @@ const make = Effect.gen(function* () {
     page.on("crash", () => reopenCrashedTab(tab));
     tabs.set(key, tab);
     reportLiveTabs();
-    // A desktop page navigates on its own and can finish loading before these listeners attach.
-    if (desktop) void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
+    if (desktop || adopted)
+      void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
     // Existing desktop and popup PDFs can start loading before interception attaches.
     const initialNavigationUrl =
       snapshot.navStatus._tag === "Loading"
@@ -2027,6 +2050,7 @@ const make = Effect.gen(function* () {
         runtime: "server",
         ...(opener.profileId === undefined ? {} : { profileId: opener.profileId }),
         colorScheme: opener.colorScheme,
+        openerTabId: opener.tabId,
         ...(opener.control.agentId === null
           ? {}
           : { automationOwner: opener.control.agentId, reveal: false }),
@@ -2034,6 +2058,7 @@ const make = Effect.gen(function* () {
           adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
             page: popup,
             openerTabId: opener.tabId,
+            desktopMissed: opener.desktopMissed,
           }),
       }),
     ).then(
@@ -2495,6 +2520,12 @@ const make = Effect.gen(function* () {
     return {
       available: true,
       visible: isVisible(tab),
+      ...(tab.desktopMissed
+        ? {
+            profileWarning:
+              "The desktop app did not take this tab. This separate browser cannot use the desktop profile or its sign-ins. If the page needs a desktop account, ask the user to open a CoCode window. Then open the page in a new tab with reuseExistingTab set to false.",
+          }
+        : {}),
       tabId: tab.tabId,
       url: statusUrl,
       title,
@@ -2608,6 +2639,28 @@ const make = Effect.gen(function* () {
     return run;
   };
 
+  const recordingCssWidth = (tab: ServerTab, fallback: number = UNATTACHED_FILL_VIEWPORT.width) => {
+    if (tab.desktop) {
+      return tab.measuredViewportRevision === tab.desktopViewportChanges
+        ? tab.desktopViewport?.width
+        : undefined;
+    }
+    const width = tab.page.viewportSize()?.width;
+    return width === undefined ? fallback : cssPixels(width, tab.zoomFactor);
+  };
+
+  const captureRecordingFrame = async (
+    tab: ServerTab,
+    capture: () => Promise<string | undefined>,
+  ) => {
+    if (tab.desktop) await layoutSize(tab);
+    const width = recordingCssWidth(tab);
+    if (width === undefined) return;
+    const changes = tab.desktopViewportChanges;
+    const data = await capture();
+    if (data !== undefined && changes === tab.desktopViewportChanges) return [data, width] as const;
+  };
+
   const startRecording = (tab: ServerTab): Promise<Recording> => {
     const started = withCaptureLock(tab, async () => {
       if (tab.recording) return tab.recording;
@@ -2616,31 +2669,45 @@ const make = Effect.gen(function* () {
       try {
         await encoder.evaluate(ServerBrowserPage.recordingEncoderScript(recordingFrameRate));
         // Seed idle pages before returning so an immediate stop has a frame to encode.
-        const firstFrame = await ServerBrowserPage.captureViewport(tab.cdp, {
-          format: "jpeg",
-          quality: RECORDING_SCREENCAST.quality,
-        });
-        await encoder.evaluate(
-          ([data, width]) =>
-            (globalThis as unknown as EncoderWindow).__cocodeRecorder.frame(data, width),
-          [firstFrame, tab.page.viewportSize()?.width ?? UNATTACHED_FILL_VIEWPORT.width] as const,
+        const firstFrame = await captureRecordingFrame(tab, () =>
+          ServerBrowserPage.captureViewport(tab.cdp, {
+            format: "jpeg",
+            quality: RECORDING_SCREENCAST.quality,
+          }),
         );
+        if (firstFrame) {
+          await encoder.evaluate(
+            ([data, width]) => __cocodeRecorder.frame(data, width),
+            firstFrame,
+          );
+        }
         const opened = await tab.page.context().newCDPSession(tab.page);
         session = opened;
         const framesInFlight = new Set<Promise<void>>();
         // Chrome withholds frames while acks are outstanding, so ack on arrival and let a
         // slow encoder skip to the newest frame instead of throttling the capture.
-        let pendingFrame: readonly [string, number] | null = null;
+        let pendingFrame: {
+          readonly data: string;
+          readonly width: number | undefined;
+          readonly changes: number;
+        } | null = null;
         const deliverPending = async () => {
           while (pendingFrame) {
             const next = pendingFrame;
             pendingFrame = null;
+            let width = next.width;
+            if (next.changes !== tab.desktopViewportChanges) continue;
+            if (width === undefined && !tab.dialog) {
+              await desktopStatusViewport(tab);
+              if (next.changes !== tab.desktopViewportChanges) continue;
+              width = recordingCssWidth(tab);
+            }
+            if (width === undefined) continue;
             const accepted = await encoder
-              .evaluate(
-                ([data, width]) =>
-                  (globalThis as unknown as EncoderWindow).__cocodeRecorder.frame(data, width),
-                next,
-              )
+              .evaluate(([data, width]) => __cocodeRecorder.frame(data, width), [
+                next.data,
+                width,
+              ] as const)
               .catch(() => true);
             if (!accepted) {
               pendingFrame = null;
@@ -2652,9 +2719,12 @@ const make = Effect.gen(function* () {
           void opened
             .send("Page.screencastFrameAck", { sessionId: frame.sessionId })
             .catch(constVoid);
-          const cssWidth = tab.page.viewportSize()?.width ?? frame.metadata.deviceWidth;
           const delivering = framesInFlight.size > 0;
-          pendingFrame = [frame.data, cssWidth];
+          pendingFrame = {
+            data: frame.data,
+            width: recordingCssWidth(tab, frame.metadata.deviceWidth),
+            changes: tab.desktopViewportChanges,
+          };
           if (delivering) return;
           const delivered: Promise<void> = deliverPending().finally(() =>
             framesInFlight.delete(delivered),
@@ -2720,25 +2790,17 @@ const make = Effect.gen(function* () {
         await recording.session.detach().catch(constVoid);
         // A screencast can miss the last paint when the page goes idle.
         if (!tab.closing && !tab.dialog) {
-          const finalFrame = await ServerBrowserPage.captureFinalRecordingFrame(
-            tab.cdp,
-            RECORDING_SCREENCAST.quality,
+          const finalFrame = await captureRecordingFrame(tab, () =>
+            ServerBrowserPage.captureFinalRecordingFrame(tab.cdp, RECORDING_SCREENCAST.quality),
           );
-          if (finalFrame !== undefined) {
+          if (finalFrame) {
             await recording.encoder
-              .evaluate(
-                ([data, width]) =>
-                  (globalThis as unknown as EncoderWindow).__cocodeRecorder.frame(data, width),
-                [
-                  finalFrame,
-                  tab.page.viewportSize()?.width ?? UNATTACHED_FILL_VIEWPORT.width,
-                ] as const,
-              )
+              .evaluate(([data, width]) => __cocodeRecorder.frame(data, width), finalFrame)
               .catch(constVoid);
           }
         }
         const { mimeType, count, bytes } = await recording.encoder.evaluate(() =>
-          (globalThis as unknown as EncoderWindow).__cocodeRecorder.stop(),
+          __cocodeRecorder.stop(),
         );
         // Checked before the transfer so an oversized video never lands in this process.
         if (bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
@@ -2764,9 +2826,7 @@ const make = Effect.gen(function* () {
               recording.encoder.waitForEvent("download", {
                 timeout: RECORDING_DOWNLOAD_TIMEOUT_MS,
               }),
-              recording.encoder.evaluate(() =>
-                (globalThis as unknown as EncoderWindow).__cocodeRecorder.download(),
-              ),
+              recording.encoder.evaluate(() => __cocodeRecorder.download()),
             ]);
             await download.saveAs(stagedPath);
             if ((await NodeFSP.stat(stagedPath)).size !== bytes) {
@@ -2780,8 +2840,7 @@ const make = Effect.gen(function* () {
           const chunks: Array<Buffer> = [];
           for (let index = 0; index < count; index += 1) {
             const chunk = await recording.encoder.evaluate(
-              (chunkIndex) =>
-                (globalThis as unknown as EncoderWindow).__cocodeRecorder.chunk(chunkIndex),
+              (chunkIndex) => __cocodeRecorder.chunk(chunkIndex),
               index,
             );
             chunks.push(Buffer.from(chunk, "base64"));
@@ -2823,18 +2882,20 @@ const make = Effect.gen(function* () {
               { phase: next, x, y },
             ),
           );
-        void encoder
-          ?.evaluate(
-            ([px, py, click]) =>
-              (globalThis as unknown as EncoderWindow).__cocodeRecorder?.cursor(px, py, click),
-            [x, y, next === "click"] as const,
-          )
+        return encoder
+          ?.evaluate(([px, py, click]) => __cocodeRecorder?.cursor(px, py, click), [
+            x,
+            y,
+            next === "click",
+          ] as const)
           .catch(constVoid);
       };
-      show("move");
-      await sleepUntil(Date.now() + AGENT_CURSOR_MOVE_MS);
+      const move = show("move");
+      const glideMs = move ? ServerBrowserPage.RECORDING_CURSOR_GLIDE_MS : AGENT_CURSOR_MOVE_MS;
+      if (move) await Promise.race([move, sleepUntil(Date.now() + glideMs)]);
+      await sleepUntil(Date.now() + glideMs);
       if (phase !== "click") return;
-      show("click");
+      void show("click");
       await sleepUntil(Date.now() + AGENT_CURSOR_CLICK_LEAD_MS);
     };
 
@@ -3130,11 +3191,7 @@ const make = Effect.gen(function* () {
     }
     const agentSessionId = request.agentSessionId!;
 
-    if (
-      READ_OPERATIONS.has(request.operation) &&
-      tab.control.agentId !== agentSessionId &&
-      !tab.control.agentCanActNow(agentSessionId)
-    ) {
+    if (READ_OPERATIONS.has(request.operation) && !tab.control.agentCanActNow(agentSessionId)) {
       return tab.control.observe(async () => {
         if (tab.dialog)
           throw new BrowserControlInterrupted({
@@ -3543,6 +3600,7 @@ const make = Effect.gen(function* () {
       }
       case "wheel":
         viewer.scrolledAt = Date.now();
+        withdrawSelectMenu(viewer);
         await session.send("Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: num(message.x),
@@ -3723,6 +3781,8 @@ const make = Effect.gen(function* () {
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
     let screencastScale = 1;
+    let maxWidth = Math.max(1, Math.round(input.maxWidth));
+    let maxHeight = Math.max(1, Math.round(input.maxHeight));
     const startScreencast = (scale: number) => {
       screencastScale = scale;
       screencastParams = screencastParams.then(async () => {
@@ -3732,13 +3792,14 @@ const make = Effect.gen(function* () {
           .send("Page.startScreencast", {
             format: "jpeg",
             quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(input.maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(input.maxHeight * screencastScale)),
+            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
+            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
           })
           .catch(constVoid);
       });
       return screencastParams;
     };
+    let lastFrame: Uint8Array | null = null;
     const viewer: ViewerState = {
       id: NodeCrypto.randomUUID(),
       canOperate: input.canOperate,
@@ -3747,8 +3808,20 @@ const make = Effect.gen(function* () {
       selectPress: null,
       selectMenu: null,
       push: (next) => {
-        // Dropped frames must still release Chromium.
-        if (Queue.offerUnsafe(output, next)) return;
+        if (
+          next._tag === "frame" &&
+          next.data.byteLength > 0 &&
+          lastFrame !== null &&
+          Buffer.compare(lastFrame, next.data) === 0
+        ) {
+          runFork(next.ack);
+          return;
+        }
+        if (Queue.offerUnsafe(output, next)) {
+          if (next._tag === "frame" && next.data.byteLength > 0) lastFrame = next.data;
+          if (next._tag === "viewport") lastFrame = null;
+          return;
+        }
         if (next._tag === "frame") runFork(next.ack);
         // State a stalled viewer cannot miss compacts its backlog. It runs
         // synchronously so an older compaction can never land after a newer one.
@@ -3765,6 +3838,7 @@ const make = Effect.gen(function* () {
         ) {
           const dropped = runSyncExit(Queue.clear(output));
           if (dropped._tag === "Failure") return;
+          lastFrame = null;
           const items = [...dropped.value, next];
           // Without its latest size and control the viewer cannot map input at all.
           const state = (["control", "viewport"] as const).flatMap(
@@ -3831,9 +3905,9 @@ const make = Effect.gen(function* () {
         if (settleTimer !== null) clearTimeout(settleTimer);
       }),
     );
-    let screencastStarted = false;
+    let liveFrames = 0;
     session.on("Page.screencastFrame", (frame) => {
-      screencastStarted = true;
+      liveFrames += 1;
       if (framesInFlight > 0) mayHaveDropped = true;
       framesInFlight += 1;
       const arrivedAt = Date.now();
@@ -3880,9 +3954,25 @@ const make = Effect.gen(function* () {
     yield* Effect.promise(() => startScreencast(1));
     // An idle page does not repaint for a new screencast, so the viewer
     // starts from a still unless a live frame beat it.
-    if (!screencastStarted) yield* Effect.forkScoped(Effect.promise(pushStill));
+    if (liveFrames === 0) yield* Effect.forkScoped(Effect.promise(pushStill));
+    const setFrameCap: ServerBrowserViewer["setFrameCap"] = Effect.fn("ServerBrowser.setFrameCap")(
+      (width, height) =>
+        Effect.promise(async () => {
+          const w = Math.max(1, Math.round(width));
+          const h = Math.max(1, Math.round(height));
+          if (!tab.viewers.has(viewer) || (w === maxWidth && h === maxHeight)) return;
+          maxWidth = w;
+          maxHeight = h;
+          lastFrame = null;
+          const before = liveFrames;
+          await startScreencast(screencastScale);
+          if (tab.viewers.has(viewer) && before === liveFrames && maxWidth === w && maxHeight === h)
+            void pushStill();
+        }),
+    );
     return {
       output,
+      setFrameCap,
       input: (raw: unknown) =>
         Effect.promise(async () => {
           if (!viewer.canOperate) return;

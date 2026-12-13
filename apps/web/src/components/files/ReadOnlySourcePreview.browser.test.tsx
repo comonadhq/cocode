@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import type { ReactNode } from "react";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,7 +13,7 @@ vi.mock(import("~/components/DiffWorkerPoolProvider"), () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
-import ReadOnlySourcePreview from "./ReadOnlySourcePreview";
+import ReadOnlySourcePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 
 const LINE_COUNT = 301;
 const text = `${Array.from({ length: LINE_COUNT }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
@@ -26,13 +27,22 @@ function copiedText(target: Element) {
   return handled ? clipboardData.getData("text/plain") : null;
 }
 
-async function renderPreview(contents: string, height = 400) {
+async function renderPreview(
+  contents: string,
+  height = 400,
+  onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void,
+) {
   await getSyntaxHighlighterPromise("text");
   await using resources = new AsyncDisposableStack();
   const screen = resources.use(
     await render(
       <div className="flex flex-col" style={{ height }}>
-        <ReadOnlySourcePreview name="notes.txt" text={contents} wordWrap={false} />
+        <ReadOnlySourcePreview
+          name="notes.txt"
+          text={contents}
+          wordWrap={false}
+          {...(onQuoteSelection ? { onQuoteSelection } : {})}
+        />
       </div>,
     ),
   );
@@ -69,7 +79,40 @@ async function renderPreview(contents: string, height = 400) {
 }
 
 describe("ReadOnlySourcePreview", () => {
-  it("opens a find field on mod+f after a click in the file, as the editable view does", async () => {
+  it("[control:sync-quote-readonly] quotes the highlighted lines in a read-only file and closes the toolbar", async () => {
+    const source = "line 1\nline 2\nline 3\nline 4\n";
+    const quotes: ReadOnlySourceQuoteSelection[] = [];
+    await using preview = await renderPreview(source, 400, (selection) => quotes.push(selection));
+    await vi.waitFor(() => expect(preview.rows().length).toBeGreaterThanOrEqual(4));
+    preview.scroller.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }),
+    );
+    requirePresent(document.getSelection()).setBaseAndExtent(
+      preview.rowText(2),
+      0,
+      preview.rowText(4),
+      6,
+    );
+    document.dispatchEvent(new Event("selectionchange"));
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, button: 0, isPrimary: true }),
+    );
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    const button = await vi.waitFor(() =>
+      requirePresent(
+        document.querySelector<HTMLButtonElement>(
+          '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]',
+        ),
+      ),
+    );
+    await userEvent.click(button);
+    expect(quotes).toEqual([{ startLine: 2, endLine: 4, contents: source }]);
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+    );
+  });
+
+  it("[control:sync-fix-50803] keeps paging and opens Find on mod+f in read-only source", async () => {
     const source = 'export const needle = "findme";\n';
     await getSyntaxHighlighterPromise("typescript");
     await using screen = await render(
@@ -84,6 +127,7 @@ describe("ReadOnlySourcePreview", () => {
     const firstRow = () => root.querySelector("[data-line]");
     await vi.waitFor(() => expect(firstRow()?.textContent).toContain("needle"));
 
+    expectPreviewPaging(screen.container.querySelector<HTMLElement>(".diff-render-surface"));
     await userEvent.click(firstRow()!);
     await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
 
@@ -159,7 +203,7 @@ describe("ReadOnlySourcePreview", () => {
     );
   });
 
-  it("copies the whole file after Select All, wherever the preview is scrolled", async () => {
+  it("[control:sync-fix-52775] copies the whole file after Select All, wherever the preview is scrolled", async () => {
     await getSyntaxHighlighterPromise("text");
     await using screen = await render(
       <>
@@ -181,6 +225,10 @@ describe("ReadOnlySourcePreview", () => {
     expect(document.getSelection()?.toString()).not.toContain("Surrounding workspace chrome");
     expect(copiedText(rows()[0]!)).toBe(text);
     expect(copiedText(document.activeElement!)).toBe(text);
+
+    await userEvent.click(requirePresent(rows()[2]));
+    expect(document.getSelection()?.isCollapsed).toBe(true);
+    expect(copiedText(requirePresent(rows()[0]))).toBeNull();
 
     document.getSelection()!.removeAllRanges();
     await userEvent.click(rows()[0]!);

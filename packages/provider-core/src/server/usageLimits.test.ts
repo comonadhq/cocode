@@ -1,3 +1,4 @@
+import type { ServerProviderUsageLimits } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyUsageLimitsUpdate, resolveUsageLimitsAfterProbe } from "./usageLimits.ts";
@@ -75,7 +76,7 @@ describe("applyUsageLimitsUpdate", () => {
 });
 
 describe("resolveUsageLimitsAfterProbe", () => {
-  it("uses read order for windows while taking metadata from the successful probe", () => {
+  it("[control:sync-usage-revoked] respects access changes before it compares read times", () => {
     const live = {
       checkedAt: "2026-09-03T12:00:05.000Z",
       windows: [
@@ -98,6 +99,12 @@ describe("resolveUsageLimitsAfterProbe", () => {
       windows: live.windows,
     });
 
+    const denied = {
+      checkedAt,
+      windows: [],
+      needsUsageAccess: true,
+    } satisfies ServerProviderUsageLimits;
+    expect(resolveUsageLimitsAfterProbe({ published: live, probed: denied })).toEqual(denied);
     const sameTime = { ...probed, checkedAt: live.checkedAt };
     const newer = { ...probed, checkedAt: "2026-09-03T12:00:06.000Z" };
     expect(resolveUsageLimitsAfterProbe({ published: live, probed: sameTime })).toEqual(sameTime);

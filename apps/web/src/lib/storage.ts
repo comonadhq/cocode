@@ -38,19 +38,62 @@ function isStateStorage(
   );
 }
 
-export function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
-  return isStateStorage(storage) ? storage : createMemoryStorage();
+export function browserStorage(): StateStorage {
+  try {
+    return globalThis.window?.localStorage ?? globalThis.localStorage ?? createMemoryStorage();
+  } catch {
+    return createMemoryStorage();
+  }
+}
+
+export function createBrowserStorage(): StateStorage {
+  return resolveStorage(browserStorage());
+}
+
+function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
+  if (!isStateStorage(storage)) return createMemoryStorage();
+  const pending = new Map<string, string | null>();
+  return {
+    getItem(name) {
+      const value = pending.get(name);
+      if (value !== undefined) return value;
+      try {
+        return storage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem(name, value) {
+      try {
+        const result = storage.setItem(name, value);
+        pending.delete(name);
+        return result;
+      } catch {
+        pending.set(name, value);
+      }
+    },
+    removeItem(name) {
+      try {
+        const result = storage.removeItem(name);
+        pending.delete(name);
+        return result;
+      } catch {
+        pending.set(name, null);
+      }
+    },
+  };
 }
 
 export function createDeferredStorage<TValue>(
   baseStorage: Partial<StateStorage> | null | undefined,
-  serialize: (value: TValue) => string,
+  serialize: (value: TValue) => string | null,
   debounceMs: number = 300,
 ): DeferredStorage<TValue> {
   const resolvedStorage = resolveStorage(baseStorage);
   const debouncedSetItem = new Debouncer(
     (name: string, value: TValue) => {
-      resolvedStorage.setItem(name, serialize(value));
+      const serialized = serialize(value);
+      if (serialized !== null) resolvedStorage.setItem(name, serialized);
     },
     { wait: debounceMs },
   );

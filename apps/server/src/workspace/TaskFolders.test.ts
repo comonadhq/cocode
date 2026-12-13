@@ -1,7 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type ManagedPolicyDocument, type ProjectTrackedFolder, ThreadId } from "@cocode/contracts";
+import { ChildProcessSpawner } from "effect/process";
+import {
+  GitCommandError,
+  type ManagedPolicyDocument,
+  type ProjectTrackedFolder,
+  ThreadId,
+} from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -382,6 +388,57 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
   ),
 );
 
+it.live(
+  "[control:sync-fix-50289] [control:sync-fix-50419] adopts and restores a symlinked worktree with relative Git paths",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const project = yield* repository("project");
+        yield* run(project, "config", "worktree.useRelativePaths", "true");
+        yield* run(project, "branch", "feature");
+        const checkout = path.join(tmp, "wt");
+        yield* fileSystem.writeFileString(
+          path.join(project, "layout.cjs"),
+          `const { execFileSync } = require("node:child_process");
+const { rmdirSync, symlinkSync } = require("node:fs");
+const { COCODE_WORKTREE_PROJECT_PATH: folder, COCODE_WORKTREE_BRANCH: branch } = process.env;
+const checkout = ${JSON.stringify(checkout)};
+execFileSync("git", ["worktree", "add", "-q", checkout, branch]);
+rmdirSync(folder);
+symlinkSync(checkout, folder, process.platform === "win32" ? "junction" : "dir");`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(project, "cocode.json"),
+          JSON.stringify({ worktreeLayout: { create: "node layout.cjs" } }),
+        );
+        state.workspaceRoot = project;
+        yield* approveLayoutCommands;
+
+        const { taskFolder } = yield* create("feature");
+        assert.isTrue(taskFolder.projectIsWorktree);
+        const adminDir = yield* run(taskFolder.projectPath, "rev-parse", "--absolute-git-dir");
+        const backlink = (yield* fileSystem.readFileString(path.join(adminDir, "gitdir"))).trim();
+        assert.isFalse(path.isAbsolute(backlink));
+
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const { kept } = yield* taskFolders.remove({
+          root: taskFolder.root,
+          force: false,
+          forget: false,
+          projectCommands: "permitted",
+        });
+        assert.deepEqual(kept, []);
+        yield* taskFolders.restore({
+          taskFolder,
+          branch: "feature",
+          projectCommands: "permitted",
+          recreate: () => Effect.die("the layout command restores the worktree"),
+        });
+      }),
+    ),
+);
+
 it.live("keeps a checkout that gained work while its folder's remove command waited its turn", () =>
   withState((state) =>
     Effect.gen(function* () {
@@ -453,6 +510,52 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
   ),
 );
 
+it.live(
+  "[control:sync-fix-52116] keeps a worktree while another project's folder lies inside it",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const shop = path.join(tmp, "shop");
+        const api = yield* repository("shop/api");
+        state.workspaceRoot = shop;
+        state.trackedFolders = tracked(api);
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const remove = (target: string) =>
+          taskFolders.removeWorktree({
+            cwd: api,
+            path: target,
+            force: true,
+            projectCommands: "permitted",
+          });
+
+        const plain = path.join(tmp, "plain");
+        yield* run(api, "worktree", "add", "-q", "-b", "plain", plain);
+        const link = path.join(tmp, "link");
+        yield* fileSystem.symlink(plain, link);
+        state.otherProjectRoots = [link];
+        assert.include((yield* remove(plain).pipe(Effect.flip)).message, "still used");
+        assert.isTrue(yield* fileSystem.exists(plain));
+
+        const { taskFolder } = yield* create("feature", [{ path: api }]);
+        const first = taskFolder.repositories[0];
+        if (!first) return assert.fail("Expected a task folder with a repository");
+        state.otherProjectRoots = [first.worktreePath];
+        assert.include(
+          (yield* remove(taskFolder.projectPath).pipe(Effect.flip)).message,
+          "still used",
+        );
+        assert.isTrue(yield* fileSystem.exists(taskFolder.root));
+
+        state.otherProjectRoots = [];
+        yield* remove(plain);
+        yield* remove(taskFolder.projectPath);
+        assert.isFalse(yield* fileSystem.exists(plain));
+        assert.isFalse(yield* fileSystem.exists(taskFolder.root));
+      }),
+    ),
+);
+
 it.live("leaves a project's layout commands out for a request that may not run them", () =>
   withState((state) =>
     Effect.gen(function* () {
@@ -498,13 +601,12 @@ it.live("leaves a project's layout commands out for a request that may not run t
           run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "feature"),
       });
       assert.equal(yield* worktreeCount(api), 2);
-      assert.isTrue(
-        yield* taskFolders.removeIfTaskFolder({
-          path: taskFolder.root,
-          force: true,
-          projectCommands: "request-not-permitted",
-        }),
-      );
+      yield* taskFolders.removeWorktree({
+        cwd: api,
+        path: taskFolder.root,
+        force: true,
+        projectCommands: "request-not-permitted",
+      });
       assert.equal(yield* fileSystem.readFileString(ran), "create\n");
       assert.isFalse(yield* fileSystem.exists(taskFolder.root));
     }),
@@ -740,7 +842,7 @@ it.live("removes what it created when one repository fails", () =>
       state.trackedFolders = tracked(api, broken);
       const config = yield* ServerConfig.ServerConfig;
 
-      const error = yield* create("feature").pipe(Effect.flip);
+      const error = yield* create("feature", [{ path: api }, { path: broken }]).pipe(Effect.flip);
 
       assert.include(String((error as { readonly detail?: string }).detail), "broken worktree");
       assert.equal(yield* worktreeCount(api), 1);
@@ -1077,13 +1179,12 @@ it.live("removes and restores a thread folder without layout commands nobody app
       assert.equal(yield* run(kept!.worktree.path, "symbolic-ref", "--short", "HEAD"), "kept");
 
       // The folder goes, its checkouts with it, and the project's teardown stays unrun.
-      assert.isTrue(
-        yield* taskFolders.removeIfTaskFolder({
-          path: gone!.worktree.path,
-          force: true,
-          projectCommands: "permitted",
-        }),
-      );
+      yield* taskFolders.removeWorktree({
+        cwd: project,
+        path: gone!.worktree.path,
+        force: true,
+        projectCommands: "permitted",
+      });
       assert.isFalse(yield* ran("remove-1"));
       assert.isFalse(yield* ran("remove-2"));
       assert.isFalse(yield* fileSystem.exists(gone!.worktree.path));
@@ -1205,4 +1306,133 @@ it.live("leaves an approved layout command unrun when policy turns layout comman
       limits: { worktreeLayoutCommands: false },
     },
   ),
+);
+
+it.live(
+  "[control:sync-fix-51493] adopts and restores worktrees of a project whose path reaches it decomposed (NFD)",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { path, run, repository } = yield* fixture;
+        const name = "Zażółć".normalize("NFD");
+        const project = yield* repository(name);
+        const nested = yield* repository(path.join(name, "sub", "repo"));
+        yield* run(project, "config", "core.precomposeunicode", "true");
+        yield* run(nested, "config", "core.precomposeunicode", "true");
+        state.workspaceRoot = project;
+        state.trackedFolders = tracked(nested);
+
+        const { taskFolder } = yield* create("feature", [{ path: nested }]);
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        yield* taskFolders.restore({
+          taskFolder,
+          branch: "feature",
+          projectCommands: "permitted",
+          recreate: () => Effect.die("every checkout is present"),
+        });
+        assert.equal(
+          yield* run(
+            path.join(taskFolder.projectPath, "sub", "repo"),
+            "symbolic-ref",
+            "--short",
+            "HEAD",
+          ),
+          "feature",
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "[control:sync-fix-51524] skips only default discoveries that leave no checkout and one usable repository",
+  () => {
+    const state: TaskFoldersTestState = {
+      workspaceRoot: "/unset",
+      trackedFolders: [],
+      thread: null,
+    };
+    const deleted: string[] = [];
+    const git = Layer.mock(GitVcsDriver.GitVcsDriver)({
+      execute: () =>
+        Effect.succeed({
+          exitCode: ChildProcessSpawner.ExitCode(0),
+          stdout: "main",
+          stderr: "",
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        }),
+      listLocalBranchNames: () => Effect.succeed(["main"]),
+      resolveDefaultBranchName: () => Effect.succeed("main"),
+      fetchWorktreeBaseCommit: () => Effect.succeed(null),
+      createWorktree: ({ cwd, newRefName, path }) =>
+        cwd.endsWith("broken")
+          ? Effect.fail(
+              new GitCommandError({
+                operation: "createWorktree",
+                command: "worktree add",
+                cwd,
+                detail: "Checkout failed",
+              }),
+            )
+          : Effect.succeed({ worktree: { path: path ?? cwd, refName: newRefName ?? "main" } }),
+      removeWorktree: () => Effect.void,
+      pruneWorktrees: () => Effect.void,
+      deleteLocalBranch: ({ cwd }) =>
+        Effect.sync(() => {
+          deleted.push(cwd);
+        }),
+    });
+    return Effect.gen(function* () {
+      const { fileSystem, path, tmp } = yield* fixture;
+      const folders = yield* TaskFolders.TaskFolders;
+      const store = yield* TaskFolderStore.TaskFolderStore;
+      state.workspaceRoot = path.join(tmp, "shop");
+      const broken = path.join(state.workspaceRoot, "broken");
+      const app = path.join(state.workspaceRoot, "app");
+      yield* fileSystem.makeDirectory(path.join(broken, ".git"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(app, ".git"), { recursive: true });
+      const { taskFolder, skippedRepositories } = yield* create("feature");
+      assert.deepEqual(
+        taskFolder.repositories.map(({ repositoryPath }) => repositoryPath),
+        [app],
+      );
+      assert.deepEqual(skippedRepositories, [
+        {
+          name: "broken",
+          path: broken,
+          detail: "Could not create the broken worktree: Checkout failed",
+        },
+      ]);
+      assert.equal(
+        TaskFolders.leftOutRepositoriesDetail(skippedRepositories),
+        "Could not create the broken worktree: Checkout failed. Continued without it.",
+      );
+      assert.deepEqual(deleted, []);
+      const named = yield* create("named", [{ path: broken }, { path: app }]).pipe(Effect.flip);
+      assert.include(named.detail, "broken worktree");
+      const silent = yield* folders
+        .createForProjectFolder(
+          { cwd: state.workspaceRoot, refName: "main", newRefName: "other", path: null },
+          { projectCommands: "permitted" },
+        )
+        .pipe(Effect.flip);
+      assert.include(silent.detail, "broken worktree");
+      assert.deepEqual(yield* store.list, [taskFolder]);
+      yield* fileSystem.remove(path.join(app, ".git"));
+      const alone = yield* create("empty").pipe(Effect.flip);
+      assert.include(alone.detail, "broken worktree");
+      assert.deepEqual(yield* store.list, [taskFolder]);
+    }).pipe(
+      Effect.provide(
+        layerTaskFoldersWithGit(state).pipe(
+          Layer.provideMerge(git),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-optional-repositories-" }),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
+    );
+  },
 );

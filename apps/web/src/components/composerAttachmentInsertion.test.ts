@@ -123,6 +123,26 @@ it("gives up the paste point when the prompt is replaced wholesale", () => {
   }
 });
 
+it("[control:sync-fix-52077-paste] places the image chip on a new line after a plain-text closing fence", () => {
+  const lines = ["```ts", "x", "```"];
+  const editor = createEditor({
+    type: "doc",
+    content: lines.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+  });
+  try {
+    using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+    const insertion = captureComposerAttachmentInsertion(editor);
+    expect(insertion.insert([image])).toBe(true);
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(
+      lines.join("\n") + "\n" + formatInlineContextReference(image) + " ",
+    );
+    expect(editor.state.doc.lastChild?.firstChild?.type.name).toBe("composer-context-reference");
+  } finally {
+    editor.destroy();
+  }
+});
+
 it("keeps a pending image reference as text inside a code block", () => {
   const editor = createEditor({
     type: "doc",
@@ -171,6 +191,41 @@ it.each(["first", "second"] as const)(
       expect(serializeEditorDoc(editor.state.doc).value).toBe(
         `Compare ${formatInlineContextReference(earlier)} ${formatInlineContextReference(later)} screenshots`,
       );
+    } finally {
+      editor.destroy();
+    }
+  },
+);
+
+it.each([
+  {
+    name: "a Select All",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Draft" }] }],
+    select: (editor: Editor) => editor.commands.selectAll(),
+    chip: true,
+    prompt: `${formatInlineContextReference(image)} `,
+  },
+  {
+    name: "text in a code block",
+    content: [{ type: "codeBlock", content: [{ type: "text", text: "code" }] }],
+    select: (editor: Editor) => editor.commands.setTextSelection({ from: 1, to: 5 }),
+    chip: false,
+    prompt: `\`\`\`\n${formatInlineContextReference(image)} `,
+  },
+])(
+  "[control:sync-fix-51660] replaces $name with the pasted image",
+  ({ content, select, chip, prompt }) => {
+    const editor = createEditor({ type: "doc", content });
+    try {
+      using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+      select(editor);
+      expect(captureComposerAttachmentInsertion(editor).insert([image])).toBe(true);
+      let chips = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "composer-context-reference") chips++;
+      });
+      expect(chips).toBe(chip ? 1 : 0);
+      expect(serializeEditorDoc(editor.state.doc).value).toBe(prompt);
     } finally {
       editor.destroy();
     }

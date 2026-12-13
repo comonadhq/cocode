@@ -390,6 +390,28 @@ it.effect("honors exact aliases and phrase boundaries in batch and streamed text
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect(
+  "[control:sync-voice-53054] matches straight and curly apostrophes in exact dictionary entries",
+  () =>
+    Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      native.supportsVocabulary = true;
+      native.transcribe.mockResolvedValueOnce({
+        text: "Read o’reilly at mac donald's near king's cross.",
+      });
+      expect(
+        yield* speech.transcribe(pcm(), {
+          ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          speechCustomWords: [
+            { term: "O'Reilly", aliases: [] },
+            { term: "McDonald’s", aliases: ["mac donald’s"] },
+            { term: "King’s Cross", aliases: [] },
+          ],
+        }),
+      ).toBe("Read O'Reilly at McDonald’s near King’s Cross.");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("unloads after the chosen idle period and reloads on the next recording", () =>
   Effect.gen(function* () {
     const speech = yield* SpeechService.SpeechService;
@@ -647,4 +669,26 @@ it.effect.each([false, true])(
       yield* speech.selectModel("fallback-model");
       expect(cpu.dispose).toHaveBeenCalledOnce();
     }).pipe(Effect.provide(layer)),
+);
+
+it("[control:sync-voice-duration] accepts a recording longer than five minutes", () => {
+  const sixMinutes = new Float32Array(16_000 * 6 * 60);
+  expect(SpeechService.decodeSpeechPcm(new Uint8Array(sixMinutes.buffer))).toHaveLength(
+    sixMinutes.length,
+  );
+});
+
+it.effect("decodes negotiated PCM16 and leaves out partial text the client declined", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    expect(yield* speech.status).toMatchObject({ supportsStreamPcm16: true });
+    const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+      audioEncoding: "pcm16",
+      partialText: false,
+    });
+    const update = yield* stream.feed(new Uint8Array(new Int16Array([16384, -32768]).buffer));
+    expect(update).toEqual({ revision: 1, text: null });
+    expect(Array.from(native.feed.mock.lastCall?.[0] ?? [])).toEqual([0.5, -1]);
+    expect(yield* stream.finish).toBe("hello");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );

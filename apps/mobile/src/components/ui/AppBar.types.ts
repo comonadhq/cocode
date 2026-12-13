@@ -73,6 +73,7 @@ export interface AppBarProps {
   readonly title: string;
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
+  readonly subtitleAccent?: boolean;
   readonly actions?: ReadonlyArray<AppBarAction>;
   readonly refresh?: Pick<AppBarAction, "accessibilityLabel" | "disabled" | "onPress">;
   readonly menus?: ReadonlyArray<AppBarMenu>;
@@ -80,7 +81,6 @@ export interface AppBarProps {
   readonly onBack?: () => void;
   readonly guardBack?: boolean;
   readonly onBackToList?: () => void;
-  readonly onCompose?: () => void;
   readonly onClose?: () => void;
   readonly closeAccessibilityLabel?: string;
   readonly confirm?: AppBarConfirm;

@@ -6,10 +6,11 @@ import {
   promptLinkDeepLink,
   promptLinkRepositoryName,
 } from "@cocode/shared/promptLinks";
-import { useLocation } from "@tanstack/react-router";
+import { useRawLocationHref } from "./useRawLocationSearch";
 import * as Schema from "effect/Schema";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { isHostedStaticApp } from "~/hostedPairing";
 import { useEnvironments } from "~/state/environments";
@@ -36,10 +37,11 @@ const PROMPT_HEADER = {
 
 function summarize(
   appPath: string,
+  locale: string | undefined,
 ): { ok: true; value: LinkSummary } | { ok: false; error: string } {
   const url = new URL(appPath, window.location.origin);
   if (url.pathname !== "/new") {
-    const prompt = parseThreadLinkPrompt(url.search);
+    const prompt = parseThreadLinkPrompt(url.search, locale);
     if (!prompt.ok) return prompt;
     return {
       ok: true,
@@ -54,7 +56,7 @@ function summarize(
           : { ...PROMPT_HEADER, prompt: prompt.value, details: ["Opens one of your threads."] },
     };
   }
-  const link = parseNewThreadLink(url.search);
+  const link = parseNewThreadLink(url.search, locale);
   if (!link.ok) return link;
   if (link.value.kind === "pull-request") {
     const { repository, number } = link.value.pullRequest;
@@ -82,15 +84,18 @@ function summarize(
 }
 
 export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
-  const href = useLocation({ select: (location) => location.href });
+  const href = useRawLocationHref();
   const { environments, isReady } = useEnvironments();
   const [opener, setOpener] = useLocalStorage(OPENER_STORAGE_KEY, null, Opener);
-  const [continuedHref, setContinuedHref] = useState<string | null>(null);
+  const [continuedLink, setContinuedLink] = useState<string | null>(null);
   const appPath =
     enabled && isHostedStaticApp()
       ? promptLinkAppPath(new URL(href, window.location.origin).href, window.location.origin)
       : null;
-  if (appPath === null || continuedHref === href) return null;
+  const appUrl = appPath === null ? null : new URL(appPath, window.location.origin);
+  const link = appUrl ? appUrl.pathname + "?" + appUrl.searchParams.toString() : null;
+  if (continuedLink !== null && continuedLink !== link) setContinuedLink(null);
+  if (appPath === null || continuedLink === link) return null;
   const canContinue = isReady && environments.length > 0;
   if (opener === "browser") {
     if (canContinue) return null;
@@ -103,7 +108,7 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
       openInAppRemembered={opener === "app"}
       onChoose={(choice, remember) => {
         if (remember) setOpener(choice);
-        if (choice === "browser") setContinuedHref(href);
+        if (choice === "browser") setContinuedLink(link);
       }}
     />
   );
@@ -120,7 +125,7 @@ function HostedPromptLinkLanding({
   readonly openInAppRemembered: boolean;
   readonly onChoose: (choice: "app" | "browser", remember: boolean) => void;
 }) {
-  const summary = summarize(appPath);
+  const summary = summarize(appPath, useFormattingLocale());
   const [remember, setRemember] = useState(false);
   const deepLink = promptLinkDeepLink(appPath);
   const onPhone = /android|iphone|ipad/i.test(navigator.userAgent);

@@ -186,28 +186,55 @@ export function resolveSpeechVocabulary(input: {
   return { speechCustomWords, speechHints };
 }
 
-/** Binary requests contain a four-byte JSON length, UTF-8 options, then unencoded PCM. */
+export function encodeSpeechPcm16(pcm: Float32Array): Uint8Array<ArrayBuffer> {
+  const samples = new Int16Array(pcm.length);
+  for (const [index, value] of pcm.entries()) {
+    const sample = Math.max(-1, Math.min(1, value));
+    samples[index] = Math.round(sample < 0 ? sample * 32768 : sample * 32767);
+  }
+  return new Uint8Array(samples.buffer);
+}
+
+export function speechPcm16ToFloat32(bytes: Uint8Array): Float32Array<ArrayBuffer> {
+  if (bytes.byteLength % 2 !== 0) throw new Error("Invalid 16-bit PCM audio length.");
+  const samples = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const pcm = new Float32Array(bytes.byteLength / 2);
+  for (let index = 0; index < pcm.length; index++)
+    pcm[index] = samples.getInt16(index * 2, true) / 32768;
+  return pcm;
+}
+
+export type SpeechPcm16 = { readonly s16le: Uint8Array };
+export type SpeechPcm = Uint8Array | SpeechPcm16;
+
+const PCM16_FLAG = 0x8000_0000;
+
 export function encodeSpeechPcmRequest(
-  pcm: Uint8Array,
+  pcm: SpeechPcm,
   options: SpeechTranscriptionOptions,
 ): Uint8Array<ArrayBuffer> {
   const metadata = new TextEncoder().encode(encodeOptions(options));
   if (metadata.byteLength > SPEECH_MAX_OPTIONS_BYTES)
     throw new Error("Speech options are too large.");
-  const body = new Uint8Array(4 + metadata.byteLength + pcm.byteLength);
-  new DataView(body.buffer).setUint32(0, metadata.byteLength, true);
+  const signed = "s16le" in pcm;
+  const audio = signed ? pcm.s16le : pcm;
+  const body = new Uint8Array(4 + metadata.byteLength + audio.byteLength);
+  new DataView(body.buffer).setUint32(0, metadata.byteLength + (signed ? PCM16_FLAG : 0), true);
   body.set(metadata, 4);
-  body.set(pcm, 4 + metadata.byteLength);
+  body.set(audio, 4 + metadata.byteLength);
   return body;
 }
 
 export function decodeSpeechPcmRequest(body: Uint8Array) {
   if (body.byteLength < 4) throw new Error("Missing speech options.");
-  const length = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
+  const header = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
+  const signed = header >= PCM16_FLAG;
+  const length = signed ? header - PCM16_FLAG : header;
   if (length > SPEECH_MAX_OPTIONS_BYTES || 4 + length >= body.byteLength)
     throw new Error("Invalid speech options length.");
   const options = decodeOptions(
     new TextDecoder("utf-8", { fatal: true }).decode(body.subarray(4, 4 + length)),
   );
-  return { pcm: body.subarray(4 + length), options };
+  const audio = body.subarray(4 + length);
+  return { pcm: signed ? new Uint8Array(speechPcm16ToFloat32(audio).buffer) : audio, options };
 }

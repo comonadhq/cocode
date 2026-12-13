@@ -1,14 +1,22 @@
+import { pullRequestComposerContext } from "../../lib/composerContext";
+import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
+import {
+  ReviewCommentContextRecord,
+  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
+  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+} from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
+import * as Schema from "effect/Schema";
 
+import { buildNativeSourceCommentData } from "../files/nativeSourceFileAdapter";
 import {
   deriveReviewDiffBottomInset,
-  formatReviewCommentContext,
   formatReviewSelectedRangeLabel,
   getReviewCommentSelection,
   REVIEW_SELECTION_BAR_CLEARANCE_GAP,
   REVIEW_SELECTION_BAR_MIN_HEIGHT,
   reviewCommentSelectionScope,
+  reviewCommentComposerDraft,
   reviewSelectionBarBottomOffset,
   selectReviewCommentSelection,
   setReviewCommentTarget,
@@ -51,11 +59,48 @@ function makeTarget(): ReviewCommentTarget {
   };
 }
 
+const isReviewCommentRecord = Schema.is(ReviewCommentContextRecord);
+
+const legacyComment = (text: string) =>
+  [
+    '<review_comment sectionId="section-1" sectionTitle="Working tree" filePath="apps/demo/src/main.ts" startIndex="0" endIndex="1" rangeLabel="7">',
+    text,
+    "```diff",
+    "@@ -7,1 +7,1 @@",
+    "-const retryLimit = 2;",
+    "+const retryLimit = 4;",
+    "```",
+    "</review_comment>",
+  ].join("\n");
+
 describe("review comment serialization", () => {
-  it("reads an added review comment after the composer upgrades it to a context chip", () => {
-    const upgraded = upgradeLegacyContextMessage(
-      formatReviewCommentContext(makeTarget(), "Please keep this configurable."),
+  it("[control:sync-fix-49822-mobile] identifies user text in legacy PR selections and local records", () => {
+    const draft = reviewCommentComposerDraft(makeTarget(), "Keep $x^2$ literal");
+    const [local] = parseReviewInlineComments(draft.text, { version: 1, records: draft.records });
+    const [legacy] = parseReviewCommentMessageSegments(
+      legacyComment("Keep $x^2$ literal").replace("section-1", "pull-request:42"),
     );
+    const summary = pullRequestComposerContext(
+      {
+        number: 42,
+        title: "Fix $x^2$",
+        url: "https://github.com/owner/project/pull/42",
+        headBranch: "math",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+      },
+      "pr-42",
+    );
+    expect(isUserAuthoredReviewComment(summary)).toBe(false);
+    expect(local && isUserAuthoredReviewComment(local)).toBe(true);
+    expect(legacy?.kind === "review-comment" && isUserAuthoredReviewComment(legacy.comment)).toBe(
+      true,
+    );
+  });
+
+  it("reads an added review comment after the composer upgrades it to a context chip", () => {
+    const upgraded = reviewCommentComposerDraft(makeTarget(), "Please keep this configurable.");
     const comments = parseReviewInlineComments(upgraded.text, {
       version: 1,
       records: upgraded.records,
@@ -63,7 +108,7 @@ describe("review comment serialization", () => {
 
     expect(comments).toEqual([
       {
-        id: upgraded.records[0]!.contextId,
+        id: upgraded.records[0]?.contextId,
         sectionId: "section-1",
         sectionTitle: "Working tree",
         filePath: "apps/demo/src/main.ts",
@@ -78,11 +123,9 @@ describe("review comment serialization", () => {
   });
 
   it("keeps legacy comments and counts a typed comment only while its chip is present", () => {
-    const upgraded = upgradeLegacyContextMessage(
-      formatReviewCommentContext(makeTarget(), "Typed comment"),
-    );
+    const upgraded = reviewCommentComposerDraft(makeTarget(), "Typed comment");
     const context = { version: 1, records: upgraded.records } as const;
-    const legacy = formatReviewCommentContext(makeTarget(), "Legacy comment");
+    const legacy = legacyComment("Legacy comment");
     const comments = parseReviewInlineComments(
       `${legacy}\n${upgraded.text}\n${upgraded.text}`,
       context,
@@ -99,7 +142,7 @@ describe("review comment serialization", () => {
   });
 
   it("splits chat text into review comment segments", () => {
-    const serialized = `Before\n${formatReviewCommentContext(makeTarget(), "Please keep this configurable.")}\nAfter`;
+    const serialized = `Before\n${legacyComment("Please keep this configurable.")}\nAfter`;
     const segments = parseReviewCommentMessageSegments(serialized);
 
     expect(segments).toHaveLength(3);
@@ -174,6 +217,64 @@ describe("review selected range label", () => {
         ],
       }),
     ).toBe("2 lines");
+  });
+
+  it("[control:sync-quote-52099] quotes only the selected source lines with or without a note", () => {
+    const { commentTargetsByRowId } = buildNativeSourceCommentData("src/config.ts", [
+      "const a = 1;",
+      "const b = 2;",
+      "const c = 3;",
+    ]);
+    const row = commentTargetsByRowId.get("source-line:1");
+    if (!row) throw new Error("Missing source line");
+    const target = {
+      ...row,
+      sectionId: "file:src/config.ts",
+      sectionTitle: "File comment",
+      startIndex: 1,
+      endIndex: 2,
+    };
+
+    for (const [text, sectionTitle] of [
+      ["", "File excerpt"],
+      ["Explain this block", "File comment"],
+    ] as const) {
+      expect(reviewCommentComposerDraft(target, text).records).toMatchObject([
+        {
+          kind: "review-comment",
+          sectionId: "file:src/config.ts",
+          sectionTitle,
+          rangeLabel: "L2 to L3",
+          text,
+          fenceLanguage: "ts",
+          diff: "const b = 2;\nconst c = 3;",
+        },
+      ]);
+    }
+  });
+
+  it("keeps oversized file quotes and notes as draft chips without raw XML", () => {
+    const filePath = `${"nested/".repeat(45)}large.ts`;
+    const { commentTargetsByRowId } = buildNativeSourceCommentData(filePath, [
+      "x".repeat(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS + 1),
+    ]);
+    const row = commentTargetsByRowId.get("source-line:0");
+    if (!row) throw new Error("Missing source line");
+    const target = {
+      ...row,
+      sectionId: `file:${filePath}`,
+      sectionTitle: "File comment",
+      startIndex: 0,
+      endIndex: 0,
+    };
+
+    for (const note of ["", "n".repeat(COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS + 1)]) {
+      const draft = reviewCommentComposerDraft(target, note);
+      expect(isReviewCommentRecord(draft.records[0])).toBe(true);
+      expect(draft.text).not.toContain("<review_comment");
+      expect(draft.text).toContain("/review-comment/");
+      expect(draft.records).toMatchObject([{ kind: "review-comment", filePath }]);
+    }
   });
 });
 

@@ -1,4 +1,6 @@
-import { sanitizeDocumentHtml } from "./DocumentPages";
+import { expectPreviewPaging } from "../../../test/previewKeys";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import DocumentPages, { sanitizeDocumentHtml } from "./DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -215,8 +217,8 @@ describe("bounded binary previews", () => {
     }
   });
 
-  it("names archive folders whose paths have leading slashes, repeated slashes or ./", async () => {
-    const bytes = new Uint8Array(3584);
+  it("[control:sync-fix-52374] shows notebook and RTF text and names archive folders whose paths have leading slashes, repeated slashes or ./", async () => {
+    const bytes = new Uint8Array(4608);
     const write = (offset: number, value: string) =>
       bytes.set(new TextEncoder().encode(value), offset);
     const member = (offset: number, name: string, content: string, type = "0") => {
@@ -237,9 +239,10 @@ describe("bounded binary previews", () => {
     member(0, "/a//hello.txt", "nested hello");
     member(1024, "a/hello.txt", "plain hello");
     // `tar cf x.tar .` names every member from "./".
-    member(2048, "./a/dot.txt", "dot hello");
+    member(2048, "./a/dot.ipynb", "dot hello");
     // ...and starts with a directory member for the root itself, named ".".
     member(3072, ".", "", "5");
+    member(3584, "a/notes.rtf", "{\\rtf1 rtf hello}");
     const src = URL.createObjectURL(new Blob([bytes]));
     try {
       await using screen = await render(<BinaryViewer src={src} name="paths.tar" kind="archive" />);
@@ -250,19 +253,26 @@ describe("bounded binary previews", () => {
       const back = () =>
         screen.container.querySelector<HTMLButtonElement>('[aria-label="Back to archive"]')!;
       const preview = () => screen.container.querySelector("pre")?.textContent;
-      await vi.waitFor(() => expect(rows()).toEqual(["a"]), 10_000);
+      await vi.waitFor(() => expect(rows()).toEqual(["a"]));
       await act(() => buttons()[0]!.click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
       await act(() => buttons()[1]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("nested hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("nested hello"));
       await act(() => back().click());
       await act(() => buttons()[2]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("plain hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("plain hello"));
       await act(() => back().click());
       await act(() => buttons()[0]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("dot hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("dot hello"));
       await act(() => back().click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
+      await act(() => requirePresent(buttons()[3]).click());
+      await vi.waitFor(() => expect(preview()).toContain("rtf hello"));
+      await act(() => back().click());
       const parent = () =>
         screen.container.querySelector<HTMLButtonElement>('[aria-label="Parent folder"]')!;
       await act(() => parent().click());
@@ -463,16 +473,17 @@ describe("standalone Mermaid previews", () => {
 });
 
 describe("document output sanitization", () => {
-  it("preserves table content and raster data while removing scripts and network resources", () => {
+  it("[control:sync-preview-50437] preserves table content and raster data while removing scripts and network resources", () => {
     const wrapped = "data:image/png;base64,iVBORw0K\nGgo=\n";
     const html = sanitizeDocumentHtml(
-      `<script>alert(1)</script><style>@import "https://example.com/style.css";</style><iframe src="https://example.com"></iframe><img src="https://example.com/tracker.png" onerror="alert(1)"><img src="data:image/svg+xml;base64,PHN2Zz4=\n"><img src="data:image/png;base64,iVBORw0KGgo\u00a0="><img src="data:image/png;base64,iVBORw0KGgo="><img src="${wrapped}"><table><tr><td>Research</td></tr></table><ol start="5" type="i"><li value="4">Step</li></ol><a href="https://example.com">Results</a>`,
+      `<script>alert(1)</script><style>@import "https://example.com/style.css";</style><iframe src="https://example.com"></iframe><img src="https://example.com/tracker.png" onerror="alert(1)"><img src="data:image/svg+xml;base64,PHN2Zz4=\n"><img src="data:image/png;base64,iVBORw0KGgo\u00a0="><img src="data:image/png;base64,iVBORw0KGgo="><img src="${wrapped}"><table><tr><td>Research</td></tr></table><ol start="5" reversed="" type="i"><li value="4">Step</li></ol><ul data-odf-unmarked><li>Note</li></ul><a href="https://example.com">Results</a>`,
     );
     const doc = new DOMParser().parseFromString(html, "text/html");
     expect(doc.querySelector("td")?.textContent).toBe("Research");
     expect(doc.querySelector("ol")?.outerHTML).toBe(
-      '<ol start="5" type="i"><li value="4">Step</li></ol>',
+      '<ol start="5" reversed="" type="i"><li value="4">Step</li></ol>',
     );
+    expect(doc.querySelector("ul[data-odf-unmarked] > li")?.textContent).toBe("Note");
     expect([...doc.images].map((image) => image.getAttribute("src"))).toEqual([
       "data:image/png;base64,iVBORw0KGgo=",
       wrapped.trim(),
@@ -596,13 +607,14 @@ it("reports a denied clipboard write when copying an attached file's contents", 
   expect(screen.getByRole("button", { name: "Copied" }).query()).toBeNull();
 });
 
-it("copies every indexed line rather than the mounted preview rows", async () => {
+it("[control:sync-fix-50301] keeps paging in the large text preview and copies all indexed lines", async () => {
   const text = Array.from({ length: 10_000 }, (_, i) => `line-${i}`).join("\n");
   const copyContents = { current: null as (() => Promise<string>) | null };
   await using screen = await render(
     <LargeTextViewer name="whole.txt" text={text} delimiter={null} copyContents={copyContents} />,
   );
   await vi.waitFor(() => expect(screen.container.textContent).toContain("line-0"));
+  expectPreviewPaging(screen.container.querySelector<HTMLElement>('[tabindex="0"]'));
   // Copy rejects until the worker finishes indexing, which a cold worker can delay past waitFor's default on CI.
   await vi.waitFor(async () => expect(await copyContents.current!()).toBe(text), {
     timeout: 10_000,
@@ -629,6 +641,78 @@ it.each([
   // A cold large-text worker can take longer than waitFor's default to boot on CI.
   await vi.waitFor(() => expect(status()).toMatch(/ [KM]?B$/), { timeout: 10_000 });
   expect(status()).toContain(label);
+});
+
+it("[control:sync-fix-50489-file] [control:sync-find-51477-file] [control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
+  const file = new Blob(
+    ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
+    { type: "text/markdown" },
+  );
+  await using screen = await render(
+    <div data-preview-panel-mode="inline">
+      <AttachmentFilePreview
+        name="notes.md"
+        mimeType={file.type}
+        sizeBytes={file.size}
+        file={file}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("A second quartermaster waits.")).toBeVisible();
+  const header = screen.getByRole("button", { name: "Show markdown source" });
+  const button = header.element();
+  if (button instanceof HTMLElement) button.focus();
+  await expect.element(header).toHaveFocus();
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  const find = screen.getByRole("searchbox", { name: "Find in file" });
+  await expect.element(find).toHaveFocus();
+  await userEvent.keyboard("quartermaster");
+  const active = () =>
+    [...(CSS.highlights.get("cocode-file-find-active") ?? [])].map((range) => range.toString());
+  await vi.waitFor(() => expect(active()).toEqual(["quartermaster"]));
+  await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("1/2");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("search").getByRole("status")).toHaveTextContent("2/2");
+  await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await expect.element(find).toHaveFocus();
+  await userEvent.fill(find, "second  quartermaster");
+  await vi.waitFor(() => expect(active()).toEqual(["second quartermaster"]));
+  const marked = () => screen.container.querySelector("[data-file-find-highlights]");
+  expect(marked()?.textContent).toContain("A second quartermaster waits.");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(find).not.toBeInTheDocument();
+  expect(active()).toEqual([]);
+  expect(marked()).toBeNull();
+  await expect.element(header).toHaveFocus();
+  expect(CSS.highlights.get("cocode-file-find")?.size).toBe(0);
+});
+
+it("[control:sync-markdown-54004] starts at the first visible result around hidden Mermaid source", async () => {
+  const block = "needle ".repeat(32);
+  const file = new Blob([block, "\n\n```mermaid\nflowchart LR\nneedle-->B\n```\n\n", block], {
+    type: "text/markdown",
+  });
+  await using screen = await render(
+    <div data-preview-panel-mode="inline" className="flex h-80 flex-col">
+      <AttachmentFilePreview
+        name="flow.md"
+        mimeType={file.type}
+        sizeBytes={file.size}
+        file={file}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
+  );
+  const button = screen.getByRole("button", { name: "Show markdown source" }).element();
+  if (button instanceof HTMLElement) button.focus();
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await userEvent.keyboard("needle");
+  const status = screen.getByRole("search").getByRole("status");
+  await vi.waitFor(() => expect(status.element().textContent).toBe("1/65"));
 });
 
 it.each(["archive", "sqlite"] as const)(
@@ -697,6 +781,7 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
       file={file}
     />,
   );
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
   await vi.waitFor(() =>
     expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
   );
@@ -711,6 +796,7 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
   await screen.getByRole("button", { name: "Show Mermaid source" }).click();
   await vi.waitFor(() => expect(screen.container.querySelector("pre")?.textContent).toBe(text));
   await screen.getByRole("button", { name: "Show rendered diagram" }).click();
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
   await vi.waitFor(() =>
     expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
   );
@@ -1079,12 +1165,12 @@ function officeWorkerReply(
   return response;
 }
 
-it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "unquoted"] as const)(
-  "bounds %s image pixels before returning browser markup",
+it.each(["epub", "odt", "ipynb", "html", "encoded-html", "jpeg", "jpg", "unquoted"] as const)(
+  "[control:sync-fix-52599] bounds %s image pixels before returning browser markup",
   async (kind) => {
-    const isJpeg = kind === "wrapped-jpeg-html";
+    const isJpeg = kind === "jpeg" || kind === "jpg";
     const bare = kind === "unquoted";
-    const isHtml = kind.endsWith("html") || bare;
+    const isHtml = kind.endsWith("html") || bare || isJpeg;
     const canvas = new OffscreenCanvas(2, 3);
     canvas.getContext("2d");
     const blob = await canvas.convertToBlob({ type: isJpeg ? "image/jpeg" : "image/png" });
@@ -1135,7 +1221,7 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "u
                         data: {
                           ...(isHtml
                             ? {
-                                "text/html": `<table><tr><td>retained caption</td></tr></table>${bare ? `<p>"data:image/png;base64,${base64} chart</p>` : ""}<img src=${bare ? "" : '"'}${kind === "encoded-html" ? "&#100ata" : "data"}:image/${isJpeg ? "jpeg" : "png"};base64,${base64}${bare ? ` width=300 srcset="data:image/png;base64,${base64} 1.5x"` : '"'}>`,
+                                "text/html": `<table><tr><td>retained caption</td></tr></table>${bare ? `<p>"data:image/png;base64,${base64} chart</p>` : ""}<img src=${bare ? "" : '"'}${kind === "encoded-html" ? "&#100ata" : "data"}:image/${isJpeg ? kind : "png"};base64,${base64}${bare ? ` width=300 srcset="data:image/png;base64,${base64} 1.5x"` : '"'}>`,
                               }
                             : { "image/png": base64 }),
                           "text/plain": "retained caption",
@@ -1195,3 +1281,48 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "u
     }
   },
 );
+
+it("[control:sync-fix-50439] respects normal weight and style on document headings", async () => {
+  await using screen = await render(
+    <DocumentPages
+      name="Outline"
+      output
+      html="<h2>Title</h2><h2 data-odf-normal-weight data-odf-normal-style>Section</h2>"
+    />,
+  );
+  const frame = requirePresent(screen.container.querySelector("iframe"));
+  await vi.waitFor(() => expect(frame.contentDocument?.querySelectorAll("h2")).toHaveLength(2));
+  const headings = requirePresent(frame.contentDocument).querySelectorAll("h2");
+  const view = requirePresent(frame.contentWindow);
+  requirePresent(frame.contentDocument).body.style.fontStyle = "italic";
+  expect(
+    [...headings].map((heading) => {
+      const style = view.getComputedStyle(heading);
+      return [style.fontWeight, style.fontStyle];
+    }),
+  ).toEqual([
+    ["700", "italic"],
+    ["400", "normal"],
+  ]);
+});
+
+it("[control:sync-fix-53178] grows a wide output by the horizontal scrollbar its frame paints", async () => {
+  const cells = "<td>wide column</td>".repeat(60);
+  await using screen = await render(
+    <div style={{ width: 900 }}>
+      <DocumentPages html={`<table><tr>${cells}</tr></table>`} name="Output" output />
+    </div>,
+  );
+  const frame = requirePresent(screen.container.querySelector("iframe"));
+  const body = () => requirePresent(frame.contentDocument).body;
+  const height = (scrollbar: number) =>
+    `${Math.ceil(body().getBoundingClientRect().height) + scrollbar}px`;
+  await vi.waitFor(() => expect(body().querySelector("table")).not.toBeNull());
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(0)));
+  const view = requirePresent(frame.contentWindow);
+  Object.defineProperty(requirePresent(frame.contentDocument).documentElement, "clientHeight", {
+    get: () => view.innerHeight - 10,
+  });
+  requirePresent(frame.parentElement).style.width = "1000px";
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(10)));
+});

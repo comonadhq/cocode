@@ -363,7 +363,7 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect("renews an expired direct DPoP token with the host and keeps the renewal", () =>
+  it.effect("[control:sync-pair-relay] renews a direct DPoP session during a relay outage", () =>
     Effect.gen(function* () {
       const renewal = (init: RequestInit) => {
         const fields = new URLSearchParams(
@@ -377,6 +377,13 @@ describe("RemoteEnvironmentAuthorization", () => {
       };
       const harness = yield* makeHarness({
         responses: [renewal, websocketTicket("direct-ticket")],
+        beforeBootstrap: Effect.fail(
+          new ManagedRelay.ManagedRelayRequestTimeoutError({
+            activity: "Relay environment connection",
+            timeoutMs: 30_000,
+            traceId: null,
+          }),
+        ),
         descriptor: DESCRIPTOR,
         credentials: [
           [
@@ -392,6 +399,10 @@ describe("RemoteEnvironmentAuthorization", () => {
       const [authorized, stored] = yield* Effect.gen(function* () {
         const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
         const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+        const outage = yield* remote
+          .authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID })
+          .pipe(Effect.flip);
+        expect(outage.reason).toBe("timeout");
         const authorized = yield* remote.authorizeDirectDpop({
           expectedEnvironmentId: ENVIRONMENT_ID,
           connectionId: "direct-1",
@@ -401,6 +412,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         return [authorized, yield* credentials.get("direct-1")] as const;
       }).pipe(Effect.provide(harness.layer));
 
+      expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
       expect(authorized.socketUrl).toContain("wsTicket=direct-ticket");
       expect(authorized.httpAuthorization).toMatchObject({
         _tag: "Dpop",
@@ -417,6 +429,178 @@ describe("RemoteEnvironmentAuthorization", () => {
         `${ENDPOINT.httpBaseUrl}/ws`,
       ]);
     }),
+  );
+
+  it.effect.each(["removed", "paired again"])(
+    "[control:sync-pair-renew] discards a late renewal when a direct route was %s",
+    (change) =>
+      Effect.gen(function* () {
+        const connection = { connectionId: "direct-1", httpBaseUrl: ENDPOINT.httpBaseUrl };
+        const started = Promise.withResolvers<void>();
+        const response = Promise.withResolvers<Response>();
+        const previous = new DpopConnectionCredential({
+          accessToken: "previous-session",
+          expiresAtEpochMs: 0,
+        });
+        const harness = yield* makeHarness({
+          credentials: [[connection.connectionId, previous]],
+          responses: [
+            () => {
+              started.resolve();
+              return response.promise;
+            },
+          ],
+        });
+        yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+          const renewal = yield* remote
+            .authorizeDirectDpopHttp(connection)
+            .pipe(Effect.result, Effect.forkChild);
+          yield* Effect.promise(() => started.promise);
+          yield* credentials.remove(connection.connectionId);
+          const replacement = new DpopConnectionCredential({
+            accessToken: "new-session",
+            expiresAtEpochMs: 3600000,
+          });
+          if (change === "paired again")
+            yield* credentials.put(connection.connectionId, replacement);
+          response.resolve(accessToken("late-renewal"));
+          const result = yield* Fiber.join(renewal);
+          expect(yield* credentials.get(connection.connectionId)).toEqual(
+            change === "removed" ? Option.none() : Option.some(replacement),
+          );
+          expect(result).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "ConnectionBlockedError", reason: "authentication" },
+          });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect.each([
+    {
+      label: "DPoP key mismatch",
+      body: {
+        _tag: "EnvironmentAuthInvalidError",
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        dpopFailureReason: "key_mismatch",
+        traceId: "trace-key-mismatch",
+      },
+      expectedCause: "dpop_proof_rejected",
+    },
+    {
+      label: "revoked session",
+      body: {
+        _tag: "EnvironmentAuthInvalidError",
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "session_revoked",
+        traceId: "trace-revoked",
+      },
+      expectedCause: "session_revoked",
+    },
+    {
+      label: "missing credential",
+      body: {
+        _tag: "EnvironmentAuthInvalidError",
+        code: "auth_invalid",
+        reason: "missing_credential",
+        traceId: "trace-missing",
+      },
+      expectedCause: "missing_credential",
+    },
+  ] as const)(
+    "[control:sync-fix-49759-30] authorizeDirectDpop preserves structured diagnosis without retrying /oauth/token on $label",
+    ({ body, expectedCause }) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          responses: [Response.json(body, { status: 401 })],
+          descriptor: DESCRIPTOR,
+          credentials: [
+            [
+              "direct-1",
+              new DpopConnectionCredential({
+                accessToken: "active-direct-token",
+                expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
+              }),
+            ],
+          ],
+        });
+
+        const error = yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          return yield* remote.authorizeDirectDpop({
+            expectedEnvironmentId: ENVIRONMENT_ID,
+            connectionId: "direct-1",
+            httpBaseUrl: ENDPOINT.httpBaseUrl,
+            wsBaseUrl: ENDPOINT.wsBaseUrl,
+          });
+        }).pipe(Effect.provide(harness.layer), Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "ConnectionBlockedError",
+          reason: "authentication",
+          failureCause: expectedCause,
+          traceId: body.traceId,
+        });
+        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+          "/.well-known/cocode/environment",
+          "/api/auth/websocket-ticket/rpc",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "authorizeDirectDpop still retries /oauth/token once when a valid-looking token is rejected as expired",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          responses: [
+            Response.json(
+              {
+                _tag: "EnvironmentAuthInvalidError",
+                code: "auth_invalid",
+                reason: "invalid_credential",
+                credentialFailureReason: "session_expired",
+                traceId: "trace-expired",
+              },
+              { status: 401 },
+            ),
+            accessToken("renewed-after-clock-jump"),
+            websocketTicket("renewed-ticket"),
+          ],
+          descriptor: DESCRIPTOR,
+          credentials: [
+            [
+              "direct-1",
+              new DpopConnectionCredential({
+                accessToken: "stale-direct-token",
+                expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
+              }),
+            ],
+          ],
+        });
+
+        const authorized = yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          return yield* remote.authorizeDirectDpop({
+            expectedEnvironmentId: ENVIRONMENT_ID,
+            connectionId: "direct-1",
+            httpBaseUrl: ENDPOINT.httpBaseUrl,
+            wsBaseUrl: ENDPOINT.wsBaseUrl,
+          });
+        }).pipe(Effect.provide(harness.layer));
+
+        expect(authorized.socketUrl).toContain("wsTicket=renewed-ticket");
+        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+          "/.well-known/cocode/environment",
+          "/api/auth/websocket-ticket/rpc",
+          "/oauth/token",
+          "/api/auth/websocket-ticket/rpc",
+        ]);
+      }),
   );
 
   it.effect("reuses a matching descriptor a check just read, once, while fresh", () =>
@@ -918,6 +1102,32 @@ describe("RemoteEnvironmentAuthorization", () => {
       expect(requestsTo(harness, "/api/auth/websocket-ticket/rpc")).toBe(2);
       expect(requestsTo(harness, "/oauth/token")).toBe(1);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-descriptor] refuses a changed relay identity after one fresh lookup",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          initialToken: persistedToken(),
+          descriptor: { ...DESCRIPTOR, environmentId: "other-environment" },
+          responses: [websocketTicket("obsolete-ticket")],
+        });
+        const result = yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          return yield* remote
+            .authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID })
+            .pipe(Effect.result);
+        }).pipe(Effect.provide(harness.layer));
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "ConnectionBlockedError", reason: "configuration" },
+        });
+        expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
+        expect(requestsTo(harness, "/api/auth/websocket-ticket/rpc")).toBe(1);
+        expect(requestsTo(harness, "/oauth/token")).toBe(0);
+        expect((yield* Ref.get(harness.tokens)).has(ENVIRONMENT_ID)).toBe(false);
+      }),
   );
 
   it.effect("refreshes a cached endpoint after its first transient failure", () =>

@@ -9,9 +9,11 @@ import {
   relabelThreadLinks,
   replaceThreadLinks,
   threadLinkCandidates,
+  threadLinkLabelText,
   threadLinkRefs,
 } from "./threadLinks.ts";
 
+import { parseMarkdownWithMath } from "./markdownMath.ts";
 const ref = (environmentId: string, threadId = "chat-1") => ({
   environmentId: EnvironmentId.make(environmentId),
   threadId: ThreadId.make(threadId),
@@ -69,6 +71,22 @@ describe("thread links", () => {
         title,
       ),
     ).toBe("[There](cocode-thread://v2/there/t1) and [Here](cocode-thread://v2/local/t1)");
+  });
+
+  it("[control:sync-fix-49897] round trips literal backslashes and markup in a thread title", () => {
+    const title = String.raw`C:\*draft [x] snake\_case *em* C:\draft*notes*&copy;[x]`;
+    const expected = String.raw`[C:&#92;&#42;draft \[x\] snake\\\_case \*em\* C:&#92;draft&#42;notes&#42;&#38;copy;&#91;x&#93;](cocode-thread://v2/there/t1)`;
+    expect(formatThreadLink(ref("there", "t1"), title)).toBe(expected);
+    expect(relabelThreadLinks(expected, local, () => "")).toBe(expected);
+    expect(threadLinkRefs(expected, local)).toEqual([ref("there", "t1")]);
+    for (const name of ["C:\\draft\\", "C:\\", "C:\\*draft\\"]) {
+      const link = relabelThreadLinks("<cocode-thread://v2/there/t1>", local, () => name);
+      expect(threadLinkRefs(link, local)).toEqual([ref("there", "t1")]);
+      expect(relabelThreadLinks(link, local, () => "")).toBe(link);
+    }
+    expect(
+      relabelThreadLinks("[R&amp;D *notes* `v2`](cocode-thread://v2/there/t1)", local, () => ""),
+    ).toBe("[R\\&D notes v2](cocode-thread://v2/there/t1)");
   });
 
   it("[control:post-140-thread-link-title] preserves square brackets in a thread title", () => {
@@ -234,13 +252,16 @@ describe("hosted thread links", () => {
     expect(parseThreadLinkHref("https://evil.test/threads/env-1/thread-1")).toBeNull();
   });
 
-  it("titles hosted links in every Markdown form and writes them as v2 links", () => {
+  it("[control:sync-fix-52410] titles hosted links and keeps sentence punctuation", () => {
     const title = titlesIn({ there: { t1: "There" }, local: { "task.foo": "Dotted" } });
     expect(
       relabelThreadLinks(
         [
           "See https://code.comonad.co.uk/threads/there/t1.",
           "See https://code.comonad.co.uk/threads/local/task.foo.",
+          "Did you check https://code.comonad.co.uk/threads/there/t1?",
+          "(https://code.comonad.co.uk/threads/there/t1?)",
+          "https://code.comonad.co.uk/threads/there/t1?.x",
           "[old](https://code.comonad.co.uk/threads/there/t1)",
           "<https://code.comonad.co.uk/threads/there/t1>",
           "`https://code.comonad.co.uk/threads/there/t1`",
@@ -255,6 +276,9 @@ describe("hosted thread links", () => {
       [
         "See [There](cocode-thread://v2/there/t1).",
         "See [Dotted](cocode-thread://v2/local/task.foo).",
+        "Did you check [There](cocode-thread://v2/there/t1)?",
+        "([There](cocode-thread://v2/there/t1)?)",
+        "https://code.comonad.co.uk/threads/there/t1?.x",
         "[There](cocode-thread://v2/there/t1)",
         "[There](cocode-thread://v2/there/t1)",
         "`https://code.comonad.co.uk/threads/there/t1`",
@@ -300,6 +324,94 @@ describe("hosted thread links", () => {
       expect(threadLinkRefs(markdown, local)).toEqual(
         expected === undefined ? [] : [ref("there", "t1")],
       );
+    }
+  });
+  it("[control:sync-fix-50322] leaves brackets inside code and autolinks to the Markdown parser", () => {
+    for (const literal of [
+      "See [label `](cocode-thread://v2/local/t1)`",
+      "[see <https://example.com/a](cocode-thread://v2/local/t1)>",
+    ]) {
+      expect(relabelThreadLinks(literal, local, () => "New")).toBe(literal);
+    }
+    expect(
+      relabelThreadLinks(
+        "Note [x `a](b)` see <cocode-thread://v2/local/t1> in `src/app.ts`",
+        local,
+        () => "New",
+      ),
+    ).toBe("Note [x `a](b)` see [New](cocode-thread://v2/local/t1) in `src/app.ts`");
+  });
+  it("[control:sync-fix-52333] keeps a title's pipes and dollar signs literal in a table cell with math on", () => {
+    const title = "Audit | Fix $x + 1$ bug";
+    const link = formatThreadLink(ref("there", "t1"), title);
+    const table = parseMarkdownWithMath(`| Thread | Status |\n| --- | --- |\n| ${link} | done |`);
+    expect(table.children[0]).toMatchObject({
+      type: "table",
+      children: [
+        {},
+        {
+          children: [
+            { children: [{ type: "link", children: [{ type: "text", value: title }] }] },
+            { children: [{ type: "text", value: "done" }] },
+          ],
+        },
+      ],
+    });
+    expect(threadLinkLabelText(link.slice(1, link.indexOf("](")))).toBe(title);
+  });
+  it("[control:sync-fix-53366] keeps thread URLs in longer destinations and inside tag attributes intact", () => {
+    const title = titlesIn({ there: { t1: "There" } });
+    expect(
+      relabelThreadLinks(
+        [
+          "https://code.comonad.co.uk/threads/local/mcp:launch:1234",
+          "https://code.comonad.co.uk/threads/there/t1+extra https://code.comonad.co.uk/threads/there/t1&a=1",
+          "https://code.comonad.co.uk/threads/there/t1;v=2 https://code.comonad.co.uk/threads/there/t1!v2",
+          "[https://code.comonad.co.uk/threads/there/t1] https://code.comonad.co.uk/threads/there/t1。",
+          'https://code.comonad.co.uk/threads/there/t1&amp; https://code.comonad.co.uk/threads/there/t1<a title="https://code.comonad.co.uk/threads/there/t1">x</a>',
+          "“https://code.comonad.co.uk/threads/there/t1” https://code.comonad.co.uk/threads/there/t1’s https://code.comonad.co.uk/threads/there/t1… https://code.comonad.co.uk/threads/there/t1🎉",
+        ].join("\n"),
+        local,
+        title,
+      ),
+    ).toBe(
+      [
+        "https://code.comonad.co.uk/threads/local/mcp:launch:1234",
+        "https://code.comonad.co.uk/threads/there/t1+extra https://code.comonad.co.uk/threads/there/t1&a=1",
+        "https://code.comonad.co.uk/threads/there/t1;v=2 https://code.comonad.co.uk/threads/there/t1!v2",
+        "[[There](cocode-thread://v2/there/t1)] [There](cocode-thread://v2/there/t1)。",
+        '[There](cocode-thread://v2/there/t1)&amp; [There](cocode-thread://v2/there/t1)<a title="https://code.comonad.co.uk/threads/there/t1">x</a>',
+        "“[There](cocode-thread://v2/there/t1)” [There](cocode-thread://v2/there/t1)’s [There](cocode-thread://v2/there/t1)… [There](cocode-thread://v2/there/t1)🎉",
+      ].join("\n"),
+    );
+    expect(
+      threadLinkRefs("|a|\n|-|\n|https://code.comonad.co.uk/threads/local/t1|", local),
+    ).toEqual([ref("local", "t1")]);
+  });
+  it("[control:sync-fix-53431] reads either thread route on an app origin, and nothing else there", () => {
+    const origins = ["https://cocode.example.com:8443"];
+    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
+    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toEqual(
+        thread,
+      );
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`)).toBeNull();
+      expect(parseThreadLinkHref(`https://cocode.example.com:9443${path}`, origins)).toBeNull();
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}?x=1`, origins)).toBeNull();
+    }
+    const exact = parseThreadLinkHref("https://cocode.example.com:8443/e/a%253A1", origins);
+    expect(exact && threadLinkCandidates(exact, local)).toEqual([ref("e", "a%3A1")]);
+    for (const path of [
+      "/api/environment",
+      "/settings/about",
+      "/draft/draft-1",
+      "/a/b/c",
+      "/projects/demo",
+      "/attachments/image",
+      "/mcp/apps",
+      "/threads/only-env",
+    ]) {
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toBeNull();
     }
   });
 });

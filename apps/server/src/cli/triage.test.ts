@@ -7,9 +7,62 @@ import * as NodeStream from "node:stream";
 import * as NodeURL from "node:url";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
-import { expect } from "vite-plus/test";
-import { matchAgentAnswer, pickAgent } from "./triage.ts";
+import { vi, expect } from "vite-plus/test";
+import { matchAgentAnswer, pickAgent, runInteractiveSession } from "./triage.ts";
+
+vi.mock("node:child_process", { spy: true });
+
+it.effect("[control:sync-fix-49940] cancels the owned triage agent and waits for its exit", () =>
+  Effect.gen(function* () {
+    const platforms: NodeJS.Platform[] = ["linux", "win32"];
+    for (const platform of platforms) {
+      const child = Object.assign(new NodeChildProcess.ChildProcess(), { pid: 123 });
+      const signals: string[] = [];
+      const tasks: string[][] = [];
+      using _kill = vi.spyOn(child, "kill").mockImplementation((signal = "SIGTERM") => {
+        signals.push(String(signal));
+        if (signal === "SIGKILL") queueMicrotask(() => child.emit("exit", null, signal));
+        return true;
+      });
+      using _spawn = vi.spyOn(NodeChildProcess, "spawn").mockImplementation((command, args) => {
+        if (command === "agent") return child;
+        const task = new NodeChildProcess.ChildProcess();
+        tasks.push([command, ...(Array.isArray(args) ? args : [])]);
+        queueMicrotask(() => {
+          task.emit("exit", 0, null);
+          child.emit("exit", null, "SIGTERM");
+        });
+        return task;
+      });
+      const session = yield* runInteractiveSession({
+        command: "agent",
+        args: [],
+        cwd: "/workspace",
+        shell: platform === "win32",
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, platform),
+        Effect.provideService(HostProcess.Environment, { SystemRoot: "C:\\Windows" }),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const stop = yield* Effect.forkChild(Fiber.interrupt(session), { startImmediately: true });
+      if (platform === "linux") {
+        assert.deepEqual(signals, ["SIGTERM"]);
+        yield* TestClock.adjust("3 seconds");
+      }
+      yield* Fiber.join(stop);
+      assert.deepEqual(signals, platform === "linux" ? ["SIGTERM", "SIGKILL"] : []);
+      assert.deepEqual(
+        tasks,
+        platform === "win32"
+          ? [["C:\\Windows\\System32\\taskkill.exe", "/PID", "123", "/T", "/F"]]
+          : [],
+      );
+    }
+  }),
+);
 
 const cliPath = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));
 

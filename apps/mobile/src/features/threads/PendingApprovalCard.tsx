@@ -70,17 +70,15 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         </View>
       ) : detail ? (
         <>
+          <ApprovalTextScroll parts={detail.parts} />
           {detail.hiddenLength > 0 ? (
             <>
-              <ApprovalTextScroll parts={detail.parts} />
               <Text className="font-sans text-xs leading-normal text-warning-foreground">
                 {`… ${detail.hiddenLength.toLocaleString()} ${detail.hiddenLength === 1 ? "character" : "characters"} in the middle is not shown. The text ends with:`}
               </Text>
               <ApprovalTextScroll parts={detail.tail} fromEnd />
             </>
-          ) : (
-            <ApprovalTextParts parts={detail.parts} />
-          )}
+          ) : null}
         </>
       ) : null}
       {props.approval.reason ? (
@@ -140,10 +138,6 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   );
 }
 
-/**
- * One end of text too long to show in full, in a box that scrolls on its own, so the note, the
- * other end and the buttons stay within reach. The end opens on its last line.
- */
 function ApprovalTextScroll(props: {
   readonly parts: ReadonlyArray<ApprovalTextPart>;
   readonly fromEnd?: boolean;
@@ -152,8 +146,9 @@ function ApprovalTextScroll(props: {
   return (
     <ScrollView
       ref={box}
-      className="max-h-40"
+      className="max-h-40 grow-0"
       nestedScrollEnabled
+      alwaysBounceVertical={false}
       onContentSizeChange={
         props.fromEnd ? () => box.current?.scrollToEnd({ animated: false }) : undefined
       }

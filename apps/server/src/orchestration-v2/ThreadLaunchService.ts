@@ -16,6 +16,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ProviderDriverKind,
   type ProviderInteractionMode,
+  type ThreadGroup,
   type ThreadToolOverrides,
   ProjectId,
   type RunId,
@@ -24,7 +25,6 @@ import {
   type GitCommandError,
   type GitManagerServiceError,
   TaskFolderError,
-  TextGenerationError,
   ThreadId,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
@@ -115,6 +115,7 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
@@ -463,10 +464,8 @@ const make = Effect.gen(function* () {
         workspaceRoot: cwd,
       });
     const { baseRef, branch } = strategy;
-    const baseResolves =
-      // `:/text` is a commit search, which cannot be asked for a commit type.
-      baseRef.startsWith(":") ||
-      (yield* Effect.gen(function* () {
+    const resolvesIn = Effect.fn("ThreadLaunchService.resolvesIn")(
+      function* (cwd: string) {
         // `git worktree add` reads `-` as the previous checkout.
         if (yield* git.hasCommit({ cwd, refName: baseRef === "-" ? "@{-1}" : baseRef }))
           return true;
@@ -482,7 +481,16 @@ const make = Effect.gen(function* () {
         // git worktree add accepts remote-tracking branches; let Git decide when any matching ref exists.
         if (yield* git.hasRefNamed({ cwd, refName: baseRef })) return true;
         return !(yield* git.hasCommit({ cwd, refName: "HEAD" }));
-      }).pipe(Effect.orElseSucceed(() => true)));
+      },
+      Effect.orElseSucceed(() => true),
+    );
+    let baseResolves =
+      // `:/text` is a commit search, which cannot be asked for a commit type.
+      baseRef.startsWith(":") || (yield* resolvesIn(cwd));
+    for (const repository of taskPlan?.repositories ?? []) {
+      if (baseResolves) break;
+      baseResolves = yield* resolvesIn(repository.path);
+    }
     if (!baseResolves)
       return yield* new ThreadLaunchBaseRefError({
         projectId: project.id,
@@ -659,18 +667,9 @@ const make = Effect.gen(function* () {
               ...(message.context ? { context: message.context } : {}),
               modelSelection,
               projectId: input.projectId,
+              responseTimeout: BRANCH_NAME_TIMEOUT,
             })
             .pipe(
-              Effect.timeoutOrElse({
-                duration: BRANCH_NAME_TIMEOUT,
-                orElse: () =>
-                  Effect.fail(
-                    new TextGenerationError({
-                      operation: "generateBranchName",
-                      detail: `Timed out after ${BRANCH_NAME_TIMEOUT}.`,
-                    }),
-                  ),
-              }),
               Effect.map((result) => ({
                 branch: result.branch,
                 exactName: settings.branchNamingMode === "custom",
@@ -821,6 +820,7 @@ const make = Effect.gen(function* () {
         const provisionError = mapError(input, "provision-worktree", threadId);
         if (newRefName === null) return yield* provisionError("Worktree branch name is missing.");
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
+        let leftOutDetail: string | undefined;
         let submoduleProgressReportedAt = Number.NEGATIVE_INFINITY;
         const progress: GitVcsDriver.CreateWorktreeProgress = {
           onWorktreeClaimed: (path) =>
@@ -921,10 +921,15 @@ const make = Effect.gen(function* () {
                     }),
                 })
                 .pipe(
-                  Effect.map((created) => ({
-                    path: created.taskFolder.projectPath,
-                    refName: created.branch,
-                  })),
+                  Effect.map((created) => {
+                    leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
+                      created.skippedRepositories,
+                    );
+                    return {
+                      path: created.taskFolder.projectPath,
+                      refName: created.branch,
+                    };
+                  }),
                   Effect.mapError(mapError(input, "provision-worktree", threadId)),
                 );
         worktreePath = worktree.path;
@@ -941,7 +946,9 @@ const make = Effect.gen(function* () {
               : stage,
           ),
         }));
-        yield* setupTracker.stageStatus(threadId, "checkout", "done");
+        yield* leftOutDetail === undefined
+          ? setupTracker.stageStatus(threadId, "checkout", "done")
+          : setupTracker.stageStatus(threadId, "checkout", "warning", leftOutDetail);
       }
 
       // Do not rewrite reused worktrees; that could undo the original branch rename.
@@ -1392,20 +1399,17 @@ const make = Effect.gen(function* () {
     input: PreparationInput,
     threadId: ThreadId,
     runId: RunId | null,
+    reservation: CommandId = input.commandId,
   ) {
     // Hold before forking, so a message sent once the launch returns sees the pending worktree.
-    const releaseWorkspace =
-      input.workspaceStrategy.type === "worktree"
-        ? yield* setupTracker.holdWorkspace(threadId)
-        : Effect.void;
+    const holdsWorkspace =
+      input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined;
+    const releaseWorkspace = holdsWorkspace
+      ? yield* setupTracker.holdWorkspace(threadId)
+      : Effect.void;
     const preparation = Effect.gen(function* () {
       const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
-      if (
-        runId === null ||
-        (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
-      ) {
-        return yield* prepare;
-      }
+      if (runId === null || !holdsWorkspace) return yield* prepare;
       const afterSequence = yield* threads.getThreadEventSequence(threadId);
       const projection = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       if (projection.runs.find((run) => run.id === runId)?.status !== "preparing") return;
@@ -1425,16 +1429,17 @@ const make = Effect.gen(function* () {
       yield* Effect.raceFirst(prepare, interruption);
     });
     yield* preparation.pipe(
-      Effect.onError((cause) =>
-        failPreparedRun(
-          input,
-          threadId,
-          runId,
-          Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
-        ),
-      ),
+      Effect.onError((cause) => {
+        const interrupted = Cause.hasInterruptsOnly(cause);
+        const failure = interrupted ? "Worktree setup cancelled." : Cause.squash(cause);
+        const record =
+          runId === null && holdsWorkspace && !interrupted
+            ? setupTracker.failWorkspace(threadId, failureDetail(failure))
+            : Effect.void;
+        return Effect.andThen(record, failPreparedRun(input, threadId, runId, failure));
+      }),
       Effect.ignoreCause,
-      Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(input.commandId))),
+      Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
       Effect.forkIn(preparationScope),
     );
   });
@@ -1577,6 +1582,7 @@ const make = Effect.gen(function* () {
                 ...(input.toolOverrides === undefined
                   ? {}
                   : { toolOverrides: input.toolOverrides }),
+                ...(input.group === undefined ? {} : { group: input.group }),
                 ...(input.importedNativeThread === undefined
                   ? {}
                   : { importedNativeThread: input.importedNativeThread }),
@@ -1662,9 +1668,34 @@ const make = Effect.gen(function* () {
         }
 
         // Fork preparation before the full projection read; it is only part of the reply.
-        const shouldSchedule = runId === null ? Option.isNone(launchReceipt) : true;
+        const resumesEmptyWorktree =
+          runId === null &&
+          Option.isSome(launchReceipt) &&
+          workspaceStrategy.type === "worktree" &&
+          committedThread.worktreePath === null &&
+          claimed.storedEvents.some(
+            ({ event }) =>
+              event.type === "thread.created" &&
+              event.threadId === threadId &&
+              event.payload.branch === initialBranch &&
+              event.payload.worktreePath === null,
+          );
+        const shouldSchedule =
+          runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree;
         if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
           yield* Effect.gen(function* () {
+            if (resumesEmptyWorktree) {
+              const latest = yield* threads
+                .getThreadShell(threadId)
+                .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+              if (
+                latest?.worktreePath !== null ||
+                (latest.branch !== null && latest.branch !== initialBranch)
+              ) {
+                return yield* releasePreparation(input.commandId);
+              }
+              yield* validateReusableThread(input, threadId);
+            }
             const current =
               runId === null
                 ? null
@@ -1717,9 +1748,13 @@ const make = Effect.gen(function* () {
                     current.thread,
                     acceptedMessages.find((message) => message.id === acceptedRun.userMessageId),
                   );
+            const commandId = resumesEmptyWorktree
+              ? CommandId.make(`${input.commandId}:resume:${yield* randomUuidV4}`)
+              : input.commandId;
             yield* schedulePreparation(
               {
                 ...preparation,
+                commandId,
                 ...askedBy,
                 workspaceStrategy: preparationStrategy,
                 ...(committedThread.linkOrigin === undefined
@@ -1728,6 +1763,7 @@ const make = Effect.gen(function* () {
               },
               threadId,
               runId,
+              input.commandId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }

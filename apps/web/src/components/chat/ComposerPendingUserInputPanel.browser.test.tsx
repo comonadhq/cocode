@@ -5,6 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
+import { shouldTypeToFocusComposer } from "./composerFocusRedirect";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
@@ -71,6 +72,33 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
   },
 );
 
+it("[control:sync-fix-37353] picks an option with Alt+1 from the answer box while keeping bare digits typing", async () => {
+  const onToggleOption = vi.fn(() => true);
+  await using screen = await render(
+    <>
+      <button type="button" aria-label="Outside" />
+      <div contentEditable data-testid="composer-editor" role="textbox" aria-label="Answer" />
+      {panel(onToggleOption)}
+    </>,
+  );
+  const optionButton = screen.getByRole("button", { name: /Incremental/ });
+  await expect.element(optionButton.getByText(/^1$/)).toBeVisible();
+
+  screen.getByLabelText("Answer").element().focus();
+  await expect.element(optionButton.getByText(/^(?:⌥|Alt\+)1$/)).toBeVisible();
+
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+  expect(screen.getByLabelText("Answer").element().textContent).toBe("");
+
+  await userEvent.keyboard("{Meta>}1{/Meta}{Alt>}{Shift>}1{/Shift}{/Alt}1");
+  expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+  expect(screen.getByLabelText("Answer").element().textContent).toBe("1");
+
+  screen.getByLabelText("Outside").element().focus();
+  await expect.element(optionButton.getByText(/^1$/)).toBeVisible();
+});
+
 it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles: boolean }>([
   {
     focus: "a file editor",
@@ -102,3 +130,36 @@ it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles:
     expect("value" in focused ? focused.value : focused.textContent).toBe(typed);
   },
 );
+
+it("[control:sync-fix-50222] reserves only the visible option digits before the composer takes a key", async () => {
+  const composerKeys: string[] = [];
+  const onToggleOption = vi.fn(() => true);
+  await using screen = await render(
+    <>
+      <div
+        tabIndex={0}
+        aria-label="Timeline"
+        onKeyDownCapture={(event) => {
+          if (shouldTypeToFocusComposer(event.nativeEvent)) {
+            composerKeys.push(event.key);
+            event.preventDefault();
+          }
+        }}
+      >
+        Timeline
+      </div>
+      {panel(onToggleOption)}
+    </>,
+  );
+  await expect.element(screen.getByText("Incremental")).toBeVisible();
+  await userEvent.click(screen.getByLabelText("Timeline"));
+  await userEvent.keyboard("12a");
+
+  expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+  expect(composerKeys).toEqual(["2", "a"]);
+  await userEvent.click(screen.getByTitle("Hide the question and its options"));
+  await userEvent.click(screen.getByLabelText("Timeline"));
+  await userEvent.keyboard("1");
+  expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+  expect(composerKeys).toEqual(["2", "a", "1"]);
+});

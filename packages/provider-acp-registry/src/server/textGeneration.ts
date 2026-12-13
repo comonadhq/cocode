@@ -85,7 +85,9 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
           yield* runtime.setSessionModel(model);
         }
       }
-      yield* runtime.prompt({ prompt: [{ type: "text", text: request.prompt }] });
+      yield* runtime
+        .prompt({ prompt: [{ type: "text", text: request.prompt }] })
+        .pipe(TextGenerationOperations.timeoutResponse(request));
       const text = [...(yield* Ref.get(messages)).values()].join("").trim();
       if (text.length === 0) {
         return yield* new TextGenerationError({
@@ -126,5 +128,6 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
   return TextGenerationOperations.fromRunner(
     "AcpRegistryTextGeneration",
     TextGenerationOperations.withoutInvestigation("ACP Registry", run),
+    { timesResponse: true },
   ) satisfies ProviderTextGeneration;
 });

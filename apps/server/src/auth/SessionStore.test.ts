@@ -118,6 +118,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect(
+    "[control:sync-fix-53062-encoding] accepts only the original unpadded signature text",
+    () =>
+      Effect.gen(function* () {
+        const signer = yield* PayloadSigner.fromSecret(new Uint8Array(32));
+        const signature = yield* signer.sign("fixture");
+        expect(yield* signer.verify("fixture", signature)).toBe(true);
+        expect(yield* signer.verify("fixture", signature + "=")).toBe(false);
+      }),
+  );
+
+  it.effect("[control:sync-fix-53062-fields] rejects extra fields in a session record", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const issued = yield* sessions.issue({ subject: "fixture" });
+      expect((yield* sessions.verify(issued.token)).sessionId).toBe(issued.sessionId);
+      const result = yield* sessions
+        .verify(issued.token + ".")
+        .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "accepted" }));
+      expect(result).toBe("MalformedSessionTokenError");
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
@@ -488,28 +511,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(Layer.mergeAll(layerSessionStore(), SqlitePersistence.layerMemory))),
   );
 
-  it.effect("rejects websocket tokens once the parent session has expired", () =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const issued = yield* sessions.issue({
-        method: "bearer-access-token",
-        subject: "short-lived",
-        ttl: Duration.seconds(1),
-      });
-      const websocket = yield* sessions.issueWebSocketToken(issued.sessionId);
+  it.effect(
+    "[control:sync-fix-49759-13] rejects websocket tokens once the parent session has expired",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const issued = yield* sessions.issue({
+          method: "bearer-access-token",
+          subject: "short-lived",
+          ttl: Duration.seconds(1),
+        });
+        const websocket = yield* sessions.issueWebSocketToken(issued.sessionId);
 
-      yield* TestClock.adjust(Duration.seconds(2));
+        yield* TestClock.adjust(Duration.seconds(2));
 
-      const error = yield* Effect.flip(sessions.verifyWebSocketToken(websocket.token));
-      expect(error._tag).toBe("WebSocketSessionExpiredError");
-      if (error._tag === "WebSocketSessionExpiredError") {
-        expect(error.sessionId).toBe(issued.sessionId);
-        expect(error.expiresAt.epochMilliseconds).toBe(issued.expiresAt.epochMilliseconds);
-        expect(error.observedAt.epochMilliseconds).toBeGreaterThan(
-          error.expiresAt.epochMilliseconds,
+        const error = yield* Effect.flip(sessions.verifyWebSocketToken(websocket.token));
+        expect(error._tag).toBe("WebSocketSessionExpiredError");
+        if (error._tag === "WebSocketSessionExpiredError") {
+          expect(error.sessionId).toBe(issued.sessionId);
+          expect(error.expiresAt.epochMilliseconds).toBe(issued.expiresAt.epochMilliseconds);
+          expect(error.observedAt.epochMilliseconds).toBeGreaterThan(
+            error.expiresAt.epochMilliseconds,
+          );
+        }
+
+        yield* sessions.revoke(issued.sessionId);
+        expect((yield* Effect.flip(sessions.verify(issued.token)))._tag).toBe(
+          "SessionTokenRevokedError",
         );
-      }
-    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+        expect((yield* Effect.flip(sessions.verifyWebSocketToken(websocket.token)))._tag).toBe(
+          "WebSocketSessionRevokedError",
+        );
+      }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
   it.effect("extends a session once per step and refuses one that has ended", () =>

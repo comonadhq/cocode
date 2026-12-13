@@ -1,4 +1,5 @@
 import { cutLineNoteStart } from "@cocode/shared/diffCutLines";
+import { findReviewCommentRange, isFileReviewSectionId } from "@cocode/shared/reviewCommentFormat";
 import type { NativeReviewDiffRow, NativeReviewDiffTheme } from "../diffs/nativeReviewDiffSurface";
 import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
 import * as Arr from "effect/Array";
@@ -33,9 +34,17 @@ const LONE_FILE_HEADER =
 export const NATIVE_REVIEW_DIFF_CONTENT_WIDTH = 2_800;
 
 export function buildNativeReviewSnippetRows(
-  comment: Pick<ReviewInlineComment, "id" | "diff" | "fenceLanguage">,
+  comment: Pick<ReviewInlineComment, "id" | "diff" | "fenceLanguage"> & {
+    readonly sectionId?: string;
+  },
 ): NativeReviewDiffRow[] {
-  if ((comment.fenceLanguage ?? "diff") !== "diff" || !comment.diff.trim()) return [];
+  if (
+    (comment.sectionId && isFileReviewSectionId(comment.sectionId)) ||
+    (comment.fenceLanguage ?? "diff") !== "diff" ||
+    !comment.diff.trim()
+  ) {
+    return [];
+  }
   const lines = comment.diff.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
   // A file header is a `--- ` line followed by `+++ `, or one shaped like a header on its own.
   // Any other `--- ` or `+++ ` line is a changed `-- ` or `++ ` line.
@@ -58,7 +67,7 @@ export function reviewCommentDiffText(diff: string): string {
 }
 
 export function buildReviewCommentPatch(comment: ReviewInlineComment): string {
-  if ((comment.fenceLanguage ?? "diff") !== "diff") {
+  if (isFileReviewSectionId(comment.sectionId) || (comment.fenceLanguage ?? "diff") !== "diff") {
     return "";
   }
   if (!comment.diff.trim()) {
@@ -172,8 +181,7 @@ interface CachedNativeReviewDiffData {
 interface PreparedNativeReviewFileRows {
   readonly fileId: string;
   readonly filePath: string;
-  readonly lineCount: number;
-  readonly truncated: boolean;
+  readonly lines: ReadonlyArray<ReviewRenderableLineRow>;
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
   readonly commentTargetsByRowId: ReadonlyMap<string, NativeReviewDiffCommentTarget>;
   readonly rowIdByCommentLineId: ReadonlyMap<string, string>;
@@ -204,6 +212,8 @@ function buildReviewCommentsCacheKey(comments: ReadonlyArray<ReviewInlineComment
       comment.startIndex,
       comment.endIndex,
       comment.rangeLabel,
+      comment.diff,
+      comment.fenceLanguage,
       comment.text,
     ]),
   );
@@ -487,8 +497,7 @@ function prepareFileRows(file: ReviewRenderableFile): PreparedNativeReviewFileRo
   const prepared: PreparedNativeReviewFileRows = {
     fileId: file.id,
     filePath: file.path,
-    lineCount: lineRows.length,
-    truncated: sourceRows !== file.rows,
+    lines: lineRows,
     // Pair source lines before inserting comments so comment rows cannot affect matching.
     rows: addNativeWordDiffRanges(rows, lineRows),
     commentTargetsByRowId,
@@ -514,8 +523,9 @@ function insertFileComments(
 
   const commentsByEndIndex = new Map<number, ReviewInlineComment[]>();
   for (const comment of comments) {
-    if (file.truncated && comment.startIndex >= file.lineCount) continue;
-    const endIndex = Math.min(comment.endIndex, file.lineCount - 1);
+    const anchor = findReviewCommentRange(file.lines, comment) ?? comment;
+    if (anchor.startIndex >= file.lines.length) continue;
+    const endIndex = Math.min(anchor.endIndex, file.lines.length - 1);
     if (endIndex < 0) continue;
     const existing = commentsByEndIndex.get(endIndex);
     if (existing) {

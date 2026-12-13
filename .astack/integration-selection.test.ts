@@ -49,14 +49,22 @@ describe("excluded upstream selection", () => {
     expect(editor).not.toMatch(/\bonDragEvent\b|\bdropImages\b|\brequestDragAndDropPermissions\b/u);
   });
 
+  it("[control:int-selection-shipped] retains the shipped provider, icon, theme tools and source control sign-in", () => {
+    for (const path of [
+      "packages/provider-kiro/package.json",
+      "apps/mobile/assets/context-chip-icons/provider-kiro.png",
+      "apps/server/src/mcp/toolkits/theme/handlers.ts",
+      "packages/source-control-github/src/server/GitHubAppSignIn.ts",
+    ]) {
+      expect(NodeFS.statSync(NodePath.join(root, path)).isFile(), path).toBe(true);
+    }
+  });
+
   it("[control:int-selection-deferred-r4] keeps excluded upstream integrations out", () => {
     for (const path of [
       "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
       "apps/web/src/components/mcp/mcpGate.ts",
-      "packages/provider-kiro",
-      "apps/mobile/assets/context-chip-icons/provider-kiro.png",
       "scripts/install.ps1",
-      "apps/server/src/mcp/toolkits/theme",
     ]) {
       expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
     }
@@ -72,6 +80,9 @@ describe("excluded upstream selection", () => {
     ).toEqual([{ path: "apps/web/package.json", id: "posthog" }]);
 
     expect(runGate("tracking-check.mjs")).toBe("tracking-check: clean\n");
+  });
+
+  it("[control:int-selection-branding] checks the selected tree for upstream identifiers", () => {
     expect(runGate("cocode-rename-check.mjs")).toBe("cocode-rename-check: clean\n");
   });
 
@@ -97,7 +108,6 @@ describe("excluded upstream selection", () => {
       "infra/relay/src/mobileTelemetry",
       "packages/shared/src/terminalLabelsCopy.ts",
       "packages/shared/src/threadLinksCopy.ts",
-      "packages/source-control-github/src/server/GitHubAppSignIn.ts",
     ]) {
       expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
     }

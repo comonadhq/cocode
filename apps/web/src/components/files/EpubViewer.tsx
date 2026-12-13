@@ -24,6 +24,7 @@ import { epubSource, prepareEpubDocument } from "./epubSource";
 import { EpubNarration } from "./EpubNarration";
 import { EpubMediaDialog } from "./EpubMediaDialog";
 import { Button } from "~/components/ui/button";
+import { hasRightToLeftLetter, textDirection } from "~/textDirection";
 import { previewFailureText } from "./previewFailureMessages";
 
 type Book = Extract<OfficeWorkerResult, { type: "epub" }>;
@@ -77,6 +78,10 @@ function ReadingFrame(props: {
   }, [anchor]);
   const darkPage = resolvedTheme === "dark" && !props.page.styles?.length && !fixed;
   const srcDoc = epubSource(props.page, darkPage);
+  const mediaTitle = (item: HTMLMediaElement) =>
+    item.title.trim() ||
+    item.getAttribute("aria-label")?.trim() ||
+    (item.localName === "video" ? gt("Video preview") : gt("Audio preview"));
   return (
     <>
       {props.page.narration?.length && !openMedia ? (
@@ -95,14 +100,18 @@ function ReadingFrame(props: {
                 setOpenMedia(item);
               }}
             >
-              {item.title ||
-                item.getAttribute("aria-label") ||
-                (item.localName === "video" ? gt("Video preview") : gt("Audio preview"))}
+              {mediaTitle(item)}
             </Button>
           ))}
         </div>
       ) : null}
-      {openMedia ? <EpubMediaDialog media={openMedia} onClose={() => setOpenMedia(null)} /> : null}
+      {openMedia ? (
+        <EpubMediaDialog
+          title={mediaTitle(openMedia)}
+          media={openMedia}
+          onClose={() => setOpenMedia(null)}
+        />
+      ) : null}
       <div ref={container} className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both">
         <div
           className={fixed ? "mx-auto" : "size-full"}
@@ -195,9 +204,9 @@ export default function EpubViewer(props: {
       named.has(i) ? [] : [{ index: i, title: chapterLabel(i) }],
     ),
   ].sort((a, b) => a.index - b.index);
-  const selected = options.findIndex(
-    (option) => option.index === index && option.anchor === anchor,
-  );
+  const exact = options.findIndex((option) => option.index === index && option.anchor === anchor);
+  const selected = exact < 0 ? options.findIndex((option) => option.index === index) : exact;
+  const title = options[selected]?.title ?? chapterLabel(index);
   const previous = props.book.chapters.findLastIndex((chapter, i) => i < index && chapter.linear);
   const next = props.book.chapters.findIndex((chapter, i) => i > index && chapter.linear);
   return (
@@ -229,7 +238,9 @@ export default function EpubViewer(props: {
                 aria-label={gt("Chapter", { $context: "noun, book chapter picker" })}
                 size="xs"
               >
-                <SelectValue>{options[selected]?.title ?? chapterLabel(index)}</SelectValue>
+                <SelectValue dir={hasRightToLeftLetter(title) ? textDirection(title) : undefined}>
+                  {title}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 {options.map((option, i) => (

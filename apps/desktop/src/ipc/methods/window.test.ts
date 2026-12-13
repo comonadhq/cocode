@@ -152,14 +152,32 @@ describe("getLocalEnvironmentBootstraps", () => {
 });
 
 describe("readMedia", () => {
-  it.effect("reads http(s) media only for the main window", () =>
+  it.effect("[control:sync-fix-53719] reads http(s) media only for the main window", () =>
     Effect.gen(function* () {
+      let cancelled = false;
+      let pulls = 0;
       const mib = new Uint8Array(1024 * 1024);
       const main = new Electron.BrowserWindow();
       const fetch = vi
         .spyOn(main.webContents.session, "fetch")
         .mockImplementation(async (input) => {
           const url = String(input);
+          if (url.endsWith("/larger.mp4")) {
+            return new Response(
+              new ReadableStream<Uint8Array>({
+                pull(controller) {
+                  if (++pulls === 1) controller.enqueue(new Uint8Array([1]));
+                  else controller.close();
+                },
+                cancel() {
+                  cancelled = true;
+                },
+              }),
+              { headers: { "content-length": String(1024 * 1024 * 1024) } },
+            );
+          }
+          if (url.endsWith("/decoded.png"))
+            return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-length": "1" } });
           if (url.endsWith("/missing.png")) return new Response("Not Found", { status: 404 });
           if (url.endsWith("/small.png")) return new Response(new Uint8Array([1, 2]));
           let sent = 0;
@@ -190,6 +208,19 @@ describe("readMedia", () => {
         mimeType: "text/plain;charset=UTF-8",
         data: new Uint8Array(),
       });
+      assert.deepEqual(yield* read("https://example.com/decoded.png", 1), {
+        status: 200,
+        mimeType: "",
+        data: Buffer.from([1, 2, 3]),
+      });
+      assert.deepEqual(yield* read("https://example.com/larger.mp4", 1), {
+        status: 413,
+        mimeType: "",
+        data: new Uint8Array(),
+      });
+      assert.isTrue(cancelled);
+      assert.isAtMost(pulls, 1);
+      assert.isTrue(fetch.mock.calls.at(-1)?.[1]?.signal?.aborted);
       assert.deepEqual(yield* read("https://example.com/huge.mp4", 1), {
         status: 413,
         mimeType: "",

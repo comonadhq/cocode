@@ -146,8 +146,10 @@ it("opens a subagent from the Agents sheet without replacing the parent thread",
 it.each([
   { inspectorSupported: true, fromAgents: false },
   { inspectorSupported: false, fromAgents: false },
+  { inspectorSupported: true, fromAgents: true },
+  { inspectorSupported: false, fromAgents: true },
 ])(
-  "opens a linked environment's thread in the inspector where there is one ($inspectorSupported, from Agents $fromAgents)",
+  "[control:sync-panel-ios] opens a linked environment's thread in the inspector where there is one ($inspectorSupported, from Agents $fromAgents)",
   ({ inspectorSupported, fromAgents }) => {
     using screen = setup(fromAgents, false, inspectorSupported);
     const thread = {
@@ -158,6 +160,7 @@ it.each([
     screen.openLinkedRead(thread, linked, "Fix the build", {
       source: screen.source,
       replace: fromAgents,
+      fromAgents,
     });
     if (inspectorSupported) {
       // Beside the parent, like a subagent or a side chat; the Agents sheet gives way.
@@ -167,6 +170,7 @@ it.each([
         params: {
           inspector: {
             type: "linkedThread",
+            ...(fromAgents ? { fromAgents: true } : {}),
             ...thread,
             linked: { ...linked, title: "Fix the build" },
           },

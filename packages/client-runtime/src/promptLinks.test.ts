@@ -19,11 +19,23 @@ const github = (path: string) => ({
   url: `https://github.com/${path}`,
 });
 
+const forgejoMounted = {
+  host: "forgejo.example.com",
+  path: "a/b/src/branch/owner/repo",
+  url: "https://forgejo.example.com/a/b/src/branch/owner/repo",
+};
+
+const tanstack = {
+  host: "source.tanstack.com",
+  path: "@TanStack/router",
+  url: "https://source.tanstack.com/@TanStack/router",
+};
+
 describe("parseNewThreadLink", () => {
   const parse = (params: Record<string, string>) =>
     parseNewThreadLink(new URLSearchParams(params).toString());
 
-  it("reads a repository by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-link-51652] [control:sync-fix-50999] [control:sync-fix-52308-repo] [control:sync-fix-52281] reads a repository by GitHub short form or by any known host's URL", () => {
     expect(
       parseNewThreadLink(
         "?prompt=Rate+me&repo=https://github.com/octo/example.git&provider=Codex&model=gpt-5",
@@ -38,7 +50,25 @@ describe("parseNewThreadLink", () => {
         model: "gpt-5",
       },
     });
+    const cursor = {
+      host: "origin.cursor.com",
+      path: "acme/app",
+      url: "https://origin.cursor.com/acme/app",
+    };
     for (const [repo, repository] of [
+      ["https://cursor.com/codebase/acme/app", cursor],
+      ["https://cursor.com/codebase/acme/app/tree/main", cursor],
+      ["https://cursor.com/codebase/acme/app/pull/42", cursor],
+      ["https://cursor.com/codebase/acme/app/commit/0123456", cursor],
+      [
+        "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
+        cursor,
+      ],
+      ["https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1", forgejoMounted],
+      [
+        "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
+        forgejoMounted,
+      ],
       ["octocat/Hello-World", github("octocat/Hello-World")],
       ["http://github.com/octocat/Hello-World", github("octocat/Hello-World")],
       ["https://www.github.com/octocat/Hello-World", github("octocat/Hello-World")],
@@ -90,13 +120,18 @@ describe("parseNewThreadLink", () => {
           url: "https://gitlab.com/group/sub/project",
         },
       ],
+      ["https://source.tanstack.com/@TanStack/router", tanstack],
+      [
+        "https://git.cafe/owner/repo",
+        { host: "git.cafe", path: "owner/repo", url: "https://git.cafe/owner/repo" },
+      ],
     ] as const) {
       const link = parse({ prompt: "x", repo });
       expect(link.ok && link.value.kind === "new" && link.value.repository).toEqual(repository);
     }
   });
 
-  it("reads a pull request by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-fix-52308] reads a pull request by GitHub short form or by any known host's URL", () => {
     const cocode = { repository: github("octo/example"), number: 42 };
     for (const [pr, pullRequest] of [
       ["octo/example/42", cocode],
@@ -113,10 +148,19 @@ describe("parseNewThreadLink", () => {
           number: 7,
         },
       ],
+      ["https://source.tanstack.com/TanStack/router/pull/42", { repository: tanstack, number: 42 }],
+      [
+        "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
+        { repository: forgejoMounted, number: 1 },
+      ],
     ] as const) {
+      const route =
+        { "bitbucket.org": "pull-requests", "forgejo.example.com": "pulls" }[
+          pullRequest.repository.host
+        ] ?? "pull";
       const expected = {
         ...pullRequest,
-        url: `${pullRequest.repository.url}/${pullRequest.repository.host === "github.com" ? "pull" : "pull-requests"}/${pullRequest.number}`,
+        url: `${pullRequest.repository.url}/${route}/${pullRequest.number}`,
       };
       expect(parse({ pr })).toEqual({
         ok: true,
@@ -125,7 +169,7 @@ describe("parseNewThreadLink", () => {
     }
   });
 
-  it("refuses repositories and pull requests it cannot read", () => {
+  it("[control:sync-link-52973] refuses repositories and pull requests it cannot read", () => {
     for (const repo of ["../etc", "https://example.test/a/b", "file:///etc/passwd", "a"]) {
       expect(parse({ prompt: "x", repo }).ok).toBe(false);
     }
@@ -135,6 +179,10 @@ describe("parseNewThreadLink", () => {
       "https://gitlab.com/group/project/-/issues/9",
       "https://github.com/a/b/c",
       "https://bitbucket.org/ws/web/downloads",
+      "https://source.tanstack.com/@TanStack/router/settings",
+      "https://git.cafe/owner/repo/settings",
+      "https://git.cafe/owner/repo/commit/0123456",
+      "https://source.tanstack.com/@TanStack/router.private",
       "https://bitbucket.example.test/projects/PROJ/repos/web/browse",
       "https://bitbucket.example.test/scm/proj/web.git",
     ]) {
@@ -213,6 +261,38 @@ describe("findPromptLinkPullRequestThread", () => {
       { repository: github("acme/web"), number: 7, url: "https://github.com/acme/web/pull/7" },
     );
     expect(found?.id).toBe("parent");
+  });
+
+  it("[control:sync-fix-53150] matches a pull request on a non-default port only to links on that port", () => {
+    const thread = (id: string, updatedAt: string, origin: string) => ({
+      id,
+      updatedAt,
+      pullRequests: [
+        {
+          host: "forgejo.example.com",
+          repository: "owner/repo",
+          number: 1,
+          url: `${origin}/owner/repo/pulls/1`,
+          source: "manual",
+          linkedAt: "2026-01-01T00:00:00.000Z",
+          snapshot: null,
+          stack: null,
+        } satisfies ThreadPullRequestLink,
+      ],
+    });
+    const parsed = parseNewThreadLink(
+      new URLSearchParams({ pr: "https://forgejo.example.com:3000/owner/repo/pulls/1" }).toString(),
+    );
+    if (!parsed.ok || parsed.value.kind !== "pull-request") throw new Error("unparsed link");
+    const found = findPromptLinkPullRequestThread(
+      [
+        thread("port-3000", "2026-01-01T00:00:00.000Z", "https://forgejo.example.com:3000"),
+        thread("port-3001", "2026-01-02T00:00:00.000Z", "https://forgejo.example.com:3001"),
+        thread("default-port", "2026-01-03T00:00:00.000Z", "https://forgejo.example.com"),
+      ],
+      parsed.value.pullRequest,
+    );
+    expect(found?.id).toBe("port-3000");
   });
 });
 

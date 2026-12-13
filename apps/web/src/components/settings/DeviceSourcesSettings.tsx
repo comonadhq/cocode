@@ -31,12 +31,14 @@ import { toastManager } from "../ui/toast";
 import { incompleteListings } from "../device/DeviceSetup";
 import { DeviceHostEditor } from "./DeviceHostEditor";
 import {
+  deviceHostRemoved,
   updateDeviceHosts,
   groupDeviceHosts,
   type DeviceHostGroup,
 } from "./deviceHostsSettings.logic";
 import { EasDeviceHostEditor } from "./EasDeviceHostEditor";
 import {
+  easDeviceHostRemoved,
   easSessionLimits,
   newEasDeviceHost,
   updateEasDeviceHosts,
@@ -218,7 +220,7 @@ export function DeviceSourcesSettings(props: {
   const saveSsh = async (
     host: SshDeviceHostConfig,
     remove: boolean,
-    original = host,
+    original?: SshDeviceHostConfig,
     only?: ReadonlySet<EnvironmentId>,
   ) => {
     try {
@@ -444,7 +446,7 @@ export function DeviceSourcesSettings(props: {
       actions: rowActions(
         () =>
           setEditing({ kind: "ssh", host, original: host, ...(grouped ? {} : { only: holders }) }),
-        () => void saveSsh(host, true, host, holders),
+        () => void saveSsh(host, true, undefined, holders),
         <MenuItem onClick={() => void testSsh(group)}>Test connection</MenuItem>,
       ),
     });
@@ -585,9 +587,20 @@ export function DeviceSourcesSettings(props: {
           key={editing.host.id}
           host={editing.host}
           isNew={editing.original === null}
+          removed={
+            editing.original !== null &&
+            deviceHostRemoved(
+              members.flatMap((member) =>
+                member.settings && (!editing.only || editing.only.has(member.environmentId))
+                  ? [member.settings.deviceHosts ?? []]
+                  : [],
+              ),
+              editing.original,
+            )
+          }
           targets={targets}
           busy={busy}
-          onSave={(host) => void saveSsh(host, false, editing.original ?? host, editing.only)}
+          onSave={(host) => void saveSsh(host, false, editing.original ?? undefined, editing.only)}
           onClose={() => setEditing(null)}
         />
       ) : editing?.kind === "eas" ? (
@@ -596,6 +609,15 @@ export function DeviceSourcesSettings(props: {
           environmentId={editing.environmentId}
           host={editing.host}
           isNew={editing.isNew}
+          removed={
+            !editing.isNew &&
+            easDeviceHostRemoved(
+              members.flatMap((member) =>
+                member.settings ? [member.settings.easDeviceHosts ?? []] : [],
+              ),
+              editing.host.id,
+            )
+          }
           busy={busy}
           onSave={(host) => void saveEas(host, false, editing.isNew ? undefined : editing.host)}
           onClose={() => setEditing(null)}
@@ -666,7 +688,7 @@ function PlatformIcon(props: {
             type="button"
             aria-label={`${props.row.title}: ${props.label} ${available ? "available" : "not available"}`}
             className={cn(
-              "relative grid size-6 shrink-0 place-items-center rounded-md outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "relative grid size-6 shrink-0 place-items-center rounded-md focus-visible:outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               available ? "text-foreground" : "text-muted-foreground/45",
             )}
           />

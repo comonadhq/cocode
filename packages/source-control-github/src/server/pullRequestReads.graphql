@@ -137,6 +137,12 @@ query PullRequestCore(
           }
         }
       }
+      isInMergeQueue
+      mergeQueueEntry {
+        id
+        state
+        position
+      }
       viewerCanUpdate
       viewerDidAuthor
       viewerCanUpdateBranch
@@ -634,10 +640,16 @@ query PullRequestMergeMessage(
 # What `gh pr merge` and `gh pr update-branch` read before they act.
 query PullRequestActionState($owner: String!, $name: String!, $number: Int!, $headRef: String!) {
   repository(owner: $owner, name: $name) {
+    autoMergeAllowed
+    viewerPermission
     pullRequest(number: $number) {
       id
       headRefOid
       isMergeQueueEnabled
+      isInMergeQueue
+      mergeQueueEntry {
+        id
+      }
       mergeStateStatus
       baseRef {
         compare(headRef: $headRef) {

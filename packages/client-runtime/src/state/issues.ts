@@ -12,7 +12,7 @@ import {
   type IssueListResult,
   type IssueMemoryDraftInput,
   type IssueRef,
-  IssueScopeRef,
+  IssueCandidatesInput,
 } from "@cocode/contracts";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -26,9 +26,9 @@ import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
-  createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentQueryAtomFamily,
 } from "./runtime.ts";
+import { createLinkedThreadRefreshesAtomFamily } from "./pullRequests.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
@@ -264,10 +264,7 @@ export function createIssueEnvironmentAtoms<R, E>(
     { environmentId, input }: { readonly environmentId: EnvironmentId; readonly input: IssueRef },
     registry: AtomRegistry.AtomRegistry,
   ) => Effect.sync(() => registry.refresh(detail({ environmentId, input: detailRef(input) })));
-  const linkedThreadSignals = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-    label: "environment-data:issues:linked-thread-refreshes",
-    tag: WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes,
-  });
+  const linkedThreadSignals = createLinkedThreadRefreshesAtomFamily(runtime);
   type ListRequest = ReturnType<typeof request<typeof WS_METHODS.issuesList>>;
   const listQuery = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:issues:list",
@@ -299,7 +296,7 @@ export function createIssueEnvironmentAtoms<R, E>(
       label: "environment-data:issues:linked-threads",
       tag: WS_METHODS.issuesLinkedThreads,
       staleTimeMs: 0,
-      refreshTrigger: ({ environmentId }) => linkedThreadSignals({ environmentId, input: {} }),
+      refreshTrigger: ({ environmentId }) => linkedThreadSignals(environmentId),
     }),
     list,
     refreshList(
@@ -503,7 +500,7 @@ export function createMergedIssueListAtoms<E>(
 
 const IssueCandidatesTargetSchema = Schema.Struct({
   environmentId: EnvironmentId,
-  input: IssueScopeRef,
+  input: IssueCandidatesInput,
 });
 export type IssueCandidatesTarget = typeof IssueCandidatesTargetSchema.Type;
 const decodeIssueCandidatesTargets = Schema.decodeUnknownSync(
@@ -517,6 +514,7 @@ export interface MergedIssueCandidates {
   readonly error: string | null;
   readonly isPending: boolean;
   readonly truncated: boolean;
+  readonly assigneeSearch: ReadonlyArray<IssueCandidatesTarget>;
 }
 
 const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
@@ -525,6 +523,7 @@ const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
   error: null,
   isPending: false,
   truncated: false,
+  assigneeSearch: [],
 };
 
 /** Fans out like the merged listing: a scope that fails leaves the others' answers in place. */
@@ -543,6 +542,7 @@ export function createMergedIssueCandidatesAtoms<E>(
       let error: string | null = null;
       let isPending = false;
       let truncated = false;
+      const assigneeSearch: Array<IssueCandidatesTarget> = [];
       for (const target of targets) {
         const result = get(candidates(target));
         isPending ||= result.waiting;
@@ -550,6 +550,7 @@ export function createMergedIssueCandidatesAtoms<E>(
         const value = Option.getOrNull(AsyncResult.value(result));
         if (value === null) continue;
         truncated ||= value.truncated;
+        if (value.assigneeSearch === true) assigneeSearch.push(target);
         for (const label of value.labels)
           if (!labels.has(label.name)) labels.set(label.name, label);
         for (const actor of value.assignees)
@@ -561,6 +562,7 @@ export function createMergedIssueCandidatesAtoms<E>(
         error,
         isPending,
         truncated,
+        assigneeSearch,
       };
     }).pipe(Atom.withLabel(`issues:candidates:${key}`));
   });

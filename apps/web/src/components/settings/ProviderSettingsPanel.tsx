@@ -58,7 +58,7 @@ import {
   type EnvironmentPresentation,
 } from "../../state/environments";
 import {
-  EMPTY_SERVER_PROVIDERS,
+  providerLastCheckedAtAtom,
   providersIgnoringCheckedAtAtom,
   serverEnvironment,
 } from "../../state/server";
@@ -123,6 +123,7 @@ import {
   buildProviderEnvironmentOptions,
   buildProviderInstanceOverridePatch,
   classifyProviderEnvironmentAccess,
+  compareProviderEnvironmentBaseOrder,
   isProviderSettingsEnvironmentAvailable,
   type ProviderEnvironmentAccess,
   type ProviderOperateAccess,
@@ -176,15 +177,7 @@ function configuredBinaryPath(config: unknown): string {
 
 // Subscribe only in the label because every status push restamps all providers' checkedAt.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
-  const serverProviders =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const lastCheckedAt =
-    serverProviders.length > 0
-      ? serverProviders.reduce(
-          (latest, provider) => (provider.checkedAt > latest ? provider.checkedAt : latest),
-          serverProviders[0]!.checkedAt,
-        )
-      : null;
+  const lastCheckedAt = useAtomValue(providerLastCheckedAtAtom(environmentId));
   const lastCheckedRelative = useRelativeTimeState(lastCheckedAt);
 
   if (lastCheckedRelative.status === "missing") {
@@ -347,12 +340,16 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
       connectionPhase: selectedEnvironment.connection.phase,
       hasServerConfig: selectedEnvironment.serverConfig !== null,
     });
-  const searchableEnvironmentId = options.find((environment) =>
-    isProviderSettingsEnvironmentAvailable({
-      connectionPhase: environment.connection.phase,
-      hasServerConfig: environment.serverConfig !== null,
-    }),
-  )?.environmentId;
+  const searchableEnvironmentId = options
+    .filter((environment) =>
+      isProviderSettingsEnvironmentAvailable({
+        connectionPhase: environment.connection.phase,
+        hasServerConfig: environment.serverConfig !== null,
+      }),
+    )
+    .toSorted((left, right) =>
+      compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId),
+    )[0]?.environmentId;
   let searchRedirectEnvironmentId: EnvironmentId | undefined;
   {
     if (
@@ -722,12 +719,6 @@ export function EnvironmentProviderSettings({
     instancesByDriver.set(driver, list);
   }
 
-  const defaultSlotIdsBySource = new Set<string>(
-    visibleProviderSettings.map((providerSettings) =>
-      String(defaultInstanceIdForDriver(providerSettings.provider)),
-    ),
-  );
-
   const rows: InstanceRow[] = [];
   const visibleDriverKinds = new Set<ProviderDriverKind>(
     visibleProviderSettings.map((providerSettings) => providerSettings.provider),
@@ -737,10 +728,13 @@ export function EnvironmentProviderSettings({
     const driver = providerSettings.provider;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     const explicitInstance = settings.providerInstances?.[defaultInstanceId];
+    const slotTakenByOtherDriver =
+      explicitInstance !== undefined && explicitInstance.driver !== driver;
     const isDirty = explicitInstance !== undefined;
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
     if (
       hasDefaultSlot &&
+      !slotTakenByOtherDriver &&
       (driver === "codex" ||
         driver === "claudeAgent" ||
         isDirty ||
@@ -772,7 +766,7 @@ export function EnvironmentProviderSettings({
         instanceId: id,
         explicitInstance: instance,
         driver: instance.driver,
-        isDefault: defaultSlotIdsBySource.has(String(id)),
+        isDefault: false,
       });
     }
   }
@@ -1160,7 +1154,9 @@ export function EnvironmentProviderSettings({
                   )
                 }
               />
-              <span className="text-xs text-muted-foreground">seconds</span>
+              <span className="text-xs text-muted-foreground">
+                {providerHealthRefreshIntervalSeconds === 1 ? "second" : "seconds"}
+              </span>
             </div>
           }
         />
@@ -1336,6 +1332,8 @@ function ProviderInstanceRow({
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+            displayName={driverOption?.label ?? "Antigravity"}
+            managedRuntime
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection
@@ -1358,6 +1356,17 @@ function ProviderInstanceRow({
                 },
               })
             }
+          />
+        ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
+          <ProviderSetupSection
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            provider={liveProvider}
+            enabled={resolveProviderInstanceEnabled(instance)}
+            readOnly={readOnly}
+            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+            displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
           />
         ) : mode === "editor" &&
           !readOnly &&

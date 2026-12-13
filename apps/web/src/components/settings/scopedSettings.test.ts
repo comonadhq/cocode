@@ -17,6 +17,8 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
   applyPendingScopedWrites,
   createScopedSettingsWriter,
+  listProjectOverrides,
+  planProjectOverridesClear,
   persistScopedSettingsPatch,
   planScopedSettingsClear,
   planScopedSettingsPatch,
@@ -450,6 +452,53 @@ describe("scoped settings writes", () => {
     ).toEqual({ projectSettingsOverrides: { [projectId]: null } });
   });
 
+  it("[control:sync-writing-52401] resets templates and writing instructions independently in the project and environment views", () => {
+    const defaults = DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle;
+    const custom = {
+      mode: "custom",
+      customInstructions: "Keep it short.",
+      followChangeRequestTemplates: false,
+    } satisfies ServerSettings["sourceControlWritingStyle"];
+    const withStyle = (sourceControlWritingStyle: ServerSettings["sourceControlWritingStyle"]) =>
+      environment("Server", {
+        settings: { projectSettingsOverrides: { [projectId]: { sourceControlWritingStyle } } },
+      });
+    const customized = withStyle(custom);
+    const keys = ["sourceControlWritingStyle"] as const;
+    const entries = [{ environmentId: server.environmentId, projectId }];
+    for (const [section, retained] of [
+      ["templates", { ...custom, followChangeRequestTemplates: true }],
+      ["instructions", { ...defaults, followChangeRequestTemplates: false }],
+    ] as const) {
+      const expected = {
+        projectSettingsOverrides: { [projectId]: { sourceControlWritingStyle: retained } },
+      };
+      expect(
+        planScopedSettingsClear(checkout, [customized], keys, section).serverWrites[0]?.patch,
+      ).toEqual(expected);
+      expect(
+        planProjectOverridesClear([customized], entries, keys, section).serverWrites[0]?.patch,
+      ).toEqual(expected);
+      expect(listProjectOverrides([customized], keys, section)).toEqual(entries);
+      expect(listProjectOverrides([withStyle(retained)], keys, section)).toEqual([]);
+    }
+    expect(
+      planScopedSettingsClear(
+        checkout,
+        [
+          withStyle({
+            ...defaults,
+            followChangeRequestTemplates: false,
+          }),
+        ],
+        keys,
+        "templates",
+      ).serverWrites[0]?.patch,
+    ).toEqual({
+      projectSettingsOverrides: { [projectId]: null },
+    });
+  });
+
   it("never substitutes an environment-default write for an invalid scope", () => {
     const scope = resolveSettingsScope({ machine: "removed" }, [group], environments);
     const plan = planScopedSettingsPatch(scope, environments, { enableAgentBrowserAccess: false });
@@ -508,6 +557,17 @@ describe("scoped settings writes", () => {
       return { persistServer, stored: () => stored };
     };
 
+    const projectEditor = (host: ReturnType<typeof saving>, read: () => ServerSettings) => {
+      const write = createScopedSettingsWriter(read);
+      return (patch: ServerSettingsPatch) =>
+        write(
+          [environment("Server", { settings: read() })],
+          (current) => planScopedSettingsPatch(checkout, current, patch),
+          host.persistServer,
+          vi.fn(),
+        );
+    };
+
     // regression: #18426 rapid project saves rebuilt overrides from a copy that trailed them
     it("keeps every edit and reset while the client's copy trails its saves", async () => {
       let copy: ServerSettings = {
@@ -547,14 +607,7 @@ describe("scoped settings writes", () => {
       async (push) => {
         let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
         const host = saving(copy);
-        const write = createScopedSettingsWriter(() => copy);
-        const edit = (patch: ServerSettingsPatch) =>
-          write(
-            [environment("Server", { settings: copy })],
-            (current) => planScopedSettingsPatch(checkout, current, patch),
-            host.persistServer,
-            vi.fn(),
-          );
+        const edit = projectEditor(host, () => copy);
         await edit({ defaultAutoPull: true });
         const previous = host.stored();
         const persist = requirePresent(host.persistServer.getMockImplementation());
@@ -590,17 +643,70 @@ describe("scoped settings writes", () => {
       },
     );
 
+    it.each(["before a save", "during a save", "before a failed save"] as const)(
+      "[control:sync-fix-49923] keeps restored cleanup when the first push arrives %s",
+      async (arrival) => {
+        let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
+        const host = saving(copy);
+        const edit = projectEditor(host, () => copy);
+        await edit({ worktreeCleanup: { mode: "off" } });
+        const first = host.stored();
+        const restored = requirePresent(first.projectSettingsOverrides[projectId]);
+        if (arrival === "before a save") {
+          copy = first;
+        } else if (arrival === "during a save") {
+          const persist = requirePresent(host.persistServer.getMockImplementation());
+          host.persistServer.mockImplementationOnce((request) => {
+            copy = first;
+            return persist(request);
+          });
+        }
+        await edit({ worktreeCleanup: { mode: "custom", rules: { worktreeOnDelete: true } } });
+        if (arrival === "before a failed save") {
+          copy = first;
+          host.persistServer.mockRejectedValueOnce(new Error("Disconnected"));
+          expect(
+            (await edit({ defaultThreadEnvMode: "worktree" })).failedEnvironments,
+          ).toMatchObject([{ message: "Disconnected" }]);
+        }
+        await host.persistServer({
+          input: { patch: { projectSettingsOverrides: { [projectId]: restored } } },
+        });
+        copy = host.stored();
+        await edit({ defaultThreadEnvMode: "worktree" });
+        expect(host.stored().projectSettingsOverrides[projectId]).toEqual({
+          worktreeCleanup: { mode: "off" },
+          defaultThreadEnvMode: "worktree",
+        });
+      },
+    );
+
+    it("keeps later saves when a repeated response first comes back", async () => {
+      let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
+      const host = saving(copy);
+      const edit = projectEditor(host, () => copy);
+      await edit({ defaultAutoPull: true });
+      const first = host.stored();
+      await edit({ defaultAutoPull: false });
+      const second = host.stored();
+      await edit({ defaultAutoPull: true });
+      copy = first;
+      await edit({ removeAgentCreditsOnMerge: true });
+      await edit({ enableAgentBrowserAccess: true });
+      copy = second;
+      await edit({ defaultThreadEnvMode: "worktree" });
+      expect(host.stored().projectSettingsOverrides[projectId]).toEqual({
+        defaultAutoPull: true,
+        removeAgentCreditsOnMerge: true,
+        enableAgentBrowserAccess: true,
+        defaultThreadEnvMode: "worktree",
+      });
+    });
+
     it("plans from a copy that changed after the last save, and saves again after a failure", async () => {
       let copy: ServerSettings = DEFAULT_SERVER_SETTINGS;
       const host = saving(copy);
-      const write = createScopedSettingsWriter(() => copy);
-      const edit = (patch: ServerSettingsPatch) =>
-        write(
-          [environment("Server", { settings: copy })],
-          (current) => planScopedSettingsPatch(checkout, current, patch),
-          host.persistServer,
-          vi.fn(),
-        );
+      const edit = projectEditor(host, () => copy);
       host.persistServer.mockRejectedValueOnce(new Error("Disconnected"));
       expect((await edit({ defaultAutoPull: true })).failedEnvironments).toMatchObject([
         { message: "Disconnected" },
@@ -623,6 +729,34 @@ describe("scoped settings writes", () => {
 });
 
 describe("scoped settings mixed values", () => {
+  it("[control:sync-fix-52147] shows earlier queued checkout edits until their save fails", () => {
+    const queued = (patch: ServerSettingsPatch) => {
+      const plan = (targets: Parameters<typeof planScopedSettingsPatch>[1]) =>
+        planScopedSettingsPatch(checkout, targets, patch);
+      return { ...requirePresent(plan([server]).serverWrites[0]), save: {}, plan };
+    };
+    const first = queued({ defaultAutoPull: true });
+    const second = queued({ removeAgentCreditsOnMerge: true });
+    const third = queued({ enableAgentBrowserAccess: true });
+    const writes = [first, second, third];
+    const shown = (pending: readonly PendingScopedWrite[]) =>
+      applyPendingScopedWrites([server], pending)[0]?.serverConfig?.settings
+        .projectSettingsOverrides[projectId];
+    expect(shown(writes)).toEqual({
+      defaultAutoPull: true,
+      removeAgentCreditsOnMerge: true,
+      enableAgentBrowserAccess: true,
+    });
+    const remaining = settlePendingScopedWrites(writes, first, () => server.serverConfig?.settings);
+    expect(shown(remaining)).toEqual({
+      removeAgentCreditsOnMerge: true,
+      enableAgentBrowserAccess: true,
+    });
+    expect(
+      shown(settlePendingScopedWrites(remaining, second, () => server.serverConfig?.settings)),
+    ).toEqual({ enableAgentBrowserAccess: true });
+  });
+
   it("agrees while a save is in flight and follows the environment once it reports back", () => {
     const patch = { defaultRuntimeMode: "auto" as const };
     const saved = environment("Laptop", { settings: patch });

@@ -26,6 +26,7 @@ export const ProjectCloneSnapshot = Schema.Struct({
   projectId: ProjectId,
   remoteUrl: TrimmedNonEmptyString,
   destinationPath: TrimmedNonEmptyString,
+  workspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   repository: Schema.NullOr(SourceControlRepositoryInfo),
   phase: ProjectClonePhase,
   stage: ProjectCloneStage,
@@ -55,6 +56,7 @@ export const ProjectCloneStartInput = Schema.Struct({
   remoteUrl: Schema.optional(TrimmedNonEmptyString),
   destinationPath: TrimmedNonEmptyString,
   protocol: Schema.optional(SourceControlCloneProtocol),
+  subdirectory: Schema.optional(TrimmedNonEmptyString),
 });
 export type ProjectCloneStartInput = typeof ProjectCloneStartInput.Type;
 

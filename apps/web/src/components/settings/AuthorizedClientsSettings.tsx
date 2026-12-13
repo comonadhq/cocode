@@ -1,6 +1,6 @@
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@cocode/shared/authScopeOptions";
 import { Link } from "@tanstack/react-router";
-import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
+import { CheckIcon, PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
 import {
   AuthAccessWriteScope,
@@ -91,7 +91,7 @@ function AccessScopeSummary({
           <button
             type="button"
             aria-label={`${label}: show ${scopeCountLabel}`}
-            className="cursor-help underline decoration-border underline-offset-2 outline-hidden hover:text-foreground focus-visible:text-foreground"
+            className="cursor-help underline decoration-border underline-offset-2 focus-visible:outline-hidden hover:text-foreground focus-visible:text-foreground"
           />
         }
       >
@@ -210,11 +210,13 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     window.isSecureContext &&
     navigator.clipboard?.writeText != null;
 
-  const { copyToClipboard } = useCopyToClipboard<{
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard<{
     value: string;
     kind: "code" | "hosted-link" | "link";
   }>({
-    onCopy: ({ kind }) => {
+    onCopy: ({ kind, value }) => {
+      setCopiedValue(value);
       toastManager.add({
         type: "success",
         title:
@@ -262,6 +264,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   const handleCopyCode = () => {
     if (credential) copyPairingValue(credential, "code");
   };
+  const isCodeCopied = isCopied && copiedValue === credential;
 
   const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt, timestampFormat);
 
@@ -272,6 +275,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     defaultEndpointKey,
   );
   const qrPairingUrl = selectedQrOption?.url ?? shareablePairingUrl;
+  const isLinkCopied = isCopied && copiedValue === qrPairingUrl;
   const canRenderQrForSelection = selectedQrOption?.qrShareable ?? true;
   if (expiresAtMs <= nowMs) {
     return null;
@@ -328,7 +332,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             {!credential ? null : canCopyToClipboard ? (
               shareablePairingUrl ? null : (
                 <Button size="xs" variant="outline" onClick={handleCopyCode}>
-                  Copy code
+                  {isCodeCopied ? <CheckIcon aria-hidden /> : null}
+                  {isCodeCopied ? "Copied" : "Copy code"}
                 </Button>
               )
             ) : (
@@ -379,7 +384,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 </Button>
                 {canCopyToClipboard ? (
                   <Button variant="outline" onClick={handleCopyCode}>
-                    Copy code
+                    {isCodeCopied ? <CheckIcon aria-hidden /> : null}
+                    {isCodeCopied ? "Copied" : "Copy code"}
                   </Button>
                 ) : null}
               </DialogFooter>
@@ -417,9 +423,9 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                       role="radio"
                       aria-checked={isSelected}
                       className={cn(
-                        "flex w-full items-baseline gap-2 rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        "flex w-full items-baseline gap-2 rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:aria-checked:focus-visible:outline-4 forced-colors:aria-checked:focus-visible:outline-double forced-colors:aria-checked:focus-visible:-outline-offset-4",
                         isSelected
-                          ? "border-foreground/60 bg-muted/30"
+                          ? "border-foreground/60 bg-muted/30 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
                           : "border-border/50 hover:bg-muted/20",
                       )}
                       onClick={() => setQrEndpointId(option.id)}
@@ -455,11 +461,13 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 className="shrink-0"
                 onClick={() => copyPairingValue(qrPairingUrl, copyKindForUrl(qrPairingUrl))}
               >
-                Copy link
+                {isLinkCopied ? <CheckIcon aria-hidden /> : null}
+                {isLinkCopied ? "Copied" : "Copy link"}
               </Button>
             </div>
             <Button size="xs" variant="ghost" onClick={handleCopyCode}>
-              Copy code only
+              {isCodeCopied ? <CheckIcon aria-hidden /> : null}
+              {isCodeCopied ? "Copied" : "Copy code only"}
             </Button>
           </div>
           {canRenderQrForSelection ? (
@@ -650,7 +658,8 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <Button
-        size="xs"
+        size="xs-multiline"
+        className="max-w-full"
         variant="outline"
         render={<Link to="/settings/mcp" search={{ machine: environmentId }} />}
       >
@@ -658,7 +667,8 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
         Use in another app (MCP)
       </Button>
       <Button
-        size="xs"
+        size="xs-multiline"
+        className="max-w-full"
         variant="destructive-outline"
         disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
         onClick={() => void onRevokeOtherClients()}
@@ -667,7 +677,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       </Button>
       {pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
-          <Button size="xs" variant="default" disabled>
+          <Button size="xs-multiline" className="max-w-full" variant="default" disabled>
             <PlusIcon className="size-3" />
             Create link
           </Button>
@@ -680,7 +690,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
         {pairingDenial === undefined ? (
           <DialogTrigger
             render={
-              <Button size="xs" variant="default">
+              <Button size="xs-multiline" className="max-w-full" variant="default">
                 <PlusIcon className="size-3" />
                 Create link
               </Button>

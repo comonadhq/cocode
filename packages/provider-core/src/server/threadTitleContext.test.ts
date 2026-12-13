@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ChatAttachmentId } from "@cocode/contracts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@cocode/shared/composerContextReferences";
-import { formatThreadTitleContext } from "./threadTitleContext.ts";
+import { formatThreadTitleContext, type ThreadTitleMessage } from "./threadTitleContext.ts";
 
 describe("thread title context", () => {
   it.each([""])("keeps attachments without bootstrap text (%j)", (prefix) => {
@@ -26,19 +26,55 @@ describe("thread title context", () => {
   });
 
   it("keeps a user's scope change despite long assistant output", () => {
+    const scopeChange = `Focus on pairing expiry instead. Keep remote access working. ${"Spec detail. ".repeat(110)}`;
     const result = formatThreadTitleContext([
       { role: "user", text: "Review QR sharing" },
       { role: "assistant", text: "Old findings. ".repeat(2_000) },
-      { role: "user", text: "Focus on pairing expiry instead. Keep remote access working." },
+      { role: "user", text: scopeChange },
+      { role: "assistant", text: "Plan details. ".repeat(2_000) },
+      { role: "assistant", text: "Review details. ".repeat(2_000) },
       { role: "assistant", text: "Implementation details. ".repeat(2_000) },
+      {
+        role: "user",
+        text: "Delegated task task_1 reached a terminal state.",
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      { role: "user", text: "/compact" },
       { role: "user", text: "Merge it when green." },
     ]);
+    expect(result.message).not.toContain("Delegated task");
+    expect(result.message).not.toContain("/compact");
+    expect(
+      formatThreadTitleContext([
+        {
+          role: "user",
+          text: "Audit the reconnect backoff",
+          createdBy: "agent",
+          creationSource: "provider",
+        },
+      ]).message,
+    ).toBe("USER:\nAudit the reconnect backoff");
     expect(result.message.length).toBeLessThanOrEqual(8_000);
     expect(result.message).toContain("USER:\nReview QR sharing");
-    expect(result.message).toContain(
-      "USER:\nFocus on pairing expiry instead. Keep remote access working.",
-    );
+    expect(result.message).toContain(`USER:\n${scopeChange.trim()}`);
     expect(result.message).toContain("USER:\nMerge it when green.");
     expect(result.message).toContain("ASSISTANT:\nImplementation details.");
+  });
+
+  it("[control:sync-fix-52940] keeps every request of a long run of detailed follow-ups", () => {
+    const requests = Array.from(
+      { length: 16 },
+      (_, index) => `Request ${index}: ${"x".repeat(800)}`,
+    );
+    const result = formatThreadTitleContext([
+      { role: "user", text: "Add a font picker" },
+      ...requests.flatMap<ThreadTitleMessage>((text) => [
+        { role: "user", text },
+        { role: "assistant", text: "Done." },
+      ]),
+    ]);
+    expect(result.message.length).toBeLessThanOrEqual(8_000);
+    for (const index of requests.keys()) expect(result.message).toContain(`Request ${index}:`);
   });
 });

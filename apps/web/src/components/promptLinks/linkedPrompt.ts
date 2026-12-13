@@ -1,7 +1,15 @@
 import type { LinkedPrompt } from "@cocode/shared/promptLinks";
 
-import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
+import { discardComposerDraftContent } from "~/lib/discardComposerDraft";
+import {
+  composerTargetKey,
+  resolveComposerDraftKey,
+  composerDraftHasUserContent,
+  type ComposerThreadTarget,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 
+import { countPreparingComposerImages } from "../chat/preparingComposerImages";
 import { toastManager } from "../ui/toast";
 
 export function warnAboutHiddenCharacters(prompt: LinkedPrompt): void {
@@ -28,8 +36,18 @@ export function placeLinkedPrompt(
       description: ["Read it before you send.", ...notes].join(" "),
     });
   };
-  const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
-  if (existing.trim().length === 0 || existing === prompt.text) {
+  const store = useComposerDraftStore.getState();
+  const draft = store.getComposerDraft(target);
+  const draftKey = resolveComposerDraftKey(store, target);
+  const preparingImages =
+    countPreparingComposerImages(composerTargetKey(target)) +
+    (draftKey === null ? 0 : countPreparingComposerImages(draftKey));
+  const existing = draft?.prompt ?? "";
+  if (
+    (existing.trim().length === 0 || existing === prompt.text) &&
+    preparingImages === 0 &&
+    !composerDraftHasUserContent(draft && { ...draft, prompt: "" })
+  ) {
     place();
     return;
   }
@@ -42,6 +60,7 @@ export function placeLinkedPrompt(
       children: "Replace draft",
       onClick: () => {
         toastManager.close(id);
+        discardComposerDraftContent(target);
         place();
       },
     },

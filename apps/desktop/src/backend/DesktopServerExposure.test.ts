@@ -255,6 +255,40 @@ describe("DesktopServerExposure", () => {
     ),
   );
 
+  it.effect(
+    "[control:sync-desktop-bridge] advertises a br-* host bridge only when no other LAN address exists",
+    () =>
+      withHarness(
+        {
+          "br-3f2a1b4c5d6e": [{ address: "172.18.0.1", family: "IPv4", internal: false }],
+          "br-lan": [{ address: "192.168.10.20", family: "IPv4", internal: false }],
+        },
+        Effect.gen(function* () {
+          const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+          yield* serverExposure.configureFromSettings({ port: 4173 });
+
+          const change = yield* serverExposure.setMode("network-accessible");
+          assert.equal(change.state.advertisedHost, "192.168.10.20");
+        }),
+      ),
+  );
+
+  it.effect("advertises the NIC ahead of an isolated br-* bridge listed first", () =>
+    withHarness(
+      {
+        "br-test": [{ address: "10.99.0.1", family: "IPv4", internal: false }],
+        en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }],
+      },
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+
+        const change = yield* serverExposure.setMode("network-accessible");
+        assert.equal(change.state.advertisedHost, "192.168.1.20");
+      }),
+    ),
+  );
+
   it.effect("advertises the current LAN address after the network changes", () => {
     const networkInterfaces: Record<
       string,
@@ -283,35 +317,42 @@ describe("DesktopServerExposure", () => {
     );
   });
 
-  it.effect("persists tailscale serve preferences atomically and reports no-op updates", () =>
-    withHarness(
-      emptyNetworkInterfaces,
-      Effect.gen(function* () {
-        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
-        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+  it.effect(
+    "[control:sync-fix-49995] retries a repeated Serve enable and leaves disabled settings alone",
+    () =>
+      withHarness(
+        emptyNetworkInterfaces,
+        Effect.gen(function* () {
+          const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
 
-        yield* settings.load;
-        yield* serverExposure.configureFromSettings({ port: 4173 });
+          yield* settings.load;
+          yield* serverExposure.configureFromSettings({ port: 4173 });
 
-        const changed = yield* serverExposure.setTailscaleServeEnabled({
-          enabled: true,
-          port: 8443,
-        });
-        assert.equal(changed.requiresRelaunch, true);
-        assert.equal(changed.state.tailscaleServeEnabled, true);
-        assert.equal(changed.state.tailscaleServePort, 8443);
+          const alreadyOff = yield* serverExposure.setTailscaleServeEnabled({
+            enabled: false,
+          });
+          assert.equal(alreadyOff.requiresRelaunch, false);
 
-        const unchanged = yield* serverExposure.setTailscaleServeEnabled({
-          enabled: true,
-          port: 8443,
-        });
-        assert.equal(unchanged.requiresRelaunch, false);
+          const changed = yield* serverExposure.setTailscaleServeEnabled({
+            enabled: true,
+            port: 8443,
+          });
+          assert.equal(changed.requiresRelaunch, true);
+          assert.equal(changed.state.tailscaleServeEnabled, true);
+          assert.equal(changed.state.tailscaleServePort, 8443);
 
-        const persisted = yield* settings.get;
-        assert.equal(persisted.tailscaleServeEnabled, true);
-        assert.equal(persisted.tailscaleServePort, 8443);
-      }),
-    ),
+          const retried = yield* serverExposure.setTailscaleServeEnabled({
+            enabled: true,
+            port: 8443,
+          });
+          assert.equal(retried.requiresRelaunch, true);
+
+          const persisted = yield* settings.get;
+          assert.equal(persisted.tailscaleServeEnabled, true);
+          assert.equal(persisted.tailscaleServePort, 8443);
+        }),
+      ),
   );
 
   it.effect("keeps Tailscale-only hosts network-accessible", () =>

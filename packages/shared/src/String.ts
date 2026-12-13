@@ -1,3 +1,5 @@
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@cocode/contracts";
+
 // Thai/Lao AM vowels (U+0E33, U+0EB3) are Lo letters with SpacingMark grapheme-break class.
 const EXTENDER = /[\p{M}\p{Grapheme_Extend}\p{Emoji_Modifier}\u0e33\u0eb3]/u;
 const EMOJI_EXTENDER = /[\p{Grapheme_Extend}\p{Emoji_Modifier}]/u;
@@ -57,7 +59,24 @@ export function truncate(text: string, maxLength = 50): string {
   if (characters.length <= maxLength) {
     return trimmed;
   }
+  end = graphemeCutIndex(characters, end);
+  return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
+}
 
+export function graphemePrefix(text: string, maxUnits: number): string {
+  if (text.length <= maxUnits) return text;
+  const characters: string[] = [];
+  let units = 0;
+  for (const character of text) {
+    characters.push(character);
+    units += character.length;
+    if (units > maxUnits) break;
+  }
+  const end = graphemeCutIndex(characters, characters.length - 1);
+  return characters.slice(0, end).join("");
+}
+
+export function graphemeCutIndex(characters: readonly string[], end: number): number {
   // GB9: a joiner always belongs to the character before it.
   while (end > 0 && (EXTENDER.test(characters[end] ?? "") || characters[end] === ZWJ)) {
     end -= 1;
@@ -104,6 +123,12 @@ export function truncate(text: string, maxLength = 50): string {
     }
     end -= pairedIndicators % 2;
   }
+  return end;
+}
 
-  return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
+export function normalizeThreadSearchQuery(query: string): string {
+  const trimmed = query.trim();
+  if (trimmed.length <= THREAD_SEARCH_QUERY_MAX_LENGTH) return trimmed;
+  const prefix = graphemePrefix(trimmed, THREAD_SEARCH_QUERY_MAX_LENGTH);
+  return trimCutPrefix(prefix, trimmed.slice(prefix.length));
 }

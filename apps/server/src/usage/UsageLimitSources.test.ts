@@ -1,3 +1,4 @@
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -574,3 +575,31 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     expect(yield* Fiber.join(stalled)).toBeNull();
   }),
 );
+
+it("[control:sync-fix-48446-watch] watches provider changes only for enabled references", () => {
+  const source = (
+    enabled: boolean,
+    managementKey: string | { provider: SecretProviderId; reference: string },
+  ): typeof DEFAULT_SERVER_SETTINGS => ({
+    ...DEFAULT_SERVER_SETTINGS,
+    usageLimitSources: {
+      [UsageLimitSourceId.make("pool")]: {
+        kind: "http",
+        enabled,
+        url: "https://fixture.test",
+        managementKey,
+      },
+    },
+  });
+  const reference = { provider: SecretProviderId.make("fixture"), reference: "synthetic" };
+  for (const settings of [source(false, reference), source(true, "fixture")]) {
+    expect(UsageLimitSources.watchedUsageLimitSettings(settings)).toEqual({
+      usageLimitSources: settings.usageLimitSources,
+    });
+  }
+  const enabled = source(true, reference);
+  expect(UsageLimitSources.watchedUsageLimitSettings(enabled)).toEqual({
+    usageLimitSources: enabled.usageLimitSources,
+    secretProviders: enabled.secretProviders,
+  });
+});

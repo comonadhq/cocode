@@ -142,36 +142,51 @@ export function resolveChatCanvasModel({
     detailsCardMeasurement.threadRef.threadId === threadRef.threadId
       ? detailsCardMeasurement
       : null;
+  const measuredHeight =
+    detailsCardMeasured?.width === preferredDetailsCard?.width
+      ? detailsCardMeasured?.fullContentHeight
+      : undefined;
   const detailsCard =
-    detailsCardInlineOpen &&
+    threadRef !== null &&
     preferredDetailsCard &&
-    detailsCardMeasured?.width === preferredDetailsCard.width &&
-    detailsCardMeasured.fullContentHeight > 0
+    (measuredHeight === undefined ? detailsCardInlineOpen && preview === null : measuredHeight > 0)
       ? {
           left: preferredDetailsCard.x,
           right: preferredDetailsCard.x + preferredDetailsCard.width,
           bottom:
-            preferredDetailsCard.y +
-            Math.min(detailsCardMeasured.fullContentHeight, preferredDetailsCard.height),
+            preferredDetailsCard.y + Math.min(measuredHeight ?? 0, preferredDetailsCard.height),
         }
       : null;
-  const layout = resolveChatCanvasLayout({
-    container,
-    preview,
-    padding: measurements.padding,
-    maxChatWidth: measurements.maxChatWidth,
-    maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
-    minChatWidth: measurements.minChatWidth,
-    composerHeight: measurements.composerHeight,
-    detailsCard,
-    findBar,
-  });
+  const resolveLayout = (card: typeof detailsCard) =>
+    resolveChatCanvasLayout({
+      container,
+      preview,
+      padding: measurements.padding,
+      maxChatWidth: measurements.maxChatWidth,
+      maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
+      minChatWidth: measurements.minChatWidth,
+      composerHeight: measurements.composerHeight,
+      detailsCard: card,
+      findBar,
+    });
+  const layout = resolveLayout(detailsCardInlineOpen ? detailsCard : null);
+  const openCard =
+    detailsCard ??
+    (threadRef !== null && preferredDetailsCard && measuredHeight === undefined
+      ? {
+          left: preferredDetailsCard.x,
+          right: preferredDetailsCard.x + preferredDetailsCard.width,
+          bottom: preferredDetailsCard.y + preferredDetailsCard.height,
+        }
+      : null);
+  const openLayout =
+    detailsCardInlineOpen || !openCard || !preview ? layout : resolveLayout(openCard);
   const detailsCardPlacement = resolveThreadDetailsCardLayout({
     container,
     narrowestWidth: measurements.narrowestWidth ?? measurements.width,
     lane,
-    frame: layout.frame,
-    overlapsDetailsCard: layout.overlapsDetailsCard,
+    frame: openLayout.frame,
+    overlapsDetailsCard: openLayout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";

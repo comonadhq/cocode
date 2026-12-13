@@ -18,26 +18,36 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   canRemoveRoute,
+  ConnectionOnboarding,
   type ConnectionRoute,
   connectionRouteAddress,
   connectionRouteId,
   connectionRouteLabel,
   connectionRoutes,
   isLearned,
+  isPairedOverConnect,
+  isRelayLearnedRoute,
   pendingRouteOrder,
 } from "@cocode/client-runtime/connection";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@cocode/client-runtime/state/runtime";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { environmentCatalog } from "~/connection/catalog";
+import { pairRouteDirectly } from "~/connection/onboarding";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
-import { usePreparedConnection } from "~/state/session";
+import { useManagedPolicy } from "~/state/managedPolicy";
+import { useEnvironmentSessionState, usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export function EnvironmentRoutesList({
   environment,
@@ -65,10 +75,35 @@ export function EnvironmentRoutesList({
       : null;
   const reorder = useAtomCommand(environmentCatalog.reorderRoutes, "Reorder routes");
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
+  const session = useEnvironmentSessionState(environment.environmentId);
+  const policy = useManagedPolicy(environment.environmentId);
+  const canPair =
+    activeRouteId !== null &&
+    prepared._tag === "Some" &&
+    !session.hasError &&
+    ConnectionOnboarding.directPairingAllowed(session.data, policy) &&
+    ConnectionOnboarding.canPairDirectly(byId.get(activeRouteId), prepared.value);
+  const pairDirectly = useAtomCommand(pairRouteDirectly, { reportFailure: false });
+  const [pairingRouteId, setPairingRouteId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  const pairRoute = async (routeId: string) => {
+    setPairingRouteId(routeId);
+    const result = await pairDirectly({ environmentId: environment.environmentId, routeId });
+    setPairingRouteId(null);
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt("Could not pair directly"),
+        description: error instanceof Error ? error.message : undefined,
+      }),
+    );
+  };
 
   const confirmRemove = async (route: ConnectionRoute, label: string) => {
     const address = connectionRouteAddress(route);
@@ -98,6 +133,13 @@ export function EnvironmentRoutesList({
 
   return (
     <div className="mt-2 border-t border-border/50 py-2">
+      {routes.some(isPairedOverConnect) || (canPair && routes.some(isRelayLearnedRoute)) ? (
+        <p className="pb-1 text-xs text-muted-foreground">
+          {gt(
+            "A direct pairing works without CoCode Connect. Revoke its separate session on the host under Sharing & access. Signing out or switching accounts removes the route from this device.",
+          )}
+        </p>
+      ) : null}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -118,6 +160,8 @@ export function EnvironmentRoutesList({
                   refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
                   removable={canRemoveRoute(routes, route)}
                   onRemove={() => void confirmRemove(route, label)}
+                  pairingRouteId={pairingRouteId}
+                  onPair={canPair && isRelayLearnedRoute(route) ? pairRoute : undefined}
                 />
               );
             })}
@@ -142,6 +186,8 @@ function SortableRouteRow({
   refused,
   removable,
   onRemove,
+  pairingRouteId,
+  onPair,
 }: {
   readonly route: ConnectionRoute;
   readonly label: string;
@@ -150,7 +196,10 @@ function SortableRouteRow({
   readonly refused: boolean;
   readonly removable: boolean;
   readonly onRemove: () => void;
+  readonly pairingRouteId: string | null;
+  readonly onPair: ((routeId: string) => Promise<void>) | undefined;
 }) {
+  const gt = useGT();
   const id = connectionRouteId(route.target);
   const address = connectionRouteAddress(route);
   const {
@@ -190,6 +239,7 @@ function SortableRouteRow({
           <p className="truncate text-2xs text-muted-foreground">
             {address}
             {isLearned(route) ? " · found automatically" : ""}
+            {isPairedOverConnect(route) ? ` · ${gt("paired directly")}` : ""}
           </p>
         ) : null}
         {refused && address !== null ? (
@@ -198,6 +248,19 @@ function SortableRouteRow({
           </p>
         ) : null}
       </div>
+      {onPair ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          disabled={pairingRouteId !== null}
+          aria-busy={pairingRouteId === id}
+          aria-label={`${gt("Pair directly")} · ${address ?? label}`}
+          onClick={() => void onPair(id)}
+        >
+          {pairingRouteId === id ? gt("Pairing…") : gt("Pair directly")}
+        </Button>
+      ) : null}
       <button
         type="button"
         ref={setActivatorNodeRef}

@@ -159,14 +159,16 @@ export function createProjectFaviconCache(input: {
 
   const hydrate = () =>
     (hydration ??= (async () => {
-      try {
-        for (const record of await input.storage.list()) {
-          const entry = decodeEntry(record);
-          if (Option.isSome(entry)) entries.set(keyFor(entry.value), entry.value);
-        }
-        trim();
-      } catch {}
-    })());
+      const records = await input.storage.list();
+      const loaded = [...entries];
+      for (const record of records) {
+        const entry = decodeEntry(record);
+        if (Option.isSome(entry)) entries.set(keyFor(entry.value), entry.value);
+      }
+      for (const [key] of loaded) entries.delete(key);
+      for (const [key, entry] of loaded) entries.set(key, entry);
+      trim();
+    })().catch(() => (hydration = undefined)));
 
   const peek = (target: ProjectFaviconTarget) => entries.get(keyFor(target))?.dataUrl ?? null;
 

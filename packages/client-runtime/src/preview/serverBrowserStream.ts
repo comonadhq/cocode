@@ -2,6 +2,7 @@
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@cocode/contracts";
@@ -20,6 +21,7 @@ export interface PreviewStreamControl {
   readonly controller: "agent" | "you" | "another-viewer" | "unclaimed";
   readonly generation: number;
   readonly dialog: null | {
+    readonly dialogId?: string;
     readonly type: string;
     readonly message: string;
     readonly defaultValue: string;
@@ -49,6 +51,7 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
     typeof value.message === "string" &&
     "defaultValue" in value &&
     typeof value.defaultValue === "string" &&
+    (!("dialogId" in value) || typeof value.dialogId === "string") &&
     (!("authChallengeId" in value) || typeof value.authChallengeId === "string"));
 
 /** Coordinates are page CSS px. */
@@ -116,6 +119,28 @@ export interface PreviewStreamFileChooser {
   /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
+}
+
+export type PreviewFilePrompt = {
+  readonly chooser: PreviewStreamFileChooser;
+  readonly busy: boolean;
+} | null;
+
+export async function answerPreviewFileChooser(
+  prompt: PreviewFilePrompt,
+  update: (change: (current: PreviewFilePrompt) => PreviewFilePrompt) => void,
+  upload: (chooser: PreviewStreamFileChooser) => Promise<void>,
+): Promise<void> {
+  if (!prompt || prompt.busy) return;
+  const pending = { ...prompt, busy: true };
+  update((current) => (current === prompt ? pending : current));
+  try {
+    await upload(prompt.chooser);
+  } catch (cause) {
+    update((current) => (current === pending ? prompt : current));
+    throw cause;
+  }
+  update((current) => (current === pending ? null : current));
 }
 
 const previewStreamUploadUrl = (
@@ -212,6 +237,7 @@ export interface PreviewStreamTarget {
   readonly maxHeight: number;
   /** Passive viewers reduce their own access, including automatic control grants. */
   readonly interactive?: boolean;
+  readonly paused?: boolean;
 }
 
 export interface PreviewStreamEvents {
@@ -230,11 +256,14 @@ export interface PreviewStreamEvents {
   /** The upgrade was refused; refresh access and start a new client. */
   readonly onUnauthorized: () => void;
   readonly onGone?: () => void;
+  readonly onUnavailable?: (reason: string) => void;
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
 }
 
 export interface PreviewStreamClient {
   readonly send: (input: PreviewStreamInput) => boolean;
+  readonly setPaused: (paused: boolean) => void;
+  readonly setFrameCap: (width: number, height: number) => boolean;
   readonly stop: () => void;
 }
 
@@ -243,14 +272,12 @@ export function createPreviewStreamClient(
   target: PreviewStreamTarget,
   events: PreviewStreamEvents,
 ): PreviewStreamClient {
-  const query = new URLSearchParams({
-    threadId: target.threadId,
-    tabId: target.tabId,
-    maxWidth: String(Math.max(1, Math.round(target.maxWidth))),
-    maxHeight: String(Math.max(1, Math.round(target.maxHeight))),
-  });
-  if (target.interactive === false) query.set("interactive", "false");
-  const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
+  let maxWidth = Math.max(1, Math.round(target.maxWidth));
+  let maxHeight = Math.max(1, Math.round(target.maxHeight));
+  let frameCapSupported = false;
+  let paused = target.paused === true;
+  let pauseSupported = false;
+  let pausedFrame: ArrayBuffer | null = null;
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -273,10 +300,24 @@ export function createPreviewStreamClient(
 
   const connect = () => {
     if (stopped) return;
+    frameCapSupported = false;
+    pauseSupported = false;
+    const initiallyPaused = paused;
+    const query = new URLSearchParams({
+      threadId: target.threadId,
+      tabId: target.tabId,
+      maxWidth: String(maxWidth),
+      maxHeight: String(maxHeight),
+    });
+    query.set("pauseControl", "1");
+    if (initiallyPaused) query.set("paused", "true");
+    if (target.interactive === false) query.set("interactive", "false");
+    const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
+    let unavailable: string | null = null;
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
@@ -288,7 +329,9 @@ export function createPreviewStreamClient(
         failures = 0;
         ws.send(ACK_MESSAGE);
         // An empty message is the server timing the link by its ack.
-        if (event.data.byteLength > 0) events.onFrame(event.data);
+        if (event.data.byteLength === 0) return;
+        if (paused) pausedFrame = event.data;
+        else events.onFrame(event.data);
         return;
       }
       if (typeof event.data !== "string") return;
@@ -321,8 +364,15 @@ export function createPreviewStreamClient(
         tabId,
         options,
         selectedIndex,
+        message: reason,
       } = message as Record<string, unknown>;
-      if (
+      if (type === "pauseSupported") {
+        if (!pauseSupported && initiallyPaused !== paused)
+          ws.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
+        pauseSupported = true;
+      } else if (type === "frameCapSupported") {
+        frameCapSupported = true;
+      } else if (
         type === "fileChooser" &&
         typeof id === "string" &&
         typeof multiple === "boolean" &&
@@ -363,6 +413,8 @@ export function createPreviewStreamClient(
         events.onPointer?.({ phase, x, y, sequence });
       } else if (type === "popup" && typeof tabId === "string") {
         events.onPopup?.(tabId);
+      } else if (type === "unavailable" && typeof reason === "string") {
+        unavailable = reason;
       } else if (type === "clipboard" && typeof text === "string") {
         events.onClipboard?.(text);
       } else if (
@@ -410,6 +462,7 @@ export function createPreviewStreamClient(
       if (socket !== ws) return;
       socket = null;
       control = null;
+      pausedFrame = null;
       withdrawFileChooser();
       withdrawSelectMenu();
       if (opened) events.onConnectedChange(false);
@@ -417,6 +470,11 @@ export function createPreviewStreamClient(
       if (event.code === 4404) {
         stopped = true;
         events.onGone?.();
+        return;
+      }
+      if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
+        stopped = true;
+        events.onUnavailable?.(unavailable ?? event.reason);
         return;
       }
       if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {
@@ -438,6 +496,25 @@ export function createPreviewStreamClient(
   connect();
 
   return {
+    setPaused: (next) => {
+      if (stopped || next === paused) return;
+      paused = next;
+      if (pauseSupported && socket?.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
+      const frame = pausedFrame;
+      pausedFrame = null;
+      if (!paused && frame) events.onFrame(frame);
+    },
+    setFrameCap: (width, height) => {
+      const w = Math.max(1, Math.round(width));
+      const h = Math.max(1, Math.round(height));
+      if (stopped || (w === maxWidth && h === maxHeight)) return true;
+      maxWidth = w;
+      maxHeight = h;
+      if (socket?.readyState !== WebSocket.OPEN || !frameCapSupported) return false;
+      socket.send(JSON.stringify({ type: "frameCap", maxWidth, maxHeight }));
+      return true;
+    },
     send: (input) => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       if (!control?.canOperate) return false;
@@ -451,6 +528,7 @@ export function createPreviewStreamClient(
       const ws = socket;
       socket = null;
       control = null;
+      pausedFrame = null;
       withdrawFileChooser();
       withdrawSelectMenu();
       ws?.close();

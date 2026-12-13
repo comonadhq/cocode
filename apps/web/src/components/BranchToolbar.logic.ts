@@ -8,7 +8,7 @@ import {
 } from "@cocode/contracts";
 import type { ThreadStructureRuntime } from "@cocode/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
-import { sanitizeNewRefName } from "@cocode/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@cocode/shared/git";
 import { workspaceRelativeFilePath } from "@cocode/shared/path";
 import { toSortableTimestamp } from "@cocode/client-runtime/state/thread-sort";
 import { deriveCanInterruptRunningThread } from "../session-logic";
@@ -32,6 +32,7 @@ export interface EnvironmentOption {
   projectId: ProjectId | null;
   label: string;
   isPrimary: boolean;
+  pinned?: boolean;
   machine: EnvironmentMachineKind;
 }
 
@@ -208,6 +209,15 @@ export function resolveDraftEnvModeAfterBranchChange(input: {
     return "worktree";
   }
   return "local";
+}
+
+export function resolveEnvironmentSelectionAfterBranchChange(input: {
+  automatic: boolean;
+  remoteBase: boolean;
+  current: "auto" | "manual" | undefined;
+}): "auto" | "manual" {
+  const { automatic, remoteBase, current } = input;
+  return automatic || remoteBase ? (current ?? "auto") : "manual";
 }
 
 export function resolveBranchToolbarValue(input: {
@@ -387,8 +397,7 @@ export function shouldIncludeBranchPickerItem(input: {
     return true;
   }
 
-  const lowerItemValue = itemValue.toLowerCase();
-  if (lowerItemValue.includes(normalizedQuery)) {
+  if (refSearchMatches(itemValue, normalizedQuery)) {
     return true;
   }
 
@@ -396,6 +405,6 @@ export function shouldIncludeBranchPickerItem(input: {
   return (
     sanitizedQuery.length > 0 &&
     sanitizedQuery !== normalizedQuery &&
-    lowerItemValue.includes(sanitizedQuery)
+    refSearchMatches(itemValue, sanitizedQuery)
   );
 }

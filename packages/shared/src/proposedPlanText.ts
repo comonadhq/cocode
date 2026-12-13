@@ -1,3 +1,4 @@
+import type { PhrasingContent } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
@@ -8,6 +9,20 @@ function headingText(line: string): string | null {
   if (!heading) return null;
   const text = heading[1] ?? "";
   return text.replace(/[ \t]#+[ \t]*$/, "").trim();
+}
+
+function decodedHeading(node: PhrasingContent, source: string): string {
+  if (node.type === "text") return node.value;
+  const start = node.position?.start.offset ?? 0;
+  const end = node.position?.end.offset ?? start;
+  const original = source.slice(start, end);
+  return "children" in node
+    ? node.children.reduceRight((text, child) => {
+        const childStart = (child.position?.start.offset ?? start) - start;
+        const childEnd = (child.position?.end.offset ?? start) - start;
+        return text.slice(0, childStart) + decodedHeading(child, source) + text.slice(childEnd);
+      }, original)
+    : original;
 }
 
 function findPlanTitle(lines: readonly string[]) {
@@ -23,12 +38,26 @@ function findPlanTitle(lines: readonly string[]) {
             .filter(Boolean)
             .join(" ")
         : headingText(lines[index] ?? "");
-    if (heading) return { index, end, text: heading };
+    if (heading) return { index, end, text: heading, node };
   }
   return null;
 }
 
 export function proposedPlanTitle(planMarkdown: string): string | null {
+  const lines = planMarkdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
+  const title = findPlanTitle(lines);
+  if (!title) return null;
+  const source = lines.join("\n");
+  return (
+    title.node.children
+      .map((node) => decodedHeading(node, source))
+      .join("")
+      .replace(/\s*\n\s*/g, " ")
+      .trim() || null
+  );
+}
+
+export function proposedPlanTitleMarkdown(planMarkdown: string): string | null {
   return findPlanTitle(planMarkdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/))?.text ?? null;
 }
 

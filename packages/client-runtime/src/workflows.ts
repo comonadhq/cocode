@@ -1,3 +1,4 @@
+import { graphemePrefix } from "@cocode/shared/String";
 import {
   type IssueRef,
   type PullRequestRef,
@@ -413,16 +414,32 @@ export function defaultWorkflowListTab(groups: WorkflowRunGroups): WorkflowListT
 }
 
 const CHIP_TONES = 5;
+const CHIP_WORDS = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
+
+function firstGraphemes(value: string, count: number): string {
+  let prefix = "";
+  let points = 0;
+  for (const char of value) {
+    prefix += char;
+    if (++points === 32) break;
+  }
+  let end = 0;
+  for (const char of prefix) {
+    end += char.length;
+    if (graphemePrefix(prefix, end).length === end && --count === 0) break;
+  }
+  return prefix.slice(0, end);
+}
 
 /** A workflow's mark in the list: two letters and one of a few colours, the same every time. */
 export function workflowChip(name: string): { readonly letters: string; readonly tone: number } {
-  const parts = name.split(/[^\p{L}\p{N}]+/u).filter((part) => part !== "");
+  const [first, second] = name.match(CHIP_WORDS) ?? [];
   const letters =
-    parts.length > 1
-      ? `${[...parts[0]!][0]}${[...parts[1]!][0]}`
-      : [...(parts[0] ?? name)].slice(0, 2).join("");
+    first && second
+      ? firstGraphemes(first, 1) + firstGraphemes(second, 1)
+      : firstGraphemes(first ?? name, 2);
   let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) % 9973;
+  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 9973;
   return { letters: letters.toUpperCase(), tone: hash % CHIP_TONES };
 }
 
@@ -450,8 +467,9 @@ export function workflowRunState(node: WorkflowRunNode): {
         tone: "failed",
       };
     case "running":
-      return working;
     case "waiting": {
+      if (node.children.some(needsPerson)) return input;
+      if (run.status === "running") return working;
       const detail = run.detail ?? "";
       if (detail.startsWith("agent ")) return working;
       if (detail.startsWith("sleep ")) {
@@ -466,8 +484,6 @@ export function workflowRunState(node: WorkflowRunNode): {
           tone: "quiet",
         };
       }
-      // Something below it holds it up; say that, not that it idles.
-      if (node.children.some(needsPerson)) return input;
       return { word: "Waiting", tone: "quiet" };
     }
     case "completed":
@@ -504,11 +520,11 @@ export function workflowRunNow(node: WorkflowRunNode): string {
     case "paused":
       return detail === "" ? "A step failed" : firstLine(detail);
     case "running":
-      return "Running its own steps";
     case "waiting":
       if (holding !== undefined) {
         return `${holding.run.title}: ${workflowRunNow(holding)}`;
       }
+      if (run.status === "running") return "Running its own steps";
       if (detail.startsWith("agent ")) {
         return `${detail.slice(6)} is working`;
       }
@@ -890,24 +906,40 @@ export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">
  * Null when all of it fits.
  */
 export function workflowSaidStart(said: string, limit: number): string | null {
-  if (said.length <= limit) return null;
-  const paragraphs = said.split(/\n{2,}/);
-  let kept = paragraphs[0]!;
+  const normalized = said.replace(/\r\n?/g, "\n");
+  if (normalized.length <= limit) return null;
+  const paragraphs: string[] = [];
+  let fence: string | null = null;
+  let paragraph = "";
+  for (const part of normalized.split(/(\n{2,})/)) {
+    if (part.startsWith("\n\n") && fence === null) {
+      paragraphs.push(paragraph);
+      paragraph = "";
+      continue;
+    }
+    paragraph += part;
+    for (const line of part.split("\n")) {
+      const [, marker, rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+      if (!marker) continue;
+      if (fence === null) {
+        if (!marker.startsWith("`") || !rest.includes("`")) fence = marker;
+      } else if (marker.startsWith(fence) && !rest.trim()) {
+        fence = null;
+      }
+    }
+  }
+  paragraphs.push(paragraph);
+  let kept = paragraphs[0] ?? "";
   for (const paragraph of paragraphs.slice(1)) {
     if (kept.length + paragraph.length + 2 > limit) break;
     kept = `${kept}\n\n${paragraph}`;
   }
   // One paragraph that runs on is cut at a word, which can still split markup but not a word.
-  // Text with no space before the limit, such as Chinese, is cut at the limit, never inside a
-  // surrogate pair.
   if (kept.length > limit * 2) {
     const space = kept.lastIndexOf(" ", limit);
-    const before = kept.charCodeAt(limit - 1);
-    const highSurrogateLast = before >= 0xd800 && before <= 0xdbff;
-    const end = space > 0 ? space : highSurrogateLast ? limit - 1 : limit;
-    kept = `${kept.slice(0, end)}…`;
+    kept = `${space > 0 ? kept.slice(0, space) : graphemePrefix(kept, limit)}…`;
   }
-  return kept === said ? null : kept;
+  return kept === normalized ? null : kept;
 }
 
 const decodeIssueAddress = Schema.decodeUnknownOption(WorkflowIssueAddress);
@@ -1087,8 +1119,8 @@ export function workflowOneLine(text: string): string {
     .replace(
       /(?<![/\\*])(?!\*\.[\p{L}\p{N}_{*])(\*{1,3})(?![*/])(\S(?:.*?\S)??)(?<![/\\*])\1(?!\*)/gu,
       "$2",
-    )
-    .replace(/\0(\d+)\0/g, (match, index: string) => code[Number(index)] ?? match);
-  const end = plain.search(/[.!?](\s|$)/);
-  return end === -1 ? plain : plain.slice(0, end + 1);
+    );
+  const end = /(?<!(?:^|\s)["'“‘])[.!?]["'”’]?(?=\s|$)|[。！？]["'”’）」』]?/.exec(plain);
+  const sentence = end === null ? plain : plain.slice(0, end.index + end[0].length);
+  return sentence.replace(/\0(\d+)\0/g, (match, index: string) => code[Number(index)] ?? match);
 }

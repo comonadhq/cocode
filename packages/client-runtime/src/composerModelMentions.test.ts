@@ -43,6 +43,17 @@ describe("rankComposerModelMentions", () => {
     expect(rank("gpt").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
   });
 
+  it("[control:sync-fix-50286-mentions] matches accents by meaning, not encoding, and keeps marks inside words", () => {
+    const accented = [
+      { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "pi", providerDisplayName: "Pi" },
+      { id: "xyz", name: "X\u0308yz", driverKind: "pi", providerDisplayName: "Pi" },
+    ];
+    const rankAccented = (query: string) =>
+      rankComposerModelMentions(accented, query, (model) => model).map((model) => model.id);
+    expect(rankAccented("cafe\u0301")).toEqual(["cafe"]);
+    expect(rankAccented("yz")).toEqual([]);
+  });
+
   it("splits words a mention joins with :, / or -", () => {
     expect(rank("opencode:traex")).toEqual(["opencode:traex-gpt"]);
     expect(rank("opencode/gpt")).toEqual(["opencode:traex-gpt"]);
@@ -72,7 +83,10 @@ describe("collectComposerModelMentions", () => {
   it.each([
     ["(model:codex/gpt-6.1).", ["codex/gpt-6.1"]],
     ["(model:codex/GPT-6.1-Sol[1m]).", ["codex/GPT-6.1-Sol[1m]"]],
-  ])("bounds the reference in %s", (text, expected) => {
+    ["[model:codex/gpt-5.4](https://example.com)", ["codex/gpt-5.4"]],
+    ["(model:codex/gpt-5.4)(fast)", ["codex/gpt-5.4"]],
+    ["(model:codex/gpt-5.4)[1]", ["codex/gpt-5.4"]],
+  ])("[control:sync-mention-51177] bounds the reference in %s", (text, expected) => {
     const { mentions, rescans } = (() => {
       using split = vi.spyOn(String.prototype, "split");
       const mentions = collectComposerModelMentions(text);

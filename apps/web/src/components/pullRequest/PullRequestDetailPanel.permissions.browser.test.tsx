@@ -1,3 +1,9 @@
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@cocode/client-runtime/state/pull-requests";
+import { ToastProvider } from "~/components/ui/toast";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { pullRequestEnvironment } from "~/state/pullRequests";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -17,11 +23,12 @@ import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { isMacPlatform } from "~/lib/utils";
 import { act, fakeTimers, render } from "../../../test/render";
 
-const { command, permissions, diffReads, configs, displayed } = vi.hoisted(() => {
+const { command, executeQuery, permissions, diffReads, configs, displayed } = vi.hoisted(() => {
   const diffReads: string[] = [];
   const displayed: { detail: PullRequestDetailView | null } = { detail: null };
   return {
     command: vi.fn(),
+    executeQuery: vi.fn(),
     permissions: { checkout: true, operate: true },
     diffReads,
     configs: new Map<EnvironmentId, ServerConfig>(),
@@ -29,6 +36,10 @@ const { command, permissions, diffReads, configs, displayed } = vi.hoisted(() =>
   };
 });
 
+vi.mock("@cocode/client-runtime/state/runtime", async (original) => ({
+  ...(await original<typeof import("@cocode/client-runtime/state/runtime")>()),
+  executeAtomQuery: (...args: unknown[]) => executeQuery(...args),
+}));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: (_environmentId: unknown, scope: unknown) =>
@@ -53,7 +64,7 @@ vi.mock(import("./usePullRequestDetail"), async (original) => ({
   usePullRequestDetail: (() => ({
     canWriteSourceControl: permissions.checkout,
     detailQuery: { isPending: false, refresh: vi.fn() },
-    activityQuery: { isPending: false, refresh: vi.fn(), error: null },
+    activityQuery: { isPending: false, refresh: vi.fn(), error: null, dataUpdatedAt: 100 },
     activity: null,
     sharedSummary: displayed.detail ?? detail,
     coreDetail: displayed.detail ?? detail,
@@ -163,6 +174,7 @@ const panel = (
   },
   visible = true,
   shortcutsEnabled = false,
+  revealUrl?: string,
 ) => (
   <PullRequestDetailPanel
     environmentId={scope.environmentId}
@@ -178,6 +190,7 @@ const panel = (
       isWeb: true,
       isDesktop: false,
     })}
+    {...(revealUrl === undefined ? {} : { revealUrl })}
     {...(attach ? { composerDraftTarget: draftId } : {})}
   />
 );
@@ -189,6 +202,11 @@ function setup() {
   configs.clear();
   displayed.detail = null;
   command.mockReset();
+  executeQuery.mockReset();
+  appAtomRegistry.set(
+    pullRequestEnvironment.activity({ environmentId, input: detail }),
+    AsyncResult.initial(false),
+  );
   useComposerDraftStore.setState({ draftsByThreadKey: {} });
 }
 
@@ -422,4 +440,134 @@ it("leaves the copy-number shortcut alone in background threads and keybinding c
   await userEvent.keyboard(shortcut);
   expect(write).not.toHaveBeenCalled();
   expect(received).toEqual([false, false]);
+});
+it("does not request a host refresh for a missing reveal anchor while the thread is hidden", async () => {
+  setup();
+  command.mockResolvedValue({ _tag: "Success", value: undefined });
+  const revealUrl = `${detail.url}#issuecomment-999`;
+  const view = (background: boolean) => (
+    <BackgroundThreadContext value={background}>
+      {panel(false, undefined, true, false, revealUrl)}
+    </BackgroundThreadContext>
+  );
+
+  await using screen = await render(view(true));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(command).not.toHaveBeenCalled();
+
+  await screen.rerender(view(false));
+  await vi.waitFor(() => {
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("surfaces activity load failure on Fix findings, refreshes expired cached activity, and keeps retries working", async () => {
+  setup();
+  const now = 100_000;
+  using _now = vi.spyOn(Date, "now").mockReturnValue(now);
+  const activityAtom = pullRequestEnvironment.activity({ environmentId, input: detail });
+  const freshFindingActivity = {
+    comments: [],
+    commentCount: 1,
+    commentsTruncated: false,
+    reviewThreads: [
+      {
+        id: "thread-1",
+        path: "src/app.ts",
+        line: 5,
+        side: "right",
+        isResolved: false,
+        isOutdated: false,
+        comments: [
+          {
+            id: "comment-1",
+            author: { login: "reviewer", name: null, avatarUrl: null },
+            body: "fix null guard",
+            createdAt: "2026-09-01T00:00:00Z",
+            url: null,
+          },
+        ],
+      },
+    ],
+    commits: [],
+  };
+  const emptyActivity = {
+    comments: [],
+    commentCount: 0,
+    commentsTruncated: false,
+    reviewThreads: [],
+    commits: [],
+  };
+  executeQuery
+    .mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Host rate limited")),
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: freshFindingActivity,
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: emptyActivity,
+    });
+
+  await using screen = await render(<ToastProvider>{panel(true)}</ToastProvider>);
+  const openActions = () =>
+    screen.getByRole("button", { name: "More pull request actions" }).click();
+
+  await openActions();
+  await page.getByRole("menuitem", { name: "Fix findings in this thread" }).click();
+  await expect.element(page.getByText("Could not load pull request activity")).toBeVisible();
+  await expect.element(page.getByText("Host rate limited")).toBeVisible();
+  expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt ?? "").toBe("");
+
+  appAtomRegistry.set(
+    activityAtom,
+    AsyncResult.success(emptyActivity, { timestamp: now - PULL_REQUEST_ACTIVITY_STALE_TIME_MS }),
+  );
+  await openActions();
+  const retryItem = page.getByRole("menuitem", { name: "Fix findings in this thread" });
+  await expect.element(retryItem).toBeVisible();
+  await retryItem.click();
+  await vi.waitFor(() => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
+    expect(draft?.prompt).toContain(detail.url);
+    expect(draft?.reviewComments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          filePath: "src/app.ts",
+          text: "reviewer: fix null guard",
+        }),
+      ]),
+    );
+  });
+  expect(executeQuery).toHaveBeenNthCalledWith(
+    2,
+    appAtomRegistry,
+    activityAtom,
+    expect.objectContaining({ refresh: true }),
+  );
+
+  appAtomRegistry.set(
+    activityAtom,
+    AsyncResult.success(emptyActivity, {
+      timestamp: now - PULL_REQUEST_ACTIVITY_STALE_TIME_MS + 1,
+    }),
+  );
+  useComposerDraftStore.setState({ draftsByThreadKey: {} });
+  await openActions();
+  await page.getByRole("menuitem", { name: "Fix findings in this thread" }).click();
+  await vi.waitFor(() => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
+    expect(draft?.prompt).toContain(detail.url);
+  });
+  expect(executeQuery).toHaveBeenNthCalledWith(
+    3,
+    appAtomRegistry,
+    activityAtom,
+    expect.objectContaining({ refresh: false }),
+  );
 });

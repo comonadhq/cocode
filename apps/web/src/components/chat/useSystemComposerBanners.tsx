@@ -1,3 +1,4 @@
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type EnvironmentId } from "@cocode/contracts";
 import { type EnvironmentConnectionPresentation } from "@cocode/client-runtime/connection";
@@ -67,6 +68,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     autoUpdateEnvironments,
   } = input;
   const navigate = useNavigate();
+  const onRoute = useOwnerWindow() === window;
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
@@ -129,7 +131,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       }
       return;
     }
-    void navigate({ to: "/", replace: true });
+    if (onRoute) void navigate({ to: "/", replace: true });
   };
   const handleDisconnectActiveEnvironmentStable = useStableCallback(
     handleDisconnectActiveEnvironment,
@@ -202,20 +204,19 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         ) : undefined,
         actions: (
           <>
-            {unavailableConnection.phase !== "connecting" ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  void handleReconnectActiveEnvironmentStable(
-                    activeEnvironmentUnavailableState.environmentId,
-                  )
-                }
-              >
-                {environmentReconnecting ? "Retry now" : "Reconnect"}
-              </Button>
-            ) : null}
             {disconnectAction}
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={unavailableConnection.phase === "connecting"}
+              onClick={() =>
+                void handleReconnectActiveEnvironmentStable(
+                  activeEnvironmentUnavailableState.environmentId,
+                )
+              }
+            >
+              {environmentReconnecting ? "Retry now" : "Reconnect"}
+            </Button>
           </>
         ),
       });

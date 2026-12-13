@@ -16,6 +16,7 @@ import {
 } from "@cocode/contracts";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -38,10 +39,12 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost, isTailnetHost } from "@cocode/shared/hostClassification";
+import * as HostProcess from "@cocode/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.metadata)
@@ -266,10 +269,28 @@ const make = Effect.gen(function* () {
     Effect.orDie,
   );
 
-  // Only the origin `peerOrigin` checked may receive a pairing code or token:
-  // a redirect could forward them anywhere, including plain http.
+  const clock = yield* Clock.clockWith(Effect.succeed);
+  const peerNameResolver =
+    (yield* PeerNameLookup.Resolver) ??
+    (yield* Effect.acquireRelease(
+      Effect.all({
+        executable: HostProcess.ExecutablePath,
+        isExecutable: HostProcess.IsExecutable,
+        environment: HostProcess.Environment,
+        platform: HostProcess.Platform,
+      }).pipe(Effect.map(PeerNameLookup.makeWorkerResolver)),
+      (resolver) => Effect.sync(resolver.close),
+    ));
+  const peerNames = PeerNameLookup.make(peerNameResolver, () => clock.currentTimeMillisUnsafe());
+  const peerFetch = yield* Effect.acquireRelease(
+    Effect.sync(() => PeerNameLookup.makeFetch(peerNames.lookup)),
+    (made) => Effect.promise(() => made.close()),
+  );
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
-    Effect.provideService(response, FetchHttpClient.RequestInit, { redirect: "manual" }),
+    response.pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      Effect.provideService(FetchHttpClient.Fetch, peerFetch.fetch),
+    ),
   );
 
   const clientFor = (origin: string) =>
@@ -732,18 +753,29 @@ const make = Effect.gen(function* () {
         reason: "unknown_link",
         message: `This environment is not linked to ${environmentId}. cocode_environment_links lists the linked ones.`,
       });
-      const row = yield* readRow(environmentId);
-      if (Option.isNone(row)) return yield* notLinked;
-      const link = yield* toLink(row.value);
-      if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
-        return yield* new PeerLinkError({
-          reason: "expired",
-          message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
-        });
-      }
-      const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+      const readCurrent = Effect.gen(function* () {
+        const row = yield* readRow(environmentId);
+        if (Option.isNone(row)) return yield* notLinked;
+        const link = yield* toLink(row.value);
+        if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+          return yield* new PeerLinkError({
+            reason: "expired",
+            message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+          });
+        }
+        return { link, name: row.value.secret_name };
+      });
+      const { link: initialLink, name } = yield* readCurrent;
+      let link = initialLink;
+      let stored = yield* secrets.get(name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
-        if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
+        const current = yield* readCurrent;
+        if (current.name !== name) {
+          link = current.link;
+          stored = yield* secrets.get(current.name).pipe(Effect.catch(failStorage));
+        }
+      }
+      if (Option.isNone(stored)) {
         return yield* new PeerLinkError({
           reason: "unknown_link",
           message: `The link to ${link.label} lost its credential. Link it again.`,

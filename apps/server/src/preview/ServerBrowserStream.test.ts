@@ -8,6 +8,7 @@ import {
   AuthPreviewOperateScope,
   AuthSessionId,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
   type AuthEnvironmentScope,
 } from "@cocode/contracts";
@@ -23,9 +24,10 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
-import { routeLayer } from "./ServerBrowserStream.ts";
+import { makePreviewFrameQueue, routeLayer } from "./ServerBrowserStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -82,7 +84,7 @@ it.effect.each([
   { hasOperateScope: false, interactive: true },
   { hasOperateScope: true, interactive: true },
   { hasOperateScope: true, interactive: false },
-])("streams frames and acks while gating page mutations (%s)", ({ hasOperateScope, interactive }) =>
+])("[control:sync-fix-52822-wire] resizes under policy (%s)", ({ hasOperateScope, interactive }) =>
   Effect.gen(function* () {
     const canOperate = hasOperateScope && interactive;
     const scopes = hasOperateScope
@@ -90,6 +92,7 @@ it.effect.each([
       : [AuthOrchestrationReadScope];
     const auth = makeAuth(scopes);
     const inputs: unknown[] = [];
+    const caps = yield* Queue.unbounded<readonly [number, number]>();
     const attachments: Parameters<ServerBrowser.ServerBrowser["Service"]["attachViewer"]>[0][] = [];
     const delivered = Promise.withResolvers<void>();
     const frame = new Uint8Array([255, 216, 255, 217]);
@@ -117,6 +120,7 @@ it.effect.each([
           attachments.push(input);
           return {
             output,
+            setFrameCap: (width, height) => Queue.offer(caps, [width, height]).pipe(Effect.asVoid),
             input: (message) =>
               Effect.sync(() => {
                 if (inputs.push(message) > mutations.length) delivered.resolve();
@@ -164,7 +168,14 @@ it.effect.each([
     // Input is forked, so a viewer allowed to operate also waits for the last of it.
     if (canOperate) yield* Effect.promise(() => delivered.promise);
     expect(frames).toEqual([frame, frame]);
-    expect(viewports).toEqual([{ type: "viewport", width: 1280, height: 800 }]);
+    expect(viewports).toEqual([
+      { type: "frameCapSupported" },
+      { type: "viewport", width: 1280, height: 800 },
+    ]);
+    socket.send(JSON.stringify({ type: "frameCap", maxWidth: 0, maxHeight: 1 }));
+    socket.send(JSON.stringify({ type: "frameCap", maxWidth: 1600, maxHeight: 9000 }));
+    expect(yield* Queue.take(caps)).toEqual([1600, 4320]);
+
     expect(inputs).toEqual(canOperate ? [...mutations, null] : []);
     expect(attachments).toEqual([
       {
@@ -218,7 +229,8 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
       openPreview: () => Effect.die("unused"),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
-      attachViewer: () => Effect.succeed({ output, input: () => Effect.void }),
+      attachViewer: () =>
+        Effect.succeed({ output, setFrameCap: () => Effect.void, input: () => Effect.void }),
     });
     const services = yield* Layer.build(
       HttpRouter.serve(
@@ -251,6 +263,7 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", (event) => {
       if (typeof event.data !== "string" && (event.data as ArrayBuffer).byteLength === 0) return;
+      if (event.data === '{"type":"frameCapSupported"}') return;
       received.push(
         typeof event.data === "string"
           ? JSON.parse(event.data).type
@@ -520,6 +533,7 @@ it.effect.each([
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
       setupCommand: "sudo cocode browser setup",
     }),
+    title: "tells viewers how to set up the sandbox",
     need: "sandbox",
   },
   {
@@ -527,9 +541,15 @@ it.effect.each([
       setupCommand: "sudo cocode browser setup",
       libraries: ["libnss3.so"],
     }),
+    title: "tells viewers how to install host libraries",
     need: "libraries",
   },
-])("tells viewers the command that sets up the host ($need)", ({ error, need }) =>
+  {
+    title: "[control:sync-fix-50651-wire] sends the full launch error before closing the stream",
+    need: "unavailable",
+    error: new PreviewBrowser.PreviewBrowserInstallError({ detail: "Missing files. ".repeat(15) }),
+  },
+])("$title", ({ error, need }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
       clearProfile: () => Effect.void,
@@ -560,11 +580,16 @@ it.effect.each([
     );
     const server = Context.get(services, HttpServer.HttpServer);
     const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const messages: unknown[] = [];
     const closed = Promise.withResolvers<{ code: number; reason: string }>();
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const socket = new WebSocket(
           `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=one-use-ticket`,
+        );
+        socket.addEventListener("message", (event) => messages.push(event.data));
+        socket.addEventListener("error", () =>
+          closed.resolve({ code: 1006, reason: "upgrade failed" }),
         );
         socket.addEventListener("close", (event) =>
           closed.resolve({ code: event.code, reason: event.reason }),
@@ -574,10 +599,58 @@ it.effect.each([
       (socket) => Effect.sync(() => socket.close()),
     );
     const { code, reason } = yield* Effect.promise(() => closed.promise);
+    if (need === "unavailable") {
+      expect(messages).toEqual([JSON.stringify({ type: "unavailable", message: error.message })]);
+      expect(code).toBe(PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE);
+      expect(reason).toBe("CoCode's headless browser is not available.");
+      return;
+    }
     expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
     expect(yield* decodeHostSetup(reason)).toEqual({
       need,
       command: "sudo cocode browser setup",
     });
   }),
+);
+
+it.effect(
+  "[control:sync-fix-48490-viewer] keeps the latest paused image and releases each capture once per viewer",
+  () =>
+    Effect.gen(function* () {
+      const acks: number[] = [];
+      const frame = (
+        id: number,
+      ): Extract<ServerBrowser.ServerBrowserViewerOutput, { _tag: "frame" }> => ({
+        _tag: "frame",
+        data: new Uint8Array([id]),
+        ack: Effect.sync(() => {
+          acks.push(id);
+        }),
+      });
+      const hidden = makePreviewFrameQueue(true);
+      const visible = makePreviewFrameQueue(false);
+      yield* hidden.offer(frame(1));
+      yield* visible.offer(frame(2));
+      expect(hidden.take(true)).toBeNull();
+      const other = visible.take(true);
+      expect(other?.data).toEqual(new Uint8Array([2]));
+      if (other) yield* other.ack;
+      yield* hidden.offer(frame(3));
+      expect(acks).toEqual([1, 2, 3]);
+      yield* hidden.setPaused(false);
+      expect(hidden.take(false)).toBeNull();
+      const resumed = hidden.take(true);
+      expect(resumed?.data).toEqual(new Uint8Array([3]));
+      if (resumed) yield* resumed.ack;
+      expect(hidden.take(true)).toBeNull();
+      yield* hidden.offer(frame(4));
+      yield* hidden.offer(frame(5));
+      yield* hidden.setPaused(true);
+      yield* hidden.setPaused(true);
+      expect(hidden.take(true)).toBeNull();
+      yield* hidden.offer(frame(6));
+      yield* hidden.setPaused(false);
+      expect(hidden.take(true)?.data).toEqual(new Uint8Array([6]));
+      expect(acks).toEqual([1, 2, 3, 4, 5, 6]);
+    }),
 );

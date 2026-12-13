@@ -5,6 +5,7 @@ import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { ComposerMarkdownSourceExtension } from "./composer-markdown-source";
 import { collapseExpandedComposerCursor, pastedPathQueryLength } from "./composer-logic";
 
 import {
@@ -204,6 +205,17 @@ describe("literal editor answers", () => {
 });
 
 describe("composer rich text document model", () => {
+  it("rebuilds every skill chip when one sits inside italic or strikethrough", () => {
+    for (const value of [
+      "Plain $review ok, italic *$review is new*, strike $review end",
+      "Plain $review ok, italic $review is new, strike ~~$review~~ end",
+    ]) {
+      const map = roundTrip(value);
+      expect(map.value).toBe(value);
+      expect(map.runs.filter((run) => run.nodeName === "composer-skill")).toHaveLength(3);
+    }
+  });
+
   it.each(["€", "£", "¥", "₹", "₩", "₿", "𑿝"])(
     "canonicalizes %s skill aliases while preserving amounts",
     (prefix) => {
@@ -377,6 +389,11 @@ describe("composer rich text document model", () => {
     "10. ten\n11. eleven",
   ])("round-trips the list %s through a real ProseMirror document", (value) => {
     expect(roundTrip(value).value).toBe(value);
+  });
+
+  it("keeps a ten-digit number at line start as a paragraph, not an ordered list", () => {
+    const json = buildDocJson("1234567890. call me", () => null);
+    expect(json.content?.[0]?.type).toBe("paragraph");
   });
 
   it.each([
@@ -568,6 +585,15 @@ describe("composer rich text document model", () => {
     expect(roundTrip(value).value).toBe(value);
   });
 
+  it("[control:sync-text-53304] builds math fences as code blocks", () => {
+    const value = "before\n```math\nx + y\n```\n\n~~~math\na + b\n~~~";
+    const content = buildDocJson(value, () => ({ label: "", description: null })).content;
+    expect(content.filter((node) => node.type === "codeBlock").map((node) => node.content)).toEqual(
+      [[{ type: "text", text: "x + y" }], [{ type: "text", text: "a + b" }]],
+    );
+    expect(roundTrip(value).value).toBe(value);
+  });
+
   it("writes code holding a closing fence inside a longer fence", () => {
     const doc = ProseMirrorNode.fromJSON(schema, {
       type: "doc",
@@ -622,11 +648,27 @@ describe("serializeSelection", () => {
     return serializeSelection(doc, from, to);
   }
 
+  it("copies the fence only for a complete math block", () => {
+    const formula = "~~~math\nx + y\n~~~";
+    expect(copy(formula, "x", "y")).toBe(formula);
+    expect(copy(formula, "x", "+")).toBe("x +");
+    expect(copy("~~~ts\nx + y\n~~~", "x", "y")).toBe("x + y");
+  });
   it("keeps the markers of the list items it spans", () => {
     expect(copy("- one\n- two\n- three", "one", "two")).toBe("- one\n- two");
     expect(copy("3) one\n4) two", "one", "two")).toBe("3) one\n4) two");
     expect(copy("- [ ] one\n- [x] two", "one", "two")).toBe("- [ ] one\n- [x] two");
   });
+
+  it.each([
+    ["- one\n  - two\n    - three\n  - four\n- five", "three", "    - three\n  - four\n- five"],
+    ["- [x] one\n  - [ ] two\n- [ ] five", "two", "  - [ ] two\n- [ ] five"],
+  ])(
+    "[control:sync-nested-copy-52658] omits the marker of a parent item whose text is not selected: %j",
+    (value, first, copied) => {
+      expect(copy(value, first, "five")).toBe(copied);
+    },
+  );
 });
 
 describe("model mention chips", () => {
@@ -737,6 +779,31 @@ describe("caret stops at styled edges", () => {
     expect(typed(outside, "x")).toBe("head **bold**x");
   });
 });
+
+it.each(["bold", "italic", "strike"])(
+  "[control:sync-styled-space] typing next to revealed %s source leaves adjacent spaces plain",
+  (type) => {
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit.configure({ trailingNode: false }), ComposerMarkdownSourceExtension],
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "  word  ", marks: [{ type }] }] },
+        ],
+      },
+    });
+    onTestFinished(() => editor.destroy());
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    editor.commands.setTextSelection(5);
+    const revealed = editor.state.doc;
+    expect(revealed.textContent.trim()).not.toBe("word");
+    expect(revealed.firstChild?.firstChild?.marks.map((mark) => mark.type.name)).toEqual([]);
+    expect(revealed.firstChild?.lastChild?.marks.map((mark) => mark.type.name)).toEqual([]);
+    editor.view.dispatch(editor.state.tr.insertText("x", 2));
+    expect(serializeEditorDoc(editor.state.doc).value.startsWith(" x ")).toBe(true);
+  },
+);
 
 describe("inline code entry", () => {
   function editorFor(block = "paragraph", mark?: string) {

@@ -72,7 +72,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           </AssistantCitationSource>
         </div>
         <AssistantQuestionRoundSheet message={row.message} />
-        {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
+        {!row.showAssistantMeta &&
+        !row.assistantMetaBelow &&
+        row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
@@ -258,10 +260,12 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   const { threadRef, onReplyToResponse } = ctx;
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
-  const reply = () => {
+  const reply = (event: React.MouseEvent<HTMLButtonElement>) => {
     // The meta row can sit below trailing tool rows, so the message may be virtualized away.
     const source = [
-      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+      ...event.currentTarget.ownerDocument.querySelectorAll<HTMLElement>(
+        "[data-assistant-citation-source]",
+      ),
     ].find(
       (element) =>
         element.dataset.assistantCitationSource === message.id &&

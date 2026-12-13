@@ -50,6 +50,31 @@ const setup = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("cocode install", (it) => {
+  it.effect(
+    "[control:sync-fix-51324] refreshes an existing launcher through a linked home even after the executable disappears",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, runtimeDir, executable, link, provide } = yield* setup;
+        const older = path.join(runtimeDir, "versions/0.0.1/cocode");
+        const alias = path.join(root, "alias");
+        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(older));
+        yield* fs.writeFileString(older, "", { mode: 0o755 });
+        yield* fs.symlink(path.join(root, ".cocode"), alias);
+        for (const present of [true, false]) {
+          if (!present) yield* fs.remove(older);
+          yield* fs.writeFileString(
+            link,
+            posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/cocode")),
+          );
+          yield* provide(installCli());
+          assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+        }
+      }),
+  );
+
   it.effect("links the running runtime, records it, and never replaces another cocode", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

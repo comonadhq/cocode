@@ -110,13 +110,20 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name, mimeType: "application/zip" })).toBe("archive");
   });
 
-  it.each(["picture.bmp", "photo.heic", "photo.heif", "scan.tif", "scan.TIFF"])(
+  it.each(["picture.bmp", "photo.heic", "photo.heif", "photo.jfif", "scan.tif", "scan.TIFF"])(
     "recognizes image preview path %s",
     (path) => {
       expect(isWorkspaceImagePreviewPath(path)).toBe(true);
       expect(isWorkspacePreviewEntryPath(path)).toBe(true);
     },
   );
+
+  it("[control:sync-fix-51756] serves JFIF photos as JPEG and opens them when the MIME type is generic", () => {
+    expect(hostPreviewMimeTypeFromExtension(".JFIF")).toBe("image/jpeg");
+    expect(filePreviewKind({ name: "photo.jfif", mimeType: "application/octet-stream" })).toBe(
+      "image",
+    );
+  });
 
   it("serves audio in place from the host like video and browser documents", () => {
     expect(hostPreviewMimeTypeFromExtension(".m4a")).toBe("audio/mp4");
@@ -159,6 +166,48 @@ describe("media path parsing", () => {
 describe("attachment preview classification", () => {
   it.each([
     ["example.json", "application/octet-stream", "text"],
+    ["setup.ps1", "application/x-powershell", "text"],
+    ["build.bat", "application/x-bat", "text"],
+    ["install.cmd", "", "text"],
+    ["Thread-0123456789abcdef.jsonl", "application/x-ndjson", "text"],
+    ["episode.srt", "application/x-subrip", "text"],
+    ["episode.sami", "application/x-sami", "text"],
+    ["app.coffee", "application/vnd.coffeescript", "text"],
+    ["renovate.json5", "application/json5", "text"],
+    ["renovate.json5", "application/octet-stream", "text"],
+    [".gitignore", "application/octet-stream", "text"],
+    [".dockerignore", "application/octet-stream", "text"],
+    [".npmignore", "", "text"],
+    ["api.raml", "application/raml+yaml", "text"],
+    ["schema.dtd", "application/xml-dtd", "text"],
+    [".npmrc", "", "text"],
+    [".prettierrc", "application/octet-stream", "text"],
+    ["Containerfile", "", "text"],
+    ["Jenkinsfile", "application/octet-stream", "text"],
+    ["Procfile", "", "text"],
+    ["Vagrantfile", "application/octet-stream", "text"],
+    ["episode.srt", "", "text"],
+    ["chars.ent", "application/xml-external-parsed-entity", "text"],
+    ["LICENSE-MIT", "", "text"],
+    ["LICENCE", "", "text"],
+    ["COPYING", "application/octet-stream", "text"],
+    ["cocode.desktop", "application/x-desktop", "text"],
+    ["go.mod", "audio/x-mod", "text"],
+    ["go.sum", "", "text"],
+    ["tracker.mod", "audio/x-mod", "audio"],
+    ["C:\\books\\go.mod", "application/x-object", "text"],
+    ["go.work", "application/octet-stream", "text"],
+    ["go.mod", "application/zip", "archive"],
+    ["build/GNUmakefile", "", "text"],
+    ["apps/Podfile", "", "text"],
+    ["Pipfile", "", "text"],
+    ["Caddyfile", "", "text"],
+    ["Tiltfile", "", "text"],
+    ["settings.rc", "", "unsupported"],
+    ["script.ps1", "application/octet-stream", "text"],
+    ["record.bat", "", "text"],
+    ["report.CSV", "application/vnd.ms-excel", "text"],
+    ["report.xls", "application/vnd.ms-excel", "unsupported"],
     ["report.pdf", "application/pdf", "pdf"],
     ["page.HTML", "", "html"],
     ["diagram.mmd", "", "mermaid"],
@@ -178,9 +227,12 @@ describe("attachment preview classification", () => {
     ["archive.zip", "application/zip", "archive"],
     ["misleading.json", "application/pdf", "pdf"],
     ["misleading.pdf", "application/zip", "archive"],
-  ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
-    expect(filePreviewKind({ name, mimeType })).toBe(expected);
-  });
+  ])(
+    "[control:sync-attachment-type-51387] classifies %s (%s) as %s",
+    (name, mimeType, expected) => {
+      expect(filePreviewKind({ name, mimeType })).toBe(expected);
+    },
+  );
   it("rejects binary and invalid UTF-8 data", () => {
     expect(() => decodeFilePreviewText(new Uint8Array([65, 0, 66]))).toThrow("binary");
     expect(() => decodeFilePreviewText(new Uint8Array([255]))).toThrow("UTF-8");
@@ -194,6 +246,28 @@ describe("attachment preview classification", () => {
       text: "// 中文注释\nint a = 1;\n",
       truncated: false,
     });
+    const hello = [0xc4, 0xe3, 0xba, 0xc3];
+    expect(decodeFilePreviewText(new Uint8Array(hello)).text).toBe("你好");
+    expect(
+      decodeFilePreviewText(new Uint8Array([...hello, ...hello, ...hello, ...hello])).text,
+    ).toBe("你好你好你好你好");
+  });
+  it("[control:sync-encoding-50555] keeps Korean text in CP949 previews without changing Chinese text", () => {
+    const cp949 = new Uint8Array([
+      0xb9, 0xe8, 0xc1, 0xa4, 0xb9, 0xf8, 0xc8, 0xa3, 0x2c, 0xb0, 0xc7, 0xc1, 0xb6, 0x20, 0x31,
+      0xc1, 0xb8, 0x20, 0x4f, 0x50, 0x0a, 0x31, 0x30, 0x32, 0x34, 0x31, 0x30, 0x2c, 0x37, 0x35,
+      0x2e, 0x36, 0x36, 0x34, 0x38, 0x0a,
+    ]);
+    expect.soft(decodeFilePreviewText(cp949).text).toBe("배정번호,건조 1존 OP\n102410,75.6648\n");
+    expect.soft(decodeFilePreviewText(cp949.subarray(4, 21)).text).toBe("번호,건조 1존 OP\n");
+    expect.soft(decodeFilePreviewText(cp949.subarray(0, 8)).text).toBe("배정번호");
+    for (const [text, bytes] of [
+      ["안녕하세요", [0xbe, 0xc8, 0xb3, 0xe7, 0xc7, 0xcf, 0xbc, 0xbc, 0xbf, 0xe4]],
+      ["괜찮습니다", [0xb1, 0xa6, 0xc2, 0xfa, 0xbd, 0xc0, 0xb4, 0xcf, 0xb4, 0xd9]],
+      ["쉽습니다", [0xbd, 0xb1, 0xbd, 0xc0, 0xb4, 0xcf, 0xb4, 0xd9]],
+    ] satisfies [string, number[]][]) {
+      expect.soft(decodeFilePreviewText(new Uint8Array(bytes)).text).toBe(text);
+    }
   });
   it("still prefers UTF-8 when the bytes are valid UTF-8", () => {
     expect(decodeFilePreviewText(new TextEncoder().encode("// 中文注释\n")).text).toBe(

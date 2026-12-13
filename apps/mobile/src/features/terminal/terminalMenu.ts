@@ -2,6 +2,8 @@ import { type KnownTerminalSession } from "@cocode/client-runtime/state/terminal
 import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@cocode/contracts";
 import { fileBasename, isWindowsAbsolutePath } from "@cocode/shared/path";
 import { nextTerminalId, resolveTerminalSessionLabel } from "@cocode/shared/terminalLabels";
+import { projectScriptMenuLabel } from "@cocode/shared/projectScripts";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
@@ -148,4 +150,72 @@ export function projectScriptMenuIcon(icon: ProjectScript["icon"]) {
   if (icon === "build") return "hammer";
   if (icon === "debug") return "ladybug";
   return "play";
+}
+
+export interface ThreadTerminalMenuInput {
+  readonly canOpenTerminal: boolean;
+  readonly canOperateTerminal: boolean;
+  readonly projectScripts: ReadonlyArray<ProjectScript>;
+  readonly terminalSessions: ReadonlyArray<TerminalMenuSession>;
+  readonly onOpenTerminal: (terminalId?: string | null) => void;
+  readonly onOpenNewTerminal: () => void;
+  readonly onRunProjectScript: (script: ProjectScript) => Promise<void>;
+}
+
+export function threadTerminalMenu(props: ThreadTerminalMenuInput): AppBarMenu | null {
+  if (!props.canOpenTerminal) return null;
+  const terminals: AppBarMenuItem[] = [
+    ...props.terminalSessions.map((session) => ({
+      id: `terminal-${session.terminalId}`,
+      title: session.displayLabel,
+      icon: "terminal",
+      subtitle: [
+        getTerminalStatusLabel({
+          status: session.status,
+          hasRunningSubprocess: session.hasRunningSubprocess,
+        }),
+        basename(session.cwd),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      onPress: () => props.onOpenTerminal(session.terminalId),
+    })),
+    {
+      id: "terminal-new",
+      title: "Open new terminal",
+      icon: "plus",
+      subtitle: "Start another shell for this thread",
+      disabled: !props.canOperateTerminal,
+      onPress: props.onOpenNewTerminal,
+    },
+  ];
+  const scripts: AppBarMenuItem[] =
+    props.projectScripts.length > 0
+      ? props.projectScripts.map((script) => ({
+          id: `script-${script.id}`,
+          title: projectScriptMenuLabel(script),
+          icon: projectScriptMenuIcon(script.icon),
+          subtitle: script.command,
+          disabled: !props.canOperateTerminal,
+          onPress: () => void props.onRunProjectScript(script),
+        }))
+      : [
+          {
+            id: "script-none",
+            title: "No project scripts",
+            icon: "play",
+            subtitle: "This project has no saved scripts yet",
+            disabled: true,
+            onPress: () => {},
+          },
+        ];
+  return {
+    title: "Terminal",
+    icon: "terminal",
+    separateBackground: false,
+    items: [
+      { id: "terminals", inline: true, items: terminals },
+      { id: "scripts", inline: true, items: scripts },
+    ],
+  };
 }

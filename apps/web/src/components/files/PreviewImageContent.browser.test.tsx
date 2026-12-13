@@ -1,4 +1,7 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { lazy, Suspense } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { cdp } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "~/index.css";
@@ -30,6 +33,41 @@ it("fits the image inside a pane with a fractional width", async () => {
     expect(width).toBeGreaterThan(499.5);
     expect(width).toBeLessThanOrEqual(500.5);
   });
+});
+
+it("[control:sync-fix-54118] cancels the pending image request when the preview closes", async () => {
+  const session = cdp();
+  const paused = vi.fn<(event: { networkId?: string }) => void>();
+  const failed = vi.fn();
+  session.on("Fetch.requestPaused", paused);
+  session.on("Network.loadingFailed", failed);
+  await session.send("Network.enable");
+  await session.send("Fetch.enable", { patterns: [{ urlPattern: "*/pending-preview.png" }] });
+  try {
+    const preview = () => (
+      <PreviewImageContent src="/pending-preview.png" name="pending-preview.png" />
+    );
+    const Pending = lazy(() => Promise.withResolvers<never>().promise);
+    await using screen = await render(
+      <Suspense fallback={null}>
+        {preview()}
+        <Pending />
+      </Suspense>,
+    );
+    await screen.rerender(preview());
+    await vi.waitFor(() => expect(paused).toHaveBeenCalledTimes(1));
+    const requestId = requirePresent(paused.mock.calls[0]?.[0].networkId);
+    expect(screen.container.querySelector("img")?.complete).toBe(false);
+    await screen.unmount();
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ requestId, canceled: true })),
+    );
+  } finally {
+    session.off("Fetch.requestPaused", paused);
+    session.off("Network.loadingFailed", failed);
+    await session.send("Fetch.disable");
+    await session.send("Network.disable");
+  }
 });
 
 it("fits a retried TIFF to the pane and follows later resizes", async () => {

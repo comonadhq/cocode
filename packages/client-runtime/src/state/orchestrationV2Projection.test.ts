@@ -153,6 +153,20 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
     },
   );
 
+  it("[control:sync-fix-52597-client] keeps the thread's activity time when recovery ends leftover work", () => {
+    const item: OrchestrationV2TurnItem = { ...commandItem("item-stale"), status: "cancelled" };
+    const next = applyOrchestrationV2ProjectionEvent(emptyProjection, {
+      id: EventId.make("recovery-cleanup"),
+      type: "turn-item.updated",
+      threadId,
+      cleanup: true,
+      occurredAt: DateTime.makeUnsafe("2026-06-20T01:00:00.000Z"),
+      payload: item,
+    });
+    expect(next?.turnItems).toEqual([item]);
+    expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
+  });
+
   it("applies thread lifecycle payloads instead of leaving stale metadata", () => {
     const archivedAt = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
     const event = {
@@ -792,5 +806,75 @@ describe("provider-thread.updated", () => {
     expect(foreign?.providerThreads.map((thread) => thread.id)).toEqual([
       ProviderThreadId.make("provider-thread-foreign"),
     ]);
+  });
+});
+
+describe("compacted reasoning live settle", () => {
+  const streamedText = `**Old heading**\n\n${"Full live reasoning trace streamed to an open row. ".repeat(10)}`;
+
+  it.each([
+    [
+      "keeps streamed text when the preview agrees",
+      "**Old heading**\nFull live reasoning trace…",
+      streamedText,
+    ],
+    [
+      "shows the preview when settled text was corrected",
+      "**Correct heading**\nFull live reasoning trace…",
+      "**Correct heading**\nFull live reasoning trace…",
+    ],
+  ])("[control:sync-fix-48506-settle] %s", (_name, preview, expectedText) => {
+    const reasoningId = TurnItemId.make("reasoning-live-settle");
+    const streamingReasoning: OrchestrationV2TurnItem = {
+      id: reasoningId,
+      threadId,
+      runId,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 10,
+      status: "running",
+      title: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+      type: "reasoning",
+      text: streamedText,
+      streaming: true,
+    };
+    const settledCompacted: OrchestrationV2TurnItem = {
+      ...streamingReasoning,
+      status: "completed",
+      completedAt: now,
+      text: preview,
+      textOmitted: true,
+      streaming: false,
+    };
+
+    const duringStream = applyOrchestrationV2ProjectionEvent(emptyProjection, {
+      id: EventId.make("event-reasoning-stream"),
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: streamingReasoning,
+    });
+    const afterSettle = applyOrchestrationV2ProjectionEvent(duringStream, {
+      id: EventId.make("event-reasoning-settled"),
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: settledCompacted,
+    });
+
+    const settledItem = afterSettle?.turnItems.find((item) => item.id === reasoningId);
+    expect(settledItem).toMatchObject({
+      type: "reasoning",
+      status: "completed",
+      text: expectedText,
+      textOmitted: true,
+      streaming: false,
+    });
   });
 });

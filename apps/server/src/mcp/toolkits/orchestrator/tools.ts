@@ -24,6 +24,8 @@ import {
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
+  OrchestrationV2ForceStopThreadResult,
+  OrchestratorMcpThreadForceStopInput,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadListInput,
@@ -151,13 +153,14 @@ const WorkflowStopTool = Tool.make("cocode_workflow_stop", {
 
 const BackgroundWaitTool = Tool.make("cocode_background_wait", {
   description:
-    "Keep this thread Working while a background task runs. Pass its task ID after launch. Mark only tasks whose results you need. `waiting=false` clears the wait and keeps the task running.",
+    "Keep this thread Working while a background task runs. Pass its task ID after launch. Use `needsUserAction=true` only when the task needs the user to act, such as signing in. `waiting=false` clears the wait and keeps the task running.",
   parameters: Schema.Struct({
     taskIds: Schema.Array(TrimmedNonEmptyString).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(20),
     ),
     waiting: Schema.optional(Schema.Boolean),
+    needsUserAction: Schema.optional(Schema.Boolean),
   }),
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),
@@ -318,7 +321,7 @@ const ThreadUpdateTool = Tool.make("cocode_thread_update", {
 
 const ThreadSendTool = Tool.make("cocode_thread_send", {
   description:
-    "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread within your modes. If `readOnly`, message its parent. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: the provider reads it between tool calls. Check `read`. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
@@ -354,6 +357,19 @@ const ThreadInterruptTool = Tool.make("cocode_thread_interrupt", {
 })
   .annotate(Tool.Title, "Interrupt a CoCode thread")
   .annotate(Tool.Destructive, true);
+
+const ThreadForceStopTool = Tool.make("cocode_thread_force_stop", {
+  description:
+    "Force stop a thread's specified run after it ignores Stop. Can kill the thread's agent process. Use only when the user asks to force stop. For a delegate, use `task_cancel`.",
+  parameters: OrchestratorMcpThreadForceStopInput,
+  success: OrchestrationV2ForceStopThreadResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Force stop a CoCode thread")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
 const EnvironmentLinksTool = Tool.make("cocode_environment_links", {
   description:
@@ -416,6 +432,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,
+  ThreadForceStopTool,
   EnvironmentLinksTool,
   EnvironmentLinkTool,
   EnvironmentUnlinkTool,

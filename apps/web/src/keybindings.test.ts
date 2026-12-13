@@ -12,10 +12,12 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@cocode/contracts";
 import {
+  effectiveShortcutsForCommand,
   formatShortcutLabel,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   isTerminalNewShortcut,
+  isTerminalFindShortcut,
   isTerminalSplitShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
@@ -37,6 +39,14 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
 }
 
 describe("terminal word navigation", () => {
+  it("opens terminal find with Command+F or Ctrl+Shift+F and leaves Ctrl+F to the shell", () => {
+    const find = event({ key: "f", ctrlKey: true });
+    assert.isFalse(isTerminalFindShortcut(find, "Linux"));
+    assert.isTrue(isTerminalFindShortcut({ ...find, shiftKey: true }, "Win32"));
+    assert.isFalse(isTerminalFindShortcut({ ...find, shiftKey: true }, "MacIntel"));
+    assert.isTrue(isTerminalFindShortcut(event({ key: "f", metaKey: true }), "MacIntel"));
+  });
+
   it.each(["Win32", "Linux x86_64"])(
     "leaves Ctrl+Arrow to the terminal encoder on %s",
     (platform) => {
@@ -101,6 +111,25 @@ function compile(bindings: TestBinding[]): ResolvedKeybindingsConfig {
     ...(binding.whenAst ? { whenAst: binding.whenAst } : {}),
   }));
 }
+
+it("[control:sync-fix-49874-keys] checks only rules that can shadow a shortcut", () => {
+  let unrelatedReads = 0;
+  const bindings: ResolvedKeybindingsConfig = [
+    { command: "thread.previous", shortcut: modShortcut("p") },
+    { command: "thread.previous", shortcut: modShortcut("b") },
+    { command: "thread.next", shortcut: modShortcut("b") },
+    {
+      command: "thread.next",
+      shortcut: modShortcut("z"),
+      get whenAst() {
+        unrelatedReads += 1;
+        return whenIdentifier("terminalFocus");
+      },
+    },
+  ];
+  assert.deepEqual(effectiveShortcutsForCommand(bindings, "thread.previous"), [modShortcut("p")]);
+  assert.equal(unrelatedReads, 0);
+});
 
 const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("b"), command: "sidebar.toggle" },
@@ -295,6 +324,51 @@ describe("thread navigation helpers", () => {
   });
 });
 
+describe("bracket shortcuts on Japanese and Brazilian keyboards", () => {
+  const options = { platform: "MacIntel", context: { isDesktop: true } };
+
+  it("[control:sync-fix-53244] resolves Cmd+Shift+[ to thread.previous", () => {
+    const input = event({ key: "[", code: "BracketRight", metaKey: true, shiftKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
+      "thread.previous",
+    );
+  });
+
+  it.each([
+    { platform: "Win32", key: "{", code: "BracketRight", command: "thread.previous" },
+    { platform: "Linux x86_64", key: "}", code: "Backslash", command: "thread.next" },
+  ])(
+    "[control:sync-fix-53429] resolves shifted $key on $platform to $command",
+    ({ platform, key, code, command }) => {
+      const input = event({ key, code, ctrlKey: true, shiftKey: true });
+      assert.strictEqual(
+        resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, { ...options, platform }),
+        command,
+      );
+    },
+  );
+
+  it.each([
+    { shiftKey: false, altKey: false },
+    { shiftKey: true, altKey: true },
+  ])("keeps literal braces without plain Shift ($shiftKey, $altKey)", ({ shiftKey, altKey }) => {
+    const input = event({ key: "{", code: "Backslash", ctrlKey: true, shiftKey, altKey });
+    const bindings = compile([
+      { shortcut: modShortcut("[", { shiftKey, altKey }), command: "thread.previous" },
+    ]);
+    assert.isNull(resolveShortcutCommand(input, bindings, { ...options, platform: "Win32" }));
+  });
+
+  it("resolves Cmd+[ to navigation.back", () => {
+    const input = event({ key: "[", code: "BracketRight", metaKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
+      "navigation.back",
+    );
+  });
+});
+
 describe("model picker navigation helpers", () => {
   it("keeps default model jumps off the web even while the picker is open", () => {
     const input = event({ key: "3", metaKey: true });
@@ -386,6 +460,19 @@ describe("cross-command precedence", () => {
       "chat.new",
     );
   });
+});
+
+it("keeps a primary app binding ahead of a project script even when the caller ignores the app command", () => {
+  const primary = compile([{ shortcut: modShortcut("k"), command: "commandPalette.toggle" }]);
+  const active = compile([{ shortcut: modShortcut("k"), command: "script.setup.run" }]);
+  const options = {
+    platform: "Linux",
+    matchCommand: (command: KeybindingCommand) => command === "script.setup.run",
+  };
+  assert.strictEqual(
+    resolveChatShortcutCommand(event({ key: "k", ctrlKey: true }), primary, active, options),
+    "commandPalette.toggle",
+  );
 });
 
 describe("resolveChatShortcutCommand", () => {
@@ -519,6 +606,25 @@ describe("isSidebarToggleShortcut", () => {
       }),
     );
   });
+});
+
+it("defers sidebar context until a matching key and reads it once for the terminal guard", () => {
+  let reads = 0;
+  const options = {
+    platform: "Linux",
+    readContext: () => {
+      reads += 1;
+      return { terminalFocus: true };
+    },
+  };
+  const rules = compileResolvedKeybindingsConfig([
+    { key: "ctrl+b", command: "sidebar.toggle" },
+    { key: "ctrl+k", command: "commandPalette.toggle" },
+  ]);
+  assert.isFalse(isSidebarToggleShortcut(event({ key: "k", ctrlKey: true }), rules, options));
+  assert.strictEqual(reads, 0);
+  assert.isFalse(isSidebarToggleShortcut(event({ key: "b", ctrlKey: true }), rules, options));
+  assert.strictEqual(reads, 1);
 });
 
 describe("composer and pull request shortcuts", () => {

@@ -10,6 +10,7 @@ import {
   findProjectOnChangeRequestHost,
   projectChangeRequestUrl,
   resolveChangeRequestLinkTarget,
+  resolvePullRequestSearchTarget,
   resolvePullRequestPreviewTarget,
 } from "./changeRequestLinks.ts";
 
@@ -61,6 +62,85 @@ describe("resolveChangeRequestLinkTarget", () => {
   const projects = [mirrored, sibling, elsewhere];
   const loaded = () => true;
   const url = "https://github.com/acme/app/pull/7";
+
+  it("[control:sync-link-53159] opens a pasted link at its anchor in the scoped environment without changing its repository", () => {
+    const query = `${url}#issuecomment-123`;
+    const scope = { projects, configLoaded: loaded, environmentId: local };
+    expect(resolvePullRequestSearchTarget(`  ${query}  `, scope)).toEqual({
+      environmentId: local,
+      projectId: sibling.id,
+      host: "github.com",
+      repository: "acme/app",
+      number: 7,
+      url: query,
+      revealUrl: query,
+    });
+    expect(resolvePullRequestSearchTarget(url, { projects, configLoaded: loaded })).toEqual({
+      environmentId: remote,
+      projectId: elsewhere.id,
+      host: "github.com",
+      repository: "acme/app",
+      number: 7,
+      url,
+    });
+    expect(resolvePullRequestSearchTarget(url, { ...scope, configLoaded: () => false })).toBeNull();
+    for (const text of [
+      "#7",
+      "label:bug",
+      "https://github.com/acme/app/issues/7",
+      "https://other.test/acme/app/pull/7",
+    ]) {
+      expect(resolvePullRequestSearchTarget(text, scope)).toBeNull();
+    }
+  });
+
+  it("keeps equal repository names on different server ports separate in search", () => {
+    const onPort = (port: number) => {
+      const candidate = project(String(port), local, "github.example.test/acme/app");
+      return {
+        ...candidate,
+        repositoryIdentity: {
+          ...candidate.repositoryIdentity,
+          locator: {
+            ...candidate.repositoryIdentity.locator,
+            remoteUrl: `https://github.example.test:${port}/acme/app.git`,
+          },
+        },
+      };
+    };
+    const scope = { projects: [onPort(8443), onPort(9443)], configLoaded: loaded };
+    const query = "https://github.example.test:9443/acme/app/pull/7";
+    expect(resolvePullRequestSearchTarget(query, scope)).toEqual({
+      environmentId: local,
+      projectId: "9443",
+      host: "github.example.test:9443",
+      repository: "acme/app",
+      number: 7,
+      url: query,
+    });
+    expect(
+      resolvePullRequestSearchTarget("https://github.example.test/acme/app/pull/7", scope),
+    ).toBeNull();
+  });
+
+  it("lets the selected folder project resolve a tracked repository on its own server", () => {
+    const folder = {
+      id: ProjectId.make("folder"),
+      environmentId: local,
+      repositoryIdentity: null,
+      trackedFolders: [{ name: "app", path: "/workspace/app" }],
+    };
+    const scope = { projects: [folder, elsewhere], configLoaded: loaded, environmentId: local };
+    expect(resolvePullRequestSearchTarget(url, { ...scope, projectId: folder.id })).toEqual({
+      environmentId: local,
+      projectId: folder.id,
+      host: "github.com",
+      repository: "acme/app",
+      number: 7,
+      url,
+    });
+    expect(resolvePullRequestSearchTarget(url, scope)).toBeNull();
+  });
 
   it("opens a mirror's link in its own environment under a project on the link's host", () => {
     expect(
@@ -122,6 +202,42 @@ describe("resolvePullRequestPreviewTarget", () => {
       input: { projectId: project.id, host: "github.com", repository: "acme/web", number: 7 },
     });
     expect(target("https://github.com/acme/other/pull/7")).toBeNull();
+  });
+
+  it("[control:sync-fix-51273] previews a pull request under the link's own multi-repo folder project, which has no remote", () => {
+    const folder = { id: ProjectId.make("folder"), environmentId, repositoryIdentity: null };
+    const target = (projectId: ProjectId | undefined) =>
+      resolvePullRequestPreviewTarget({
+        environmentId,
+        projects: [folder],
+        pullRequestsEnabled: true,
+        url: "https://github.com/acme/other/pull/7",
+        projectId,
+      });
+    expect(target(folder.id)).toEqual({
+      environmentId,
+      input: { projectId: folder.id, host: "github.com", repository: "acme/other", number: 7 },
+    });
+    expect(target(undefined)).toBeNull();
+    expect(target(project.id)).toBeNull();
+    const input = {
+      environmentId,
+      pullRequestsEnabled: true,
+      projectId: folder.id,
+      url: "https://github.com/acme/web/pull/7",
+    };
+    expect(
+      resolvePullRequestPreviewTarget({ ...input, projects: [folder, project] })?.input.projectId,
+    ).toBe(project.id);
+    expect(
+      resolvePullRequestPreviewTarget({
+        ...input,
+        projects: [{ ...folder, environmentId: EnvironmentId.make("other") }],
+      }),
+    ).toBeNull();
+    expect(
+      resolvePullRequestPreviewTarget({ ...input, projects: [folder], pullRequestsEnabled: false }),
+    ).toBeNull();
   });
 });
 

@@ -1,11 +1,18 @@
 import {
+  boundedReviewCommentRecord,
+  clampContextText,
+  reviewCommentSectionTitle,
+} from "@cocode/shared/reviewCommentFormat";
+import {
   capitalizeTerm,
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
 import {
+  COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+  COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX,
+  COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX,
+  COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
 } from "@cocode/contracts";
 import type {
@@ -28,6 +35,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@cocode/contracts";
+import { graphemePrefix, trimCutPrefix } from "@cocode/shared/String";
 import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import {
@@ -42,7 +50,7 @@ import {
 } from "./composerContextReferences";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
-import { normalizeElementContextSelection } from "./elementContext";
+import { normalizeElementContextSelection, truncateString } from "./elementContext";
 import {
   formatTerminalContextLabel,
   normalizeTerminalContextText,
@@ -52,18 +60,6 @@ import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
 const RESPONSE_LABEL_MAX_CHARS = 64;
-
-// Truncate selections to wire bounds before persistence to avoid send-time encoding failures.
-const TRUNCATION_MARKER = "\n… truncated …";
-
-function clampContextText(value: string, max: number): string {
-  if (value.length <= max) return value;
-  let end = Math.max(0, max - TRUNCATION_MARKER.length);
-  // Never end on a lone high surrogate.
-  const last = value.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return `${value.slice(0, end)}${TRUNCATION_MARKER}`;
-}
 
 type ReviewCommentPresentation = ReviewCommentContext | ReviewCommentContextRecord;
 
@@ -76,7 +72,7 @@ export function reviewCommentContextLabel(comment: ReviewCommentPresentation): s
   if (isPullRequestSummaryContext(comment) && pullRequestNumber !== null) {
     return `#${pullRequestNumber}`;
   }
-  const diffRange = /^([+-])(\d+)(?: to \1(\d+))?$/u.exec(comment.rangeLabel);
+  const diffRange = /^([+-]?)(\d+)(?: to \1(\d+))?$/u.exec(comment.rangeLabel);
   const rangeLabel = diffRange
     ? `L${diffRange[2]}${diffRange[3] ? ` to L${diffRange[3]}` : ""}${diffRange[1] === "-" ? " (before)" : ""}`
     : comment.rangeLabel;
@@ -123,11 +119,8 @@ export function previewAnnotationContextLabel(annotation: PreviewAnnotationPaylo
   const comment = annotation.comment.trim().replace(/\s+/g, " ");
   if (comment) {
     if (comment.length <= PREVIEW_LABEL_MAX_CHARS) return comment;
-    let end = PREVIEW_LABEL_MAX_CHARS - 1;
-    const previous = comment.charCodeAt(end - 1);
-    const next = comment.charCodeAt(end);
-    if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
-    return `${comment.slice(0, end).trimEnd()}…`;
+    const prefix = graphemePrefix(comment, PREVIEW_LABEL_MAX_CHARS - 1);
+    return `${trimCutPrefix(prefix, comment.slice(prefix.length))}…`;
   }
   return annotation.pageTitle?.trim() || "Preview annotation";
 }
@@ -252,22 +245,22 @@ export function terminalContextRecord(context: TerminalContextDraft): TerminalCo
 export function reviewCommentContextRecord(
   comment: ReviewCommentContext,
 ): ReviewCommentContextRecord {
-  return {
+  return boundedReviewCommentRecord({
     version: 1,
     contextId: reviewCommentContextId(comment.id),
-    kind: "review-comment",
-    label: sanitizeComposerContextLabel(reviewCommentContextLabel(comment), "review-comment"),
     sectionId: comment.sectionId,
     sectionTitle: comment.sectionTitle,
     filePath: comment.filePath,
     startIndex: comment.startIndex,
     endIndex: comment.endIndex,
     rangeLabel: comment.rangeLabel,
-    text: clampContextText(comment.text, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
-    diff: clampContextText(comment.diff, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-    ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
-    ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
-  };
+    text: comment.text,
+    diff: comment.diff,
+    ...(comment.fenceLanguage === undefined ? {} : { fenceLanguage: comment.fenceLanguage }),
+    ...(comment.pullRequest === undefined ? {} : { pullRequest: comment.pullRequest }),
+    kind: "review-comment",
+    label: reviewCommentContextLabel(comment),
+  });
 }
 
 function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): string {
@@ -284,10 +277,13 @@ export function previewAnnotationContextRecord(
   annotation: PreviewAnnotationPayload,
   options?: { screenshotContextId?: string | undefined },
 ): PreviewAnnotationContextRecord {
-  const targets = annotation.elements.flatMap((target) => {
+  const targets = [];
+  for (const target of annotation.elements) {
     const element = normalizeElementContextSelection(target.element);
-    return element ? [{ id: target.id, element }] : [];
-  });
+    if (element) targets.push({ id: target.id, element });
+    if (targets.length === COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX) break;
+  }
+  const styleChanges = annotation.styleChanges.slice(0, COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX);
   return {
     version: 1,
     contextId: previewAnnotationContextId(annotation.id),
@@ -304,8 +300,11 @@ export function previewAnnotationContextRecord(
       COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
     ),
     targetSummary: previewAnnotationTargetSummary(annotation),
-    styleChanges: annotation.styleChanges.map(
-      (change) => `${change.property}: ${change.previousValue || "(unset)"} → ${change.value}`,
+    styleChanges: styleChanges.map((change) =>
+      truncateString(
+        `${change.property}: ${change.previousValue || "(unset)"} → ${change.value}`,
+        COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
+      ),
     ),
     ...(targets.length > 0
       ? {
@@ -313,7 +312,14 @@ export function previewAnnotationContextRecord(
           elementIds: targets.map((target) => target.id),
         }
       : {}),
-    styleChangeDetails: annotation.styleChanges.map((change) => ({ ...change })),
+    styleChangeDetails: styleChanges.map((change) => ({
+      ...change,
+      previousValue: truncateString(
+        change.previousValue,
+        COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
+      ),
+      value: truncateString(change.value, COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS),
+    })),
     ...(annotation.regions.length > 0 ? { regionCount: annotation.regions.length } : {}),
     ...(annotation.strokes.length > 0 ? { strokeCount: annotation.strokes.length } : {}),
     ...(options?.screenshotContextId !== undefined
@@ -511,7 +517,7 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
   return {
     id: producerIdFromComposerContextId("review-comment", record.contextId),
     sectionId: record.sectionId,
-    sectionTitle: record.sectionTitle,
+    sectionTitle: reviewCommentSectionTitle(record),
     filePath: record.filePath,
     startIndex: record.startIndex,
     endIndex: record.endIndex,
@@ -523,9 +529,20 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
   };
 }
 
+const PREVIEW_ANNOTATION_SHAPES_MAX = 500;
+
 export function previewAnnotationFromRecord(
   record: PreviewAnnotationContextRecord,
 ): PreviewAnnotationPayload {
+  const summaryCount = (pattern: RegExp) => Number(pattern.exec(record.targetSummary)?.[1] ?? 0);
+  const regions = Math.min(
+    record.regionCount ?? summaryCount(/(?:^|, )(\d+) marked regions?\b/),
+    PREVIEW_ANNOTATION_SHAPES_MAX,
+  );
+  const strokes = Math.min(
+    record.strokeCount ?? summaryCount(/(?:^|, )(\d+) drawings?\b/),
+    PREVIEW_ANNOTATION_SHAPES_MAX,
+  );
   return {
     id:
       record.annotationId ||
@@ -538,11 +555,11 @@ export function previewAnnotationFromRecord(
       rect: { x: 0, y: 0, width: 0, height: 0 },
       element: { ...element, stack: [], pickedAt: new Date().toISOString() },
     })),
-    regions: Array.from({ length: record.regionCount ?? 0 }, (_unused, index) => ({
+    regions: Array.from({ length: regions }, (_unused, index) => ({
       id: `${record.contextId}-region-${index + 1}`,
       rect: { x: 0, y: 0, width: 0, height: 0 },
     })),
-    strokes: Array.from({ length: record.strokeCount ?? 0 }, (_unused, index) => ({
+    strokes: Array.from({ length: strokes }, (_unused, index) => ({
       id: `${record.contextId}-stroke-${index + 1}`,
       color: "",
       width: 0,

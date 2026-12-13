@@ -13,6 +13,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-
 import { GripVerticalIcon } from "lucide-react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePortalContainer } from "../ui/portal-container";
 
 import { updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -44,6 +45,7 @@ export function ThreadDetailsBlocks(props: {
   readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
   readonly density: "full" | "compact" | "essential";
 }) {
+  const portalContainer = usePortalContainer();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -206,7 +208,7 @@ export function ThreadDetailsBlocks(props: {
             </div>
           ) : null}
         </DragOverlay>,
-        document.body,
+        portalContainer ?? document.body,
       )}
     </DndContext>
   );

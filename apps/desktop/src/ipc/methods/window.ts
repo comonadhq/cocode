@@ -43,6 +43,7 @@ import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -378,25 +379,61 @@ export const readMedia = DesktopIpc.makeIpcMethod({
     const session = window.value.webContents.session;
     return yield* Effect.tryPromise({
       try: async () => {
-        const response = await session.fetch(url, { credentials: "include" });
+        const abort = new AbortController();
+        const response = await session.fetch(url, {
+          credentials: "include",
+          signal: abort.signal,
+        });
         const mimeType = response.headers.get("content-type") ?? "";
         if (!response.ok || !response.body) {
           await response.body?.cancel();
           return { status: response.status, mimeType, data: new Uint8Array() };
         }
+        const tooLarge = async () => {
+          abort.abort();
+          await response.body?.cancel().catch(() => undefined);
+          return { status: 413, mimeType, data: new Uint8Array() };
+        };
+        const declared = Number(response.headers.get("content-length") ?? "");
+        if (declared > READ_MEDIA_MAX_BYTES) return await tooLarge();
+        let buffer = Number.isSafeInteger(declared) && declared > 0 ? Buffer.alloc(declared) : null;
         const chunks: Uint8Array[] = [];
         let size = 0;
         for await (const chunk of response.body) {
-          size += chunk.byteLength;
-          if (size > READ_MEDIA_MAX_BYTES) {
-            return { status: 413, mimeType, data: new Uint8Array() };
+          if (size + chunk.byteLength > READ_MEDIA_MAX_BYTES) return await tooLarge();
+          if (buffer && size + chunk.byteLength <= buffer.byteLength) {
+            buffer.set(chunk, size);
+          } else {
+            if (buffer) chunks.push(buffer.subarray(0, size));
+            buffer = null;
+            chunks.push(chunk);
           }
-          chunks.push(chunk);
+          size += chunk.byteLength;
         }
-        return { status: response.status, mimeType, data: Buffer.concat(chunks) };
+        const data = buffer
+          ? size === buffer.byteLength
+            ? buffer
+            : Buffer.from(buffer.subarray(0, size))
+          : Buffer.concat(chunks, size);
+        return { status: response.status, mimeType, data };
       },
       catch: (cause) => new MediaReadError({ message: "Could not read media.", cause }),
     }).pipe(Effect.orElseSucceed(() => null));
+  }),
+});
+
+export const writeClipboardPng = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL,
+  payload: Schema.Uint8Array,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.writeClipboardPng")(function* (png) {
+    yield* Effect.promise(() =>
+      Electron.clipboard.write([
+        new Electron.ClipboardItem({
+          "image/png": new Blob([Uint8Array.from(png)], { type: "image/png" }),
+        }),
+      ]),
+    );
   }),
 });
 
@@ -443,9 +480,9 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
 
 export const pasteAsText = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PASTE_AS_TEXT_CHANNEL,
-  payload: Schema.Undefined,
+  payload: Schema.UndefinedOr(Schema.String),
   result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (_input, event) {
+  handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (threadPopoutName, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const window = yield* electronWindow.main;
     if (
@@ -456,11 +493,16 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
     ) {
       return;
     }
+    const target =
+      threadPopoutName === undefined
+        ? window
+        : yield* (yield* DesktopWindow.DesktopWindow).threadPopout(threadPopoutName);
     const focused = Electron.webContents.getFocusedWebContents();
     if (
       focused &&
       !focused.isDestroyed() &&
-      Electron.BrowserWindow.fromWebContents(focused) === window.value
+      Option.isSome(target) &&
+      Electron.BrowserWindow.fromWebContents(focused) === target.value
     ) {
       focused.paste();
     }
@@ -482,6 +524,24 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const allowThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.allowThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).allowThreadPopout(name);
+  }),
+});
+
+export const revealThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.revealThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).revealThreadPopout(name);
   }),
 });
 

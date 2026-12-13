@@ -4,7 +4,12 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@cocode/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@cocode/contracts";
+import {
+  type DesktopSshEnvironmentTarget,
+  type ExecutionEnvironmentCapabilities,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@cocode/contracts";
 import * as Option from "effect/Option";
 
 import {
@@ -15,6 +20,7 @@ import {
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
+  type PreparedConnection,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -121,6 +127,26 @@ function directAddressKind(hostname: string, tailscale = false) {
   if (tailscale || isTailnetHost(hostname)) return "tailnet";
   if (isSharedAddressSpaceHost(hostname)) return "vpn";
   return isPrivateNetworkHost(hostname) ? "lan" : "public";
+}
+
+export function fileAttachmentUploadLimit(
+  advertised: ExecutionEnvironmentCapabilities["fileAttachments"],
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+): number | null {
+  if (!advertised) return null;
+  const ordinary = Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES);
+  if (
+    !connection ||
+    (connection.target._tag !== "PrimaryConnectionTarget" &&
+      connection.target._tag !== "BearerConnectionTarget")
+  )
+    return ordinary;
+  const url = URL.parse(connection.httpBaseUrl);
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return ordinary;
+  const kind = directAddressKind(url.hostname, advertised.tailscalePeer);
+  return kind === "loopback" || kind === "tailnet" || kind === "vpn"
+    ? Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
+    : ordinary;
 }
 
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
@@ -448,6 +474,7 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         wsBaseUrl: profile.wsBaseUrl,
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
+        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
       }),
     ),
@@ -529,8 +556,28 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
+export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
+  return isLearned(route) && isCoCodeConnectRoute(route);
+}
+
+export function isPairedOverConnect(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "cocode-connect";
+}
+
+export function routesAfterSignOut(routes: ReadonlyArray<ConnectionRoute>) {
+  const pairedIds = new Set(
+    routes.filter(isPairedOverConnect).map((route) => connectionRouteId(route.target)),
+  );
+  return routes.filter(
+    (route) =>
+      !isCoCodeConnectRoute(route) &&
+      !pairedIds.has(credentialConnectionId(connectionRouteId(route.target))),
+  );
+}
+
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return connectionRoutes(entry).every(isCoCodeConnectRoute);
+  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

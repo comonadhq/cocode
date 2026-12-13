@@ -11,20 +11,27 @@ export const loadUndici = () => requireUndici("undici") as typeof Undici;
 export const builtinFetchUsesHttp2 = (bundledUndiciVersion: string | undefined) =>
   Number.parseInt(bundledUndiciVersion ?? "", 10) >= 8;
 
-/** Preserves the EnvHttpProxyAgent installed by --use-env-proxy / NODE_USE_ENV_PROXY. */
+export function makeHttp1Dispatcher(
+  undici: typeof Undici,
+  options: Pick<Undici.Agent.Options, "connect"> = {},
+  proxy: Undici.EnvHttpProxyAgent.Options | undefined = undici.getGlobalDispatcher().constructor
+    .name === "EnvHttpProxyAgent"
+    ? {}
+    : undefined,
+): Undici.Dispatcher {
+  return proxy === undefined
+    ? new undici.Agent({ ...options, allowH2: false })
+    : new undici.EnvHttpProxyAgent({
+        ...proxy,
+        ...options,
+        allowH2: false,
+        clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+      });
+}
+
 export function installHttp1FetchDispatcher(): void {
   const undici = loadUndici();
-  // Node's agent comes from its internal undici copy, so `instanceof` against the npm class is false.
-  const usesEnvProxy = undici.getGlobalDispatcher().constructor.name === "EnvHttpProxyAgent";
-  undici.setGlobalDispatcher(
-    usesEnvProxy
-      ? new undici.EnvHttpProxyAgent({
-          allowH2: false,
-          // ProxyAgent's connector forces h2 and ignores allowH2; replace it for HTTPS proxies.
-          clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
-        })
-      : new undici.Agent({ allowH2: false }),
-  );
+  undici.setGlobalDispatcher(makeHttp1Dispatcher(undici));
 }
 
 /** Avoids uncaught idle-timeout errors on h2 streams (https://github.com/nodejs/undici/issues/5936). */

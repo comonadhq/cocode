@@ -79,7 +79,10 @@ fragment LinearIssue on Issue {
   assignee {
     ...LinearUser
   }
-  labels {
+  labels(first: $labelCount) {
+    pageInfo {
+      ...LinearPageInfo
+    }
     nodes {
       ...LinearLabel
     }
@@ -108,6 +111,7 @@ query CoCodeViewer {
 }
 
 query CoCodeIssues(
+  $labelCount: Int!
   $first: Int!
   $after: String
   $filter: IssueFilter!
@@ -123,7 +127,7 @@ query CoCodeIssues(
   }
 }
 
-query CoCodeIssue($id: String!, $comments: Int!) {
+query CoCodeIssue($id: String!, $comments: Int!, $labelCount: Int!) {
   issue(id: $id) {
     ...LinearIssue
     description

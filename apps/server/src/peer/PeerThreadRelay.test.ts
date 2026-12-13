@@ -1,3 +1,6 @@
+import type { PeerLink } from "@cocode/contracts";
+import * as Option from "effect/Option";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   EnvironmentId,
@@ -288,4 +291,77 @@ it.effect("leaves out what a newer linked environment sends that this one cannot
       expect(relayed.map((item) => encodeStreamItem(item))).toHaveLength(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "[control:sync-fix-48474-peer] requests compact data per linked thread without changing legacy frames",
+  () =>
+    Effect.gen(function* () {
+      const seen: URL[] = [];
+      const link: PeerLink = {
+        environmentId: box.environmentId,
+        label: box.label,
+        urls: ["https://peer.test"],
+        access: "read-only",
+        linkedAt: DateTime.makeUnsafe(0),
+        expiresAt: DateTime.makeUnsafe(100000),
+        lastReachedAt: null,
+        lastError: null,
+      };
+      const frame = encodeStreamItem({
+        kind: "snapshot",
+        snapshotSequence: 7,
+        projection: boxProjection,
+      });
+      const services = yield* PeerThreadRelay.layer.pipe(
+        Layer.provide(
+          Layer.mock(PeerLinks.PeerLinks)({
+            enabled: Effect.succeed(true),
+            get: (id) =>
+              Effect.succeed(id === box.environmentId ? Option.some(link) : Option.none()),
+            resolve: () =>
+              Effect.succeed({
+                link,
+                url: "https://peer.test",
+                token: "fixture",
+                capabilities: box.capabilities,
+              }),
+            recordOutcome: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sync(() => {
+                seen.push(new URL(request.url));
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response("data: " + frame + "\n\n", {
+                    headers: { "content-type": "text/event-stream" },
+                  }),
+                );
+              }),
+            ),
+          ),
+        ),
+        Layer.build,
+      );
+      const relay = Context.get(services, PeerThreadRelay.PeerThreadRelay);
+      const old = yield* relay.subscribe(input).pipe(Stream.runHead);
+      const current = yield* relay
+        .subscribe({ ...input, acceptCompactTurnItems: true, acceptDedupedBodies: true })
+        .pipe(Stream.runHead);
+      expect(old).toEqual(current);
+      expect(Option.getOrThrow(current)).toMatchObject({ kind: "snapshot", snapshotSequence: 7 });
+      expect(seen.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+        { thread: boxThread, compactIds: "1" },
+        { thread: boxThread, compactTurnItems: "1", dedupeBodies: "1", compactIds: "1" },
+      ]);
+      const missing = yield* relay
+        .subscribe({ ...input, environmentId: laptop.environmentId })
+        .pipe(Stream.runHead, Effect.flip);
+      expect(missing.reason).toBe("unknown_link");
+      expect(seen).toHaveLength(2);
+    }),
 );

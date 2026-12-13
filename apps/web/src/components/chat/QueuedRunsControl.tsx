@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import {
   deriveThreadQueueWorkflowState,
+  queuedRunMoves,
   type QueuedThreadRun,
 } from "@cocode/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
@@ -29,6 +30,7 @@ import {
   ArrowUpIcon,
   CalendarClockIcon,
   ChevronDownIcon,
+  ChevronUpIcon,
   Clock3Icon,
   MessagesSquareIcon,
   PencilIcon,
@@ -76,6 +78,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
+  readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
@@ -103,6 +106,7 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -123,13 +127,12 @@ export function QueuedRunsControl({
     queuedImageAttachmentResources,
   );
   const activeRun = workflow?.activeRun ?? null;
-  // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
-  const canSendRun = (freshContext: boolean, stopBlocksPromotion = false) =>
+  const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion: boolean) =>
     !props.workspaceMissing &&
     (workflow?.canSendNow === true ||
       (workflow?.canPromoteToSteer === true &&
         !stopBlocksPromotion &&
-        (!freshContext || workflow.promoteSkipsCompaction === true)));
+        (!startsOwnTurn || workflow.promoteSkipsCompaction === true)));
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -140,26 +143,28 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
-      key: run.id,
-      message,
-      runId: run.id,
-      messageId: run.userMessageId,
-      freshContext: run.freshContext === true,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+    ...queued.map((entry, serverIndex) => ({
+      key: entry.run.id,
+      message: entry.message,
+      runId: entry.run.id,
+      messageId: entry.run.userMessageId,
+      startsOwnTurn: entry.startsOwnTurn,
+      stopBlocksPromotion: entry.stopBlocksPromotion,
       serverIndex,
-      text,
+      text: entry.text,
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
-      attachments,
-      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-        const previewUrl = queuedImageUrlById.get(attachment.id);
-        return {
-          ...attachment,
-          type: "image",
-          ...(previewUrl ? { previewUrl } : {}),
-        };
-      }),
+      editable: entry.context?.guest === undefined,
+      attachments: entry.attachments,
+      thumbnails: entry.attachments
+        .filter(isImageAttachment)
+        .map<ChatImageAttachment>((attachment) => {
+          const previewUrl = queuedImageUrlById.get(attachment.id);
+          return {
+            ...attachment,
+            type: "image",
+            ...(previewUrl ? { previewUrl } : {}),
+          };
+        }),
       pending: false,
     })),
     ...optimisticQueued.map((message) => ({
@@ -167,7 +172,7 @@ export function QueuedRunsControl({
       message: undefined,
       runId: null,
       messageId: null,
-      freshContext: false,
+      startsOwnTurn: false,
       stopBlocksPromotion: false,
       serverIndex: null,
       text: message.text,
@@ -179,10 +184,13 @@ export function QueuedRunsControl({
   ];
 
   const sendQueuedMessage = async (queuedRunId: RunId) => {
-    const freshContext = queued.some(
-      ({ run }) => run.id === queuedRunId && run.freshContext === true,
-    );
-    if (!canSendRun(freshContext) || steerInFlightRef.current) return;
+    const entry = queued.find(({ run }) => run.id === queuedRunId);
+    if (
+      !entry ||
+      !canSendRun(entry.startsOwnTurn, entry.stopBlocksPromotion) ||
+      steerInFlightRef.current
+    )
+      return;
     steerInFlightRef.current = true;
     setBusyRunId(queuedRunId);
     const result = workflow?.canSendNow
@@ -214,7 +222,7 @@ export function QueuedRunsControl({
       if (!next) return optimisticQueued.length > 0;
       const isBlocked =
         next.run.id === props.editingRunId ||
-        !canSendRun(next.run.freshContext === true, next.stopBlocksPromotion);
+        !canSendRun(next.startsOwnTurn, next.stopBlocksPromotion);
       if (isBlocked) return true;
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
@@ -255,6 +263,23 @@ export function QueuedRunsControl({
     setBusyRunId(null);
   };
 
+  const move = async (runId: RunId, beforeRunId: RunId | null) => {
+    setBusyRunId(runId);
+    const result = await reorder({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId, beforeRunId },
+    });
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: "Could not move queued message",
+        description: error instanceof Error ? error.message : "An error occurred.",
+      });
+    }
+  };
+
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
 
@@ -279,6 +304,7 @@ export function QueuedRunsControl({
                   ),
                 ),
               );
+          const lastCollapsedRow = collapsible && !showAll && position === visibleItems.length - 1;
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
           // The server decides on the agent's text, and a goal command can stop the turn.
           const sentText = { text: item.message?.text ?? item.text, attachments: item.attachments };
@@ -302,7 +328,36 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
-                {canSendRun(item.freshContext, item.stopBlocksPromotion) && !isEditing ? (
+                {props.canOperateThread &&
+                item.serverIndex !== null &&
+                queued.length > 1 &&
+                !isEditing ? (
+                  <span className="flex opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+                    {queuedRunMoves(queued, item.serverIndex).map(({ id, title, beforeRunId }) => (
+                      <SharedTooltipTrigger
+                        key={id}
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={title}
+                            disabled={busyRunId !== null || beforeRunId === undefined}
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              if (item.runId === null || beforeRunId === undefined) return;
+                              if (id === "moveDown" && lastCollapsedRow) setShowAll(true);
+                              void move(item.runId, beforeRunId);
+                            }}
+                          />
+                        }
+                        label={title}
+                      >
+                        {id === "moveUp" ? <ChevronUpIcon /> : <ChevronDownIcon />}
+                      </SharedTooltipTrigger>
+                    ))}
+                  </span>
+                ) : null}
+                {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}

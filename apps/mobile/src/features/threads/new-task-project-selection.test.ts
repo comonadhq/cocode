@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { type HomeProjectScope } from "../home/homeThreadList";
 import {
+  filterProjectScopes,
   getProjectScopeSelectionTarget,
   isSameRepository,
   newTaskDestination,
@@ -76,6 +77,21 @@ describe("getProjectScopeSelectionTarget", () => {
     expect(target([], "server")).toBe(server);
     expect(target([])).toBe(mac);
   });
+});
+
+it("[control:sync-fix-51509] finds scopes, project titles and folders across Latin accents", () => {
+  const cv = makeScope([
+    makeProject("cv", "mac", { title: "Re\u0301sume\u0301", workspaceRoot: "/work/Málaga" }),
+  ]);
+  const cafe = { ...makeScope([makeProject("が")]), title: "Café" };
+  const scopes = [cv, cafe];
+  expect(filterProjectScopes(scopes, " resume ")).toEqual([cv]);
+  expect(filterProjectScopes(scopes, "RÉSUMÉ")).toEqual([cv]);
+  expect(filterProjectScopes(scopes, "MALAGA")).toEqual([cv]);
+  expect(filterProjectScopes(scopes, "cafe")).toEqual([cafe]);
+  expect(filterProjectScopes(scopes, "か")).toEqual([]);
+  expect(filterProjectScopes(scopes, "が")).toEqual([cafe]);
+  expect(filterProjectScopes(scopes, " ")).toBe(scopes);
 });
 
 describe("resolveEnvironmentProjectMatch", () => {

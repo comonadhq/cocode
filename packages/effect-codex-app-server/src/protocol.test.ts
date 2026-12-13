@@ -513,6 +513,46 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
     }),
   );
 
+  it.effect.each([
+    "warning: codex shim update available",
+    encodeUnknownJsonString({ unexpected: true }),
+  ])(
+    "[control:sync-fix-52479] keeps a pending request alive after a stray stdout line: %s",
+    (strayLine) =>
+      Effect.gen(function* () {
+        const { stdio, input, output } = yield* makeInMemoryStdio();
+        const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({ stdio });
+
+        const response = yield* transport.request("thread/start", {}).pipe(Effect.forkScoped);
+        yield* Queue.take(output);
+        yield* Queue.offer(input, encoder.encode(`${strayLine}\n`));
+        yield* Queue.offer(input, encodeJsonl({ id: 1, result: { ok: true } }));
+
+        assert.deepEqual(yield* Fiber.join(response), { ok: true });
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-52479-noise] fails pending requests when stdout is only stray lines",
+    () =>
+      Effect.gen(function* () {
+        const { stdio, input, output } = yield* makeInMemoryStdio();
+        const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({ stdio });
+
+        const response = yield* transport.request("thread/start", {}).pipe(Effect.forkScoped);
+        yield* Queue.take(output);
+        yield* Queue.offer(input, encoder.encode("not json\n".repeat(101)));
+
+        const error = yield* Fiber.join(response).pipe(
+          Effect.match({
+            onFailure: (error) => error,
+            onSuccess: () => assert.fail("Expected Codex App Server request to fail"),
+          }),
+        );
+        assert.instanceOf(error, CodexError.CodexAppServerProtocolParseError);
+      }),
+  );
+
   it.effect("fails pending requests when input ends while the process is still running", () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();

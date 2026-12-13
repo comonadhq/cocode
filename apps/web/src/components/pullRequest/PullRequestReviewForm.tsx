@@ -4,7 +4,11 @@ import type { EnvironmentId, PullRequestRef, PullRequestReviewVerdict } from "@c
 import { CheckIcon, MessageSquareIcon, XCircleIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 
@@ -54,6 +58,7 @@ export function PullRequestReviewForm({
   active,
   reference,
   headSha,
+  viewer,
   completionScope,
   term,
   verdicts,
@@ -69,6 +74,7 @@ export function PullRequestReviewForm({
   reference: PullRequestRef;
   /** The head on screen, which the review is pinned to. */
   headSha: string | undefined;
+  viewer?: string | undefined;
   completionScope: PullRequestCompletionScope | null;
   /** The host's word for a change request, as in "pull request". */
   term: string;
@@ -119,6 +125,7 @@ export function PullRequestReviewForm({
       input: {
         ...reference,
         ...(headSha === undefined ? {} : { expectedHeadSha: headSha }),
+        ...(verdict.value === "approve" && viewer ? { expectedViewer: viewer } : {}),
         verdict: verdict.value,
         body: submittedBody,
         comments: submittedComments,
@@ -161,27 +168,29 @@ export function PullRequestReviewForm({
 
   return (
     <>
-      <PullRequestMarkdownTextarea
-        ref={textareaRef}
-        completionScope={completionScope}
-        rows={3}
-        readOnly={speech.freezesEditor}
-        value={body}
-        placeholder={placeholder}
-        aria-label="Review summary"
-        onValueChange={(next) => setSummary(reviewKey, next)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
-          if (
-            selectedVerdict !== undefined &&
-            isCommentSubmitShortcut(event, body, pending || speech.preparing, true)
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-            speech.submitAfterDictation((text) => void submit(selectedVerdict, text));
-          }
-        }}
-      />
+      <TextFieldDictationCover speech={speech}>
+        <PullRequestMarkdownTextarea
+          ref={textareaRef}
+          completionScope={completionScope}
+          rows={3}
+          readOnly={speech.freezesEditor}
+          value={body}
+          placeholder={placeholder}
+          aria-label="Review summary"
+          onValueChange={(next) => setSummary(reviewKey, next)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
+            if (
+              selectedVerdict !== undefined &&
+              isCommentSubmitShortcut(event, body, pending || speech.preparing, true)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              speech.submitAfterDictation((text) => void submit(selectedVerdict, text));
+            }
+          }}
+        />
+      </TextFieldDictationCover>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <TextFieldSpeechControls speech={speech} disabled={pending} />
         {offered.length > 1 ? (

@@ -18,6 +18,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import {
   canMoveThreadsAtom,
+  canDismissThreadHandoffAtom,
   dismissedThreadHandoffsAtom,
   openThreadHandoffDialog,
   threadHandoffEnvironment,
@@ -84,6 +85,7 @@ export function useThreadHandoffBannerItem(
   const [cancelling, setCancelling] = useState(false);
   const connected = useConnectedEnvironmentIds();
   const dismissed = useAtomValue(dismissedThreadHandoffsAtom);
+  const canDismiss = useAtomValue(canDismissThreadHandoffAtom(shell?.environmentId ?? null));
   const canMove = useAtomValue(canMoveThreadsAtom(shell?.environmentId ?? null));
   // Adopting is local to this machine, so it does not need linked environments switched on.
   const canAdopt = useAtomValue(
@@ -210,8 +212,9 @@ export function useThreadHandoffBannerItem(
         ),
       };
     }
-    case "failed":
-      if (dismissed.has(handoff.handoffId)) return null;
+    case "failed": {
+      const key = JSON.stringify([shell.environmentId, shell.id, handoff.handoffId]);
+      if (dismissed.has(key)) return null;
       return {
         id,
         variant: "error",
@@ -234,11 +237,18 @@ export function useThreadHandoffBannerItem(
             }
           : {}),
         dismissLabel: gt("Dismiss"),
-        onDismiss: () =>
-          appAtomRegistry.set(
-            dismissedThreadHandoffsAtom,
-            new Set([...dismissed, handoff.handoffId]),
-          ),
+        onDismiss: () => {
+          appAtomRegistry.update(dismissedThreadHandoffsAtom, (current) =>
+            new Set(current).add(key),
+          );
+          if (canDismiss) {
+            void cancel({
+              environmentId: shell.environmentId,
+              input: { threadId: shell.id, handoffId: handoff.handoffId },
+            });
+          }
+        },
       };
+    }
   }
 }

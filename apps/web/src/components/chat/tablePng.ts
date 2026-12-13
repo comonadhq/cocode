@@ -1,5 +1,6 @@
 import { type Canvas2D, createCanvas } from "~/lib/imageCanvas";
 import { encodeCanvas } from "~/lib/imageCompression";
+import { textDirection } from "~/textDirection";
 
 /*
  * Paints a rendered table onto a canvas from the layout the browser has already computed: one
@@ -305,7 +306,7 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     }
   };
 
-  const pushText = (text: string, rect: DOMRect, scope: Scope) => {
+  const pushText = (text: string, rect: DOMRect, scope: Scope, direction?: CanvasDirection) => {
     const { style } = scope;
     const font = canvasFont(style);
     contentOps.push({
@@ -315,7 +316,7 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
       y: baselineIn(rect, font),
       font,
       color: style.color,
-      direction: style.direction === "rtl" ? "rtl" : "ltr",
+      direction: direction ?? (style.direction === "rtl" ? "rtl" : "ltr"),
       letterSpacing: style.letterSpacing === "normal" ? "0px" : style.letterSpacing,
       alpha: scope.alpha,
     });
@@ -440,7 +441,7 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
       ellipsis.done = true;
       pushTruncated(node, start, end, scope, ellipsis.right);
     } else if (rects.length === 1 && !/[\t\n\r\f]/.test(text)) {
-      pushText(text, firstRect, scope);
+      pushText(text, firstRect, scope, textDirection(text));
     } else {
       // Wrapped lines, bidi runs, and tabs: place each word where layout put it.
       for (const match of slice.matchAll(/\S+/g)) {
@@ -450,7 +451,7 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
         const wordRects = range.getClientRects();
         const [wordRect] = wordRects;
         if (!wordRect) continue;
-        if (wordRects.length === 1) pushText(match[0], wordRect, scope);
+        if (wordRects.length === 1) pushText(match[0], wordRect, scope, textDirection(match[0]));
         else pushBrokenWord(node, wordStart, match[0], scope);
       }
     }

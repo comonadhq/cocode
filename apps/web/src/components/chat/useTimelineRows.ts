@@ -35,6 +35,32 @@ export function useStableHandoffRuns(
   return value;
 }
 
+interface TimelineRowsEntry {
+  readonly identity: string;
+  readonly projection: ReturnType<typeof deriveMessagesTimelineRowsWithState>;
+}
+
+function createRowsProjector() {
+  let current: TimelineRowsEntry | undefined;
+  const cachedByEntries = new WeakMap<
+    MessagesTimelineRowsInput["timelineEntries"],
+    TimelineRowsEntry
+  >();
+  return (identity: string, input: MessagesTimelineRowsInput) => {
+    if (current?.identity !== identity) {
+      if (current && current.projection.input.timelineEntries.length > 0) {
+        cachedByEntries.set(current.projection.input.timelineEntries, current);
+      }
+      current = cachedByEntries.get(input.timelineEntries);
+    }
+    const previous = current?.identity === identity ? current.projection : null;
+    if (previous && sameRowsInput(previous.input, input)) return previous.rows;
+    const projection = deriveMessagesTimelineRowsWithState(input, previous);
+    current = { identity, projection };
+    return projection.rows;
+  };
+}
+
 /**
  * Rows derived from the previous projection of the same list, so a streamed
  * text update patches its message rows instead of deriving every row again.
@@ -43,36 +69,49 @@ export function useIncrementalTimelineRows(
   identity: string,
   input: MessagesTimelineRowsInput,
 ): MessagesTimelineRow[] {
-  const [state, setState] = useState(() => ({
-    identity,
-    input,
-    projection: deriveMessagesTimelineRowsWithState(input),
-  }));
-  if (state.identity === identity && sameRowsInput(state.input, input)) {
-    return state.projection.rows;
-  }
-  const projection = deriveMessagesTimelineRowsWithState(
-    input,
-    state.identity === identity ? state.projection : null,
-  );
-  setState({ identity, input, projection });
-  return projection.rows;
+  const [project] = useState(createRowsProjector);
+  return project(identity, input);
+}
+
+function createStableRowsProjector() {
+  let currentIdentity = "";
+  let currentSource: MessagesTimelineRow[] | null = null;
+  let currentStable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] };
+  const cachedBySource = new WeakMap<
+    MessagesTimelineRow[],
+    { readonly identity: string; readonly stable: StableMessagesTimelineRowsState }
+  >();
+  return (rows: MessagesTimelineRow[], identity: string): MessagesTimelineRow[] => {
+    if (currentIdentity === identity && currentSource === rows) {
+      return currentStable.result;
+    }
+    if (currentIdentity !== identity) {
+      if (currentSource && currentSource.length > 0) {
+        cachedBySource.set(currentSource, { identity: currentIdentity, stable: currentStable });
+      }
+      const restored = cachedBySource.get(rows);
+      if (restored && restored.identity === identity) {
+        currentIdentity = identity;
+        currentSource = rows;
+        currentStable = restored.stable;
+        return currentStable.result;
+      }
+    }
+    const stable = computeStableMessagesTimelineRows(
+      rows,
+      currentIdentity === identity ? currentStable : { byId: new Map(), result: [] },
+    );
+    currentIdentity = identity;
+    currentSource = rows;
+    currentStable = stable;
+    return stable.result;
+  };
 }
 
 export function useStableRows(
   rows: MessagesTimelineRow[],
   identity: string,
 ): MessagesTimelineRow[] {
-  const [state, setState] = useState<{
-    readonly identity: string;
-    readonly source: MessagesTimelineRow[] | null;
-    readonly stable: StableMessagesTimelineRowsState;
-  }>({ identity, source: null, stable: { byId: new Map(), result: [] } });
-  if (state.identity === identity && state.source === rows) return state.stable.result;
-  const stable = computeStableMessagesTimelineRows(
-    rows,
-    state.identity === identity ? state.stable : { byId: new Map(), result: [] },
-  );
-  setState({ identity, source: rows, stable });
-  return stable.result;
+  const [project] = useState(createStableRowsProjector);
+  return project(rows, identity);
 }

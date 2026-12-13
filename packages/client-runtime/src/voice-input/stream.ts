@@ -1,19 +1,21 @@
 // @effect-diagnostics globalTimers:off - imperative WebSocket callbacks own and clear their response deadline.
 import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
-  SPEECH_STREAM_MAX_QUEUED_BYTES,
+  type SpeechAudioEncoding,
   SpeechStreamEvent,
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
+import { encodeSpeechPcm16 } from "@cocode/shared/speech";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechStreamEvent));
 
-/** Audio stays bounded while the environment acknowledges a small send window. */
 export function openSpeechStream(input: {
   readonly url: string;
   readonly options: SpeechTranscriptionOptions;
+  readonly audioEncoding?: SpeechAudioEncoding;
+  readonly partialText?: boolean;
   readonly signal: AbortSignal;
   readonly canSend: () => boolean;
   readonly onText: (text: SpeechStreamText) => void;
@@ -31,9 +33,7 @@ export function openSpeechStream(input: {
   // A capture failure can precede stop(), when nobody is awaiting the final result yet.
   void final.catch(() => undefined);
   let queue: Uint8Array<ArrayBuffer>[] = [];
-  let queuedBytes = 0;
-  const inFlight: number[] = [];
-  let inFlightBytes = 0;
+  let inFlight = 0;
   let finishing = false;
   let finishSent = false;
   let closed = false;
@@ -44,7 +44,6 @@ export function openSpeechStream(input: {
     clearTimeout(timer);
     input.signal.removeEventListener("abort", abort);
     queue = [];
-    queuedBytes = 0;
   };
   const fail = (error: Error, notify = true) => {
     if (closed) return;
@@ -62,15 +61,14 @@ export function openSpeechStream(input: {
   const pump = () => {
     if (!isReady || closed || finishSent) return;
     if (!input.canSend()) return fail(new Error("Voice consent was revoked."));
-    while (inFlight.length < 2 && queue.length) {
-      const chunk = queue.shift()!;
-      inFlight.push(chunk.byteLength);
-      inFlightBytes += chunk.byteLength;
-      queuedBytes -= chunk.byteLength;
+    while (inFlight < 2 && queue.length) {
+      const chunk = queue.shift();
+      if (!chunk) break;
+      inFlight++;
       socket.send(chunk);
       armTimeout();
     }
-    if (finishing && !queue.length && !inFlight.length) {
+    if (finishing && !queue.length) {
       finishSent = true;
       socket.send(JSON.stringify({ type: "finish" }));
       armTimeout();
@@ -78,7 +76,15 @@ export function openSpeechStream(input: {
   };
   socket.addEventListener("open", () => {
     if (!input.canSend()) return fail(new Error("Voice consent was revoked."));
-    if (!closed) socket.send(JSON.stringify({ type: "start", options: input.options }));
+    if (!closed)
+      socket.send(
+        JSON.stringify({
+          type: "start",
+          options: input.options,
+          ...(input.audioEncoding === "pcm16" ? { audioEncoding: "pcm16" } : {}),
+          ...(input.partialText === false ? { partialText: false } : {}),
+        }),
+      );
   });
   socket.addEventListener("message", (event) => {
     if (closed) return;
@@ -93,14 +99,14 @@ export function openSpeechStream(input: {
           pump();
           break;
         case "update":
-          if (!inFlight.length || message.revision < revision)
+          if (!inFlight || message.revision < revision)
             throw new Error("Unexpected speech stream response.");
           revision = message.revision;
-          inFlightBytes -= inFlight.shift()!;
+          inFlight--;
           clearTimeout(timer);
           if (message.text) input.onText(message.text);
           pump();
-          if (inFlight.length) armTimeout();
+          if (inFlight || finishSent) armTimeout();
           break;
         case "finished":
           if (!finishSent) throw new Error("Unexpected speech stream response.");
@@ -128,11 +134,10 @@ export function openSpeechStream(input: {
   return {
     feed: (pcm: Float32Array) => {
       if (closed || finishing) return;
-      const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-      if (queuedBytes + inFlightBytes + bytes.byteLength > SPEECH_STREAM_MAX_QUEUED_BYTES) {
-        fail(new Error("Voice recordings are limited to five minutes."));
-        return;
-      }
+      const bytes =
+        input.audioEncoding === "pcm16"
+          ? encodeSpeechPcm16(pcm)
+          : new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
       let offset = 0;
       while (offset < bytes.length) {
         const tail = queue.at(-1);
@@ -143,13 +148,11 @@ export function openSpeechStream(input: {
           merged.set(tail);
           merged.set(bytes.subarray(offset, offset + appended), tail.byteLength);
           queue[queue.length - 1] = merged;
-          queuedBytes += appended;
           offset += appended;
           continue;
         }
         const chunk = bytes.slice(offset, offset + SPEECH_STREAM_MAX_CHUNK_BYTES);
         queue.push(chunk);
-        queuedBytes += chunk.byteLength;
         offset += chunk.byteLength;
       }
       try {

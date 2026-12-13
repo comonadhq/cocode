@@ -1,3 +1,4 @@
+import { matchingPullRequestLabels } from "@cocode/client-runtime/pull-request-selection";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -50,11 +51,8 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
   const [pending, setPending] = useState<{ readonly name: string; readonly applied: boolean }>();
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const needle = query.trim().toLowerCase();
-  // Host order, not applied-first: re-sorting on toggle would move the row out from under a tap.
-  const candidates = (result.data?.candidates ?? []).filter((candidate) =>
-    `${candidate.name} ${candidate.description ?? ""}`.toLowerCase().includes(needle),
-  );
+  const searching = query.trim().length > 0;
+  const candidates = matchingPullRequestLabels(result.data?.candidates ?? [], query);
   const toggle = async (candidate: PullRequestLabelCandidate) => {
     if (!allowed || inFlight.current) return;
     inFlight.current = true;
@@ -132,13 +130,13 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
                   title={
                     result.error
                       ? "Couldn't load labels"
-                      : needle
+                      : searching
                         ? "No matching labels"
                         : "This repository has no labels"
                   }
                   detail={
                     result.error ??
-                    (needle
+                    (searching
                       ? "Try another name."
                       : "Create labels on the provider to use them here.")
                   }

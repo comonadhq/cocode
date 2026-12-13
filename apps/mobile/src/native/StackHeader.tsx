@@ -30,6 +30,7 @@ export type AppNativeStackNavigationOptions = Omit<
   readonly unstable_headerLeftItems?: unknown;
   readonly unstable_headerRightItems?: unknown;
   readonly unstable_headerSubtitle?: unknown;
+  readonly headerSubtitleStyle?: { readonly color?: string; readonly fontSize?: number };
   readonly unstable_headerToolbarItems?: unknown;
   readonly unstable_navigationItemStyle?: unknown;
   readonly unstable_headerMinimizationBehavior?: unknown;

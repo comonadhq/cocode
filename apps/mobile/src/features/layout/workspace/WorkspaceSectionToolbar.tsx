@@ -1,7 +1,7 @@
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import { useDeviceType } from "../../../native/native-layout-metrics";
+import type { ReactNode } from "react";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
@@ -10,7 +10,7 @@ import {
 } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { useCompactWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
+import { useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -56,27 +56,11 @@ export function WorkspaceTabToolbarButtons() {
   );
 }
 
-export function WorkspaceSectionToolbar({
-  onNewTask,
-  showCompose = true,
-}: {
-  readonly onNewTask: () => void;
-  readonly showCompose?: boolean;
-}) {
+export function WorkspaceSectionToolbar({ compose }: { readonly compose?: ReactNode }) {
   const sidebarTabs = useSidebarWorkspaceTabs();
-  const compactTabs = useCompactWorkspaceTabs();
-  const deviceType = useDeviceType();
   return (
     <>
-      {showCompose && sidebarTabs !== "picker" && deviceType !== "duo-unfolded" && !compactTabs ? (
-        <Toolbar placement="right">
-          <Toolbar.Button
-            accessibilityLabel="New chat"
-            icon="square.and.pencil"
-            onPress={onNewTask}
-          />
-        </Toolbar>
-      ) : null}
+      {compose ? <Toolbar placement="right">{compose}</Toolbar> : null}
       {sidebarTabs === "toolbar" ? (
         <Toolbar placement="bottom">
           <WorkspaceTabToolbarButtons />

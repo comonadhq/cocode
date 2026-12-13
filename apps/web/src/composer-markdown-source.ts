@@ -258,6 +258,32 @@ function mapRange(mapping: Mapping, { from, to }: TextRange): TextRange {
   return { from: mapping.map(from, 1), to: mapping.map(to, -1) };
 }
 
+function unstyleOuterSpaces(tr: Transaction, { from, to }: TextRange) {
+  for (const before of [true, false]) {
+    const boundary = before ? from : to;
+    let edge = boundary;
+    while (true) {
+      const pos = tr.doc.resolve(edge);
+      const node = before ? pos.nodeBefore : pos.nodeAfter;
+      if (
+        !node?.text ||
+        node.marks.some((mark) => mark.type.name === "code") ||
+        !node.marks.some((mark) => Object.hasOwn(PREVIEW_TAGS, mark.type.name))
+      )
+        break;
+      const trimmed = before ? node.text.trimEnd() : node.text.trimStart();
+      const count = node.text.length - trimmed.length;
+      edge += before ? -count : count;
+      if (trimmed.length > 0) break;
+    }
+    if (edge === boundary) continue;
+    for (const name of Object.keys(PREVIEW_TAGS)) {
+      const type = tr.doc.type.schema.marks[name];
+      if (type) tr.removeMark(Math.min(edge, boundary), Math.max(edge, boundary), type);
+    }
+  }
+}
+
 function revealStyledText(tr: Transaction, type: MarkType, typed: boolean, takesBefore: boolean) {
   const { schema } = tr.doc.type;
   const selection = tr.selection;
@@ -271,6 +297,7 @@ function revealStyledText(tr: Transaction, type: MarkType, typed: boolean, takes
       const markType = schema.marks[name];
       if (markType) tr.removeMark(range.from, range.to, markType);
     }
+    unstyleOuterSpaces(tr, range);
     let length = 0;
     const markers = range.markers.toSorted(
       (left, right) => right.at - left.at || Number(left.closing) - Number(right.closing),

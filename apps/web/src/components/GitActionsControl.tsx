@@ -209,7 +209,7 @@ const inlineSuccessExpiresAt = () => Date.now() + GIT_ACTION_SUCCESS_VISIBLE_MS;
 
 type RefreshVcsStatus = (target: {
   readonly environmentId: ScopedThreadRef["environmentId"];
-  readonly input: { readonly cwd: string };
+  readonly input: { readonly cwd: string; readonly omitResult?: boolean };
 }) => Promise<unknown>;
 
 function requestVcsStatusRefresh(
@@ -220,7 +220,7 @@ function requestVcsStatusRefresh(
   if (environmentId === null || cwd === null) {
     return;
   }
-  void refresh({ environmentId, input: { cwd } });
+  void refresh({ environmentId, input: { cwd, omitResult: true } });
 }
 const RUNNING_SOURCE_CONTROL_ACTIONS = ["runStackedAction", "pull", "publishRepository"] as const;
 
@@ -1077,6 +1077,8 @@ function CheckoutGitActionsControl({
   const selectedFiles = allFiles.filter((f) => !excludedFiles.has(f.path));
   const allSelected = selectedFiles.length === allFiles.length;
   const noneSelected = selectedFiles.length === 0;
+  const selectedInsertions = selectedFiles.reduce((sum, f) => sum + f.insertions, 0);
+  const selectedDeletions = selectedFiles.reduce((sum, f) => sum + f.deletions, 0);
 
   const initAction = useVcsInitAction(sourceControlScope);
   const runImmediateGitAction = useGitStackedAction(sourceControlScope);
@@ -1369,7 +1371,7 @@ function CheckoutGitActionsControl({
     }
     const target = resolvePathLinkTarget(filePath, workingTreeRoot);
     void (async () => {
-      const result = await openInPreferredEditor(target);
+      const result = await openInPreferredEditor(target, { exactPath: true });
       if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
         return;
       }
@@ -1666,8 +1668,13 @@ function CheckoutGitActionsControl({
                   {changesBaseLabel}
                 </SharedTooltipTrigger>
               ) : null}
-              <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums">
+              <span
+                role="group"
+                aria-label={`${changesTotals.insertions} additions, ${changesTotals.deletions} deletions`}
+                className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
+              >
                 <span
+                  aria-hidden="true"
                   className={
                     changesTotals.insertions
                       ? "text-diff-addition-foreground"
@@ -1677,6 +1684,7 @@ function CheckoutGitActionsControl({
                   +{formatDiffCount(changesTotals.insertions)}
                 </span>
                 <span
+                  aria-hidden="true"
                   className={
                     changesTotals.deletions
                       ? "text-diff-deletion-foreground"
@@ -1797,6 +1805,11 @@ function CheckoutGitActionsControl({
                                   className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
                                   disabled={!canOperateThread || workingTreeRoot === null}
                                   aria-label={`Open ${file.path} in editor`}
+                                  aria-description={
+                                    isExcluded
+                                      ? undefined
+                                      : `${file.insertions} additions, ${file.deletions} deletions`
+                                  }
                                   onClick={() => openChangedFileInEditor(file.path)}
                                 >
                                   <StartTruncatedPath
@@ -1825,13 +1838,20 @@ function CheckoutGitActionsControl({
                         </div>
                       </ScrollArea>
                     </div>
-                    <div className="flex justify-end font-mono">
-                      <span className="text-diff-addition">
-                        +{formatDiffCount(selectedFiles.reduce((sum, f) => sum + f.insertions, 0))}
+                    <div
+                      role="group"
+                      aria-label={`${selectedInsertions} additions, ${selectedDeletions} deletions`}
+                      className="flex justify-end font-mono"
+                    >
+                      <span aria-hidden="true" className="text-diff-addition">
+                        +{formatDiffCount(selectedInsertions)}
                       </span>
-                      <span className="text-muted-foreground"> / </span>
-                      <span className="text-diff-deletion">
-                        -{formatDiffCount(selectedFiles.reduce((sum, f) => sum + f.deletions, 0))}
+                      <span aria-hidden="true" className="text-muted-foreground">
+                        {" "}
+                        /{" "}
+                      </span>
+                      <span aria-hidden="true" className="text-diff-deletion">
+                        -{formatDiffCount(selectedDeletions)}
                       </span>
                     </div>
                   </div>

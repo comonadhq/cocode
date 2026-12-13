@@ -1,5 +1,11 @@
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
-import { type EnvironmentId, managedUpdatesDenial, type ServerConfig } from "@cocode/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderDriverKind,
+  type EnvironmentId,
+  managedUpdatesDenial,
+  type ServerConfig,
+} from "@cocode/contracts";
 import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
 
 import {
@@ -7,6 +13,10 @@ import {
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
+import {
+  countUpdatedProviders,
+  type ProviderUpdateRunOutcome,
+} from "../ProviderUpdateLaunchNotification.logic";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 
 export interface UpdateEverythingMachine {
@@ -363,15 +373,12 @@ export function collectUpdateEverythingResult(input: {
     readonly label: string;
     readonly outcome: ServerUpdateOutcome;
   }>;
-  readonly providers: ReadonlyArray<
-    | { readonly status: "interrupted" | "updated" }
-    | { readonly status: "failed"; readonly line: string }
-  >;
+  readonly providers: ReadonlyArray<ProviderUpdateRunOutcome>;
 }): UpdateEverythingResult {
   return {
     localVersion: input.localVersion,
     updatedServers: input.servers.filter(({ outcome }) => outcome.status === "updated").length,
-    updatedProviders: input.providers.filter((outcome) => outcome.status === "updated").length,
+    updatedProviders: countUpdatedProviders(input.providers),
     restarting: [],
     failures: [
       ...input.localFailures.map((failure) => `This app: ${failure}`),
@@ -430,7 +437,7 @@ export interface UpdateEverythingPlan {
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
-    readonly providers: ReadonlyArray<string>;
+    readonly candidates: ReadonlyArray<{ readonly driver: ProviderDriverKind }>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
 }
@@ -459,18 +466,7 @@ export function describeUpdateEverything(plan: UpdateEverythingPlan): {
   readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
 } {
-  const providerCount = plan.providerMachines.reduce(
-    (count, machine) => count + machine.providers.length,
-    0,
-  );
-  const summary = `Update ${joinList(
-    [
-      plan.localVersion ? "this app" : null,
-      countLabel(plan.servers.length, "server"),
-      countLabel(providerCount, "provider"),
-    ].filter((part) => part !== null),
-  )}`;
-
+  const drivers = new Set<ProviderDriverKind>();
   const rows = new Map<EnvironmentId | null, UpdateEverythingRow>();
   const update = (
     environmentId: EnvironmentId | null,
@@ -498,11 +494,28 @@ export function describeUpdateEverything(plan: UpdateEverythingPlan): {
     });
   }
   for (const machine of plan.providerMachines) {
-    update(machine.environmentId, machine.label, { providers: machine.providers });
+    const providers = machine.candidates.map(({ driver }) => {
+      drivers.add(driver);
+      return PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+    });
+    update(machine.environmentId, machine.label, { providers });
   }
   for (const machine of plan.skipped) {
     update(machine.environmentId, machine.label, { skipped: machine.reason });
   }
+
+  const providerCount = drivers.size;
+  const machines = plan.providerMachines.length;
+  const summary =
+    !plan.localVersion && plan.servers.length === 0 && machines > 1 && providerCount > 0
+      ? `Update ${countLabel(providerCount, "provider")} on ${machines} machines`
+      : `Update ${joinList(
+          [
+            plan.localVersion ? "this app" : null,
+            countLabel(plan.servers.length, "server"),
+            countLabel(providerCount, "provider"),
+          ].filter((part) => part !== null),
+        )}`;
 
   return {
     summary,

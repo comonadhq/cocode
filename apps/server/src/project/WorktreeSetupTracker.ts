@@ -64,6 +64,8 @@ export class WorktreeSetupTracker extends Context.Service<
     /** Holds a newly allocated workspace through blocking preparation and any rollback. */
     readonly holdWorkspace: (threadId: ThreadId) => Effect.Effect<Effect.Effect<void>>;
     readonly workspaceIsHeld: (threadId: ThreadId) => Effect.Effect<boolean>;
+    readonly failWorkspace: (threadId: ThreadId, detail: string) => Effect.Effect<void>;
+    readonly workspaceFailure: (threadId: ThreadId) => Effect.Effect<string | null>;
     readonly awaitWorkspaceRelease: (threadId: ThreadId) => Effect.Effect<void>;
     readonly get: (threadId: ThreadId) => Effect.Effect<WorktreeSetupSnapshot | null>;
     readonly stream: (threadId: ThreadId) => Stream.Stream<WorktreeSetupSnapshot | null>;
@@ -72,10 +74,28 @@ export class WorktreeSetupTracker extends Context.Service<
 
 const TAIL_LINE_LIMIT = 4;
 
+const textGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const MARK = /^\p{M}/u;
+const MAX_GRAPHEME_UNITS = 32;
+
+export function cutGraphemes(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const probe = value.slice(0, maxLength + MAX_GRAPHEME_UNITS);
+  let cut = 0;
+  for (const { index, segment } of textGraphemes.segment(probe)) {
+    const end = index + segment.length;
+    if (end > maxLength) break;
+    if (!MARK.test(probe.slice(end, end + 2))) cut = end;
+  }
+  if (maxLength - cut > MAX_GRAPHEME_UNITS) {
+    return value.slice(0, splitsSurrogatePair(value, maxLength) ? maxLength - 1 : maxLength);
+  }
+  return value.slice(0, cut);
+}
+
 function clampText(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
-  const end = splitsSurrogatePair(text, maxLength - 1) ? maxLength - 2 : maxLength - 1;
-  return `${text.slice(0, end)}\u2026`;
+  return `${cutGraphemes(text, maxLength - 1)}…`;
 }
 
 const clampDetail = (detail: string | null): string | null =>
@@ -103,6 +123,7 @@ function emptyStage(id: WorktreeSetupStageId): WorktreeSetupStage {
 
 export const make = Effect.gen(function* () {
   const setups = yield* Ref.make(new Map<ThreadId, TrackedSetup>());
+  const workspaceFailures = new Map<ThreadId, string>();
   const workspaceHolds = new Map<
     ThreadId,
     { count: number; readonly released: Deferred.Deferred<void> }
@@ -309,6 +330,7 @@ export const make = Effect.gen(function* () {
 
   const holdWorkspace = (threadId: ThreadId) =>
     Effect.sync(() => {
+      workspaceFailures.delete(threadId);
       const hold = workspaceHolds.get(threadId) ?? {
         count: 0,
         released: Deferred.makeUnsafe<void>(),
@@ -325,6 +347,14 @@ export const make = Effect.gen(function* () {
         Deferred.doneUnsafe(hold.released, Effect.void);
       });
     });
+
+  const failWorkspace = (threadId: ThreadId, detail: string) =>
+    Effect.sync(() => {
+      workspaceFailures.set(threadId, detail);
+    });
+
+  const workspaceFailure = (threadId: ThreadId) =>
+    Effect.sync(() => workspaceFailures.get(threadId) ?? null);
 
   const workspaceIsHeld = (threadId: ThreadId) => Effect.sync(() => workspaceHolds.has(threadId));
 
@@ -369,6 +399,8 @@ export const make = Effect.gen(function* () {
     markUncancellable,
     cancel,
     holdWorkspace,
+    failWorkspace,
+    workspaceFailure,
     workspaceIsHeld,
     awaitWorkspaceRelease,
     get,

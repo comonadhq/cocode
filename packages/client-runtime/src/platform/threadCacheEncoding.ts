@@ -18,8 +18,7 @@ import {
   StoredOrchestrationThreadSnapshot,
 } from "./orchestrationCache.ts";
 
-// Keep the full format for web/desktop; older clients discard compact records.
-export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 6 as const;
+export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 8 as const;
 
 const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
@@ -28,7 +27,7 @@ const WORK_SLICE_MS = 2;
 
 const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
   ...fields,
-  schemaVersion: Schema.Literal(COMPACT_THREAD_CACHE_SCHEMA_VERSION),
+  schemaVersion: Schema.Literals([6, COMPACT_THREAD_CACHE_SCHEMA_VERSION]),
   snapshot: fields.snapshot.mapFields((snapshotFields) => ({
     ...snapshotFields,
     // Required metadata prevents partial compact records from masquerading as full ones.
@@ -282,7 +281,7 @@ export function makeStoredThreadSnapshotEncoder(options: {
 
 export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(function* (raw: string) {
   const stored = yield* decodeCompatible(raw);
-  if (stored.schemaVersion !== COMPACT_THREAD_CACHE_SCHEMA_VERSION) return stored;
+  if (!("turnItemsOmitLocalVisible" in stored.snapshot)) return stored;
   const { turnItemsOmitLocalVisible, turnItemCount, visibleTurnItemCount, ...snapshot } =
     stored.snapshot;
   const { projection } = snapshot;

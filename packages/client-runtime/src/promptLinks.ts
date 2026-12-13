@@ -27,21 +27,29 @@ import {
   visibleThreadPullRequests,
 } from "./threadPullRequests.ts";
 
+function gitHostUrlOf(repositoryUrl: string): string {
+  const gitHostUrl = sourceControlClients.repositoryUrlFromPage(repositoryUrl);
+  return gitHostUrl !== null && new URL(gitHostUrl).host !== new URL(repositoryUrl).host
+    ? gitHostUrl
+    : repositoryUrl;
+}
+
 /** The repository URL a change request, commit or page URL is in; else the value itself. */
 function repositoryUrlOf(value: string): string {
   const changeRequest = sourceControlClients.parseChangeRequestUrl(value);
-  if (changeRequest !== null) return changeRequest.link.repositoryUrl;
+  if (changeRequest !== null) return gitHostUrlOf(changeRequest.link.repositoryUrl);
   const commit = sourceControlClients.parseCommitUrl(value);
   if (commit !== null) {
     const url = new URL(value);
     const depth = commit.link.repository.split("/").length;
-    return `${url.origin}/${url.pathname.split("/").filter(Boolean).slice(0, depth).join("/")}`;
+    return gitHostUrlOf(
+      `${url.origin}/${url.pathname.split("/").filter(Boolean).slice(0, depth).join("/")}`,
+    );
   }
   return sourceControlClients.repositoryUrlFromPage(value) ?? value;
 }
 
 // Only the host knows how deep its repository paths go, so a path is a repository when the host
-// reads a change request built below it as that repository's. A deeper page never passes.
 function isRepositoryRoot(kind: string, host: string, path: string, webUrl: string): boolean {
   const changeRequestUrl = sourceControlClients
     .find(kind)
@@ -49,7 +57,11 @@ function isRepositoryRoot(kind: string, host: string, path: string, webUrl: stri
   const parsed = changeRequestUrl
     ? sourceControlClients.parseChangeRequestUrl(changeRequestUrl)
     : null;
-  return parsed !== null && parsed.link.repository === canonicalRepositoryPath(path);
+  return (
+    parsed?.definition.kind === kind &&
+    (parsed.link.repository === canonicalRepositoryPath(path) ||
+      parsed.link.repositoryUrl === webUrl)
+  );
 }
 
 function readRepository(value: string): PromptLinkRepository | null {
@@ -87,7 +99,7 @@ export const promptLinkSourceControl: PromptLinkSourceControl = {
     const parsed = sourceControlClients.parseChangeRequestUrl(value);
     if (parsed === null) return null;
     const { definition, link } = parsed;
-    const repository = readRepository(link.repositoryUrl);
+    const repository = readRepository(value);
     if (repository === null) return null;
     const url = definition.changeRequestUrl({
       host: link.host,
@@ -99,8 +111,11 @@ export const promptLinkSourceControl: PromptLinkSourceControl = {
   },
 };
 
-export function parseNewThreadLink(search: string): PromptLinkResult<NewThreadLink> {
-  return parseNewThreadLinkWith(search, promptLinkSourceControl);
+export function parseNewThreadLink(
+  search: string,
+  locale?: string,
+): PromptLinkResult<NewThreadLink> {
+  return parseNewThreadLinkWith(search, promptLinkSourceControl, locale);
 }
 
 // GitCafe syncs a repository two-way with GitHub under the same path, so a checkout cloned from
@@ -140,6 +155,7 @@ export function findPromptLinkPullRequestThread<
     host: pullRequest.repository.host,
     repository: pullRequest.repository.path,
     number: pullRequest.number,
+    url: pullRequest.url,
   });
   let latest: T | undefined;
   for (const thread of threads) {

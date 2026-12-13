@@ -335,6 +335,7 @@ export interface SourceControlDefinition {
   ) => ReadonlyArray<ReferenceAutolink>;
   /** True when the host renders a single newline in change request text as a line break. */
   readonly hardLineBreaks?: boolean;
+  readonly omitsReviewVerdicts?: boolean;
   /** Where the host lists a change request's checks. Absent means the change request's own page. */
   readonly changeRequestChecksUrl?: (changeRequestUrl: string) => string;
   /**
@@ -460,6 +461,7 @@ export function parseChangeRequestPath(url: URL, route: RegExp): ParsedChangeReq
   return repository && Number.isSafeInteger(number) && number > 0
     ? {
         host: url.hostname.toLowerCase(),
+        ...(url.port ? { authority: url.host.toLowerCase() } : {}),
         repository: canonicalRepositoryPath(repository),
         number,
         repositoryUrl: `${url.origin}/${repository}`,
@@ -520,11 +522,13 @@ export function isChangeRequestAuthorityOfProject(
   identity: ChangeRequestProjectIdentity,
   link: ChangeRequestLink | CommitLink,
 ): boolean {
-  if (link.authority === undefined) return true;
+  if (link.authority === undefined && !("repositoryUrl" in link)) return true;
   try {
     const remote = new URL(identity.locator.remoteUrl);
     if (remote.protocol === "http:" || remote.protocol === "https:") {
-      return remote.host.toLowerCase() === link.authority;
+      return link.authority === undefined
+        ? remote.port === ""
+        : remote.host.toLowerCase() === link.authority;
     }
   } catch {
     // SSH remotes do not specify the server's HTTP port.

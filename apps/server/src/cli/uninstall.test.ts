@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
@@ -21,6 +22,8 @@ import { findOwnedLauncher, findRecordedLaunchers, uninstallCommand } from "./un
 vi.mock("node:child_process", { spy: true });
 
 afterEach(() => vi.restoreAllMocks());
+
+const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
 
 it.live(
   "[control:int-uninstall-spawn] runs the Windows cleanup from System32 and reports failure when its shell cannot start",
@@ -96,10 +99,10 @@ it.live(
           COCODE_UNINSTALL_RUNTIME: runtimeDir,
         },
       });
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer))),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("cocode uninstall command", (it) => {
+it.layer(layerTest)("cocode uninstall command", (it) => {
   it.effect.each([
     {
       label: "names another home's service it leaves installed",
@@ -175,6 +178,83 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("cocode uninstall
       assert.deepStrictEqual(uninstalls, input.removed);
       assert.include(output, input.output);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51325] removes a pre-recording install's command when run through npx",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-uninstall-cli-test-" });
+        const baseDir = path.join(home, ".cocode");
+        const entry = (version: string) =>
+          path.join(baseDir, "runtime/versions", version, "cocode");
+        const installed = entry("0.1.0");
+        for (const executable of [installed, entry(packageJson.version)]) {
+          yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
+          yield* fs.writeFileString(executable, "", { mode: 0o755 });
+        }
+        const binDir = path.join(home, ".local/bin");
+        const launcher = path.join(binDir, "cocode");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.symlink(installed, launcher);
+        const alias = path.join(home, "home-link");
+        const custom = path.join(home, "custom/bin/cocode");
+        yield* fs.symlink(baseDir, alias);
+        yield* fs.makeDirectory(path.dirname(custom), { recursive: true });
+        yield* fs.writeFileString(
+          custom,
+          posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/cocode")),
+        );
+        yield* fs.makeDirectory(path.join(baseDir, "runtime/versions/0.0.1"));
+        const foreign = path.join(home, "other/bin/cocode");
+        yield* fs.makeDirectory(path.dirname(foreign), { recursive: true });
+        yield* fs.writeFileString(foreign, "user wrapper", { mode: 0o755 });
+        const localFile = path.join(baseDir, "userdata/settings.json");
+        yield* fs.makeDirectory(path.dirname(localFile), { recursive: true });
+        yield* fs.writeFileString(localFile, "{}");
+        using _bootService = vi.spyOn(BootService, "layer").mockReturnValue(
+          Layer.succeed(
+            BootService.BootService,
+            BootService.BootService.of({
+              status: Effect.succeed({
+                supported: true,
+                installed: false,
+                current: false,
+                unitPath: path.join(home, "cocode.service"),
+                logPath: path.join(home, "boot-service.log"),
+              }),
+              withStopped: (operation) => operation,
+              restart: Effect.die("unexpected restart"),
+              install: () => Effect.die("unexpected install"),
+              uninstall: Effect.die("unexpected service removal"),
+            }),
+          ),
+        );
+
+        yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
+          "--base-dir",
+          baseDir,
+          "--yes",
+        ]).pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.Environment, {
+            COCODE_INSTALL_BIN_DIR: path.dirname(custom),
+            PATH: [path.dirname(foreign), binDir].join(":"),
+          }),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.InvokedAs, entry(packageJson.version)),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+        );
+
+        assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
+        assert.isFalse(yield* fs.readLink(launcher).pipe(Effect.isSuccess));
+        assert.isFalse(yield* fs.exists(custom));
+        assert.equal(yield* fs.readFileString(foreign), "user wrapper");
+        assert.equal(yield* fs.readFileString(localFile), "{}");
+      }),
   );
 });
 

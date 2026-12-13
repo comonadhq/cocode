@@ -45,7 +45,6 @@ export function DraftThreadHeader(props: {
     Dialog.alert("Available after the first message", "This action needs a saved thread.");
   return (
     <ThreadHeader
-      draft
       title="New thread"
       subtitle=""
       hasThreadCwd={props.cwd !== null}

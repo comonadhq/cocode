@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import { act, render } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 import { createRef } from "react";
@@ -86,7 +87,7 @@ it("rejects oversized embedded images before decoding pixels and retains ordinar
   }
 });
 
-it("reports the final slide at maximum scroll after page visibility changes", async () => {
+it("[control:sync-fix-50672] keeps paging in the slide preview and reports the final slide at maximum scroll", async () => {
   const { OfficePages } = await import("./office/OfficePages");
   const changed = vi.fn();
   const container = document.createElement("div");
@@ -105,6 +106,7 @@ it("reports the final slide at maximum scroll after page visibility changes", as
   );
   const scroller = screen.container.querySelector<HTMLElement>("[data-office-pages]")!;
   await vi.waitFor(() => expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight));
+  expectPreviewPaging(scroller);
   await act(() => {
     scroller.scrollTop = scroller.scrollHeight;
   });

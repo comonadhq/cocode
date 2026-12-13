@@ -28,6 +28,7 @@ require_cmd() {
 
 ensure_zig() {
   if [[ -n "${GHOSTTY_ZIG}" ]]; then
+    if [[ "${GHOSTTY_ZIG}" != /* ]]; then GHOSTTY_ZIG="${PWD}/${GHOSTTY_ZIG}"; fi
     [[ -x "${GHOSTTY_ZIG}" ]] || die "GHOSTTY_ZIG is not executable: ${GHOSTTY_ZIG}"
     return
   fi
@@ -67,7 +68,7 @@ ensure_zig() {
 
 ensure_ghostty_source() {
   require_cmd git
-  if [[ ! -d "${GHOSTTY_SOURCE_DIR}/.git" ]]; then
+  if [[ ! -e "${GHOSTTY_SOURCE_DIR}/.git" ]]; then
     mkdir -p "$(dirname "${GHOSTTY_SOURCE_DIR}")"
     log "cloning Ghostty ${GHOSTTY_REVISION}"
     git clone --filter=blob:none --no-checkout https://github.com/ghostty-org/ghostty.git \

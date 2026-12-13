@@ -17,10 +17,11 @@ import {
 it.each([
   ["default", CHAT_MARKDOWN_REMARK_PLUGINS],
   ["with breaks", CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS],
-] as const)("preserves bare URL boundaries (%s)", (_, plugins) => {
+] as const)("[control:sync-find-51740] preserves bare URL boundaries (%s)", (_, plugins) => {
   const processor = unified().use(remarkParse).use(plugins);
   const shape = (node: Root | RootContent): string => {
     if (node.type === "text") return node.value;
+    if (node.type === "break") return "\n";
     if (node.type === "inlineCode") return `\`${node.value}\``;
     if (node.type === "code") return `\`\`\`${node.value}\`\`\``;
     const children = "children" in node ? node.children.map(shape).join("") : "";
@@ -127,6 +128,10 @@ it.each([
     ["www.example.com/preview。下一句", `${link("www.example.com/preview")}。下一句`],
     ["https://example.com/a_。下一句", `${link("https://example.com/a_")}。下一句`],
     ["https://example.com/a.，下一句", `${link("https://example.com/a")}.，下一句`],
+    [
+      "> 见\n> (https://example.com/a_(b))，下一句",
+      `见\n(${link("https://example.com/a_(b)")})，下一句`,
+    ],
     [
       "https://example.com/search?q=hello，world",
       `${link("https://example.com/search?q=hello")}，world`,
@@ -719,7 +724,7 @@ it.each([
   ["default", CHAT_MARKDOWN_REMARK_PLUGINS],
   ["with breaks", CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS],
 ] as const)(
-  "links complete absolute paths in prose and skips shortened ones (%s)",
+  "[control:sync-fix-52478] links complete absolute paths separately in prose (%s)",
   (_, plugins) => {
     const path =
       "/tmp/claude-1000/-home-user--cocode-worktrees-app-cocode-abc123/session/scratchpad/notes.md";
@@ -750,6 +755,14 @@ it.each([
       "/tmp/report.md",
       "/Users/me/app.ts:42",
     ]);
+    expect(links("/tmp/a.md,/tmp/b.md;/tmp/c.md，/tmp/文件一.md，/tmp/文件二.md。")).toEqual([
+      "/tmp/a.md",
+      "/tmp/b.md",
+      "/tmp/c.md",
+      "/tmp/文件一.md",
+      "/tmp/文件二.md",
+    ]);
+    expect(links("/tmp/a,b.md")).toEqual(["/tmp/a,b.md"]);
     expect(
       links(
         '<a title="</a>" href="https://example.com">/tmp/notes.md</a> and **<a href="x">/tmp/a.md</a>**',
@@ -764,6 +777,13 @@ it.each([
     expect(
       links("<a>/Users/me/closed.ts</a> <a/>/Users/me/also-closed.ts</a> /Users/me/after.ts"),
     ).toEqual(["/Users/me/after.ts"]);
+    expect(links('<a href="x">outer [inner](https://other.com) /Users/me/app.ts:42')).toEqual([
+      "https://other.com",
+      "/Users/me/app.ts:42",
+    ]);
+    expect(links('<a href="x">outer[^1] /Users/me/app.ts:42\n\n[^1]: note')).toEqual([
+      "/Users/me/app.ts:42",
+    ]);
     expect(links("Use <textarea><a></textarea> and /Users/me/app.ts:42")).toEqual([
       "/Users/me/app.ts:42",
     ]);

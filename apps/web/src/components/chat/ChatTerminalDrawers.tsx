@@ -7,10 +7,12 @@ import {
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
 import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { useThreadRefs } from "../../state/entities";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import {
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   reconcileMountedTerminalThreadIds,
@@ -33,11 +35,6 @@ interface ChatTerminalDrawersProps {
   readonly onAddTerminalContext: (selection: TerminalContextSelection) => void;
 }
 
-/**
- * Keeps terminal drawers mounted for recently open threads, so switching back
- * to one finds its sessions as they were. Every thread's terminal and draft
- * state feeds the reconcile, so it subscribes here instead of in ChatView.
- */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const { activeThreadKey } = props;
   const openTerminalThreadKeys = useTerminalUiStateStore(
@@ -64,9 +61,17 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
     panelAnimationDurationMs,
   );
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
+  const inMainWindow = useOwnerWindow() === window;
+  const poppedOutThreadKeys = useThreadPopoutStore(
+    useShallow((state) => state.popouts.map((popout) => popout.key)),
+  );
   const existingOpenTerminalThreadKeys = (() => {
+    if (!inMainWindow) return [];
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
-    return openTerminalThreadKeys.filter((nextThreadKey) => existingThreadKeys.has(nextThreadKey));
+    return openTerminalThreadKeys.filter(
+      (nextThreadKey) =>
+        existingThreadKeys.has(nextThreadKey) && !poppedOutThreadKeys.includes(nextThreadKey),
+    );
   })();
   const reconciledMountedTerminalThreadKeys = reconcileMountedTerminalThreadIds({
     currentThreadIds: mountedTerminalThreadKeys,

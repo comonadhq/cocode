@@ -340,28 +340,37 @@ it.each(["darwin", "win32"] as const)(
     appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <ChatMarkdown cwd="/work" threadRef={threadRef} text="[Readme](docs/readme.md)" />
+        <ChatMarkdown
+          cwd="/work"
+          threadRef={threadRef}
+          text="[Readme](docs/readme.md) and [readme.md](docs/readme.md)"
+        />
       </AppAtomRegistryProvider>,
     );
-    const source = () => requirePresent(screen.container.querySelector(".chat-markdown-file-link"));
-    expect(source().getAttribute("draggable")).toBe("true");
-    await act(() => {
-      source().dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
-    });
+    const sources = () => [
+      requirePresent(screen.container.querySelector(".chat-markdown-file-link")),
+      screen.getByRole("link", { name: "Readme", exact: true }).element(),
+    ];
+    for (const source of sources()) {
+      expect(source.getAttribute("draggable")).toBe("true");
+      await act(() => {
+        source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+      });
+    }
     expect(startFileDrag).not.toHaveBeenCalled();
 
     await act(() => {
       state.fileReadAllowed = false;
       for (const listener of state.listeners) listener();
     });
-    expect(source().hasAttribute("draggable")).toBe(false);
+    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
 
     await act(() => {
       state.fileReadAllowed = true;
       appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
       for (const listener of state.listeners) listener();
     });
-    expect(source().hasAttribute("draggable")).toBe(false);
+    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
   },
 );
 
@@ -380,4 +389,23 @@ it("opens a remote environment's localhost link in the system browser through a 
     expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
+});
+
+it("[control:sync-fix-52413] copies a file path without the async clipboard", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  using _restore = { [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard") };
+  const copied: string[] = [];
+  using command = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    const target = document.activeElement;
+    if (target instanceof HTMLTextAreaElement) copied.push(target.value);
+    return true;
+  });
+
+  state.choose.mockResolvedValue("copy-full");
+  await screen.openContextMenu();
+  await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+  expect(command).toHaveBeenCalledWith("copy");
 });

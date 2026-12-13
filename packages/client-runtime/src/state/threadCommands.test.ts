@@ -104,6 +104,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   readonly reconcilePendingWork?: (threadId: ThreadId) => Effect.Effect<void>;
   readonly connected?: boolean;
   /** Shared between harnesses to stand in for a restart. */
+  readonly changes?: Stream.Stream<void>;
   readonly storage?: { value: string | null };
 }) {
   const requests = yield* Queue.unbounded<{
@@ -140,10 +141,12 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     session,
   } as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
   const storage = options?.storage ?? { value: null };
-  const store = makeThreadTriageOutboxStore((next) =>
-    Effect.sync(() => {
-      storage.value = next(storage.value) ?? storage.value;
-    }),
+  const store = makeThreadTriageOutboxStore(
+    (next) =>
+      Effect.sync(() => {
+        storage.value = next(storage.value) ?? storage.value;
+      }),
+    options?.changes,
   );
   const runtime = Atom.runtime(
     Layer.mergeAll(
@@ -516,6 +519,38 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 
+  const sharedOutbox = Effect.fn("sharedOutbox")(function* (connected: boolean) {
+    const storage: { value: string | null } = { value: null };
+    const changes = yield* Queue.unbounded<void>();
+    const pulls = yield* Queue.unbounded<void>();
+    const reader = yield* makeHarness({
+      connected,
+      storage,
+      changes: Stream.fromEffectRepeat(
+        Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(changes))),
+      ),
+    });
+    const writer = yield* makeHarness({ connected: false, storage });
+    const changed = Queue.offer(changes, undefined).pipe(Effect.andThen(Queue.take(pulls)));
+    yield* Queue.take(pulls);
+    const result = yield* writer.commands.settle.run(writer.registry, target);
+    expect(result).toEqual({ sequence: 1 });
+    yield* changed;
+    return { writer, reader, changed };
+  });
+
+  it.effect("[control:sync-fix-51768] an offline tab reflects another tab's settle and undo", () =>
+    Effect.gen(function* () {
+      const { writer, reader, changed } = yield* sharedOutbox(false);
+      expect([...reader.registry.get(reader.pendingSyncAtom)]).toEqual([THREAD_ID]);
+      expect(reader.registry.get(reader.visibleAtom)?.threads[0]?.settledOverride).toBe("settled");
+      yield* writer.commands.unsettle.run(writer.registry, undo);
+      yield* changed;
+      expect([...reader.registry.get(reader.pendingSyncAtom)]).toEqual([]);
+      expect(reader.registry.get(reader.visibleAtom)).toBe(SNAPSHOT);
+    }),
+  );
+
   it.effect("drops a queued settle when the thread changed on the server meanwhile", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ connected: false });
@@ -576,5 +611,29 @@ describe("settle and snooze while the environment is offline", () => {
       yield* Deferred.succeed(request.reply, { sequence: 2 });
       yield* nothingPending(h);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-52325] a live tab sends an offline tab's settle once across storage events",
+    () =>
+      Effect.gen(function* () {
+        const { reader, writer, changed } = yield* sharedOutbox(true);
+        const [entry] = yield* queued(writer);
+        if (!entry) throw new Error("Expected a pending settle");
+        const sent = yield* Queue.poll(reader.requests);
+        expect(Option.isSome(sent)).toBe(true);
+        const request = Option.getOrThrow(sent);
+        expect(request.command).toMatchObject({
+          type: "thread.settle",
+          threadId: THREAD_ID,
+          commandId: entry.commandId,
+        });
+        yield* changed;
+        yield* Deferred.succeed(request.reply, { sequence: 2 });
+        yield* nothingPending(reader);
+        expect(yield* queued(reader)).toEqual([]);
+        yield* changed;
+        yield* expectNothingSent(reader);
+      }),
   );
 });

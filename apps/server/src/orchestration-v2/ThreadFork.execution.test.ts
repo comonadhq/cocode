@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
+  CheckpointScopeId,
   CommandId,
   EventId,
   MessageId,
@@ -25,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -32,12 +34,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
-const forkCases = (
-  [
-    ["codex", "interrupted"],
-    ["claudeAgent", "failed"],
-  ] as const
-).map(([driverName, status]) => {
+const makeForkCase = (driverName: "codex" | "claudeAgent", status: "interrupted" | "failed") => {
   const driver = ProviderDriverKind.make(driverName);
   const instanceId = ProviderInstanceId.make(driver);
   const modelSelection = { instanceId, model: "test-model" };
@@ -58,14 +55,17 @@ const forkCases = (
   );
 
   return { driver, status, instanceId, modelSelection, adapter, layer };
-});
+};
+
+const codexFork = makeForkCase("codex", "interrupted");
+const forkCases = [codexFork, makeForkCase("claudeAgent", "failed")];
 
 it.effect("a persisted fork leaves PR watching with its parent until explicitly opted in", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const { instanceId, modelSelection } = forkCases[0]!;
+    const { instanceId, modelSelection } = codexFork;
     const sourceThreadId = ThreadId.make("fork-watch-source");
     const targetThreadId = ThreadId.make("fork-watch-target");
     const sourceRunId = RunId.make("fork-watch-source-run");
@@ -202,7 +202,7 @@ it.effect("a persisted fork leaves PR watching with its parent until explicitly 
     ]);
     assert.deepEqual(stoppedFork?.pendingBackgroundTasks, []);
     assert.deepEqual(yield* orchestrator.getThreadShell(sourceThreadId), parentBefore);
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect.each(forkCases)(
@@ -450,11 +450,12 @@ const writeParentRun = (input: {
   readonly text: string;
   /** A checkpointed run on a native provider thread, which `latest_stable` forks start from. */
   readonly stable?: boolean;
+  readonly outputSchema?: { readonly type: "object" };
 }) =>
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const { driver, instanceId, modelSelection } = forkCases[0]!;
+    const { driver, instanceId, modelSelection } = codexFork;
     const messageId = MessageId.make(`${input.runId}:message`);
     const providerThreadId = input.stable
       ? ProviderThreadId.make(`${input.runId}:provider-thread`)
@@ -511,6 +512,7 @@ const writeParentRun = (input: {
             rootNodeId: null,
             activeAttemptId: null,
             status: input.status,
+            ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             queuePosition: null,
             requestedAt: now,
             startedAt: setupUnfinished ? null : now,
@@ -619,7 +621,7 @@ const createParent = (threadId: ThreadId) =>
       threadId,
       projectId: ProjectId.make("side-chat-project"),
       title: "Side chat parent",
-      modelSelection: forkCases[0]!.modelSelection,
+      modelSelection: codexFork.modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -664,6 +666,76 @@ const askSideChat = (
       creationSource: "web",
     });
   });
+
+it.effect.each(
+  (["thread.archive", "thread.delete"] as const).flatMap((action) =>
+    (["message", "compaction", "output", "rollback"] as const).map((operation) => ({
+      action,
+      operation,
+    })),
+  ),
+)("[control:sync-inactive-thread] prevents $operation after $action", ({ action, operation }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("inactive-parent");
+    const runId = RunId.make("inactive-run");
+    yield* createParent(threadId);
+    yield* writeParentRun({
+      threadId,
+      runId,
+      ordinal: 1,
+      status: "completed",
+      text: "Return a result",
+      outputSchema: { type: "object" },
+    });
+    yield* orchestrator.dispatch({ type: action, threadId, commandId: CommandId.make(action) });
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const commandId = CommandId.make(operation);
+    const message = {
+      type: "message.dispatch",
+      threadId,
+      commandId,
+      messageId: MessageId.make("inactive-message"),
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    } as const;
+    if (operation === "compaction") {
+      const result = yield* orchestrator.dispatch({
+        ...message,
+        text: "/compact",
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "beforeCacheExpires",
+      });
+      assert.deepEqual(
+        result.storedEvents.map(({ event }) => event.type),
+        ["thread.metadata-updated"],
+      );
+    } else {
+      const result = yield* orchestrator
+        .dispatch(
+          operation === "message"
+            ? { ...message, text: "Continue", createdBy: "user", creationSource: "web" }
+            : operation === "output"
+              ? { type: "run.output.submit", commandId, threadId, runId, value: { result: "late" } }
+              : {
+                  type: "checkpoint.rollback",
+                  threadId,
+                  commandId,
+                  scopeId: CheckpointScopeId.make("scope"),
+                  checkpointId: CheckpointId.make("checkpoint"),
+                },
+        )
+        .pipe(Effect.flip);
+      assert.equal(
+        result.cause,
+        `Thread ${threadId} is ${action === "thread.delete" ? "deleted" : "archived"}.`,
+      );
+    }
+    assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+    assert.deepEqual(yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId), []);
+  }).pipe(Effect.provide(codexFork.layer)),
+);
 
 it.effect("a side chat of an idle parent still starts with the framing note", () =>
   Effect.gen(function* () {
@@ -717,7 +789,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       runtimeMode: "auto",
     });
     yield* askSideChat(sideChatId, "side-chat-idle-first-message", {
-      ...forkCases[0]!.modelSelection,
+      ...codexFork.modelSelection,
       model: "side-chat-model",
     });
 
@@ -737,7 +809,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       handoff!.summaryText.startsWith("You are in a side chat beside the main thread."),
     );
     assert.notInclude(handoff!.summaryText, "Main thread activity");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("a side chat waits for the parent's new worktree, also after its setup ended", () =>
@@ -760,53 +832,94 @@ it.effect("a side chat waits for the parent's new worktree, also after its setup
       ).pipe(Effect.flip);
       assert.include(String(rejected.cause), "has no worktree yet", status);
     }
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
-it.effect("closing a side chat deletes it only while unused; a deleted parent takes no more", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const parentId = ThreadId.make("side-chat-close-parent");
-    const unused = ThreadId.make("side-chat-close-unused");
-    const used = ThreadId.make("side-chat-close-used");
-    yield* createParent(parentId);
-    yield* writeParentRun({
-      threadId: parentId,
-      runId: RunId.make("side-chat-close-parent-run"),
-      ordinal: 1,
-      status: "completed",
-      text: "Parent work",
-      stable: true,
-    });
-    yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
-    yield* forkSideChat("side-chat-close-fork-used", parentId, used);
-    yield* askSideChat(used, "side-chat-close-used-message");
-    const close = (threadId: ThreadId) =>
-      orchestrator.dispatch({
-        type: "thread.delete",
-        commandId: CommandId.make(`side-chat-close:${threadId}`),
-        threadId,
-        onlyIfUnused: true,
+it.effect(
+  "[control:sync-child-cancel] closing a side chat deletes it only while unused; a deleted parent takes no more",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentId = ThreadId.make("side-chat-close-parent");
+      const unused = ThreadId.make("side-chat-close-unused");
+      const used = ThreadId.make("side-chat-close-used");
+      yield* createParent(parentId);
+      yield* writeParentRun({
+        threadId: parentId,
+        runId: RunId.make("side-chat-close-parent-run"),
+        ordinal: 1,
+        status: "completed",
+        text: "Parent work",
+        stable: true,
       });
+      yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
+      yield* forkSideChat("side-chat-close-fork-used", parentId, used);
+      yield* askSideChat(used, "side-chat-close-used-message");
+      const close = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`side-chat-close:${threadId}`),
+          threadId,
+          onlyIfUnused: true,
+        });
 
-    yield* close(unused);
-    yield* close(used);
-    assert.isNotNull((yield* orchestrator.getThreadProjection(unused)).thread.deletedAt);
-    assert.isNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
+      yield* close(unused);
+      yield* close(used);
+      assert.isNotNull((yield* orchestrator.getThreadProjection(unused)).thread.deletedAt);
+      assert.isNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
 
-    yield* orchestrator.dispatch({
-      type: "thread.delete",
-      commandId: CommandId.make("side-chat-close-delete-parent"),
-      threadId: parentId,
-    });
-    assert.isNotNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
-    const orphan = yield* forkSideChat(
-      "side-chat-close-orphan",
-      parentId,
-      ThreadId.make("side-chat-close-orphan"),
-    ).pipe(Effect.flip);
-    assert.include(String(orphan.cause), "was deleted");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const other = ThreadId.make("side-chat-other-parent");
+      yield* createParent(other);
+      const rollback = CommandId.make("side-chat-rollback");
+      yield* outbox.enqueue(
+        [parentId, used, other].map((threadId): EffectOutbox.PendingOrchestrationEffectV2 => ({
+          threadId,
+          id: `rollback:${threadId}`,
+          commandId: rollback,
+          request: {
+            type: "provider-thread.rollback",
+            providerThreadId: ProviderThreadId.make(`provider:${threadId}`),
+            checkpointId: CheckpointId.make(`checkpoint:${threadId}`),
+            scopeId: CheckpointScopeId.make(`scope:${threadId}`),
+          },
+        })),
+      );
+      const starts = () =>
+        outbox
+          .listByCommandId(CommandId.make("side-chat-close-used-message"))
+          .pipe(
+            Effect.map((rows) =>
+              rows
+                .filter((row) => row.request.type === "provider-turn.start")
+                .map((row) => row.status),
+            ),
+          );
+      assert.deepEqual(yield* starts(), ["pending"]);
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("side-chat-close-delete-parent"),
+        threadId: parentId,
+      });
+      assert.isNotNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
+      assert.deepEqual(yield* starts(), ["cancelled"]);
+      assert.deepEqual(
+        Object.fromEntries(
+          (yield* outbox.listByCommandId(rollback)).map((row) => [row.threadId, row.status]),
+        ),
+        {
+          [parentId]: "cancelled",
+          [used]: "cancelled",
+          [other]: "pending",
+        },
+      );
+      const orphan = yield* forkSideChat(
+        "side-chat-close-orphan",
+        parentId,
+        ThreadId.make("side-chat-close-orphan"),
+      ).pipe(Effect.flip);
+      assert.include(String(orphan.cause), "was deleted");
+    }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect(
@@ -815,7 +928,7 @@ it.effect(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const { driver, instanceId } = forkCases[0]!;
+      const { driver, instanceId } = codexFork;
       const parentId = ThreadId.make("side-chat-archive-parent");
       const busy = ThreadId.make("side-chat-archive-busy");
       const archivedFirst = ThreadId.make("side-chat-archive-archived-first");
@@ -951,7 +1064,7 @@ it.effect(
       assert.isNull(yield* archivedAt(parentId));
       assert.isNull(yield* archivedAt(busy));
       assert.deepEqual(yield* archivedAt(archivedFirst), childArchivedAt);
-    }).pipe(Effect.provide(forkCases[0]!.layer)),
+    }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("a side chat opened during the parent's first turn starts from a digest", () =>
@@ -1101,7 +1214,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       threadId: parentId,
     });
     assert.isNotNull((yield* orchestrator.getThreadProjection(sideChatId)).thread.deletedAt);
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 it.effect("merge-back rejects a second fork's context until the first is consumed", () =>
@@ -1236,7 +1349,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
     });
     const intoDeleted = yield* mergeNestedInto("merge-back-guard-into-deleted");
     assert.equal(intoDeleted._tag, "OrchestratorDispatchError");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(codexFork.layer)),
 );
 
 const runForkWithFailingNativeSource = (forkFailures: number) => {
@@ -1468,4 +1581,59 @@ it.effect("a native fork whose source session is gone starts fresh with the sour
     assert.include(notices[0], "Session not found: native-deleted-source");
     assert.notInclude(notices[0], "BearerSyntheticSecret");
   }),
+);
+
+it.effect.each(forkCases)(
+  "the first $driver fork of an ungrouped thread puts both in a new group",
+  ({ adapter }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sourceId = ThreadId.make("fork-group-source");
+      const runId = RunId.make("fork-group-source-run");
+      yield* createParent(sourceId);
+      yield* writeParentRun({
+        threadId: sourceId,
+        runId,
+        ordinal: 1,
+        status: "completed",
+        text: "SOURCE",
+        stable: true,
+      });
+      const fork = (name: string, sideChat = false) =>
+        orchestrator
+          .dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`fork-group:${name}`),
+            sourceThreadId: sourceId,
+            targetThreadId: ThreadId.make(`fork-group-${name}`),
+            sourcePoint: { type: "run", runId },
+            ...(sideChat ? { sideChat: true } : {}),
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.as(ThreadId.make(`fork-group-${name}`)));
+      const groupOf = (threadId: ThreadId) =>
+        orchestrator.getThreadShell(threadId).pipe(Effect.map((shell) => shell?.group ?? null));
+
+      const sideChat = yield* fork("side-chat", true);
+      assert.isNull(yield* groupOf(sideChat));
+      assert.isNull(yield* groupOf(sourceId));
+
+      const first = yield* fork("first");
+      const group = yield* groupOf(sourceId);
+      assert.equal(group?.name, "Side chat parent");
+      assert.deepEqual(yield* groupOf(first), group);
+      assert.deepEqual(yield* groupOf(yield* fork("second")), group);
+      yield* fork("first");
+      assert.deepEqual(yield* groupOf(sourceId), group);
+      assert.isNull(yield* groupOf(sideChat));
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "fork-group" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { runEffectWorker: false, threadGroupsEnabled: true },
+        ),
+      ),
+    ),
 );

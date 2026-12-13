@@ -73,6 +73,7 @@ function scheduleFit(head: HTMLElement) {
 function fitPendingHeads() {
   const heads = [...pendingFits].filter((head) => head.isConnected);
   pendingFits.clear();
+  heads.forEach((head) => head.removeAttribute("data-overflow"));
   const overflowing = heads.map(
     (head) => head.scrollWidth > head.clientWidth && head.firstChild instanceof Text,
   );
@@ -90,8 +91,9 @@ function measureSlack(head: HTMLElement) {
   const text = head.firstChild;
   if (!(text instanceof Text)) return 0;
   const range = document.createRange();
-  const left = head.getBoundingClientRect().left;
-  const width = head.clientWidth;
+  const { left, width } = head.getBoundingClientRect();
+  const scale = width / head.clientWidth;
+  if (!(scale > 0)) return 0;
   const widthTo = (end: number) => {
     range.setStart(text, 0);
     range.setEnd(text, end);
@@ -104,8 +106,8 @@ function measureSlack(head: HTMLElement) {
     if (widthTo(mid) <= width) fits = mid;
     else over = mid;
   }
-  if (/[\uD800-\uDBFF]/.test(text.data[fits - 1] ?? "")) fits -= 1;
-  return Math.max(0, width - widthTo(fits));
+  fits = snapToGraphemeStart(text.data, fits);
+  return Math.max(0, width - widthTo(fits)) / scale;
 }
 
 function collapseSegments(split: { head: string; tail: string }) {
@@ -119,6 +121,8 @@ const DEFAULT_TAIL = 10;
 const MAX_SEGMENT_TAIL = 16;
 const MIN_WORD_TAIL = 4;
 const WORD_BREAK = /[-_./]/;
+
+let graphemes: Intl.Segmenter | undefined;
 
 export function splitForMiddleTruncate(
   value: string,
@@ -156,7 +160,18 @@ export function splitForMiddleTruncate(
     }
     if (snapped > 0) cut = snapped;
   }
-  // Never start the tail on a combining mark cut off its base letter.
-  while (cut > 0 && /\p{M}/u.test(chars[cut]!)) cut -= 1;
-  return { head: chars.slice(0, cut).join(""), tail: chars.slice(cut).join("") };
+  const boundary = snapToGraphemeStart(value, chars.slice(0, cut).join("").length);
+  if (boundary === 0) return null;
+  return { head: value.slice(0, boundary), tail: value.slice(boundary) };
+}
+
+function snapToGraphemeStart(text: string, index: number) {
+  if (index <= 0 || index >= text.length || !/[^\x20-\x7E]/.test(text)) return index;
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const segments = graphemes.segment(text);
+  let boundary = segments.containing(index)?.index ?? 0;
+  while (boundary > 0 && /^\p{M}/u.test(text.slice(boundary, boundary + 2))) {
+    boundary = segments.containing(boundary - 1)?.index ?? 0;
+  }
+  return boundary;
 }

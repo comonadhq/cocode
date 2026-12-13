@@ -20,6 +20,7 @@ import {
   mcpAppReferencesEqual,
   type McpAppReference,
 } from "@cocode/shared/mcpApp";
+import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import * as Predicate from "effect/Predicate";
 import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
@@ -37,12 +38,13 @@ import { uuidv4 } from "../../lib/uuid";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useAssetUrlState } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useThreadShell } from "../../state/entities";
+import { resolveThreadLink, useThreadShell } from "../../state/entities";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
@@ -122,6 +124,7 @@ export function ThreadMcpApp(props: {
     setDocumentKeyState((value) => value + 1);
   }
   const fullscreen = props.displayMode === "fullscreen";
+  const openThread = useOpenLinkedThread();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [closed, setClosed] = useState(false);
@@ -212,6 +215,7 @@ export function ThreadMcpApp(props: {
     updateModelContext,
     insets,
     toolDefinition,
+    openThread,
     navigation,
   };
   const latest = useRef(live);
@@ -342,6 +346,16 @@ export function ThreadMcpApp(props: {
         // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of CoCode.
         if (!(await confirm(`Open a link from ${app.server}?`, url, "Open"))) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });
+        }
+        if (currentHost.current !== documentHost) return;
+        const { environmentId } = latest.current.props;
+        const link = parseThreadLinkHref(url);
+        if (link && (link.environmentId ?? environmentId) === environmentId) {
+          const ref =
+            resolveThreadLink((atom) => appAtomRegistry.get(atom), link, environmentId) ??
+            scopeThreadRef(environmentId, link.threadId);
+          latest.current.openThread(ref);
+          return;
         }
         if (!(await tryOpenExternalUrl(url, "mcp-app"))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });

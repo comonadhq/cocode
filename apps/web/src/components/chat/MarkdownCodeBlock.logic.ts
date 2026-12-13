@@ -7,7 +7,7 @@ const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 
 export function extractFenceLanguage(className: string | undefined): string {
   const match = className?.match(CODE_FENCE_LANGUAGE_REGEX);
-  return highlighterLanguageOf(match?.[1] ?? "text");
+  return match?.[1] ?? "text";
 }
 
 export function highlighterLanguageOf(language: string): string {

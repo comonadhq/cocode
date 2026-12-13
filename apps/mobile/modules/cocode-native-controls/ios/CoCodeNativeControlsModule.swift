@@ -4,6 +4,7 @@ import Photos
 import Security
 import UIKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 @ExpoModule("CoCodeNativeControls")
 public final class CoCodeNativeControlsModule: Module {
@@ -50,6 +51,7 @@ public final class CoCodeNativeControlsModule: Module {
       Prop("tabs") { (view: CoCodeSidebarTabBarView, value: [String]) in view.tabs = value }
       Prop("selectedTab") { (view: CoCodeSidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: CoCodeSidebarTabBarView, value: UIColor) in view.selectedColor = value }
+      Prop("composeLabel") { (view: CoCodeSidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("showsCompose") { (view: CoCodeSidebarTabBarView, value: Bool) in view.showsCompose = value }
       Prop("compact") { (view: CoCodeSidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: CoCodeSidebarTabBarView, value: String) in view.appearance = value }
@@ -167,6 +169,17 @@ public final class CoCodeNativeControlsModule: Module {
     }
     AsyncFunction("saveVideoToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .video, promise: promise)
+    }
+
+    AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in
+      WidgetCenter.shared.getCurrentConfigurations { result in
+        switch result {
+        case .success(let infos):
+          promise.resolve(infos.contains { $0.kind == kind || $0.kind.hasSuffix(".\(kind)") })
+        case .failure:
+          promise.resolve(true)
+        }
+      }
     }
   }
 

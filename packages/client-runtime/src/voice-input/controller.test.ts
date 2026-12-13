@@ -4,7 +4,6 @@ import {
   resetVoiceInputGlobalsForTests,
   resolveTranscriptCommit,
   VoiceInputController,
-  VOICE_RECORDING_LIMIT_SECONDS,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceRecorder,
@@ -262,6 +261,26 @@ describe("resolveTranscriptCommit", () => {
 describe("VoiceInputController", () => {
   beforeEach(() => resetVoiceInputGlobalsForTests());
 
+  it("[control:sync-tear-voice] releases the microphone when an error callback cancels startup", async () => {
+    const releaseRecording = vi.fn(async () => undefined);
+    const failed = createHarness({
+      releaseRecording,
+      onStateChange: (state) => {
+        if (state.phase === "error") failed.controller.cancel();
+      },
+    });
+    failed.recorder.prepareToRecordAsync.mockRejectedValueOnce(
+      new Error("Audio input unavailable"),
+    );
+    await failed.controller.start();
+    expect(failed.controller.currentState.phase).toBe("idle");
+    expect(releaseRecording).toHaveBeenCalledOnce();
+    const next = createHarness();
+    await next.controller.start();
+    expect(next.controller.currentState.phase).toBe("recording");
+    await next.controller.stop();
+  });
+
   it("checks support and permission before recording", async () => {
     const unsupported = createHarness({ getTranscriber: () => null });
     await unsupported.controller.start();
@@ -294,12 +313,10 @@ describe("VoiceInputController", () => {
     expect(denied.recorder.record).not.toHaveBeenCalled();
   });
 
-  it("uses the native five-minute cap and commits one final transcript", async () => {
+  it("records without a duration limit and commits one final transcript", async () => {
     const harness = createHarness();
     await harness.controller.start();
-    expect(harness.recorder.record).toHaveBeenCalledWith({
-      forDuration: VOICE_RECORDING_LIMIT_SECONDS,
-    });
+    expect(harness.recorder.record).toHaveBeenCalledWith();
     await harness.controller.handleRecorderStatus({
       isFinished: true,
       hasError: false,
@@ -489,5 +506,28 @@ describe("VoiceInputController", () => {
     expect(signal.aborted).toBe(true);
     expect(harness.controller.currentState.error).toBe("Audio route changed");
     expect(harness.deleted).toEqual(["file:///voice.m4a", "file:///reset-empty.m4a"]);
+  });
+
+  it("[control:sync-fix-53894] offers settings for a missing microphone and retry for a busy device", async () => {
+    const missing = createHarness();
+    missing.recorder.prepareToRecordAsync.mockRejectedValueOnce(
+      new DOMException("Device absent", "NotFoundError"),
+    );
+    await missing.controller.start();
+    expect(missing.controller.currentState).toEqual({
+      phase: "error",
+      error: "No microphone found.",
+      errorAction: "settings",
+      errorCode: "microphone-missing",
+    });
+    expect(missing.recorder.record).not.toHaveBeenCalled();
+    const busy = createHarness();
+    busy.recorder.prepareToRecordAsync.mockRejectedValueOnce(new Error("device busy"));
+    await busy.controller.start();
+    expect(busy.controller.currentState).toEqual({
+      phase: "error",
+      error: "Could not start voice recording.",
+      errorAction: "retry",
+    });
   });
 });

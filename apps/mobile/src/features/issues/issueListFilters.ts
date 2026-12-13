@@ -1,3 +1,4 @@
+import type { IssueProjectFilter } from "@cocode/client-runtime/issue-list";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import { Atom } from "effect/reactivity";
 
@@ -33,3 +34,8 @@ export function issueSearchQuery(typed: string): string {
   const trimmed = typed.trim();
   return trimmed.slice(0, splitsSurrogatePair(trimmed, 200) ? 199 : 200).trim();
 }
+
+export const issueProjectFilterAtom = Atom.make<IssueProjectFilter | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:issues:project-filter"),
+);

@@ -37,13 +37,14 @@ import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
-  applyShellStreamEvents,
+  applyShellStreamEventsWithStatus,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
   sameThreadPullRequests,
 } from "./shellReducer.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+import { trackEnvironmentRegistration } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
@@ -174,6 +175,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const registered = yield* trackEnvironmentRegistration(environmentId);
   const cached = yield* cache.loadShell(environmentId).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not load cached environment shell.").pipe(
@@ -213,6 +215,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     flush: boolean,
   ) {
     while (true) {
+      if (!(yield* registered)) return;
       const latest = yield* Ref.get(latestLive);
       if (Option.isNone(latest) || latest.value === lastPersisted) return;
       const { snapshot, origin } = latest.value;
@@ -317,10 +320,17 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     const receivedAtMs = yield* Clock.currentTimeMillis;
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
+        const applied = applyShellStreamEventsWithStatus(next.snapshot.value, deltas);
+        if (applied.missingPatchTarget) {
+          snapshotRequired = true;
+          deltas = [];
+          return;
+        }
+        const appliedSequence = applied.snapshot.snapshotSequence;
         let sequence = next.snapshot.value.snapshotSequence;
         let removedAt: Map<ThreadId, number> | undefined;
         for (const delta of deltas) {
-          if (delta.sequence <= sequence) continue;
+          if (delta.sequence <= sequence || delta.sequence > appliedSequence) continue;
           switch (delta.kind) {
             case "thread.removed":
               removedAt ??= new Map(next.removedAt);
@@ -336,6 +346,16 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                 );
               }
               break;
+            case "thread.patched":
+              if (!waiting && delta.patch.updatedAt !== undefined) {
+                observeServerTime(
+                  environmentId,
+                  DateTime.toEpochMillis(delta.patch.updatedAt),
+                  receivedAtMs,
+                );
+              }
+              break;
+            case "cursor":
             case "project.updated":
             case "project.removed":
               break;
@@ -347,7 +367,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         next = {
           ...next,
           removedAt: removedAt ?? next.removedAt,
-          snapshot: Option.some(applyShellStreamEvents(next.snapshot.value, deltas)),
+          snapshot: Option.some(applied.snapshot),
           status: waiting ? "synchronizing" : "live",
           error: Option.none(),
         };
@@ -364,6 +384,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         continue;
       }
       flushDeltas();
+      if (snapshotRequired) {
+        break;
+      }
       if (item.kind === "synchronized") {
         if (
           waiting &&
@@ -394,9 +417,25 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         continue;
       }
       const authoritative = item.resolvedRepositoryIdentityRoots === undefined;
+      const previousSnapshot = Option.getOrNull(next.snapshot);
+      const snapshot =
+        authoritative && !fromHttp
+          ? reuseUnchangedThreadShells(
+              previousSnapshot === null || pendingLinkRows.size === 0
+                ? previousSnapshot
+                : {
+                    ...previousSnapshot,
+                    threads: previousSnapshot.threads.filter(
+                      (thread) => !pendingLinkRows.has(thread),
+                    ),
+                  },
+              item.snapshot,
+              false,
+            )
+          : item.snapshot;
       const nextSnapshot = mergeShellSnapshotProjects(
-        Option.getOrNull(next.snapshot),
-        item.snapshot,
+        previousSnapshot,
+        snapshot,
         item.resolvedRepositoryIdentityRoots === undefined
           ? undefined
           : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots },
@@ -682,6 +721,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
         const current = yield* SubscriptionRef.get(state);
         const omission = {
+          compactShell: true,
+          compactIds: true,
+          acceptShellDeltas: true,
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
         };

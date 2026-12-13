@@ -1,3 +1,8 @@
+import {
+  sideThreadOpenIntentOf,
+  type SideThreadOpenIntent,
+} from "@cocode/client-runtime/side-thread";
+import { isMacPlatform } from "@cocode/shared/keybindings";
 import type {
   EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
@@ -8,6 +13,7 @@ import type {
 } from "@cocode/contracts";
 import type { EnvironmentThreadShell, ThreadStructure } from "@cocode/client-runtime/state/shell";
 import {
+  compactBackgroundWorkLabels,
   presentPendingBackgroundWork,
   presentProviderGoal,
   providerGoalControls,
@@ -52,7 +58,11 @@ export function extensionStatusBannerItem(
 export function childInputNowItem(input: {
   readonly childThreadInputs: ReadonlyArray<EnvironmentThreadShell>;
   readonly parentAwaitingUser: boolean;
-  readonly onOpenThread: (threadId: ThreadId, environmentId: EnvironmentId) => void;
+  readonly onOpenThread: (
+    threadId: ThreadId,
+    environmentId: EnvironmentId,
+    intent?: SideThreadOpenIntent,
+  ) => void;
 }): (ThreadNowItem & { readonly waitingLabel: string }) | null {
   const { childThreadInputs, onOpenThread } = input;
   const first = childThreadInputs[0];
@@ -73,7 +83,16 @@ export function childInputNowItem(input: {
       <Fragment key={child.id}>
         {index > 0 ? " " : null}
         <span className="whitespace-nowrap">
-          <InlineButton tone="muted" onClick={() => onOpenThread(child.id, child.environmentId)}>
+          <InlineButton
+            tone="muted"
+            onClick={(event) =>
+              onOpenThread(
+                child.id,
+                child.environmentId,
+                sideThreadOpenIntentOf(event, isMacPlatform(navigator.platform)),
+              )
+            }
+          >
             {child.title}
           </InlineButton>
           {index < childThreadInputs.length - 1 ? "," : null}
@@ -81,7 +100,15 @@ export function childInputNowItem(input: {
       </Fragment>
     )),
     actions: (
-      <InlineButton onClick={() => onOpenThread(first.id, first.environmentId)}>
+      <InlineButton
+        onClick={(event) =>
+          onOpenThread(
+            first.id,
+            first.environmentId,
+            sideThreadOpenIntentOf(event, isMacPlatform(navigator.platform)),
+          )
+        }
+      >
         {first.hasPendingApprovals ? "Open approval" : "Open question"}
       </InlineButton>
     ),
@@ -190,7 +217,11 @@ export function backgroundWorkNowItem(input: {
   readonly stopDisabled: boolean;
   readonly stopping: boolean;
   readonly onStop: () => Promise<void>;
-  readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onOpenThread: (
+    threadId: ThreadId,
+    environmentId?: EnvironmentId,
+    intent?: SideThreadOpenIntent,
+  ) => void;
 }): ThreadNowItem | null {
   const { onOpenThread } = input;
   const presentation = presentPendingBackgroundWork(input.tasks);
@@ -205,6 +236,8 @@ export function backgroundWorkNowItem(input: {
     const subagent = item?.type === "subagent" ? item : undefined;
     return {
       task,
+      taskId: task.taskId,
+      kind: task.kind,
       label:
         item?.type === "command_execution" && commandDisplayText(item.input) === task.label ? (
           <span className="font-mono in-data-[slot=popover-popup]:whitespace-pre-wrap">
@@ -244,8 +277,8 @@ export function backgroundWorkNowItem(input: {
         {newest.label}: {newest.activity}
       </>
     ) : (
-      rows.map((row, index) => (
-        <Fragment key={row.task.taskId}>
+      compactBackgroundWorkLabels(rows).map((row, index) => (
+        <Fragment key={row.taskId}>
           {index > 0 ? ", " : null}
           {row.label}
         </Fragment>

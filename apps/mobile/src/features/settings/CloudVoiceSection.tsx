@@ -1,3 +1,4 @@
+import { VoiceStatusRow } from "./VoiceModelSection";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { cloudSpeechDisclosure } from "@cocode/shared/speech";
 import { setCloudSpeechKey } from "@cocode/client-runtime/voice-input";
@@ -69,17 +70,28 @@ export function CloudVoiceChoice({
         }
         selected={active !== null}
         disabled={!usable}
-        separated
         onPress={() => onOpenChange(true)}
       />
       {open && (
-        <CloudChoices
+        <CloudVoiceSheet
           environment={environment}
           active={active}
           onClose={() => onOpenChange(false)}
         />
       )}
     </>
+  );
+}
+
+export function CloudVoiceStatus({ environment, active }: Props & { active: CloudDestination }) {
+  const usable = useAtomValue(cloudVoiceConnectionAtom(environment.environmentId)) !== null;
+  return (
+    <VoiceStatusRow
+      label={`${CLOUD_SPEECH_LABELS[active.provider]}${active.provider === "openrouter" ? ` · ${active.model}` : ""}`}
+      description={
+        usable ? `Audio is sent through ${environment.label} using its API key.` : "Not connected"
+      }
+    />
   );
 }
 
@@ -170,7 +182,7 @@ function Separated({ children }: { children: ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
 
-function CloudChoices({ environment, active, onClose }: Props & { onClose: () => void }) {
+export function CloudVoiceSheet({ environment, active, onClose }: Props & { onClose: () => void }) {
   const id = environment.environmentId;
   const connection = useAtomValue(cloudVoiceConnectionAtom(id));
   const keys = useAtomValue(cloudVoiceKeysAtom(id));

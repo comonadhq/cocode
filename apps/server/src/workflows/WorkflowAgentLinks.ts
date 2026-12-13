@@ -1,6 +1,7 @@
 // Agent steps in a linked environment: the same three operations, as that environment's CoCode tools.
 import {
   type EnvironmentId,
+  MAX_MCP_WAIT_TIMEOUT_MS,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
@@ -34,9 +35,6 @@ import {
 // A run acts for whoever owns this environment, not for an agent with modes of its own, so the
 // only ceiling on what it starts there is the access the link was paired with.
 const LIMITS = { runtimeMode: "full-access", interactionMode: "default" } as const;
-
-// CoCode Connect's edge drops a request that is idle for about 100 s, so a wait goes out in pieces.
-const WAIT_PIECE = Duration.seconds(50);
 
 /** The link is gone or the thread is: asking again cannot help. */
 const isFinal = (error: OrchestratorMcpFailure) =>
@@ -269,7 +267,7 @@ export const make = Effect.gen(function* () {
       // The newest turn already seen to end without the result, so quiet is not restarted by it.
       let counted = turnId;
       while (true) {
-        const piece = Math.min(left, Duration.toMillis(WAIT_PIECE));
+        const piece = Math.min(left, MAX_MCP_WAIT_TIMEOUT_MS);
         const waited = yield* call(
           environment,
           "cocode_thread_wait",
@@ -311,7 +309,7 @@ export const make = Effect.gen(function* () {
         {
           threadId: turn.threadId,
           runId: turn.turnId,
-          timeoutMs: Duration.toMillis(WAIT_PIECE),
+          timeoutMs: MAX_MCP_WAIT_TIMEOUT_MS,
         },
       );
       if (waited.timedOut) continue;
@@ -322,12 +320,7 @@ export const make = Effect.gen(function* () {
         limit: 1,
         runLimit: 50,
       });
-      const status = read.recentRuns.find((run) => run.runId === turnId)?.status;
-      if (status === undefined) {
-        return yield* new WorkflowAgentError({
-          reason: `Thread ${turn.threadId} in ${environment} no longer lists turn ${turnId}.`,
-        });
-      }
+      const status = read.recentRuns.find((run) => run.runId === turnId)?.status ?? waited.status;
       if (status === "completed") {
         const output =
           waited.output !== undefined || options?.quiet === undefined

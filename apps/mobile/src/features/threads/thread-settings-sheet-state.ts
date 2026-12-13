@@ -22,7 +22,7 @@ export function modelMatchesCatalogQuery(input: {
   readonly providerLabel: string;
   readonly query: string;
 }): boolean {
-  const query = input.query.trim().toLocaleLowerCase();
+  const query = input.query.trim().toLocaleLowerCase().normalize("NFC");
   if (query.length === 0) {
     return true;
   }
@@ -32,7 +32,7 @@ export function modelMatchesCatalogQuery(input: {
     input.model.subtitle,
     input.model.selection.model,
     input.providerLabel,
-  ].some((value) => value.toLocaleLowerCase().includes(query));
+  ].some((value) => value.toLocaleLowerCase().normalize("NFC").includes(query));
 }
 
 export function favoriteCatalogModels(
@@ -82,6 +82,18 @@ export function visibleCatalogModels(input: {
     ),
     input.favoriteKeys,
   );
+}
+
+export interface StagedModelPrompt {
+  readonly source: string;
+  readonly prompt: string;
+}
+
+export function pendingPromptForDraft(
+  staged: StagedModelPrompt | null,
+  prompt: string,
+): string | null {
+  return staged?.source === prompt ? staged.prompt : null;
 }
 
 export function pendingModelAfterPress(input: {

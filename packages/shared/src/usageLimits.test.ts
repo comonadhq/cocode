@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  collectExternalUsageLinks,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -19,9 +20,11 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  formatDuration,
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
+  usageLimitBar,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -122,6 +125,35 @@ describe("new thread model fallback", () => {
       ),
     ).toBeDefined();
   });
+  it("[control:sync-fix-48754-usage] checks the saved default alias against the advertised family pool", () => {
+    const defaultSelection = { ...selection, model: "antigravity-default" };
+    const resolve = (id: string) =>
+      resolveNewThreadModelSelection({
+        ...defaults,
+        defaultSelection,
+        providers: [
+          provider({
+            driver: ProviderDriverKind.make("antigravity"),
+            models: [
+              {
+                slug: "gemini-4-carbon",
+                name: "Gemini 4 Carbon",
+                isCustom: false,
+                aliases: [defaultSelection.model],
+                capabilities: null,
+              },
+            ],
+            usageLimits: {
+              checkedAt: limited.checkedAt,
+              windows: [{ ...window, id, usedPercent: 100 }],
+            },
+          }),
+          available,
+        ],
+      }).selection;
+    expect(resolve("3p-5h")).toEqual(defaultSelection);
+    expect(resolve("gemini-5h")).toEqual(fallback);
+  });
   it.each([
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
@@ -208,6 +240,38 @@ describe("new thread model fallback", () => {
 });
 
 describe("pace", () => {
+  it("[control:sync-usage] mirrors quota, pace and the refill band together when showing consumption", () => {
+    const timeLeft = paceRemainingPercent(window, now);
+    expect(usageLimitBar(80, false, timeLeft, 15)).toEqual({
+      percent: 80,
+      label: "80% left",
+      tick: 40,
+      refillStart: 85,
+      refillWidth: 15,
+    });
+    expect(usageLimitBar(80, true, timeLeft, 15)).toEqual({
+      percent: 20,
+      label: "20% used",
+      tick: 60,
+      refillStart: 5,
+      refillWidth: 15,
+    });
+    expect(usageLimitBar(100, true, null, 25)).toEqual({
+      percent: 0,
+      label: "0% used",
+      tick: null,
+      refillStart: 0,
+      refillWidth: 0,
+    });
+    expect(usageLimitBar(0, true, 0, 100)).toEqual({
+      percent: 100,
+      label: "100% used",
+      tick: 100,
+      refillStart: 0,
+      refillWidth: 100,
+    });
+  });
+
   it("places the clock three fifths through a five-hour window with two hours left", () => {
     expect(elapsedShare(window, now)).toBeCloseTo(0.6);
     expect(paceRemainingPercent(window, now)).toBe(40);
@@ -791,7 +855,7 @@ describe("pools", () => {
     ).toContainEqual(["pro@example.com", 95]);
   });
 
-  it("pools windows by id across accounts and orders resets by when they land", () => {
+  it("[control:sync-usage-53062-b909d9] pools windows by id across accounts and orders resets by when they land", () => {
     const input = new Map([
       [
         EnvironmentId.make("env-a"),
@@ -925,6 +989,8 @@ describe("pools", () => {
 
     // Changing reset order must preserve the rounded percentages for the same readings.
     for (const { readings, used, left } of [
+      { readings: [110, 102], used: 100, left: 0 },
+      { readings: [-5, 2], used: 0, left: 100 },
       { readings: [94, 94.3, 97.9, 99.8], used: 97, left: 4 },
       { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 49, left: 51 },
     ]) {
@@ -1029,6 +1095,79 @@ describe("pooled account columns", () => {
     expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
     expect(accounts).toEqual(snapshot);
   });
+
+  it.each([false, true])(
+    "[control:sync-fix-49811] groups Antigravity model families (unnamed: %s)",
+    (unnamed) => {
+      const firstId = unnamed ? "alpha" : "gemini";
+      const firstLabel = unnamed ? "Antigravity" : "Gemini Models";
+      const secondId = unnamed ? "beta" : "3p";
+      const secondLabel = unnamed ? "Antigravity" : "Claude and GPT models";
+      const antigravity = ProviderDriverKind.make("antigravity");
+      const interleaved = [
+        {
+          id: `${firstId}-weekly`,
+          kind: "weekly" as const,
+          label: `${firstLabel} · Weekly`,
+          usedPercent: 55,
+          windowDurationMins: 10_080,
+        },
+        {
+          id: `${secondId}-5h`,
+          kind: "session" as const,
+          label: `${secondLabel} · 5-hour`,
+          usedPercent: 10,
+          windowDurationMins: 300,
+        },
+        {
+          id: `${firstId}-5h`,
+          kind: "session" as const,
+          label: `${firstLabel} · 5-hour`,
+          usedPercent: 80,
+          windowDurationMins: 300,
+        },
+        {
+          id: `${secondId}-weekly`,
+          kind: "weekly" as const,
+          label: `${secondLabel} · Weekly`,
+          usedPercent: 25,
+          windowDurationMins: 10_080,
+        },
+      ];
+      const [pool] = collectLimitPools(
+        [
+          {
+            key: "antigravity:a@example.com",
+            driver: antigravity,
+            displayName: "Antigravity",
+            email: "a@example.com",
+            plan: undefined,
+            accentColor: undefined,
+            environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Laptop" }],
+            sourceLabel: null,
+            redeem: null,
+            limits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: interleaved },
+          },
+        ],
+        now,
+      );
+      const expected = [
+        `${firstId}-5h`,
+        `${firstId}-weekly`,
+        `${secondId}-5h`,
+        `${secondId}-weekly`,
+      ];
+      expect.soft(pool?.windows.map((row) => row.id)).toEqual(expected);
+
+      const agyInstance = provider({
+        driver: antigravity,
+        instanceId: ProviderInstanceId.make("antigravity"),
+        usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: interleaved },
+      });
+      const report = collectProviderUsageLimits(agyInstance.instanceId, [agyInstance], [], now);
+      expect(report?.accounts[0]?.limits.windows.map((row) => row.id)).toEqual(expected);
+    },
+  );
 });
 
 describe("/usage-limits", () => {
@@ -1215,4 +1354,49 @@ describe("sameUsageLimitCommandCoverage", () => {
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
   });
+});
+
+it.each([
+  [0, "0m"],
+  [1, "1m"],
+  [59_999, "1m"],
+  [60_000, "1m"],
+  [3_600_000, "1h 0m"],
+] as const)("[control:sync-fix-53822] counts down the last minute at %i ms", (ms, expected) => {
+  expect(formatDuration(ms)).toBe(expected);
+});
+
+it("[control:sync-fix-50456] keeps a usage explanation per provider and endpoint across connected accounts", () => {
+  const externalUsage = { label: "Usage", url: "https://chatgpt.com/#settings/Usage" };
+  const limits = { checkedAt: "2026-09-03T11:00:00.000Z", windows: [], externalUsage };
+  const rows = [
+    provider({
+      displayName: "Work",
+      usageLimits: { ...limits, unavailable: { reason: "unsupported", message: "Use ChatGPT" } },
+    }),
+    provider({ displayName: "Personal", usageLimits: limits }),
+    provider({ displayName: "Work", usageLimits: limits }),
+    provider({
+      driver: ProviderDriverKind.make("other"),
+      displayName: "Other",
+      usageLimits: limits,
+    }),
+  ];
+  const links = collectExternalUsageLinks(
+    new Map([
+      [
+        EnvironmentId.make("one"),
+        { entry: { target: { label: "Laptop" } }, serverConfig: { providers: rows } },
+      ],
+    ]),
+  );
+  expect(links).toStrictEqual([
+    {
+      ...externalUsage,
+      driver: "codex",
+      message: "Use ChatGPT",
+      accounts: ["Work on Laptop", "Personal on Laptop"],
+    },
+    { ...externalUsage, driver: "other", message: undefined, accounts: ["Other on Laptop"] },
+  ]);
 });

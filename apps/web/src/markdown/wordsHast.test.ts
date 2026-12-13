@@ -1,3 +1,4 @@
+import { splitMarkdown } from "@cocode/shared/markdownChunks";
 import type { Element, Root } from "hast";
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
@@ -178,9 +179,213 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
 ];
 
 describe("wordsHast", () => {
+  it("[control:sync-fix-50266] keeps backslashes and stars in thought preview globs", () => {
+    const preview = (text: string) =>
+      wordsHtml(text, { extensions: { preview: { fallback: "Thinking", maxLength: 2048 } } });
+    for (const text of ["Compare build\\** and dist\\** now.", "path\\\\*glob"]) {
+      expect(preview(text)).toBe(text);
+    }
+    expect(preview("Files: C:\\src\\*.ts and src\\*.tsx")).toBe(
+      "Files: C:\\src\\*.ts and src\\*.tsx",
+    );
+    expect(preview("Compare \\*literal\\* with build\\**.")).toBe(
+      "Compare *literal* with build\\**.",
+    );
+    expect(preview("Use `build\\**` in **scripts**.")).toBe("Use build\\** in scripts.");
+    const formula = wordsHtml("Try $x\\*y$ and path\\**.", {
+      math: true,
+      extensions: { preview: { fallback: "Thinking", maxLength: 2048 } },
+    });
+    expect(formula).toContain('aria-label="x\\*y"');
+    expect(formula).toContain("and path\\**.");
+  });
+
+  it("flattens a subagent result to one line without losing literal text", () => {
+    const preview = (markdown: string) =>
+      wordsHtml(markdown, {
+        extensions: { preview: { fallback: "fallback", maxLength: 2_048, html: "text" } },
+      });
+    expect(preview("## Done\n**Result:** fixed _all_ of `snake_case`\n- one\n- two")).toBe(
+      "Done Result: fixed all of snake_case one two",
+    );
+    expect(preview("The parser treats # as a comment marker.")).toBe(
+      "The parser treats # as a comment marker.",
+    );
+    expect(preview("**Added** `__init__.py` under `src/**/*.ts`, see issue #12")).toBe(
+      "Added __init__.py under src/**/*.ts, see issue #12",
+    );
+    expect(preview("Fixed <Button> in <div>x</div>")).toBe(
+      "Fixed &#x3C;Button> in &#x3C;div>x&#x3C;/div>",
+    );
+    expect(preview("---")).toBe("fallback");
+  });
+
+  it("[control:sync-fix-52711] keeps German quotes and guillemets beside file chips", () => {
+    expect(wordsHtml("See „`a.ts`“ and «`b.ts`» now")).toBe(
+      '<p dir="ltr">See „<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">a.ts</code>“</span> and «<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">b.ts</code>»</span> now</p>',
+    );
+  });
+
+  it("[control:sync-fix-52752] groups punctuation only after an isolated chip in emphasis", () => {
+    expect(wordsHtml("Changed **`a.ts`**: and *[b.ts](/b.ts)*, done")).toBe(
+      '<p dir="ltr">Changed <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><strong><code data-inline-code="" dir="ltr">a.ts</code></strong>:</span> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><em><a href="/b.ts">b.ts</a></em>,</span> done</p>',
+    );
+    expect(wordsHtml("**Moved it into `src/retry.ts`**.")).toBe(
+      '<p dir="ltr"><strong>Moved it into <code data-inline-code="" dir="ltr">src/retry.ts</code></strong>.</p>',
+    );
+  });
+
   it.each(CASES)("renders %j as the remark pipeline did", (markdown, html) => {
     expect(wordsHtml(markdown)).toBe(html);
   });
+
+  it("[control:sync-markup-50297] keeps each bare anchor literal next to file links", () => {
+    expect(wordsHtml("From <A> to <A> keeps /tmp/a.ts")).toBe(
+      '<p dir="ltr">From &#x3C;A> to &#x3C;A> keeps <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+    );
+  });
+
+  it("[control:sync-markup-50490] keeps multiline Markdown headings separate from raw HTML headings", () => {
+    expect(wordsHtml("Plan for today\nthen tomorrow\n===", { breaks: true })).toBe(
+      '<h1 id="user-content-plan-for-todaythen-tomorrow" dir="ltr">Plan for today<br>\nthen tomorrow</h1>',
+    );
+    for (const escapeHtml of [false, true]) {
+      expect(
+        wordsHtml("Plan for today\nthen tomorrow\n===\n\nUse `<h2>` here.", {
+          breaks: true,
+          escapeHtml,
+        }),
+      ).toContain("Plan for today<br>");
+    }
+    expect(wordsHtml("Caption\n![x](u)\n===")).not.toContain("<br>");
+    expect(wordsHtml("<div>\n<h2>\n  Summary\n</h2>\n</div>", { breaks: true })).toBe(
+      '<div dir="ltr">\n<h2 id="user-content-summary">\n  Summary\n</h2>\n</div>',
+    );
+  });
+
+  it.each([
+    [
+      "<dl><dt>T1<dd>D1<dt>T2<dd>D2</dl>",
+      '<dl dir="ltr"><dt>T1</dt><dd>D1</dd><dt>T2</dt><dd>D2</dd></dl>',
+    ],
+    [
+      "<dl><dt>Outer<dd><dl><dt>Inner<dd>InnerDef</dl><dt>Next<dd>NextDef</dl>",
+      '<dl dir="ltr"><dt>Outer</dt><dd><dl><dt>Inner</dt><dd>InnerDef</dd></dl></dd><dt>Next</dt><dd>NextDef</dd></dl>',
+    ],
+  ])("[control:sync-markup-53005] closes list items at the next item in %j", (markdown, html) => {
+    expect(wordsHtml(markdown)).toBe(html);
+  });
+
+  it.each([
+    [
+      "<table><tr><td>a<td>b<tr><td>c<td>d</table>",
+      '<table dir="ltr"><tbody><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>',
+    ],
+    [
+      "<table><tr><th>Name<th>Role<tr><td><table><tr><td>x<td>y</table><td>Lead</table>",
+      '<table dir="ltr"><tbody><tr><th>Name</th><th>Role</th></tr><tr><td><table><tbody><tr><td>x</td><td>y</td></tr></tbody></table></td><td>Lead</td></tr></tbody></table>',
+    ],
+  ])(
+    "[control:sync-markup-53042] closes table cells and rows at the next one in %j",
+    (markdown, html) => {
+      expect(wordsHtml(markdown)).toBe(html);
+    },
+  );
+
+  it.each([
+    [
+      "<p align=center><img src=https://img.shields.io/badge/ci-passing-green?style=flat alt=CI></p>",
+      '<p align="center"><img src="https://img.shields.io/badge/ci-passing-green?style=flat" alt="CI"></p>',
+    ],
+    [
+      "<div><a href=https://example.com/runs?status=failed>Failed runs</a></div>",
+      '<div><a href="https://example.com/runs?status=failed">Failed runs</a></div>',
+    ],
+  ])(
+    "[control:sync-markup-53058] reads an unquoted attribute value with = as an HTML parser does in %j",
+    (unquoted, quoted) => {
+      expect(wordsHtml(unquoted)).toBe(wordsHtml(quoted));
+    },
+  );
+
+  it.each([
+    '<SVG width="16"><circle r="4"/></SVG> Status\n\n- [x] done\n- [ ] open\n\n<ul><li>one<li>two</ul>',
+    '<p align="center"><Svg height="20"></Svg></p>\n\n<table><tr><td>a<td>b<tr><td>c<td>d</table>',
+  ])(
+    "[control:sync-markup-53069] reads an svg tag name in any case, as an HTML parser does: %j",
+    (markdown) => {
+      expect(wordsHtml(markdown)).toBe(wordsHtml(markdown.replace(/svg/gi, "svg")));
+    },
+  );
+
+  it.each([
+    [
+      '<p align="center">\n<img src="https://x.dev/logo.png" width="120" / >\n</p>',
+      '<p align="center">\n<img src="https://x.dev/logo.png" width="120">\n</p>',
+    ],
+    [
+      '<p align="center"><img src="https://x.dev/logo.png"width="120"></p>',
+      '<p align="center"><img src="https://x.dev/logo.png" width="120"></p>',
+    ],
+  ])(
+    "[control:sync-markup-53084] reads the attributes of %j as an HTML parser does",
+    (markdown, spaced) => {
+      expect(wordsHtml(markdown)).toBe(wordsHtml(spaced));
+    },
+  );
+
+  it.each([
+    ["<h2>Install</h3>\n\nRun the script.", "<h2>Install</h2>\n\nRun the script."],
+    [
+      '<div><h1 align="center">Project</h2>\n<p>Fast notes.</p></div>',
+      '<div><h1 align="center">Project</h1>\n<p>Fast notes.</p></div>',
+    ],
+  ])(
+    "[control:sync-markup-53109] closes a heading at any heading end tag in %j, as an HTML parser does",
+    (markdown, closed) => {
+      expect(wordsHtml(markdown)).toBe(wordsHtml(closed));
+    },
+  );
+
+  it("[control:sync-markup-53115] ends the preceding table section with its cells and rows", () => {
+    expect(
+      wordsHtml("<table><thead><tr><th>a<th>b<tbody><tr><td>1<td>2<tfoot><tr><td>3<td>4</table>"),
+    ).toBe(
+      '<table dir="ltr"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody><tfoot><tr><td>3</td><td>4</td></tr></tfoot></table>',
+    );
+  });
+
+  it.each([
+    [
+      "<ruby>漢<rp>(<rt>kan<rp>)</ruby>",
+      '<p dir="ltr"><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>',
+    ],
+    [
+      "<ruby>東<rt>とう<rb>京<rt>きょう</ruby>",
+      '<p dir="ltr"><ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby></p>',
+    ],
+  ])(
+    "[control:sync-markup-53131] closes ruby readings and brackets at the next one in %j",
+    (markdown, html) => {
+      expect(wordsHtml(markdown)).toBe(html);
+    },
+  );
+
+  it.each([
+    [
+      "<h1>Project<h2>Install</h2>\n\nRun the script.",
+      "<h1>Project</h1><h2>Install</h2>\n\nRun the script.",
+    ],
+    [
+      '<div><h2 align="center">Notes<h3>Fast</h3></div>\n\nBody.',
+      '<div><h2 align="center">Notes</h2><h3>Fast</h3></div>\n\nBody.',
+    ],
+  ])(
+    "[control:sync-markup-53146] closes an open heading at the next heading start tag in %j, as an HTML parser does",
+    (markdown, closed) => {
+      expect(wordsHtml(markdown)).toBe(wordsHtml(closed));
+    },
+  );
 
   it("breaks soft lines as remark-breaks did", () => {
     const markdown = "one\ntwo **three\nfour**\n\n- item\n  next\n  - sub\n\n```\nkept\nlines\n```";
@@ -287,6 +492,19 @@ describe("wordsHast", () => {
     ]);
   });
 
+  it("[control:sync-text-50445] drops the line ending right after a raw HTML <pre>, as an HTML parser does", () => {
+    const preText = (markdown: string) => {
+      const pre = wordsHast(markdown, ASSISTANT).children.find(
+        (node): node is Element => node.type === "element" && node.tagName === "pre",
+      );
+      return pre?.children.map((node) => (node.type === "text" ? node.value : "")).join("");
+    };
+    expect(preText("<pre>\n$ npm install\n</pre>")).toBe("$ npm install\n");
+    expect(preText("<pre>\r\n$ npm install\r\n</pre>")).toBe("$ npm install\n");
+    expect(preText("<pre>\n\nafter a blank line\n</pre>")).toBe("\nafter a blank line\n");
+    expect(preText("<pre>  kept indent\n</pre>")).toBe("  kept indent\n");
+  });
+
   it("shows raw HTML as its text when asked", () => {
     expect(wordsHtml("a <b>x</b> and <https://a.dev>", { escapeHtml: true })).toBe(
       '<p dir="ltr">a &#x3C;b>x&#x3C;/b> and <a href="https://a.dev">https://a.dev</a></p>',
@@ -323,7 +541,7 @@ describe("wordsHast", () => {
     expect(html).toContain('src="https://forge.dev/api/attachments/1"');
   });
 
-  it("renders math as SVG, and keeps money as text", () => {
+  it("[control:sync-fix-49822] renders math in replies and keeps the source in user messages", () => {
     const html = toHtml(
       wordsHast("Costs $34.58 and $15.00, and $x^2 \\text{ for } n$ is math.\n\n$$\na\n$$", {
         ...ASSISTANT,
@@ -334,6 +552,19 @@ describe("wordsHast", () => {
     expect(html.match(/<svg /g)).toHaveLength(2);
     expect(html).toContain('aria-label="x^2 \\text{ for } n"');
     expect(html).toContain('style="white-space:pre"> for </text>');
+    const mathCases: ReadonlyArray<readonly [string, string]> = [
+      ["$x^2$", '<p dir="ltr">$x^2$</p>'],
+      ["$$\n\\frac{a}{b}\n$$", '<p dir="ltr">$$\n\\frac{a}{b}\n$$</p>'],
+      ["\\(x^2\\)", '<p dir="ltr">(x^2)</p>'],
+      ["\\[x^2\\]", '<p dir="ltr">[x^2]</p>'],
+      ["```math\nx^2\n```", '<pre><code class="language-math">x^2\n</code></pre>'],
+    ];
+    for (const [source, expected] of mathCases) {
+      expect(wordsHtml(source, { math: true })).toContain("<svg ");
+      const userHtml = wordsHtml(source, { math: true, extensions: { userMessage: true } });
+      expect(userHtml).toBe(expected);
+      expect(userHtml).toBe(wordsHtml(source, { extensions: { userMessage: true } }));
+    }
   });
 
   it("keeps control bytes, blank lines, unclosed blocks, shell vars, and table dollars intact in math", () => {
@@ -387,8 +618,13 @@ describe("wordsHast", () => {
       '<p dir="ltr">Hard<br>\nbreak and a<br>\nbackslash</p>',
       '<p dir="ltr">Hard<br>\nbreak and a<br>\nbackslash</p>',
     ],
+    [
+      "First<br>Second\nThird",
+      '<p dir="ltr">First<br>Second\nThird</p>',
+      '<p dir="ltr">First<br>Second<br>\nThird</p>',
+    ],
   ])(
-    "breaks lines next to images and hard breaks as remark did: %j",
+    "[control:sync-text-50165] breaks lines next to images and hard breaks as remark did: %j",
     (markdown, html, withBreaks) => {
       expect(wordsHtml(markdown)).toBe(html);
       expect(wordsHtml(markdown, { breaks: true })).toBe(withBreaks);
@@ -463,5 +699,25 @@ describe("wordsHast", () => {
     );
     expect(html).not.toMatch(/onload|javascript|position|<a |<script/);
     expect(html).toContain('aria-label="y"');
+  });
+});
+
+describe("chunked footnote references", () => {
+  it.each([
+    ["a newline-opened $$ whose closer carries text", "$$\nx [^hidden]\n$$ text [^note]"],
+    ["multiline $$ math whose closer carries text", "$$x [^hidden]\ny$$ text [^note]"],
+  ])("[control:sync-render-50894] match the rendered document: %s", (_name, body) => {
+    const text = `${body}\n\n${"filler paragraph text.\n\n".repeat(200)}See[^note].\n\n[^hidden]: hidden\n[^note]: note\n`;
+    const html = wordsHtml(text, { math: true });
+    const labels = new Map(
+      Array.from(html.matchAll(/id="user-content-user-content-fn-(\d+)">\s*<p>(\w+)/g), (m) => [
+        m[1],
+        m[2],
+      ]),
+    );
+    const rendered = Array.from(html.matchAll(/href="#user-content-fn-(\d+)"/g), (m) =>
+      labels.get(m[1]),
+    );
+    expect(splitMarkdown(text).footnotes?.chunkRefs.flat()).toEqual(rendered);
   });
 });

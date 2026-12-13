@@ -6,6 +6,14 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({ confirm: vi.fn(), update: vi.fn() }));
 
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock(import("../../hooks/useSettings"), async (original) => ({
+  ...(await original()),
+  usePrimarySettingsAvailable: () => true,
+}));
 vi.mock("./useScopedSettings", async (importOriginal) => ({
   ...(await importOriginal()),
   useScopedSettings: () => ({
@@ -18,9 +26,12 @@ vi.mock("./useScopedSettings", async (importOriginal) => ({
 vi.mock("./SettingsScopeContext", async (importOriginal) => ({
   ...(await importOriginal()),
   useSettingsScope: () => ({
+    scope: { kind: "global" },
+    targets: [],
     connectedEnvironments: [
       {
         serverConfig: {
+          environment: { capabilities: {} },
           managedPolicy: {
             organization: "Example Corp",
             lockedSettings: ["enableAgentBrowserAccess"],
@@ -35,7 +46,7 @@ vi.mock("../../localApi", async (importOriginal) => ({
   readLocalApi: () => ({ dialogs: { confirm: state.confirm } }),
 }));
 
-import { useSettingsRestore } from "./SettingsPanels";
+import { ThreadsSettingsPanel, useSettingsRestore } from "./SettingsPanels";
 
 function RestoreDefaults() {
   const { restoreDefaults } = useSettingsRestore();
@@ -60,5 +71,38 @@ it("restores only the settings the policy leaves open", async () => {
   expect(patch).toHaveProperty(
     "defaultThreadEnvMode",
     DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
+  );
+});
+
+it("[control:sync-fix-50397] keeps the auto-settle draft open through IME Enter and Escape", async () => {
+  state.update.mockReset();
+  const dismiss = vi.fn();
+  await using screen = await render(
+    <div
+      onKeyDown={(event) => {
+        if (event.key === "Escape") dismiss();
+      }}
+    >
+      <ThreadsSettingsPanel />
+    </div>,
+  );
+  const days = screen.getByLabelText("Days of inactivity before auto-settle");
+  await days.fill("14");
+  await expect.element(days).toHaveFocus();
+  await expect.element(days).toHaveValue(14);
+  for (const modifier of [{ keyCode: 229 }, { isComposing: true }]) {
+    for (const key of ["Enter", "Escape"]) {
+      days
+        .element()
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...modifier }));
+    }
+  }
+  expect(state.update).not.toHaveBeenCalled();
+  expect(dismiss).not.toHaveBeenCalled();
+  await expect.element(days).toHaveValue(14);
+  await userEvent.keyboard("{Enter}");
+  expect(state.update).toHaveBeenCalledWith(
+    { sidebarAutoSettleAfterDays: 14 },
+    { onFailed: expect.any(Function) },
   );
 });

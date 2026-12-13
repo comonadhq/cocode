@@ -14,6 +14,7 @@ import { expandGithubEmojiAliases } from "@cocode/client-runtime/pull-request-ma
 import { resolveChangeRequestMediaUrl } from "@cocode/client-runtime/pull-request-references";
 import { expandIndentedCodeTabs } from "@cocode/shared/markdownListIndentation";
 import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
+import { parseMarkdownWithMath } from "@cocode/shared/markdownMath";
 import { absoluteFilePathMatches } from "@cocode/shared/markdownLinks";
 import {
   rehypeNormalizeLocalFileLinks,
@@ -36,8 +37,11 @@ export interface MarkdownExtensions {
   readonly leadingWhitespace?: boolean;
   /** A saved file's Markdown, which must not load URLs or act: links, images and HTML are text. */
   readonly inert?: boolean;
-  /** The whole message flattened to one line of text and math, or `fallback` when empty. */
-  readonly preview?: { readonly fallback: string; readonly maxLength: number };
+  readonly preview?: {
+    readonly fallback: string;
+    readonly maxLength: number;
+    readonly html?: "text";
+  };
   /** A change request's body: root-relative media resolve on its host, and references link. */
   readonly changeRequest?: {
     readonly repositoryUrl: string;
@@ -68,11 +72,13 @@ export interface WordsHastOptions {
 
 const CODEX_DIRECTIVES = ["codex-file-citation", "codex-followup", "artifact-template"];
 
+const RAW_HEADING = /<h[12][\s/>]/i;
 const VOID = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
 
 const TAG =
-  /<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<!--(?:-?>|[\s\S]*?-->)|<![^>]*>|<\?[\s\S]*?\?>/g;
-const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  /<(\/?)([a-zA-Z][\w:-]*)((?:(?:(?:[\t\n\f\r ]|(?<=[\t\n\f\r "'])\/(?!>))+|(?<=["']))[^\t\n\f\r "'>/=]+(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'<>`]+))?)*)(?:[\t\n\f\r ]|(?<=[\t\n\f\r "'])\/(?!>))*(\/?)>|<!--(?:-?>|[\s\S]*?-->)|<![^>]*>|<\?[\s\S]*?\?>/g;
+const ATTRIBUTE =
+  /([^\t\n\f\r "'>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r "'<>`]+)))?/g;
 
 // Start tags an HTML parser closes an open `<p>` for, and the elements that scope that search.
 const CLOSES_PARAGRAPH = new Set(
@@ -97,6 +103,14 @@ const LIST_ITEM_SCOPE = new Set(
     " ",
   ),
 );
+
+const TABLE_SECTIONS = new Set(["thead", "tbody", "tfoot"]);
+const TABLE_SCOPE = new Set(["table", ...TABLE_SECTIONS, "tr"]);
+
+const HEADING = /^h[1-6]$/;
+
+const RUBY_READINGS = new Set(["rb", "rp", "rt"]);
+const RUBY_PARTS = new Set([...RUBY_READINGS, "rtc"]);
 
 type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 
@@ -172,8 +186,9 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
   for (const match of html.matchAll(TAG)) {
     text(match.index);
     last = match.index + match[0].length;
-    const tagName = match[2]?.toLowerCase();
-    if (!tagName) continue;
+    const originalName = match[2];
+    if (!originalName) continue;
+    const tagName = originalName.toLowerCase();
     if (match[1]) {
       if (tagName === "a") anchors.pop();
       if (tagName === "p" && openParagraph(stack) < 0) {
@@ -186,7 +201,12 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
         });
         continue;
       }
-      const at = stack.findLastIndex((node) => node.type === "element" && node.tagName === tagName);
+      const heading = svgDepth === 0 && HEADING.test(tagName);
+      const at = stack.findLastIndex(
+        (node) =>
+          node.type === "element" &&
+          (node.tagName === tagName || (heading && HEADING.test(node.tagName))),
+      );
       if (at > 0) {
         for (let index = at; index < stack.length; index++) {
           if ((stack[index] as Element).tagName === "svg") svgDepth--;
@@ -196,15 +216,55 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
       continue;
     }
     const inSvg = svgDepth > 0 || tagName === "svg";
-    if (!inSvg && tagName === "li") {
+    if (!inSvg && (tagName === "li" || tagName === "dd" || tagName === "dt")) {
       for (let index = stack.length - 1; index > 0; index--) {
-        const openTag = (stack[index] as Element).tagName;
-        if (openTag === "li") {
+        const node = stack[index];
+        if (node?.type !== "element") break;
+        const openTag = node.tagName;
+        if (tagName === "li" ? openTag === "li" : openTag === "dd" || openTag === "dt") {
           stack.length = index;
           break;
         }
         if (LIST_ITEM_SCOPE.has(openTag)) break;
       }
+    }
+    if (!inSvg && (tagName === "td" || tagName === "th" || tagName === "tr")) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        const node = stack[index];
+        if (node?.type !== "element") break;
+        const openTag = node.tagName;
+        if (tagName === "tr" ? openTag === "tr" : openTag === "td" || openTag === "th") {
+          stack.length = index;
+          break;
+        }
+        if (TABLE_SCOPE.has(openTag)) break;
+      }
+    }
+    if (!inSvg && TABLE_SECTIONS.has(tagName)) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        const node = stack[index];
+        if (node?.type !== "element" || node.tagName === "table") break;
+        if (TABLE_SECTIONS.has(node.tagName)) {
+          stack.length = index;
+          break;
+        }
+      }
+    }
+    if (
+      !inSvg &&
+      RUBY_PARTS.has(tagName) &&
+      stack.some((node) => node.type === "element" && node.tagName === "ruby")
+    ) {
+      const parts = tagName === "rb" || tagName === "rtc" ? RUBY_PARTS : RUBY_READINGS;
+      let current = stack.at(-1);
+      while (current?.type === "element" && parts.has(current.tagName)) {
+        stack.pop();
+        current = stack.at(-1);
+      }
+    }
+    if (!inSvg && HEADING.test(tagName)) {
+      const current = stack.at(-1);
+      if (current?.type === "element" && HEADING.test(current.tagName)) stack.pop();
     }
     if (!inSvg && CLOSES_PARAGRAPH.has(tagName)) {
       const paragraph = openParagraph(stack);
@@ -212,7 +272,7 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
     }
     const element: Element = {
       type: "element",
-      tagName: inSvg ? match[2]! : tagName,
+      tagName: inSvg && tagName !== "svg" ? originalName : tagName,
       properties: properties(match[3], inSvg),
       children: [],
     };
@@ -236,14 +296,35 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
       stack.push(element);
       if (tagName === "svg") svgDepth++;
     }
+    if (!inSvg && (tagName === "pre" || tagName === "listing")) {
+      last += /^(?:\r\n?|\n)/.exec(html.slice(last, last + 2))?.[0].length ?? 0;
+    }
   }
   text(html.length);
-  for (const anchor of anchors) {
-    if (!anchor) continue;
-    const siblings = anchor.parent.children as ElementContent[];
-    const at = siblings.indexOf(anchor.element);
-    if (at >= 0)
-      siblings.splice(at, 1, { type: "text", value: anchor.tag }, ...anchor.element.children);
+  if (anchors.length) {
+    const placeholders = new Map<Element, string>();
+    for (const anchor of anchors) {
+      if (anchor) placeholders.set(anchor.element, anchor.tag);
+    }
+    for (const anchor of anchors) {
+      if (!anchor || (anchor.parent.type === "element" && placeholders.has(anchor.parent)))
+        continue;
+      const siblings = anchor.parent.children;
+      const at = siblings.indexOf(anchor.element);
+      if (at < 0) continue;
+      const flat: ElementContent[] = [];
+      const pending: ElementContent[] = [anchor.element];
+      while (pending.length) {
+        const child = pending.pop();
+        if (!child) break;
+        const tag = child.type === "element" ? placeholders.get(child) : undefined;
+        if (child.type === "element" && tag !== undefined) {
+          flat.push({ type: "text", value: tag });
+          for (const nested of child.children.toReversed()) pending.push(nested);
+        } else flat.push(child);
+      }
+      anchor.parent.children = siblings.slice(0, at).concat(flat, siblings.slice(at + 1));
+    }
   }
   normalizeRawTables(root);
   // Words ends each block with a newline; hast from remark has none after the last.
@@ -257,6 +338,20 @@ function tokenize(html: string, offsetOf: (byte: number) => number): Tokenized {
 
 const positionKey = (node: Element) =>
   `${node.tagName.toLowerCase()}:${node.position!.start.offset}-${node.position!.end.offset}`;
+
+function hasRawHeading(tree: Root, source: string, options: RenderOptions): boolean {
+  if (options.escapeHtml || options.skipHtml || !RAW_HEADING.test(source)) return false;
+  const headings = (node: Root | Element): string[] =>
+    node.children.flatMap((child) =>
+      child.type !== "element"
+        ? []
+        : child.tagName === "h1" || child.tagName === "h2"
+          ? [child.tagName]
+          : headings(child),
+    );
+  const raw = headings(tree).join();
+  return raw !== headings(parse(source, { ...options, escapeHtml: true })).join();
+}
 
 /**
  * Words' HTML for `markdown` as hast. A position marks what Words generated, so raw HTML that
@@ -306,11 +401,15 @@ function openParagraph(stack: ReadonlyArray<Root | Element>): number {
 }
 
 /** parse5 puts a raw HTML table's rows in a `<tbody>`; Words' own tables start with `<thead>`. */
-function normalizeRawTables(node: Root | Element) {
-  for (const child of node.children) {
-    if (child.type === "element") normalizeRawTables(child);
+function normalizeRawTables(root: Root) {
+  const pending: Array<Root | Element> = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    for (const child of node.children) if (child.type === "element") pending.push(child);
+    if (node.type === "element" && node.tagName === "table") normalizeRawTable(node);
   }
-  if (node.type !== "element" || node.tagName !== "table") return;
+}
+
+function normalizeRawTable(node: Element) {
   const first = node.children.findIndex((child) => isElement(child, "tr"));
   if (first < 0) return;
   node.children = [
@@ -401,11 +500,13 @@ interface Walk {
   readonly definitions: (markdown: string) => string;
   readonly source: string;
   readonly options: WordsHastOptions;
+  readonly mathEnabled: boolean;
   readonly math: Map<string, Element>;
   /** A per-render id prefix for math placeholders, which authored ids cannot share. */
   readonly mathKey: string;
   /** What insightSource opened each insight block with, when it opened any. */
   readonly insightMarker: RegExp | null;
+  readonly breakHeadings: boolean;
 }
 
 /** UTF-16 offsets for the UTF-8 byte offsets in Words' `data-sourcepos`. */
@@ -660,7 +761,7 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
     const { tagName, properties: props } = child;
     if (tagName === "svg") {
       // Sanitizing drops SVG, so math waits under a placeholder until after it.
-      const clean = walk.options.math && child.position ? sanitizeMath(child) : null;
+      const clean = walk.mathEnabled && child.position ? sanitizeMath(child) : null;
       if (clean) {
         const key = `${walk.mathKey}-${walk.math.size}`;
         walk.math.set(key, clean);
@@ -737,6 +838,8 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
       // Words writes a Markdown paragraph bare; one with attributes is raw HTML, which keeps its
       // lines as written, as remark-breaks never touched raw HTML.
       breakLines(child, walk.options.breaks);
+    } else if ((tagName === "h1" || tagName === "h2") && walk.breakHeadings) {
+      breakLines(child, true);
     } else if (tagName === "blockquote") {
       // remarkGithubAlerts
       const paragraph = child.children.find((item) => item.type === "element");
@@ -852,7 +955,7 @@ function breakLines(paragraph: Element, breaks: boolean) {
     lines.forEach((line, index) => {
       // A hard break's own line ending follows its <br>, and adds no second one;
       // structural line endings around a list item's block children stay breaks between blocks.
-      const afterHardBreak = index === 1 && isElement(items[at - 1], "br");
+      const afterHardBreak = index === 1 && lines[0] === "" && isElement(items[at - 1], "br");
       const blockBoundary =
         (index === 1 && lines[0] === "" && afterBlock) ||
         (index === lines.length - 1 && line === "" && beforeBlock);
@@ -1242,13 +1345,50 @@ function applyFootnoteMode(hast: Root, mode: NonNullable<MarkdownExtensions["foo
   hast.children = kept;
 }
 
+function escapePreviewGlobs(text: string, options: RenderOptions): string {
+  if (!text.includes("\\*")) return text;
+  const escape = (part: string) =>
+    part.replace(
+      /\b[A-Za-z]:[\\/][^\s]*|(?<!\\)(\\+)(\*+)/g,
+      (match: string, slashes: string | undefined, stars: string | undefined, offset: number) => {
+        if (!slashes || !stars) return match;
+        const extensionGlob =
+          /[\w.-]/.test(part.charAt(offset - 1)) && part.charAt(offset + match.length) === ".";
+        if (!extensionGlob && slashes.length === 1 && stars.length === 1) return match;
+        return slashes + slashes + "\\*".repeat(stars.length);
+      },
+    );
+  const ranges = options.math ? markdownMathRanges(text) : [];
+  if (text.includes("`") || text.includes("~~~")) {
+    const tree = parseMarkdownWithMath(text);
+    const visit = (node: typeof tree | (typeof tree.children)[number]) => {
+      if (node.type === "inlineCode" || node.type === "code") {
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (start !== undefined && end !== undefined) ranges.push({ start, end });
+      } else if ("children" in node) node.children.forEach(visit);
+    };
+    visit(tree);
+    ranges.sort((left, right) => left.start - right.start);
+  }
+  let from = 0;
+  let result = "";
+  for (const { start, end } of ranges) {
+    if (start >= from) result += escape(text.slice(from, start));
+    if (end > from) result += text.slice(Math.max(from, start), end);
+    from = Math.max(from, end);
+  }
+  return result + escape(text.slice(from));
+}
+
 /** ChatMarkdown's sanitized hast for `text`, rendered by Words. */
 export function wordsHast(text: string, options: WordsHastOptions): Root {
   const { extensions } = options;
+  const mathEnabled = options.math && !extensions.userMessage;
   const renderOptions: RenderOptions = {
-    math: options.math,
+    math: mathEnabled,
     // llm-math's `\(…\)` and `\[…\]`, which agents write as often as `$`.
-    texDelimiters: options.math,
+    texDelimiters: mathEnabled,
     autolinkBoundaries: true,
     // CommonMark's flanking rules leave `**文本。**后续` unclosed; this lets CJK emphasis close.
     cjk: true,
@@ -1257,11 +1397,13 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     windowsPaths: true,
     codeMeta: true,
     directives: CODEX_DIRECTIVES,
-    // Previews and inert Markdown drop raw HTML, as their remark plugins dropped html nodes.
-    ...(extensions.preview || extensions.inert
-      ? { skipHtml: true }
-      : { escapeHtml: options.escapeHtml }),
+    ...(extensions.preview?.html === "text"
+      ? { escapeHtml: true }
+      : extensions.preview || extensions.inert
+        ? { skipHtml: true }
+        : { escapeHtml: options.escapeHtml }),
   };
+  if (extensions.preview) text = escapePreviewGlobs(text, renderOptions);
   const insights = options.insights ? insightSource(text, renderOptions) : null;
   const source = insights?.source ?? text;
   const tree = insights?.tree ?? parse(source, renderOptions);
@@ -1281,9 +1423,11 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
       }),
     source,
     options,
+    mathEnabled,
     math: new Map(),
     mathKey: `cocode-math-${Math.random().toString(36).slice(2)}`,
     insightMarker: insights?.marker ?? null,
+    breakHeadings: options.breaks && !hasRawHeading(tree, source, renderOptions),
   };
   transform(tree, walk, false, false);
   preserveImageSourceMeta(tree as never);
@@ -1364,12 +1508,13 @@ function directiveLabel(written: string): string {
  */
 export function markdownTree(
   markdown: string,
-  options: { skipHtml?: boolean; singleTilde?: boolean; math?: boolean } = {},
+  options: { escapeHtml?: boolean; skipHtml?: boolean; singleTilde?: boolean; math?: boolean } = {},
 ): Root {
   return parse(markdown, {
     windowsPaths: true,
     autolinkBoundaries: true,
     cjk: true,
+    escapeHtml: options.escapeHtml === true,
     skipHtml: options.skipHtml === true,
     singleTilde: options.singleTilde !== false,
     math: options.math === true,

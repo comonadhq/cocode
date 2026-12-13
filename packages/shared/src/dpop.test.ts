@@ -98,6 +98,16 @@ describe("verifyDpopProof", () => {
     assert.equal(result.jti, "proof-1");
   });
 
+  it("[control:sync-fix-53062-shared] rejects padding in the proof wire format", () => {
+    const input = { method: "POST", url: "https://example.com/oauth/token", nowEpochSeconds: 101 };
+    assert.isTrue(verifyDpopProof({ ...input, proof }).ok);
+    assert.deepEqual(verifyDpopProof({ ...input, proof: proof + "==" }), {
+      ok: false,
+      code: "invalid_proof",
+      reason: "Invalid DPoP proof.",
+    });
+  });
+
   it("rejects method, URL, thumbprint, and time-window mismatches", () => {
     const thumbprint = computeDpopJwkThumbprint(publicJwk);
     assert.equal(

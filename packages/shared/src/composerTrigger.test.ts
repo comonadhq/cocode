@@ -74,9 +74,17 @@ describe("detectComposerTrigger", () => {
     });
   });
 
-  it.each(["Use/review", "https://example.com/review", "Use /review "])(
-    "does not trigger for %j",
-    (text) => expect(detectComposerTrigger(text, text.length)).toBeNull(),
+  it.each([
+    "Use/review",
+    "https://example.com/review",
+    "Use /review ",
+    "Check @terminal-1:12",
+    "See @app.ts:42.",
+    "请看，@a.ts:12",
+    "价格，$5",
+    "user@host",
+  ])("does not trigger for %j", (text) =>
+    expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
   it.each([
@@ -120,15 +128,40 @@ describe("detectComposerTrigger", () => {
     });
   });
 
+  it("[control:sync-suggestions-52564] starts a new path query at a second mention after full-width punctuation", () => {
+    const text = "请看，@src/a.ts，@b";
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "path",
+      query: "b",
+      rangeStart: "请看，@src/a.ts，".length,
+      rangeEnd: text.length,
+    });
+    const named = "@docs/说明，草稿";
+    expect(detectComposerTrigger(named, named.length)).toMatchObject({ query: "docs/说明，草稿" });
+  });
+
   it.each([
     "budget $9.99",
     "only $.99",
     "about €20",
     "raise $10k",
     "$1,000",
+    "*about $20/month*",
+    "**Total: $5**",
+    "~~was $10~~",
+    'it costs "around $5k"',
+    "it costs “around $5k”",
+    "budget $5k…",
+    "es kostet „rund €50“",
+    "es kostet »rund €50«",
+    "a £1.2bn",
+    "about $40mn",
+    "worth $3tn.",
+    "only $5+tax",
+    "£20+VAT/month",
     "£2e6",
     "raise $10k.",
-  ])("does not open the skill menu for the amount in %j", (text) =>
+  ])("[control:sync-suggestions-52703] does not open the skill menu for the amount in %j", (text) =>
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
@@ -171,5 +204,14 @@ describe("parseSideChatCommand", () => {
       prompt: "why does this fail?\nline two",
     });
     expect(parseSideChatCommand("/btw check @src/a.ts")).toEqual({ prompt: "check @src/a.ts" });
+  });
+
+  it("[control:sync-text-50059] keeps the first line's indentation of a fragment on the lines after /side", () => {
+    expect(parseSideChatCommand('/side\n    if ready:\n        print("go")\n')).toEqual({
+      prompt: '    if ready:\n        print("go")',
+    });
+    expect(parseSideChatCommand("/btw \n\n  retries: 3\n  timeout: 30")).toEqual({
+      prompt: "  retries: 3\n  timeout: 30",
+    });
   });
 });

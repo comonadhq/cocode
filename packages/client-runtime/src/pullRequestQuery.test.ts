@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parsePullRequestQuery, pullRequestMenuFilters } from "./pullRequestQuery.ts";
+import {
+  applyPullRequestFilterChange,
+  parsePullRequestQuery,
+  pullRequestMenuFilters,
+} from "./pullRequestQuery.ts";
 
 describe("reading qualifiers out of a typed query", () => {
   it("keeps quoted values whole and separates negation", () => {
@@ -7,6 +11,19 @@ describe("reading qualifiers out of a typed query", () => {
       text: "Fix the parser",
       filters: { labels: [["needs design"]], excludedLabels: ["wip"] },
     });
+  });
+
+  it("[control:sync-fix-53046] unwraps quoted search phrases without changing embedded quotes", () => {
+    expect(
+      ['"fix bug"', '"" docs', 'label:ui "say \\"hi\\"" now', 'role="button"'].map((query) =>
+        parsePullRequestQuery(query),
+      ),
+    ).toEqual([
+      { text: "fix bug", filters: {} },
+      { text: "docs", filters: {} },
+      { text: 'say "hi" now', filters: { labels: [["ui"]] } },
+      { text: 'role="button"', filters: {} },
+    ]);
   });
 
   it("makes each label qualifier its own group, so the groups are an AND", () => {
@@ -71,12 +88,53 @@ describe("colon-namespaced labels typed as a search", () => {
 });
 
 describe("changing a menu filter after typing its qualifier", () => {
+  it("[control:sync-fix-50769] replaces conflicting authors without changing other search terms", () => {
+    const query = 'author:alice author:bob fix "unfinished';
+    expect(applyPullRequestFilterChange(query, {}, { author: "me" })).toEqual({
+      query: 'fix "unfinished',
+      filters: { author: "me" },
+    });
+    expect(applyPullRequestFilterChange(query, {}, { draft: "only" })).toEqual({
+      query,
+      filters: { draft: "only" },
+    });
+    expect(
+      applyPullRequestFilterChange("author:@me fix", { author: "bob" }, { author: "me" }),
+    ).toEqual({
+      query: "author:@me fix",
+      filters: { author: "bob" },
+    });
+  });
+
+  it("[control:sync-fix-53076] keeps a stored author hidden until conflicting typed authors are cleared", () => {
+    const menu = { author: "me" };
+    const query = "author:alice author:bob fix";
+    const typed = parsePullRequestQuery(query);
+    expect(pullRequestMenuFilters(typed, menu).author).toBeUndefined();
+    expect(applyPullRequestFilterChange(query, menu, { draft: "only" })).toEqual({
+      query,
+      filters: { author: "me", draft: "only" },
+    });
+    expect(applyPullRequestFilterChange(query, menu, { author: "me" })).toEqual({
+      query: "fix",
+      filters: menu,
+    });
+    expect(applyPullRequestFilterChange(query, menu, {}, "reset")).toEqual({
+      query: "fix",
+      filters: {},
+    });
+    expect(
+      pullRequestMenuFilters(parsePullRequestQuery("author:ALICE author:alice"), menu).author,
+    ).toBe("ALICE");
+  });
+
   it("shows typed qualifiers in place of the stored menu values", () => {
     expect(
-      pullRequestMenuFilters(
-        parsePullRequestQuery("status:success review:none label:bug fix").filters,
-        { checks: "failing", draft: "hide", labels: [["wip"]] },
-      ),
+      pullRequestMenuFilters(parsePullRequestQuery("status:success review:none label:bug fix"), {
+        checks: "failing",
+        draft: "hide",
+        labels: [["wip"]],
+      }),
     ).toEqual({ checks: "passing", review: "none", draft: "hide", labels: [["wip"]] });
   });
 });

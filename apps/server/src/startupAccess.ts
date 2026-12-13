@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   formatHostForUrl,
+  isDockerBridge,
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isWildcardHost,
@@ -13,12 +14,14 @@ import {
 import { QrCode } from "@cocode/shared/qrCode";
 import { buildPairingAppLink } from "@cocode/shared/remote";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 
 export interface HeadlessServeAccessInfo {
   readonly connectionString: string;
@@ -49,7 +52,7 @@ export const isLoopbackHost = (host: string | undefined): boolean => {
  * it stays listed.
  */
 const VIRTUAL_INTERFACE =
-  /^(docker|br-|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|lxcbr|lxdbr|bridge[1-9]\d\d)/;
+  /^(docker|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|tunl|kube-ipvs|lxcbr|lxdbr|bridge[1-9]\d\d)/;
 
 // VirtualBox and VMware host-only adapters on Windows. Their names are mutable; Linux bridges can inherit these MACs.
 export const WINDOWS_HOST_ADAPTER_MAC = /^(0a:00:27|00:50:56:c0:00):/i;
@@ -120,7 +123,9 @@ const isIpv4Family = (family: string | number): boolean => family === "IPv4" || 
 const isIpv6Family = (family: string | number): boolean => family === "IPv6" || family === 6;
 
 export const isVirtualInterface = (name: string, platform: NodeJS.Platform): boolean =>
-  VIRTUAL_INTERFACE.test(name) || (platform === "linux" && /^(ve-|vb-|vz-)/.test(name));
+  isDockerBridge(name) ||
+  VIRTUAL_INTERFACE.test(name) ||
+  (platform === "linux" && /^(ve-|vb-|vz-)/.test(name));
 
 // A startup URL names the address the server bound; `localhost` can resolve to the other
 // address family, where this server is not listening.
@@ -145,7 +150,11 @@ const resolveHeadlessConnectionHost = (
     return normalizeHost(host);
   }
 
-  const interfaceEntries = Object.entries(interfaces).flatMap(([name, entries]) =>
+  const candidates = Object.entries(interfaces);
+  if (privateNetworkOnly) {
+    candidates.sort(([a], [b]) => Number(a.startsWith("br-")) - Number(b.startsWith("br-")));
+  }
+  const interfaceEntries = candidates.flatMap(([name, entries]) =>
     privateNetworkOnly && isVirtualInterface(name, platform) ? [] : (entries ?? []),
   );
   const externalIpv4Entries = interfaceEntries.filter(
@@ -241,7 +250,8 @@ const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string 
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,
     `App link: ${buildPairingAppLink(accessInfo.pairingUrl)}`,
-    ...(isLoopbackHost(new URL(accessInfo.connectionString).hostname)
+    ...(accessInfo.connectionString.startsWith("https://") ||
+    isLoopbackHost(new URL(accessInfo.connectionString).hostname)
       ? []
       : [
           "",
@@ -268,9 +278,38 @@ const resolveServeConnectionString = Effect.gen(function* () {
   );
 });
 
-const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(function* () {
+const TAILSCALE_SERVE_ENDPOINT_ATTEMPTS = 5;
+const TAILSCALE_SERVE_ENDPOINT_RETRY_DELAY = Duration.seconds(1);
+
+const resolveTailscaleServeConnectionString = Effect.fn("resolveTailscaleServeConnectionString")(
+  function* (awaitPublished: Effect.Effect<boolean>) {
+    const serverConfig = yield* ServerConfig.ServerConfig;
+    if (!serverConfig.tailscaleServeEnabled || !(yield* awaitPublished)) {
+      return undefined;
+    }
+    const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
+    for (let attempt = 0; attempt < TAILSCALE_SERVE_ENDPOINT_ATTEMPTS; attempt += 1) {
+      if (attempt > 0) {
+        yield* Effect.sleep(TAILSCALE_SERVE_ENDPOINT_RETRY_DELAY);
+      }
+      const served = (yield* directEndpoints.resolve()).find(
+        (endpoint) => endpoint.kind === "tailnet" && endpoint.httpBaseUrl.startsWith("https://"),
+      );
+      if (served) {
+        return new URL(served.httpBaseUrl).origin;
+      }
+    }
+    return undefined;
+  },
+);
+
+const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(function* (
+  awaitTailscaleServePublished: Effect.Effect<boolean>,
+) {
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-  const connectionString = yield* resolveServeConnectionString;
+  const connectionString =
+    (yield* resolveTailscaleServeConnectionString(awaitTailscaleServePublished)) ??
+    (yield* resolveServeConnectionString);
   const issued = yield* serverAuth.issueStartupPairingCredential();
 
   return {
@@ -286,9 +325,14 @@ const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(f
  */
 export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (options: {
   readonly serviceManaged: boolean;
+  readonly awaitTailscaleServePublished?: Effect.Effect<boolean>;
 }) {
   if (!options.serviceManaged) {
-    return formatHeadlessServeOutput(yield* issueHeadlessServeAccessInfo());
+    return formatHeadlessServeOutput(
+      yield* issueHeadlessServeAccessInfo(
+        options.awaitTailscaleServePublished ?? Effect.succeed(true),
+      ),
+    );
   }
   return [
     "CoCode server is ready.",

@@ -6,7 +6,11 @@ import {
 } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveUsageAccess, unansweredUsageAccessRequests } from "./usageAccess.ts";
+import {
+  usageAccessReadsLabel,
+  resolveUsageAccess,
+  unansweredUsageAccessRequests,
+} from "./usageAccess.ts";
 
 describe("resolveUsageAccess", () => {
   it.each(["offline"] as const)(
@@ -94,4 +98,9 @@ describe("unansweredUsageAccessRequests", () => {
       ),
     ).toEqual([custom]);
   });
+});
+
+it("[control:sync-agy-access-sources] distinguishes usage that needs sign-in from local history", () => {
+  expect(usageAccessReadsLabel("antigravity")).toEqual(usageAccessReadsLabel("grok"));
+  expect(usageAccessReadsLabel("antigravity")).not.toEqual(usageAccessReadsLabel("codex"));
 });

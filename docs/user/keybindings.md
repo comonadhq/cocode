@@ -35,6 +35,7 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 
 ## Find
 
+- **Terminal** searches the focused pane and its scrollback. Use `Cmd+F` on macOS or `Ctrl+Shift+F` elsewhere. Press `Enter` or `Shift+Enter` to move between matches. Press `Esc` to return to the shell.
 - **Current thread** (`chat.find`, default `mod+f` outside terminals/previews): Searches all messages and plans in the thread (requires an up-to-date server). Use `Enter` / `Shift+Enter` to step through matches and `Esc` to close.
 - **Diffs** (`mod+f` inside a diff or PR Code tab): Searches all loaded files in the diff, unfolding matching files. Not configurable. Very large uncommitted diffs only search files loaded so far.
 - **PDF** (`preview.find`, default `mod+f`): Search the loaded document with the PDF pane focused. Press Esc to close Find.
@@ -81,7 +82,9 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Commands with special behavior
 
-- `thread.stop`: Interrupts the running turn (unbound by default).
+- `chat.citeSelection` adds selected text from an assistant message to the composer. Assign a shortcut in Settings to use it.
+- `thread.popout` moves a thread between its [own desktop window](./thread-sidebar.md#open-a-thread-in-its-own-desktop-window) and the main window. Enable the option in Labs before you assign a shortcut.
+- `thread.stop` (`Escape`) interrupts the running turn outside text inputs or in an empty composer. Menus, dialogs, Find, dictation, the terminal, and the preview take priority.
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.

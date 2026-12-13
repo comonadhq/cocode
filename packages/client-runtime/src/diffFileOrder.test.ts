@@ -17,7 +17,7 @@ function order(files: ReadonlyArray<TestFile>): Array<string> {
 }
 
 describe("orderDiffFilesForReview", () => {
-  it("places source before tests and generated files across path conventions", () => {
+  it("[control:sync-fix-51602] places source before tests and generated files across path conventions", () => {
     const source = ["src/app.ts", "src/dist.ts", "src/testing.ts"];
     const tests = [
       "src/__tests__/app.ts",
@@ -27,9 +27,12 @@ describe("orderDiffFilesForReview", () => {
       "tests/helpers/app.ts",
     ];
     const generated = [
+      ".terraform.lock.hcl",
       "apps/web/package-lock.json",
       "dist/app.js",
+      "Package.resolved",
       "packages/core/vendor/lib.js",
+      "pdm.lock",
       "pnpm-lock.yaml",
       "public/app.min.js",
       "src/__snapshots__/app.ts",
@@ -46,7 +49,7 @@ describe("orderDiffFilesForReview", () => {
       "src/api.generated.ts",
       "src/app.test.ts.snap",
       ...tests.slice(3),
-      ...generated.slice(0, 5),
+      ...generated.slice(0, 8),
     ]);
   });
 

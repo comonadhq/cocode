@@ -141,6 +141,19 @@ const make = Effect.gen(function* () {
   });
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const notices = yield* McpSignInNotices.McpSignInNotices;
+  const restoreNotice = Effect.fn("McpSignIn.restoreNotice")(
+    function* (server: string) {
+      if (Option.isNone(settings)) return;
+      const current = yield* settings.value.getSettings;
+      if (!current.dismissedMcpSignIns.includes(server)) return;
+      yield* settings.value.updateSettings({
+        setMcpSignInNoticeDismissed: { server, dismissed: false },
+      });
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("mcp-sign-in.restore-notice-failed", { operation: error.operation }),
+    ),
+  );
   const gatewayEnabled = Option.isNone(settings)
     ? Effect.succeed(false)
     : settings.value.getSettings.pipe(
@@ -326,6 +339,7 @@ const make = Effect.gen(function* () {
         providerThread,
         server: input.server,
       });
+      if (authorizationUrl === null) yield* restoreNotice(input.server);
       return {
         authorizationUrl,
         signedInAt: authorizationUrl === null ? DateTime.formatIso(yield* DateTime.now) : null,
@@ -401,6 +415,7 @@ const make = Effect.gen(function* () {
           .complete(target.server, input.callbackUrl)
           .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
         forget();
+        yield* restoreNotice(input.server);
         yield* connectSignedIn(input);
         return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
       }
@@ -410,6 +425,7 @@ const make = Effect.gen(function* () {
         server: input.server,
         callbackUrl: input.callbackUrl,
       });
+      yield* restoreNotice(input.server);
       return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
     },
     (effect, input) =>
@@ -605,6 +621,7 @@ const make = Effect.gen(function* () {
     yield* client
       .complete(server, input.callbackUrl)
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
+    yield* restoreNotice(input.server);
     // Live sessions offered the server connect it now, as after a thread's own sign-in. Each is
     // best effort: one that can't still picks the sign-in up when it next opens.
     if (Option.isSome(gateway)) {

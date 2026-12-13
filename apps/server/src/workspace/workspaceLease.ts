@@ -4,25 +4,55 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
-const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+const EXCLUSIVE = Number.MAX_SAFE_INTEGER;
+
+const makeKeyedLease = () => {
+  const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+  return <A, E, R>(
+    cwd: string,
+    permits: number,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.suspend(() => {
+      const lease = leases.get(cwd) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
+      leases.set(cwd, lease);
+      lease.users++;
+      return lease.semaphore
+        .withPermits(permits)(effect)
+        .pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              lease.users--;
+              if (lease.users === 0) leases.delete(cwd);
+            }),
+          ),
+        );
+    });
+};
+
+const workspaceLease = makeKeyedLease();
+const checkoutLease = makeKeyedLease();
+const terminalLease = makeKeyedLease();
 
 export const withWorkspaceLease = <A, E, R>(
   cwd: string,
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => {
-    const lease = leases.get(cwd) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
-    leases.set(cwd, lease);
-    lease.users++;
-    return lease.semaphore.withPermit(effect).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          lease.users--;
-          if (lease.users === 0) leases.delete(cwd);
-        }),
-      ),
-    );
-  });
+): Effect.Effect<A, E, R> => workspaceLease(cwd, EXCLUSIVE, effect);
+
+const withSharedWorkspaceLease = <A, E, R>(
+  cwd: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => workspaceLease(cwd, 1, effect);
+
+export const withGitCheckoutLease = <A, E, R>(
+  cwd: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => checkoutLease(cwd, EXCLUSIVE, withSharedWorkspaceLease(cwd, effect));
+
+export const withTerminalLease = <A, E, R>(
+  cwd: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => terminalLease(cwd, EXCLUSIVE, withSharedWorkspaceLease(cwd, effect));
 
 interface Reservation {
   readonly cwd: string;

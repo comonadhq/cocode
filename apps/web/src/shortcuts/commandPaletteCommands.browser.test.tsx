@@ -55,6 +55,32 @@ describe("command palette shortcuts", () => {
     expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 
+  it("[control:sync-fix-51781] limits draft palette bindings to the draft route", async () => {
+    setup();
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(<MountedPalette />);
+    const router = screen.router;
+    if (!router) throw new Error("Missing router");
+    const bindings = compileResolvedKeybindingsConfig([
+      { key: "mod+k", command: "commandPalette.toggle", when: "draftThreadRoute" },
+    ]);
+    using commands = new DisposableStack();
+    commands.defer(installCommandPaletteCommands(router, { keybindings: () => bindings }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+    const state = router.state;
+    using _draft = vi.spyOn(router, "state", "get").mockReturnValue({
+      ...state,
+      matches: state.matches.map((match) =>
+        match.routeId === "__root__"
+          ? { ...match, params: { ...match.params, draftId: "draft-1" } }
+          : match,
+      ),
+    });
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(useCommandPaletteStore.getState().open).toBe(true);
+  });
+
   it("keep a child search open on a composing Escape", async () => {
     setup();
     await using screen = await render(

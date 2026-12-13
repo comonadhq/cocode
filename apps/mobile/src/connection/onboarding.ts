@@ -48,3 +48,17 @@ export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
       Effect.flatMap((onboarding) => onboarding.reaches(input)),
     ),
 });
+
+export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:pair-route-directly",
+  scheduler: onboardingScheduler,
+  concurrency: {
+    mode: "singleFlight",
+    key: (input: ConnectionOnboarding.DirectPairingInput) =>
+      JSON.stringify([input.environmentId, input.routeId]),
+  },
+  execute: (input: ConnectionOnboarding.DirectPairingInput) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.pairDirectly(input)),
+    ),
+});

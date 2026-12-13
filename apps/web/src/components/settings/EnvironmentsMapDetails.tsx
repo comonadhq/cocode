@@ -12,7 +12,7 @@ import { LegendList } from "@legendapp/list/react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
-import { cn } from "~/lib/utils";
+import { cn, normalizeSearchText } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -397,11 +397,11 @@ function StackDetails({
       },
     ];
   });
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = normalizeSearchText(query);
   const shown =
     needle === ""
       ? members
-      : members.filter((member) => member.label.toLocaleLowerCase().includes(needle));
+      : members.filter((member) => normalizeSearchText(member.label).includes(needle));
   const range =
     stack.firstLabel === stack.lastLabel
       ? stack.firstLabel

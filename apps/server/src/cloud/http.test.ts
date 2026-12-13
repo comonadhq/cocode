@@ -86,7 +86,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provide(EnvironmentKeys.layer),
   Layer.provide(
-    Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+    Layer.mock(ConnectReachability.ConnectReachability)({ latest: () => Effect.succeedNone }),
   ),
   Layer.provide(McpClients.layer.pipe(Layer.provideMerge(EnvironmentAuth.layer))),
   Layer.provide(ManagedPolicy.layerTest()),

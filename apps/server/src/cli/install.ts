@@ -14,7 +14,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import packageJson from "../../package.json" with { type: "json" };
 import {
   generatedWindowsShimTarget,
-  isVersionExecutable,
+  ownsVersionExecutable,
   readPosixLauncher,
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
@@ -73,11 +73,6 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const link = path.join(binDir, name);
   const failed = (reason: string) => (cause: unknown) => new CliInstallError({ reason, cause });
 
-  // Resolve fully so a link through a symlinked CoCode home still counts as ours; a dangling one
-  // (a pruned version) falls back to its own text.
-  const realVersionsDir = yield* fs
-    .realPath(versionsDir)
-    .pipe(Effect.orElseSucceed(() => versionsDir));
   const current = windows
     ? yield* fs.readFileString(link).pipe(Effect.map(generatedWindowsShimTarget), Effect.option)
     : Option.fromUndefinedOr((yield* readPosixLauncher(link))?.executable);
@@ -91,8 +86,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     !(
       Option.isSome(current) &&
       current.value !== undefined &&
-      (isVersionExecutable(path, versionsDir, current.value) ||
-        isVersionExecutable(path, realVersionsDir, current.value) ||
+      ((yield* ownsVersionExecutable(versionsDir, current.value)) ||
         // This home's desktop launcher, which install.sh also replaces.
         current.value === path.join(path.dirname(runtimeDir), "bin", name))
     )

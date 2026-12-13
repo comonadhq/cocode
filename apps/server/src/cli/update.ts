@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -28,7 +28,7 @@ import {
   pinnedRuntimeVersionsDir,
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
-  findPosixLauncher,
+  findPosixLaunchers,
   resolveLauncherPath,
   writePosixLauncher,
   windowsShimTarget,
@@ -129,36 +129,47 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
     );
 
   if (platform === "win32") {
-    const shimPath = yield* findWindowsShim(input.launchedAs, versionsDir);
-    if (shimPath === undefined) return Option.none<string>();
-    const current = yield* fs.readFileString(shimPath).pipe(Effect.option);
-    const quoted = Option.isSome(current) ? windowsShimTarget(current.value) : undefined;
-    if (quoted === undefined || !ownsTarget(quoted)) return Option.none<string>();
-    yield* remember(shimPath);
-    yield* fs
-      .writeFileString(shimPath, `@echo off\r\n"${input.targetEntryPath}" %*`)
-      .pipe(
+    const repointed: Array<string> = [];
+    for (const shimPath of yield* findWindowsShims(input.launchedAs, versionsDir)) {
+      const current = yield* fs.readFileString(shimPath).pipe(Effect.option);
+      const quoted = Option.isSome(current) ? generatedWindowsShimTarget(current.value) : undefined;
+      if (
+        quoted === undefined ||
+        !ownsTarget(quoted) ||
+        path.resolve(quoted).toLowerCase() !== path.resolve(input.launchedAs).toLowerCase()
+      )
+        continue;
+      yield* remember(shimPath);
+      yield* fs.writeFileString(shimPath, `@echo off\r\n"${input.targetEntryPath}" %*`).pipe(
         Effect.mapError(
           () =>
-            new CliUpdateError({ reason: `Could not rewrite the cocode launcher at ${shimPath}.` }),
+            new CliUpdateError({
+              reason: `Could not rewrite the cocode launcher at ${shimPath}.`,
+            }),
         ),
       );
-    return Option.some(shimPath);
+      repointed.push(shimPath);
+    }
+    return Option.fromNullishOr(repointed[0]);
   }
 
-  const launcher = yield* findPosixLauncher({ launchedAs: input.launchedAs, versionsDir });
-  if (launcher === undefined) return Option.none<string>();
-  yield* remember(launcher);
-  yield* writePosixLauncher({ launcher, executable: input.targetEntryPath }).pipe(
-    Effect.mapError(
-      () => new CliUpdateError({ reason: `Could not repoint the cocode launcher at ${launcher}.` }),
-    ),
-  );
-  return Option.some(launcher);
+  const launchers = yield* findPosixLaunchers({ launchedAs: input.launchedAs, versionsDir });
+  for (const launcher of launchers) {
+    yield* remember(launcher);
+    yield* writePosixLauncher({
+      launcher,
+      executable: input.targetEntryPath,
+    }).pipe(
+      Effect.mapError(
+        () =>
+          new CliUpdateError({ reason: `Could not repoint the cocode launcher at ${launcher}.` }),
+      ),
+    );
+  }
+  return Option.fromNullishOr(launchers[0]);
 });
 
-/** Windows executables see their own path, so locate the installer shim by matching its target. */
-export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(function* (
+const findWindowsShims = Effect.fn("cli.update.find_windows_shims")(function* (
   executablePath: string,
   versionsDir?: string,
 ) {
@@ -184,7 +195,11 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
       }
     }
   }
+  const shims: Array<string> = [];
+  const seen = new Set<string>();
   for (const { shimPath, parseTarget } of candidates) {
+    const key = path.resolve(shimPath).toLowerCase();
+    if (seen.has(key)) continue;
     const contents = yield* fs.readFileString(shimPath).pipe(Effect.option);
     if (Option.isNone(contents)) continue;
     const target = parseTarget(contents.value);
@@ -192,11 +207,15 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
       target !== undefined &&
       path.resolve(target).toLowerCase() === path.resolve(executablePath).toLowerCase()
     ) {
-      return shimPath;
+      seen.add(key);
+      shims.push(shimPath);
     }
   }
-  return undefined;
+  return shims;
 });
+
+export const findWindowsShim = (executablePath: string, versionsDir?: string) =>
+  findWindowsShims(executablePath, versionsDir).pipe(Effect.map((shims) => shims[0]));
 
 const updateFlags = {
   ...projectLocationFlags,
@@ -257,10 +276,7 @@ export const updateCommand = Command.make("update", {
               Layer.provide(ServerSecretStore.layer),
               Layer.provide(ExternalLauncher.layer),
             ),
-          ).pipe(
-            Layer.provideMerge(FetchHttpClient.layer),
-            Layer.provideMerge(ServerConfig.layer(config)),
-          ),
+          ).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
     }),

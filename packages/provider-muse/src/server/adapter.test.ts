@@ -54,6 +54,11 @@ const MUSE_PROVIDER = ProviderDriverKind.make("muse");
 const INSTANCE_ID = ProviderInstanceId.make("muse_work");
 const THREAD_ID = ThreadId.make("thread-muse-test");
 const MODEL = "muse-spark-1.3-contributor";
+const activeAutoReviewer = {
+  profileId: ":auto-review",
+  reviewerAuthority: "autoReview",
+  reviewerAttached: true,
+};
 const museSettings = Schema.decodeSync(MuseSettings)({ enabled: true });
 const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
@@ -94,7 +99,7 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
   const closing = pendingPromise<void>();
   let closeCount = 0;
   let closeGate: Promise<void> | undefined;
-  let onProcessExit: MuseSdkHostOptions["onProcessExit"];
+  let hostOptions: MuseSdkHostOptions | undefined;
   let history: MuseItem[] = [];
   const responses = new Map<
     string,
@@ -115,7 +120,14 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
       case "session/read":
         sessionId = String(call.params.sessionId);
         return {
-          session: { sessionId, modelId: MODEL, activeTurnId: null },
+          session: {
+            sessionId,
+            modelId: MODEL,
+            activeTurnId: null,
+            ...(hostOptions?.experimentalApi && call.params.permissionProfile === ":auto-review"
+              ? { permissionState: activeAutoReviewer }
+              : {}),
+          },
           history: { items: history },
         };
       case "turn/start":
@@ -160,10 +172,11 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
     calls,
     closeCount: () => closeCount,
     closing: closing.promise,
-    observeProcessExit: (callback: MuseSdkHostOptions["onProcessExit"]) => {
-      onProcessExit = callback;
+    launchEnvironment: () => hostOptions?.environment,
+    configureHost: (options: MuseSdkHostOptions) => {
+      hostOptions = options;
     },
-    exitProcess: () => Effect.sync(() => onProcessExit?.({ code: 1, signal: null })),
+    exitProcess: () => Effect.sync(() => hostOptions?.onProcessExit?.({ code: 1, signal: null })),
     holdClose: (gate: Promise<void>) => {
       closeGate = gate;
     },
@@ -217,7 +230,7 @@ const makeHarness = Effect.fnUntraced(function* (
     environment: { PATH: "/fake/bin" },
     createHost: async (options) => {
       const selected = hostCount++ === 0 ? fake : (replacement ?? fake);
-      selected.observeProcessExit(options.onProcessExit);
+      selected.configureHost(options);
       return selected.host;
     },
     ...overrides,
@@ -382,40 +395,51 @@ const approval = (turnId: string) => ({
 vi.mock("node:fs/promises", { spy: true });
 
 describe("MuseAdapterV2", () => {
-  it.effect("connects the thread's MCP credential on native start and resume", () =>
-    Effect.gen(function* () {
-      yield* (yield* McpProviderSessions.McpProviderSessions).set({
-        environmentId: EnvironmentId.make("test-environment"),
-        threadId: THREAD_ID,
-        providerSessionId: "test-session",
-        providerInstanceId: INSTANCE_ID,
-        endpoint: "http://127.0.0.1:43210/mcp",
-        authorizationHeader: "Bearer thread-scoped-test-token",
-        browserToolsAvailable: true,
-      });
-      for (const nativeId of [undefined, "saved-native-session"]) {
-        const fake = yield* makeFakeMuse();
-        fake.host.initializeResult.grantedCapabilities.push("sessionMcp");
-        yield* makeHarness(fake, INSTANCE_ID, nativeId);
-        const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
-        assert.deepStrictEqual(call.params.config, {
-          mcpServers: {
-            cocode: {
-              transport: "streamableHttp",
-              mode: "optional",
-              url: "http://127.0.0.1:43210/mcp",
-              headers: { Authorization: "Bearer thread-scoped-test-token" },
+  it.effect(
+    "[control:sync-fix-50037-muse] passes the thread ID and MCP credential on native start and resume",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const config = {
+          environmentId: EnvironmentId.make("test-environment"),
+          threadId: THREAD_ID,
+          providerSessionId: "test-session",
+          providerInstanceId: INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43210/mcp",
+          authorizationHeader: "Bearer thread-scoped-test-token",
+          browserToolsAvailable: true,
+        };
+        for (const nativeId of [undefined, "saved-native-session"]) {
+          const browser = nativeId === undefined;
+          yield* sessions.set({ ...config, capabilities: new Set(browser ? ["preview"] : []) });
+          const fake = yield* makeFakeMuse();
+          fake.host.initializeResult.grantedCapabilities.push("sessionMcp");
+          const harness = yield* makeHarness(fake, INSTANCE_ID, nativeId);
+          const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
+          assert.equal(fake.launchEnvironment()?.COCODE_THREAD_ID, THREAD_ID);
+          assert.deepStrictEqual(call.params.config, {
+            mcpServers: {
+              cocode: {
+                transport: "streamableHttp",
+                mode: "optional",
+                url: "http://127.0.0.1:43210/mcp",
+                headers: { Authorization: "Bearer thread-scoped-test-token" },
+              },
             },
-          },
-        });
-      }
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+          });
+          yield* harness.runtime.startTurn(yield* turnInput(harness.providerThread));
+          const turn = yield* fake.takeCall("turn/start");
+          assert.equal(JSON.stringify(turn.params.input).includes("## CoCode browser"), browser);
+        }
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect("selects the runtime mode's permission profile on native start and resume", () =>
     Effect.gen(function* () {
       for (const [runtimeMode, profile, approvalMode] of [
         ["approval-required", ":ask-me", "promptUnmatched"],
+        ["auto-accept-edits", ":ask-me", "promptUnmatched"],
+        ["auto", ":auto-review", "promptUnmatched"],
         ["full-access", ":unrestricted", "allowAll"],
       ] as const) {
         const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -434,6 +458,37 @@ describe("MuseAdapterV2", () => {
         assert.strictEqual(resumed.params.permissionProfile, profile);
         const mode = yield* saved.takeCall("session/setApprovalMode");
         assert.strictEqual(mode.params.mode, approvalMode);
+      }
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses Auto when the resumed host cannot confirm an active reviewer", () =>
+    Effect.gen(function* () {
+      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        ...runtimePolicy,
+        runtimeMode: "auto",
+      });
+      for (const permissionState of [
+        undefined,
+        { ...activeAutoReviewer, reviewerAttached: false },
+      ]) {
+        const fake = yield* makeFakeMuse();
+        fake.queueResponse("session/resume", { session: { sessionId: "saved", permissionState } });
+        const error = yield* makeHarness(
+          fake,
+          INSTANCE_ID,
+          "saved",
+          undefined,
+          undefined,
+          policy,
+        ).pipe(Effect.flip);
+        assert.instanceOf(error, ProviderAdapter.ProviderAdapterEnsureThreadError);
+        assert.instanceOf(error.cause, ProviderAdapter.ProviderAdapterProtocolError);
+        assert.equal(error.cause.detail, "Muse did not confirm an active Auto reviewer");
+        assert.deepStrictEqual(
+          fake.calls.map((call) => call.method),
+          ["session/resume"],
+        );
       }
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );

@@ -17,6 +17,8 @@ import {
   findPosixLauncher,
   generatedWindowsShimTarget,
   isVersionExecutable,
+  launcherOwnsVersionsDir,
+  ownsVersionExecutable,
   pinnedRuntimeVersionsDir,
   readPosixLauncher,
   resolveLauncherPath,
@@ -76,26 +78,15 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   versionsDir: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const realVersionsDir = yield* fs
-    .realPath(versionsDir)
-    .pipe(Effect.orElseSucceed(() => versionsDir));
-  const belongsToRuntime = (target: string) =>
-    isVersionExecutable(path, versionsDir, target) ||
-    isVersionExecutable(path, realVersionsDir, target);
-  if (platform === "win32") {
-    const target = yield* fs.readFileString(launcher).pipe(
-      Effect.map(generatedWindowsShimTarget),
-      Effect.orElseSucceed(() => undefined),
-    );
-    return target !== undefined && belongsToRuntime(target);
-  }
-  const command = yield* readPosixLauncher(launcher);
-  return (
-    command !== undefined &&
-    (belongsToRuntime(command.target) || belongsToRuntime(command.executable))
-  );
+  const target =
+    platform === "win32"
+      ? yield* fs.readFileString(launcher).pipe(
+          Effect.map(generatedWindowsShimTarget),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : (yield* readPosixLauncher(launcher))?.executable;
+  return target !== undefined && (yield* ownsVersionExecutable(versionsDir, target));
 });
 
 /**
@@ -113,6 +104,28 @@ export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_laun
     .pipe(Effect.orElseSucceed(() => ""));
   const owned: Array<string> = [];
   for (const launcher of recorded.split(/\r?\n/).filter(Boolean)) {
+    if (yield* ownsLauncher(launcher, versionsDir)) owned.push(launcher);
+  }
+  return owned;
+});
+
+const findUnrecordedLaunchers = Effect.fn("cli.uninstall.find_unrecorded_launchers")(function* (
+  versionsDir: string,
+) {
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const environment = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const candidates = [
+    path.resolve(environment["COCODE_INSTALL_BIN_DIR"]?.trim() || path.join(home, ".local", "bin")),
+    ...(environment["PATH"] ?? environment["Path"] ?? "")
+      .split(platform === "win32" ? ";" : ":")
+      .filter((directory) => path.isAbsolute(directory)),
+  ]
+    .map((directory) => path.join(directory, platform === "win32" ? "cocode.cmd" : "cocode"))
+    .filter((candidate) => !launcherOwnsVersionsDir(path, versionsDir, candidate));
+  const owned: Array<string> = [];
+  for (const launcher of new Set(candidates)) {
     if (yield* ownsLauncher(launcher, versionsDir)) owned.push(launcher);
   }
   return owned;
@@ -174,6 +187,7 @@ const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
       ...new Set([
         ...(launchedFrom === undefined ? [] : [launchedFrom]),
         ...(yield* findRecordedLaunchers(versionsDir)),
+        ...(yield* findUnrecordedLaunchers(versionsDir)),
       ]),
     ],
     runtimeDir: (yield* fs.exists(runtimeDir).pipe(Effect.orElseSucceed(() => false)))

@@ -139,6 +139,7 @@ describe("mobile preferences state", () => {
             JSON.stringify({
               baseFontSize: 18,
               boringSidebarEnabled: true,
+              dictationEnabled: false,
               threadListCollapsedProjectFolders: ["project-a", "", 42, "project-a", "project-b"],
               threadSearchHistory: [
                 " recent ",
@@ -167,6 +168,7 @@ describe("mobile preferences state", () => {
         expect(yield* store.load).toEqual({
           baseFontSize: 18,
           boringSidebarEnabled: true,
+          dictationEnabled: false,
           threadListCollapsedProjectFolders: ["project-a", "project-b"],
           threadSearchHistory: [
             "recent",
@@ -181,10 +183,11 @@ describe("mobile preferences state", () => {
             "query 7",
           ],
         });
-        yield* store.savePatch({ threadSearchHistory: [] });
+        yield* store.savePatch({ threadSearchHistory: [], dictationEnabled: true });
         expect(yield* store.load).toEqual({
           baseFontSize: 18,
           boringSidebarEnabled: true,
+          dictationEnabled: true,
           threadListCollapsedProjectFolders: ["project-a", "project-b"],
           threadSearchHistory: [],
         });

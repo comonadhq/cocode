@@ -20,6 +20,8 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 Finish or stop the current work. Choose **Move to project…** from the thread menu, then pick a project on the same machine or **No project**. CoCode keeps the conversation and leaves the files in their current folder.
 
+On web and desktop, drag one thread over **Projects** in the sidebar. Drop it on a project folder on the same machine. Check the destination and select **Move thread** to confirm.
+
 If CoCode reports a missing workspace, choose **Choose folder** to select a folder for this thread. **Change project folder** changes the folder for all threads that use the project root. If you restore the original folder, select **Check again**.
 
 ### Start in the background and multi-model runs
@@ -40,7 +42,20 @@ If CoCode reports a missing workspace, choose **Choose folder** to select a fold
 
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
-While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+A thread can show **Input** when a background task needs you to act outside CoCode.
+For example, open the sign-in link in the thread. The agent resumes when the task finishes.
+
+On web and desktop, drag a thread in **Active** to change its position. Threads in a group stay in **Active** or **Pinned** while they run.
+
+### Group related threads
+
+Turn on **Settings → Labs → Thread groups** on each machine you want to include. Groups can span projects and machines. Turning the setting off hides that machine’s groups and prevents group changes. Turn it back on to see the same memberships.
+
+On web or desktop, select one or more threads in the sidebar. Open the selection menu. For one thread, open **Organize** if it appears. Choose **Add to group** or **Move to group**. Choose an existing group or enter a new name. Use **Remove from group** for one thread or **Ungroup threads** from the group menu for all members.
+
+Use **New thread in group** to start a separate draft. A fork or a thread that your agent starts joins its parent’s group. If the parent has no group, CoCode creates one for both threads. Side chats and subagents stay separate. Agents can also read and change groups.
+
+The pull request count shows how many listed threads have a pull request. **Pin group** pins the threads under that heading. **Unpin group** also unpins members in other projects and snoozed members. Those threads stay snoozed.
 
 ### Group threads by project on mobile
 
@@ -77,12 +92,14 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 ## Find and reference work
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
-- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `cocode` CLI.
+- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `cocode` CLI.
 
 ## Usage limits, subagents, and thread details
 
 - **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**).
-- **Subagents**: Follow delegated work from the conversation card or **Agents**. Stopping a parent thread also stops its delegated subagents. Subagents started internally by the provider are read-only; message the parent thread instead.
+- Follow delegated work across turns in **Lineage** or the **Subagents** tab on web and desktop. On iOS, open **Agents** in the inspector.
+  If you enable proactive panels, CoCode opens **Subagents** when work starts. After you close it, only a new subagent can reopen it automatically.
+  Stopping a parent thread also stops its delegated subagents. For read-only subagents that the provider starts, send instructions to the parent thread.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it.
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show/hide rows.
 
@@ -95,11 +112,20 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
+## Open a thread in its own desktop window
+
+In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Choose **Pop out into window** from the thread title menu, sidebar context menu, or command palette.
+
+Files, diffs, and terminals open in the thread window. The main window keeps browser tabs and side chats. You can work in a different thread there.
+
+Choose **Return to main window** from the thread title menu to show that thread in the main window. To keep the current thread on screen instead, close the pop-out. Running turns and terminal sessions continue.
+
 ## Side chats
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
 
 - **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+- On web and desktop, select text in an assistant message. Click **Ask in side chat**. The quote opens in a new draft. Your original draft stays intact. Add your question before you send the message.
 - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
 - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
 - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.

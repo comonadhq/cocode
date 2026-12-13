@@ -1,12 +1,14 @@
 import {
   EnvironmentId,
+  ProviderInstanceId,
   ThreadId,
   type TerminalOpenInput,
   type TerminalResizeInput,
-  type TerminalWriteInput,
+  TerminalWriteInput,
   type TerminalCloseInput,
 } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
@@ -52,6 +54,7 @@ it("reopens an ended terminal on an explicit visit, once until it runs again", (
 
 const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("thread");
+const isTerminalWriteInput = Schema.is(TerminalWriteInput);
 
 type CommandInput =
   | TerminalOpenInput
@@ -64,6 +67,7 @@ function setup(
     readonly initialInput?: string;
     readonly beforeCommand?: (name: string, input: CommandInput) => Promise<void>;
     readonly resizeFailure?: () => boolean;
+    readonly writeFailure?: () => boolean;
   } = {},
 ) {
   // Tests flush the registry's scheduled work to control when driver finalizers run.
@@ -98,7 +102,9 @@ function setup(
         Effect.flatMap(() =>
           name === "resize" && options.resizeFailure?.()
             ? Effect.fail("resize rejected")
-            : Effect.void,
+            : name === "write" && options.writeFailure?.()
+              ? Effect.fail("write rejected")
+              : Effect.void,
         ),
         Effect.ensuring(Effect.sync(settled.resolve)),
       );
@@ -169,7 +175,7 @@ function setup(
   };
 }
 
-it("replays the measured grid on every new attachment generation", () => {
+it("[control:sync-fix-48490-grid] replays the measured grid on every new attachment generation", () => {
   const { session, attached, emit, mount, of } = setup();
   mount(attached);
   emit({ status: "running", version: 1 });
@@ -186,8 +192,10 @@ it("replays the measured grid on every new attachment generation", () => {
   emit({ status: "running", version: 1, generation: 2 });
   expect(of("resize")).toHaveLength(3);
   emit({ status: "running", version: 2, generation: 3 });
+  emit({ status: "running", version: 3, generation: 3, attachGeneration: 2 });
   expect(of("resize")).toEqual([
     { threadId, terminalId: "term-1", cols: 120, rows: 40 },
+    { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
     { threadId, terminalId: "term-1", cols: 100, rows: 30 },
@@ -299,6 +307,52 @@ it("writes the launch's initial input once, after the measured resize lands", as
   expect(calls.map((call) => call.command)).toEqual(["resize", "resize", "write", "write"]);
 });
 
+it("[control:sync-fix-51807] splits launch input longer than one write into framed writes", async () => {
+  const command = `printf '%s\\n' '${"a".repeat(70_000)}'\r`;
+  const ended = Promise.withResolvers<void>();
+  const { session, attached, emit, mount, of } = setup({
+    initialInput: command,
+    beforeCommand: async (name, input) => {
+      if (name === "write" && (!("plainWrite" in input) || input.plainWrite === "end")) {
+        ended.resolve();
+      }
+    },
+  });
+  session.reportGridSize({ cols: 120, rows: 40 });
+  mount(attached);
+  emit({ status: "running", version: 1 });
+  await ended.promise;
+  const writes = of("write");
+  if (!writes.every(isTerminalWriteInput)) throw new Error("Invalid terminal input");
+  expect(writes.map((write) => write.plainWrite)).toEqual(["start", "end"]);
+  expect(writes.map((write) => write.data).join("")).toBe(command);
+});
+
+it("[control:sync-fix-51807-abort] aborts a rejected split launch before writing another chunk", async () => {
+  const ended = Promise.withResolvers<void>();
+  const { session, attached, emit, mount, of } = setup({
+    initialInput: "a".repeat(140_000),
+    writeFailure: () => true,
+    beforeCommand: async (name, input) => {
+      if (name === "write" && (!("plainWrite" in input) || input.plainWrite !== "start"))
+        ended.resolve();
+    },
+  });
+  session.reportGridSize({ cols: 120, rows: 40 });
+  mount(attached);
+  emit({ status: "running", version: 1 });
+  await ended.promise;
+  expect(
+    of("write").map((input) => ("plainWrite" in input ? input.plainWrite : undefined)),
+  ).toEqual(["start", "abort"]);
+  expect(of("write").at(-1)).toEqual({
+    threadId,
+    terminalId: "term-1",
+    data: "",
+    plainWrite: "abort",
+  });
+});
+
 it.each(["failed resize", "starting snapshot", "unmeasured grid"] as const)(
   "keeps launch input pending after a %s until a running shell is successfully resized",
   async (scenario) => {
@@ -374,4 +428,37 @@ it("reopens instead of closing a shell that ended while detached", () => {
   expect(of("close")).toEqual([]);
   expect(exits).toEqual([]);
   expect(of("open")).toHaveLength(1);
+});
+
+it("[control:sync-fix-48490-reopen] forwards stopOnSettle and providerInstanceId when reopening an ended shell", () => {
+  const providerInstanceId = ProviderInstanceId.make("claude-default");
+  const { emit, mount, of } = setup();
+  mount({
+    kind: "attached",
+    input: {
+      threadId,
+      terminalId: "term-1",
+      cwd: "/repo",
+      worktreePath: "/repo/.wt",
+      cols: 80,
+      rows: 24,
+      env: { FOO: "bar" },
+      providerInstanceId,
+      stopOnSettle: true,
+    },
+  });
+  emit({ status: "exited", version: 1 });
+  expect(of("open")).toEqual([
+    {
+      threadId,
+      terminalId: "term-1",
+      cwd: "/repo",
+      worktreePath: "/repo/.wt",
+      cols: 80,
+      rows: 24,
+      env: { FOO: "bar" },
+      providerInstanceId,
+      stopOnSettle: true,
+    },
+  ]);
 });

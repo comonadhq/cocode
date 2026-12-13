@@ -5,6 +5,7 @@ import {
   isWorktreeChangeBlocked,
   resolveBranchSelectionTarget,
   resolveDraftEnvModeAfterBranchChange,
+  resolveEnvironmentSelectionAfterBranchChange,
   resolveConfirmedSelectedRef,
   resolveLocalCheckoutBranchMismatch,
   sanitizeNewRefName,
@@ -253,4 +254,29 @@ describe("resolveConfirmedSelectedRef", () => {
       expected,
     );
   });
+});
+
+it("[control:sync-fix-52424] preserves automatic and manual environments when choosing remote bases", () => {
+  const remote = { automatic: false, remoteBase: true };
+  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: "manual" })).toBe(
+    "manual",
+  );
+  expect(
+    resolveEnvironmentSelectionAfterBranchChange({
+      automatic: true,
+      remoteBase: false,
+      current: "auto",
+    }),
+  ).toBe("auto");
+  expect(
+    resolveEnvironmentSelectionAfterBranchChange({
+      automatic: false,
+      remoteBase: false,
+      current: "auto",
+    }),
+  ).toBe("manual");
+  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: undefined })).toBe(
+    "auto",
+  );
+  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: "auto" })).toBe("auto");
 });

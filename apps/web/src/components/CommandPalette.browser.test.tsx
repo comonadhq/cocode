@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { openCommandPalette } from "../commandPaletteBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
@@ -140,13 +140,22 @@ describe("CommandPalette open intents", () => {
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
+    expect(isCommandPaletteOpen()).toBe(false);
     openCommandPalette({ query: "Acme" });
-    await page.getByRole("option", { name: /Acme/ }).first().click();
+    const acme = page.getByRole("option", { name: /Acme/ }).first();
+    await expect.element(acme).toBeVisible();
+    {
+      using query = vi.spyOn(document, "querySelector");
+      expect(isCommandPaletteOpen()).toBe(true);
+      expect(query).not.toHaveBeenCalled();
+    }
+    await acme.click();
+    await vi.waitFor(() => expect(isCommandPaletteOpen()).toBe(false));
 
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
 
-  it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
+  it("[control:sync-fix-53134] numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     setup({ projects: [makeProject("server"), makeProject("lima")] });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
@@ -154,7 +163,11 @@ describe("CommandPalette open intents", () => {
     openCommandPalette({ open: "new-thread-in" });
     await userEvent.fill(page.getByPlaceholder("Search..."), "li");
     await expect.element(page.getByRole("option", { name: /server/ })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("option", { name: /lima/ })).toMatchTextContent("Ctrl+1");
+    const option = page.getByRole("option", { name: /lima/ });
+    await expect.element(option).toBeVisible();
+    expect(
+      Array.from(option.element().querySelectorAll('[data-slot="kbd"]'), (key) => key.textContent),
+    ).toEqual(["Ctrl", "1"]);
     await userEvent.keyboard("{Control>}1{/Control}");
 
     await vi.waitFor(() =>
@@ -163,5 +176,24 @@ describe("CommandPalette open intents", () => {
         projectId: ProjectId.make("lima"),
       }),
     );
+  });
+  it("[control:sync-fix-52786] lets Shift+Home and Shift+End select text in the search input", async () => {
+    setup({ projects: [makeProject("server"), makeProject("lima")] });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "lima" });
+    const input = page.getByRole("combobox");
+    await expect.element(input).toHaveValue("lima");
+    await expect.element(page.getByRole("option", { name: /lima/ }).first()).toBeVisible();
+    const element = input.element();
+    if (!(element instanceof HTMLInputElement)) throw new Error("Expected palette input");
+    element.setSelectionRange(4, 4);
+
+    await userEvent.keyboard("{Shift>}{Home}{/Shift}");
+    expect([element.selectionStart, element.selectionEnd]).toEqual([0, 4]);
+
+    element.setSelectionRange(0, 0);
+    await userEvent.keyboard("{Shift>}{End}{/Shift}");
+    expect([element.selectionStart, element.selectionEnd]).toEqual([0, 4]);
   });
 });

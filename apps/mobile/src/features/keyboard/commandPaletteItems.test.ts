@@ -44,4 +44,54 @@ describe("filterCommandPaletteItems", () => {
     ]);
     expect(keys(filterCommandPaletteItems(items, "keyboard short", [], NOW))).toEqual(["siva:one"]);
   });
+  it("[control:sync-fix-50269-mobile] promotes current phrases once and respects action search", () => {
+    const choices = [
+      item("action", "New build", "action"),
+      item("partial", "New build notes", "thread"),
+      item("phrase", "New build notes", "thread"),
+      item("words", "Summary", "thread"),
+    ];
+    const messages = ["phrase", "words"];
+    const matches = new Map([
+      ["phrase", { quality: 1.25 }],
+      ["words", { quality: 1 }],
+    ]);
+    expect(
+      filterCommandPaletteItems(choices, "new build", messages, NOW, matches).map((row) => [
+        row.key,
+        !!row.fromMessages,
+      ]),
+    ).toEqual([
+      ["action", false],
+      ["phrase", true],
+      ["partial", false],
+      ["words", true],
+    ]);
+    expect(keys(filterCommandPaletteItems(choices, ">new build", messages, NOW, matches))).toEqual([
+      "action",
+    ]);
+    expect(keys(filterCommandPaletteItems(choices, "new build", messages, NOW))).toEqual([
+      "action",
+      "partial",
+      "phrase",
+      "words",
+    ]);
+  });
+  it("[control:sync-fix-51406-mobile] keeps the open thread below an exact message phrase", () => {
+    const choices = [
+      { ...item("open", "New build", "thread"), secondary: true },
+      item("phrase", "Summary", "thread"),
+    ];
+    expect(
+      keys(
+        filterCommandPaletteItems(
+          choices,
+          "new build",
+          ["phrase"],
+          NOW,
+          new Map([["phrase", { quality: 1.25 }]]),
+        ),
+      ),
+    ).toEqual(["phrase", "open"]);
+  });
 });

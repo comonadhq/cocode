@@ -1,12 +1,17 @@
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
+import { graphemePrefix } from "@cocode/shared/String";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { readWorkflowPane } from "../components/workflows/workflowPane.logic";
 import { WorkflowsPage, type WorkflowsSearch } from "../components/workflows/WorkflowsPage";
 
+const PARAM_MAX = 200;
+
 const sliceParam = (value: unknown) => {
   if (typeof value !== "string") return undefined;
-  const sliced = value.slice(0, splitsSurrogatePair(value, 200) ? 199 : 200);
+  const prefix = graphemePrefix(value, PARAM_MAX);
+  if (prefix.trim()) return prefix;
+  const sliced = value.slice(0, splitsSurrogatePair(value, PARAM_MAX) ? PARAM_MAX - 1 : PARAM_MAX);
   return sliced.trim() ? sliced : undefined;
 };
 

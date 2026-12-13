@@ -1,18 +1,22 @@
 import type {
   EnvironmentId,
   ProjectId,
+  ProjectTrackedFolder,
   PullRequestRef,
   RepositoryIdentity,
 } from "@cocode/contracts";
 import { canonicalRepositoryPath } from "@cocode/shared/git";
+import { parsePullRequestAnchor } from "@cocode/shared/pullRequestAnchor";
 import type { ChangeRequestLink } from "@cocode/source-control-core/shared/definition";
 
+import { parsePullRequestReference } from "./pullRequestLinkInput.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 
 interface ChangeRequestProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder> | undefined;
 }
 
 /** The project whose own repository holds the change request, not just one on its host. */
@@ -73,7 +77,7 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   readonly project: Project;
   readonly repository: string;
   readonly number: number;
-  readonly host?: string;
+  readonly host: string;
 } | null {
   const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
   if (link === undefined) return null;
@@ -88,9 +92,15 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
       Number(right.environmentId === primaryEnvironmentId) -
         Number(left.environmentId === primaryEnvironmentId),
   );
-  const project =
-    findProjectForChangeRequest(candidates, link) ??
-    (lendHostProject ? findProjectOnChangeRequestHost(candidates, link) : undefined);
+  const project = lendHostProject
+    ? (findProjectOnChangeRequestHost(candidates, link) ??
+      candidates.find(
+        (candidate) =>
+          candidate.id === projectId &&
+          !candidate.repositoryIdentity &&
+          candidate.trackedFolders?.length,
+      ))
+    : findProjectForChangeRequest(candidates, link);
   if (project === undefined || !configLoaded(project.environmentId)) return null;
   return {
     project,
@@ -100,24 +110,45 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   };
 }
 
+export function resolvePullRequestSearchTarget(
+  query: string,
+  scope: Omit<Parameters<typeof resolveChangeRequestLinkTarget>[0], "url" | "lendHostProject">,
+) {
+  const url = parsePullRequestReference(query);
+  if (url === null) return null;
+  const target = resolveChangeRequestLinkTarget({ ...scope, url, lendHostProject: true });
+  if (target === null) return null;
+  return {
+    environmentId: target.project.environmentId,
+    projectId: target.project.id,
+    host: target.host,
+    repository: target.repository,
+    number: target.number,
+    url,
+    ...(parsePullRequestAnchor(url) === null ? {} : { revealUrl: url }),
+  };
+}
+
 export function resolvePullRequestPreviewTarget({
   environmentId,
   projects,
   pullRequestsEnabled,
   url,
+  projectId,
 }: {
   environmentId: EnvironmentId | null;
   projects: ReadonlyArray<ChangeRequestProject>;
   pullRequestsEnabled: boolean;
   url: string;
+  projectId?: ProjectId | undefined;
 }): { environmentId: EnvironmentId; input: PullRequestRef } | null {
   if (!pullRequestsEnabled || environmentId === null) return null;
   const parsed = sourceControlClients.parseChangeRequestUrl(url)?.link;
   if (parsed === undefined) return null;
-  const project = findProjectForChangeRequest(
-    projects.filter((candidate) => candidate.environmentId === environmentId),
-    parsed,
-  );
+  const candidates = projects.filter((candidate) => candidate.environmentId === environmentId);
+  const project =
+    findProjectForChangeRequest(candidates, parsed) ??
+    candidates.find((candidate) => candidate.id === projectId && !candidate.repositoryIdentity);
   if (project === undefined) return null;
   return {
     environmentId,

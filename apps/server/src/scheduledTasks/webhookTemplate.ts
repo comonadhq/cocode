@@ -51,14 +51,28 @@ const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 // Checked with Claude Code 2.1.296, Codex 0.162.1, Pi 1.2.0 and dsh 0.2.0-rc.2; others may parse more.
 const MENTION = /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|cocode-context(?=:)|webhook(?=-data)/giu;
 
+const isFormBody = (request: WebhookRequest) =>
+  (request.headers["content-type"] ?? "").split(";", 1)[0]?.trim().toLowerCase() ===
+  "application/x-www-form-urlencoded";
+
+export const isWebhookRawNumber = (value: unknown): value is { readonly rawJSON: string } =>
+  "isRawJSON" in JSON && typeof JSON.isRawJSON === "function" && JSON.isRawJSON(value) === true;
+
+const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: string }): unknown =>
+  typeof value === "number" &&
+  !Number.isSafeInteger(value) &&
+  context?.source !== undefined &&
+  /^-?\d+$/.test(context.source)
+    ? "rawJSON" in JSON && typeof JSON.rawJSON === "function"
+      ? JSON.rawJSON(context.source)
+      : context.source
+    : value;
+
 function parseBody(request: WebhookRequest): unknown {
-  const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-  if (contentType.includes("application/x-www-form-urlencoded")) {
-    return Object.fromEntries(new URLSearchParams(request.bodyText));
-  }
+  if (isFormBody(request)) return new URLSearchParams(request.bodyText);
   // Senders mislabel content types; accept any parseable JSON body.
   try {
-    return JSON.parse(request.bodyText) as unknown;
+    return JSON.parse(request.bodyText, keepUnsafeInteger);
   } catch {
     return undefined;
   }
@@ -75,7 +89,8 @@ const WILDCARD = /^(.*)\[\]$/;
 function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
   let current = root;
   for (const [index, segment] of segments.entries()) {
-    if (current === null || typeof current !== "object") return undefined;
+    if (current === null || typeof current !== "object" || isWebhookRawNumber(current))
+      return undefined;
     const wildcard = WILDCARD.exec(segment);
     const key = wildcard ? wildcard[1]! : segment;
     if (!Object.hasOwn(current, key)) return undefined;
@@ -127,8 +142,13 @@ export function webhookExpressionResolver(
     switch (root) {
       case "request":
         return segments.length === 0 ? formatWebhookRequest(request) : undefined;
-      case "body":
-        return segments.length === 0 ? request.bodyText : lookup(parsedBody(), segments);
+      case "body": {
+        if (segments.length === 0) return request.bodyText;
+        const value = parsedBody();
+        return value instanceof URLSearchParams
+          ? (value.get(segments.join(".")) ?? undefined)
+          : lookup(value, segments);
+      }
       case "headers": {
         if (segments.length === 0) return redactHeaders(request.headers);
         const name = segments.join(".").toLowerCase();

@@ -34,7 +34,13 @@ import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
 import { useNewThreadHandler } from "./useHandleNewThread";
-import { refreshArchivedThreadsForEnvironment } from "../lib/archivedThreadsState";
+import {
+  readArchivedProject,
+  readArchivedProjects,
+  readArchivedThreadShell,
+  readArchivedThreadShells,
+  refreshArchivedThreadsForEnvironment,
+} from "../lib/archivedThreadsState";
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
 import { readLocalApi } from "../localApi";
@@ -44,6 +50,7 @@ import {
   readEnvironmentSupportsAutoSettleOptOut,
   readEnvironmentThreadRefs,
   readProject,
+  readProjects,
   readThreadShell,
   readThreadShells,
 } from "../state/entities";
@@ -178,7 +185,7 @@ export class ThreadActiveReorderUnsupportedError extends Schema.TaggedError<Thre
 
 async function requestThreadUnpinConfirmation(input: {
   enabled: boolean;
-  title: string;
+  message: string;
   confirm: ((message: string) => Promise<boolean>) | null;
 }) {
   const { confirm } = input;
@@ -186,14 +193,7 @@ async function requestThreadUnpinConfirmation(input: {
     return AsyncResult.success(true);
   }
 
-  return settlePromise(() =>
-    confirm(
-      [
-        `Unpin thread "${input.title}"?`,
-        "This will move the thread out of your pinned section.",
-      ].join("\n"),
-    ),
-  );
+  return settlePromise(() => confirm(input.message));
 }
 
 export async function navigateAfterThreadDeletion(navigate: () => Promise<void>) {
@@ -349,6 +349,13 @@ export function useThreadActions() {
     reportFailure: false,
     refresh: true,
   });
+  const loadArchivedShellSnapshot = useAtomQueryRunner(
+    orchestrationEnvironment.archivedShellSnapshot,
+    {
+      reportFailure: false,
+      refresh: true,
+    },
+  );
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
@@ -487,7 +494,10 @@ export function useThreadActions() {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
     const disclosure = opts.disclosure ?? (await readThreadDeletionDisclosure(target));
-    const resolved = resolveThreadTarget(target);
+    const liveResolved = resolveThreadTarget(target);
+    const archivedThread = liveResolved === null ? readArchivedThreadShell(target) : null;
+    const resolved =
+      liveResolved ?? (archivedThread ? { thread: archivedThread, threadRef: target } : null);
     if (!resolved) {
       let threads = readEnvironmentThreadRefs(target.environmentId).flatMap((ref) => {
         const shell = readThreadShell(ref);
@@ -533,14 +543,16 @@ export function useThreadActions() {
       return result;
     }
     const { thread, threadRef } = resolved;
-    const threads = readEnvironmentThreadRefs(threadRef.environmentId).flatMap((ref) => {
-      const shell = readThreadShell(ref);
-      return shell === null ? [] : [shell];
-    });
-    const threadProject = readProject({
-      environmentId: threadRef.environmentId,
-      projectId: thread.projectId,
-    });
+    const readLiveThreads = () =>
+      readEnvironmentThreadRefs(threadRef.environmentId).flatMap((ref) => {
+        const shell = readThreadShell(ref);
+        return shell === null ? [] : [shell];
+      });
+    const threads = readLiveThreads();
+    const archivedThreads = archivedThread ? readArchivedThreadShells(threadRef.environmentId) : [];
+    const projectRef = scopeProjectRef(threadRef.environmentId, thread.projectId);
+    const threadProject =
+      readProject(projectRef) ?? (archivedThread ? readArchivedProject(projectRef) : null);
     const deletedIds =
       opts.deletedThreadKeys && opts.deletedThreadKeys.size > 0
         ? new Set<ThreadId>(
@@ -553,18 +565,41 @@ export function useThreadActions() {
     const environmentConfig = appAtomRegistry
       .get(environmentServerConfigsAtom)
       .get(threadRef.environmentId);
+    const family =
+      archivedThread && environmentConfig?.shellThreadFamilies === true
+        ? await loadThreadFamily({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId },
+          })
+        : null;
+    const readLiveProjects = () =>
+      readProjects().filter((project) => project.environmentId === threadRef.environmentId);
     const findOrphanedWorktreePath = async (
       candidates: ReadonlyArray<Pick<typeof thread, "id" | "lineage" | "worktreePath">>,
     ) => {
+      const projects = archivedThread
+        ? [...readLiveProjects(), ...readArchivedProjects(threadRef.environmentId)]
+        : readLiveProjects();
       const worktreePath = getOrphanedWorktreePathForThread(
         candidates,
         threadRef.threadId,
         deletedIds,
+        projects,
       );
-      // A shell that leaves idle subagent children out cannot prove nobody else uses the
-      // worktree, so the server's list decides. A failed read keeps the worktree.
-      if (worktreePath === null || environmentConfig?.shellThreadFamilies !== true) {
-        return worktreePath;
+      if (worktreePath === null) return null;
+      if (environmentConfig?.shellThreadFamilies !== true) {
+        if (!archivedThread) return worktreePath;
+        const fresh = await loadArchivedShellSnapshot({
+          environmentId: threadRef.environmentId,
+          input: {},
+        });
+        if (fresh._tag !== "Success") return null;
+        return getOrphanedWorktreePathForThread(
+          [...candidates, ...readLiveThreads(), ...fresh.value.threads],
+          threadRef.threadId,
+          deletedIds,
+          [...projects, ...readLiveProjects(), ...fresh.value.projects],
+        );
       }
       const occupants = await loadWorktreeThreadIds({
         environmentId: threadRef.environmentId,
@@ -580,7 +615,9 @@ export function useThreadActions() {
         ? worktreePath
         : null;
     };
-    const orphanedWorktreePath = await findOrphanedWorktreePath(threads);
+    const orphanedWorktreePath = await findOrphanedWorktreePath(
+      archivedThread ? [...threads, ...archivedThreads] : threads,
+    );
     const displayWorktreePath = orphanedWorktreePath
       ? formatWorktreePathForDisplay(orphanedWorktreePath)
       : null;
@@ -661,19 +698,29 @@ export function useThreadActions() {
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
     clearComposerDraftForThread(threadRef);
-    for (const entry of threads) {
-      if (entry.lineage.sideChat !== true || entry.lineage.parentThreadId !== threadRef.threadId) {
+    const entries = archivedThread
+      ? [
+          ...threads,
+          ...archivedThreads,
+          ...(family?._tag === "Success" ? family.value.threads : []),
+        ]
+      : threads;
+    const cleanedSideChats = new Set<ThreadId>();
+    for (const entry of entries) {
+      if (
+        entry.lineage.sideChat !== true ||
+        entry.lineage.parentThreadId !== threadRef.threadId ||
+        cleanedSideChats.has(entry.id)
+      ) {
         continue;
       }
+      cleanedSideChats.add(entry.id);
       const sideChatRef = scopeThreadRef(threadRef.environmentId, entry.id);
       releaseComposerDraftUploads(sideChatRef);
       clearComposerDraftForThread(sideChatRef);
       removeThreadDetailsExpanded(sideChatRef);
     }
-    clearProjectDraftThreadById(
-      scopeProjectRef(threadRef.environmentId, thread.projectId),
-      threadRef,
-    );
+    clearProjectDraftThreadById(projectRef, threadRef);
     clearTerminalUiState(threadRef);
     clearDeletedThreadPanelState(threadRef);
 
@@ -700,12 +747,8 @@ export function useThreadActions() {
     // Another thread may have joined the worktree while the confirmation was open.
     const stillOrphaned = await findOrphanedWorktreePath([
       { id: threadRef.threadId, lineage: thread.lineage, worktreePath: orphanedWorktreePath },
-      ...readEnvironmentThreadRefs(threadRef.environmentId).flatMap((ref) => {
-        const shell = readThreadShell(ref);
-        return shell === null || shell.id === threadRef.threadId || deletedIds?.has(shell.id)
-          ? []
-          : [shell];
-      }),
+      ...readLiveThreads(),
+      ...(archivedThread ? readArchivedThreadShells(threadRef.environmentId) : []),
     ]);
     if (stillOrphaned === null) {
       return deleteResult;
@@ -909,16 +952,31 @@ export function useThreadActions() {
     return result;
   };
 
-  const confirmAndUnpinThread = async (target: ScopedThreadRef) => {
+  const requestUnpinConfirmation = (message: string) => {
+    const localApi = readLocalApi();
+    return requestThreadUnpinConfirmation({
+      enabled: confirmThreadUnpin,
+      message,
+      confirm: localApi ? (text) => localApi.dialogs.confirm(text) : null,
+    });
+  };
+
+  const requestThreadGroupUnpinConfirmation = (name: string) =>
+    requestUnpinConfirmation(
+      `Unpin group "${name}"?\nThis will move the group's threads out of your pinned section.`,
+    );
+
+  const confirmAndUnpinThread = async (
+    target: ScopedThreadRef,
+    confirmation?: ReturnType<typeof requestUnpinConfirmation>,
+  ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
-    const localApi = readLocalApi();
-    const resolved = resolveThreadTarget(target);
-    const confirmationResult = await requestThreadUnpinConfirmation({
-      enabled: confirmThreadUnpin,
-      title: resolved?.thread.title ?? "this thread",
-      confirm: localApi ? (message) => localApi.dialogs.confirm(message) : null,
-    });
+    const title = resolveThreadTarget(target)?.thread.title ?? "this thread";
+    const confirmationResult = await (confirmation ??
+      requestUnpinConfirmation(
+        `Unpin thread "${title}"?\nThis will move the thread out of your pinned section.`,
+      ));
     if (confirmationResult._tag === "Failure") {
       return confirmationResult;
     }
@@ -1064,7 +1122,11 @@ export function useThreadActions() {
     const disclosure = await readThreadDeletionDisclosure(target);
 
     if (confirmThreadDelete && localApi) {
-      const title = resolved?.thread.title ?? knownTitle ?? "this thread";
+      const title =
+        resolved?.thread.title ??
+        knownTitle ??
+        readArchivedThreadShell(target)?.title ??
+        "this thread";
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
@@ -1098,6 +1160,7 @@ export function useThreadActions() {
     pinThread,
     unpinThread,
     confirmAndUnpinThread,
+    requestThreadGroupUnpinConfirmation,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,

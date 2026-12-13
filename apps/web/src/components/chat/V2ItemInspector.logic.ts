@@ -53,6 +53,21 @@ export function fileSearchInspectorShowsPattern(
   return Boolean(pattern && item.title && !item.title.includes(pattern));
 }
 
+export function fileChangeInspectorPath(
+  fileName: string,
+  workspaceRoot: string | undefined,
+  rowLabel: string | undefined,
+  hasOtherDetail: boolean,
+) {
+  const path = formatWorkspaceRelativePath(fileName, workspaceRoot);
+  const label = rowLabel?.trim().replaceAll("\\", "/");
+  return hasOtherDetail &&
+    label &&
+    (fileName.replaceAll("\\", "/") === label || path === label || path.endsWith(`/${label}`))
+    ? null
+    : path;
+}
+
 export function inspectorHasDetail(item: OrchestrationV2TurnItem): boolean {
   return item.type === "file_search"
     ? Boolean(item.results?.length) || fileSearchInspectorShowsPattern(item)

@@ -98,6 +98,7 @@ function setup(
       "collapsed" | "canOperateThread" | "onStopThread" | "onToggleCollapsed"
     >
   > = {},
+  multiSelect = false,
 ) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.navigate = [];
@@ -113,9 +114,14 @@ function setup(
         id: "question-1",
         header: "Review",
         question: questionMarkdown,
-        options: [],
+        options: multiSelect
+          ? [
+              { label: "Web", description: "Browser" },
+              { label: "Desktop", description: "Application" },
+            ]
+          : [],
         allowCustomAnswer: false,
-        multiSelect: false,
+        multiSelect,
       },
     ],
   };
@@ -146,6 +152,11 @@ function setup(
     ),
   );
   return {
+    labels() {
+      return [...container.querySelectorAll("span")]
+        .filter((label) => label.closest("[hidden]") === null)
+        .map((label) => label.textContent);
+    },
     stopButtons() {
       return [...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop"]')].filter(
         (button) => button.closest("[hidden]") === null,
@@ -163,6 +174,15 @@ function setup(
     },
   };
 }
+
+it("[control:sync-fix-54174] announces multiple selection without repeating the question as a heading", () => {
+  using multiple = setup(" Review ", {}, true);
+  expect(multiple.labels()).toContain("Select all that apply");
+  expect(multiple.labels()).not.toContain("Review");
+  using single = setup("Which file?");
+  expect(single.labels()).toContain("Review");
+  expect(single.labels()).not.toContain("Select all that apply");
+});
 
 it.each([
   { state: "collapsed", collapsed: true },

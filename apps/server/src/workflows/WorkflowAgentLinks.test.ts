@@ -221,36 +221,42 @@ it.effect("waits in pieces, rides out a dropped route, and returns the output an
   }),
 );
 
-it.effect("a restarted turn there gives the result of the turn that continued it", () =>
-  Effect.gen(function* () {
-    const there = peer({
-      cocode_thread_wait: [
-        { ...waited, runId: "turn-2", status: "completed", timedOut: false, output: { pr: 7 } },
-      ],
-      cocode_thread_read: [
-        {
-          recentRuns: [
-            { runId: "turn-2", status: "completed" },
-            { runId: "turn-1", status: "interrupted" },
+it.effect(
+  "[control:sync-fix-49962] a restarted turn there gives the result of the turn that continued it",
+  () =>
+    Effect.gen(function* () {
+      for (const newer of [0, 50]) {
+        const history = [
+          ...Array.from({ length: newer }, (_, index) => ({
+            runId: `newer-${index}`,
+            status: "completed",
+          })),
+          { runId: "turn-2", status: "completed" },
+          { runId: "turn-1", status: "interrupted" },
+        ];
+        const there = peer({
+          cocode_thread_wait: [
+            { ...waited, runId: "turn-2", status: "completed", timedOut: false, output: { pr: 7 } },
           ],
-          items: [],
-        },
-        page([assistant(3, "turn-2", "Done, pushed.")]),
-      ],
-    });
-    const result = yield* Effect.provide(
-      Effect.flatMap(WorkflowAgentLinks.make, (links) =>
-        links.result({ threadId: "thread-1", turnId: "turn-1" }, "env-b"),
-      ),
-      there.layer,
-    );
-    assert.deepStrictEqual(result, {
-      ending: "completed",
-      detail: "",
-      reply: "Done, pushed.",
-      output: { pr: 7 },
-    });
-  }),
+          cocode_thread_read: [
+            { recentRuns: history.slice(0, 50), items: [] },
+            page([assistant(3, "turn-2", "Done, pushed.")]),
+          ],
+        });
+        const result = yield* Effect.provide(
+          Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+            links.result({ threadId: "thread-1", turnId: "turn-1" }, "env-b"),
+          ),
+          there.layer,
+        );
+        assert.deepStrictEqual(result, {
+          ending: "completed",
+          detail: "",
+          reply: "Done, pushed.",
+          output: { pr: 7 },
+        });
+      }
+    }),
 );
 
 it.effect("a turn someone stopped there is stopped, and a refused link fails at once", () =>
@@ -292,14 +298,13 @@ it.effect("a turn someone stopped there is stopped, and a refused link fails at 
   }),
 );
 
-it.effect("a turn that ended without its result is waited past until a later turn gives it", () =>
+it.effect("[control:sync-fix-52143-workflow] waits for later output", () =>
   Effect.gen(function* () {
     const there = peer({
       cocode_thread_wait: [
         // The turn ended. The agent is waiting to be woken, and has submitted nothing.
         { ...waited, timedOut: false },
-        // Quiet for five minutes, in pieces. A turn that woke in between is under way...
-        ...Array.from({ length: 6 }, () => ({ ...waited, timedOut: true })),
+        ...Array.from({ length: 7 }, () => ({ ...waited, timedOut: true })),
         // ...so the wait starts over, and that turn submits.
         { ...waited, timedOut: false, output: { head: "abc" } },
       ],
@@ -320,6 +325,7 @@ it.effect("a turn that ended without its result is waited past until a later tur
     assert.deepStrictEqual(result.output, { head: "abc" });
     const waits = there.calls.filter((call) => call.tool === "cocode_thread_wait");
     assert.isTrue(waits.slice(1).every((call) => call.arguments.untilOutput === true));
+    assert.isTrue(waits.every((call) => Number(call.arguments.timeoutMs) <= 45_000));
   }),
 );
 
@@ -328,7 +334,7 @@ it.effect("a thread that stays quiet gives the turn back without a result", () =
     const there = peer({
       cocode_thread_wait: [
         { ...waited, timedOut: false },
-        ...Array.from({ length: 6 }, () => ({ ...waited, timedOut: true })),
+        ...Array.from({ length: 7 }, () => ({ ...waited, timedOut: true })),
       ],
       cocode_thread_read: [
         run("completed"),

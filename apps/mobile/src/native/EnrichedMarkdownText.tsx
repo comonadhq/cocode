@@ -1,3 +1,4 @@
+import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
 import { decodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -192,6 +193,8 @@ function codeBlockElement(
   if (renderer.kind === "math") {
     return block.isComplete ? (
       <EnrichedMarkdownText
+        onCopyPress={notifyClipboardWriteStart}
+        onSelectionCopy={notifyClipboardWriteStart}
         // A blank line would end the paragraph, and so the math, early.
         markdown={`$$\n${block.code.replace(/\n\s*\n/g, "\n").trim()}\n$$`}
         markdownStyle={markdownStyle}
@@ -223,6 +226,7 @@ function codeBlockElement(
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
+  const mathEnabled = mathRenderingEnabled && !props.userMessage;
   const { markdown, fileHrefs } = useMemo(() => {
     if (!fileEmbedLabel) {
       return {
@@ -377,13 +381,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         }
       : undefined,
     code: (block: MarkdownCodeBlock) =>
-      codeBlockElement(
-        block,
-        props.textStyle,
-        baseMarkdownStyle,
-        mathRenderingEnabled,
-        themeAppearance,
-      ),
+      codeBlockElement(block, props.textStyle, baseMarkdownStyle, mathEnabled, themeAppearance),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
@@ -413,6 +411,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         }}
       >
         <EnrichedMarkdownText
+          onCopyPress={notifyClipboardWriteStart}
+          onSelectionCopy={notifyClipboardWriteStart}
           markdown={markdown}
           markdownStyle={markdownStyle}
           writingDirection={props.writingDirection}
@@ -443,7 +443,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           selectionColor={props.textStyle.selectionColor}
           selectionHandleColor={props.textStyle.selectionHandleColor}
           md4cFlags={{
-            latexMath: mathRenderingEnabled,
+            latexMath: mathEnabled,
             hardSoftBreaks: props.preserveSoftBreaks ?? false,
             admonitions: true,
             preserveWindowsPaths: true,

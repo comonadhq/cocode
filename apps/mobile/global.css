@@ -20,6 +20,7 @@
   /* Defaults only: the font preference swaps these at runtime (src/lib/fontFamilies.ts). */
   --font-sans: "Geist-Regular";
   --font-medium: "Geist-Medium";
+  --cocode-font-semibold: var(--font-bold);
   --font-bold: "Geist-Bold";
   --font-mono: "GeistMono-Regular";
 
@@ -48,6 +49,11 @@
 @utility font-cocode-medium {
   font-family: var(--font-medium);
   font-weight: 500;
+}
+
+@utility font-cocode-semibold {
+  font-family: var(--cocode-font-semibold);
+  font-weight: 600;
 }
 
 @utility font-cocode-bold {

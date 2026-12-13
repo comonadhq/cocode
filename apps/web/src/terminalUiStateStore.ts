@@ -2,7 +2,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import { type ScopedThreadRef } from "@cocode/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { resolveStorage } from "./lib/storage";
+import { createBrowserStorage } from "./lib/storage";
 import {
   DEFAULT_THREAD_TERMINAL_HEIGHT,
   DEFAULT_THREAD_TERMINAL_ID,
@@ -44,10 +44,6 @@ function migratePersistedTerminalUiStateStoreState(
   );
 
   return { terminalUiStateByThreadKey };
-}
-
-function createTerminalUiStateStorage() {
-  return resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined);
 }
 
 function normalizeTerminalIds(terminalIds: string[]): string[] {
@@ -831,7 +827,7 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
     {
       name: TERMINAL_UI_STATE_STORAGE_KEY,
       version: 4,
-      storage: createJSONStorage(createTerminalUiStateStorage),
+      storage: createJSONStorage(createBrowserStorage),
       migrate: migratePersistedTerminalUiStateStoreState,
       partialize: (state) => ({
         terminalUiStateByThreadKey: state.terminalUiStateByThreadKey,

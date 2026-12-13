@@ -1,5 +1,6 @@
 import {
   isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@cocode/contracts";
@@ -45,6 +46,29 @@ export function resolveMergeBackTargetThreadId(
 
 function edgeKey(edge: ThreadRelationshipEdge): string {
   return `${edge.sourceThreadId}\u001f${edge.targetThreadId}\u001f${edge.kind}`;
+}
+
+export function selectLatestSubagentsByChildThread(
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+) {
+  const selected = new Map<ThreadId, OrchestrationV2Subagent>();
+  const running = (agent: OrchestrationV2Subagent) =>
+    agent.status !== "pending" && isOrchestrationV2WorkActive(agent.status);
+  const timestamp = (agent: OrchestrationV2Subagent) =>
+    DateTime.toEpochMillis(agent.startedAt ?? agent.updatedAt);
+  for (const agent of subagents) {
+    if (agent.childThreadId === null) continue;
+    const current = selected.get(agent.childThreadId);
+    if (
+      current === undefined ||
+      (running(agent) === running(current)
+        ? timestamp(agent) >= timestamp(current)
+        : running(agent))
+    ) {
+      selected.set(agent.childThreadId, agent);
+    }
+  }
+  return selected;
 }
 
 export function deriveThreadRelationshipGraph(input: {
@@ -102,12 +126,13 @@ export function deriveThreadRelationshipGraph(input: {
 
   if (input.projection !== null) {
     const ownerThreadId = input.projection.thread.id;
-    for (const subagent of input.projection.subagents) {
-      if (subagent.childThreadId === null) continue;
-      const child = threadsById.get(subagent.childThreadId);
+    for (const [childThreadId, subagent] of selectLatestSubagentsByChildThread(
+      input.projection.subagents,
+    )) {
+      const child = threadsById.get(childThreadId);
       addEdge({
         sourceThreadId: ownerThreadId,
-        targetThreadId: subagent.childThreadId,
+        targetThreadId: childThreadId,
         kind: "subagent",
         status:
           child?.activityRunStatus ??

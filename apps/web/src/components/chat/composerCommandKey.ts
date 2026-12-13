@@ -34,11 +34,6 @@ import {
 } from "../../composer-list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
-/**
- * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
- * prompt history on ArrowUp/ArrowDown, plan-mode toggle, prompt suggestions on Tab, and list continuation.
- * Returns the editor's key handler; it reads the inputs captured by the render that built it.
- */
 export function composerCommandKeyHandler(input: {
   readonly keybindings: ChatComposerProps["keybindings"];
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
@@ -97,7 +92,6 @@ export function composerCommandKeyHandler(input: {
     dispatchMode: ComposerDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
-  /** Predicted next prompt that Tab fills into an empty composer; Escape dismisses it. */
   readonly promptSuggestion: string | null;
   readonly dismissPromptSuggestion: () => void;
 }) {
@@ -226,7 +220,7 @@ export function composerCommandKeyHandler(input: {
     const submissionIntent = composerSubmissionIntentForKey({
       event,
       keybindings,
-      context: getShortcutContext(event.target),
+      context: () => getShortcutContext(event.target),
       isSoftwareKeyboardOpen,
       isDraftThread: routeKind === "draft",
       isRunning: phase === "running" || phase === "connecting",
@@ -236,8 +230,17 @@ export function composerCommandKeyHandler(input: {
     if (key === "Tab" && event.shiftKey && submissionIntent === null) {
       return applyListEdit(event, listOutdentForTab);
     }
-    const { trigger } = resolveActiveComposerTrigger();
-    const menuIsActive = !isLiteralPendingAnswer && trigger !== null;
+    const trigger =
+      !isLiteralPendingAnswer &&
+      ((key === "ArrowRight" && promptSuggestion !== null) ||
+        key === "Escape" ||
+        key === "ArrowDown" ||
+        key === "ArrowUp" ||
+        key === "Enter" ||
+        key === "Tab")
+        ? resolveActiveComposerTrigger().trigger
+        : null;
+    const menuIsActive = trigger !== null;
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {
@@ -251,7 +254,8 @@ export function composerCommandKeyHandler(input: {
     if (
       menuIsActive &&
       !event.shiftKey &&
-      (submissionIntent === null || submissionIntent === "foreground")
+      (submissionIntent === null ||
+        (submissionIntent === "foreground" && !event.metaKey && !event.ctrlKey))
     ) {
       const currentItems = composerMenuItemsRef.current;
       const selectedItem = activeComposerMenuItemRef.current ?? currentItems[0];
@@ -270,7 +274,7 @@ export function composerCommandKeyHandler(input: {
     }
     const acceptedSuggestion = promptSuggestionToAccept(promptSuggestion, promptRef.current);
     if (
-      key === "Tab" &&
+      (key === "Tab" || key === "ArrowRight") &&
       acceptedSuggestion !== null &&
       !menuIsActive &&
       !event.shiftKey &&

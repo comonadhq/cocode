@@ -1,6 +1,12 @@
 import { threadKey } from "@cocode/client-runtime/state/entities";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@cocode/contracts";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
@@ -10,6 +16,7 @@ import {
   resolveAddProjectEntry,
   createCommandPaletteSearchState,
   reduceCommandPaletteSearchState,
+  type CommandPaletteActionItem,
   type CommandPaletteUiState,
 } from "./CommandPalette.logic";
 
@@ -77,15 +84,65 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
-  it("orders groups by their best match, so a strong thread is not under a weak action", () => {
-    const action = (value: string, title: string) => ({
-      kind: "action" as const,
-      value,
-      searchTerms: [title],
-      title,
-      icon: null,
-      run: async () => undefined,
+  const action = (value: string, title: string): CommandPaletteActionItem => ({
+    kind: "action",
+    value,
+    searchTerms: [title],
+    title,
+    icon: null,
+    run: async () => undefined,
+  });
+  const messageHit = (query: string): CommandPaletteActionItem => ({
+    ...action("phrase", "New build notes"),
+    threadContentMatch: { source: "assistant", snippet: "New build", query, quality: 1.25 },
+  });
+  it("[control:sync-fix-50269-web] promotes a current phrase above partial titles once and leaves stale results in place", () => {
+    const listed = (query: string) =>
+      filterCommandPaletteGroups({
+        activeGroups: [],
+        projectSearchItems: [],
+        isInSubmenu: false,
+        query: "new build",
+        threadSearchItems: [
+          action("exact", "New build"),
+          action("partial", "New build notes"),
+          action("phrase", "New build notes"),
+        ],
+        threadMessageItems: [messageHit(query), action("words", "Summary")],
+      }).map((group) => [group.label, group.items.map((item) => item.value)]);
+    expect(listed("new build")).toEqual([
+      ["Threads", ["exact"]],
+      ["In messages", ["phrase"]],
+      ["Threads", ["partial"]],
+      ["In messages", ["words"]],
+    ]);
+    expect(listed("new")).toEqual([
+      ["Threads", ["exact", "partial", "phrase"]],
+      ["In messages", ["words"]],
+    ]);
+  });
+  it("[control:sync-fix-51406] keeps the open thread and secondary commands below message phrases", () => {
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [
+        {
+          value: "actions",
+          label: "Actions",
+          items: [{ ...action("shortcut", "New build"), secondary: true }],
+        },
+      ],
+      projectSearchItems: [],
+      isInSubmenu: false,
+      query: "new build",
+      threadSearchItems: [{ ...action("open", "New build"), secondary: true }],
+      threadMessageItems: [messageHit("new build")],
     });
+    expect(groups.flatMap((group) => group.items.map((item) => item.value))).toEqual([
+      "phrase",
+      "shortcut",
+      "open",
+    ]);
+  });
+  it("orders groups by their best match, so a strong thread is not under a weak action", () => {
     const threadSearchItems = buildThreadActionItems({
       threads: [makeThread({ title: "Upgrade to pnpm 12" })],
       projectByKey: new Map(),
@@ -218,6 +275,42 @@ describe("buildThreadActionItems", () => {
   });
 });
 
+it("[control:sync-fix-53091-web] shows a linked issue from a thread shell with the matching key", () => {
+  const threadSearchItems = buildThreadActionItems({
+    threads: [
+      makeThread({
+        title: "Weekly notes",
+        issues: [
+          {
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: "pingdotgg/cocode",
+            key: "41",
+            projectId: PROJECT_ID,
+            url: "https://github.com/pingdotgg/cocode/issues/41",
+            source: "manual",
+            linkedAt: "2026-09-08T00:00:00Z",
+            displayKey: "#41",
+            title: "Crash on start",
+          },
+        ],
+      }),
+    ],
+    projectByKey: new Map(),
+    icon: null,
+    runThread: async () => undefined,
+  });
+  const groups = filterCommandPaletteGroups({
+    activeGroups: [],
+    query: "issue 41",
+    isInSubmenu: false,
+    projectSearchItems: [],
+    threadSearchItems,
+  });
+  expect(
+    groups.flatMap((group) => group.items.map((item) => [item.title, item.matchHint?.text])),
+  ).toEqual([["Weekly notes", "#41 Crash on start"]]);
+});
 it.each([
   "#10839",
   "10839",

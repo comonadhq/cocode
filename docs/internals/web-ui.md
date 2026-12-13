@@ -36,6 +36,22 @@ Build new UI the same way. Compose or extend a component instead of copying its 
 When a call site repeats a treatment another one already uses, make it a variant or a slot on the
 shared component. A new composer banner or notice uses the `ComposerBanner` slots.
 
+## Desktop thread windows
+
+[ThreadPopoutHost](../../apps/web/src/components/ThreadPopoutHost.tsx) renders the thread in a
+second document through a React portal. Both windows share the connection, draft and pending
+sends. Keep one editor for each thread. A second editor can overwrite the same draft.
+
+The JavaScript globals still refer to the main window. Use
+[`useOwnerWindow()`](../../apps/web/src/lib/ownerWindow.ts) or the element's `ownerDocument`
+for keyboard events, selection, focus and panel dimensions. Otherwise a shortcut in the main
+window can act on another thread. A window can close while an action waits for confirmation.
+Keep the dialog in the window that requested it and cancel the action when that window closes.
+Use the UI primitives or `usePortalContainer()` for popups.
+
+Electron keeps the main renderer active while a thread window is open. Background throttling
+can freeze both windows when the main window moves behind another app.
+
 ## Handlers in large components
 
 V8 gives every closure created in one render a single shared scope. A memoized handler keeps

@@ -48,9 +48,11 @@ import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts"
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { buildBoundedThreadProjection } from "../orchestration-v2/threadHistoryPaging.ts";
 import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
+import { boundedSnapshotResponseFields } from "../orchestration-v2/ThreadStream.ts";
 import {
+  projectThreadProjectionForWire,
   projectTurnItemForDetail,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
@@ -90,6 +92,12 @@ const GUEST_ACCESS_MESSAGES = {
   unsupported_file: "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
   files_busy: GUEST_FAILURE.filesBusy,
 } as const;
+
+interface GuestStreamOptions {
+  readonly compactTurnItems?: boolean;
+  readonly dedupeBodies?: boolean;
+  readonly compactIds?: boolean;
+}
 
 /** What a guest is told. The message comes from `reason`, never from a cause. */
 export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessError>()(
@@ -160,6 +168,7 @@ export class GuestShareService extends Context.Service<
     ) => Effect.Effect<void, GuestShareAccessError>;
     readonly stream: (
       session: string,
+      options?: GuestStreamOptions,
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
     /** The file of an HTML render in the shared thread, and its title. */
     readonly render: (
@@ -540,7 +549,10 @@ const make = Effect.gen(function* () {
    * The thread as the owner's thread subscription sends it: a bounded snapshot, then the same
    * wire events, batched the same way. Only the share's own state is added.
    */
-  const stream = Effect.fn("GuestShareService.stream")(function* (session: string) {
+  const stream = Effect.fn("GuestShareService.stream")(function* (
+    session: string,
+    options?: GuestStreamOptions,
+  ) {
     const { thread, share } = yield* authorize(session, "session");
     const snapshot = yield* orchestrator
       .getThreadSnapshotWindow(thread.id, {
@@ -597,14 +609,24 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const openingSnapshot = buildBoundedThreadStreamSnapshot({
+    const bounded = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: {
+      projection: projectThreadProjectionForWire({
         ...snapshot.projection,
         turnItems: snapshot.projection.turnItems.map(withoutFileText),
         visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
-      },
+      }),
     });
+    const openingSnapshot = {
+      kind: "snapshot",
+      snapshotSequence: snapshot.snapshotSequence,
+      ...boundedSnapshotResponseFields({
+        bounded,
+        compactTurnItems: options?.compactTurnItems === true,
+        dedupeBodies: options?.dedupeBodies === true,
+        compactIds: options?.compactIds === true,
+      }),
+    } satisfies Extract<GuestStreamEvent, { type: "thread" }>["item"];
     const opening: ReadonlyArray<GuestStreamEvent> = [
       { type: "view", view: initialView },
       { type: "thread", item: openingSnapshot },
@@ -637,7 +659,7 @@ const make = Effect.gen(function* () {
           record.openStreams += 1;
           rememberSent(
             share.id,
-            openingSnapshot.projection.visibleTurnItems.map((row) => row.item),
+            bounded.projection.visibleTurnItems.map((row) => row.item),
           );
           return record;
         }),

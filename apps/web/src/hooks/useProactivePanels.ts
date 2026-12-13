@@ -10,8 +10,10 @@ import {
 import type { TurnDiffSummary } from "../types";
 import {
   observeProactivePanelUserChoice,
+  resolveProactiveSubagentsOfferRevision,
   resolveProactiveTurnDiffAction,
   shouldOpenProactivePullRequest,
+  shouldOpenProactiveSubagents,
   shouldOpenProactiveTurnDiff,
   shouldRetargetThreadPullRequestPanel,
 } from "../components/ChatView.logic";
@@ -19,12 +21,6 @@ import {
 // Settings and drafts unmount ChatView; remember links until the page reloads.
 const observedThreadPullRequests = new Map<string, ThreadLinkedPullRequest | null>();
 
-/**
- * Opens the right panel on its own when there is something new to look at: a
- * change request linked to the thread, or the diff of a turn that just
- * completed. A panel the user opened or closed since wins; see
- * observeProactivePanelUserChoice.
- */
 export function useProactivePanels(input: {
   // Null for drafts and while the thread is unavailable.
   readonly threadRef: ScopedThreadRef | null;
@@ -43,6 +39,9 @@ export function useProactivePanels(input: {
   readonly supportsPullRequests: boolean;
   readonly pullRequestsSurfaceAvailable: boolean;
   readonly visiblePullRequestCount: number;
+  readonly subagentsKey: string | null;
+  readonly activeSubagentsKey: string | null;
+  readonly hasActiveSubagents: boolean;
   readonly onDiffPanelOpen: (() => void) | undefined;
 }) {
   const {
@@ -62,6 +61,9 @@ export function useProactivePanels(input: {
     supportsPullRequests,
     pullRequestsSurfaceAvailable,
     visiblePullRequestCount,
+    subagentsKey: proactiveSubagentsKey,
+    activeSubagentsKey: proactiveActiveSubagentsKey,
+    hasActiveSubagents,
     onDiffPanelOpen,
   } = input;
   const proactivePanelObservationRef = useRef<ReturnType<
@@ -85,6 +87,7 @@ export function useProactivePanels(input: {
     const {
       runningTurnId: previousRunningTurnId,
       targetKey: previousTargetKey,
+      subagentsKey: previousSubagentsKey,
       userActionRevision,
     } = observation;
     const openSurface = selectActiveRightPanelSurface(panels.byThreadKey, threadRef);
@@ -111,23 +114,63 @@ export function useProactivePanels(input: {
     if (!clientSettingsHydrated) return;
 
     const proactivePanelsEnabled = proactivePanelsEnabledSetting;
+    const hasSupportedPullRequest =
+      proactivePullRequestsKey !== null &&
+      (!pullRequestsCapabilityKnown || supportsPullRequests || pullRequestsSurfaceAvailable);
     const eligibleLink =
       proactivePanelsEnabled &&
       shouldOpenProactivePullRequest(previousTargetKey, proactivePullRequestsKey);
-    const shouldDeferLink = eligibleLink && !pullRequestsCapabilityKnown;
+    const shouldDeferLink = eligibleLink && (!pullRequestsCapabilityKnown || hasActiveSubagents);
+    const eligibleSubagents =
+      proactivePanelsEnabled &&
+      shouldOpenProactiveSubagents(previousSubagentsKey, proactiveSubagentsKey);
+    const shouldDeferSubagents =
+      proactivePanelsEnabled &&
+      (threadDetailLoading ||
+        (eligibleSubagents &&
+          proactiveSubagentsKey !== null &&
+          !hasActiveSubagents &&
+          proactivePullRequestsKey !== null &&
+          !pullRequestsCapabilityKnown));
     proactivePanelObservationRef.current = {
       ...observation,
       targetKey: shouldDeferLink ? (previousTargetKey ?? null) : proactivePullRequestsKey,
+      subagentsKey: shouldDeferSubagents ? previousSubagentsKey : proactiveSubagentsKey,
     };
-    if (eligibleLink && pullRequestsCapabilityKnown) {
+    let openedProactive = false;
+    const openSubagentsFirst =
+      eligibleSubagents &&
+      proactiveSubagentsKey !== null &&
+      !shouldDeferSubagents &&
+      (hasActiveSubagents || !hasSupportedPullRequest);
+    if (openSubagentsFirst) {
+      const subagentsOfferRevision = resolveProactiveSubagentsOfferRevision({
+        previousSubagentsKey,
+        nextSubagentsKey: proactiveSubagentsKey,
+        activeSubagentsKey: proactiveActiveSubagentsKey,
+        panelIsOpen: openSurface !== null,
+        observedUserActionRevision: userActionRevision,
+        currentUserActionRevision: panels.getUserActionRevision(threadRef),
+      });
+      openedProactive = panels.openProactive(
+        threadRef,
+        { kind: "subagents", key: proactiveSubagentsKey },
+        subagentsOfferRevision,
+      );
+    }
+    if (!openedProactive && eligibleLink && !shouldDeferLink && pullRequestsCapabilityKnown) {
       if (
         !followSelectedPullRequest &&
         pullRequestsSurfaceAvailable &&
         (visiblePullRequestCount > 1 || !hasLinkedPullRequestDetail || !supportsPullRequests)
       ) {
-        panels.openProactive(
+        openedProactive = panels.openProactive(
           threadRef,
-          { id: "pull-requests", kind: "pull-requests" },
+          {
+            id: "pull-requests",
+            kind: "pull-requests",
+            ...(proactivePullRequestsKey === null ? {} : { key: proactivePullRequestsKey }),
+          },
           userActionRevision,
         );
       } else if (
@@ -135,7 +178,7 @@ export function useProactivePanels(input: {
         supportsPullRequests &&
         linkedThreadPullRequest !== null
       ) {
-        panels.openProactive(
+        openedProactive = panels.openProactive(
           threadRef,
           pullRequestSurface(linkedThreadPullRequest),
           userActionRevision,
@@ -153,13 +196,16 @@ export function useProactivePanels(input: {
     })
       ? settledTurnId
       : null;
+    const shouldDeferCompletionForSubagents =
+      proactivePanelsEnabled &&
+      newlyCompletedTurnId !== null &&
+      hasActiveSubagents &&
+      !hasSupportedPullRequest;
     const eligibleCompletion =
       proactivePanelsEnabled &&
       newlyCompletedTurnId !== null &&
-      !(
-        proactivePullRequestsKey !== null &&
-        (!pullRequestsCapabilityKnown || supportsPullRequests || pullRequestsSurfaceAvailable)
-      );
+      !hasActiveSubagents &&
+      !hasSupportedPullRequest;
     const completedCheckpoint = eligibleCompletion
       ? turnDiffSummaries.find((checkpoint) => checkpoint.runId === newlyCompletedTurnId)
       : undefined;
@@ -171,9 +217,10 @@ export function useProactivePanels(input: {
       : "ignore";
     proactivePanelObservationRef.current = {
       ...proactivePanelObservationRef.current,
-      // Preserve first-entry eligibility while capabilities, checkpoint or repository load.
       runningTurnId:
-        diffAction === "defer" || shouldDeferLink ? previousRunningTurnId : activeRunningTurnId,
+        diffAction === "defer" || shouldDeferLink || shouldDeferCompletionForSubagents
+          ? previousRunningTurnId
+          : activeRunningTurnId,
     };
     if (diffAction !== "open" || newlyCompletedTurnId === null) return;
     if (
@@ -185,13 +232,14 @@ export function useProactivePanels(input: {
     ) {
       return;
     }
-    useDiffPanelStore.getState().selectGitScope(threadRef, "branch");
+    useDiffPanelStore.getState().selectDefaultScope(threadRef);
     onDiffPanelOpen?.();
   }, [
     activeLatestRun?.runId,
     activeLatestRun?.status,
     activeRunningTurnId,
     clientSettingsHydrated,
+    hasActiveSubagents,
     hasLinkedPullRequestDetail,
     isGitRepo,
     latestRunSettled,
@@ -199,6 +247,8 @@ export function useProactivePanels(input: {
     onDiffPanelOpen,
     proactivePanelsEnabledSetting,
     proactivePullRequestsKey,
+    proactiveActiveSubagentsKey,
+    proactiveSubagentsKey,
     pullRequestsCapabilityKnown,
     pullRequestsSurfaceAvailable,
     supportsPullRequests,

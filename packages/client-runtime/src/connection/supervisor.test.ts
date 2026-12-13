@@ -2029,9 +2029,11 @@ describe("EnvironmentSupervisor routes", () => {
     }),
   );
 
+  const discoveryDelta = "[control:sync-fix-48446-route]";
   const directEndpointReports = [
     "initial",
     "late",
+    discoveryDelta,
     "withdrawn",
     "withdrawn-upgrade",
     "omitted",
@@ -2090,13 +2092,23 @@ describe("EnvironmentSupervisor routes", () => {
                   }).pipe(Stream.ensuring(Deferred.succeed(initialProcessed, undefined))),
                   Stream.fromEffect(
                     Deferred.await(finishDiscovery).pipe(
-                      Effect.as({
-                        version: 1 as const,
-                        type: "snapshot" as const,
-                        config: {
-                          directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
-                        } as unknown as ServerConfig,
-                      }),
+                      Effect.as(
+                        discovery === discoveryDelta
+                          ? ({
+                              version: 1,
+                              type: "discoveryUpdated",
+                              payload: {
+                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                              },
+                            } satisfies ServerConfigStreamEvent)
+                          : {
+                              version: 1 as const,
+                              type: "snapshot" as const,
+                              config: {
+                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                              } as unknown as ServerConfig,
+                            },
+                      ),
                     ),
                   ),
                 ).pipe(
@@ -2120,7 +2132,7 @@ describe("EnvironmentSupervisor routes", () => {
         const current = yield* Ref.make(relayEntry);
         const supervisor = yield* EnvironmentSupervisor.make(relayEntry, {
           initiallyDesired: true,
-          learnRoutes: ({ activeRoute, reported }) =>
+          learnRoutes: ({ activeRoute, reported, publish }) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(discoveryStarted, undefined);
               const entry = yield* Ref.get(current);
@@ -2130,7 +2142,7 @@ describe("EnvironmentSupervisor routes", () => {
                 reported,
                 allowInsecure: true,
               });
-              if (routes === null) return Option.none();
+              if (routes === null) return false;
               if (retrying) {
                 const attempt = yield* Ref.updateAndGet(saveAttempts, (count) => count + 1);
                 if (attempt === 1 || (attempt === 2 && discovery === "retry")) {
@@ -2147,7 +2159,8 @@ describe("EnvironmentSupervisor routes", () => {
                 ...all,
                 ...routes.filter(isLearned).map((route) => connectionRouteId(route.target)),
               ]);
-              return Option.some(next);
+              yield* publish(next);
+              return true;
             }),
         }).pipe(Effect.provide(harness.dependencies));
 
@@ -2159,6 +2172,12 @@ describe("EnvironmentSupervisor routes", () => {
           yield* Deferred.await(discoveryStarted);
         }
         yield* Deferred.succeed(finishDiscovery, undefined);
+        if (discovery === discoveryDelta) {
+          yield* Deferred.await(discoveryProcessed);
+          expect(yield* Ref.get(learned)).toEqual([
+            `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net`,
+          ]);
+        }
         if (discovery === "retry") {
           yield* TestClock.adjust("5 seconds");
           expect(yield* Ref.get(learned)).toContain(

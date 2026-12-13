@@ -16,6 +16,7 @@ import {
   parseComposerContextHref,
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
+  sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
   threadContextsOutsideEnvironment,
@@ -66,6 +67,21 @@ describe("labels and reference links", () => {
     expect(isImageReferencesOnly(`${image} ${file}`)).toBe(false);
     expect(isImageReferencesOnly("  ")).toBe(false);
   });
+});
+
+describe("sanitizeComposerContextLabel", () => {
+  it.each([
+    ["a flag", "\u{1F1FA}\u{1F1F8}"],
+    ["a joined emoji", "\u{1F469}\u200d\u{1F4BB}"],
+    ["an emoji modifier", "\u{1F44D}\u{1F3FD}"],
+    ["combining marks", "e\u0301\u0302"],
+  ])(
+    "[control:sync-text-50441] drops %s that would cross the length limit whole",
+    (_name, cluster) => {
+      const prefix = "a".repeat(198);
+      expect(sanitizeComposerContextLabel(`${prefix}${cluster}tail`, "file")).toBe(prefix);
+    },
+  );
 });
 
 describe("attachment-only bootstrap prompts", () => {
@@ -514,6 +530,18 @@ describe("threadLinkContextReferences", () => {
       threadContextRecord(thread("env-1", "t1"), "Title t1"),
       threadContextRecord(thread("env-1", "t2"), "Title t2"),
       threadContextRecord(thread("env-2", "cocode"), "Written"),
+    ]);
+  });
+
+  it("[control:sync-fix-49897-chip] names a chip from a written label's text when the thread is unknown here", () => {
+    const pasted = threadLinkContextReferences(
+      "[snake\\_case \\*notes\\*](cocode-thread://v2/env-1/t1) [first\\\nsecond](cocode-thread://v2/env-1/t2)",
+      [],
+      () => undefined,
+    );
+    expect(pasted.records).toEqual([
+      threadContextRecord(thread("env-1", "t1"), "snake_case *notes*"),
+      threadContextRecord(thread("env-1", "t2"), "first second"),
     ]);
   });
 });

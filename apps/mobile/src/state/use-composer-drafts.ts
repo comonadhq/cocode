@@ -261,6 +261,25 @@ export function getComposerDraftAfterSelection(
   return draftWithoutInsertionSelection(draftKey, getComposerDraftSnapshot(draftKey), target);
 }
 
+export function cutComposerDraftImageIds(
+  draft: ComposerDraft,
+  environmentId: EnvironmentId | undefined,
+): ReadonlyMap<string, string> {
+  const referencedIds = new Set(
+    draft.context?.records.flatMap((record) =>
+      "attachmentId" in record ? [record.attachmentId] : [],
+    ),
+  );
+  const ids = new Map<string, string>();
+  for (const attachment of draft.attachments) {
+    if (attachment.type !== "image" || referencedIds.has(attachment.id)) continue;
+    ids.set(attachment.id, attachment.id);
+    if (attachment.uploadedAttachmentId && attachment.uploadEnvironmentId === environmentId)
+      ids.set(attachment.uploadedAttachmentId, attachment.id);
+  }
+  return ids;
+}
+
 function withReferencedContextFiles(
   draft: ComposerDraft,
   text: string,
@@ -289,30 +308,40 @@ function withReferencedContextFiles(
   };
 }
 
-/** Retains file bytes while native text undo can restore their references. */
-export function createComposerDraftContextHistory() {
+interface ContextHistoryFile {
+  attachment: FileBackedComposerAttachment;
+  readonly uploads: Set<string>;
+  readonly release: () => void;
+}
+
+const activeFileHistories = new Map<Map<string, ContextHistoryFile>, EnvironmentId>();
+
+export function createComposerDraftContextHistory(environmentId: EnvironmentId | undefined) {
   const restoreContext = createComposerContextHistory();
-  const files = new Map<
-    string,
-    { attachment: FileBackedComposerAttachment; release: () => void }
-  >();
+  const files = new Map<string, ContextHistoryFile>();
   return {
     restore(text: string, draft: ComposerDraft) {
       for (const attachment of draft.attachments) {
         if (attachment.type !== "file") continue;
         const previous = files.get(attachment.id);
         files.delete(attachment.id);
-        if (previous?.attachment.fileUri === attachment.fileUri) {
-          previous.attachment = attachment;
-          files.set(attachment.id, previous);
+        let entry = previous;
+        if (entry?.attachment.fileUri === attachment.fileUri) {
+          entry.attachment = attachment;
         } else {
           previous?.release();
-          files.set(attachment.id, {
+          entry = {
             attachment,
+            uploads: new Set(),
             release: retainComposerAttachmentFileForPreview(attachment),
-          });
+          };
         }
+        if (attachment.uploadedAttachmentId && attachment.uploadEnvironmentId === environmentId) {
+          entry.uploads.add(attachment.uploadedAttachmentId);
+        }
+        files.set(attachment.id, entry);
       }
+      if (environmentId && files.size > 0) activeFileHistories.set(files, environmentId);
       const limit = Math.max(COMPOSER_CONTEXT_MAX_RECORDS, draft.attachments.length);
       while (files.size > limit) {
         const oldest = files.keys().next().value!;
@@ -337,6 +366,7 @@ export function createComposerDraftContextHistory() {
       return { context, attachments };
     },
     dispose() {
+      activeFileHistories.delete(files);
       for (const file of files.values()) file.release();
       files.clear();
     },
@@ -346,10 +376,15 @@ export function createComposerDraftContextHistory() {
 export function setComposerDraftContext(
   draftKey: string,
   context: OrchestrationMessageContext | undefined,
+  text?: string,
 ): void {
   updateComposerDrafts((current) => ({
     ...current,
-    [draftKey]: { ...normalizeDraft(current[draftKey]), context },
+    [draftKey]: {
+      ...normalizeDraft(current[draftKey]),
+      context,
+      ...(text === undefined ? {} : { text }),
+    },
   }));
 }
 
@@ -927,10 +962,18 @@ export function findLocalComposerClipboardAttachment(
     const attachment = draft.attachments.find((entry) => entry.id === id);
     if (attachment) return attachment;
   }
-  return queuedMessages
+  const queued = queuedMessages
     .filter((message) => message.environmentId === environmentId)
     .flatMap((message) => message.attachments)
     .find((attachment) => attachment.id === id);
+  if (queued) return queued;
+  for (const [files, owner] of activeFileHistories) {
+    if (owner !== environmentId) continue;
+    for (const { attachment, uploads } of files.values()) {
+      if (attachment.id === id || uploads.has(id)) return attachment;
+    }
+  }
+  return undefined;
 }
 
 function isComposerAttachmentFileReferenced(fileUri: string): boolean {
@@ -2024,10 +2067,18 @@ export function createNewTaskDraft(project: {
   return draftKey;
 }
 
+export function newWorktreeBase(selection: ComposerDraftWorkspaceSelection | undefined) {
+  return selection?.mode === "worktree" &&
+    selection.worktreePath === null &&
+    selection.pullRequestReference === undefined
+    ? selection.branch
+    : null;
+}
+
 export function retargetNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
-  options?: { readonly keepPullRequestWorkspace?: boolean },
+  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepWorktreeBase?: boolean },
 ): void {
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
@@ -2040,10 +2091,20 @@ export function retargetNewTaskDraft(
       return current;
     }
     const { workspaceSelection, ...retained } = normalizeDraft(existing);
-    const keptWorkspaceSelection =
+    const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
+    const keptWorkspaceSelection: ComposerDraftWorkspaceSelection | undefined =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
         ? { ...workspaceSelection, worktreePath: null }
-        : undefined;
+        : base !== null
+          ? {
+              mode: "worktree",
+              branch: base,
+              worktreePath: null,
+              ...(workspaceSelection?.startFromOrigin !== undefined
+                ? { startFromOrigin: workspaceSelection.startFromOrigin }
+                : {}),
+            }
+          : undefined;
     // Keep bytes across environment moves but drop server-specific upload stamps.
     const attachments = retained.attachments.map((attachment) =>
       attachment.uploadEnvironmentId !== undefined &&

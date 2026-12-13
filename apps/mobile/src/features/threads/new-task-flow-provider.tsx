@@ -1,4 +1,6 @@
+import { trimMessageText } from "@cocode/shared/model";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
+import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
 import { useNowMinuteMs } from "../../lib/clock";
 import * as Dialog from "../../components/ui/Dialog";
@@ -52,6 +54,7 @@ import {
   isNewTaskDraftKey,
   removeComposerDraftAttachment,
   replaceComposerDraftAttachments,
+  newWorktreeBase,
   retargetNewTaskDraft,
   setComposerDraftText,
   setStickyComposerModelSelection,
@@ -77,7 +80,7 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import { type VcsRef } from "@cocode/client-runtime/state/vcs";
+import { readRefExists, type VcsRef } from "@cocode/client-runtime/state/vcs";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,
@@ -174,6 +177,7 @@ type NewTaskFlowContextValue = {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly environmentLabel: string;
+    readonly isPinned: boolean;
   }>;
   readonly selectedProject: EnvironmentProject | null;
   /** The machines the selected project's environment links to, whose threads it can read. */
@@ -610,14 +614,39 @@ export function NewTaskFlowProvider(
       projects.filter((project) => project.environmentId === environmentId),
       selectedProject,
     );
+    const draftKey = match
+      ? carryDraftContentTo(match, {
+          keepPullRequestWorkspace: isSameRepository(match, selectedProject),
+          keepWorktreeBase: true,
+        })
+      : readFlow().draftKey;
     updateFlow({
-      draftKey: match
-        ? carryDraftContentTo(match, {
-            keepPullRequestWorkspace: isSameRepository(match, selectedProject),
-          })
-        : readFlow().draftKey,
+      draftKey,
       environmentId,
       projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
+    });
+    const base =
+      match && draftKey !== null
+        ? newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection)
+        : null;
+    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
+    void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
+      environmentId: match.environmentId,
+      cwd: match.workspaceRoot,
+      name: base,
+    }).then((exists) => {
+      const { project, workspaceSelection } = getComposerDraftSnapshot(draftKey);
+      if (
+        exists !== false ||
+        workspaceSelection === undefined ||
+        project?.environmentId !== match.environmentId ||
+        project.projectId !== match.id ||
+        newWorktreeBase(workspaceSelection) !== base
+      )
+        return;
+      updateComposerDraftSettings(draftKey, {
+        workspaceSelection: { ...workspaceSelection, branch: null },
+      });
     });
   };
 
@@ -787,7 +816,7 @@ export function NewTaskFlowProvider(
       return null;
     }
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
-    const text = draft.text.trim();
+    const text = trimMessageText(draft.text);
     const draftModelSelection =
       resolveSelectableModelSelection(
         selectedEnvironmentServerConfig,
@@ -868,12 +897,17 @@ export function NewTaskFlowProvider(
       return scratchEnvironments.map((environment) => ({
         environmentId: environment.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: environment.isPinned,
       }));
     }
+    const pinnedById = new Map(
+      connectedEnvironments.map((environment) => [environment.environmentId, environment.isPinned]),
+    );
     const seen = new Set<EnvironmentId>();
     const result: Array<{
       readonly environmentId: EnvironmentId;
       readonly environmentLabel: string;
+      readonly isPinned: boolean;
     }> = [];
     const hostsSelectedRepository = (project: EnvironmentProject) => {
       if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
@@ -906,9 +940,10 @@ export function NewTaskFlowProvider(
       result.push({
         environmentId: project.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: pinnedById.get(project.environmentId) === true,
       });
     }
-    return result;
+    return orderPinnedEnvironmentsFirst(result, (environment) => environment.isPinned);
   })();
 
   const value = {

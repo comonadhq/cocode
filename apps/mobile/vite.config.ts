@@ -4,10 +4,17 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/features/threads/floating-working-control.test.tsx",
+  "src/state/peerLinks.test.tsx",
+  "src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
+  "src/components/ComposerContextAttachment.test.tsx",
+  "src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
+  "src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
   "src/features/browser/BrowserPreviewRouteScreen.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
+  "src/features/threads/useHandoffProject.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
   "src/features/threads/git/GitConfirmSheet.test.tsx",
   "src/features/threads/git/GitCommitSheet.test.tsx",
@@ -28,10 +35,13 @@ const reactTests = [
   "src/components/ui/Dialog.android.test.tsx",
   "src/features/pull-requests/usePullRequestList.test.tsx",
   "src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
+  "src/features/issues/IssueFilterSearchScreen.test.tsx",
   "src/features/pull-requests/PullRequestFilterSearchScreen.test.tsx",
   "src/components/ui/AppBar.android.test.tsx",
+  "src/components/ui/AppBar.test.tsx",
   "src/components/ui/AndroidAnchoredMenu.android.test.tsx",
   "src/features/files/ZipArchiveView.test.tsx",
+  "src/features/files/WorkspaceFileWebPreview.test.tsx",
   "src/features/pull-requests/guide/useReviewGuide.test.tsx",
   "src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
   "src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
@@ -39,6 +49,7 @@ const reactTests = [
   "src/features/threads/ThreadMarkdownImage.test.tsx",
   "src/components/ui/FilePreviewSession.test.tsx",
   "src/features/threads/UsageLimitRecoveryCard.test.tsx",
+  "src/features/threads/ProviderSubagentBar.test.tsx",
   "src/features/threads/PendingUserInputCard.test.tsx",
   "src/features/threads/NewTaskDraftRouteScreen.test.tsx",
   "src/native/NativeHeaderToolbar.test.tsx",
@@ -57,6 +68,7 @@ const reactTests = [
   "src/features/connection/useRetryEnvironment.test.tsx",
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
+  "src/widgets/SubscriptionUsageCoordinator.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;

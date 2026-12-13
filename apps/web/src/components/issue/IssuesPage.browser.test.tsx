@@ -1,3 +1,5 @@
+import { EnvironmentId, IssueTrackerKind, ProjectId } from "@cocode/contracts";
+import { page } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -45,6 +47,18 @@ vi.mock(import("~/state/entities"), async (original) => ({
 }));
 vi.mock(import("~/state/issues"), async (original) => ({
   ...(await original()),
+  useIssueFilterCandidates: (targets) => ({
+    assignees: targets.some(
+      (target) => "query" in target.input && target.input.query === "ada@example.com",
+    )
+      ? [{ id: "42", login: "a-l", name: "Ada Lovelace", avatarUrl: null }]
+      : [],
+    labels: [],
+    assigneeSearch: targets,
+    error: null,
+    isPending: false,
+    truncated: false,
+  }),
   useIssueList: (() => ({
     answers: [],
     isPending: false,
@@ -60,6 +74,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "~/rightPanelStore";
+import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { IssuesPage } from "./IssuesPage";
 
 function setup() {
@@ -87,4 +102,76 @@ describe("IssuesPage shortcuts", () => {
     expect(state.navigate).toHaveBeenCalledOnce();
     expect(state.navigate).toHaveBeenCalledWith({ search: { who: "all", status: "open" } });
   });
+});
+
+it("[control:sync-fix-50581] finds an assignee by email when the tracker offers a people search", async () => {
+  setup();
+  const onAssignee = vi.fn();
+  await using screen = await render(
+    <IssueFiltersMenu
+      state="open"
+      stateOptions={[]}
+      onState={vi.fn()}
+      involvement="all"
+      involvementOptions={[]}
+      onInvolvement={vi.fn()}
+      labels={[]}
+      onLabels={vi.fn()}
+      assignee={undefined}
+      onAssignee={onAssignee}
+      projects={[]}
+      hiddenProjects={new Set()}
+      onHiddenProjects={vi.fn()}
+      scopes={[
+        {
+          environmentId: EnvironmentId.make("env-1"),
+          input: {
+            projectId: ProjectId.make("project-1"),
+            tracker: IssueTrackerKind.make("jira"),
+            scope: "test",
+          },
+        },
+      ]}
+    />,
+  );
+  await screen.getByRole("button", { name: "Filters" }).click();
+  await page.getByText("Assignee", { exact: true }).click();
+  await page.getByLabelText("Search people").fill("ada@example.com");
+  const person = page.getByRole("menuitemradio", { name: /Ada Lovelace/ });
+  await expect.element(person).toBeVisible();
+  await person.click();
+  expect(onAssignee.mock.calls).toEqual([["a-l"]]);
+});
+
+it("[control:sync-fix-52141-issue] copies the active issue once and ignores repeated key events", async () => {
+  setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await using _screen = await render(<IssuesPage />);
+  const url = "https://github.com/owner/repo/issues/8";
+  await act(() => {
+    useRightPanelStore.getState().openIssue(ISSUES_PANEL_REF, {
+      environmentId: selectedIssue.selectedEnvironmentId,
+      projectId: selectedIssue.selectedProjectId,
+      tracker: selectedIssue.tracker,
+      scope: selectedIssue.scope,
+      key: "8",
+      url,
+    });
+  });
+  await act(() => {
+    for (const repeat of [false, true]) {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "C",
+          ctrlKey: true,
+          shiftKey: true,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  });
+  expect(write.mock.calls).toEqual([[url]]);
 });

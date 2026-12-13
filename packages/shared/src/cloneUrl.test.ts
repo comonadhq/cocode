@@ -72,7 +72,7 @@ describe("cloneUrlForProtocol", () => {
     );
   });
 
-  it("switches between scp-style SSH and HTTPS", () => {
+  it("[control:sync-link-50448] switches between scp-style SSH and HTTPS", () => {
     expect(cloneUrlForProtocol("git@github.com:pingdotgg/t3code.git", "https")).toBe(
       "https://github.com/pingdotgg/t3code.git",
     );
@@ -107,6 +107,9 @@ describe("cloneUrlForProtocol", () => {
     }
     expect(cloneUrlForProtocol("ssh://git@host.example/team/repo%20name#1?.git", "https")).toBe(
       "https://host.example/team/repo%20name%231%3F.git",
+    );
+    expect(cloneUrlForProtocol("ssh://git@host.example/team/my spec#100%.git", "https")).toBe(
+      "https://host.example/team/my%20spec%23100%25.git",
     );
   });
 

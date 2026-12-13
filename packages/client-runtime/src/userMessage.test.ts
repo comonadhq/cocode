@@ -2,7 +2,46 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ComposerContextId, GuestMessageId } from "@cocode/contracts";
 
-import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
+import {
+  fileQuotePreview,
+  resolveUserMessageFileCards,
+  resolveUserMessagePresentation,
+  splitUserMessageFileQuotes,
+} from "./userMessage.ts";
+
+it("separates file excerpts from prose but keeps notes inline and previews two numbered lines", () => {
+  const quote = {
+    version: 1,
+    kind: "review-comment",
+    contextId: ComposerContextId.make("quote"),
+    label: "a.ts L7",
+    sectionId: "file:src/a.ts",
+    sectionTitle: "File excerpt",
+    filePath: "src/a.ts",
+    startIndex: 0,
+    endIndex: 2,
+    rangeLabel: "L7 to L9",
+    text: "",
+    diff: "first\nsecond\nthird",
+    fenceLanguage: "ts",
+  } as const;
+  const source = "Read [a.ts](cocode-context://v1/review-comment/quote) here";
+  expect(splitUserMessageFileQuotes(source, [quote])).toEqual({
+    text: "Read here",
+    quotes: [{ record: quote, start: 5 }],
+  });
+  expect(splitUserMessageFileQuotes(source, [{ ...quote, text: "Why?" }])).toEqual({
+    text: source,
+    quotes: [],
+  });
+  expect(fileQuotePreview(quote)).toEqual({
+    code: "first\nsecond",
+    lines: [
+      { number: 7, text: "first" },
+      { number: 8, text: "second" },
+    ],
+  });
+});
 
 describe("resolveUserMessageFileCards", () => {
   const file = {

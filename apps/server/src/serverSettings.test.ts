@@ -197,6 +197,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect(
+    "[control:sync-fix-49935-settings] reads current settings without a provider history table",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`ALTER TABLE provider_session_runtime RENAME TO unavailable_history`;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ enableAgentBrowserAccess: false }),
+        );
+        assert.isFalse((yield* service.getSettings).enableAgentBrowserAccess);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
@@ -1592,6 +1609,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("turns agent MCP servers off independently and turns one back on from Tools", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const change = (server: string, disabled: boolean) =>
+        decodeServerSettingsPatch({ setAgentMcpServerDisabled: { server, disabled } }).pipe(
+          Effect.flatMap(service.updateSettings),
+        );
+      yield* change("figma", true);
+      yield* change("notes", true);
+      const repeated = yield* change("figma", true);
+      assert.deepEqual(repeated.disabledAgentMcpServers, ["figma", "notes"]);
+      const enabled = yield* change("figma", false);
+      assert.deepEqual(enabled.disabledAgentMcpServers, ["notes"]);
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+      assert.deepEqual(saved.disabledAgentMcpServers, ["notes"]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("keeps an MCP server's OAuth client secret in the secret store", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -2324,7 +2361,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 });
 
-it.effect("publishes edits made before the restored settings watch is registered", () =>
+it.effect("[control:sync-settings-restore] publishes edits before the watch returns", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -2359,8 +2396,7 @@ it.effect("publishes edits made before the restored settings watch is registered
                       Stream.concat(Stream.never),
                     );
                   }
-                  if (directory !== active) return fs.watch(directory, options);
-                  if (yield* Deferred.isDone(replaced)) {
+                  if (directory === active && (yield* Deferred.isDone(replaced))) {
                     yield* Deferred.succeed(registering, undefined);
                     yield* Deferred.await(allowRegistration);
                   }
@@ -2414,6 +2450,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         enableAgentDeviceAccess: { value: false, locked: true },
       },
     };
+
+    it.effect("does not turn a locked agent MCP server back on", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const rejected = yield* service
+          .updateSettings({
+            setAgentMcpServerDisabled: { server: "figma", disabled: false },
+          })
+          .pipe(Effect.flip);
+        assert.equal(rejected.managedSetting, "disabledAgentMcpServers");
+        assert.deepEqual((yield* service.getSettings).disabledAgentMcpServers, ["figma"]);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            ...policy,
+            settings: { disabledAgentMcpServers: { value: ["figma"], locked: true } },
+          }),
+        ),
+      ),
+    );
 
     it.effect("uses policy defaults until the user picks something else", () =>
       Effect.gen(function* () {

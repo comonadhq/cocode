@@ -1,13 +1,19 @@
 import {
   ANOTHER_ADDRESS,
   type LinkableMachine,
+  type LinkPairing,
   linkDestination,
+  linkPairingNotice,
 } from "@cocode/client-runtime/link-request";
+import { CloudOffIcon } from "lucide-react";
 import { useId } from "react";
 
+import { environmentCatalog } from "~/connection/catalog";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 export function LinkAddressWarning({ address }: { readonly address: string }) {
@@ -20,6 +26,60 @@ export function LinkAddressWarning({ address }: { readonly address: string }) {
         <span className="block break-all">{linkDestination(address)}</span>
       </AlertDescription>
     </Alert>
+  );
+}
+
+export function LinkPairingWait({
+  machine,
+  pairing,
+  disabled,
+  onUseCode,
+}: {
+  readonly machine: LinkableMachine;
+  readonly pairing: Extract<LinkPairing, { kind: "checking" | "unavailable" }>;
+  readonly disabled: boolean;
+  readonly onUseCode?: () => void;
+}) {
+  const retryNow = useAtomCommand(environmentCatalog.retryNow);
+  const setEnabled = useAtomCommand(environmentCatalog.setEnabled);
+  const notice = linkPairingNotice(pairing, machine);
+  const disabledTarget = pairing.kind === "unavailable" && pairing.reason === "disabled";
+  const reconnect = () =>
+    machine.saved?.enabled === false
+      ? setEnabled({ environmentId: machine.environmentId, enabled: true })
+      : retryNow(machine.environmentId);
+  return (
+    <div className="space-y-1.5">
+      <Alert variant={pairing.kind === "unavailable" ? "warning" : "default"} role="status">
+        {pairing.kind === "unavailable" ? <CloudOffIcon aria-hidden /> : null}
+        <AlertTitle>{notice.title}</AlertTitle>
+        {notice.detail === null ? null : <AlertDescription>{notice.detail}</AlertDescription>}
+        {notice.reconnect ? (
+          <AlertAction>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => void reconnect()}
+            >
+              {disabledTarget ? "Turn on" : "Reconnect"}
+            </Button>
+          </AlertAction>
+        ) : null}
+      </Alert>
+      {onUseCode === undefined ? null : (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          disabled={disabled}
+          onClick={onUseCode}
+        >
+          Use a pairing code instead
+        </Button>
+      )}
+    </div>
   );
 }
 

@@ -13,12 +13,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Result from "effect/Result";
 import * as Layer from "effect/Layer";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { decideGuestShareCommand, GUEST_FAILURE } from "./GuestShareDecider.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -151,6 +153,49 @@ it.effect("redeems a guest link once and sends each guest message once, with its
     assert.isTrue(Exit.isFailure(yield* Effect.exit(sendGuestMessage(orchestrator, "send-2"))));
     assert.lengthOf((yield* projections.getThreadProjection(threadId)).runs, 1);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:sync-tear-guests] rejects stale guest links on archived and deleted threads",
+  () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const thread = yield* projections.getThread(threadId);
+      const share = thread.guestShare;
+      if (!share) return yield* Effect.die("Missing test share");
+      for (const stopped of [{ archivedAt: now }, { deletedAt: now }]) {
+        const inactive = { ...thread, ...stopped };
+        const redeem = decideGuestShareCommand({
+          now,
+          thread: inactive,
+          command: {
+            type: "thread.guest-share.redeem",
+            commandId: CommandId.make("stale-redeem"),
+            threadId,
+            shareId,
+            guestName: "Sam",
+          },
+        });
+        const submit = decideGuestShareCommand({
+          now,
+          thread: { ...inactive, guestShare: { ...share, guestName: "Sam" } },
+          command: {
+            type: "thread.guest-message.submit",
+            commandId: CommandId.make("stale-submit"),
+            threadId,
+            shareId,
+            guestMessageId,
+            text: "Hello",
+          },
+        });
+        assert.deepStrictEqual(
+          [redeem, submit],
+          [Result.fail(GUEST_FAILURE.inactive), Result.fail(GUEST_FAILURE.inactive)],
+        );
+      }
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("rejects guest messages until the link is redeemed and after archive", () =>

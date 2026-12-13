@@ -10,11 +10,17 @@ import { Platform, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../state/environments";
 import { voiceSpeechBenchmarksAtom } from "../voice-input/voiceDestination";
 import { PullRequestSearchSheet } from "../pull-requests/PullRequestSearchSheet";
-import { useVoiceModels, VoiceModelRow } from "./VoiceModelSection";
+import {
+  deviceSpeechLanguage,
+  languageLabel,
+  useVoiceModels,
+  VoiceModelRow,
+} from "./VoiceModelSection";
 
 export function SettingsVoiceModelsRouteScreen({
   route,
@@ -32,7 +38,8 @@ export function SettingsVoiceModelsRouteScreen({
       )?.models ?? []
     ).map((model) => [model.id, model.benchmark]),
   );
-  const language = new Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0]!.toLowerCase();
+  const locale = useFormattingLocale();
+  const language = deviceSpeechLanguage();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const models = voice.models
@@ -40,10 +47,17 @@ export function SettingsVoiceModelsRouteScreen({
       const benchmark = benchmarks.get(model.id);
       return benchmark ? { ...model, benchmark } : model;
     })
-    .filter((model) =>
-      `${model.name} ${model.description} ${model.languages.join(" ")}`
-        .toLowerCase()
-        .includes(needle),
+    .filter(
+      (model) =>
+        !needle ||
+        [
+          model.name,
+          model.description,
+          ...model.languages.flatMap((code) => [code, languageLabel(code, locale)]),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle),
     );
   return (
     <PullRequestSearchSheet
@@ -90,6 +104,14 @@ export function SettingsVoiceModelsRouteScreen({
           ListEmptyComponent={
             voice.loading ? (
               <AppActivityIndicator className="my-8" />
+            ) : voice.failed && voice.models.length === 0 ? (
+              <EmptyState
+                title="Couldn’t load transcription models"
+                detail={`${label} didn’t return its model list.`}
+                actionLabel="Try again"
+                onAction={voice.retry}
+                variant="plain"
+              />
             ) : (
               <EmptyState
                 title={needle ? "No models match" : "No transcription models"}

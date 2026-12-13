@@ -34,7 +34,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { expandedImageKey } from "./ExpandedImagePreview";
-import { registerThreadOverlay } from "./threadOverlayRetention";
+import { registerChatOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@cocode/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -200,6 +200,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   if (!item) return null;
   const isVideo = item.type === "video";
   const editTarget = editing && !isVideo ? item.edit : undefined;
+  const imageSrc = failedImageSrc === item.src ? null : item.src;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
       <OpenMediaLink originalUrl={item.originalUrl} />
@@ -295,7 +296,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   className="h-[min(var(--media-height),40rem)] w-[min(var(--media-width),42rem)] transition-opacity duration-140 ease-out starting:opacity-0 rounded-lg border border-border/70 bg-background p-4 text-xs leading-5 shadow-2xl motion-reduce:transition-none"
                 />
               ) : null
-            ) : item.src === null || failedImageSrc === item.src ? (
+            ) : imageSrc === null ? (
               <ExpandedMediaFailure>
                 <p>
                   {openOriginalLink
@@ -308,10 +309,14 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               <ZoomableImage
                 ref={zoomableImageRef}
                 key={`${index}:${item.src}`}
-                src={item.src}
+                src={imageSrc}
                 name={item.name}
                 mimeType={itemMimeType(item)}
-                onError={() => setFailedImageSrc(item.src)}
+                onError={() => {
+                  setFailedImageSrc(imageSrc);
+                  setEditing(false);
+                  setEditStatus({ dirty: false, saving: false });
+                }}
                 overlay={
                   editTarget ? (
                     <ImageAnnotationOverlay
@@ -364,7 +369,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                       ref={editButtonRef}
                       aria-label="Draw on image"
                       aria-pressed={editing}
-                      disabled={showingAccessibilityDetails || editStatus.saving}
+                      disabled={
+                        showingAccessibilityDetails || imageSrc === null || editStatus.saving
+                      }
                       onClick={() => (editing ? cancelEdit() : setEditing(true))}
                       size="icon-micro"
                       variant={editing ? "default" : "overlay"}
@@ -433,9 +440,9 @@ function closeExpandedImagePreview(): void {
 }
 
 // Leaving the thread's route (or the chat view) drops its preview.
-registerThreadOverlay((threadKey) => {
+registerChatOverlay((shown) => {
   const current = appAtomRegistry.get(expandedImagePreviewAtom);
-  if (current !== null && current.threadKey !== threadKey) closeExpandedImagePreview();
+  if (current !== null && !shown(current.threadKey)) closeExpandedImagePreview();
 });
 
 export function ExpandedImageDialogHost({ threadKey }: { readonly threadKey: string }) {

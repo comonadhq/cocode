@@ -15,6 +15,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../state/environments";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
@@ -70,6 +71,14 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   const openLinkedRead = useOpenLinkedThreadRead();
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const canMove = useCanMoveThreads(thread.environmentId);
+  const canCancel = useAtomValue(
+    threadHandoffEnvironment.cancel.permissionAtom(thread.environmentId),
+  );
+  const supportsDismiss = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      configs.get(thread.environmentId)?.environment.capabilities.threadHandoffDismiss === true,
+  );
   // Adopting is local to this machine, so it does not need linked environments switched on.
   const canAdopt = useAtomValue(
     threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
@@ -81,7 +90,8 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   if (handoff === null && threadAwaitsAdoption(thread)) {
     return <AdoptMovedThread thread={thread} canAdopt={canAdopt} />;
   }
-  if (handoff === null || (handoff.state === "failed" && dismissed === handoff.handoffId)) {
+  const dismissalKey = JSON.stringify([thread.environmentId, thread.id, handoff?.handoffId]);
+  if (handoff === null || (handoff.state === "failed" && dismissed === dismissalKey)) {
     return null;
   }
   const machine = handoff.label;
@@ -176,7 +186,15 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
             label={gt("Dismiss")}
             size="compact"
             tone="text"
-            onPress={() => setDismissed(handoff.handoffId)}
+            onPress={() => {
+              setDismissed(dismissalKey);
+              if (supportsDismiss && canCancel) {
+                void cancel({
+                  environmentId: thread.environmentId,
+                  input: { threadId: thread.id, handoffId: handoff.handoffId },
+                });
+              }
+            }}
           />
         </View>
       ) : null}

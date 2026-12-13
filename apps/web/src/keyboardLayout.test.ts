@@ -13,8 +13,8 @@ function pendingLayout() {
   return { promise, resolve };
 }
 
-it.each([false])(
-  "records Option symbols and refreshes the current layout (keyboard events: %s)",
+it.each([false, true])(
+  "[control:sync-fix-51761-focus] records Option symbols and refreshes the current layout (keyboard events: %s)",
   async (supportsEvents) => {
     let layout = Promise.resolve(new Map([["KeyQ", "a"]]));
     const keyboard = Object.assign(supportsEvents ? new EventTarget() : {}, {
@@ -47,7 +47,14 @@ it.each([false])(
     focusTarget.dispatchEvent(new Event("focus"));
     assert.strictEqual(getKeyboardLayoutMap()?.get("KeyQ"), "q");
     await layout.catch(() => undefined);
-    assert.strictEqual(getKeyboardLayoutMap(), undefined);
+    assert.strictEqual(getKeyboardLayoutMap()?.get("KeyQ"), "q");
+    if (keyboard instanceof EventTarget) {
+      layout = Promise.reject(new Error("Layout unavailable"));
+      keyboard.dispatchEvent(new Event("layoutchange"));
+      assert.strictEqual(getKeyboardLayoutMap(), undefined);
+      await layout.catch(() => undefined);
+      assert.strictEqual(getKeyboardLayoutMap(), undefined);
+    }
     layout = Promise.resolve(new Map([["KeyQ", "a"]]));
     stop();
     focusTarget.dispatchEvent(new Event("focus"));

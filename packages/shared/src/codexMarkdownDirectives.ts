@@ -1,4 +1,4 @@
-import { directiveFromMarkdown } from "mdast-util-directive";
+import { directiveFromMarkdown, type TextDirective } from "mdast-util-directive";
 import { directive } from "micromark-extension-directive";
 import {
   markdownLineEnding,
@@ -7,7 +7,8 @@ import {
 } from "micromark-util-character";
 import type { Construct, Extension, Tokenizer } from "micromark-util-types";
 import remarkParse from "remark-parse";
-import { unified, type Processor } from "unified";
+import type { Root, RootData } from "mdast";
+import { unified, type Processor, type Transformer } from "unified";
 
 import {
   codexArtifactTemplatePresentationLabel,
@@ -23,9 +24,10 @@ const CODEX_FILE_CITATION_NAME = "codex-file-citation";
 const CODEX_FOLLOW_UP_NAME = "codex-followup";
 const CODEX_ARTIFACT_TEMPLATE_NAME = "artifact-template";
 
-interface MarkdownPosition {
-  readonly start: { readonly offset?: number };
-  readonly end: { readonly offset?: number };
+interface DirectiveData extends RootData {
+  codexArtifactTemplate?: CodexArtifactTemplate;
+  codexFileCitationMarkdown?: string;
+  codexFollowUp?: true;
 }
 
 interface MarkdownAstNode {
@@ -33,20 +35,10 @@ interface MarkdownAstNode {
   name?: string;
   value?: string;
   url?: string;
-  attributes?: Readonly<Record<string, string | null>>;
-  position?: MarkdownPosition;
-  data?: {
-    codexArtifactTemplate?: CodexArtifactTemplate;
-    codexFileCitationMarkdown?: string;
-    codexFollowUp?: true;
-    hName?: string;
-    hProperties?: Record<string, unknown>;
-  };
+  attributes?: TextDirective["attributes"];
+  position?: Root["position"];
+  data?: DirectiveData | undefined;
   children?: MarkdownAstNode[];
-}
-
-interface MarkdownFile {
-  readonly value: unknown;
 }
 
 export type CodexArtifactTemplateMarkdownSegment =
@@ -257,27 +249,21 @@ function transformCodexDirectives(node: MarkdownAstNode, source: string, insideL
   }
 }
 
-function attachCodexDirectives(this: Processor) {
+function attachCodexDirectives(this: Processor): Transformer<Root> {
   const data = this.data();
   const micromarkExtensions = data.micromarkExtensions ?? (data.micromarkExtensions = []);
   const fromMarkdownExtensions = data.fromMarkdownExtensions ?? (data.fromMarkdownExtensions = []);
   micromarkExtensions.push(CODEX_DIRECTIVE_SYNTAX);
   fromMarkdownExtensions.push(CODEX_DIRECTIVE_FROM_MARKDOWN);
 
-  return (tree: unknown, file: MarkdownFile) => {
-    transformCodexDirectives(tree as MarkdownAstNode, String(file.value));
+  return (tree, file) => {
+    transformCodexDirectives(tree, String(file.value).replace(/^\uFEFF/, ""));
   };
 }
 
 export const remarkCodexDirectives = attachCodexDirectives;
 
 const directiveParser = unified().use(remarkParse).use(remarkCodexDirectives).freeze();
-
-function parseCodexMarkdown(markdown: string): MarkdownAstNode {
-  return directiveParser.runSync(directiveParser.parse(markdown), {
-    value: markdown,
-  }) as MarkdownAstNode;
-}
 
 interface DirectiveMatch {
   readonly start: number;
@@ -287,10 +273,16 @@ interface DirectiveMatch {
   readonly labelRange?: readonly [start: number, end: number];
 }
 
-function collectDirectiveMatches(node: MarkdownAstNode, matches: DirectiveMatch[]): void {
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  if (start !== undefined && end !== undefined) {
+function collectDirectiveMatches(
+  node: MarkdownAstNode,
+  matches: DirectiveMatch[],
+  prefixLength: number,
+): void {
+  const first = node.position?.start.offset;
+  const last = node.position?.end.offset;
+  if (first !== undefined && last !== undefined) {
+    const start = first + prefixLength;
+    const end = last + prefixLength;
     if (node.data?.codexFileCitationMarkdown !== undefined) {
       matches.push({ start, end, markdown: node.data.codexFileCitationMarkdown });
       return;
@@ -302,19 +294,30 @@ function collectDirectiveMatches(node: MarkdownAstNode, matches: DirectiveMatch[
     const labelStart = node.children?.[0]?.position?.start.offset;
     const labelEnd = node.children?.at(-1)?.position?.end.offset;
     if (node.data?.codexFollowUp && labelStart !== undefined && labelEnd !== undefined) {
-      matches.push({ start, end, labelRange: [labelStart, labelEnd] });
+      matches.push({
+        start,
+        end,
+        labelRange: [labelStart + prefixLength, labelEnd + prefixLength],
+      });
       return;
     }
   }
-  for (const child of node.children ?? []) collectDirectiveMatches(child, matches);
+  for (const child of node.children ?? []) collectDirectiveMatches(child, matches, prefixLength);
+}
+
+function directiveMatches(markdown: string, parser = directiveParser) {
+  const matches: DirectiveMatch[] = [];
+  const tree = parser.runSync(parser.parse(markdown), { value: markdown });
+  collectDirectiveMatches(tree, matches, markdown.startsWith("\uFEFF") ? 1 : 0);
+  return matches;
 }
 
 function renderDirectiveMatches(
   markdown: string,
   replacementFor: (match: DirectiveMatch) => string | undefined,
+  parser = directiveParser,
 ): string {
-  const matches: DirectiveMatch[] = [];
-  collectDirectiveMatches(parseCodexMarkdown(markdown), matches);
+  const matches = directiveMatches(markdown, parser);
   let rendered = markdown;
   for (const match of matches.sort((left, right) => right.start - left.start)) {
     const replacement = match.labelRange
@@ -327,7 +330,10 @@ function renderDirectiveMatches(
   return rendered;
 }
 
-export function renderCodexInlineDirectivesAsMarkdown(markdown: string): string {
+export function renderCodexInlineDirectivesAsMarkdown(
+  markdown: string,
+  parser = directiveParser,
+): string {
   if (
     !markdown.includes(`:${CODEX_FILE_CITATION_NAME}`) &&
     !markdown.includes(`:${CODEX_FOLLOW_UP_NAME}`)
@@ -335,7 +341,7 @@ export function renderCodexInlineDirectivesAsMarkdown(markdown: string): string 
     return markdown;
   }
 
-  return renderDirectiveMatches(markdown, (match) => match.markdown);
+  return renderDirectiveMatches(markdown, (match) => match.markdown, parser);
 }
 
 export function renderCodexDirectivesForCopy(markdown: string): string {
@@ -361,9 +367,7 @@ export function splitCodexArtifactTemplateMarkdown(
     return [{ kind: "markdown", markdown, sourceOffset: 0 }];
   }
 
-  const matches: DirectiveMatch[] = [];
-  collectDirectiveMatches(parseCodexMarkdown(markdown), matches);
-  const templates = matches
+  const templates = directiveMatches(markdown)
     .filter(
       (match): match is DirectiveMatch & { readonly template: CodexArtifactTemplate } =>
         match.template !== undefined,

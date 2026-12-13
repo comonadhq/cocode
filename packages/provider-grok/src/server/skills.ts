@@ -14,15 +14,19 @@ import { grokProbeEnvironment } from "./probeEnvironment.ts";
 
 const GROK_SKILLS_PROBE_TIMEOUT_MS = 4_000;
 // The composer's chip rule, anchored to the message start, so `$25` never names a skill.
-const LEADING_SKILL_MENTION = new RegExp(`^\\s*${SKILL_MENTION_PATTERN.source}`, "u");
+const LEADING_SKILL_MENTION = new RegExp(
+  `^(?=\\p{Sc})${SKILL_MENTION_PATTERN.source}(?=\\s|$)`,
+  "u",
+);
 
 /** A message opening with a mention, such as `deploy` and ` ship it` for `$deploy ship it`. */
 export function leadingGrokSkillMention(
   text: string,
 ): { readonly name: string; readonly rest: string } | undefined {
-  const match = LEADING_SKILL_MENTION.exec(text);
+  const command = text.trimStart();
+  const match = LEADING_SKILL_MENTION.exec(command);
   if (match?.[2] === undefined) return undefined;
-  return { name: match[2], rest: text.slice(match[0].length) };
+  return { name: match[2], rest: command.slice(match[0].length) };
 }
 
 class GrokSkillsProbeError extends Schema.TaggedError<GrokSkillsProbeError>()(

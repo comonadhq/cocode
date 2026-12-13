@@ -1,3 +1,4 @@
+import { QuoteIcon } from "lucide-react";
 import type {
   AnnotationSide,
   CodeViewDiffItem,
@@ -10,10 +11,12 @@ import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@cocode/contracts";
 import { useState, type ReactNode, type Ref } from "react";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
   buildDiffReviewComment,
+  relocateDiffReviewComment,
   restoreDiffReviewCommentRange,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
@@ -41,6 +44,18 @@ const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
 
 function annotationSide(range: SelectedLineRange): AnnotationSide {
   return (range.endSide ?? range.side) === "deletions" ? "deletions" : "additions";
+}
+
+function draftAnnotation(comment: ReviewCommentContext): DiffCommentLineAnnotation | null {
+  const range = comment.selection;
+  if (!range) return null;
+  return {
+    side: annotationSide(range),
+    lineNumber: range.end,
+    metadata: {
+      entries: [{ id: comment.id, kind: "draft", range, rangeLabel: comment.rangeLabel, text: "" }],
+    },
+  };
 }
 
 function appendAnnotationEntry(
@@ -87,7 +102,9 @@ interface AnnotatableCodeViewProps {
   sectionId: string;
   sectionTitle: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
-  options: StyledDiffCodeViewOptions<DiffCommentAnnotationGroup>;
+  options: Omit<StyledDiffCodeViewOptions<DiffCommentAnnotationGroup>, "onPostRender"> & {
+    onPostRender?: () => void;
+  };
   viewerRef?: Ref<AnnotatableCodeViewHandle>;
   onScroll?: CodeViewProps<DiffCommentAnnotationGroup, undefined>["onScroll"];
   className?: string;
@@ -145,7 +162,8 @@ export function AnnotatableCodeView({
     fileKey: string;
     filePath: string;
     previousFilePath: string;
-    annotation: DiffCommentLineAnnotation;
+    fileVersion: number;
+    comment: ReviewCommentContext;
   } | null>(null);
   const [draftText, setDraftText] = useState("");
 
@@ -164,6 +182,16 @@ export function AnnotatableCodeView({
     setDraftText("");
     setSelectedLines(null);
   }
+  const draftFile = draft ? filesByKey.get(draft.fileKey) : undefined;
+  if (draft && draftFile && draftFile.fileVersion !== draft.fileVersion) {
+    const moved = relocateDiffReviewComment(draftFile.fileDiff, draft.comment);
+    setDraft({ ...draft, fileVersion: draftFile.fileVersion, comment: moved ?? draft.comment });
+    if (moved?.selection && selectedLines?.id === draft.fileKey) {
+      setSelectedLines({ id: draft.fileKey, range: moved.selection });
+    }
+  }
+  const movedComments = new Map<string, ReviewCommentContext>();
+  const draftEntry = draft ? draftAnnotation(draft.comment) : null;
   const items: CodeViewDiffItem<DiffCommentAnnotationGroup>[] = files.map(
     ({ fileDiff, filePath, fileKey, fileVersion, collapsed }) => {
       const persisted = reviewComments
@@ -171,23 +199,31 @@ export function AnnotatableCodeView({
           (comment) =>
             comment.sectionId === sectionId &&
             comment.filePath === filePath &&
-            (comment.fenceLanguage ?? "diff") === "diff",
+            (comment.fenceLanguage ?? "diff") === "diff" &&
+            comment.text.trim().length > 0,
         )
         .reduce<DiffCommentLineAnnotation[]>((annotations, comment) => {
-          const range = restoreDiffReviewCommentRange(fileDiff, comment);
+          const moved = relocateDiffReviewComment(fileDiff, comment);
+          if (moved && (moved.diff !== comment.diff || moved.startIndex !== comment.startIndex)) {
+            movedComments.set(comment.id, { ...comment, ...moved });
+          }
+          const range =
+            moved?.selection ??
+            comment.selection ??
+            restoreDiffReviewCommentRange(fileDiff, comment);
           if (!range) return annotations;
           return appendAnnotationEntry(annotations, range, {
             id: comment.id,
             kind: "comment",
             range,
-            rangeLabel: comment.rangeLabel,
+            rangeLabel: moved?.rangeLabel ?? comment.rangeLabel,
             text: comment.text,
           });
         }, []);
       const imagePath = imagePreviewPath?.(fileDiff) ?? null;
       const annotations = [
         ...persisted,
-        ...(draft?.fileKey === fileKey ? [draft.annotation] : []),
+        ...(draftEntry && draft?.fileKey === fileKey ? [draftEntry] : []),
         ...(imagePath === null
           ? []
           : [{ side: "additions" as const, lineNumber: 0, metadata: { entries: [], imagePath } }]),
@@ -211,9 +247,20 @@ export function AnnotatableCodeView({
     },
   );
 
+  const onPostRender = useStableCallback(() => {
+    options.onPostRender?.();
+    if (movedComments.size === 0) return;
+    const store = useComposerDraftStore.getState();
+    if (store.getComposerDraft(composerDraftTarget)?.reviewComments !== reviewComments) return;
+    store.setReviewComments(
+      composerDraftTarget,
+      reviewComments.map((comment) => movedComments.get(comment.id) ?? comment),
+    );
+  });
+
   const removeEntry = (entryId: string) => {
     setSelectedLines(null);
-    if (draft?.annotation.metadata.entries.some((entry) => entry.id === entryId)) {
+    if (draft?.comment.id === entryId) {
       setDraft(null);
       setDraftText("");
     } else {
@@ -222,19 +269,8 @@ export function AnnotatableCodeView({
   };
 
   const submitEntry = (entryId: string, text: string) => {
-    const entry = draft?.annotation.metadata.entries.find((candidate) => candidate.id === entryId);
-    const file = draft ? filesByKey.get(draft.fileKey) : undefined;
-    if (!entry || !file) return;
-    const comment = buildDiffReviewComment({
-      id: entry.id,
-      sectionId,
-      sectionTitle,
-      filePath: file.filePath,
-      fileDiff: file.fileDiff,
-      range: entry.range,
-      text,
-    });
-    if (comment) addReviewComment(composerDraftTarget, comment);
+    if (draft?.comment.id !== entryId) return;
+    addReviewComment(composerDraftTarget, { ...draft.comment, text: text.trim() });
     setSelectedLines(null);
     setDraft(null);
     setDraftText("");
@@ -243,7 +279,8 @@ export function AnnotatableCodeView({
   const beginComment = (range: SelectedLineRange | null, context: DiffSelectionContext) => {
     if (!range) return;
     const item = context.item;
-    if (item.type !== "diff") return;
+    const file = filesByKey.get(item.id);
+    if (item.type !== "diff" || !file) return;
     const id = nextFileCommentId();
     const filePath = resolveFileDiffPath(item.fileDiff);
     const comment = buildDiffReviewComment({
@@ -256,21 +293,13 @@ export function AnnotatableCodeView({
       text: "",
     });
     if (!comment) return;
-    const selection = comment.selection ?? range;
     setDraftText("");
     setDraft({
       fileKey: item.id,
       filePath,
       previousFilePath: resolveFileDiffPreviousPath(item.fileDiff),
-      annotation: {
-        side: annotationSide(selection),
-        lineNumber: selection.end,
-        metadata: {
-          entries: [
-            { id, kind: "draft", range: selection, rangeLabel: comment.rangeLabel, text: "" },
-          ],
-        },
-      },
+      fileVersion: file.fileVersion,
+      comment,
     });
   };
 
@@ -293,6 +322,7 @@ export function AnnotatableCodeView({
       onSelectedLinesChange={setSelectedLines}
       options={{
         ...options,
+        onPostRender,
         enableGutterUtility: draft === null,
         enableLineSelection: draft === null,
         onGutterUtilityClick: beginComment,
@@ -334,6 +364,16 @@ export function AnnotatableCodeView({
                 onCancel={() => removeEntry(entry.id)}
                 onComment={(text) => submitEntry(entry.id, text)}
                 onDelete={() => removeEntry(entry.id)}
+                {...(entry.kind === "draft"
+                  ? {
+                      secondaryAction: {
+                        label: "Quote",
+                        icon: <QuoteIcon className="size-3" aria-hidden="true" />,
+                        allowEmpty: true,
+                        onAction: (text: string) => submitEntry(entry.id, text),
+                      },
+                    }
+                  : {})}
               />
             ))}
           </div>

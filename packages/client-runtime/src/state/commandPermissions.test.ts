@@ -70,6 +70,61 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
+  it.effect(
+    "[control:sync-fix-51141-mcp-permissions] requires both grants to silence a sign-in notice on its destination",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const update = createCommandPermissions(runtime, WS_METHODS.serverUpdateSettings);
+        const input = {
+          patch: { setMcpSignInNoticeDismissed: { server: "logs", dismissed: true } },
+        };
+        const both = [AuthSettingsWriteScope, AuthProvidersManageScope];
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes: both, permissions: both }),
+        );
+        expect(registry.get(update.permissionAtom(env, input))).toBe(true);
+        yield* update.authorize(registry, env, input);
+        for (const scope of both) {
+          registry.set(
+            sessions(other),
+            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+          );
+          expect(registry.get(update.permissionAtom(other, input))).toBe(false);
+          expect((yield* update.authorize(registry, other, input).pipe(Effect.flip))._tag).toBe(
+            "EnvironmentAuthorizationError",
+          );
+        }
+      }),
+  );
+  it.effect("switches agent MCP servers only with both grants on the destination", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const update = createCommandPermissions(runtime, WS_METHODS.serverUpdateSettings);
+      const input = { patch: { setAgentMcpServerDisabled: { server: "notes", disabled: true } } };
+      const both = [AuthSettingsWriteScope, AuthProvidersManageScope];
+      registry.set(
+        sessions(env),
+        AsyncResult.success({ ...grant(false), scopes: both, permissions: both }),
+      );
+      expect(registry.get(update.permissionAtom(env, input))).toBe(true);
+      yield* update.authorize(registry, env, input);
+      registry.set(sessions(other), AsyncResult.success(grant(false)));
+      expect(registry.get(update.permissionAtom(other, input))).toBe(false);
+      for (const scope of both) {
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+        );
+        expect(registry.get(update.permissionAtom(env, input))).toBe(false);
+        expect((yield* update.authorize(registry, env, input).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+      }
+    }),
+  );
+
   it.effect("requires the destination read grant to refresh providers", () =>
     Effect.gen(function* () {
       const registry = yield* setup;
@@ -143,6 +198,14 @@ describe("command permissions", () => {
     { method: WS_METHODS.serverRunStorageCleanup, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
+    { method: WS_METHODS.providerInstallStart, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerInstallCancel, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerInstallRemove, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerAuthStart, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerAuthComplete, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerAuthRespond, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerAuthCancel, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.providerAuthLogout, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInComplete, scope: AuthProvidersManageScope },
     { method: WS_METHODS.mcpGatewaySignInStart, scope: AuthProvidersManageScope },

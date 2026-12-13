@@ -22,6 +22,7 @@ import {
   shouldRenderMarkdownImageAsFileLink,
 } from "./markdownLinks.ts";
 import { mediaKindFromPath } from "./mediaPreview.ts";
+import { fileBasename } from "./path.ts";
 import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -42,6 +43,7 @@ import {
   CHAT_MARKDOWN_REMARK_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
+  chatDirectiveParser,
   chatMarkdownImageSource,
   decodeMarkdownLinkEscapes,
   type ChatMarkdownImageProperties,
@@ -102,7 +104,9 @@ interface TextTree {
   readonly value?: string;
   readonly properties?: ChatMarkdownImageProperties & {
     readonly id?: unknown;
+    readonly className?: unknown;
     readonly href?: unknown;
+    readonly alt?: unknown;
     readonly dataInlineCode?: unknown;
   };
   readonly children?: ReadonlyArray<TextTree>;
@@ -138,9 +142,9 @@ function markdownThreadFindText(
     : processor;
   const tree = renderer.runSync(renderer.parse(markdown), markdown);
   const paths = [
-    ...extractMarkdownLinkHrefs(renderCodexInlineDirectivesAsMarkdown(markdown)).map((href) =>
-      encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), true),
-    ),
+    ...extractMarkdownLinkHrefs(
+      renderCodexInlineDirectivesAsMarkdown(markdown, chatDirectiveParser),
+    ).map((href) => encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), true)),
     ...extractInlineCodeSpans(markdown).flatMap((span) => inlineCodeFilePathCandidate(span) ?? []),
   ].flatMap((href) => {
     const resolved = resolveMarkdownFileLink(href, cwd);
@@ -213,12 +217,16 @@ function markdownThreadFindText(
       }
       const resolved = candidate ? resolveMarkdownFileLink(candidate, cwd) : null;
       if (candidate && resolved) {
-        const label = labelText(node);
-        if (node.tagName === "a" && !isMarkdownFileLinkLabel(label, candidate)) text += `${label} `;
-        text += fileLinkLabel(resolved.position, parentSuffixes);
+        if (node.tagName === "a" && !isMarkdownFileLinkLabel(labelText(node), candidate)) {
+          node.children?.forEach((child) => visit(child, inPre, false, true, rawBreak));
+        } else if (node.tagName === "img" && inAnchor) {
+          text += String(node.properties?.alt ?? "") || fileBasename(resolved.position.path);
+        } else text += fileLinkLabel(resolved.position, parentSuffixes);
         return;
       }
     }
+    const classes = node.properties?.className;
+    if (Array.isArray(classes) && classes.includes("sr-only")) return;
     const template = artifactTemplateFromHastProperties(node.properties);
     if (template) {
       flush();
@@ -251,14 +259,22 @@ function markdownThreadFindText(
     const renderSkills =
       node.tagName === "code" || node.tagName === "a"
         ? false
-        : inlineSkills || node.tagName === "p" || node.tagName === "li";
+        : inlineSkills ||
+          node.tagName === "p" ||
+          node.tagName === "li" ||
+          node.tagName === "th" ||
+          node.tagName === "td";
     // Footnote and recovered over-indented <li> nodes skip direct-child breakLines in wordsHast.ts.
     const isLi =
       userMessage &&
       node.tagName === "li" &&
       !recoveredListItems.has(node) &&
       !String(node.properties?.id ?? "").startsWith("user-content-fn-");
-    const childBreak = userMessage && node.tagName === "p" ? "p" : rawBreak && !block ? "p" : false;
+    const childBreak =
+      (userMessage && (node.tagName === "p" || node.tagName === "h1" || node.tagName === "h2")) ||
+      (rawBreak && !block)
+        ? "p"
+        : false;
     node.children?.forEach((child, i, children) => {
       const [prev, next] = [children[i - 1], children[i + 1]];
       if (isLi && child.type === "text" && child.value === "\n" && isInline(prev) && isInline(next))

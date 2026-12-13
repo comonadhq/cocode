@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
@@ -9,7 +10,7 @@ import {
   ThreadId,
   type ServerProvider,
 } from "@cocode/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@cocode/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@cocode/contracts/settings";
 import { createModelSelection } from "@cocode/shared/model";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -81,6 +82,8 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  settings?: UnifiedSettings;
+  providers?: ReadonlyArray<ServerProvider>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
 }) {
   const { onProviderModelSelectStable } = useComposerSelection({
@@ -90,8 +93,8 @@ function Picker(props: {
     activeThread: props.thread,
     activeRuntime: props.runtime,
     activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
-    settings: DEFAULT_UNIFIED_SETTINGS,
-    providerStatuses: providers,
+    settings: props.settings ?? DEFAULT_UNIFIED_SETTINGS,
+    providerStatuses: props.providers ?? providers,
     lockedProvider: null,
     supportsProviderSwitchingViaHandoff: true,
     multipleModelSelections: null,
@@ -105,7 +108,12 @@ function Picker(props: {
   return (
     <button
       type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
+      onClick={() =>
+        onProviderModelSelectStable(
+          props.thread.modelSelection.instanceId,
+          props.model ?? stored.model,
+        )
+      }
     >
       Pick the model
     </button>
@@ -206,5 +214,47 @@ it("keeps a queued edit's model pick in its own draft", async () => {
     "auto-smart",
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
+  expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("[control:sync-fix-52773-picker] keeps a started thread's hidden model when its checked row is picked again", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const codex = ProviderInstanceId.make("codex");
+  const sol = createModelSelection(codex, "gpt-6.1-sol", [{ id: "effort", value: "xhigh" }]);
+  const thread = { ...cursorThread("thread-hidden-model"), modelSelection: sol, itemCount: 1 };
+  const codexProviders: ReadonlyArray<ServerProvider> = [
+    {
+      ...requirePresent(providers[0]),
+      instanceId: codex,
+      driver: ProviderDriverKind.make("codex"),
+      models: [
+        { slug: "gpt-6.1-sol", name: "Sol", isCustom: false, capabilities: {} },
+        { slug: "gpt-6-astra", name: "Astra", isCustom: false, isDefault: true, capabilities: {} },
+      ],
+    },
+  ];
+  const settings: UnifiedSettings = {
+    ...DEFAULT_UNIFIED_SETTINGS,
+    providerModelPreferences: { [codex]: { hiddenModels: ["gpt-6.1-sol"], modelOrder: [] } },
+  };
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker
+        thread={thread}
+        runtime={null}
+        model="gpt-6.1-sol"
+        settings={settings}
+        providers={codexProviders}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  const draft = useComposerDraftStore
+    .getState()
+    .getComposerDraft(scopeThreadRef(environmentId, thread.id));
+  expect(draft).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
 });

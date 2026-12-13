@@ -111,6 +111,8 @@ const browserTestProject = {
       "vite-plus/test/browser",
       "@base-ui/react/autocomplete",
       "@cocode/shared > css-tree",
+      "@cocode/shared > remark-math",
+      "@cocode/shared > micromark-util-decode-string",
       "@effect/vitest",
       "@pierre/diffs/ssr",
       "effect/testing",
@@ -376,6 +378,9 @@ export default defineConfig(({ command }) => {
     resolve: {
       tsconfigPaths: true,
       dedupe: ["react", "react-dom"],
+    },
+    oxc: {
+      target: ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"],
     },
     experimental: {
       bundledDev,

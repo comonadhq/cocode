@@ -1,3 +1,4 @@
+import { pullRequestMergeQueueLabel } from "@cocode/client-runtime/pull-request-checks";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
@@ -114,16 +115,19 @@ export function PullRequestMergeControls(props: {
           ? { label: "Closed", icon: PullRequestGlyph.closed, final: true }
           : pr.isDraft
             ? { label: "Draft", icon: PullRequestGlyph.draft }
-            : pr.mergeability === "conflicting"
-              ? { label: "Resolve conflicts to merge", icon: PullRequestGlyph.conflicting }
-              : pr.autoMergeEnabled
-                ? {
-                    label: `Auto-merge pending${pr.autoMergeMethod ? ` (${pr.autoMergeMethod})` : ""}`,
-                    icon: "clock",
-                  }
-                : checkingStack && !busy
-                  ? { label: "Checking stack…", icon: PullRequestGlyph.merged }
-                  : null;
+            : pr.mergeQueue
+              ? { label: pullRequestMergeQueueLabel(pr.mergeQueue), icon: "clock" }
+              : pr.mergeability === "conflicting"
+                ? { label: "Resolve conflicts to merge", icon: PullRequestGlyph.conflicting }
+                : pr.autoMergeEnabled
+                  ? {
+                      label: `Auto-merge pending${pr.autoMergeMethod ? ` (${pr.autoMergeMethod})` : ""}`,
+                      icon: "clock",
+                    }
+                  : checkingStack && !busy
+                    ? { label: "Checking stack…", icon: PullRequestGlyph.merged }
+                    : null;
+  const cancelLabel = pr.mergeQueue ? "Remove from queue" : "Disable auto-merge";
   const autoAction = pr.autoMergeEnabled ? "disable-auto-merge" : "enable-auto-merge";
   // A stack auto-merge request on this layer also covers the open layers below it.
   const stackAutoMerge =
@@ -155,14 +159,15 @@ export function PullRequestMergeControls(props: {
       input: {
         ...target.input,
         action,
-        // A merge lands the head on screen and refuses one that moved; a stack pins its other layers.
-        ...(action !== "disable-auto-merge" && shownHeadSha
-          ? { expectedHeadSha: shownHeadSha }
-          : {}),
-        // A cancel needs no pinned heads, so it keeps the stack scope even while the stack refreshes.
+        ...(action === "disable-auto-merge"
+          ? pr.mergeQueue
+            ? { expectedHeadSha: shownHeadSha, expectedMergeQueueEntryId: pr.mergeQueue.id }
+            : {}
+          : { expectedHeadSha: shownHeadSha }),
         ...(stack.stack &&
         ((action === "enable-auto-merge" && stackAutoMerge) ||
           (action === "disable-auto-merge" &&
+            !pr.mergeQueue &&
             stack.supportsStackActions &&
             pr.capabilities.stackAutoMerge === true))
           ? { stackNumber: stack.stack.number }
@@ -217,7 +222,7 @@ export function PullRequestMergeControls(props: {
           : `${pullRequestActionLabel("merge", terminology)}?`
         : action === "enable-auto-merge"
           ? "Enable auto-merge?"
-          : "Disable auto-merge?";
+          : `${cancelLabel}?`;
     const message =
       action === "merge" && scope
         ? `Merge ${scope.layers.map((layer) => `#${layer.number}`).join(" → ")} into ${stack.stack?.base} using ${method}. Layers above #${pr.number} stay open.`
@@ -226,7 +231,9 @@ export function PullRequestMergeControls(props: {
           : action === "enable-auto-merge"
             ? `Merge #${pr.number} using ${method} when its requirements are met. This may happen immediately.`
             : action === "disable-auto-merge"
-              ? `Stop the provider from automatically merging this ${terminology.singular}.`
+              ? pr.mergeQueue
+                ? `Remove #${pr.number} from the merge queue.`
+                : `Stop the provider from automatically merging this ${terminology.singular}.`
               : `Merge #${pr.number} into ${pr.baseBranch} using ${method}.`;
     Dialog.alert(title, message, [
       { text: "Cancel", style: "cancel" },
@@ -274,7 +281,7 @@ export function PullRequestMergeControls(props: {
                   ? [
                       {
                         id: autoAction,
-                        title: pr.autoMergeEnabled ? "Disable auto-merge" : "Enable auto-merge",
+                        title: pr.autoMergeEnabled ? cancelLabel : "Enable auto-merge",
                         image: "clock",
                       },
                     ]

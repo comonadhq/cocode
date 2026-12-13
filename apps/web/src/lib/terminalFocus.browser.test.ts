@@ -184,4 +184,36 @@ describe("thread focus restoration", () => {
 
     expect(document.activeElement).toBe(thread.composer);
   });
+
+  it("[control:sync-fix-49477] keeps composer focus when the drawer mounts late", () => {
+    using thread = mountThread("cancel-pending-focus");
+    using _leave = { [Symbol.dispose]: thread.enter() };
+    focusTerminal(thread.ref, "drawer");
+    thread.composer.focus();
+    using drawer = thread.mountTerminal("drawer");
+    expect(document.activeElement).toBe(thread.composer);
+    expect(document.activeElement).not.toBe(drawer.input);
+  });
+
+  it("[control:sync-fix-49477-key] cancels pending terminal focus when typing in the composer", () => {
+    using thread = mountThread("cancel-pending-key");
+    using _leave = { [Symbol.dispose]: thread.enter() };
+    thread.composer.focus();
+    focusTerminal(thread.ref, "drawer");
+    thread.composer.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    using drawer = thread.mountTerminal("drawer");
+    expect(document.activeElement).toBe(thread.composer);
+    expect(document.activeElement).not.toBe(drawer.input);
+  });
+
+  it("[control:sync-fix-49477-pointer] cancels pending terminal focus on a composer click", () => {
+    using thread = mountThread("cancel-pending-pointer");
+    using _leave = { [Symbol.dispose]: thread.enter() };
+    thread.composer.focus();
+    focusTerminal(thread.ref, "drawer");
+    thread.composer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    using drawer = thread.mountTerminal("drawer");
+    expect(document.activeElement).toBe(thread.composer);
+    expect(document.activeElement).not.toBe(drawer.input);
+  });
 });

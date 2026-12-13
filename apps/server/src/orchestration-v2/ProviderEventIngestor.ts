@@ -1,7 +1,9 @@
 import {
+  isOrchestrationV2WorkActive,
   NodeId,
   CommandId,
   OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
   OrchestrationV2StoredEvent,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2Run,
@@ -231,6 +233,16 @@ function compactUndefined<T extends Record<string, unknown>>(record: T): T {
 }
 
 const decodeDomainEvent = Schema.decodeUnknownEffect(OrchestrationV2DomainEvent);
+const sameProviderTurn = Schema.toEquivalence(OrchestrationV2ProviderTurn);
+
+const opensLiveTurnQuestion = (
+  event: ProviderAdapter.ProviderAdapterV2Event,
+): event is Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "runtime_request.updated" }> =>
+  event.type === "runtime_request.updated" &&
+  event.runtimeRequest.status === "pending" &&
+  event.runtimeRequest.kind === "user_input" &&
+  event.runtimeRequest.responseCapability.type === "live" &&
+  event.runtimeRequest.providerTurnId !== null;
 
 export const layer: Layer.Layer<
   ProviderEventIngestorV2,
@@ -290,6 +302,16 @@ export const layer: Layer.Layer<
         );
       });
 
+    const storedProviderTurn = Effect.fn("ProviderEventIngestor.storedProviderTurn")(
+      function* (threadId: ThreadId, providerTurnId: ProviderTurnId) {
+        const { providerTurns } = yield* projections.getThreadRecords(threadId, ["providerTurns"], {
+          providerTurnIds: [providerTurnId],
+        });
+        return providerTurns[0];
+      },
+      Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+    );
+
     const dismissNativeUserInputs = Effect.fn("ProviderEventIngestor.dismissNativeUserInputs")(
       function* (
         input: ProviderEventIngestInput,
@@ -341,45 +363,62 @@ export const layer: Layer.Layer<
     );
 
     /** Providers may reveal native subagent models late; lock full-row updates against concurrent thread commands. */
-    const syncSubagentThreadModel = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
+    const syncSubagentThread = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
       function* (input: ProviderEventIngestInput, subagent: OrchestrationV2Subagent) {
-        const { childThreadId, model } = subagent;
-        if (
-          subagent.origin !== "provider_native" ||
-          childThreadId === null ||
-          (model === null && subagent.modelSelection === undefined)
-        ) {
-          return [];
-        }
+        const { childThreadId, model, startedAt } = subagent;
+        if (subagent.origin !== "provider_native" || childThreadId === null) return [];
+        const active = startedAt !== null && isOrchestrationV2WorkActive(subagent.status);
+        if (!active && model === null && subagent.modelSelection === undefined) return [];
         const reportedSelection = ({ modelSelection }: { modelSelection: ModelSelection }) =>
           subagent.modelSelection ??
           (model === null || model === modelSelection.model
             ? modelSelection
             : { instanceId: modelSelection.instanceId, model });
-        const staleThread = projections.getThread(childThreadId).pipe(
-          Effect.map((thread) =>
-            modelSelectionsEqual(thread.modelSelection, reportedSelection(thread)) ? null : thread,
-          ),
-          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+        const changes = projections.findThread(childThreadId).pipe(
+          Effect.map((thread) => {
+            if (thread === null) return null;
+            const selection = reportedSelection(thread);
+            const updateModel = !modelSelectionsEqual(thread.modelSelection, selection);
+            const unsettle =
+              active &&
+              thread.settledOverride === "settled" &&
+              thread.settledAt !== null &&
+              DateTime.isLessThanOrEqualTo(thread.settledAt, startedAt);
+            return updateModel || unsettle ? { thread, selection, updateModel, unsettle } : null;
+          }),
         );
-        if ((yield* staleThread) === null) return [];
+        if ((yield* changes) === null) return [];
         return yield* threadCommands.withLock(
           childThreadId,
           Effect.gen(function* () {
-            const thread = yield* staleThread;
-            if (thread === null) return [];
+            const pending = yield* changes;
+            if (pending === null) return [];
             const now = yield* DateTime.now;
-            const event = yield* makeDomainEvent(input, {
-              type: "thread.model-selection-updated",
-              threadId: thread.id,
-              payload: {
-                ...thread,
-                modelSelection: reportedSelection(thread),
-                updatedAt: now,
-              },
-              occurredAt: now,
-            });
-            return yield* eventSink.write({ events: [event] }).pipe(retryLockTimeout);
+            const updated = {
+              ...pending.thread,
+              modelSelection: pending.selection,
+              updatedAt: now,
+            };
+            const events: OrchestrationV2DomainEvent[] = [];
+            if (pending.updateModel)
+              events.push(
+                yield* makeDomainEvent(input, {
+                  type: "thread.model-selection-updated",
+                  threadId: childThreadId,
+                  payload: updated,
+                  occurredAt: now,
+                }),
+              );
+            if (pending.unsettle)
+              events.push(
+                yield* makeDomainEvent(input, {
+                  type: "thread.unsettled",
+                  threadId: childThreadId,
+                  payload: { ...updated, settledOverride: null, settledAt: null, unsettledAt: now },
+                  occurredAt: now,
+                }),
+              );
+            return yield* eventSink.write({ events }).pipe(retryLockTimeout);
           }),
         );
       },
@@ -547,25 +586,44 @@ export const layer: Layer.Layer<
                     })),
                   ];
             }
-            case "provider_turn.updated":
-              return [
-                ...(["completed", "interrupted", "failed", "cancelled"].includes(
-                  input.event.providerTurn.status,
+            case "provider_turn.updated": {
+              const { providerTurn, threadId } = input.event;
+              const ended = !isOrchestrationV2WorkActive(providerTurn.status);
+              if (ended && providerTurn.runAttemptId !== null) {
+                const stored = yield* storedProviderTurn(
+                  threadId ?? input.threadId,
+                  providerTurn.id,
+                );
+                if (
+                  stored !== undefined &&
+                  stored.completedAt !== null &&
+                  sameProviderTurn(stored, {
+                    ...providerTurn,
+                    completedAt: stored.completedAt,
+                    ...(providerTurn.tokenUsage === undefined && stored.tokenUsage !== undefined
+                      ? { tokenUsage: stored.tokenUsage }
+                      : {}),
+                  })
                 )
+                  return [];
+              }
+              return [
+                ...(ended
                   ? yield* dismissNativeUserInputs(
                       input,
-                      input.event.providerTurn.id,
-                      input.event.threadId,
+                      providerTurn.id,
+                      threadId,
                       input.event.retainedRuntimeRequestIds,
                     )
                   : []),
                 yield* makeDomainEvent(input, {
                   type: "provider-turn.updated",
-                  ...(input.event.threadId === undefined ? {} : { threadId: input.event.threadId }),
-                  payload: input.event.providerTurn,
-                  nodeId: input.event.providerTurn.nodeId,
+                  ...(threadId === undefined ? {} : { threadId }),
+                  payload: providerTurn,
+                  nodeId: providerTurn.nodeId,
                 }),
               ];
+            }
             case "node.updated":
               // Adapters send an unchanged node again with each text delta. Compare with the
               // stored node, not the last one sent, because the server also writes nodes.
@@ -652,7 +710,8 @@ export const layer: Layer.Layer<
                 itemId: idAllocator.derive.userTurnItem({ messageId: input.event.messageId }),
               });
               if (
-                item?.type !== "user_message" ||
+                (item?.type !== "user_message" && item?.type !== "notification") ||
+                item.runId !== input.event.runId ||
                 item.status === input.event.status ||
                 (item.status !== "pending" && item.status !== "completed")
               ) {
@@ -683,14 +742,36 @@ export const layer: Layer.Layer<
               // The session manager handles these before ingestion.
               return [];
             case "turn.terminal":
-              const dismissed = yield* dismissNativeUserInputs(
+              const ended = yield* dismissNativeUserInputs(
                 input,
                 input.event.providerTurnId,
                 undefined,
                 input.event.retainedRuntimeRequestIds,
               );
+              const stored = yield* storedProviderTurn(input.threadId, input.event.providerTurnId);
+              if (
+                stored !== undefined &&
+                stored.providerThreadId === input.event.providerThreadId &&
+                stored.runAttemptId !== null &&
+                (stored.status !== input.event.status ||
+                  stored.completedAt === null ||
+                  (input.event.promptDropped === true && stored.promptDropped !== true))
+              ) {
+                ended.push(
+                  yield* makeDomainEvent(input, {
+                    type: "provider-turn.updated",
+                    nodeId: stored.nodeId,
+                    payload: {
+                      ...stored,
+                      status: input.event.status,
+                      completedAt: stored.completedAt ?? (yield* DateTime.now),
+                      ...(input.event.promptDropped ? { promptDropped: true } : {}),
+                    },
+                  }),
+                );
+              }
               if (input.event.status !== "failed") {
-                return dismissed;
+                return ended;
               }
               const occurredAt = yield* DateTime.now;
               const reported = (yield* agentScope.oomKilled(input.threadId))
@@ -726,7 +807,7 @@ export const layer: Layer.Layer<
                     );
               const failure = hubResetAt === null ? reported : { ...reported, resetAt: hubResetAt };
               return [
-                ...dismissed,
+                ...ended,
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   payload: makeProviderFailureTurnItem({
@@ -801,7 +882,8 @@ export const layer: Layer.Layer<
                   ...(input.event.type === "steer.updated" &&
                   input.event.status === "completed" &&
                   input.event.atPromptStart &&
-                  update?.type === "turn-item.updated"
+                  update?.type === "turn-item.updated" &&
+                  update.payload.type === "user_message"
                     ? { moveTurnItemToEnd: update.payload.id }
                     : {}),
                   events,
@@ -832,10 +914,12 @@ export const layer: Layer.Layer<
                     return;
                   const instance = yield* instances.getInstance(input.providerInstanceId);
                   if (!instance?.snapshot.refreshUsage) return;
-                  yield* instance.snapshot.refreshUsage.pipe(
-                    Effect.ignoreCause({ log: true }),
-                    Effect.forkIn(scope, { startImmediately: true }),
-                  );
+                  yield* instance.snapshot
+                    .refreshUsage("automatic")
+                    .pipe(
+                      Effect.ignoreCause({ log: true }),
+                      Effect.forkIn(scope, { startImmediately: true }),
+                    );
                 }),
               ),
               Effect.flatMap((storedEvents) =>
@@ -876,7 +960,7 @@ export const layer: Layer.Layer<
               Effect.flatMap((storedEvents) =>
                 storedEvents.length === 0 || input.event.type !== "subagent.updated"
                   ? Effect.succeed(storedEvents)
-                  : syncSubagentThreadModel(input, input.event.subagent).pipe(
+                  : syncSubagentThread(input, input.event.subagent).pipe(
                       Effect.map((synced) => [...storedEvents, ...synced]),
                       Effect.mapError(
                         (cause) =>
@@ -893,7 +977,9 @@ export const layer: Layer.Layer<
                   ? threadCommands.withLock(input.event.appThread.id, effect)
                   : input.event.type === "thread_model_selection.updated"
                     ? threadCommands.withLock(input.event.threadId, effect)
-                    : effect,
+                    : opensLiveTurnQuestion(input.event)
+                      ? threadCommands.withLock(input.event.threadId ?? input.threadId, effect)
+                      : effect,
             ),
         ),
     });

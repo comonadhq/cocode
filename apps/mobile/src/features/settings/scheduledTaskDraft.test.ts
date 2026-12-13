@@ -10,6 +10,7 @@ import {
 import {
   changeDraftProject,
   editDraft,
+  hasScheduledTaskDraftChanges,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
@@ -151,7 +152,13 @@ describe("scheduled task worktree base", () => {
     runCount: 0,
   } satisfies ScheduledTask;
 
-  it("clears the old project's base branch and checkout when the project changes", () => {
+  it("treats clearing a saved gate as an unsaved edit", () => {
+    const draft = editDraft({ ...rootTask, gateScript: "test -f ready" });
+    expect(draft.gateScript).toBe("test -f ready");
+    expect(hasScheduledTaskDraftChanges(draft, { ...draft, gateScript: "" })).toBe(true);
+  });
+
+  it("[control:sync-fix-53892-mobile] clears the old project's base branch and checkout when the project changes", () => {
     const other = ProjectId.make("other");
     const worktree = editDraft({
       ...rootTask,
@@ -168,9 +175,18 @@ describe("scheduled task worktree base", () => {
       ...rootTask,
       workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/project-a" },
     });
-    expect(changeDraftProject(checkout, other)).toMatchObject({
+    const moved = changeDraftProject({ ...checkout, gateScript: "test -f ready" }, other);
+    expect(moved).toMatchObject({
       workspace: "existing_worktree",
       checkoutPath: "",
     });
+    expect(changeDraftProject(moved, rootTask.projectId)).toEqual({
+      ...checkout,
+      gateScript: "test -f ready",
+    });
+    const changed = changeDraftProject(worktree, other);
+    expect(
+      changeDraftProject({ ...changed, baseRef: "dev", startFromOrigin: true }, rootTask.projectId),
+    ).toEqual(worktree);
   });
 });

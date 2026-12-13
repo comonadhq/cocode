@@ -47,7 +47,11 @@ import { deepMerge } from "@cocode/shared/Struct";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 
-import { checkCodexProviderStatus, type CodexAppServerProviderSnapshot } from "./CodexProvider.ts";
+import {
+  checkCodexProviderStatus,
+  makePendingCodexProvider,
+  type CodexAppServerProviderSnapshot,
+} from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
 import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -93,6 +97,7 @@ import { providerHostEnvironment } from "../policy/managedProviders.ts";
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
+const decodeProviderModels = Schema.decodeSync(ServerProvider.fields.models);
 const encodeServerProvider = Schema.encodeSync(ServerProvider);
 const decodeServerSettings = Schema.decodeSync(ServerSettings);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
@@ -801,11 +806,12 @@ it.layer(
         assert.strictEqual(status.auth.status, "unauthenticated");
         assert.strictEqual(
           status.message,
-          "Codex CLI is not authenticated. Run `codex login` and try again.",
+          "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
         );
         assert.deepStrictEqual(status.usageLimits?.unavailable, {
           reason: "probeFailed",
-          message: "Codex CLI is not authenticated. Run `codex login` and try again.",
+          message:
+            "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
         });
       }),
     );
@@ -864,46 +870,96 @@ it.layer(
       }),
     );
 
-    it.effect("bounds a hanging Codex --version fallback and releases its process scope", () =>
+    it.effect("[control:sync-fix-50937] keeps built-in commands before the first Codex check", () =>
       Effect.gen(function* () {
-        const started = yield* Deferred.make<void>();
-        const released = yield* Deferred.make<void>();
-        const spawner = ChildProcessSpawner.make(() =>
-          Effect.gen(function* () {
-            yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
-            return ChildProcessSpawner.makeHandle({
-              ...mockHandle({ stdout: "", stderr: "", code: 0 }),
-              exitCode: Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
-              exitStatus: Effect.never,
-            });
-          }),
+        const pending = yield* makePendingCodexProvider(defaultCodexSettings);
+        assert.deepStrictEqual(
+          pending.slashCommands.map(({ name }) => name),
+          ["compact", "goal", "feedback"],
         );
-        const fiber = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
-          Effect.fail(new CodexErrors.CodexAppServerProcessExitedError({ code: 1 })),
-        ).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.forkChild,
-        );
-        yield* Deferred.await(started);
-        yield* TestClock.adjust("4 seconds");
-        const status = yield* Fiber.join(fiber);
-        assert.strictEqual(status.version, null);
-        assert.strictEqual(status.status, "error");
-        assert.strictEqual(status.installed, true);
-        assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
-        assert.isTrue(yield* Deferred.isDone(released));
       }),
     );
 
-    it.effect("shows Codex usage that answers after three seconds inside the probe budget", () =>
+    it.effect(
+      "[control:sync-fix-50937-timeout] keeps built-in commands after a Codex probe timeout",
+      () =>
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<number>();
+          const probe = yield* checkCodexProviderStatus(
+            defaultCodexSettings,
+            ({ probeTimeoutMs }) =>
+              Deferred.succeed(started, probeTimeoutMs).pipe(Effect.andThen(Effect.never)),
+          ).pipe(Effect.forkChild);
+          yield* TestClock.adjust(yield* Deferred.await(started));
+          const status = yield* Fiber.join(probe);
+          assert.strictEqual(status.status, "error");
+          assert.deepStrictEqual(
+            status.slashCommands.map(({ name }) => name),
+            ["compact", "goal", "feedback"],
+          );
+        }),
+    );
+
+    it.effect(
+      "[control:sync-fix-50937-failure] bounds a hanging Codex --version fallback, releases its scope and keeps built-in commands",
+      () =>
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<void>();
+          const released = yield* Deferred.make<void>();
+          const spawner = ChildProcessSpawner.make(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
+              return ChildProcessSpawner.makeHandle({
+                ...mockHandle({ stdout: "", stderr: "", code: 0 }),
+                exitCode: Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+                exitStatus: Effect.never,
+              });
+            }),
+          );
+          const fiber = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
+            Effect.fail(new CodexErrors.CodexAppServerProcessExitedError({ code: 1 })),
+          ).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.forkChild,
+          );
+          yield* Deferred.await(started);
+          yield* TestClock.adjust("4 seconds");
+          const status = yield* Fiber.join(fiber);
+          assert.strictEqual(status.version, null);
+          assert.strictEqual(status.status, "error");
+          assert.strictEqual(status.installed, true);
+          assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
+          assert.isTrue(yield* Deferred.isDone(released));
+          assert.deepStrictEqual(
+            status.slashCommands.map(({ name }) => name),
+            ["compact", "goal", "feedback"],
+          );
+        }),
+    );
+
+    const checkProbe = (platform: "linux" | "win32") =>
       Effect.gen(function* () {
         const usageRequested = yield* Deferred.make<void>();
-        const spawner = ChildProcessSpawner.make(() =>
+        const closed = yield* Deferred.make<void>();
+        const commands: string[] = [];
+        const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
+            if (command._tag !== "StandardCommand") return yield* Effect.die("Expected a command");
+            commands.push(command.command);
+            if (command.command === "pgrep") return mockHandle({ stdout: "", stderr: "", code: 1 });
+            yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
             const scope = yield* Effect.scope;
             const output = yield* Queue.unbounded<Uint8Array>();
             const send = (message: unknown) =>
               Queue.offer(output, encoder.encode(`${JSON.stringify(message)}\n`));
+            const model = {
+              defaultReasoningEffort: "medium",
+              description: "Test model",
+              displayName: "Test model",
+              hidden: false,
+              isDefault: false,
+              supportedReasoningEfforts: [],
+            };
             const results: Record<string, unknown> = {
               initialize: {
                 userAgent: "codex_cli_rs/0.167.0",
@@ -917,7 +973,13 @@ it.layer(
               },
               "config/read": { config: {}, origins: {} },
               "skills/list": { data: [] },
-              "model/list": { data: [] },
+              "model/list": {
+                data: [
+                  { ...model, id: "one", model: "voice", inputModalities: ["text", "audio"] },
+                  { ...model, id: "two", model: "vision", inputModalities: ["text", "image"] },
+                  { ...model, id: "three", model: "legacy" },
+                ],
+              },
             };
             const answer = (line: string) => {
               const { id, method } = JSON.parse(line) as { id?: number; method?: string };
@@ -962,7 +1024,10 @@ it.layer(
             });
           }),
         );
-        const fiber = yield* checkCodexProviderStatus(defaultCodexSettings).pipe(
+        const fiber = yield* checkCodexProviderStatus(
+          decodeCodexSettings({ binaryPath: "/fixture/codex.exe" }),
+        ).pipe(
+          Effect.provideService(HostProcess.Platform, platform),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.forkChild,
         );
@@ -970,10 +1035,27 @@ it.layer(
         yield* TestClock.adjust("25 seconds");
         const status = yield* Fiber.join(fiber);
 
+        yield* Deferred.await(closed);
+        assert.deepStrictEqual(
+          commands,
+          platform === "win32" ? ["/fixture/codex.exe"] : ["/fixture/codex.exe", "pgrep"],
+        );
         assert.strictEqual(status.auth.status, "authenticated");
         assert.isUndefined(status.usageLimits?.unavailable);
         assert.strictEqual(status.usageLimits?.windows[0]?.usedPercent, 42);
-      }),
+        const models = decodeProviderModels(status.models);
+        assert.deepStrictEqual(
+          models.map(({ slug, supportsAudioInput }) => [slug, supportsAudioInput]),
+          [
+            ["voice", true],
+            ["vision", undefined],
+            ["legacy", undefined],
+          ],
+        );
+      });
+    it.effect.each(["linux", "win32"] as const)(
+      "[control:sync-fix-50554] returns audio and usage, then closes the probe on %s",
+      checkProbe,
     );
   });
 
@@ -1285,6 +1367,53 @@ it.layer(
           { slug: "gpt-5.6-sol", name: "GPT-5.6-Sol", isCustom: false, capabilities: null },
         ],
       );
+    });
+
+    it("[control:sync-fix-51384-cache] keeps a cached select default when a model reports the same choices without one", () => {
+      const thoughtLevel = (currentValue?: string) => ({
+        id: "thought_level",
+        label: "Thinking Level",
+        type: "select" as const,
+        options: [
+          { id: "low", label: "low" },
+          { id: "high", label: "high" },
+        ],
+        ...(currentValue ? { currentValue } : {}),
+      });
+      const provider = (currentValue?: string) =>
+        ({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          driver: ProviderDriverKind.make("antigravity"),
+          status: "ready",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-12-08T00:00:00.000Z",
+          version: "1.0.0",
+          models: [
+            {
+              slug: "gemini-b",
+              name: "Gemini B",
+              isCustom: false,
+              capabilities: createModelCapabilities({
+                optionDescriptors: [thoughtLevel(currentValue)],
+              }),
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        }) satisfies ServerProvider;
+
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(provider("removed"), provider()).models[0]
+          ?.capabilities?.optionDescriptors,
+        [thoughtLevel()],
+      );
+      const merged = ProviderRegistry.mergeProviderSnapshot(provider("high"), provider());
+
+      assert.deepStrictEqual(merged.models[0]?.capabilities?.optionDescriptors, [
+        thoughtLevel("high"),
+      ]);
     });
 
     it.each([
@@ -2161,7 +2290,7 @@ it.layer(
       );
     });
 
-    it.effect("invalidates model caches only for an explicit model refresh", () =>
+    it.effect("[control:sync-usage-registry] separates quota and model reads", () =>
       Effect.gen(function* () {
         const forceRefreshCalls = yield* Ref.make(0);
         const manifest = yield* Ref.make(ModelManifest.BUNDLED_MODEL_MANIFEST);
@@ -2188,6 +2317,7 @@ it.layer(
             const invalidations = yield* Ref.make(0);
             const probes = yield* Ref.make(0);
             const maintenanceReads = yield* Ref.make<ReadonlyArray<boolean | "afterUpdate">>([]);
+            const usageReads = yield* Ref.make<ReadonlyArray<string>>([]);
             const instance = {
               instanceId,
               driverKind: driver,
@@ -2211,10 +2341,15 @@ it.layer(
                 refresh: Ref.update(probes, (count) => count + 1).pipe(
                   Effect.andThen(Ref.get(snapshotRef)),
                 ),
-                refreshUsage: Ref.update(snapshotRef, (current) => ({
-                  ...current,
-                  usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
-                })),
+                refreshUsage: (reason) =>
+                  Ref.update(usageReads, (reads) => [...reads, reason]).pipe(
+                    Effect.andThen(
+                      Ref.update(snapshotRef, (current) => ({
+                        ...current,
+                        usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
+                      })),
+                    ),
+                  ),
                 streamChanges: Stream.empty,
                 applyUsageLimits: () => Effect.void,
               },
@@ -2241,7 +2376,7 @@ it.layer(
               textGeneration: {} as ProviderInstance["textGeneration"],
             } satisfies ProviderInstance;
             const takeMaintenanceReads = Ref.getAndSet(maintenanceReads, []);
-            return { instance, invalidations, probes, takeMaintenanceReads };
+            return { instance, invalidations, probes, takeMaintenanceReads, usageReads };
           });
         const first = yield* makeInstance("codex_first");
         const second = yield* makeInstance("codex_second");
@@ -2331,6 +2466,14 @@ it.layer(
             (entry) => entry.instanceId === first.instance.instanceId,
           );
           assert.strictEqual(refreshedFirst?.usageLimits?.checkedAt, "2026-06-10T00:05:00.000Z");
+          yield* registry.refreshUsageLimits(undefined, "manual");
+          yield* registry.refreshUsageLimits(second.instance.instanceId, "manual");
+          assert.deepStrictEqual(yield* Ref.get(first.usageReads), ["automatic", "manual"]);
+          assert.deepStrictEqual(yield* Ref.get(second.usageReads), [
+            "automatic",
+            "manual",
+            "manual",
+          ]);
 
           yield* first.takeMaintenanceReads;
           yield* Ref.set(updateEvents, []);

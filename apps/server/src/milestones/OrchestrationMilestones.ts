@@ -190,6 +190,10 @@ const make = Effect.gen(function* () {
         case "thread.guest-share-updated":
           out.push(...guestMilestones(event.payload, event.occurredAt));
           break;
+        case "thread.archived":
+        case "thread.deleted":
+          out.push(...guestMilestones({ ...event.payload, guestShare: null }, event.occurredAt));
+          break;
         case "message.updated": {
           const message = event.payload;
           const source = message.notification?.source;

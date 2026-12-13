@@ -1,4 +1,5 @@
 import { heldPullRequestListEntriesAtom } from "@cocode/client-runtime/state/pull-requests";
+import { resolvePullRequestSearchTarget } from "@cocode/client-runtime/change-request-links";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import {
@@ -97,9 +98,8 @@ import { Button } from "../ui/button";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useOpenPanelPullRequestUrl } from "~/hooks/useOpenPanelPullRequestUrl";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { toastManager } from "../ui/toast";
+import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
+import { copyThreadReference } from "~/lib/copyThreadReference";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import {
   PULL_REQUESTS_PANEL_REF,
@@ -123,6 +123,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 import {
   rememberPullRequestHosts,
@@ -192,6 +193,7 @@ export function PullRequestsPage() {
     sort === "ready" || sort === "largest" || sort === "smallest" ? "eager" : "visible";
   const navigate = useNavigate({ from: "/pull-requests" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [hostReads, setHostReads] = useState<ReadonlyMap<EnvironmentId, PullRequestHostRead>>(
     () => new Map(),
   );
@@ -216,7 +218,6 @@ export function PullRequestsPage() {
     projectsKnown,
   } = usePullRequestScope(search, hostReads);
   const rightPanelRef = capableEnvironments.length === 0 ? null : PULL_REQUESTS_PANEL_REF;
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(rightPanelRef);
   const rightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, rightPanelRef),
   );
@@ -226,6 +227,11 @@ export function PullRequestsPage() {
   const selectedPullRequestSurface =
     selectedRightPanelSurface?.kind === "pull-request" ? selectedRightPanelSurface : null;
   const activePullRequestSurface = rightPanelState.isOpen ? selectedPullRequestSurface : null;
+  const readActiveCopyTarget = useActiveCopyReferenceReader({
+    panelRef: rightPanelRef,
+    activeSurface: activePullRequestSurface,
+    thread: null,
+  });
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const rightPanelPresenceValue = {
@@ -1052,6 +1058,10 @@ export function PullRequestsPage() {
         sweptKeys = resolveSidebarSweepKeys(orderedKeys, originKey, key, canClose);
         setCloseSweepKeys(new Set(sweptKeys));
       };
+      const pointerOutsideList = (point: { x: number; y: number }) => {
+        const bounds = scrollRef.current?.getBoundingClientRect();
+        return bounds !== undefined && (point.x < bounds.left || point.x > bounds.right);
+      };
       // Only while a sweep runs: Escape ends it, ahead of any other scope that would also take it.
       const releaseEscape = registerCommands(
         {},
@@ -1075,6 +1085,14 @@ export function PullRequestsPage() {
             if (closeSensorRef.current === sensor) closeSensorRef.current = null;
             setCloseSweepKeys(new Set());
           },
+          onMove: (point) => {
+            if (!pointerOutsideList(point)) return false;
+            targetKey = null;
+            sweptKeys = [];
+            setCloseSweepKeys(new Set());
+            return true;
+          },
+          onDrop: pointerOutsideList,
         },
         onPending: () => {},
         onStart: () => sweepTo(originKey),
@@ -1185,10 +1203,15 @@ export function PullRequestsPage() {
   const prefetchEntry = usePullRequestIntentPrefetch((entry) =>
     listedPullRequestsBySurface.has(pullRequestListEntryId(entry)),
   );
-  const selectEntry = (entry: PullRequestRowTarget) => {
+  const selectEntry = (entry: PullRequestRowTarget, options?: { clearQuery: boolean }) => {
     if (rightPanelRef === null) return;
     useRightPanelStore.getState().openPullRequest(rightPanelRef, entry);
+    if (options?.clearQuery) {
+      submitQuery("");
+      writePullRequestListPreferences({ ...search, q: undefined });
+    }
     updateSearch({
+      ...(options?.clearQuery ? { q: undefined } : {}),
       repository: entry.repository,
       number: entry.number,
       selectedProjectId: entry.projectId,
@@ -1204,7 +1227,18 @@ export function PullRequestsPage() {
       placeholder="Search pull requests, or label:bug"
       busy={typedQuery.length > 0 && (!querySettled || showingCarried)}
       onChange={(query) => updateListScope({ q: query || undefined })}
-      onSubmit={submitQuery}
+      onSubmit={(query) => {
+        const target = resolvePullRequestSearchTarget(query, {
+          projects,
+          configLoaded: (id) => capableEnvironments.some((server) => server.environmentId === id),
+          environmentId: search.environmentId ?? scopedProject?.environmentId,
+          projectId: scopedProjectId,
+          primaryEnvironmentId,
+        });
+        if (target === null || rightPanelRef === null) return submitQuery(query);
+        selectEntry(target, { clearQuery: true });
+        return true;
+      }}
     />
   );
   const panelToggleControls = (
@@ -1381,7 +1415,7 @@ export function PullRequestsPage() {
       involvement={search.involvement}
       involvementOptions={INVOLVEMENT_TABS}
       onInvolvement={(involvement) => updateListScope({ involvement })}
-      filters={pullRequestMenuFilters(typedParsed.filters, menuFilters)}
+      filters={pullRequestMenuFilters(typedParsed, menuFilters)}
       onFilters={(value) => {
         const { query, filters: next } = applyPullRequestFilterChange(
           typedQuery,
@@ -1509,21 +1543,11 @@ export function PullRequestsPage() {
   };
 
   const copyPullRequestFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!openPanelPullRequestUrl) return;
+    const target = readActiveCopyTarget();
+    if (target === null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
-    const url = openPanelPullRequestUrl;
-    const { shortLabel, singular } = (
-      sourceControlClients.findByChangeRequestUrl(url) ?? sourceControlClients.get(undefined)
-    ).changeRequest;
-    void writeTextToClipboard(url, `${singular} link`).then(undefined, (error) => {
-      toastManager.add({
-        type: "error",
-        title: `Failed to copy ${shortLabel} link`,
-        description: error instanceof Error ? error.message : "An error occurred.",
-      });
-    });
+    if (!event.repeat) void copyThreadReference(target, { notifySuccess: true });
   });
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const closeActiveSurfaceFromShortcut = useEffectEvent((event: KeyboardEvent) => {

@@ -22,12 +22,13 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Scheduler from "effect/Scheduler";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { HttpRouter } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -281,11 +282,77 @@ const ids = Layer.mock(IdAllocator.IdAllocatorV2)({
   } as never,
 });
 
+it.effect(
+  "[control:sync-fix-51141-mcp-gateway] mutes only automatic requests and keeps updates to other servers",
+  () =>
+    Effect.gen(function* () {
+      const events: Array<OrchestrationV2DomainEvent> = [];
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const notices = yield* McpSignInNotices.McpSignInNotices.pipe(
+        Effect.provide(
+          McpSignInNotices.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                projections,
+                ids,
+                Layer.mock(EventSink.EventSinkV2)({
+                  write: (input) =>
+                    Effect.sync(() => {
+                      events.push(...input.events);
+                      return [];
+                    }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const change = (server: string, dismissed: boolean) =>
+        settings.updateSettings({ setMcpSignInNoticeDismissed: { server, dismissed } });
+      yield* change("logs", true);
+      yield* change("other.logs", true);
+      yield* change("logs", true);
+      yield* notices.announce(threadA, "logs");
+      yield* notices.announce(threadB, "logs");
+      yield* notices.announce(threadA, "logs", true);
+      yield* notices.announce(threadB, "other.logs");
+      yield* notices.announce(threadB, "status");
+      yield* change("logs", false);
+      yield* notices.announce(threadB, "logs");
+      assert.deepStrictEqual(
+        events.flatMap((event) =>
+          event.type === "turn-item.updated" && event.payload.type === "system_notice"
+            ? [[event.threadId, event.payload.mcpSignIn]]
+            : [],
+        ),
+        [
+          [threadA, { server: "logs", requested: true }],
+          [threadB, { server: "status" }],
+          [threadB, { server: "logs" }],
+        ],
+      );
+      const current = yield* settings.getSettings;
+      assert.deepStrictEqual(current.dismissedMcpSignIns, ["other.logs"]);
+      assert.deepStrictEqual(current.disabledAgentMcpServers, []);
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          mcpServers: {
+            logs: {
+              enabled: true,
+              transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+            },
+          },
+        }),
+      ),
+    ),
+);
+
 const shared = McpGateway.layer.pipe(
   Layer.provideMerge(McpClientOAuth.layer),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-gateway-test-" })),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
 );
 
 /** The relay as settings currently configure it: these servers, and the Labs switch. */
@@ -364,7 +431,7 @@ const setup = Effect.gen(function* () {
       credentialId: "credential-a",
       endpoint: "http://127.0.0.1:3773/mcp",
       authorizationHeader: "Bearer session-a",
-      tools: agentTools(servers, []),
+      tools: agentTools(servers, [], ["figma"]),
     });
   return { upstream, services, gateway, route, logs, servers };
 });
@@ -413,11 +480,61 @@ const openHeldStream = Effect.fn("openHeldStream")(function* (
   return { reader, first: new TextDecoder().decode(first.value) };
 });
 
+it.effect(
+  "[control:sync-fix-53062-bind] publishes the replacement before ending the old binding",
+  () =>
+    Effect.gen(function* () {
+      const gateway = yield* McpGateway.McpGateway;
+      const route = (credentialId: string) =>
+        gateway.route({
+          enabled: true,
+          providerInstanceId: claude,
+          threadId: threadA,
+          credentialId,
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "fixture",
+          tools: agentTools(
+            [
+              {
+                name: "logs",
+                transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+              },
+            ],
+            [],
+            [],
+          ),
+        });
+      yield* route("first");
+      const prior = yield* gateway.upstream(scopeOf(threadA, "first"), "logs");
+      assert.isDefined(prior);
+      const onChange = yield* prior.ended.pipe(
+        Effect.andThen(gateway.upstream(scopeOf(threadA, "second"), "logs")),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* route("second").pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1));
+      const current = yield* Fiber.join(onChange);
+      assert.isDefined(current);
+      assert.isFalse(yield* prior.active);
+      assert.isTrue(yield* current.active);
+      yield* route("second");
+      assert.isTrue(yield* current.active);
+    }).pipe(
+      Effect.provide(
+        McpGateway.layer.pipe(
+          Layer.provide(
+            Layer.mock(McpClientOAuth.McpClientOAuth)({ holdsToken: () => Effect.succeed(true) }),
+          ),
+        ),
+      ),
+    ),
+);
+
 it.live("points every agent at the gateway while Labs is on", () =>
   Effect.gen(function* () {
     const { route, upstream, gateway } = yield* setup;
     {
       const tools = yield* route();
+      assert.deepEqual(tools.disabledAgentMcpServers, ["figma"]);
       const routed = tools.servers.find((server) => server.name === "logs");
       assert.deepStrictEqual(routed?.transport, {
         type: "http",

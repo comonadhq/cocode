@@ -154,6 +154,41 @@ const nextRequest = Effect.fn("questionnaireTest.nextRequest")(function* (
 });
 
 it.layer(layer)("waiting questionnaire service", (it) => {
+  it.effect(
+    "[control:sync-archive-questionnaire] interrupts the waiting MCP caller on archive without accepting defaults",
+    () =>
+      Effect.gen(function* () {
+        const { orchestrator, service, caller } = yield* makeCaller("archive");
+        const { threadId } = caller;
+        const before = yield* orchestrator.getThreadEventSequence(threadId);
+        const waiting = yield* service
+          .ask(caller, input)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const request = yield* nextRequest(threadId, before);
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          threadId,
+          commandId: CommandId.make("archive-mcp-questionnaire"),
+        });
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const closed = projection.runtimeRequests.find((row) => row.id === request.id);
+        assert.equal(closed?.status, "cancelled");
+        assert.isUndefined(closed?.questionnaireAnswer);
+        assert.isUndefined(closed?.answers);
+        assert.equal(
+          projection.turnItems.find(
+            (item) => item.type === "user_input_request" && item.requestId === request.id,
+          )?.status,
+          "interrupted",
+        );
+        assert.deepEqual(yield* Fiber.join(waiting), {
+          status: "interrupted",
+          requestId: request.id,
+          reason: "The questionnaire caller stopped before an answer was recorded.",
+        });
+      }),
+  );
+
   it.effect("refuses to open when HTTP cleanup already released its cancellation ownership", () =>
     Effect.gen(function* () {
       const { service, caller, orchestrator } = yield* makeCaller("released-handoff");

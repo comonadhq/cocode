@@ -1,5 +1,9 @@
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
-import type { PendingUserInputDraftAnswer } from "@cocode/client-runtime/state/pending-user-input";
+import {
+  setPendingUserInputCustomAnswer,
+  type PendingUserInputDraftAnswer,
+  type PendingUserInputQuestion,
+} from "@cocode/client-runtime/state/pending-user-input";
 import {
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
@@ -20,6 +24,7 @@ import {
   composerTargetKey,
   type ComposerThreadTarget,
   DraftId,
+  resolveComposerDraftKey,
   useComposerDraftStore,
 } from "./composerDraftStore";
 import {
@@ -34,11 +39,133 @@ import {
   carryDisplacedCustomAnswerIntoPrompt,
   threadContextsReferencedByAnswer,
 } from "./pendingUserInput";
+import { hasActiveVoiceInputMatching } from "./speech/voiceInputSession";
 
 export const usePendingUserInputAnswers = create<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >(() => ({}));
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
+
+const trackedPendingUserInputRequests = new Set<string>();
+
+export function trackPendingUserInputRequest(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+): void {
+  trackedPendingUserInputRequests.add(userInputDraftKey(environmentId, threadId, requestId));
+}
+
+function pruneResolvedTrackedPendingRequests(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  pendingRequestIds: ReadonlyArray<string>,
+): void {
+  const threadPrefix = JSON.stringify([environmentId, threadId]).slice(0, -1) + ",";
+  const pendingKeys = new Set(
+    pendingRequestIds.map((requestId) => userInputDraftKey(environmentId, threadId, requestId)),
+  );
+  for (const key of trackedPendingUserInputRequests) {
+    if (key.startsWith(threadPrefix) && !pendingKeys.has(key)) {
+      trackedPendingUserInputRequests.delete(key);
+    }
+  }
+}
+
+function isPendingUserInputRequestLive(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+): boolean {
+  return trackedPendingUserInputRequests.has(userInputDraftKey(environmentId, threadId, requestId));
+}
+
+export function hasActiveVoiceInputForQuestionRequest(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  questions: ReadonlyArray<{ readonly id: string }>,
+): boolean {
+  const ownerKeys = new Set<string>(
+    questions.map((question) =>
+      questionAttachmentDraftId(environmentId, threadId, requestId, question.id),
+    ),
+  );
+  const citationPrefixes = [...ownerKeys].map(
+    (key) => `${JSON.stringify(["citation", key]).slice(0, -1)},`,
+  );
+  return hasActiveVoiceInputMatching(
+    (ownerKey) =>
+      ownerKeys.has(ownerKey) || citationPrefixes.some((prefix) => ownerKey.startsWith(prefix)),
+  );
+}
+
+function readStoredPendingUserInputCustomAnswer(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  question: Pick<PendingUserInputQuestion, "id" | "allowCustomAnswer" | "initialAnswer">,
+): string | null {
+  if (question.allowCustomAnswer === false) return null;
+  if (!isPendingUserInputRequestLive(environmentId, threadId, requestId)) return null;
+  const requestKey = userInputDraftKey(environmentId, threadId, requestId);
+  const stored = usePendingUserInputAnswers.getState()[requestKey];
+  if (stored && Object.hasOwn(stored, question.id)) {
+    return stored[question.id]?.customAnswer ?? "";
+  }
+  return question.initialAnswer ?? "";
+}
+
+function writeStoredPendingUserInputCustomAnswer(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  question: PendingUserInputQuestion,
+  customAnswer: string,
+): boolean {
+  if (question.allowCustomAnswer === false) return false;
+  if (!isPendingUserInputRequestLive(environmentId, threadId, requestId)) return false;
+  const requestKey = userInputDraftKey(environmentId, threadId, requestId);
+  usePendingUserInputAnswers.setState((existing) => ({
+    ...existing,
+    [requestKey]: {
+      ...existing[requestKey],
+      [question.id]: setPendingUserInputCustomAnswer(
+        question,
+        existing[requestKey]?.[question.id],
+        customAnswer,
+      ),
+    },
+  }));
+  return true;
+}
+
+export function createPendingUserInputVoicePersistentDraft(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly requestId: RuntimeRequestId;
+  readonly question: PendingUserInputQuestion;
+  readonly questionIndex: number;
+  readonly onOpen: () => void;
+}) {
+  const { environmentId, threadId, requestId, question, questionIndex, onOpen } = input;
+  const requestKey = userInputDraftKey(environmentId, threadId, requestId);
+  return {
+    readStoredText: () =>
+      readStoredPendingUserInputCustomAnswer(environmentId, threadId, requestId, question),
+    commitStoredText: (text: string) => {
+      writeStoredPendingUserInputCustomAnswer(environmentId, threadId, requestId, question, text);
+    },
+    open: () => {
+      if (!isPendingUserInputRequestLive(environmentId, threadId, requestId)) return;
+      usePendingUserInputQuestionIndex.setState((existing) => ({
+        ...existing,
+        [requestKey]: questionIndex,
+      }));
+      onOpen();
+    },
+  };
+}
 
 function questionAttachmentDraftPrefix(environmentId: EnvironmentId, threadId: ThreadId): string {
   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
@@ -130,13 +257,13 @@ export function reserveQuestionAttachmentDownload(key: DraftId) {
 function clearQuestionAttachmentPreparation(key: DraftId): void {
   const downloads = questionDownloads.get(key);
   questionDownloads.delete(key);
-  for (const download of downloads ?? []) download.abort();
   useQuestionAttachmentPreparation.setState((state) => {
     if (!(key in state.counts)) return state;
     const next = { ...state.counts };
     delete next[key];
     return { counts: next };
   });
+  for (const download of downloads ?? []) download.abort();
 }
 
 function countDraftAttachments(target: ComposerThreadTarget): number {
@@ -154,18 +281,22 @@ export function setQuestionAttachmentsAside(
   thread: ScopedThreadRef,
 ): ReadonlyArray<string> | null {
   const moving = countDraftAttachments(key);
+  const preparing = getPreparingComposerImages(key);
+  const store = useComposerDraftStore.getState();
+  const sameDraft =
+    resolveComposerDraftKey(store, target) === resolveComposerDraftKey(store, thread);
+  const toComposer = sameDraft ? moving : moving - preparing.length;
+  const toThread = sameDraft ? moving : preparing.length;
   if (
-    moving > 0 &&
-    [target, thread].some(
-      (draft) => countDraftAttachments(draft) + moving > PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-    )
+    (toComposer > 0 &&
+      countDraftAttachments(target) + toComposer > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) ||
+    (toThread > 0 && countDraftAttachments(thread) + toThread > PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
   ) {
     return null;
   }
-  const preparing = getPreparingComposerImages(key);
   movePreparingComposerImagesToThread(key, thread);
   clearQuestionAttachmentPreparation(key);
-  const moved = useComposerDraftStore.getState().moveAttachments(key, target);
+  const moved = store.moveAttachments(key, target);
   return [...moved, ...preparing.map(({ id }) => id)];
 }
 
@@ -295,6 +426,7 @@ function returnUnsentAnswersToThreadDraft(
 }
 
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
+  pruneResolvedTrackedPendingRequests(environmentId, threadId, pendingRequestIds);
   returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
   usePendingUserInputAnswers.setState(
     (existing) =>

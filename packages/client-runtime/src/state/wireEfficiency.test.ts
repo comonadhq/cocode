@@ -33,11 +33,14 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type PullRequestRef,
+  type PullRequestRefreshSignal,
+  type PullRequestSubscribeRefreshesInput,
   type PullRequestSummary,
   type ReviewDiffPreviewInput,
   type ServerConfig as ServerConfigType,
   type ServerLifecycleStreamEvent,
 } from "@cocode/contracts";
+import { MAX_SOCKET_ACK_WINDOW } from "@cocode/shared/socketFrameParts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -97,13 +100,13 @@ interface ClientWireEfficiencyResult {
 }
 
 const CLIENT_WIRE_CEILINGS = {
-  "lifecycle-subscriptions-on-connect": 3,
+  "lifecycle-subscriptions-on-connect": 1,
   "diff-patch-refetches-on-unchanged-preview": 5,
   "command-unbounded-projection-prefetches": 2,
-  "ws-client-acks-per-50-chunks": 50,
-  "ws-client-ack-payload-bytes-per-50-chunks": 1_550,
+  "ws-client-acks-per-50-chunks": 12,
+  "ws-client-ack-payload-bytes-per-50-chunks": 350,
   "thread-visit-dispatches-per-60s-stream": 7,
-  "pr-unrelated-refresh-refetches": 3,
+  "pr-unrelated-refresh-refetches": 0,
 } as const;
 
 const CLIENT_WIRE_REPORT_PATH_ENV = "COCODE_CLIENT_WIRE_BENCHMARK_REPORT_PATH";
@@ -144,6 +147,7 @@ const BASE_SERVER_CONFIG: ServerConfigType = {
     capabilities: {
       repositoryIdentity: true,
       connectionProbe: true,
+      wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   },
   auth: {
@@ -886,7 +890,7 @@ const measureClientStreamAcks = Effect.fn("WireEfficiency.measureClientStreamAck
   );
   yield* Fiber.join(readyFiber);
 
-  const received = yield* Queue.unbounded<number>();
+  const received = yield* Queue.unbounded<PullRequestRefreshSignal>();
   const streamFiber = yield* session.client[WS_METHODS.pullRequestsSubscribeRefreshes]({}).pipe(
     Stream.runForEach((value) => Queue.offer(received, value)),
     Effect.forkChild,
@@ -1009,7 +1013,8 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
   const prNumbers = [101, 102, 103, 104] as const;
   const readsByNumber = new Map<number, number>(prNumbers.map((n) => [n, 0]));
   const pr101Refreshed = yield* Deferred.make<void>();
-  const refreshQueue = yield* Queue.unbounded<number>();
+  const refreshQueue = yield* Queue.unbounded<PullRequestRefreshSignal>();
+  let subscribedWithScoped = false;
 
   const makeSummary = (number: number): PullRequestSummary => ({
     provider: SourceControlProviderKind.make("github"),
@@ -1035,7 +1040,10 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
         }
         return makeSummary(input.number);
       }),
-    [WS_METHODS.pullRequestsSubscribeRefreshes]: () => Stream.fromQueue(refreshQueue),
+    [WS_METHODS.pullRequestsSubscribeRefreshes]: (input: PullRequestSubscribeRefreshesInput) => {
+      subscribedWithScoped = input.scoped === true;
+      return Stream.fromQueue(refreshQueue);
+    },
   });
 
   const { runtime, registry } = yield* makeRpcRuntime(client);
@@ -1054,7 +1062,22 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
     expect(readsByNumber.get(number)).toBe(1);
   }
 
-  yield* Queue.offer(refreshQueue, 1);
+  yield* Queue.offer(
+    refreshQueue,
+    subscribedWithScoped
+      ? {
+          revision: 1,
+          streamId: "wire-efficiency-stream",
+          scope: {
+            projectId: PROJECT_ID,
+            projectIds: [PROJECT_ID],
+            repositories: [{ host: "github.com", repository: "cocode/cocode" }],
+            reference: requirePresent(refs[0]),
+          },
+          reason: "mutation",
+        }
+      : 1,
+  );
 
   yield* Deferred.await(pr101Refreshed);
   yield* Effect.yieldNow;
@@ -1069,83 +1092,85 @@ const measurePullRequestUnrelatedRefreshRefetches = Effect.fn(
 });
 
 describe("client wire efficiency benchmark", () => {
-  it.effect("measures client wire efficiency metrics and enforces regression ceilings", () =>
-    Effect.gen(function* () {
-      const lifecycleSubscriptions = yield* measureLifecycleSubscriptionsOnConnect().pipe(
-        Effect.scoped,
-      );
-      const diffPatchRefetches = yield* measureDiffPatchRefetchesOnUnchangedPreview().pipe(
-        Effect.scoped,
-      );
-      const unboundedPrefetches = yield* measureCommandProjectionPrefetches().pipe(Effect.scoped);
-      const { ackFrames, ackPayloadBytes } = yield* measureClientStreamAcks().pipe(Effect.scoped);
-      const visitDispatches = yield* measureThreadVisitDispatchesPer60sStream();
-      const unrelatedPrRefetches = yield* measurePullRequestUnrelatedRefreshRefetches().pipe(
-        Effect.scoped,
-      );
-
-      const metrics: ReadonlyArray<ClientWireEfficiencyMetric> = [
-        {
-          id: "lifecycle-subscriptions-on-connect",
-          label: "Lifecycle streams opened on connect",
-          unit: "count",
-          observed: lifecycleSubscriptions,
-          ceiling: CLIENT_WIRE_CEILINGS["lifecycle-subscriptions-on-connect"],
-        },
-        {
-          id: "diff-patch-refetches-on-unchanged-preview",
-          label: "Diff file patches refetched on unchanged preview",
-          unit: "count",
-          observed: diffPatchRefetches,
-          ceiling: CLIENT_WIRE_CEILINGS["diff-patch-refetches-on-unchanged-preview"],
-        },
-        {
-          id: "command-unbounded-projection-prefetches",
-          label: "Unbounded thread projection prefetches in commands",
-          unit: "count",
-          observed: unboundedPrefetches,
-          ceiling: CLIENT_WIRE_CEILINGS["command-unbounded-projection-prefetches"],
-        },
-        {
-          id: "ws-client-acks-per-50-chunks",
-          label: "Client WS Ack frames per 50 stream chunks",
-          unit: "count",
-          observed: ackFrames,
-          ceiling: CLIENT_WIRE_CEILINGS["ws-client-acks-per-50-chunks"],
-        },
-        {
-          id: "ws-client-ack-payload-bytes-per-50-chunks",
-          label: "Client WS Ack payload bytes per 50 stream chunks",
-          unit: "bytes",
-          observed: ackPayloadBytes,
-          ceiling: CLIENT_WIRE_CEILINGS["ws-client-ack-payload-bytes-per-50-chunks"],
-        },
-        {
-          id: "thread-visit-dispatches-per-60s-stream",
-          label: "Thread visit dispatches over 60s streaming turn",
-          unit: "count",
-          observed: visitDispatches,
-          ceiling: CLIENT_WIRE_CEILINGS["thread-visit-dispatches-per-60s-stream"],
-        },
-        {
-          id: "pr-unrelated-refresh-refetches",
-          label: "Unrelated PR summaries refetched on single-PR refresh",
-          unit: "count",
-          observed: unrelatedPrRefetches,
-          ceiling: CLIENT_WIRE_CEILINGS["pr-unrelated-refresh-refetches"],
-        },
-      ];
-
-      const result: ClientWireEfficiencyResult = { schemaVersion: 1, metrics };
-      yield* emitClientWireReport(result);
-
-      const violations = metrics
-        .filter((metric) => metric.observed > metric.ceiling)
-        .map(
-          (metric) =>
-            `${metric.id}: observed ${metric.observed} ${metric.unit} > ceiling ${metric.ceiling} ${metric.unit}`,
+  it.effect(
+    "[control:sync-cost-48443-48bbce] measures client wire efficiency metrics and enforces regression ceilings",
+    () =>
+      Effect.gen(function* () {
+        const lifecycleSubscriptions = yield* measureLifecycleSubscriptionsOnConnect().pipe(
+          Effect.scoped,
         );
-      expect(violations).toEqual([]);
-    }),
+        const diffPatchRefetches = yield* measureDiffPatchRefetchesOnUnchangedPreview().pipe(
+          Effect.scoped,
+        );
+        const unboundedPrefetches = yield* measureCommandProjectionPrefetches().pipe(Effect.scoped);
+        const { ackFrames, ackPayloadBytes } = yield* measureClientStreamAcks().pipe(Effect.scoped);
+        const visitDispatches = yield* measureThreadVisitDispatchesPer60sStream();
+        const unrelatedPrRefetches = yield* measurePullRequestUnrelatedRefreshRefetches().pipe(
+          Effect.scoped,
+        );
+
+        const metrics: ReadonlyArray<ClientWireEfficiencyMetric> = [
+          {
+            id: "lifecycle-subscriptions-on-connect",
+            label: "Lifecycle streams opened on connect",
+            unit: "count",
+            observed: lifecycleSubscriptions,
+            ceiling: CLIENT_WIRE_CEILINGS["lifecycle-subscriptions-on-connect"],
+          },
+          {
+            id: "diff-patch-refetches-on-unchanged-preview",
+            label: "Diff file patches refetched on unchanged preview",
+            unit: "count",
+            observed: diffPatchRefetches,
+            ceiling: CLIENT_WIRE_CEILINGS["diff-patch-refetches-on-unchanged-preview"],
+          },
+          {
+            id: "command-unbounded-projection-prefetches",
+            label: "Unbounded thread projection prefetches in commands",
+            unit: "count",
+            observed: unboundedPrefetches,
+            ceiling: CLIENT_WIRE_CEILINGS["command-unbounded-projection-prefetches"],
+          },
+          {
+            id: "ws-client-acks-per-50-chunks",
+            label: "Client WS Ack frames per 50 stream chunks",
+            unit: "count",
+            observed: ackFrames,
+            ceiling: CLIENT_WIRE_CEILINGS["ws-client-acks-per-50-chunks"],
+          },
+          {
+            id: "ws-client-ack-payload-bytes-per-50-chunks",
+            label: "Client WS Ack payload bytes per 50 stream chunks",
+            unit: "bytes",
+            observed: ackPayloadBytes,
+            ceiling: CLIENT_WIRE_CEILINGS["ws-client-ack-payload-bytes-per-50-chunks"],
+          },
+          {
+            id: "thread-visit-dispatches-per-60s-stream",
+            label: "Thread visit dispatches over 60s streaming turn",
+            unit: "count",
+            observed: visitDispatches,
+            ceiling: CLIENT_WIRE_CEILINGS["thread-visit-dispatches-per-60s-stream"],
+          },
+          {
+            id: "pr-unrelated-refresh-refetches",
+            label: "Unrelated PR summaries refetched on single-PR refresh",
+            unit: "count",
+            observed: unrelatedPrRefetches,
+            ceiling: CLIENT_WIRE_CEILINGS["pr-unrelated-refresh-refetches"],
+          },
+        ];
+
+        const result: ClientWireEfficiencyResult = { schemaVersion: 1, metrics };
+        yield* emitClientWireReport(result);
+
+        const violations = metrics
+          .filter((metric) => metric.observed > metric.ceiling)
+          .map(
+            (metric) =>
+              `${metric.id}: observed ${metric.observed} ${metric.unit} > ceiling ${metric.ceiling} ${metric.unit}`,
+          );
+        expect(violations).toEqual([]);
+      }),
   );
 });

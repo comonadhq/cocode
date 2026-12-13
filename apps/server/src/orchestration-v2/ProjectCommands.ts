@@ -1,3 +1,4 @@
+import { countProjectMonogramGraphemes } from "@cocode/shared/projectMonogram";
 import {
   type CommandId,
   type EventId,
@@ -196,7 +197,7 @@ export function planProjectCommand(input: {
       if (project === undefined) return missingProject();
       if (
         command.projectIcon?.kind === "monogram" &&
-        Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2
+        countProjectMonogramGraphemes(command.projectIcon.text, monogramSegmenter) > 2
       ) {
         return invariant("Project monograms must contain at most two characters.");
       }

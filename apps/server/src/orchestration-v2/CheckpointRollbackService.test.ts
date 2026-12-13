@@ -7,6 +7,7 @@ import {
   MessageId,
   NodeId,
   type OrchestrationV2DomainEvent,
+  PlanId,
   ProviderDriverKind,
   ProviderTurnId,
   RunAttemptId,
@@ -597,6 +598,7 @@ const seedRollbackHistory = Effect.gen(function* () {
     nativeThreadRef: null,
     nativeConversationHeadRef: null,
     status: "idle" as const,
+    contextUsage: { usedTokens: 180_000, maxTokens: 200_000 },
     firstRunOrdinal: 1,
     lastRunOrdinal: 6,
     handoffIds: [],
@@ -874,6 +876,30 @@ const layerProjections = ProjectionStore.layer.pipe(
 );
 
 it.layer(layerProjections)("rollback history reads", (it) => {
+  it.effect.each(["running", "waiting"] as const)(
+    "[control:sync-recovery-53062-e55f25] refuses a pending rollback when a later run is %s at execution",
+    (status) =>
+      Effect.gen(function* () {
+        const history = yield* seedRollbackHistory;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE orchestration_v2_projection_runs
+          SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
+          WHERE run_id = ${history.runId(6)}`;
+
+        const result = yield* history.rollback(2).pipe(Effect.result);
+
+        assert.deepEqual(history.rollbackCounts, []);
+        assert.equal(
+          result._tag === "Failure" &&
+            result.failure._tag === "CheckpointRollbackExecutionError" &&
+            result.failure.reason,
+          "rollback-target-invalid",
+        );
+        assert.deepEqual(history.restored, []);
+        assert.deepEqual(history.committed, []);
+      }),
+  );
+
   it.effect("rolls back later terminal runs despite obsolete unrelated SQLite payloads", () =>
     Effect.gen(function* () {
       const history = yield* seedRollbackHistory;
@@ -946,6 +972,68 @@ it.layer(layerProjections)("rollback history reads", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-49964] retires the task list and proposed plan of a rolled-back run",
+    () =>
+      Effect.gen(function* () {
+        const history = yield* seedRollbackHistory;
+        const { threadId, runId, nodeId, store, now } = history;
+        const applyPlan = (
+          payload: Extract<OrchestrationV2DomainEvent, { type: "plan.updated" }>["payload"],
+        ) =>
+          store.apply({
+            type: "plan.updated",
+            id: EventId.make(`rollback-history-plan-event-${payload.id}`),
+            threadId,
+            ...(payload.runId === null ? {} : { runId: payload.runId }),
+            nodeId: payload.nodeId,
+            occurredAt: now,
+            payload,
+          });
+        yield* applyPlan({
+          id: PlanId.make("rollback-history-kept-tasks"),
+          threadId,
+          runId: runId(1),
+          nodeId: nodeId(1),
+          status: "active",
+          kind: "todo_list",
+          steps: [{ id: "kept", text: "Kept turn step", status: "completed" }],
+        });
+        yield* applyPlan({
+          id: PlanId.make("rollback-history-discarded-tasks"),
+          threadId,
+          runId: runId(3),
+          nodeId: nodeId(3),
+          status: "active",
+          kind: "todo_list",
+          steps: [{ id: "discarded", text: "Discarded turn step", status: "running" }],
+        });
+        yield* applyPlan({
+          id: PlanId.make("rollback-history-discarded-plan"),
+          threadId,
+          runId: runId(3),
+          nodeId: nodeId(3),
+          status: "active",
+          kind: "proposed_plan",
+          markdown: "# Discarded plan",
+        });
+        assert.isTrue((yield* store.getThreadShell(threadId))?.hasActionableProposedPlan);
+
+        yield* history.rollback(2, false);
+
+        const { plans } = yield* store.getThreadRecords(threadId, ["plans"]);
+        assert.deepEqual(
+          plans.map((plan) => [plan.id, plan.status]),
+          [
+            ["rollback-history-discarded-plan", "superseded"],
+            ["rollback-history-discarded-tasks", "superseded"],
+            ["rollback-history-kept-tasks", "active"],
+          ],
+        );
+        assert.isFalse((yield* store.getThreadShell(threadId))?.hasActionableProposedPlan);
+      }),
+  );
+
   it.effect("rewinds the conversation to a run whose snapshot capture failed", () =>
     Effect.gen(function* () {
       const history = yield* seedRollbackHistory;
@@ -959,6 +1047,23 @@ it.layer(layerProjections)("rollback history reads", (it) => {
       assert.deepEqual(history.rollbackCounts, [4]);
       assert.deepEqual(history.restored, []);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-50794] forgets context usage measured before a rewind to the thread start",
+    () =>
+      Effect.gen(function* () {
+        const history = yield* seedRollbackHistory;
+        yield* history.rollback(0);
+
+        const { providerThreads } = yield* history.store.getThreadRecords(history.threadId, [
+          "providerThreads",
+        ]);
+        assert.deepEqual(
+          providerThreads.map((providerThread) => providerThread.contextUsage),
+          [null],
+        );
+      }),
   );
 
   it.effect("rewinds stopped runs repeatedly without counting discarded provider turns again", () =>

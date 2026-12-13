@@ -7,6 +7,7 @@ import { createModelSelection } from "@cocode/shared/model";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import type { MuseSdkHost } from "./sdk.ts";
@@ -153,6 +154,25 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
       expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "TextGenerationError" });
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-50992-muse] gives up on an unanswered branch name after its response timeout",
+    () =>
+      Effect.gen(function* () {
+        const test = fixture();
+        const service = yield* test.make;
+        const pending = yield* service
+          .generateBranchName({ ...titleInput, responseTimeout: "20 seconds" })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* Effect.promise(() => test.started);
+        yield* TestClock.adjust("20 seconds");
+        expect(test.host.close).toHaveBeenCalledOnce();
+        expect(yield* Fiber.join(pending)).toMatchObject({
+          _tag: "TextGenerationError",
+          detail: "Timed out after 20 seconds.",
+        });
+      }),
   );
 
   it.effect("denies approval requests and fails the noninteractive request", () =>

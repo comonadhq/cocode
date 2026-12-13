@@ -20,7 +20,9 @@ import * as DateTime from "effect/DateTime";
 import {
   delegatedTaskProgress,
   subagentResultForRun,
+  withExecutedModelNote,
   makeSubagentConversationArtifacts,
+  subagentThreadTitle,
 } from "@cocode/provider-core/server/subagentProjection";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -96,6 +98,15 @@ function taskFixture() {
   };
   return { projection: { ...projection, runs: [run] }, run };
 }
+
+it("[control:sync-text-50471] truncates long subagent titles at a grapheme boundary", () => {
+  const title = subagentThreadTitle({
+    parentTitle: "Parent",
+    prompt: `${"a".repeat(67)}\u{1F1FA}\u{1F1F8} and more prompt text`,
+    ordinal: 1,
+  });
+  assert.strictEqual(title, `${"a".repeat(67)}...`);
+});
 
 it("waits for nested work and retains the report across monitor acknowledgements", () => {
   const { projection, run } = taskFixture();
@@ -399,5 +410,16 @@ it("orders a task's assistant messages by turn item, not by timestamps", () => {
       run,
     ).text,
     "Requested model gpt-5.4; the provider reported running gpt-5.4-mini.\n\nAll steps passed.",
+  );
+});
+
+it("[control:sync-fix-53097] keeps the requested model when the transcript adds a thinking level", () => {
+  const model = "gemini-4-neon";
+  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"]) {
+    assert.equal(withExecutedModelNote("PONG", model, model + "-" + level), "PONG");
+  }
+  assert.equal(
+    withExecutedModelNote("PONG", model, "gemini-4-neon-pro-high"),
+    "Requested model gemini-4-neon; the provider reported running gemini-4-neon-pro-high.\n\nPONG",
   );
 });

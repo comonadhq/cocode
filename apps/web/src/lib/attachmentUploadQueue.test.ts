@@ -1,4 +1,6 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { BearerConnectionTarget, RelayConnectionTarget } from "@cocode/client-runtime/connection";
+import * as Option from "effect/Option";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -20,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   runAtomCommand: vi.fn(),
   readEnvironmentScope: vi.fn(),
   readPreparedConnection: vi.fn(),
+  preparedConnectionValueAtom: vi.fn(),
+  initialConfigValueAtom: vi.fn(),
 }));
 
 vi.mock("@cocode/client-runtime/state/runtime", () => ({
@@ -49,6 +53,10 @@ vi.mock("../state/attachments", () => ({
 }));
 
 vi.mock("../state/session", () => ({
+  environmentSession: {
+    preparedConnectionValueAtom: mocks.preparedConnectionValueAtom,
+    initialConfigValueAtom: mocks.initialConfigValueAtom,
+  },
   readEnvironmentScope: mocks.readEnvironmentScope,
   readPreparedConnection: mocks.readPreparedConnection,
 }));
@@ -123,6 +131,36 @@ class TestXmlHttpRequest {
 
 const firstEnvironment = EnvironmentId.make("environment-1");
 const secondEnvironment = EnvironmentId.make("environment-2");
+
+function largeUpload(sizeBytes: number) {
+  const image = makeFile("big");
+  Object.defineProperty(image.file, "size", { value: sizeBytes });
+  const base = { environmentId: firstEnvironment, label: "Desk" };
+  const direct = {
+    target: new BearerConnectionTarget({ ...base, connectionId: "direct" }),
+    httpBaseUrl: "https://desk.tail1234.ts.net/",
+  };
+  const relay = {
+    target: new RelayConnectionTarget(base),
+    httpBaseUrl: "https://relay.test/",
+  };
+  const route = Atom.make(Option.some<typeof direct | typeof relay>(direct));
+  const config = Atom.make({
+    environment: { capabilities: { fileAttachments: { maxUploadBytes: 2 * 1024 ** 3 } } },
+  });
+  mocks.preparedConnectionValueAtom.mockReturnValue(route);
+  mocks.initialConfigValueAtom.mockReturnValue(config);
+  mocks.readPreparedConnection.mockReturnValue(direct);
+  const switchToRelay = () => {
+    mocks.readPreparedConnection.mockReturnValue(relay);
+    appAtomRegistry.set(route, Option.some(relay));
+  };
+  return {
+    input: { environmentId: firstEnvironment, image: { ...image, sizeBytes } },
+    config,
+    switchToRelay,
+  };
+}
 
 function makeImage(id: string): ComposerImageAttachment {
   const file = new File([new Uint8Array([1, 2, 3])], `${id}.png`, { type: "image/png" });
@@ -207,6 +245,109 @@ describe("attachmentUploadQueue", () => {
       releaseAttachmentUpload(imageId);
     }
     vi.unstubAllGlobals();
+  });
+
+  it.each([52_428_800, 52_428_801])(
+    "honors an older server's 50 MiB limit for a %i byte retry",
+    async (size) => {
+      const { input, config } = largeUpload(size);
+      appAtomRegistry.set(config, {
+        environment: { capabilities: { fileAttachments: { maxUploadBytes: 52_428_800 } } },
+      });
+      using _send = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementation(function (
+        this: TestXmlHttpRequest,
+      ) {
+        this.complete();
+      });
+      retryAttachmentUpload(input);
+      await awaitAttachmentUploads([input.image.id]);
+      expect(TestXmlHttpRequest.requests).toHaveLength(size === 52_428_800 ? 1 : 0);
+      expect(mocks.runAtomCommand).toHaveBeenCalledTimes(size === 52_428_800 ? 1 : 0);
+    },
+  );
+
+  it("extends the request deadline only while a large file makes progress", async () => {
+    const { input } = largeUpload(52_428_801);
+    using time = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    using _send = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementation(function (
+      this: TestXmlHttpRequest,
+    ) {
+      time.mockReturnValue(301_000);
+      this.progress(12_000, 52_428_801);
+      this.complete();
+    });
+    startAttachmentUpload(input);
+    await awaitAttachmentUploads([input.image.id]);
+    expect(TestXmlHttpRequest.requests.map((request) => request.timeout)).toEqual([600_000]);
+    expect(
+      getUploadedAttachments({ environmentId: firstEnvironment, images: [input.image] }),
+    ).toEqual([
+      {
+        type: "file",
+        id: "pending-environment-1-big.pdf",
+        name: "big.pdf",
+        sizeBytes: 52_428_801,
+        mimeType: "application/pdf",
+      },
+    ]);
+  });
+
+  it("does not send a large file to the relay if the route changes while minting", async () => {
+    const { input, switchToRelay } = largeUpload(52_428_801);
+    const mint = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+    mocks.runAtomCommand.mockImplementationOnce(() => {
+      started.resolve();
+      return mint.promise;
+    });
+    using _send = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementation(function (
+      this: TestXmlHttpRequest,
+    ) {
+      this.complete();
+    });
+    startAttachmentUpload(input);
+    await started.promise;
+    switchToRelay();
+    mint.resolve({
+      _tag: "Success",
+      value: {
+        attachmentId: "pending-big",
+        relativeUrl: "/api/attachments/upload/pending-big",
+        expiresAt: 1,
+      },
+    });
+    await awaitAttachmentUploads([input.image.id]);
+    expect(TestXmlHttpRequest.requests).toHaveLength(0);
+    expect(
+      mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.removeUpload)
+        .map((call) => call[2]),
+    ).toEqual([{ environmentId: firstEnvironment, input: { attachmentId: "pending-big" } }]);
+  });
+
+  it("[control:sync-upload-route] stops an in-flight large upload and cleans up once when the connection switches to relay", async () => {
+    const { input, switchToRelay } = largeUpload(2_147_483_648);
+    const started = Promise.withResolvers<void>();
+    using _send = vi
+      .spyOn(TestXmlHttpRequest.prototype, "send")
+      .mockImplementation(() => started.resolve());
+    using abort = vi.spyOn(TestXmlHttpRequest.prototype, "abort");
+    startAttachmentUpload(input);
+    await started.promise;
+    expect(TestXmlHttpRequest.requests.map((request) => request.url)).toEqual([
+      "https://desk.tail1234.ts.net/api/attachments/upload/pending-environment-1-big.pdf",
+    ]);
+    switchToRelay();
+    expect(abort).toHaveBeenCalledOnce();
+    await awaitAttachmentUploads([input.image.id]);
+    expect(readAttachmentUpload(input.image.id)).toBeUndefined();
+    expect(
+      mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.removeUpload)
+        .map((call) => call[2]),
+    ).toEqual([
+      { environmentId: firstEnvironment, input: { attachmentId: "pending-environment-1-big.pdf" } },
+    ]);
   });
 
   it("[control:compat-upload-expiry] refreshes one expired upload across sends", async () => {

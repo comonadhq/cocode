@@ -1,10 +1,13 @@
 import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
+import { createPortal } from "react-dom";
+import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { injectMcpAppDocumentBootstrap } from "@cocode/shared/mcpApp";
 
 import "~/index.css";
+import { createThreadWindow } from "../../../test/threadWindow";
 import { act, fakeTimers, render } from "../../../test/render";
 
 // Asks to close twice when told to, and answers only the first teardown, so
@@ -119,6 +122,36 @@ describe("McpAppFrame", () => {
     await expect.element(screen.getByTitle("Demo app")).toBeInTheDocument();
   });
 
+  it("[control:sync-popout-51939-56bf9a] delivers app resize messages in the window that contains the thread", async () => {
+    setup(NAVIGATING_APP_HTML);
+    const element = () => (
+      <McpAppFrame
+        environmentId={EnvironmentId.make("environment")}
+        threadId={ThreadId.make("thread")}
+        conversationThreadId={ThreadId.make("thread")}
+        itemId={TurnItemId.make("item")}
+        revision="1"
+        app={{
+          attachmentId: "attachment",
+          server: "Demo",
+          tool: "show",
+          resourceUri: "ui://demo/app",
+        }}
+        onSendMessage={undefined}
+      />
+    );
+    using stack = new DisposableStack();
+    const { view } = createThreadWindow(stack);
+    const body = view.document.body;
+    await using _screen = await render(
+      <OwnerWindowContext value={view}>{createPortal(element(), body)}</OwnerWindowContext>,
+    );
+    await vi.waitFor(() => {
+      const row = body.querySelector("iframe")?.parentElement?.parentElement;
+      expect(row?.style.height).toBe("321px");
+    });
+  });
+
   it("ignores a page the app's frame navigated to", async () => {
     setup(NAVIGATING_APP_HTML);
     const element = () => (
@@ -216,6 +249,61 @@ describe("McpAppFrame", () => {
         "environment-command:mcp-apps:tool-info",
         "environment-command:mcp-apps:update-model-context",
       ]),
+    );
+  });
+  it("[control:sync-fix-51093] opens an app thread in its environment and sends a foreign link outside", async () => {
+    const local = "https://code.comonad.co.uk/threads/environment/task%253A1";
+    const foreign = "https://code.comonad.co.uk/threads/another/task";
+    setup(
+      injectMcpAppDocumentBootstrap(`<script>
+addEventListener("message", ({data}) => {
+  if (data?.id === "init") ${sizeChanged(200)}
+  if (data === "tap") {
+    for (const [id, url] of Object.entries(${JSON.stringify({ local, foreign })})) {
+      parent.postMessage({ jsonrpc: "2.0", id, method: "ui/open-link", params: { url } }, "*");
+    }
+  }
+  if (data?.id === "foreign") ${sizeChanged(250)}
+});
+parent.postMessage({ jsonrpc: "2.0", id: "init", method: "ui/initialize", params: {} }, "*");
+</script>`),
+    );
+    using stack = new DisposableStack();
+    const { view } = createThreadWindow(stack);
+    const body = view.document.body;
+    const element = (
+      <McpAppFrame
+        environmentId={EnvironmentId.make("environment")}
+        threadId={ThreadId.make("thread")}
+        conversationThreadId={ThreadId.make("thread")}
+        itemId={TurnItemId.make("item")}
+        revision="1"
+        app={{
+          attachmentId: "attachment",
+          server: "Demo",
+          tool: "show",
+          resourceUri: "ui://demo/app",
+        }}
+        onSendMessage={undefined}
+      />
+    );
+    await using screen = await render(
+      <OwnerWindowContext value={view}>{createPortal(element, body)}</OwnerWindowContext>,
+    );
+    const frame = body.querySelector("iframe");
+    if (!frame?.contentWindow) throw new Error("Missing app frame");
+    const height = () => frame.parentElement?.parentElement?.style.height;
+    await vi.waitFor(() => expect(height()).toBe("200px"));
+    using open = vi.spyOn(view, "open").mockReturnValue(null);
+    using _focus = vi.spyOn(view.document, "activeElement", "get").mockReturnValue(frame);
+    using _activation = vi
+      .spyOn(view.navigator, "userActivation", "get")
+      .mockReturnValue({ isActive: true, hasBeenActive: true });
+    frame.contentWindow.postMessage("tap", "*");
+    await vi.waitFor(() => expect(height()).toBe("250px"));
+    expect(open.mock.calls).toEqual([[foreign, "_blank", "noopener,noreferrer"]]);
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/environment/task%253A1"),
     );
   });
 });

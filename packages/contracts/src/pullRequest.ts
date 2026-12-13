@@ -518,6 +518,13 @@ export const PullRequestPreview = Schema.Struct({
 });
 export type PullRequestPreview = typeof PullRequestPreview.Type;
 
+export const PullRequestMergeQueueEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  state: Schema.Literals(["queued", "awaiting-checks", "mergeable", "unmergeable", "locked"]),
+  position: NonNegativeInt,
+});
+export type PullRequestMergeQueueEntry = typeof PullRequestMergeQueueEntry.Type;
+
 export const PullRequestSummary = Schema.Struct({
   provider: SourceControlProviderKind,
   projectId: ProjectId,
@@ -547,6 +554,7 @@ export const PullRequestSummary = Schema.Struct({
   /** Absent means the read did not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
 });
 export type PullRequestSummary = typeof PullRequestSummary.Type;
 
@@ -691,6 +699,7 @@ export const PullRequestDetail = Schema.Struct({
   /** Absent means the host does not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
   workflowApprovalsRequired: Schema.optional(NonNegativeInt),
   /** Absent where the host has no merge queue or does not report one. */
   mergeQueueRemoval: Schema.optional(PullRequestMergeQueueRemoval),
@@ -849,6 +858,7 @@ export const PullRequestActionInput = Schema.Struct({
   /** Native stack scope; only send to environments advertising pullRequestStackActions. */
   stackNumber: Schema.optional(PositiveInt),
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),
+  expectedMergeQueueEntryId: Schema.optional(TrimmedNonEmptyString),
   /** Merges refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
   ...PullRequestRef.fields,
@@ -920,6 +930,7 @@ export type PullRequestReviewCommentDraft = typeof PullRequestReviewCommentDraft
 
 export const PullRequestSubmitReviewInput = Schema.Struct({
   ...PullRequestRef.fields,
+  expectedViewer: Schema.optional(TrimmedNonEmptyString),
   /** Reviews refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
   verdict: PullRequestReviewVerdict,
@@ -985,6 +996,45 @@ export const PullRequestLabelChangeInput = Schema.Struct({
   applied: Schema.Boolean,
 });
 export type PullRequestLabelChangeInput = typeof PullRequestLabelChangeInput.Type;
+
+export const PullRequestRefreshReason = Schema.Literals([
+  "turn",
+  "turn-pushed",
+  "mutation",
+  "checks-rerun",
+  "invalidate",
+]);
+export type PullRequestRefreshReason = typeof PullRequestRefreshReason.Type;
+
+export const PullRequestRefreshRepository = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+});
+export type PullRequestRefreshRepository = typeof PullRequestRefreshRepository.Type;
+
+export const PullRequestRefreshScope = Schema.Struct({
+  projectId: Schema.optional(ProjectId),
+  projectIds: Schema.optional(Schema.Array(ProjectId)),
+  repositories: Schema.optional(Schema.Array(PullRequestRefreshRepository)),
+  reference: Schema.optional(PullRequestRef),
+});
+export type PullRequestRefreshScope = typeof PullRequestRefreshScope.Type;
+
+export const PullRequestRefreshEvent = Schema.Struct({
+  revision: NonNegativeInt,
+  streamId: Schema.optional(TrimmedNonEmptyString),
+  scope: Schema.optional(PullRequestRefreshScope),
+  reason: Schema.optional(PullRequestRefreshReason),
+});
+export type PullRequestRefreshEvent = typeof PullRequestRefreshEvent.Type;
+
+export const PullRequestRefreshSignal = Schema.Union([NonNegativeInt, PullRequestRefreshEvent]);
+export type PullRequestRefreshSignal = typeof PullRequestRefreshSignal.Type;
+
+export const PullRequestSubscribeRefreshesInput = Schema.Struct({
+  scoped: Schema.optional(Schema.Boolean),
+});
+export type PullRequestSubscribeRefreshesInput = typeof PullRequestSubscribeRefreshesInput.Type;
 
 /**
  * The names keep their `cli-` prefix for wire compatibility; for a host read with a credential

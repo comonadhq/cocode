@@ -402,4 +402,57 @@ describe("terminal session reducers", () => {
       data: writes.slice(100).join(""),
     });
   });
+
+  it("[control:sync-fix-48490-cursor] rejects stale delta metadata and appends the missing suffix once", () => {
+    const first = applyTerminalAttachStreamEvent(nextTerminalAttachSeedState(), {
+      type: "snapshot",
+      snapshot: { ...BASE_SNAPSHOT, sessionGeneration: "gen", sequence: 1, cols: 80, rows: 24 },
+    });
+    const delta = {
+      ...BASE_SNAPSHOT,
+      sessionGeneration: "gen",
+      sequence: 2,
+      incremental: true,
+      history: " world",
+      cols: 120,
+      rows: 40,
+    };
+    const state = applyTerminalAttachStreamEvent(first, { type: "snapshot", snapshot: delta });
+    expect(terminalOutputText(state.output)).toBe("hello world");
+    expect(state.output.generation).toBe(first.output.generation);
+    expect(state.lifecycleVersion).toBe(first.lifecycleVersion);
+    expect(state.attachGeneration).toBe(first.attachGeneration + 1);
+    const stale = applyTerminalAttachStreamEvent(state, {
+      type: "snapshot",
+      snapshot: { ...delta, sequence: 1, pid: 17, cols: 18, status: "exited" },
+    });
+    expect(stale).toBe(state);
+    const duplicate = applyTerminalAttachStreamEvent(state, { type: "snapshot", snapshot: delta });
+    expect(duplicate.output).toBe(state.output);
+    expect(duplicate.attachGeneration).toBe(state.attachGeneration + 1);
+    expect(
+      applyTerminalAttachStreamEvent(state, {
+        type: "output",
+        threadId: TARGET.threadId,
+        terminalId: TARGET.terminalId,
+        sequence: 2,
+        data: " world",
+      }),
+    ).toBe(state);
+    const query = applyTerminalAttachStreamEvent(state, {
+      type: "output",
+      threadId: TARGET.threadId,
+      terminalId: TARGET.terminalId,
+      data: "\x1b[6n",
+    });
+    expect(terminalOutputText(query.output)).toBe("hello world\x1b[6n");
+    expect(query.lastSequence).toBe(2);
+    const legacy = applyTerminalAttachStreamEvent(state, {
+      type: "snapshot",
+      snapshot: BASE_SNAPSHOT,
+    });
+    expect(terminalOutputText(legacy.output)).toBe("hello");
+    expect(legacy.sessionGeneration).toBeNull();
+    expect(legacy.lifecycleVersion).toBe(state.lifecycleVersion + 1);
+  });
 });

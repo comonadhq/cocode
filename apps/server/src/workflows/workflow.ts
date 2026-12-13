@@ -281,7 +281,7 @@ export const step = Object.assign(
     code: Effect.Effect<A, E, InStep>,
   ): Effect.Effect<A, never, InRun> => {
     checkStepOptions(`step("${name}")`, options);
-    return Effect.orDie(stepAs(claim(name), name, options, code));
+    return Effect.orDie(stepAs(claim(name), name, options, code, (tried) => tried));
   },
   {
     /** As `step`, but a failure left after the retries comes back as `failed` with the reason. */
@@ -320,9 +320,7 @@ const stepAs = <A, I, X, E>(
   name: string,
   options: { readonly returns: Schema.Codec<A, I>; readonly retry?: StepRetry | undefined },
   code: Effect.Effect<X, E, InStep>,
-  // What the step makes of its tries: by default their value, or their failure.
-  settle: (tried: Effect.Effect<X, E>) => Effect.Effect<A, E> = (tried) =>
-    tried as unknown as Effect.Effect<A, E>,
+  settle: (tried: Effect.Effect<X, E | string>) => Effect.Effect<A, E | string>,
 ): Effect.Effect<A, StepFailed, InRun> =>
   Effect.flatMap(claimed, (run) => {
     const retry = options.retry ?? DEFAULT_RETRY;
@@ -331,7 +329,12 @@ const stepAs = <A, I, X, E>(
     // Made per try, so a retry numbers its signals from the start again and counts as an attempt.
     const execute = Effect.andThen(
       run.store.stepStarted(run.runId, name, "step"),
-      Effect.suspend(() => Effect.provideContext(code, run.forStep(name))),
+      Effect.suspend(() => Effect.provideContext(code, run.forStep(name))).pipe(
+        Effect.catchCauseIf(
+          (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
+          (cause) => Effect.fail(text(Cause.squash(cause))),
+        ),
+      ),
     );
     return journaled(
       run,
@@ -1033,6 +1036,14 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "concurrency",
     "onEnd",
   ]);
+  if (!Schema.isSchema(options.payload)) {
+    throw new Error(
+      `workflow("${name}") needs a \`payload\` schema, as in { payload: Schema.Struct({}) }.`,
+    );
+  }
+  if (options.returns !== undefined && !Schema.isSchema(options.returns)) {
+    throw new Error(`workflow("${name}")'s \`returns\` must be a schema.`);
+  }
   if (options.concurrency !== undefined) {
     checkLimit(`workflow("${name}")'s concurrency`, options.concurrency);
   }
@@ -1108,6 +1119,10 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
           input: payload.input,
         }),
       });
+      const currentRun = yield* store.run(runId);
+      if (currentRun === undefined || currentRun.status === "cancelled") {
+        return { outcome: "stopped", value: null } satisfies typeof Outcome.Type;
+      }
       const input = (yield* Effect.orDie(decodePayload(payload.input))) as never;
       const body = definition.body(input, { id: runId });
       const outcome = yield* (
@@ -1160,6 +1175,7 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
                   outcome: ended.outcome,
                   reason: ended.reason,
                 }),
+                (tried) => tried,
               ),
         ),
         Effect.provideService(

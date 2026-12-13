@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Executes the generated remote launcher in an isolated shell with fake commands and clock.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeChildProcess from "node:child_process";
@@ -69,6 +70,14 @@ export function runLauncher(
   script: string,
   options: {
     readonly marker?: unknown;
+    readonly ipv6Runtime?: boolean;
+    readonly launchLocks?: {
+      readonly lock?: string;
+      readonly breakLock?: string;
+      readonly releaseAt?: number;
+    };
+    readonly lockWritesFailUntil?: number;
+    readonly allowFailure?: boolean;
     readonly archive?: boolean;
     readonly clearMarkerOnReady?: boolean;
     readonly recordedKind?: "managed" | "external";
@@ -84,7 +93,7 @@ export function runLauncher(
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
-  const home = NodeFS.mkdtempSync(NodePath.join(root, "packages/ssh/.ssh-launcher-test-"));
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-ssh-launcher-"));
   try {
     const bin = NodePath.join(home, "bin");
     const runtime = NodePath.join(home, ".cocode/runtime");
@@ -128,6 +137,9 @@ case "\${2:-}" in
       printf '%s 5999' "$(cat "$HOME/started-server")"
       exit 0
     fi
+    if [ "$TEST_IPV6_RUNTIME" = 1 ]; then
+      exec "$TEST_REAL_NODE" "$@"
+    fi
     NOW="$(cat "$HOME/clock")"
     printf 'runtime %s\\n' "$NOW" >> "$HOME/events"
     if [ "$NOW" -ge "$TEST_READY_AT" ] || [ -e "$2" ]; then printf '%s %s' "$TEST_SERVER_PID" 4888
@@ -145,6 +157,7 @@ case "\${2:-}" in
   [0-9]*)
     NOW="$(cat "$HOME/clock")"
     printf 'probe %s %s\\n' "$2" "$NOW" >> "$HOME/events"
+    if [ "$TEST_IPV6_RUNTIME" = 1 ] && [ "$2" = 4888 ]; then [ "$5" = "::1" ]; exit; fi
     [ "$2" = 5999 ] || { [ "$2" = 4888 ] && { [ "$NOW" -ge "$TEST_READY_AT" ] || [ -e "$HOME/.cocode/userdata/server-runtime.json" ]; }; } ;;
   */desktop-update-in-progress)
     printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"
@@ -162,6 +175,10 @@ fi
 if [ -n "$TEST_CLOCK_JUMP" ] && [ ! -e "$HOME/jumped" ]; then
   printf '%s' "$TEST_CLOCK_JUMP" > "$HOME/clock"
   touch "$HOME/jumped"
+fi
+if [ -n "$TEST_RELEASE_LOCKS_AT" ] && [ ! -e "$HOME/released-locks" ] && [ "$(cat "$HOME/clock")" -ge "$TEST_RELEASE_LOCKS_AT" ]; then
+  rm -f "$HOME/.cocode/ssh-launch/.launch.lock" "$HOME/.cocode/ssh-launch/.launch.lock.break"
+  touch "$HOME/released-locks"
 fi`,
     );
     executable("nohup", 'printf "%s" "$$" > "$HOME/started-server"');
@@ -177,6 +194,17 @@ if [ "$*" = "-p $TEST_SERVER_PID -o lstart=" ]; then
 fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
+    const sshLaunchDir = NodePath.join(home, ".cocode/ssh-launch");
+    if (options.launchLocks) {
+      NodeFS.mkdirSync(sshLaunchDir, { recursive: true });
+      if (options.launchLocks.lock !== undefined)
+        NodeFS.writeFileSync(NodePath.join(sshLaunchDir, ".launch.lock"), options.launchLocks.lock);
+      if (options.launchLocks.breakLock !== undefined)
+        NodeFS.writeFileSync(
+          NodePath.join(sshLaunchDir, ".launch.lock.break"),
+          options.launchLocks.breakLock,
+        );
+    }
     if (options.recordedKind) {
       const state = NodePath.join(home, ".cocode/ssh-launch/test-target");
       NodeFS.mkdirSync(state, { recursive: true });
@@ -210,14 +238,21 @@ PATH=/usr/bin:/bin exec ps "$@"`,
         }),
       );
     }
+    if (options.ipv6Runtime) {
+      NodeFS.mkdirSync(NodePath.dirname(runtimeRecord), { recursive: true });
+      NodeFS.writeFileSync(
+        runtimeRecord,
+        JSON.stringify({ version: 1, pid: process.pid, port: 4888, origin: "http://[::1]:4888" }),
+      );
+    }
     if (options.archive) {
       executable("node", 'printf "unexpected host node invocation\\n" >&2; exit 1');
       NodeFS.writeFileSync(
         NodePath.join(home, "helper.ts"),
         `
-import * as Effect from "effect/Effect";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Command } from "effect/cli";
+import * as Effect from ${JSON.stringify(import.meta.resolve("effect/Effect"))};
+import * as NodeServices from ${JSON.stringify(import.meta.resolve("@effect/platform-node/NodeServices"))};
+import { Command } from ${JSON.stringify(import.meta.resolve("effect/cli"))};
 import { sshHelperCommand } from ${JSON.stringify(NodePath.join(root, "apps/server/src/cli/sshHelper.ts"))};
 await Effect.runPromise(Command.runWith(sshHelperCommand, { version: "1.2.3" })(process.argv.slice(2)).pipe(Effect.provide(NodeServices.layer)));
 `,
@@ -249,7 +284,8 @@ case "$2" in
     if [ '${archiveVersion}' = 1.2.3 ]; then exit 1; fi
     shift
     exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$@" ;;
-  pick-port | wait-ready | home-owned) exec "$HOME/bin/test-node" - "$3" ;;
+  wait-ready) exec "$HOME/bin/test-node" - "$3" "$4" "$5" "\${6:-}" ;;
+  pick-port | home-owned) exec "$HOME/bin/test-node" - "$3" ;;
   *) exit 1 ;;
 esac
 `,
@@ -273,6 +309,12 @@ esac
     return 1
   fi
 }
+printf() {
+  if [ "$#" -eq 2 ] && [ "$1" = '%s\\n' ] && [ "$2" = "$$" ] && [ "$(cat "$HOME/clock")" -lt "$TEST_LOCK_WRITES_FAIL_UNTIL" ]; then
+    return 1
+  fi
+  command printf "$@"
+}
 ${source}`,
         encoding: "utf8",
         timeout: 30_000,
@@ -287,13 +329,20 @@ ${source}`,
           TEST_READY_AT: String(options.readyAt ?? 1_000_000),
           TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
           TEST_OWNER_UNTIL: options.ownerUntil === undefined ? "" : String(options.ownerUntil),
-          TEST_ARCHIVE_RECORD: options.runningArchiveVersion === undefined ? "0" : "1",
+          TEST_ARCHIVE_RECORD:
+            options.runningArchiveVersion === undefined && !options.ipv6Runtime ? "0" : "1",
+          TEST_IPV6_RUNTIME: options.ipv6Runtime ? "1" : "0",
+          TEST_RELEASE_LOCKS_AT:
+            options.launchLocks?.releaseAt === undefined
+              ? ""
+              : String(options.launchLocks.releaseAt),
+          TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
           TEST_ALLOW_REPLACEMENT: options.allowReplacement ? "1" : "0",
           TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
         },
       });
     const result = execute(script);
-    if (result.error || result.status !== 0)
+    if (result.error || (result.status !== 0 && !options.allowFailure))
       throw new Error(
         `launcher failed: ${result.error ?? result.status}\n${result.stderr}\n${result.stdout}\n${NodeFS.readFileSync(NodePath.join(home, "events"), "utf8")}`,
       );
@@ -312,15 +361,21 @@ ${source}`,
       );
     }
     return {
-      output: JSON.parse(result.stdout.trim()),
+      output: result.stdout.trim() ? JSON.parse(result.stdout.trim()) : undefined,
+      status: result.status,
+      stderr: result.stderr,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
+      breakLockExists: NodeFS.existsSync(NodePath.join(sshLaunchDir, ".launch.lock.break")),
       markerExists: NodeFS.existsSync(markerPath),
       pairingOutput: pairing?.stdout.trim(),
-      runnerSource: NodeFS.readFileSync(
-        NodePath.join(home, ".cocode/ssh-launch/test-target/run-cocode.sh"),
-        "utf8",
-      ),
+      runnerSource:
+        result.status === 0
+          ? NodeFS.readFileSync(
+              NodePath.join(home, ".cocode/ssh-launch/test-target/run-cocode.sh"),
+              "utf8",
+            )
+          : undefined,
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

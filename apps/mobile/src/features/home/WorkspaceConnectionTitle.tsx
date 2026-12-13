@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
 
@@ -6,6 +7,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useDeadlinePassed } from "../../lib/clock";
+import { cn } from "../../lib/cn";
+import { syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import {
   workspaceConnectionStatusPresentation,
@@ -30,7 +33,8 @@ const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
  */
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
   const { state } = useWorkspaceState();
-  const presentation = workspaceConnectionStatusPresentation(state);
+  const syncingRows = useAtomValue(syncingThreadsEnvironmentIdsAtom).size > 0;
+  const presentation = workspaceConnectionStatusPresentation(state, syncingRows);
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));
@@ -44,12 +48,14 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
     since === null ? null : since + STATUS_SHOW_DELAY_MS + FADE_IN_MS,
   );
 
-  const label = presentation?.label;
-  const showsProgress = presentation?.showsProgress ?? false;
   const status =
-    label === undefined || since === null || !fadeStarted
+    presentation === null
       ? null
-      : { label, showsProgress, fadeIn: !fadeEnded };
+      : presentation.syncing
+        ? { ...presentation, fadeIn: false }
+        : since === null || !fadeStarted
+          ? null
+          : { ...presentation, fadeIn: !fadeEnded };
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 
@@ -117,19 +123,27 @@ export function WorkspaceConnectionTitle(props: {
   return (
     <StatusFadeIn animate={status.fadeIn} grow={props.grow} maxWidth={props.maxWidth}>
       <Pressable
-        accessibilityHint="Opens environment settings"
+        accessibilityHint={status.syncing ? undefined : "Opens environment settings"}
         accessibilityLabel={status.label}
-        accessibilityRole="button"
+        accessibilityLiveRegion={status.syncing ? "polite" : undefined}
+        accessibilityRole={status.syncing ? "text" : "button"}
         disabled={props.onPress === undefined}
         hitSlop={8}
-        onPress={props.onPress}
+        onPress={status.syncing ? undefined : props.onPress}
         className="flex-row items-center gap-2"
         style={[
           { flexShrink: 1, marginLeft: props.statusOffset ?? 0 },
           Platform.OS === "android" && { gap: 7 * scale },
         ]}
       >
-        {status.showsProgress ? (
+        {status.syncing ? (
+          <SymbolView
+            name="arrow.clockwise"
+            size={Math.round((size === "pageTitle" ? 17 : 15) * scale)}
+            tintColorClassName="accent-primary-text"
+            type="monochrome"
+          />
+        ) : status.showsProgress ? (
           <AppActivityIndicator
             colorClassName={"accent-icon-muted"}
             size={Platform.OS === "android" ? Math.round(20 * scale) : "small"}
@@ -143,7 +157,10 @@ export function WorkspaceConnectionTitle(props: {
           />
         )}
         <Text
-          className="font-cocode-bold text-foreground-muted"
+          className={cn(
+            "font-cocode-bold",
+            status.syncing ? "text-primary-text" : "text-foreground-muted",
+          )}
           numberOfLines={1}
           style={{ flexShrink: 1, fontSize: (size === "pageTitle" ? 20 : 16) * scale }}
         >

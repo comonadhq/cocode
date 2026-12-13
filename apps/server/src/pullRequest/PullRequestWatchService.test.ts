@@ -12,6 +12,7 @@ import {
 } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -111,6 +112,7 @@ interface HarnessOptions {
   readonly thread?: PullRequestTestThread | null;
   readonly project?: OrchestrationProjectShell | null;
   readonly readFailure?: PullRequestService.PullRequestError;
+  readonly snoozedUntil?: string;
   readonly readState?: PullRequestSummary["state"];
   readonly readChecksState?: PullRequestSummary["checksState"];
 }
@@ -124,7 +126,16 @@ const makeHarness = Effect.fn("makePullRequestWatchHarness")(function* (
   const dependencies = Layer.mergeAll(
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: (id) =>
-        Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
+        Effect.succeed(
+          id === thread?.id
+            ? {
+                ...v2PullRequestThread(thread),
+                ...(options.snoozedUntil !== undefined && {
+                  snoozedUntil: DateTime.makeUnsafe(options.snoozedUntil),
+                }),
+              }
+            : null,
+        ),
       dispatch: (command) =>
         Ref.update(commands, (recorded) => [...recorded, command]).pipe(
           Effect.as({ sequence: 1, storedEvents: [] }),
@@ -255,6 +266,37 @@ describe("PullRequestWatchService", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-52376] watches a PR linked before a repository rename on its existing link",
+    () =>
+      Effect.gen(function* () {
+        const linked = makeLink(9, {
+          repository: "cocode/old-name",
+          url: "https://github.com/cocode/new-name/pull/9",
+          source: "agent",
+          headBranch: "feature",
+        });
+        const harness = yield* makeHarness({ thread: makeThread([linked]) });
+        yield* harness.setWatching(true, { url: "https://github.com/cocode/new-name/pull/9" });
+        yield* harness.setWatching(false, { url: linked.url });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          {
+            type: "thread.pull-request.watch",
+            host: "github.com",
+            repository: "cocode/old-name",
+            number: 9,
+            watching: true,
+          },
+          {
+            type: "thread.pull-request.watch",
+            repository: "cocode/old-name",
+            number: 9,
+            watching: false,
+          },
+        ]);
+      }),
+  );
+
   it.effect("refuses a watch from a subagent thread, whose parent owns the pull request", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -273,5 +315,36 @@ describe("PullRequestWatchService", () => {
       expect(error).toMatchObject({ _tag: "PullRequestWatchFromSubagentError" });
       expect(yield* Ref.get(harness.commands)).toEqual([]);
     }),
+  );
+  it.effect(
+    "[control:sync-fix-52266] reports a remaining snooze only when a stopped watch leaves it in the future",
+    () =>
+      Effect.gen(function* () {
+        const watch = {
+          startedAt: "2026-08-20T00:00:00.000Z",
+          headSha: null,
+          failedChecks: [],
+          passed: false,
+          passedChecks: [],
+          remarksThrough: "2026-08-20T00:00:00.000Z",
+          remarkIds: [],
+          conflicting: false,
+          wakes: 0,
+        };
+        const snoozedUntil = "9999-12-31T23:59:59.000Z";
+        const thread = makeThread([makeLink(3, { headBranch: "approved", watch })]);
+        const harness = yield* makeHarness({ thread, snoozedUntil });
+        const target = { repository: "cocode/cocode", number: 3 };
+        expect(yield* harness.setWatching(false, target)).toMatchObject({
+          wasWatching: true,
+          snoozedUntil,
+        });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          { type: "thread.pull-request.watch", watching: false, number: 3 },
+        ]);
+        expect(yield* harness.setWatching(true, target)).not.toHaveProperty("snoozedUntil");
+        const expired = yield* makeHarness({ thread, snoozedUntil: "1970-01-01T00:00:00.000Z" });
+        expect(yield* expired.setWatching(false, target)).not.toHaveProperty("snoozedUntil");
+      }),
   );
 });

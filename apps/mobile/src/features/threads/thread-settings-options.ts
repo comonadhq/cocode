@@ -88,6 +88,19 @@ export function resolveNewThreadRuntimeMode(
     : defaultMode;
 }
 
+export function runtimeModeChoicesForBoth(
+  staged: ReadonlyArray<RuntimeModeChoice>,
+  applied: ReadonlyArray<RuntimeModeChoice>,
+): ReadonlyArray<RuntimeModeChoice> {
+  return staged.flatMap((choice) => {
+    const appliedChoice = applied.find((entry) => entry.mode === choice.mode);
+    if (!appliedChoice) return [];
+    return choice.disabledReason === undefined && appliedChoice.disabledReason !== undefined
+      ? [{ ...choice, disabledReason: appliedChoice.disabledReason }]
+      : [choice];
+  });
+}
+
 export function compatibleRuntimeModeForChoices(
   runtimeMode: RuntimeMode,
   choices: ReadonlyArray<{ readonly mode: RuntimeMode }>,

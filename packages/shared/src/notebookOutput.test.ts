@@ -3,6 +3,8 @@ import { expect, it } from "vite-plus/test";
 import { notebookStreamText } from "./notebookOutput.ts";
 
 it.each([
+  ["10%\b\b\b20%\b\b\b30%", "30%"],
+  ["10%\u001b[3D20%", "20%"],
   ["Processing…\r\u001b[2KDone", "Done"],
   ["Status: waiting\r\u001b[9G\u001b[Kdone", "Status: done"],
   ["Status: waiting\u001b[7D\u001b[Kdone", "Status: done"],
@@ -22,12 +24,9 @@ it.each([
     "a".repeat(1_000_000),
   ],
   ["a" + "\u001b[999999C\u001b[2Kb\u001b[1G".repeat(100_000), "a" + "b".repeat(100_000)],
-])(
-  "applies horizontal cursor movement and line erases in a notebook stream (%#)",
-  (input, expected) => {
-    expect(notebookStreamText(input)).toBe(expected);
-  },
-);
+])("[control:sync-fix-51914] replays horizontal notebook edits (%#)", (input, expected) => {
+  expect(notebookStreamText(input)).toBe(expected);
+});
 
 it("bounds cursor padding across many short notebook lines", () => {
   const input = "\u001b[999999999C\u001b[Kb\n\u009b999999999G\u009bKc\n".repeat(200);
@@ -39,4 +38,9 @@ it("bounds cursor padding across many short notebook lines", () => {
       .split("\n")
       .map((line) => line.trimStart()),
   ).toEqual(Array.from({ length: 200 }, () => ["b", "c"]).flat());
+});
+
+it("[control:sync-fix-52494] removes character set and cursor escapes in saved output", () => {
+  expect(notebookStreamText("\u001b[1mbold\u001b(B\u001b[m text\n")).toBe("bold text\n");
+  expect(notebookStreamText("\u001b8\ra\n")).toBe("a\n");
 });

@@ -1,0 +1,6037 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-integration-contract.md"],
+  "tests": [
+    ".agents/skills/sync-upstream/scripts/selection.test.mjs",
+    ".astack/integration-selection.test.ts",
+    ".astack/integration-migrations.test.ts",
+    "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
+    "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+    "apps/server/src/cli/thread.test.ts",
+    "apps/server/src/provider/codexModelCatalog.test.ts",
+    "packages/provider-fx/src/server/status.test.ts",
+    "packages/provider-muse/src/server/status.test.ts",
+    "apps/server/src/pullRequest/PullRequestService.test.ts",
+    "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts",
+    "packages/shared/src/usageLimits.test.ts",
+    "apps/mobile/src/features/usage/usageBreakdown.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+    "apps/server/src/workflows/WorkflowStore.test.ts",
+    "apps/server/src/orchestration-v2/EventSink.test.ts",
+    "apps/server/src/orchestration-v2/ThreadStop.test.ts",
+    "apps/web/src/threadPopoutStore.browser.test.ts",
+    "apps/web/src/components/ChatView.popout.browser.test.tsx",
+    "apps/server/src/orchestration-v2/BackgroundCompaction.test.ts",
+    "packages/provider-pi/src/server/adapter.test.ts",
+    "packages/provider-opencode/src/server/adapter.test.ts",
+    "apps/server/src/mcp/linkOrigin.test.ts",
+    "apps/web/src/components/Sidebar.drag.test.ts",
+    "apps/server/src/speech/SpeechService.test.ts",
+    "packages/client-runtime/src/voice-input/stream.test.ts",
+    "apps/web/src/speech/useDictationShortcut.browser.test.tsx",
+    "apps/mobile/src/features/voice-input/voiceInputSession.test.ts",
+    "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx",
+    "apps/server/src/assets/AttachmentUpload.test.ts",
+    "apps/web/src/lib/attachmentUploadQueue.test.ts",
+    "apps/web/src/components/chat/composerAttachmentFiles.test.ts",
+    "apps/web/src/components/chat/useComposerAttachmentIntake.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+    "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+    "packages/client-runtime/src/state/threadShell.test.ts",
+    "packages/provider-cursor/src/server/adapter.test.ts",
+    "packages/shared/src/agentAwareness.test.ts",
+    "apps/server/src/auth/EnvironmentAuth.test.ts",
+    "packages/client-runtime/src/connection/onboarding.test.ts",
+    "packages/client-runtime/src/connection/registry.test.ts",
+    "packages/client-runtime/src/authorization/layer.test.ts",
+    "packages/client-runtime/src/issueList.test.ts",
+    "apps/mobile/src/features/home/home-list-filter-menu.test.ts",
+    "apps/mobile/src/lib/composerFiles.test.ts",
+    "packages/client-runtime/src/state/threadSnoozed.test.ts",
+    "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/mobile/src/features/threads/threadListV2.test.ts",
+    "apps/mobile/src/lib/threadActivity.test.ts",
+    "apps/mobile/src/features/threads/ProviderSubagentBar.test.tsx",
+    "packages/client-runtime/src/state/threadSubagents.test.ts",
+    "apps/web/src/components/ChatView.logic.test.ts",
+    "apps/web/src/lib/sideChatPane.test.ts",
+    "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
+    "packages/client-runtime/src/state/subagentDisplay.test.ts",
+    "apps/mobile/src/features/threads/threadAgentsPresentation.test.ts",
+    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+    "packages/client-runtime/src/pullRequestLinkInput.test.ts",
+    "packages/source-control-tanstack-source/src/shared/definition.test.ts",
+    "packages/client-runtime/src/changeRequestLinks.test.ts",
+    "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
+    "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
+    "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx",
+    "apps/web/src/questionAttachments.test.ts",
+    "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
+    "packages/client-runtime/src/state/threadHistoryMerge.test.ts",
+    "apps/server/src/resourceTelemetry/HostResources.test.ts",
+    "apps/server/src/provider/AntigravityInstallation.test.ts",
+    "apps/server/src/provider/CodexInstallation.test.ts",
+    "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
+    "packages/provider-core/src/server/maintenanceResolver.test.ts",
+    "apps/server/src/provider/ClaudeAuth.test.ts",
+    "apps/web/src/onboarding/welcomeSetup.logic.test.ts",
+    "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
+    "apps/web/src/onboarding/firstRun.logic.test.ts",
+    "apps/web/src/localApi.test.ts",
+    "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
+    "apps/web/src/onboarding/welcomePage.logic.test.ts",
+    "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
+    "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
+    "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+    "apps/web/src/components/threadActionMenu.logic.test.ts",
+    "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+    "apps/web/src/components/settings/scopedSettings.test.ts",
+    "packages/contracts/src/keybindings.test.ts",
+    "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts",
+    "apps/web/src/components/chat/assistantCitationCommentActions.test.ts",
+    "apps/mobile/src/features/review/reviewModel.test.ts",
+    "packages/client-runtime/src/state/threadCheckpoints.test.ts",
+    "apps/web/src/diffPanelStore.test.ts",
+    "apps/web/src/terminal/ghostty/surface.test.ts",
+    "apps/web/src/reviewCommentContext.test.ts",
+    "apps/web/src/components/composerContextPresentation.test.ts",
+    "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts",
+    "apps/server/src/preview/ServerBrowserPage.test.ts",
+    "scripts/whats-new-clip.test.ts",
+    "apps/server/src/mcp/resolveAgentTools.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
+    "packages/shared/src/atomicWrite.test.ts",
+    "apps/desktop/src/backend/DesktopBackendManager.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointRollbackService.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointService.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+    "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
+    "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
+    "packages/client-runtime/src/state/wireEfficiency.test.ts",
+    "apps/web/src/rightPanelStore.test.ts",
+    "packages/client-runtime/src/state/shell-sync.test.ts",
+    "apps/server/src/socketHeartbeat.test.ts",
+    "apps/server/src/workflows/Workflows.test.ts",
+    "apps/server/src/orchestration-v2/ThreadStream.test.ts",
+    "apps/server/src/binMain.test.ts",
+    "apps/web/src/composerDraftStore.test.ts",
+    "packages/client-runtime/src/rpc/session.test.ts",
+    "apps/server/src/orchestration-v2/ShellStream.test.ts",
+    "apps/server/src/terminal/OutputProtocol.test.ts",
+    "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
+    "apps/web/src/components/files/officeArchive.test.ts",
+    "packages/shared/src/orchestrationV2Timeline.test.ts",
+    "apps/server/src/process/agentScope.test.ts",
+    "apps/web/src/components/files/pdfLayout.test.ts",
+    "apps/web/src/components/files/FilePreviewPanel.test.ts",
+    "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
+    "apps/mobile/src/lib/reserved-regions.test.ts",
+    "apps/server/src/provider/userInputAttachments.test.ts",
+    "apps/web/src/components/chat/preparingComposerImages.test.ts",
+    "packages/shared/src/fileLinks.test.ts",
+    "packages/shared/src/cloneUrl.test.ts",
+    "apps/web/src/markdown/wordsHast.test.ts",
+    "packages/shared/src/threadSearch.test.ts",
+    "packages/client-runtime/src/workflows.test.ts",
+    "apps/web/src/components/settings/settingsSearch.test.ts",
+    "apps/server/src/storageCleanup.test.ts",
+    "apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx",
+    "apps/web/src/components/chat/McpAppFrame.browser.test.tsx",
+    "apps/web/src/components/DialogWindow.browser.test.tsx",
+    "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+    "apps/web/src/components/issue/IssueListFilterPickers.logic.test.ts",
+    "apps/web/src/components/chat/chatCanvasLayout.test.ts",
+    "apps/server/src/device/EasDeviceHost.test.ts",
+    "apps/server/src/peer/handoff/HandoffGit.test.ts",
+    "apps/server/src/htmlRender/HtmlRender.test.ts",
+    "apps/web/src/composer-rich-text.test.ts",
+    "packages/shared/src/paletteSearch.test.ts",
+    "packages/shared/src/threadFindText.test.ts",
+    "packages/shared/src/composerInlineTokens.test.ts",
+    "apps/web/src/textDirection.test.ts",
+    "packages/shared/src/composerTrigger.test.ts",
+    "packages/shared/src/toolOutput.test.ts",
+    "packages/shared/src/htmlRender.test.ts",
+    "packages/contracts/src/composerContext.test.ts",
+    "packages/client-runtime/src/pullRequestReviewers.test.ts",
+    "apps/web/src/threadSelectionStore.test.ts",
+    "apps/web/src/lib/toolCallDiff.test.ts",
+    "packages/client-runtime/src/issueSelection.test.ts",
+    "apps/web/src/hooks/useMediaQuery.browser.test.tsx",
+    "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+    "packages/shared/src/composerContextReferences.test.ts",
+    "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
+    "packages/client-runtime/src/state/subagentRuntime.test.ts",
+    "packages/shared/src/String.test.ts",
+    "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx",
+    "apps/web/src/components/files/projectFilesQueryState.test.ts",
+    "apps/web/src/composer-rich-text-doc.test.ts",
+    "apps/web/src/workspaceBasenameLookup.test.ts",
+    "apps/web/src/lib/assistantTextSelection.test.ts",
+    "apps/web/src/browser/browserTargetResolver.test.ts",
+    "packages/client-runtime/src/work-log/commandLabel.test.ts",
+    "packages/shared/src/markdownLinks.test.ts",
+    "packages/provider-core/src/server/failure.test.ts",
+    "apps/web/src/composer-list-continuation.test.ts",
+    "apps/server/src/terminal/Manager.test.ts",
+    "apps/web/src/components/projectScriptEditor.browser.test.tsx",
+    "packages/shared/src/changedFileKind.test.ts",
+    "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",
+    "packages/shared/src/projectMonogram.test.ts",
+    "apps/web/src/projectIconOptions.test.ts",
+    "packages/client-runtime/src/queuedRunEdit.test.ts",
+    "packages/shared/src/semver.test.ts",
+    "apps/server/src/pullRequest/pullRequestReviewPosition.test.ts",
+    "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.test.ts",
+    "apps/server/src/scheduledTasks/Schedule.test.ts",
+    "apps/server/src/persistence/OrchestrationEventStore.test.ts",
+    "apps/web/src/components/chat/threadFindStore.test.ts",
+    "packages/client-runtime/src/promptLinks.test.ts",
+    "apps/web/src/fileContextMenu.test.ts",
+    "apps/web/src/components/preview/agentOpenedPreviews.test.ts",
+    "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
+    "apps/server/src/workspace/WorkspaceFolders.test.ts",
+    "packages/shared/src/schemaJson.test.ts",
+    "packages/client-runtime/src/composerModelMentions.test.ts",
+    "apps/server/src/workspace/WorkspaceEntries.test.ts",
+    "packages/provider-acp/src/server/elicitationForm.test.ts",
+    "apps/web/src/components/settings/settingsScopeAxis.test.ts",
+    "apps/web/src/lib/diffRendering.test.ts",
+    "apps/server/src/environment/ServerEnvironmentLabel.test.ts",
+    "packages/provider-core/src/server/textGenerationUtils.test.ts",
+    "apps/web/src/components/files/epubMedia.test.ts",
+    "apps/web/src/components/files/EpubViewer.browser.test.tsx",
+    "packages/shared/src/filePreview.test.ts",
+    "packages/shared/src/delimitedPreview.test.ts",
+    "apps/server/src/provider/Drivers/ClaudeSkillDispatch.test.ts",
+    "apps/web/src/terminal-links.test.ts",
+    "apps/server/src/workflows/WorkflowRuntime.test.ts",
+    "apps/server/src/device/sshDeviceScript.test.ts",
+    "apps/server/src/keybindings.test.ts",
+    "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
+    "packages/client-runtime/src/handoff.test.ts",
+    "apps/server/src/milestones/OrchestrationMilestones.test.ts",
+    "packages/provider-cursor/src/server/status.test.ts",
+    "apps/server/src/sourceControl/sourceControlDefinitions.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+    "apps/server/src/persistence/initializeV2Database.test.ts",
+    "apps/server/src/cloud/relayResponse.test.ts",
+    "apps/web/src/components/settings/deviceHostsSettings.logic.test.ts",
+    "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
+    "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
+    "apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx",
+    "apps/web/src/components/preview/previewMiniPlayerLayout.test.ts",
+    "apps/web/src/components/workflows/workflowInbox.logic.test.ts",
+    "apps/web/src/components/settings/ProviderSettingsForm.test.ts",
+    "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx",
+    "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
+    "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
+    "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+    "apps/web/src/providerModels.test.ts",
+    "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
+    "packages/client-runtime/src/state/archivedThreads.test.ts",
+    "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
+    "packages/client-runtime/src/work-log/embeddedScripts.test.ts",
+    "apps/web/src/components/chat/turnDetailAnnouncement.test.ts",
+    "apps/web/src/components/files/RenderedMarkdownFind.logic.test.ts",
+    "apps/web/src/components/files/ChunkedMarkdown.test.ts",
+    "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+    "packages/shared/src/preview.test.ts",
+    "apps/server/src/ws.test.ts",
+    "apps/server/src/project/ProjectCloneTracker.test.ts",
+    "apps/web/src/state/server.test.ts",
+    "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
+    "apps/server/src/project/ProjectFaviconResolver.test.ts",
+    "apps/server/src/project/AgentSessionScanner.test.ts",
+    "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
+    "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
+    "apps/web/src/components/guest/guestStream.logic.test.ts",
+    "apps/server/src/serverSettings.test.ts",
+    "packages/shared/src/markdownPipeline.test.ts",
+    "packages/shared/src/codexMarkdownDirectives.test.ts",
+    "packages/provider-core/src/server/usageLimits.test.ts",
+    "packages/client-runtime/src/state/usageAccess.test.ts",
+    "packages/client-runtime/src/state/usage.test.ts",
+    "apps/mobile/src/features/usage/usageLimitsRefresh.test.ts",
+    "apps/server/src/sharedContext/DistillRunner.test.ts",
+    "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
+    "apps/server/src/provider/AntigravityProvider.test.ts",
+    "apps/server/src/provider/ProviderRegistry.test.ts",
+    "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts",
+    "apps/server/src/workflows/WorkflowAgentLinks.test.ts",
+    "apps/server/src/provider/acp/AntigravityChildWork.test.ts",
+    "packages/client-runtime/src/device/stream.test.ts",
+    "apps/server/src/provider/Drivers/AntigravitySkills.test.ts",
+    "packages/effect-codex-app-server/src/protocol.test.ts",
+    "apps/server/src/provider/ClaudeModelCatalog.test.ts",
+    "packages/shared/src/terminalOutput.test.ts",
+    "packages/client-runtime/src/voice-input/controller.test.ts",
+    "apps/web/src/browserHistoryStore.test.ts",
+    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+    "apps/server/src/orchestration-v2/GuestShare.test.ts",
+    "packages/client-runtime/src/state/filesystem.test.ts",
+    "apps/server/src/git/GitManager.test.ts",
+    "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts",
+    "packages/client-runtime/src/pullRequestMarkdown.test.ts",
+    "apps/web/src/lib/assistantCitationNavigation.test.ts",
+    "apps/desktop/src/preview/PickPreload.test.ts",
+    "packages/client-runtime/src/projectFaviconCache.test.ts",
+    "apps/server/src/mcp/WorktreeMcpService.test.ts",
+    "packages/client-runtime/src/work-log/itemDetail.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
+    "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+    "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
+    "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+    "packages/shared/src/threadLinks.test.ts",
+    "packages/client-runtime/src/state/threads-sync.test.ts",
+    "apps/server/src/preview/Manager.test.ts",
+    "apps/web/src/previewStateStore.test.ts",
+    "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+    "apps/server/src/entrypoint.test.ts",
+    "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+    "apps/web/src/worktreeCleanup.test.ts",
+    "apps/server/src/workspace/TaskFolders.test.ts",
+    "apps/server/src/cli/project.test.ts",
+    "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+    "apps/web/src/components/CommandPalette.browser.test.tsx",
+    "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
+    "apps/web/src/components/chat/optimisticUserMessages.test.ts",
+    "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
+    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
+    "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts",
+    "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
+    "apps/web/src/components/files/officeEncryptedStreams.test.ts",
+    "apps/web/src/lib/projectScriptKeybindings.test.ts",
+    "apps/web/src/components/settings/FoldedSettingsSection.browser.test.tsx",
+    "apps/web/src/components/ThreadHoverCard.browser.test.tsx",
+    "apps/web/src/components/settings/KeybindingsSettings.logic.test.ts",
+    "apps/mobile/src/features/threads/composerSlashSkillSearch.test.ts",
+    "apps/web/src/providerSkillSearch.test.ts",
+    "packages/client-runtime/src/state/threadDetail.test.ts",
+    "apps/web/src/components/chat/composerCommandKey.test.ts",
+    "apps/web/src/components/ChatMarkdown.browser.test.tsx",
+    "apps/web/src/closedViewStore.test.ts",
+    "packages/client-runtime/src/modelSearch.test.ts",
+    "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts",
+    "apps/mobile/src/features/threads/thread-settings-options.test.ts",
+    "apps/mobile/src/features/files/WorkspaceFileWebPreview.test.tsx",
+    "apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts",
+    "packages/provider-acp/src/server/runtimeModel.test.ts",
+    "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts",
+    "apps/server/src/provider/providerMaintenanceRunner.test.ts",
+    "apps/server/scripts/migrate-dev-db.test.ts",
+    "apps/server/src/mcp/toolkits/project/handlers.test.ts",
+    "apps/server/src/mcp/toolkits/thread/handlers.test.ts",
+    "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
+    "apps/web/src/components/ui/combobox.test.tsx",
+    "apps/web/src/markdown-clipboard.test.ts",
+    "packages/shared/src/markdownChunks.test.ts",
+    "packages/provider-core/src/server/IdAllocator.test.ts",
+    "apps/server/src/cloud/CloudLink.test.ts",
+    "apps/server/src/mcp/McpServerIcons.test.ts",
+    "apps/server/src/mcp/McpClientOAuth.test.ts",
+    "apps/server/src/mcp/McpGateway.test.ts",
+    "apps/server/src/provider/CodexChatGptAuth.test.ts",
+    "apps/server/src/textGeneration/TextGenerators.test.ts",
+    "apps/server/src/cli/pair.test.ts",
+    "apps/server/src/cli/policy.test.ts",
+    "apps/server/src/cli/uninstall.test.ts",
+    "apps/server/src/cli/up.connect.test.ts",
+    "apps/server/src/cli/connect.test.ts",
+    "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
+    "apps/server/src/environment/DirectEndpoints.test.ts",
+    "apps/desktop/src/backend/DesktopServerExposure.test.ts",
+    "apps/server/src/startupAccess.test.ts",
+    "packages/provider-opencode/src/server/usage.test.ts",
+    "apps/server/src/vcs/GitVcsDriver.test.ts",
+    "apps/desktop/src/preview/Manager.test.ts",
+    "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
+    "packages/shared/src/markdownMath.test.ts",
+    "packages/shared/src/logging.rotation.test.ts",
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+    "packages/provider-core/src/server/threadTitleContext.test.ts",
+    "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
+    "packages/shared/src/promptLinks.test.ts",
+    "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
+    "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+    "packages/effect-acp/src/protocol.test.ts",
+    "packages/provider-acp-registry/src/server/auth.test.ts",
+    "packages/shared/src/grepOutput.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
+    "apps/server/src/provider/AcpRegistryProbe.test.ts",
+    "apps/web/src/components/chat/composerPromptHistory.test.ts",
+    "apps/web/src/components/Sidebar.search.browser.test.tsx",
+    "packages/shared/src/git.test.ts",
+    "apps/server/src/checkpointing/CheckpointStore.test.ts",
+    "apps/mobile/src/state/thread-outbox.test.ts",
+    "apps/mobile/src/state/pending-new-tasks-model.test.ts",
+    "apps/mobile/src/lib/composerContextClipboard.test.ts",
+    "apps/mobile/src/state/use-composer-drafts.test.ts",
+    "packages/client-runtime/src/state/threadSearch.test.ts",
+    "apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+    "apps/web/src/components/settings/McpServerDialog.browser.test.tsx",
+    "packages/shared/src/serverSettings.test.ts",
+    "apps/server/src/orchestration-v2/RestartBackgroundNote.test.ts",
+    "apps/server/src/device/SimlockDeviceHost.test.ts",
+    "apps/server/src/device/DeviceService.test.ts",
+    "apps/server/src/environment/RemoteOpenTargets.test.ts",
+    "packages/client-runtime/src/state/assets.test.ts",
+    "apps/server/src/assets/AssetAccess.test.ts",
+    "packages/shared/src/composerContextLegacy.test.ts",
+    "apps/web/src/components/device/DevicePanel.browser.test.tsx",
+    "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts",
+    "apps/web/src/components/ui/tooltip.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestStackLayerContent.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadDetailsIssueRows.browser.test.tsx",
+    "apps/web/src/components/files/PreviewImageContent.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts",
+    "packages/provider-pi/src/server/maintenance.test.ts",
+    "packages/provider-pi/src/server/driver.test.ts",
+    "apps/server/src/provider/EventNdjsonLogger.test.ts",
+    "apps/server/src/device/LocalDeviceHost.test.ts",
+    "apps/server/src/cloud/pinnedRuntime.test.ts",
+    "apps/server/src/serverRuntimeState.test.ts",
+    "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
+    "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
+    "packages/shared/src/keybindingMatching.test.ts",
+    "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts",
+    "apps/web/src/keyboardLayout.test.ts",
+    "apps/web/src/terminal/ghostty/core.test.ts",
+    "apps/web/src/keybindings.test.ts",
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
+    "packages/client-runtime/src/pullRequestQuery.test.ts",
+    "packages/client-runtime/src/state/pullRequests.test.ts",
+    "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx",
+    "apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx",
+    "apps/mobile/src/features/review/nativeReviewDiffAdapter.test.ts",
+    "apps/mobile/src/lib/filePreview.test.ts",
+    "apps/web/src/shortcuts/commandPaletteCommands.browser.test.tsx",
+    "apps/web/src/components/chat/useRightPanelActions.browser.test.tsx",
+    "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx",
+    "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts",
+    "packages/client-runtime/src/work-log/presentation.test.ts",
+    "apps/web/src/components/chat/ThreadWorkspaceDialog.browser.test.tsx",
+    "apps/mobile/src/features/threads/new-task-project-selection.test.ts",
+    "apps/mobile/src/features/issues/IssueFilterSearchScreen.test.tsx",
+    "packages/client-runtime/src/pullRequestSelection.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestLabelPicker.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx",
+    "apps/mobile/src/features/files/zipTree.test.ts",
+    "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx",
+    "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx",
+    "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx",
+    "packages/shared/src/codexFileCitations.test.ts",
+    "apps/web/src/lib/syntaxHighlighting.test.ts",
+    "packages/client-runtime/src/state/providerInstanceDisplay.test.ts",
+    "apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx",
+    "apps/web/src/components/workflows/workflowsRouteSearch.test.ts",
+    "apps/web/src/components/workflows/WorkflowRunFeed.browser.test.tsx",
+    "apps/mobile/src/features/settings/scheduledTaskDraft.test.ts",
+    "packages/client-runtime/src/scheduledTaskTimeZone.test.ts",
+    "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
+    "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
+    "apps/server/src/provider/antigravityUsageLimits.test.ts",
+    "apps/web/src/components/workflows/WorkflowDefinitionEditor.browser.test.tsx",
+    "apps/web/src/components/chat/timelineMinimapItems.test.ts",
+    "apps/server/src/watchDirectoryReplacements.test.ts",
+    "apps/server/src/provider/CodexProvider.test.ts",
+    "packages/provider-pi/src/server/status.test.ts",
+    "packages/provider-pi/src/server/mcpExtensionSource.test.ts",
+    "apps/mobile/src/features/terminal/terminalMenu.test.ts",
+    "apps/web/src/components/terminal/terminalInputWriter.test.ts",
+    "apps/web/src/terminal/ghostty/renderer.browser.test.ts",
+    "apps/web/src/lib/addProjectToMachine.test.ts",
+    "apps/server/src/project/ProjectService.test.ts",
+    "apps/mobile/src/features/threads/useHandoffProject.test.tsx",
+    "apps/web/src/components/chat/FileSearchResults.browser.test.tsx",
+    "apps/web/src/components/CommandPalette.logic.test.ts",
+    "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts",
+    "packages/contracts/src/orchestrationV2.test.ts",
+    "apps/server/src/orchestration-v2/ThreadFind.test.ts",
+    "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts",
+    "apps/web/src/hooks/useThreadActions.undo.test.ts",
+    "apps/web/src/components/CustomSnoozeDialog.test.ts",
+    "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
+    "packages/shared/src/proposedPlanText.test.ts",
+    "apps/server/src/cloud/serviceLauncherClient.test.ts",
+    "apps/server/src/cli/update.test.ts",
+    "apps/server/src/cli/install.test.ts",
+    "apps/server/src/cloud/bootService.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
+    "apps/mobile/src/features/pull-requests/pullRequestList.test.ts",
+    "apps/mobile/src/lib/markdownDetails.test.ts",
+    "apps/mobile/src/state/thread-task-permissions.test.ts",
+    "apps/mobile/src/components/ui/AppBar.test.tsx",
+    "packages/client-runtime/src/state/unstartedThreadModel.test.ts",
+    "apps/mobile/src/lib/modelOptions.test.ts",
+    "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
+    "apps/web/src/components/files/imageDecode.browser.test.ts",
+    "apps/web/src/components/files/office/word-glyphs.browser.test.ts",
+    "apps/web/src/components/files/fullFileText.test.ts",
+    "packages/shared/src/notebookOutput.test.ts",
+    "apps/web/src/components/files/office/word-text.test.ts",
+    "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
+    "apps/web/src/components/files/office/sheet-cells.test.ts",
+    "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+    "packages/provider-muse/src/server/textGeneration.test.ts",
+    "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts",
+    "packages/provider-acp/src/server/clientPolicy.test.ts",
+    "packages/provider-kiro/src/server/driver.test.ts",
+    "apps/server/src/provider/acp/AntigravityProtocol.test.ts",
+    "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx",
+    "apps/server/src/peer/RemoteDelegation.test.ts",
+    "apps/server/src/peer/PeerLinkRequests.test.ts",
+    "apps/server/src/peer/PeerLinks.test.ts",
+    "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
+    "packages/client-runtime/src/state/steadyShells.test.ts",
+    "apps/mobile/src/features/home/home-empty-state.test.ts",
+    "apps/mobile/src/components/ComposerContextAttachment.test.tsx",
+    "apps/mobile/src/features/settings/components/DatabaseStorageNotice.test.tsx",
+    "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
+    "apps/server/src/project/WorktreeSetupTracker.test.ts",
+    "apps/server/src/project/ManagedProjectFolders.test.ts",
+    "apps/server/src/vcs/worktreeCheckoutCache.test.ts",
+    "apps/server/src/serverRuntimeStartup.autoPull.test.ts",
+    "apps/server/src/serverRuntimeStartup.test.ts",
+    "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+    "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
+    "packages/client-runtime/src/diffFileOrder.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+    "packages/source-control-gitcafe/src/shared/definition.test.ts",
+    "apps/server/src/pullRequest/PullRequestWatchService.test.ts",
+    "packages/provider-core/src/server/textGenerationPrompts.test.ts",
+    "packages/source-control-github/src/server/GitHubCredentials.test.ts",
+    "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
+    "packages/source-control-github/src/server/GitHubRest.test.ts",
+    "apps/server/src/background/KeepAwake.test.ts",
+    "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx",
+    "apps/web/src/components/chat/AgentElapsed.browser.test.tsx",
+    "apps/web/src/components/usage/UsageShareBar.browser.test.tsx",
+    "apps/web/src/components/guest/GuestPage.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsPanels.browser.test.tsx",
+    "apps/web/src/components/chat/timelineViewport.browser.test.tsx",
+    "apps/web/src/components/files/PdfViewer.browser.test.tsx",
+    "apps/web/src/components/files/AttachmentFilePreview.office.browser.test.tsx",
+    "apps/web/src/components/DiffPanel.browser.test.tsx",
+    "apps/web/src/components/chat/pageScrollController.test.ts",
+    "apps/web/src/shortcuts/dispatcher.browser.test.ts",
+    "apps/mobile/src/features/threads/PendingUserInputCard.test.tsx",
+    "apps/mobile/src/lib/fontFamilies.test.ts",
+    "packages/provider-muse/src/server/adapter.test.ts",
+    "apps/server/src/preview/PortScanner.test.ts",
+    "apps/server/src/workspace/WorkspaceFileSystem.test.ts",
+    "apps/web/src/components/workflows/WorkflowsPage.browser.test.tsx",
+    "apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx",
+    "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
+    "apps/server/src/scheduledTasks/webhookTemplate.test.ts",
+    "packages/client-runtime/src/composerThreadItems.test.ts",
+    "apps/web/src/components/composerAttachmentInsertion.test.ts",
+    "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx",
+    "apps/web/src/components/settings/StorageSettings.browser.test.tsx",
+    "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
+    "apps/mobile/src/state/use-composer-attachment-actions.test.ts",
+    "apps/web/src/lib/workspaceFocus.browser.test.ts",
+    "apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx",
+    "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
+    "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.test.tsx",
+    "apps/mobile/src/components/ui/segmentedControlLayout.test.ts",
+    "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
+    "packages/client-runtime/src/state/contextWindow.test.ts",
+    "apps/server/src/orchestration-v2/EffectWorker.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+    "apps/mobile/src/lib/layout.test.ts",
+    "apps/web/src/components/issue/issuesSearch.logic.test.ts",
+    "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
+    "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+    "packages/client-runtime/src/state/issues.test.ts",
+    "apps/web/src/components/issue/IssuesPage.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx",
+    "packages/client-runtime/src/threadPullRequests.test.ts",
+    "apps/mobile/src/state/use-thread-pr.test.ts",
+    "apps/web/src/components/diffs/useCodeViewScrollRestore.test.ts",
+    "apps/web/src/components/diffs/useCodeViewScrollRestore.browser.test.tsx",
+    "apps/web/src/components/diffs/DiffFileTree.browser.test.tsx",
+    "apps/web/src/lib/composerContextRecords.test.ts",
+    "apps/web/src/components/preview/closePreviewSession.test.ts",
+    "apps/web/src/components/preview/openPreviewSession.test.ts",
+    "packages/client-runtime/src/preview/serverBrowserStream.test.ts",
+    "apps/web/src/browser/browserViewportLayout.test.ts",
+    "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
+    "apps/web/src/lib/discardComposerDraft.test.ts",
+    "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
+    "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
+    "apps/web/src/components/contextChipParts.browser.test.tsx",
+    "apps/web/src/lib/imageCompression.test.ts",
+    "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx",
+    "apps/web/src/lib/imageCompression.browser.test.ts",
+    "apps/server/src/peer/PeerNameLookup.test.ts",
+    "packages/client-runtime/src/connection/outdatedHostUpdate.test.ts",
+    "apps/web/src/state/shell.test.ts",
+    "apps/web/src/components/settings/environmentsMap.logic.test.ts",
+    "packages/client-runtime/src/relay/discovery.test.ts",
+    "apps/server/src/cloud/ConnectReachability.test.ts",
+    "apps/web/src/cloud/cocodeConnectState.test.ts",
+    "apps/web/src/lib/chunkReloadGuard.test.ts",
+    "apps/web/src/lib/terminalFocus.browser.test.ts",
+    "apps/web/src/components/Sidebar.browser.test.tsx",
+    "apps/server/src/sourceControl/SourceControlProviderRegistry.test.ts",
+    "apps/server/src/sourceControl/builtInDrivers.test.ts",
+    "apps/web/src/components/DiffWorkerPoolProvider.browser.test.tsx",
+    "apps/web/src/components/chat/useSideChat.browser.test.tsx",
+    "packages/shared/src/nodeSqliteClient.test.ts",
+    "apps/web/src/browserFaviconLogic.test.ts",
+    "apps/server/src/preview/ServerBrowserContexts.test.ts",
+    "packages/contracts/src/previewAutomation.test.ts",
+    "apps/server/src/mcp/advertisedJsonSchema.test.ts",
+    "apps/server/src/preview/ServerBrowserStream.test.ts",
+    "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx",
+    "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+    "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
+    "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
+    "apps/web/src/threadRoutes.test.ts",
+    "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx",
+    "apps/web/src/components/chat/useThreadFind.browser.test.tsx",
+    "packages/client-runtime/src/providerSkills.test.ts",
+    "packages/shared/src/speech.test.ts",
+    "packages/client-runtime/src/voice-input/environment.test.ts",
+    "apps/server/src/environment/ServerEnvironment.test.ts",
+    "apps/mobile/src/features/voice-input/environmentTranscriber.test.ts",
+    "apps/server/src/project/ProjectService.deletion.test.ts",
+    "packages/client-runtime/src/state/threadCommands.test.ts",
+    "packages/client-runtime/src/state/threadWorkflows.test.ts",
+    "apps/web/src/lib/moveDraftToProject.test.ts",
+    "apps/web/src/hooks/useThreadActionMenu.test.ts",
+    "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
+    "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+    "apps/web/src/components/chat/tablePng.browser.test.ts",
+    "apps/web/src/components/files/office/slide-text.test.ts",
+    "apps/server/integration/wireTransferBenchmark.integration.test.ts",
+    "apps/web/src/components/RightPanelTabs.browser.test.tsx",
+    "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx",
+    "apps/web/src/lib/videoFirstFrame.test.ts",
+    "apps/web/src/browser/hostedBrowserWebviewStyle.test.ts",
+    "apps/desktop/src/preview/CdpRelay.test.ts",
+    "apps/web/src/components/media/MediaActions.test.tsx",
+    "apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx",
+    "apps/desktop/scripts/electron-launcher.test.mjs",
+    "apps/desktop/src/app/DesktopClerk.test.ts",
+    "apps/web/src/components/ThreadRouteView.browser.test.tsx",
+    "apps/web/src/speech/pcmResampler.test.ts",
+    "packages/provider-core/src/server/textGenerationOperations.test.ts",
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+    "packages/client-runtime/src/state/threadStream.test.ts",
+    "packages/client-runtime/src/state/boundedThreadSnapshotHttp.test.ts",
+    "apps/server/src/orchestration-v2/threadHistoryPaging.test.ts",
+    "apps/server/src/orchestration-v2/http.test.ts",
+    "apps/web/src/modelSelection.test.ts",
+    "apps/web/src/components/chat/useComposerSelection.browser.test.tsx",
+    "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
+    "apps/mobile/src/state/peerLinks.test.tsx",
+    "packages/client-runtime/src/state/threadExecution.test.ts",
+    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+    "apps/mobile/src/features/threads/floating-working-control.test.tsx",
+    "apps/web/src/components/files/ProjectFilePicker.logic.test.ts",
+    "apps/web/src/editorPreferences.test.ts",
+    "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
+    "apps/web/src/proposedPlan.test.ts",
+    "apps/web/src/themePalette.test.ts",
+    "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx",
+    "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx",
+    "apps/web/src/assets/projectFaviconCache.browser.test.ts",
+    "apps/server/src/mcpApps/McpAppModelContext.test.ts",
+    "apps/server/src/auth/http.test.ts",
+    "apps/server/src/http.test.ts",
+    "apps/desktop/src/backend/DesktopHomeOwner.test.ts",
+    "apps/web/src/components/desktop/DesktopAppActivationCoordinator.browser.test.tsx",
+    "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+    "scripts/smoke-desktop-app.test.ts",
+    "apps/server/src/process/NonBlockingSpawner.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+    "apps/server/src/cli/triage.test.ts",
+    "apps/server/src/cli/doctor.test.ts",
+    "apps/web/src/components/settings/ProjectIconPickerDialog.browser.test.tsx",
+    "apps/web/src/components/settings/EasDeviceHostEditor.browser.test.tsx",
+    "apps/web/src/components/settings/TextGeneratorsSettings.browser.test.tsx",
+    "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx",
+    "apps/web/src/components/CustomSnoozeForm.browser.test.tsx",
+    "apps/web/src/threadNotifications.test.ts",
+    "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx",
+    "apps/web/src/components/usage/usagePriceTable.test.ts",
+    "apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx",
+    "packages/shared/src/orchestrationV2DedupedBodies.test.ts",
+    "apps/server/src/orchestration-v2/WireProjection.test.ts",
+    "apps/mobile/src/lib/copyTextWithHaptic.test.ts",
+    "apps/server/src/peer/PeerForwarding.test.ts",
+    "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
+    "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
+    "apps/web/src/diffFileActions.test.ts",
+    "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx",
+    "apps/web/src/components/ui/middle-truncate.test.ts",
+    "apps/server/integration/transferBudgetV2.integration.test.ts",
+    "apps/server/src/process/externalLauncher.test.ts",
+    "packages/shared/src/mcpResponsePayloads.test.ts",
+    "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
+    "packages/contracts/src/project.test.ts",
+    "apps/server/src/project/AgentSessionImporter.test.ts",
+    "apps/server/src/workspace/WorkspacePaths.test.ts",
+    "apps/web/src/components/sidebar/SidebarFolderDrop.browser.test.tsx",
+    "apps/web/src/components/promptLinks/NewThreadLinkView.browser.test.tsx",
+    "apps/web/src/components/BranchToolbar.logic.test.ts",
+    "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx",
+    "apps/web/src/components/settings/toolsSettings.logic.test.ts",
+    "apps/web/src/components/settings/settingsScopeNavigation.test.ts",
+    "apps/web/src/components/settings/SettingsScopeContext.browser.test.tsx",
+    "apps/web/src/components/CommandPaletteSettingsItems.browser.test.tsx",
+    "packages/tailscale/src/tailscale.test.ts",
+    "packages/ssh/src/tunnel.test.ts",
+    "apps/web/src/components/settings/SecretSourceInput.browser.test.tsx",
+    "packages/client-runtime/src/secretRequest.test.ts",
+    "apps/web/src/components/chat/V2ItemInspector.logic.test.ts",
+    "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx",
+    "scripts/build-libghostty-wasm.test.mjs",
+    "apps/server/src/mcp/McpToolAccess.test.ts",
+    "packages/client-runtime/src/state/terminal.test.ts",
+    "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+    "apps/desktop/src/ipc/methods/window.test.ts",
+    "apps/web/src/bootstrap.test.ts",
+    "apps/web/src/components/ChatView.promptSuggestion.browser.test.tsx",
+    "apps/web/src/components/chat/FileReadResult.browser.test.tsx",
+    "apps/web/src/branding.logic.test.ts",
+    "apps/web/src/viteDevTransform.test.ts",
+    "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
+    "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
+    "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx",
+    "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx",
+    "apps/web/src/browser/useBrowserViewportResize.browser.test.tsx",
+    "apps/web/src/components/chat/canvasStore.test.ts",
+    "apps/web/src/components/chat/ThreadDetailsCard.browser.test.tsx",
+    "apps/web/src/components/ui/wizard.browser.test.tsx",
+    "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx",
+    "apps/web/src/components/settings/themeInspector.browser.test.ts",
+    "apps/server/src/observability/BrowserTraceCollector.test.ts",
+    "packages/provider-core/src/server/orchestrationInstructions.test.ts",
+    "apps/server/src/provider/CodexDeveloperInstructions.test.ts",
+    "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts",
+    "packages/contracts/src/auth.test.ts",
+    "packages/client-runtime/src/connection/errors.test.ts",
+    "packages/client-runtime/src/connection/diagnosis.test.ts",
+    "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
+    "apps/server/src/auth/SessionStore.test.ts",
+    "scripts/metrics/web/client-metrics.test.ts",
+    "apps/web/src/components/PermissionUpdateNotice.test.ts",
+    "apps/web/src/hostedPairing.browser.test.ts",
+    "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
+    "packages/client-runtime/src/linkRequest.test.ts",
+    "apps/web/src/lib/pinchZoom.browser.test.ts",
+    "apps/web/src/components/Sidebar.motion.browser.test.ts",
+    "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
+    "packages/contracts/src/rpc.test.ts",
+    "packages/client-runtime/src/state/server.test.ts",
+    "packages/client-runtime/src/state/commandPermissions.test.ts",
+    "apps/server/src/mcpApps/McpSignIn.test.ts",
+    "packages/shared/src/observability.test.ts",
+    "apps/mobile/src/persistence/mobile-database.test.ts",
+    "apps/server/src/cloud/CliTokenManager.test.ts",
+    "apps/server/src/scheduledTasks/webhookVerification.test.ts",
+    "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts",
+    "packages/client-runtime/src/operations/commands.test.ts",
+    "packages/shared/src/mcpApp.test.ts",
+    "packages/shared/src/dpop.test.ts",
+    "apps/server/src/auth/utils.test.ts",
+    "packages/contracts/src/orchestrationV2ShellWire.test.ts",
+    "packages/client-runtime/src/state/olderSettledThreads.test.ts",
+    "packages/client-runtime/src/state/shellReducer.test.ts",
+    "packages/client-runtime/src/rpc/clientGroup.test.ts",
+    "packages/contracts/src/server.test.ts",
+    "packages/shared/src/keybindings.test.ts",
+    "packages/client-runtime/src/state/serverConfigProjection.test.ts",
+    "packages/client-runtime/src/connection/supervisor.test.ts",
+    "apps/server/src/usage/UsageLimitSources.test.ts",
+    "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
+    "apps/server/src/auth/PairingGrantStore.test.ts",
+    "apps/server/src/auth/McpOAuth.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts",
+    "packages/provider-core/src/server/McpProviderSessions.test.ts",
+    "apps/mobile/src/state/preview.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
+    "apps/server/src/resourceTelemetry/ResourceTelemetryHistory.test.ts",
+    "apps/server/src/usage/UsageService.test.ts",
+    "apps/mobile/src/widgets/useSubscriptionUsage.test.ts",
+    "packages/client-runtime/src/state/runtime.test.ts",
+    "apps/web/src/observability/browserTraceExporter.test.ts",
+    "packages/source-control-tanstack-source/src/server/tanStackSourceMediaFetch.test.ts",
+    "packages/source-control-github/src/server/gitHubMediaFetch.test.ts",
+    "apps/server/src/httpCompression.test.ts",
+    "apps/server/src/peer/PeerThreadRelay.test.ts",
+    "apps/server/src/guest/http.test.ts",
+    "apps/server/src/guest/GuestShareService.test.ts",
+    "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
+    "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
+    "packages/client-runtime/src/linkedThread.test.ts",
+    "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+    "apps/web/src/components/chat/citationProcedure.test.ts",
+    "packages/client-runtime/src/state/terminalSession.test.ts",
+    "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
+    "apps/desktop/scripts/main-process-bundle.test.mjs",
+    "apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx",
+    "apps/server/src/speech/native.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "SYNC-PARTS",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-shipped",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int-selection-branding",
+        "int7-selection-excluded",
+        "sync-history",
+        "sync-parts",
+        "sync-dependencies",
+        "sync-inventory"
+      ]
+    },
+    {
+      "criterion": "SYNC-RELEASE",
+      "controls": ["sync-carried", "sync-channels", "sync-record", "sync-shipment"]
+    },
+    {
+      "criterion": "SYNC-INSTALLED",
+      "controls": [
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids",
+        "sync-label-search",
+        "sync-label-reindex"
+      ]
+    },
+    {
+      "criterion": "SYNC-TASK",
+      "controls": ["sync-pause", "sync-gate", "sync-task-53221"]
+    },
+    {
+      "criterion": "SYNC-INPUT",
+      "controls": [
+        "sync-cli-answer",
+        "sync-cli-input",
+        "int-question-web-files",
+        "sync-input-53093",
+        "sync-input-53224",
+        "sync-input-51677"
+      ]
+    },
+    {
+      "criterion": "SYNC-PROVIDER",
+      "controls": [
+        "sync-codex",
+        "sync-fx",
+        "sync-muse",
+        "sc-refresh-codex-compaction",
+        "sc-revalidate-codex-compaction",
+        "sc-codex-pretruncate-multifile",
+        "sync-cli-configure"
+      ]
+    },
+    {
+      "criterion": "SYNC-GIT",
+      "controls": [
+        "int-withheld-file-head",
+        "sync-pr-refresh",
+        "sync-queue",
+        "sync-git-53235",
+        "sync-git-52076",
+        "sync-git-53235-review"
+      ]
+    },
+    {
+      "criterion": "SYNC-USAGE",
+      "controls": [
+        "sync-usage",
+        "sync-usage-charts",
+        "sync-usage-50351",
+        "sync-usage-51299",
+        "sync-usage-53062-b909d9"
+      ]
+    },
+    {
+      "criterion": "SYNC-AUDIO",
+      "controls": ["sync-wav"]
+    },
+    {
+      "criterion": "SYNC-WORKFLOW",
+      "controls": ["sync-workflow-pages"]
+    },
+    {
+      "criterion": "SYNC-OWNER",
+      "controls": ["sync-receipt"]
+    },
+    {
+      "criterion": "SYNC-STOP",
+      "controls": ["sync-exact-stop"]
+    },
+    {
+      "criterion": "SYNC-POPOUT",
+      "controls": [
+        "sync-popout",
+        "sync-window-stream",
+        "sync-popout-51939-56bf9a",
+        "sync-popout-51939-657d6b",
+        "sync-popout-51939-a4914d"
+      ]
+    },
+    {
+      "criterion": "SYNC-COMPACTION",
+      "controls": [
+        "sync-codex-compact",
+        "sync-compact-cancel",
+        "int-pi-confirmed-stop-session",
+        "quality-pi-history",
+        "sync-pi-compact",
+        "sync-opencode-compact"
+      ]
+    },
+    {
+      "criterion": "SYNC-GROUP",
+      "controls": ["sync-group-agents", "sync-group-order"]
+    },
+    {
+      "criterion": "SYNC-VOICE",
+      "controls": [
+        "sync-voice-duration",
+        "sync-voice-frames",
+        "sync-voice-keys",
+        "sync-voice-off",
+        "voice-draft-owner",
+        "sync-voice-53054"
+      ]
+    },
+    {
+      "criterion": "SYNC-NOTICE",
+      "controls": ["sync-notice", "sync-notice-peer"]
+    },
+    {
+      "criterion": "SYNC-UPLOAD",
+      "controls": [
+        "sync-upload",
+        "compat-upload-expiry",
+        "sync-upload-route",
+        "sync-upload-reuse",
+        "sync-upload-slots",
+        "sync-upload-51627-10a670"
+      ]
+    },
+    {
+      "criterion": "SYNC-WAIT",
+      "controls": [
+        "policy-ceiling-claude-mode",
+        "nightly-native-content",
+        "sco-s3-claude-native-capture",
+        "int-provider-retry-stop",
+        "sync-wait-claude",
+        "int-claude-monitor-wake",
+        "int-active-shell-upgrade",
+        "int-scheduled-run-lookup",
+        "int-bounded-restart-chain",
+        "int-compact-earlier-conversation",
+        "int-agent-awareness-read",
+        "sync-subagent-badge",
+        "int-cold-timeline",
+        "sync-wait-stamp",
+        "sco-s2-guest-expiry-shell",
+        "sync-wait-runtime",
+        "s3-prune-submit-run-output",
+        "sync-wait-alert",
+        "int-agent-awareness-payload",
+        "sync-wait-client",
+        "sync-thread-open-rows",
+        "quality-cursor-history",
+        "int-cursor-checkpoint",
+        "sync-wait-cursor",
+        "int-cursor-sdk-tracking",
+        "int-cursor-settings",
+        "sync-wait-side"
+      ]
+    },
+    {
+      "criterion": "SYNC-PAIR",
+      "controls": [
+        "auth-connect-approval-flow",
+        "int-peer-code-purpose",
+        "s2-auth-mint-release-race",
+        "s2-auth-settings-release",
+        "s2-auth-subject-cascade",
+        "s2-auth-revoke-consistency",
+        "s2-auth-settings-file-edit",
+        "sync-pair-grant",
+        "post-140-account-connections",
+        "sync-pair-remove",
+        "post-140-environment-rename",
+        "sync-pair-relay",
+        "auth-connect-wait-reexchange",
+        "sync-pair-renew"
+      ]
+    },
+    {
+      "criterion": "SYNC-IOS-FILTER",
+      "controls": ["sync-ios-project", "sync-ios-icon"]
+    },
+    {
+      "criterion": "SYNC-IOS-CAMERA",
+      "controls": ["sync-ios-camera", "sync-picker-cache", "sync-ios-camera-cancel"]
+    },
+    {
+      "criterion": "SYNC-IOS-BULK",
+      "controls": [
+        "sync-ios-pinned",
+        "sc-localdelete-mobile-entry",
+        "compat-undo",
+        "sc-localdelete-mobile-archive",
+        "sco-s2-localdelete-unknown-mobile-actions",
+        "sco-s2-localdelete-target-mobile-actions",
+        "sync-ios-undo",
+        "sync-ios-access",
+        "seen-failure-badge",
+        "compat-spoken-status",
+        "post-140-mobile-project-folders",
+        "sync-ios-bulk",
+        "sync-ios-bulk-49756-d7da05",
+        "sync-ios-bulk-49756-56efa7"
+      ]
+    },
+    {
+      "criterion": "SYNC-PANEL",
+      "controls": [
+        "sync-panel-wait",
+        "sync-panel-voice",
+        "sync-panel-core",
+        "sync-panel-web",
+        "sync-panel-follow",
+        "sync-panel-routing",
+        "sync-panel-ios",
+        "sync-panel-markdown",
+        "sync-panel-tree",
+        "sync-panel-identity",
+        "sync-panel-49751"
+      ]
+    },
+    {
+      "criterion": "SYNC-SENDER",
+      "controls": ["int-unknown-steer", "sync-linked-sender"]
+    },
+    {
+      "criterion": "SYNC-LINK",
+      "controls": [
+        "sync-link-52646",
+        "sync-link-52679",
+        "sync-link-53159",
+        "sync-link-50409",
+        "sync-link-50448",
+        "sync-link-50518",
+        "sync-link-51652",
+        "sync-link-52973"
+      ]
+    },
+    {
+      "criterion": "SYNC-QUEUE",
+      "controls": ["sync-queue-50351"]
+    },
+    {
+      "criterion": "SYNC-SHORTCUT",
+      "controls": ["sync-shortcut-50351", "sync-shortcut-53166", "sync-shortcut-51759"]
+    },
+    {
+      "criterion": "SYNC-PINS",
+      "controls": ["sync-pins-49354"]
+    },
+    {
+      "criterion": "SYNC-HISTORY",
+      "controls": ["sync-history-49827"]
+    },
+    {
+      "criterion": "SYNC-DISK",
+      "controls": ["sync-disk-49104"]
+    },
+    {
+      "criterion": "SYNC-SETUP",
+      "controls": [
+        "sync-setup-47244",
+        "sync-setup-49920",
+        "sync-setup-50130",
+        "sync-setup-51147",
+        "sync-setup-54049",
+        "sync-setup-49783",
+        "sync-setup-53015",
+        "sync-setup-49783-access"
+      ]
+    },
+    {
+      "criterion": "SYNC-WELCOME",
+      "controls": [
+        "sync-welcome-49783",
+        "sync-welcome-53637",
+        "sync-welcome-51777",
+        "sync-welcome-51065",
+        "sync-welcome-52364",
+        "sync-welcome-49783-750613"
+      ]
+    },
+    {
+      "criterion": "SYNC-ANSWER",
+      "controls": ["sync-answer-53737", "sync-answer-53188"]
+    },
+    {
+      "criterion": "SYNC-DROP",
+      "controls": ["sync-drop-53170"]
+    },
+    {
+      "criterion": "SYNC-WRITING",
+      "controls": [
+        "sync-writing-52401",
+        "sc-entry-search-any-scope",
+        "sc-entry-old-links",
+        "sync-writing-50172"
+      ]
+    },
+    {
+      "criterion": "SYNC-CITE",
+      "controls": [
+        "sync-cite-52017",
+        "sync-cite-51578",
+        "sync-cite-50206",
+        "sync-cite-51939-465beb",
+        "sync-cite-51713",
+        "sync-cite-51578-8af39c"
+      ]
+    },
+    {
+      "criterion": "SYNC-DIFF",
+      "controls": [
+        "sync-diff-53158",
+        "sync-diff-51090",
+        "sync-diff-53194",
+        "sync-diff-52565",
+        "sync-diff-50392"
+      ]
+    },
+    {
+      "criterion": "SYNC-TERMINAL",
+      "controls": ["sync-terminal-53160", "sync-terminal-54210", "sync-terminal-51766"]
+    },
+    {
+      "criterion": "SYNC-QUOTE",
+      "controls": [
+        "sync-quote-50381",
+        "sync-quote-50459",
+        "sync-quote-50398",
+        "sync-quote-52099",
+        "s5-ios-review-range-bar",
+        "sync-quote-legacy",
+        "sync-quote-readonly",
+        "quality-preview-selection",
+        "viewer-typing",
+        "sync-quote-editor",
+        "sync-quote-53243",
+        "sync-quote-50459-4feb59"
+      ]
+    },
+    {
+      "criterion": "SYNC-CLIP",
+      "controls": [
+        "sync-clip-50644-f7830b",
+        "int-desktop-tab-unload",
+        "b03-server-profile-resolution",
+        "int-browser-title",
+        "b04-server-cli",
+        "sync-clip-52993-ca0db8",
+        "sync-clip-52993-a79f39"
+      ]
+    },
+    {
+      "criterion": "SYNC-MCP-SWITCH",
+      "controls": ["sync-mcp-switch-52997"]
+    },
+    {
+      "criterion": "SYNC-RECOVERY",
+      "controls": [
+        "sync-recovery-53062-4fde2f",
+        "sync-recovery-53503-bf05c1",
+        "wsl-scoped-readiness",
+        "sync-recovery-53503-57d0af",
+        "sync-recovery-53062-e55f25",
+        "sync-recovery-53062-7fa3f2",
+        "current-review-root",
+        "sync-git-fetch-packs",
+        "sync-recovery-53503-3567d1",
+        "int-git-submodule-siblings",
+        "int-sparse-hidden-submodule-manifest",
+        "int-git-clean-status",
+        "sync-recovery-53062-a35716",
+        "sync-recovery-53503-8878b2",
+        "sync-recovery-49931"
+      ]
+    },
+    {
+      "criterion": "SYNC-RUN-STATE",
+      "controls": [
+        "sc-brief-session-and-switch",
+        "sc-refresh-receipts",
+        "int-fresh-shared-context",
+        "sc-budget-total-envelope",
+        "int-native-stopped-resume",
+        "int-start-attempt",
+        "sync-run-state-53062-7dde6f",
+        "sync-run-state-53340-48c91c",
+        "sync-run-state-53503-16cd1f"
+      ]
+    },
+    {
+      "criterion": "SYNC-COST",
+      "controls": [
+        "sync-cost-48443-48bbce",
+        "sync-cost-50149-aef3d6",
+        "sync-cost-52683-716c2a",
+        "sync-cost-49808-e418d7",
+        "post-140-shell-cursor",
+        "sync-cost-48440-070486",
+        "sync-cost-49953-93d527",
+        "sync-cost-48441-f98c02",
+        "sync-cost-49989-2154cb",
+        "sync-cost-52901-2543d9",
+        "compat-started-model",
+        "sync-cost-50372-c974bc",
+        "sync-cost-48440-09c7d3",
+        "sync-cost-48467-d15339",
+        "sco-s2-guest-expiry-stream",
+        "sync-cost-48490-67b7f1",
+        "sync-cost-51145-bf5215",
+        "sync-cost-51852-af24a6"
+      ]
+    },
+    {
+      "criterion": "SYNC-TEXT",
+      "controls": [
+        "sync-text-53067",
+        "sync-text-51583",
+        "sync-text-50165",
+        "sync-text-50330",
+        "sync-text-50331",
+        "sync-text-51620",
+        "sync-text-52059",
+        "sync-text-52858",
+        "sync-text-50413",
+        "sync-text-53022",
+        "sync-text-50966",
+        "sync-text-50314",
+        "sync-text-53919",
+        "sync-text-50059",
+        "sync-text-50936",
+        "sync-text-52933",
+        "sync-text-50445",
+        "sync-text-50184",
+        "sync-text-50190",
+        "sync-text-50346",
+        "sync-text-50377",
+        "sync-text-51201",
+        "sync-text-50771",
+        "sync-text-50441",
+        "sync-text-50471",
+        "sync-text-50782",
+        "sync-text-52737",
+        "sync-text-50270",
+        "sync-text-50879",
+        "sync-text-53360",
+        "sync-text-50563",
+        "compat-composer-list",
+        "int-rule-blank-line",
+        "sync-text-53304",
+        "sync-text-51029",
+        "sync-text-50376",
+        "sync-text-50468",
+        "sync-text-50428",
+        "sync-text-50461",
+        "sync-text-52523",
+        "sync-text-50765",
+        "sync-text-52450",
+        "sync-text-52613",
+        "sync-fix-52655",
+        "sync-fix-50852"
+      ]
+    },
+    {
+      "criterion": "SYNC-RUNTIME",
+      "controls": ["sync-runtime-45633", "sync-runtime-50423"]
+    },
+    {
+      "criterion": "SYNC-PREVIEW",
+      "controls": [
+        "sync-preview-51863",
+        "sync-preview-50399",
+        "sync-preview-50437",
+        "sync-preview-52583"
+      ]
+    },
+    {
+      "criterion": "SYNC-LAYOUT",
+      "controls": ["sync-layout-50910"]
+    },
+    {
+      "criterion": "SYNC-NAME-SEARCH",
+      "controls": ["sync-name-search-51603", "sync-name-search-51686", "sync-name-search-51688"]
+    },
+    {
+      "criterion": "SYNC-FIT-PREVIEW",
+      "controls": ["sync-fit-preview-51879", "sync-fit-preview-50891", "sync-fit-preview-52107"]
+    },
+    {
+      "criterion": "SYNC-CLOUD-DEVICE",
+      "controls": ["sync-cloud-device-46144"]
+    },
+    {
+      "criterion": "SYNC-HANDOFF-GIT",
+      "controls": ["sync-handoff-git-50614"]
+    },
+    {
+      "criterion": "SYNC-RESULT",
+      "controls": ["sync-result-50533"]
+    },
+    {
+      "criterion": "SYNC-SELECT",
+      "controls": ["sync-select-51936"]
+    },
+    {
+      "criterion": "SYNC-ORIGIN",
+      "controls": ["sync-origin-53532"]
+    },
+    {
+      "criterion": "SYNC-WORKSPACE-SEARCH",
+      "controls": [
+        "sync-workspace-search-50252",
+        "sync-workspace-search-50293",
+        "sync-workspace-search-50329",
+        "sync-workspace-search-50549",
+        "sync-workspace-search-51005",
+        "sync-workspace-search-50631",
+        "sync-workspace-search-52888",
+        "sync-workspace-search-53442",
+        "sync-workspace-search-52932"
+      ]
+    },
+    {
+      "criterion": "SYNC-CLEANUP",
+      "controls": [
+        "sync-cleanup-49928",
+        "sync-cleanup-49939",
+        "sync-cleanup-50790",
+        "sync-cleanup-51671",
+        "sync-cleanup-40239"
+      ]
+    },
+    {
+      "criterion": "SYNC-WEB-LINK",
+      "controls": ["sync-web-link-51763"]
+    },
+    {
+      "criterion": "SYNC-POLICY-ERROR",
+      "controls": ["sync-policy-error-53854"]
+    },
+    {
+      "criterion": "SYNC-SHELL-STATE",
+      "controls": ["sync-shell-state-50597", "sync-shell-state-52317"]
+    },
+    {
+      "criterion": "SYNC-SAVED-ACTION",
+      "controls": ["sync-saved-action-50118"]
+    },
+    {
+      "criterion": "SYNC-DIFF-KIND",
+      "controls": ["sync-diff-kind-50860"]
+    },
+    {
+      "criterion": "SYNC-MONOGRAM",
+      "controls": ["sync-monogram-50316", "sync-monogram-53056", "sync-monogram-50730"]
+    },
+    {
+      "criterion": "SYNC-SAVE",
+      "controls": ["sync-save-53062-0ddc36"]
+    },
+    {
+      "criterion": "SYNC-VERSION",
+      "controls": ["sync-version-53062-b0a166"]
+    },
+    {
+      "criterion": "SYNC-PATCH",
+      "controls": ["sync-patch-53062-efb40c", "sync-patch-53062-e90162"]
+    },
+    {
+      "criterion": "SYNC-WEEKDAY",
+      "controls": ["sync-weekday-53062-3446a6"]
+    },
+    {
+      "criterion": "SYNC-PROMPT",
+      "controls": ["sync-prompt-53062-388651"]
+    },
+    {
+      "criterion": "SYNC-FILE-POSITION",
+      "controls": ["sync-file-position-51955"]
+    },
+    {
+      "criterion": "SYNC-REVEAL",
+      "controls": ["sync-reveal-51465"]
+    },
+    {
+      "criterion": "SYNC-CHECK-STATUS",
+      "controls": ["sync-check-status-51043"]
+    },
+    {
+      "criterion": "SYNC-STRUCTURED",
+      "controls": ["sync-structured-51937"]
+    },
+    {
+      "criterion": "SYNC-MENTION",
+      "controls": ["sync-mention-51177"]
+    },
+    {
+      "criterion": "SYNC-ENV-NAMES",
+      "controls": ["sync-env-names-51897", "sync-env-names-52827"]
+    },
+    {
+      "criterion": "SYNC-EPUB",
+      "controls": [
+        "sync-epub-50491",
+        "sync-epub-52934",
+        "sync-epub-51489",
+        "sync-epub-52637",
+        "sync-epub-52797"
+      ]
+    },
+    {
+      "criterion": "SYNC-EPUB-READER",
+      "controls": [
+        "sync-epub-reader-52962",
+        "sync-epub-reader-51865",
+        "sync-epub-reader-52377",
+        "sync-epub-reader-52436",
+        "sync-epub-reader-52660",
+        "sync-epub-reader-52720",
+        "sync-epub-reader-52791",
+        "sync-epub-reader-53077",
+        "sync-epub-reader-52949",
+        "sync-epub-reader-52763",
+        "sync-epub-reader-46897"
+      ]
+    },
+    {
+      "criterion": "SYNC-ATTACHMENT-TYPE",
+      "controls": ["sync-attachment-type-51387"]
+    },
+    {
+      "criterion": "SYNC-CSV",
+      "controls": ["sync-csv-50472"]
+    },
+    {
+      "criterion": "SYNC-ENCODING",
+      "controls": ["sync-encoding-50555", "sync-encoding-50673"]
+    },
+    {
+      "criterion": "SYNC-SUGGESTIONS",
+      "controls": ["sync-suggestions-52703", "sync-suggestions-52564"]
+    },
+    {
+      "criterion": "SYNC-FILE-CHIPS",
+      "controls": ["sync-file-chips-50265", "sync-file-chips-50335", "sync-file-chips-50350"]
+    },
+    {
+      "criterion": "SYNC-SKILL-NAMES",
+      "controls": ["sync-skill-names-53325", "sync-skill-names-52166", "sync-skill-names-52995"]
+    },
+    {
+      "criterion": "SYNC-TERMINAL-LINKS",
+      "controls": [
+        "sync-terminal-links-50210",
+        "int-compiler-path-range",
+        "sync-terminal-links-51540",
+        "sync-terminal-links-52871",
+        "sync-terminal-links-50485",
+        "sync-terminal-links-50584",
+        "sync-terminal-links-51094",
+        "sync-terminal-links-53379"
+      ]
+    },
+    {
+      "criterion": "SYNC-WORKFLOW-LINE",
+      "controls": ["sync-workflow-import-path", "sync-workflow-line-50742"]
+    },
+    {
+      "criterion": "SYNC-DEVICE-HUB",
+      "controls": ["sync-device-hub-42589", "sync-device-hub-51537"]
+    },
+    {
+      "criterion": "SYNC-RESUME-PROMPT",
+      "controls": ["sync-resume-prompt-51746"]
+    },
+    {
+      "criterion": "SYNC-KEYBINDINGS",
+      "controls": ["sync-keybindings-50814"]
+    },
+    {
+      "criterion": "SYNC-SETUP-PASTE",
+      "controls": ["sync-setup-paste-53951"]
+    },
+    {
+      "criterion": "SYNC-EFFORT",
+      "controls": ["sync-effort-51278"]
+    },
+    {
+      "criterion": "SYNC-GUEST-CLOSE",
+      "controls": ["sync-guest-close-52028"]
+    },
+    {
+      "criterion": "SYNC-PACKAGE-VERSION",
+      "controls": ["sync-package-version-53936", "sync-package-version-53679"]
+    },
+    {
+      "criterion": "SYNC-MERGE-ID",
+      "controls": ["sync-merge-id-50255"]
+    },
+    {
+      "criterion": "SYNC-LOOPBACK",
+      "controls": ["sync-loopback-50342"]
+    },
+    {
+      "criterion": "SYNC-MODEL-SEARCH",
+      "controls": [
+        "sync-model-search-50415",
+        "mcp-atomic-first-run",
+        "nightly-bounded-delegation",
+        "int-task-update-credentials"
+      ]
+    },
+    {
+      "criterion": "SYNC-SNAPSHOT",
+      "controls": ["sync-snapshot-51601"]
+    },
+    {
+      "criterion": "SYNC-MIX-FOLDERS",
+      "controls": ["sync-mix-folders-53776"]
+    },
+    {
+      "criterion": "SYNC-RELAY-ERROR",
+      "controls": ["sync-relay-error-50659"]
+    },
+    {
+      "criterion": "SYNC-MATCH-COUNT",
+      "controls": ["sync-match-count-50256"]
+    },
+    {
+      "criterion": "SYNC-THEME-JSONC",
+      "controls": ["sync-theme-jsonc-52347"]
+    },
+    {
+      "criterion": "SYNC-STOP-CLICK",
+      "controls": ["sync-stop-click-52218"]
+    },
+    {
+      "criterion": "SYNC-MINI-PLAYER",
+      "controls": ["sync-mini-player-52861"]
+    },
+    {
+      "criterion": "SYNC-NESTED-COPY",
+      "controls": ["sync-nested-copy-52658"]
+    },
+    {
+      "criterion": "SYNC-INLINE-CODE",
+      "controls": ["sync-inline-code-53330"]
+    },
+    {
+      "criterion": "SYNC-INBOX-URL",
+      "controls": ["sync-inbox-url-51581"]
+    },
+    {
+      "criterion": "SYNC-ARGUMENT-ROW",
+      "controls": ["sync-argument-row-52435"]
+    },
+    {
+      "criterion": "SYNC-VIDEO-CLOSE",
+      "controls": ["sync-video-close-54191"]
+    },
+    {
+      "criterion": "SYNC-SETTINGS-SEARCH",
+      "controls": ["sync-settings-search-52955"]
+    },
+    {
+      "criterion": "SYNC-VIEWPORT-EDIT",
+      "controls": ["sync-viewport-edit-51332"]
+    },
+    {
+      "criterion": "SYNC-WEB-LINK-HOST",
+      "controls": ["sync-web-link-host-51812"]
+    },
+    {
+      "criterion": "SYNC-SCRIPT-EDIT",
+      "controls": ["sync-script-edit-52462"]
+    },
+    {
+      "criterion": "SYNC-SCRIPT-RESET",
+      "controls": ["sync-script-reset-52594"]
+    },
+    {
+      "criterion": "SYNC-COMMENT-EDIT",
+      "controls": ["review-kind", "sync-comment-edit-50036"]
+    },
+    {
+      "criterion": "SYNC-AGENT-DEFAULT",
+      "controls": ["sync-agent-default-51475"]
+    },
+    {
+      "criterion": "SYNC-PR-TAB",
+      "controls": ["sync-pr-tab-51593"]
+    },
+    {
+      "criterion": "SYNC-ARCHIVED",
+      "controls": ["sync-archived-52275"]
+    },
+    {
+      "criterion": "SYNC-REWIND-TERMINAL",
+      "controls": ["sync-rewind-terminal-52358"]
+    },
+    {
+      "criterion": "SYNC-READ-NOTICE",
+      "controls": ["sync-read-notice-50205"]
+    },
+    {
+      "criterion": "SYNC-RTF",
+      "controls": ["sync-rtf-50846", "sync-rtf-51667", "sync-rtf-51853"]
+    },
+    {
+      "criterion": "SYNC-ODF",
+      "controls": [
+        "sync-odf-50214",
+        "sync-odf-50536",
+        "sync-odf-50952",
+        "sync-odf-50928",
+        "sync-odf-51452",
+        "sync-odf-51496",
+        "sync-odf-51545",
+        "sync-odf-51630",
+        "sync-odf-52340",
+        "sync-odf-52778",
+        "sync-odf-52866",
+        "sync-odf-53278"
+      ]
+    },
+    {
+      "criterion": "SYNC-MARKUP",
+      "controls": [
+        "sync-markup-50297",
+        "sync-markup-50490",
+        "sync-markup-53005",
+        "sync-markup-53042",
+        "sync-markup-53058",
+        "sync-markup-53069",
+        "sync-markup-53084",
+        "sync-markup-53109",
+        "sync-markup-53115",
+        "sync-markup-53131",
+        "sync-markup-53146"
+      ]
+    },
+    {
+      "criterion": "SYNC-COMMAND",
+      "controls": [
+        "sync-command-50282",
+        "sync-command-50338",
+        "sync-command-web",
+        "sync-command-ios"
+      ]
+    },
+    {
+      "criterion": "SYNC-MARKDOWN",
+      "controls": [
+        "sync-markdown-50872",
+        "sync-markdown-50954",
+        "quality-window",
+        "sync-markdown-50965",
+        "sync-markdown-51470",
+        "sync-markdown-51558",
+        "sync-markdown-52381",
+        "sync-markdown-52536",
+        "sync-markdown-53815",
+        "sync-markdown-54004"
+      ]
+    },
+    {
+      "criterion": "SYNC-ADDRESS-TEXT",
+      "controls": ["sync-fix-53223"]
+    },
+    {
+      "criterion": "SYNC-COMPACT-CATALOG",
+      "controls": [
+        "prune-resume-below-boundary",
+        "prune-resume-race",
+        "prune-resume-at-head",
+        "route-socket",
+        "auth-connect-snapshot",
+        "s2-auth-current-snapshots",
+        "sync-fix-50818",
+        "b03-ws-preview-profile",
+        "b02-issue-draft-ws-auth"
+      ]
+    },
+    {
+      "criterion": "SYNC-LOCAL-KEYS",
+      "controls": ["sync-fix-53884"]
+    },
+    {
+      "criterion": "SYNC-SHEET-ROWS",
+      "controls": ["sync-fix-52814"]
+    },
+    {
+      "criterion": "SYNC-PR-TRIGGER",
+      "controls": ["sync-fix-49973"]
+    },
+    {
+      "criterion": "SYNC-GENERATION-REASON",
+      "controls": ["sync-fix-53277"]
+    },
+    {
+      "criterion": "SYNC-PROJECT-ICON",
+      "controls": ["sync-fix-52058"]
+    },
+    {
+      "criterion": "SYNC-SCRATCH-REMINDER",
+      "controls": ["sync-fix-50262"]
+    },
+    {
+      "criterion": "SYNC-INSTANCE-SLOT",
+      "controls": ["sync-fix-51499"]
+    },
+    {
+      "criterion": "SYNC-VARIABLE-EDIT",
+      "controls": ["sync-fix-52378"]
+    },
+    {
+      "criterion": "SYNC-INLINE-IMAGE",
+      "controls": ["sync-fix-51432"]
+    },
+    {
+      "criterion": "SYNC-GUEST-QUEUE",
+      "controls": ["sync-fix-51773"]
+    },
+    {
+      "criterion": "SYNC-SETTINGS-RESTORE",
+      "controls": [
+        "int-saved-credential-destination",
+        "sync-settings-restore",
+        "policy-locked-setting",
+        "policy-disallowed-provider"
+      ]
+    },
+    {
+      "criterion": "SYNC-AGY-USAGE",
+      "controls": ["sync-agy-usage", "sync-agy-usage-denied"]
+    },
+    {
+      "criterion": "SYNC-FIND-50187",
+      "controls": ["sync-find-50187"]
+    },
+    {
+      "criterion": "SYNC-FIND-52381",
+      "controls": ["sync-find-52381-dom", "sync-find-52381"]
+    },
+    {
+      "criterion": "SYNC-FIND-51740",
+      "controls": ["sync-find-51740"]
+    },
+    {
+      "criterion": "SYNC-FIND-51477",
+      "controls": [
+        "sync-find-51477-dom",
+        "sync-find-51477-file",
+        "sync-find-51477-terminal",
+        "sync-find-51477"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIND-53478",
+      "controls": ["sync-find-53478-offsets", "sync-find-53478-citation", "sync-find-53478"]
+    },
+    {
+      "criterion": "SYNC-USAGE-PROFILE",
+      "controls": ["sync-agy-key-limits"]
+    },
+    {
+      "criterion": "SYNC-USAGE-REVOKE",
+      "controls": ["sync-usage-revoked"]
+    },
+    {
+      "criterion": "SYNC-USAGE-CONSENT",
+      "controls": ["sync-agy-access-sources"]
+    },
+    {
+      "criterion": "SYNC-USAGE-MANUAL",
+      "controls": ["sync-usage-manual", "sync-usage-recovery", "sync-usage-mobile"]
+    },
+    {
+      "criterion": "SYNC-USAGE-REFRESH",
+      "controls": [
+        "sc-runner-plan-context",
+        "sc-plan-runner-baseline",
+        "sc-runner-text-generation-model",
+        "sc-runner-temporary-workspace",
+        "sc-source-origin",
+        "sc-runner-output-authority",
+        "sc-runner-budget",
+        "sc-budget-shared",
+        "sc-workscope-rename",
+        "sc-runner-output-limits",
+        "sc-runner-parallelism",
+        "sc-runner-runtime",
+        "sc-runner-fragment-coverage",
+        "sc-runner-proposals-only",
+        "sc-daydream-model-shown",
+        "sco-s3-daydream-element-validation",
+        "sco-s3-daydream-context-scope",
+        "sco-s3-legacy-correction-runner",
+        "sync-usage-limit",
+        "policy-blocked-driver",
+        "sync-usage-interval",
+        "sync-usage-join",
+        "post-140-antigravity-refresh-after-auth-loss",
+        "sync-usage-registry",
+        "int-claude-skills-revision"
+      ]
+    },
+    {
+      "criterion": "SYNC-USAGE-WITHDRAW",
+      "controls": ["sync-usage-withdraw"]
+    },
+    {
+      "criterion": "SYNC-AGY-AUDIO",
+      "controls": ["sync-agy-audio"]
+    },
+    {
+      "criterion": "SYNC-FIX-51573",
+      "controls": ["sync-fix-51573"]
+    },
+    {
+      "criterion": "SYNC-FIX-49962",
+      "controls": ["sync-fix-49962"]
+    },
+    {
+      "criterion": "SYNC-FIX-53072",
+      "controls": ["sync-fix-53072"]
+    },
+    {
+      "criterion": "SYNC-FIX-50668",
+      "controls": ["sync-fix-50668"]
+    },
+    {
+      "criterion": "SYNC-FIX-50996",
+      "controls": ["sync-fix-50996", "sync-fix-50996-bound"]
+    },
+    {
+      "criterion": "SYNC-FIX-53650",
+      "controls": ["sync-fix-53650"]
+    },
+    {
+      "criterion": "SYNC-FIX-47184",
+      "controls": ["sync-fix-47184"]
+    },
+    {
+      "criterion": "SYNC-FIX-51840",
+      "controls": ["sync-fix-51840"]
+    },
+    {
+      "criterion": "SYNC-FIX-52479",
+      "controls": ["sync-fix-52479", "sync-fix-52479-noise"]
+    },
+    {
+      "criterion": "SYNC-FIX-50839",
+      "controls": ["sync-fix-50839"]
+    },
+    {
+      "criterion": "SYNC-FIX-51120",
+      "controls": ["sync-fix-51120"]
+    },
+    {
+      "criterion": "SYNC-FIX-50682",
+      "controls": ["sync-fix-50682"]
+    },
+    {
+      "criterion": "SYNC-TEAR-TERMINAL",
+      "controls": ["sync-tear-terminal", "int-terminal-unicode-cell"]
+    },
+    {
+      "criterion": "SYNC-TEAR-VOICE",
+      "controls": ["sync-tear-voice"]
+    },
+    {
+      "criterion": "SYNC-TEAR-TITLES",
+      "controls": ["sync-tear-titles"]
+    },
+    {
+      "criterion": "SYNC-TEAR-STORAGE",
+      "controls": ["sync-tear-storage"]
+    },
+    {
+      "criterion": "SYNC-TEAR-OUTPUT",
+      "controls": ["sync-tear-output", "int-literal-output"]
+    },
+    {
+      "criterion": "SYNC-TEAR-GUESTS",
+      "controls": ["sync-tear-guests"]
+    },
+    {
+      "criterion": "SYNC-TEAR-CLOSE",
+      "controls": ["sync-tear-close"]
+    },
+    {
+      "criterion": "SYNC-FIX-53150",
+      "controls": ["sync-fix-53150"]
+    },
+    {
+      "criterion": "SYNC-FIX-51985",
+      "controls": ["sync-fix-51985"]
+    },
+    {
+      "criterion": "SYNC-FIX-50738",
+      "controls": ["sync-fix-50738"]
+    },
+    {
+      "criterion": "SYNC-FIX-50882",
+      "controls": ["sync-fix-50882"]
+    },
+    {
+      "criterion": "SYNC-FIX-52656",
+      "controls": ["sync-fix-52656"]
+    },
+    {
+      "criterion": "SYNC-FIX-52685",
+      "controls": ["sync-fix-52685"]
+    },
+    {
+      "criterion": "SYNC-FIX-50560",
+      "controls": ["sync-fix-50560"]
+    },
+    {
+      "criterion": "SYNC-FIX-52385",
+      "controls": ["sync-fix-52385"]
+    },
+    {
+      "criterion": "SYNC-FIX-53566",
+      "controls": ["sync-fix-53566", "sync-fix-53566-cjk", "sync-drop-literal"]
+    },
+    {
+      "criterion": "SYNC-FIX-51730",
+      "controls": ["sync-fix-51730"]
+    },
+    {
+      "criterion": "SYNC-FIX-52876",
+      "controls": ["sync-fix-52876"]
+    },
+    {
+      "criterion": "SYNC-FIX-51825",
+      "controls": ["sync-fix-51825"]
+    },
+    {
+      "criterion": "SYNC-FIX-51681",
+      "controls": ["sync-fix-51681"]
+    },
+    {
+      "criterion": "SYNC-FIX-53593",
+      "controls": ["sync-fix-53593"]
+    },
+    {
+      "criterion": "SYNC-FIX-51888",
+      "controls": ["sync-fix-51888"]
+    },
+    {
+      "criterion": "SYNC-FIX-52529",
+      "controls": ["sync-fix-52529"]
+    },
+    {
+      "criterion": "SYNC-FIX-50791",
+      "controls": [
+        "int-attachment-admission-race",
+        "int-questionnaire-terminal-preserved",
+        "int-questionnaire-answer-after-close",
+        "int-attachment-last-owner",
+        "concurrent-top-pins",
+        "sync-fix-50791",
+        "sync-thread-workspace"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49970",
+      "controls": ["sync-fix-49970"]
+    },
+    {
+      "criterion": "SYNC-FIX-49982",
+      "controls": ["sync-thread-handoff-retry", "sync-thread-handoff-adopt", "sync-fix-49982"]
+    },
+    {
+      "criterion": "SYNC-FIX-52368",
+      "controls": ["int-own-delegated-background", "sync-fix-52368"]
+    },
+    {
+      "criterion": "SYNC-FIX-52768",
+      "controls": ["int-opencode-scoped-wait", "sync-fix-52768"]
+    },
+    {
+      "criterion": "SYNC-FIX-50321",
+      "controls": ["sync-fix-50321"]
+    },
+    {
+      "criterion": "SYNC-FIX-51867",
+      "controls": ["sync-fix-51867"]
+    },
+    {
+      "criterion": "SYNC-FIX-52410",
+      "controls": ["post-140-thread-link-title", "sync-fix-52410"]
+    },
+    {
+      "criterion": "SYNC-FIX-52478",
+      "controls": ["sync-fix-52478"]
+    },
+    {
+      "criterion": "SYNC-FIX-52561",
+      "controls": ["sync-fix-52561"]
+    },
+    {
+      "criterion": "SYNC-FIX-52574",
+      "controls": ["sync-fix-52574"]
+    },
+    {
+      "criterion": "SYNC-FIX-52809",
+      "controls": ["sync-fix-52809"]
+    },
+    {
+      "criterion": "SYNC-FIX-52840",
+      "controls": ["sync-fix-52840"]
+    },
+    {
+      "criterion": "SYNC-FIX-51328",
+      "controls": ["sync-fix-51328"]
+    },
+    {
+      "criterion": "SYNC-FIX-50624",
+      "controls": ["sync-fix-50624", "sync-fix-50624-history"]
+    },
+    {
+      "criterion": "SYNC-FIX-50836",
+      "controls": ["selected-launch-setup", "sync-fix-50836", "int-mcp-retry-project"]
+    },
+    {
+      "criterion": "SYNC-FIX-52156",
+      "controls": ["sync-fix-52156"]
+    },
+    {
+      "criterion": "SYNC-FIX-50999",
+      "controls": ["sync-fix-50999"]
+    },
+    {
+      "criterion": "SYNC-FIX-50299",
+      "controls": ["sync-fix-50299"]
+    },
+    {
+      "criterion": "SYNC-FIX-50770",
+      "controls": ["sync-fix-50770"]
+    },
+    {
+      "criterion": "SYNC-FIX-50997",
+      "controls": ["sync-fix-50997"]
+    },
+    {
+      "criterion": "SYNC-FIX-51447",
+      "controls": ["sync-fix-51447"]
+    },
+    {
+      "criterion": "SYNC-FIX-51497",
+      "controls": ["sync-fix-51497"]
+    },
+    {
+      "criterion": "SYNC-FIX-52422",
+      "controls": ["sync-fix-52422"]
+    },
+    {
+      "criterion": "SYNC-FIX-52727",
+      "controls": ["sync-fix-52727"]
+    },
+    {
+      "criterion": "SYNC-FIX-53613",
+      "controls": ["sync-fix-53613"]
+    },
+    {
+      "criterion": "SYNC-FIX-52039",
+      "controls": [
+        "sync-fix-52039",
+        "sc-localdelete-entry-points",
+        "sync-fix-52039-descendant",
+        "sync-fix-52039-project"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52116",
+      "controls": ["sync-fix-52116"]
+    },
+    {
+      "criterion": "SYNC-FIX-49889",
+      "controls": ["sync-fix-49889"]
+    },
+    {
+      "criterion": "SYNC-FIX-50289",
+      "controls": ["sync-fix-50289"]
+    },
+    {
+      "criterion": "SYNC-FIX-52206",
+      "controls": ["sync-fix-52206"]
+    },
+    {
+      "criterion": "SYNC-FIX-53345",
+      "controls": ["sync-fix-53345"]
+    },
+    {
+      "criterion": "SYNC-FIX-53134",
+      "controls": ["sync-fix-53134"]
+    },
+    {
+      "criterion": "SYNC-FIX-54012",
+      "controls": ["sync-fix-54012", "b02-issue-draft-ui"]
+    },
+    {
+      "criterion": "SYNC-FIX-50312",
+      "controls": ["sync-fix-50312"]
+    },
+    {
+      "criterion": "SYNC-FIX-51764",
+      "controls": ["sync-fix-51764"]
+    },
+    {
+      "criterion": "SYNC-FIX-52100",
+      "controls": ["sync-fix-52100"]
+    },
+    {
+      "criterion": "SYNC-FIX-52713",
+      "controls": ["sync-fix-52713"]
+    },
+    {
+      "criterion": "SYNC-REMOTE-DELETE",
+      "controls": ["sync-remote-delete"]
+    },
+    {
+      "criterion": "SYNC-REPLACE-EFFECT",
+      "controls": [
+        "int-provider-batch-after-commit",
+        "int-cancellation-postcommit",
+        "int-event-receipt-outbox-atomic",
+        "sync-replace-effect"
+      ]
+    },
+    {
+      "criterion": "SYNC-CHILD-CANCEL",
+      "controls": ["sync-child-cancel"]
+    },
+    {
+      "criterion": "SYNC-QUEUE-REORDER",
+      "controls": ["sync-queue-reorder"]
+    },
+    {
+      "criterion": "SYNC-INACTIVE-THREAD",
+      "controls": ["sync-inactive-thread"]
+    },
+    {
+      "criterion": "SYNC-ARCHIVE-REQUEST",
+      "controls": [
+        "sync-archive-questionnaire",
+        "int-questionnaire-cancellation-owner",
+        "sync-archive-request"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50228",
+      "controls": ["sync-fix-50228"]
+    },
+    {
+      "criterion": "SYNC-FIX-51646",
+      "controls": ["sync-fix-51646"]
+    },
+    {
+      "criterion": "SYNC-FIX-52623",
+      "controls": ["sync-fix-52623"]
+    },
+    {
+      "criterion": "SYNC-FIX-53483",
+      "controls": ["sync-fix-53483"]
+    },
+    {
+      "criterion": "SYNC-FIX-53543",
+      "controls": ["sync-fix-53543"]
+    },
+    {
+      "criterion": "SYNC-FIX-51972",
+      "controls": ["sync-fix-51972-ios", "sync-fix-51972"]
+    },
+    {
+      "criterion": "SYNC-FIX-48552",
+      "controls": ["sync-fix-48552"]
+    },
+    {
+      "criterion": "SYNC-FIX-49818",
+      "controls": ["sync-fix-49818"]
+    },
+    {
+      "criterion": "SYNC-FIX-52890",
+      "controls": ["sync-fix-52890"]
+    },
+    {
+      "criterion": "SYNC-BLOCKED-STORES",
+      "controls": ["sync-blocked-views", "sync-blocked-drafts"]
+    },
+    {
+      "criterion": "SYNC-DRAFT-MERGE-READ",
+      "controls": ["sync-draft-merge-read"]
+    },
+    {
+      "criterion": "SYNC-PROMOTE-PREVIEWS",
+      "controls": ["sync-promote-previews"]
+    },
+    {
+      "criterion": "SYNC-PROMOTE-FILES",
+      "controls": ["sync-promote-files"]
+    },
+    {
+      "criterion": "SYNC-DRAFT-HYDRATION",
+      "controls": ["sync-draft-hydration"]
+    },
+    {
+      "criterion": "SYNC-REFILL-DUPLICATES",
+      "controls": ["sync-refill-duplicates"]
+    },
+    {
+      "criterion": "SYNC-REFILL-LIMIT",
+      "controls": ["sync-refill-limit"]
+    },
+    {
+      "criterion": "SYNC-QUEUE-HOST",
+      "controls": ["sync-queue-host"]
+    },
+    {
+      "criterion": "SYNC-FIX-50276",
+      "controls": ["sync-fix-50276"]
+    },
+    {
+      "criterion": "SYNC-FIX-49963",
+      "controls": ["sync-fix-49963"]
+    },
+    {
+      "criterion": "SYNC-FIX-50286",
+      "controls": ["sync-fix-50286-mentions", "sync-fix-50286", "sync-fix-50286-ios"]
+    },
+    {
+      "criterion": "SYNC-FIX-50630",
+      "controls": ["sync-fix-50630", "policy-ios-ceiling"]
+    },
+    {
+      "criterion": "SYNC-FIX-50949",
+      "controls": ["sync-fix-50949"]
+    },
+    {
+      "criterion": "SYNC-MODEL-DRAFT",
+      "controls": ["sync-model-draft"]
+    },
+    {
+      "criterion": "SYNC-FIX-50390",
+      "controls": ["sync-fix-50390"]
+    },
+    {
+      "criterion": "SYNC-FIX-50629",
+      "controls": ["sync-fix-50629"]
+    },
+    {
+      "criterion": "SYNC-FIX-51238",
+      "controls": ["sync-fix-51238"]
+    },
+    {
+      "criterion": "SYNC-FIX-53141",
+      "controls": ["sync-fix-53141"]
+    },
+    {
+      "criterion": "SYNC-FIX-53481",
+      "controls": ["sync-fix-53481"]
+    },
+    {
+      "criterion": "SYNC-FIX-53691",
+      "controls": ["sync-fix-53691"]
+    },
+    {
+      "criterion": "SYNC-FIX-52020",
+      "controls": ["sync-fix-52020", "sync-fix-52020-command"]
+    },
+    {
+      "criterion": "SYNC-START-KEYBINDINGS",
+      "controls": ["sync-start-keybindings"]
+    },
+    {
+      "criterion": "SYNC-PROVIDER-LEASE",
+      "controls": ["sync-provider-lease"]
+    },
+    {
+      "criterion": "SYNC-FIX-53300",
+      "controls": ["sync-fix-53300"]
+    },
+    {
+      "criterion": "SYNC-FIX-52391",
+      "controls": ["sync-fix-52391"]
+    },
+    {
+      "criterion": "SYNC-FIX-52970",
+      "controls": ["nightly-worktree-placement", "sc-localdelete-mcp-project", "sync-fix-52970"]
+    },
+    {
+      "criterion": "SYNC-FIX-52782",
+      "controls": ["sync-fix-52782"]
+    },
+    {
+      "criterion": "SYNC-FIX-52489",
+      "controls": ["sync-fix-52489"]
+    },
+    {
+      "criterion": "SYNC-FIX-50425",
+      "controls": ["sync-fix-50425"]
+    },
+    {
+      "criterion": "SYNC-FIX-50605",
+      "controls": ["sync-fix-50605"]
+    },
+    {
+      "criterion": "SYNC-FIX-52427",
+      "controls": ["sync-fix-52427"]
+    },
+    {
+      "criterion": "SYNC-FIX-53316",
+      "controls": ["sync-fix-53316"]
+    },
+    {
+      "criterion": "SYNC-FIX-50160",
+      "controls": ["sync-fix-50160"]
+    },
+    {
+      "criterion": "SYNC-FIX-53279",
+      "controls": ["sync-fix-53279"]
+    },
+    {
+      "criterion": "SYNC-FIX-52755",
+      "controls": ["sync-fix-52755"]
+    },
+    {
+      "criterion": "SYNC-FIX-54109",
+      "controls": ["sync-fix-54109"]
+    },
+    {
+      "criterion": "SYNC-FIX-54147",
+      "controls": ["sync-fix-54147"]
+    },
+    {
+      "criterion": "SYNC-STYLED-SPACE",
+      "controls": ["sync-styled-space"]
+    },
+    {
+      "criterion": "SYNC-FIX-50458",
+      "controls": ["sync-fix-50458"]
+    },
+    {
+      "criterion": "SYNC-FIX-52880",
+      "controls": ["sync-fix-52880"]
+    },
+    {
+      "criterion": "SYNC-FIX-52926",
+      "controls": ["sync-fix-52926"]
+    },
+    {
+      "criterion": "SYNC-FIX-53285",
+      "controls": ["sync-fix-53285"]
+    },
+    {
+      "criterion": "SYNC-FIX-52502",
+      "controls": ["sync-fix-52502"]
+    },
+    {
+      "criterion": "SYNC-FIX-53230",
+      "controls": ["sync-fix-53230"]
+    },
+    {
+      "criterion": "SYNC-FIX-50796",
+      "controls": ["sync-fix-50796"]
+    },
+    {
+      "criterion": "SYNC-FIX-50830",
+      "controls": ["sync-fix-50830"]
+    },
+    {
+      "criterion": "SYNC-FIX-51969",
+      "controls": ["sync-fix-51969"]
+    },
+    {
+      "criterion": "SYNC-FIX-53743",
+      "controls": ["sync-fix-53743"]
+    },
+    {
+      "criterion": "SYNC-FIX-50867",
+      "controls": ["sync-fix-50867"]
+    },
+    {
+      "criterion": "SYNC-FIX-51468",
+      "controls": ["sync-fix-51468"]
+    },
+    {
+      "criterion": "SYNC-FIX-50955",
+      "controls": ["sync-fix-50955"]
+    },
+    {
+      "criterion": "SYNC-FIX-50751",
+      "controls": ["sync-fix-50751"]
+    },
+    {
+      "criterion": "SYNC-FIX-50894",
+      "controls": ["sync-fix-50894", "sync-render-50894"]
+    },
+    {
+      "criterion": "SYNC-FIX-51449",
+      "controls": ["sync-fix-51449"]
+    },
+    {
+      "criterion": "SYNC-FIX-51517",
+      "controls": ["sync-fix-51517"]
+    },
+    {
+      "criterion": "SYNC-FIX-52642",
+      "controls": ["sync-fix-52642"]
+    },
+    {
+      "criterion": "SYNC-FIX-52975",
+      "controls": ["sync-fix-52975"]
+    },
+    {
+      "criterion": "SYNC-FIX-53426",
+      "controls": ["sync-fix-53426"]
+    },
+    {
+      "criterion": "SYNC-FIX-52984",
+      "controls": ["sync-fix-52984"]
+    },
+    {
+      "criterion": "SYNC-CLOUD-CLIENT",
+      "controls": [
+        "int-mcp-owned-origin",
+        "auth-connect-mint",
+        "sync-cloud-client",
+        "policy-connect-off",
+        "s2-runtime-recovery-teardown"
+      ]
+    },
+    {
+      "criterion": "SYNC-AWARENESS-CLIENT",
+      "controls": ["sync-awareness-client"]
+    },
+    {
+      "criterion": "SYNC-ICON-CLIENT",
+      "controls": ["sync-icon-client"]
+    },
+    {
+      "criterion": "SYNC-MCP-OAUTH-CLIENT",
+      "controls": ["sync-mcp-oauth-client", "sync-mcp-gateway"]
+    },
+    {
+      "criterion": "SYNC-HANDOFF-CLIENT",
+      "controls": ["sync-handoff-client"]
+    },
+    {
+      "criterion": "SYNC-GENERATOR-CLIENT",
+      "controls": ["sync-generator-client", "int-text-generator-destination"]
+    },
+    {
+      "criterion": "SYNC-CLI-CLIENT",
+      "controls": [
+        "s2-serve-cli-ownership",
+        "auth-connect-cli-approve",
+        "s2-auth-cli-policy-and-session-revoke",
+        "policy-cli",
+        "int-uninstall-spawn",
+        "post-140-host-request-disconnect",
+        "sync-cli-client",
+        "nightly-cli-home",
+        "policy-cli-connect-link"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51269",
+      "controls": ["sync-fix-51269"]
+    },
+    {
+      "criterion": "SYNC-FIX-50174",
+      "controls": ["sync-fix-50174"]
+    },
+    {
+      "criterion": "SYNC-FIX-52838",
+      "controls": ["policy-desktop-exposure", "sync-desktop-bridge", "sync-fix-52838"]
+    },
+    {
+      "criterion": "SYNC-THREAD-TITLE",
+      "controls": ["sync-thread-title"]
+    },
+    {
+      "criterion": "SYNC-FIX-51320",
+      "controls": ["sync-fix-51320"]
+    },
+    {
+      "criterion": "SYNC-FIX-53097",
+      "controls": ["sync-fix-53097"]
+    },
+    {
+      "criterion": "SYNC-FIX-50667",
+      "controls": ["sync-fix-50667"]
+    },
+    {
+      "criterion": "SYNC-FIX-50743",
+      "controls": [
+        "int-checkpoint-blob-evidence",
+        "sync-fix-50743",
+        "int-uncaptured-submodule-preserved"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50235",
+      "controls": ["sync-fix-50235"]
+    },
+    {
+      "criterion": "SYNC-FIX-50617",
+      "controls": ["sync-fix-50617"]
+    },
+    {
+      "criterion": "SYNC-FIX-51611",
+      "controls": ["sync-fix-51611"]
+    },
+    {
+      "criterion": "SYNC-FIX-51665",
+      "controls": ["sync-fix-51665"]
+    },
+    {
+      "criterion": "SYNC-FIX-50619",
+      "controls": ["sync-fix-50619"]
+    },
+    {
+      "criterion": "SYNC-FIX-53402",
+      "controls": ["sync-fix-53402"]
+    },
+    {
+      "criterion": "SYNC-FIX-53092",
+      "controls": ["sync-fix-53092"]
+    },
+    {
+      "criterion": "SYNC-FIX-52925",
+      "controls": ["sync-fix-52925"]
+    },
+    {
+      "criterion": "SYNC-FIX-53152",
+      "controls": ["sync-fix-53152"]
+    },
+    {
+      "criterion": "SYNC-FIX-53213",
+      "controls": ["sync-fix-53213", "s2-runtime-policy-guard"]
+    },
+    {
+      "criterion": "SYNC-FIX-52940",
+      "controls": ["sync-fix-52940"]
+    },
+    {
+      "criterion": "SYNC-FIX-49927",
+      "controls": [
+        "int-mobile-outbox-project",
+        "sync-fix-49927",
+        "int-mobile-outbox-independent",
+        "int-mobile-outbox-replace",
+        "sync-task-indentation"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50019",
+      "controls": ["sync-linked-indentation", "sync-fix-50019"]
+    },
+    {
+      "criterion": "SYNC-QUOTE-EDITOR",
+      "controls": ["sync-quote-dismissal"]
+    },
+    {
+      "criterion": "SYNC-FIX-49907",
+      "controls": ["sync-fix-49907"]
+    },
+    {
+      "criterion": "SYNC-FIX-50102",
+      "controls": ["sync-fix-50102"]
+    },
+    {
+      "criterion": "SYNC-FIX-54097",
+      "controls": ["sync-fix-54097"]
+    },
+    {
+      "criterion": "SYNC-FIX-50660",
+      "controls": ["sync-fix-50660"]
+    },
+    {
+      "criterion": "SYNC-FIX-52912",
+      "controls": ["sync-fix-52912"]
+    },
+    {
+      "criterion": "SYNC-FIX-53178",
+      "controls": ["sync-fix-53178"]
+    },
+    {
+      "criterion": "SYNC-FIX-53237",
+      "controls": ["sync-fix-53237"]
+    },
+    {
+      "criterion": "SYNC-FIX-49906",
+      "controls": ["sync-fix-49906"]
+    },
+    {
+      "criterion": "SYNC-FIX-49923",
+      "controls": ["sync-fix-49923"]
+    },
+    {
+      "criterion": "SYNC-FIX-49863",
+      "controls": [
+        "sc-acp-pretruncate",
+        "int-acp-stop-response",
+        "sync-fix-49863",
+        "int-grok-foreground-boundary"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-40426",
+      "controls": ["sync-fix-40426"]
+    },
+    {
+      "criterion": "SYNC-FIX-50575",
+      "controls": ["sync-fix-50575"]
+    },
+    {
+      "criterion": "SYNC-FIX-50755",
+      "controls": ["sync-fix-50755", "sync-fix-50755-adapter"]
+    },
+    {
+      "criterion": "SYNC-FIX-47724",
+      "controls": ["sync-fix-47724"]
+    },
+    {
+      "criterion": "SYNC-FIX-40280",
+      "controls": ["int-devin-approval", "sync-fix-40280-prompt", "sync-fix-40280"]
+    },
+    {
+      "criterion": "SYNC-FIX-50027",
+      "controls": ["sync-fix-50027"]
+    },
+    {
+      "criterion": "SYNC-FIX-52566",
+      "controls": ["sync-fix-52566"]
+    },
+    {
+      "criterion": "SYNC-FIX-52175",
+      "controls": ["sync-fix-52175"]
+    },
+    {
+      "criterion": "SYNC-FIX-50593",
+      "controls": ["sync-fix-50593"]
+    },
+    {
+      "criterion": "SYNC-FIX-50993",
+      "controls": ["sync-fix-50993"]
+    },
+    {
+      "criterion": "SYNC-FIX-51270",
+      "controls": ["sync-fix-51270"]
+    },
+    {
+      "criterion": "SYNC-FIX-53190",
+      "controls": ["sync-fix-53190", "sync-fix-53190-summary"]
+    },
+    {
+      "criterion": "SYNC-FIX-53272",
+      "controls": ["sync-fix-53272"]
+    },
+    {
+      "criterion": "SYNC-FIX-53288",
+      "controls": ["sync-fix-53288"]
+    },
+    {
+      "criterion": "SYNC-FIX-50676",
+      "controls": ["sync-fix-50676"]
+    },
+    {
+      "criterion": "SYNC-FIX-50628",
+      "controls": ["sync-pending-task-delete", "sync-fix-50628"]
+    },
+    {
+      "criterion": "SYNC-FIX-50809",
+      "controls": ["sync-fix-50809"]
+    },
+    {
+      "criterion": "SYNC-FIX-50977",
+      "controls": ["sync-fix-50977"]
+    },
+    {
+      "criterion": "SYNC-FIX-50683",
+      "controls": ["sync-fix-50683"]
+    },
+    {
+      "criterion": "SYNC-FIX-50683-WEB",
+      "controls": ["sync-fix-50683-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-53889",
+      "controls": ["sync-fix-53889"]
+    },
+    {
+      "criterion": "SYNC-FIX-49862",
+      "controls": ["sync-fix-49862", "reader-viewed-fold"]
+    },
+    {
+      "criterion": "SYNC-FIX-50418",
+      "controls": ["sync-fix-50418"]
+    },
+    {
+      "criterion": "SYNC-FIX-52292",
+      "controls": ["sync-fix-52292"]
+    },
+    {
+      "criterion": "SYNC-FIX-52388",
+      "controls": ["sync-fix-52388"]
+    },
+    {
+      "criterion": "SYNC-FIX-52417",
+      "controls": ["sync-fix-52417"]
+    },
+    {
+      "criterion": "SYNC-FIX-52916",
+      "controls": ["sync-fix-52916"]
+    },
+    {
+      "criterion": "SYNC-FIX-52334",
+      "controls": ["sync-fix-52334"]
+    },
+    {
+      "criterion": "SYNC-FIX-51607",
+      "controls": ["sync-fix-51607"]
+    },
+    {
+      "criterion": "SYNC-FIX-52267",
+      "controls": ["sync-fix-52267", "sync-fix-52267-prompt"]
+    },
+    {
+      "criterion": "SYNC-FIX-51711",
+      "controls": [
+        "sync-fix-51711",
+        "int-device-unused-simulators",
+        "int-device-catalog-failure",
+        "sync-fix-51711-host"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52837",
+      "controls": ["sync-fix-52837"]
+    },
+    {
+      "criterion": "SYNC-FIX-52403",
+      "controls": ["sync-fix-52403-client", "sync-fix-52403"]
+    },
+    {
+      "criterion": "SYNC-FIX-49822",
+      "controls": [
+        "sync-fix-49822-legacy",
+        "sync-fix-49822-web",
+        "sync-fix-49822",
+        "sync-fix-49822-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50273",
+      "controls": ["sync-fix-50273"]
+    },
+    {
+      "criterion": "SYNC-FIX-51774",
+      "controls": ["sync-fix-51774"]
+    },
+    {
+      "criterion": "SYNC-FIX-51821",
+      "controls": ["sync-fix-51821"]
+    },
+    {
+      "criterion": "SYNC-FIX-51930",
+      "controls": ["sync-fix-51930"]
+    },
+    {
+      "criterion": "SYNC-FIX-52599",
+      "controls": ["sync-fix-52599"]
+    },
+    {
+      "criterion": "SYNC-FIX-53233",
+      "controls": ["sync-fix-53233"]
+    },
+    {
+      "criterion": "SYNC-FIX-53984",
+      "controls": ["sync-fix-53984"]
+    },
+    {
+      "criterion": "SYNC-FIX-54072",
+      "controls": ["sync-fix-54072"]
+    },
+    {
+      "criterion": "SYNC-FIX-54118",
+      "controls": ["sync-fix-54118"]
+    },
+    {
+      "criterion": "SYNC-FIX-39930",
+      "controls": ["sync-fix-39930"]
+    },
+    {
+      "criterion": "SYNC-FIX-51590",
+      "controls": ["sync-fix-51590", "sync-fix-51590-wake"]
+    },
+    {
+      "criterion": "SYNC-FIX-53525",
+      "controls": ["sync-fix-53525"]
+    },
+    {
+      "criterion": "SYNC-FIX-53846",
+      "controls": ["sync-fix-53846-explicit", "sync-fix-53846"]
+    },
+    {
+      "criterion": "SYNC-FIX-54069",
+      "controls": ["sync-fix-54069"]
+    },
+    {
+      "criterion": "SYNC-FIX-51606",
+      "controls": ["sync-fix-51606", "sync-fix-51606-timer"]
+    },
+    {
+      "criterion": "SYNC-FIX-51462",
+      "controls": ["sync-fix-51462", "sync-fix-51462-path", "nightly-sdk-root"]
+    },
+    {
+      "criterion": "SYNC-FIX-52014",
+      "controls": ["sync-fix-52014", "sync-fix-52014-complete"]
+    },
+    {
+      "criterion": "SYNC-FIX-52714",
+      "controls": ["sync-fix-52714"]
+    },
+    {
+      "criterion": "SYNC-FIX-53373",
+      "controls": ["sync-fix-53373"]
+    },
+    {
+      "criterion": "SYNC-FIX-54027",
+      "controls": ["sync-fix-54027"]
+    },
+    {
+      "criterion": "SYNC-FIX-52597",
+      "controls": [
+        "sync-fix-52597-client",
+        "sync-fix-52597-session",
+        "sync-fix-52597-stop",
+        "sync-fix-52597"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49976",
+      "controls": ["sync-fix-49976"]
+    },
+    {
+      "criterion": "SYNC-FIX-52965",
+      "controls": ["sync-fix-52965"]
+    },
+    {
+      "criterion": "SYNC-FIX-50216",
+      "controls": ["sync-fix-50216"]
+    },
+    {
+      "criterion": "SYNC-FIX-50258",
+      "controls": ["sync-fix-50258"]
+    },
+    {
+      "criterion": "SYNC-FIX-51761",
+      "controls": ["sync-fix-51761-focus", "sync-fix-51761", "sync-fix-51761-modifier"]
+    },
+    {
+      "criterion": "SYNC-FIX-53244",
+      "controls": ["sync-fix-53244", "post-140-send-next"]
+    },
+    {
+      "criterion": "SYNC-FIX-53429",
+      "controls": ["sync-fix-53429"]
+    },
+    {
+      "criterion": "SYNC-FIX-51019",
+      "controls": ["sync-fix-51019"]
+    },
+    {
+      "criterion": "SYNC-FIX-52807",
+      "controls": ["sync-fix-52807"]
+    },
+    {
+      "criterion": "SYNC-FIX-52911",
+      "controls": ["sync-fix-52911", "sync-fix-52911-expiry"]
+    },
+    {
+      "criterion": "SYNC-FIX-53371",
+      "controls": ["sync-fix-53371"]
+    },
+    {
+      "criterion": "SYNC-FIX-48039",
+      "controls": ["sync-fix-48039"]
+    },
+    {
+      "criterion": "SYNC-FIX-50285",
+      "controls": ["sync-fix-50285"]
+    },
+    {
+      "criterion": "SYNC-FIX-53651",
+      "controls": ["sync-fix-53651"]
+    },
+    {
+      "criterion": "SYNC-FIX-52635",
+      "controls": ["text-generation-client-id", "sync-fix-52635"]
+    },
+    {
+      "criterion": "SYNC-FIX-50554",
+      "controls": ["sync-fix-50554"]
+    },
+    {
+      "criterion": "SYNC-FIX-50937",
+      "controls": ["sync-fix-50937", "sync-fix-50937-timeout", "sync-fix-50937-failure"]
+    },
+    {
+      "criterion": "SYNC-FIX-49890",
+      "controls": ["sync-fix-49890"]
+    },
+    {
+      "criterion": "SYNC-FIX-50011",
+      "controls": ["sync-fix-50011"]
+    },
+    {
+      "criterion": "SYNC-FIX-50453",
+      "controls": ["sync-fix-50453"]
+    },
+    {
+      "criterion": "SYNC-FIX-50623",
+      "controls": ["sync-fix-50623"]
+    },
+    {
+      "criterion": "SYNC-FIX-50769",
+      "controls": ["sync-fix-50769"]
+    },
+    {
+      "criterion": "SYNC-FIX-53046",
+      "controls": ["sync-fix-53046", "sync-fix-53046-list", "int-pull-request-rejected-overlay"]
+    },
+    {
+      "criterion": "SYNC-FIX-52924",
+      "controls": ["sync-fix-52924"]
+    },
+    {
+      "criterion": "SYNC-FIX-51340",
+      "controls": ["sync-fix-51340"]
+    },
+    {
+      "criterion": "SYNC-FIX-51484",
+      "controls": ["sync-fix-51484", "sync-fix-51484-web", "sync-fix-51484-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52406",
+      "controls": ["sync-fix-52406", "sync-fix-52406-mobile", "native-feed-geometry"]
+    },
+    {
+      "criterion": "SYNC-FIX-51308",
+      "controls": ["sync-fix-51308"]
+    },
+    {
+      "criterion": "SYNC-FIX-51781",
+      "controls": ["sync-fix-51781"]
+    },
+    {
+      "criterion": "SYNC-FIX-51780",
+      "controls": ["sync-fix-51780"]
+    },
+    {
+      "criterion": "SYNC-FIX-51778",
+      "controls": ["sync-fix-51778"]
+    },
+    {
+      "criterion": "SYNC-FIX-52359",
+      "controls": ["sync-fix-52359"]
+    },
+    {
+      "criterion": "SYNC-FIX-52915",
+      "controls": ["sync-fix-52915"]
+    },
+    {
+      "criterion": "SYNC-FIX-53257",
+      "controls": ["sync-fix-53257-panel", "sync-fix-53257"]
+    },
+    {
+      "criterion": "SYNC-FIX-53739",
+      "controls": ["sync-fix-53739"]
+    },
+    {
+      "criterion": "SYNC-FIX-51595",
+      "controls": ["sync-fix-51595"]
+    },
+    {
+      "criterion": "SYNC-FIX-52438",
+      "controls": ["sync-fix-52438"]
+    },
+    {
+      "criterion": "SYNC-FIX-53645",
+      "controls": ["sync-fix-53645"]
+    },
+    {
+      "criterion": "SYNC-FIX-53926",
+      "controls": ["sync-fix-53926"]
+    },
+    {
+      "criterion": "SYNC-FIX-52551",
+      "controls": ["sync-fix-52551"]
+    },
+    {
+      "criterion": "SYNC-FIX-50266",
+      "controls": ["sync-fix-50266-line", "sync-fix-50266"]
+    },
+    {
+      "criterion": "SYNC-FIX-50788",
+      "controls": ["sync-fix-50788"]
+    },
+    {
+      "criterion": "SYNC-FIX-50858",
+      "controls": ["sync-fix-50858"]
+    },
+    {
+      "criterion": "SYNC-FIX-50363",
+      "controls": ["sync-fix-50363"]
+    },
+    {
+      "criterion": "SYNC-FIX-50393",
+      "controls": ["sync-fix-50393"]
+    },
+    {
+      "criterion": "SYNC-FIX-51088",
+      "controls": ["sync-fix-51088"]
+    },
+    {
+      "criterion": "SYNC-FIX-51509",
+      "controls": ["sync-fix-51509"]
+    },
+    {
+      "criterion": "SYNC-FIX-51661",
+      "controls": ["sync-fix-51661"]
+    },
+    {
+      "criterion": "SYNC-FIX-51927",
+      "controls": ["sync-fix-51927", "sync-fix-51927-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-52201",
+      "controls": ["sync-fix-52201"]
+    },
+    {
+      "criterion": "SYNC-FIX-52211",
+      "controls": ["sync-fix-52211"]
+    },
+    {
+      "criterion": "SYNC-FIX-52320",
+      "controls": ["sync-fix-52320"]
+    },
+    {
+      "criterion": "SYNC-FIX-52648",
+      "controls": ["sync-fix-52648"]
+    },
+    {
+      "criterion": "SYNC-FIX-52671",
+      "controls": ["sync-fix-52671"]
+    },
+    {
+      "criterion": "SYNC-FIX-52815",
+      "controls": ["sync-fix-52815"]
+    },
+    {
+      "criterion": "SYNC-FIX-50129",
+      "controls": ["sync-fix-50129"]
+    },
+    {
+      "criterion": "SYNC-FIX-50194",
+      "controls": ["sync-fix-50194"]
+    },
+    {
+      "criterion": "SYNC-FIX-50227",
+      "controls": ["sync-fix-50227"]
+    },
+    {
+      "criterion": "SYNC-FIX-50903",
+      "controls": ["sync-fix-50903-copy", "sync-fix-50903-stale", "sync-fix-50903"]
+    },
+    {
+      "criterion": "SYNC-FIX-51023",
+      "controls": ["sync-fix-51023"]
+    },
+    {
+      "criterion": "SYNC-FIX-50823",
+      "controls": ["sync-fix-50823"]
+    },
+    {
+      "criterion": "SYNC-FIX-52609",
+      "controls": ["sync-fix-52609"]
+    },
+    {
+      "criterion": "SYNC-FIX-53529",
+      "controls": ["sync-fix-53529"]
+    },
+    {
+      "criterion": "SYNC-FIX-49968",
+      "controls": ["sync-fix-49968"]
+    },
+    {
+      "criterion": "SYNC-FIX-50112",
+      "controls": ["sync-fix-50112", "sync-fix-50112-task"]
+    },
+    {
+      "criterion": "SYNC-FIX-50135",
+      "controls": ["sync-fix-50135", "sync-fix-50135-write"]
+    },
+    {
+      "criterion": "SYNC-FIX-50859",
+      "controls": ["sync-fix-50859", "sync-fix-50859-directory"]
+    },
+    {
+      "criterion": "SYNC-FIX-50647",
+      "controls": ["sync-fix-50647"]
+    },
+    {
+      "criterion": "SYNC-FIX-50611",
+      "controls": ["sync-fix-50611"]
+    },
+    {
+      "criterion": "SYNC-FIX-51562",
+      "controls": ["sync-fix-51562"]
+    },
+    {
+      "criterion": "SYNC-FIX-53822",
+      "controls": ["sync-fix-53822"]
+    },
+    {
+      "criterion": "SYNC-FIX-52384",
+      "controls": ["sync-fix-52384"]
+    },
+    {
+      "criterion": "SYNC-FIX-51146",
+      "controls": ["sync-fix-51146"]
+    },
+    {
+      "criterion": "SYNC-FIX-50979",
+      "controls": ["sync-fix-50979"]
+    },
+    {
+      "criterion": "SYNC-FIX-50371",
+      "controls": ["sync-fix-50371"]
+    },
+    {
+      "criterion": "SYNC-FIX-53916",
+      "controls": ["sync-fix-53916"]
+    },
+    {
+      "criterion": "SYNC-FIX-49897",
+      "controls": ["sync-fix-49897", "sync-fix-49897-chip"]
+    },
+    {
+      "criterion": "SYNC-FIX-50438",
+      "controls": ["sync-fix-50438"]
+    },
+    {
+      "criterion": "SYNC-FIX-50773",
+      "controls": ["sync-fix-50773"]
+    },
+    {
+      "criterion": "SYNC-FIX-51330",
+      "controls": ["sync-fix-51330"]
+    },
+    {
+      "criterion": "SYNC-FIX-51469",
+      "controls": ["sync-fix-51469"]
+    },
+    {
+      "criterion": "SYNC-FIX-53452",
+      "controls": ["sync-fix-53452"]
+    },
+    {
+      "criterion": "SYNC-FIX-53730",
+      "controls": ["sync-fix-53730"]
+    },
+    {
+      "criterion": "SYNC-FIX-53892",
+      "controls": ["sync-fix-53892", "sync-fix-53892-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-54163",
+      "controls": ["sync-fix-54163", "sync-fix-54163-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-49811",
+      "controls": [
+        "sync-fix-49811",
+        "sync-fix-49811-card",
+        "post-140-antigravity-quota",
+        "sync-fix-49811-server",
+        "post-140-antigravity-missing-sign-in"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51384",
+      "controls": ["sync-fix-51384", "sync-fix-51384-cache"]
+    },
+    {
+      "criterion": "SYNC-FIX-52124",
+      "controls": [
+        "sync-fix-52124",
+        "sync-fix-52124-stop",
+        "sync-fix-52124-resume",
+        "sync-fix-52124-outcome"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-54107",
+      "controls": ["sync-fix-54107"]
+    },
+    {
+      "criterion": "SYNC-FIX-49972",
+      "controls": ["sync-fix-49972-cancel", "sync-fix-49972"]
+    },
+    {
+      "criterion": "SYNC-FIX-50075",
+      "controls": ["sync-fix-50075"]
+    },
+    {
+      "criterion": "SYNC-FIX-50546",
+      "controls": ["sync-fix-50546"]
+    },
+    {
+      "criterion": "SYNC-FIX-50959",
+      "controls": ["sync-fix-50959", "sync-fix-50959-departing", "sync-fix-50959-retarget"]
+    },
+    {
+      "criterion": "SYNC-FIX-51889",
+      "controls": ["sync-fix-51889"]
+    },
+    {
+      "criterion": "SYNC-FIX-52409",
+      "controls": ["sync-fix-52409", "sync-fix-52409-adopt"]
+    },
+    {
+      "criterion": "SYNC-FIX-52154",
+      "controls": ["sync-fix-52154"]
+    },
+    {
+      "criterion": "SYNC-FIX-53508",
+      "controls": ["sync-fix-53508"]
+    },
+    {
+      "criterion": "SYNC-FIX-50260",
+      "controls": ["sync-fix-50260"]
+    },
+    {
+      "criterion": "SYNC-FIX-51614",
+      "controls": ["sync-fix-51614"]
+    },
+    {
+      "criterion": "SYNC-FIX-52498",
+      "controls": ["sync-fix-52498", "sync-fix-52498-boundary"]
+    },
+    {
+      "criterion": "SYNC-FIX-52707",
+      "controls": ["sync-fix-52707"]
+    },
+    {
+      "criterion": "SYNC-FIX-52741",
+      "controls": ["sync-fix-52741"]
+    },
+    {
+      "criterion": "SYNC-FIX-53204",
+      "controls": ["sync-fix-53204"]
+    },
+    {
+      "criterion": "SYNC-FIX-53218",
+      "controls": ["sync-fix-53218"]
+    },
+    {
+      "criterion": "SYNC-FIX-53280",
+      "controls": ["sync-fix-53280"]
+    },
+    {
+      "criterion": "SYNC-FIX-53314",
+      "controls": ["sync-fix-53314"]
+    },
+    {
+      "criterion": "SYNC-FIX-53407",
+      "controls": ["sync-fix-53407-announcement", "sync-fix-53407"]
+    },
+    {
+      "criterion": "SYNC-FIX-53641",
+      "controls": ["sync-fix-53641"]
+    },
+    {
+      "criterion": "SYNC-FIX-53750",
+      "controls": ["sync-fix-53750", "sync-fix-53750-definitions"]
+    },
+    {
+      "criterion": "SYNC-FIX-52052",
+      "controls": ["sync-fix-52052"]
+    },
+    {
+      "criterion": "SYNC-FIX-52537",
+      "controls": ["sync-fix-52537"]
+    },
+    {
+      "criterion": "SYNC-FIX-50674",
+      "controls": ["sync-fix-50674"]
+    },
+    {
+      "criterion": "SYNC-FIX-52846",
+      "controls": ["sync-fix-52846"]
+    },
+    {
+      "criterion": "SYNC-FIX-53561",
+      "controls": ["sync-fix-53561"]
+    },
+    {
+      "criterion": "SYNC-FIX-40919",
+      "controls": ["sync-fix-40919-catalog", "sync-fix-40919"]
+    },
+    {
+      "criterion": "SYNC-FIX-49836",
+      "controls": ["sync-fix-49836", "sync-fix-49836-empty"]
+    },
+    {
+      "criterion": "SYNC-FIX-51096",
+      "controls": ["sync-fix-51096"]
+    },
+    {
+      "criterion": "SYNC-FIX-50648",
+      "controls": ["sync-fix-50648-controls", "sync-fix-50648", "sync-fix-50648-detach"]
+    },
+    {
+      "criterion": "SYNC-FIX-51771",
+      "controls": ["sync-fix-51771"]
+    },
+    {
+      "criterion": "SYNC-FIX-51810",
+      "controls": ["sync-fix-51810", "sync-fix-51810-keys"]
+    },
+    {
+      "criterion": "SYNC-FIX-52146",
+      "controls": ["sync-fix-52146", "sync-fix-52146-clip"]
+    },
+    {
+      "criterion": "SYNC-FIX-52408",
+      "controls": [
+        "sync-fix-52408-copy",
+        "sync-fix-52408-retry",
+        "sync-fix-52408-order",
+        "sync-fix-52408",
+        "int-mcp-scratch-workspace",
+        "sync-fix-52408-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51655",
+      "controls": ["sync-fix-51655"]
+    },
+    {
+      "criterion": "SYNC-FIX-52936",
+      "controls": ["sync-fix-52936"]
+    },
+    {
+      "criterion": "SYNC-FIX-52786",
+      "controls": ["sync-fix-52786"]
+    },
+    {
+      "criterion": "SYNC-FIX-53242",
+      "controls": ["sync-fix-53242"]
+    },
+    {
+      "criterion": "SYNC-FIX-50269",
+      "controls": ["sync-fix-50269", "sync-fix-50269-web", "sync-fix-50269-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-50340",
+      "controls": ["sync-fix-50340"]
+    },
+    {
+      "criterion": "SYNC-FIX-52142",
+      "controls": ["sync-fix-52142-wire", "sync-fix-52142-web", "sync-fix-52142"]
+    },
+    {
+      "criterion": "SYNC-FIX-51406",
+      "controls": ["sync-fix-51406", "sync-fix-51406-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52263",
+      "controls": ["sync-fix-52263"]
+    },
+    {
+      "criterion": "SYNC-FIX-52366",
+      "controls": ["sync-fix-52366", "sync-fix-52366-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-53011",
+      "controls": ["sync-fix-53011"]
+    },
+    {
+      "criterion": "SYNC-FIX-53091",
+      "controls": ["sync-fix-53091", "sync-fix-53091-web", "sync-fix-53091-server"]
+    },
+    {
+      "criterion": "SYNC-FIX-51835",
+      "controls": ["sync-fix-51835-root", "sync-fix-51835"]
+    },
+    {
+      "criterion": "SYNC-FIX-53953",
+      "controls": ["sync-fix-53953"]
+    },
+    {
+      "criterion": "SYNC-FIX-53965",
+      "controls": ["sync-fix-53965-client", "sync-fix-53965-shell", "sync-fix-53965"]
+    },
+    {
+      "criterion": "SYNC-FIX-54052",
+      "controls": ["sync-fix-54052-run", "sync-fix-54052"]
+    },
+    {
+      "criterion": "SYNC-FIX-53369",
+      "controls": ["sync-fix-53369"]
+    },
+    {
+      "criterion": "SYNC-FIX-50153",
+      "controls": [
+        "sync-fix-50153",
+        "sync-fix-50153-unshipped",
+        "sync-fix-50153-staged",
+        "sync-fix-50153-other"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50792",
+      "controls": ["sync-fix-50792", "sync-fix-50792-ignored"]
+    },
+    {
+      "criterion": "SYNC-FIX-50789",
+      "controls": ["sync-fix-50789"]
+    },
+    {
+      "criterion": "SYNC-FIX-51541",
+      "controls": ["sync-fix-51541-task", "sync-fix-51541", "sync-fix-51541-ref"]
+    },
+    {
+      "criterion": "SYNC-FIX-52078",
+      "controls": [
+        "sc-localdelete-web-archive",
+        "sc-localdelete-web-result",
+        "sync-fix-52078-archive",
+        "sync-fix-52078-shared",
+        "sync-fix-52078",
+        "sync-fix-52078-ignored",
+        "sync-fix-52078-entries",
+        "sync-fix-52078-submodule",
+        "sync-fix-52078-bom",
+        "sync-fix-52078-list",
+        "sync-fix-52078-remove",
+        "sync-fix-52078-dirty"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53840",
+      "controls": ["sync-fix-53840"]
+    },
+    {
+      "criterion": "SYNC-FIX-48575",
+      "controls": ["sync-fix-48575"]
+    },
+    {
+      "criterion": "SYNC-FIX-49476",
+      "controls": ["sync-fix-49476"]
+    },
+    {
+      "criterion": "SYNC-FIX-52901",
+      "controls": ["sync-fix-52901"]
+    },
+    {
+      "criterion": "SYNC-FIX-51675",
+      "controls": ["int-streamed-heading-anchors", "sync-fix-51675"]
+    },
+    {
+      "criterion": "SYNC-FIX-52291",
+      "controls": ["sync-fix-52291"]
+    },
+    {
+      "criterion": "SYNC-FIX-52664",
+      "controls": ["sync-fix-52664"]
+    },
+    {
+      "criterion": "SYNC-FIX-52909",
+      "controls": ["sync-fix-52909"]
+    },
+    {
+      "criterion": "SYNC-FIX-52923",
+      "controls": ["sync-fix-52923"]
+    },
+    {
+      "criterion": "SYNC-FIX-52908",
+      "controls": ["sync-fix-52908"]
+    },
+    {
+      "criterion": "SYNC-FIX-53852",
+      "controls": ["sync-fix-53852"]
+    },
+    {
+      "criterion": "SYNC-FIX-52819",
+      "controls": ["sync-fix-52819"]
+    },
+    {
+      "criterion": "SYNC-FIX-52927",
+      "controls": ["sync-fix-52927"]
+    },
+    {
+      "criterion": "SYNC-FIX-53186",
+      "controls": ["sync-fix-53186"]
+    },
+    {
+      "criterion": "SYNC-FIX-53085",
+      "controls": [
+        "sync-fix-53085-path",
+        "sync-fix-53085-find",
+        "sync-fix-53085-label",
+        "sync-fix-53085",
+        "sync-fix-53085-chunk"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51292",
+      "controls": ["sync-fix-51292"]
+    },
+    {
+      "criterion": "SYNC-FIX-52428",
+      "controls": [
+        "sync-fix-52428",
+        "sync-fix-52428-activity",
+        "sync-fix-52428-reply",
+        "sync-fix-52428-nested"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52163",
+      "controls": [
+        "sync-fix-52163",
+        "sync-fix-52163-verify",
+        "sync-fix-52163-stop",
+        "sync-fix-52163-swarm",
+        "sync-fix-52163-activity"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50434",
+      "controls": ["sync-fix-50434", "sync-fix-50434-registry", "sync-fix-50434-steer"]
+    },
+    {
+      "criterion": "SYNC-FIX-53401",
+      "controls": ["sync-fix-53401-update", "sync-fix-53401"]
+    },
+    {
+      "criterion": "SYNC-FIX-54022",
+      "controls": ["sync-fix-54022"]
+    },
+    {
+      "criterion": "SYNC-FIX-50718",
+      "controls": ["sync-fix-50718"]
+    },
+    {
+      "criterion": "SYNC-FIX-52834",
+      "controls": ["sync-fix-52834", "int-cli-update-preflight"]
+    },
+    {
+      "criterion": "SYNC-FIX-51324",
+      "controls": ["sync-fix-51324"]
+    },
+    {
+      "criterion": "SYNC-FIX-51325",
+      "controls": ["sync-fix-51325"]
+    },
+    {
+      "criterion": "SYNC-FIX-51323",
+      "controls": ["sync-fix-51323"]
+    },
+    {
+      "criterion": "SYNC-FIX-51335",
+      "controls": ["sync-fix-51335"]
+    },
+    {
+      "criterion": "SYNC-FIX-51345",
+      "controls": ["sync-fix-51345"]
+    },
+    {
+      "criterion": "SYNC-FIX-52096",
+      "controls": ["sync-fix-52096"]
+    },
+    {
+      "criterion": "SYNC-FIX-52836",
+      "controls": ["sync-fix-52836"]
+    },
+    {
+      "criterion": "SYNC-QUOTE-KEYBOARD",
+      "controls": ["sync-quote-keyboard"]
+    },
+    {
+      "criterion": "SYNC-FIX-51195",
+      "controls": ["sync-fix-51195"]
+    },
+    {
+      "criterion": "SYNC-FIX-52483",
+      "controls": ["sync-fix-52483"]
+    },
+    {
+      "criterion": "SYNC-FIX-52769",
+      "controls": ["sync-fix-52769-resume", "sync-fix-52769"]
+    },
+    {
+      "criterion": "SYNC-FIX-52884",
+      "controls": ["sync-fix-52884"]
+    },
+    {
+      "criterion": "SYNC-FIX-53783",
+      "controls": ["sync-fix-53783"]
+    },
+    {
+      "criterion": "SYNC-FIX-52509",
+      "controls": ["sync-fix-52509-stop", "sync-fix-52509", "sync-fix-52509-load"]
+    },
+    {
+      "criterion": "SYNC-FIX-53834",
+      "controls": ["sync-fix-53834"]
+    },
+    {
+      "criterion": "SYNC-FIX-50729",
+      "controls": ["sync-fix-50729"]
+    },
+    {
+      "criterion": "SYNC-FIX-50863",
+      "controls": ["sync-fix-50863"]
+    },
+    {
+      "criterion": "SYNC-FIX-51193",
+      "controls": ["sync-fix-51193"]
+    },
+    {
+      "criterion": "SYNC-FIX-51371",
+      "controls": ["sync-fix-51371"]
+    },
+    {
+      "criterion": "SYNC-FIX-51386",
+      "controls": [
+        "quality-mobile-compact",
+        "sync-fix-51386",
+        "int-answer-annotation-file",
+        "int-question-mobile-files"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51682",
+      "controls": ["sync-fix-51682"]
+    },
+    {
+      "criterion": "SYNC-FIX-52113",
+      "controls": ["sync-fix-52113", "policy-ios-disallowed-provider", "sync-fix-52113-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52144",
+      "controls": ["sync-fix-52144"]
+    },
+    {
+      "criterion": "SYNC-FIX-50625",
+      "controls": ["sync-fix-50625"]
+    },
+    {
+      "criterion": "SYNC-FIX-50633",
+      "controls": ["sync-fix-50633"]
+    },
+    {
+      "criterion": "SYNC-FIX-50652",
+      "controls": ["sync-fix-50652"]
+    },
+    {
+      "criterion": "SYNC-FIX-51569",
+      "controls": ["sync-fix-51569"]
+    },
+    {
+      "criterion": "SYNC-FIX-52241",
+      "controls": ["sync-fix-52241"]
+    },
+    {
+      "criterion": "SYNC-FIX-50439",
+      "controls": ["sync-fix-50439"]
+    },
+    {
+      "criterion": "SYNC-FIX-52074",
+      "controls": ["sync-fix-52074"]
+    },
+    {
+      "criterion": "SYNC-FIX-52101",
+      "controls": ["sync-fix-52101"]
+    },
+    {
+      "criterion": "SYNC-FIX-52236",
+      "controls": ["sync-fix-52236"]
+    },
+    {
+      "criterion": "SYNC-FIX-52374",
+      "controls": ["sync-fix-52374"]
+    },
+    {
+      "criterion": "SYNC-FIX-52494",
+      "controls": ["sync-fix-52494"]
+    },
+    {
+      "criterion": "SYNC-FIX-52688",
+      "controls": ["sync-fix-52688"]
+    },
+    {
+      "criterion": "SYNC-FIX-52879",
+      "controls": ["sync-fix-52879"]
+    },
+    {
+      "criterion": "SYNC-FIX-53063",
+      "controls": ["sync-fix-53063"]
+    },
+    {
+      "criterion": "SYNC-FIX-53112",
+      "controls": ["sync-fix-53112"]
+    },
+    {
+      "criterion": "SYNC-FIX-53111",
+      "controls": ["sync-fix-53111"]
+    },
+    {
+      "criterion": "SYNC-FIX-50837",
+      "controls": ["sync-fix-50837"]
+    },
+    {
+      "criterion": "SYNC-FIX-50992",
+      "controls": ["sync-fix-50992-muse", "sync-fix-50992-fallback", "sync-fix-50992"]
+    },
+    {
+      "criterion": "SYNC-FIX-52343",
+      "controls": ["sync-fix-52343"]
+    },
+    {
+      "criterion": "SYNC-FIX-53387",
+      "controls": ["sync-fix-53387-custom", "sync-fix-53387"]
+    },
+    {
+      "criterion": "SYNC-FIX-53485",
+      "controls": ["sync-fix-53485", "sync-fix-53485-pending"]
+    },
+    {
+      "criterion": "SYNC-FIX-53768",
+      "controls": ["sync-fix-53768"]
+    },
+    {
+      "criterion": "SYNC-FIX-49833",
+      "controls": [
+        "sync-fix-49833",
+        "sync-fix-49833-names",
+        "sync-fix-49833-inherit",
+        "sync-fix-49833-kiro",
+        "sync-fix-49833-unknown",
+        "sync-fix-49833-command0",
+        "sync-fix-49833-command1",
+        "sync-fix-49833-command2",
+        "sync-fix-49833-command3",
+        "sync-fix-49833-subject",
+        "sync-fix-49833-agy"
+      ]
+    },
+    {
+      "criterion": "SYNC-STARTUP-51386-WEB",
+      "controls": ["sync-startup-51386-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-53076",
+      "controls": ["sync-fix-53076", "sync-fix-53076-query"]
+    },
+    {
+      "criterion": "SYNC-FIX-50237",
+      "controls": ["sync-fix-50237-wait", "sync-fix-50237"]
+    },
+    {
+      "criterion": "SYNC-FIX-50618",
+      "controls": ["sync-fix-50618"]
+    },
+    {
+      "criterion": "SYNC-FIX-50635",
+      "controls": ["sync-fix-50635", "nightly-link-card"]
+    },
+    {
+      "criterion": "SYNC-FIX-50798",
+      "controls": ["sync-fix-50798"]
+    },
+    {
+      "criterion": "SYNC-FIX-52180",
+      "controls": ["sync-fix-52180"]
+    },
+    {
+      "criterion": "SYNC-FIX-49988",
+      "controls": ["sync-fix-49988", "sync-peer-policy", "int-verified-peer-address"]
+    },
+    {
+      "criterion": "SYNC-FIX-50687",
+      "controls": ["sync-fix-50687"]
+    },
+    {
+      "criterion": "SYNC-FIX-50694",
+      "controls": ["sync-fix-50694"]
+    },
+    {
+      "criterion": "SYNC-FIX-51161",
+      "controls": ["sync-fix-51161-shells", "sync-fix-51161", "s5-ios-home-empty-state"]
+    },
+    {
+      "criterion": "SYNC-FIX-50577",
+      "controls": ["sync-fix-50577"]
+    },
+    {
+      "criterion": "SYNC-FIX-52251",
+      "controls": ["sync-fix-52251"]
+    },
+    {
+      "criterion": "SYNC-FIX-50702",
+      "controls": ["sync-fix-50702"]
+    },
+    {
+      "criterion": "SYNC-FIX-50632",
+      "controls": ["sync-fix-50632-state", "sync-fix-50632"]
+    },
+    {
+      "criterion": "SYNC-FIX-49955",
+      "controls": ["sync-fix-49955"]
+    },
+    {
+      "criterion": "SYNC-FIX-50419",
+      "controls": ["sync-fix-50419"]
+    },
+    {
+      "criterion": "SYNC-FIX-50904",
+      "controls": ["sync-fix-50904-shell", "sync-fix-50904"]
+    },
+    {
+      "criterion": "SYNC-FIX-51212",
+      "controls": ["sync-fix-51212", "sync-fix-51212-probe", "selected-latin-names"]
+    },
+    {
+      "criterion": "SYNC-FIX-51493",
+      "controls": ["sync-fix-51493"]
+    },
+    {
+      "criterion": "SYNC-FIX-51904",
+      "controls": ["sync-fix-51904", "sync-fix-51904-output"]
+    },
+    {
+      "criterion": "SYNC-FIX-52950",
+      "controls": [
+        "sync-fix-52950-activation",
+        "sync-fix-52950-startup",
+        "nightly-git-detail",
+        "sync-fix-52950"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51510",
+      "controls": ["sync-fix-51510", "sync-fix-51510-host"]
+    },
+    {
+      "criterion": "SYNC-FIX-51602",
+      "controls": ["sync-fix-51602"]
+    },
+    {
+      "criterion": "SYNC-FIX-50787",
+      "controls": ["sync-fix-50787-wait", "sync-fix-50787"]
+    },
+    {
+      "criterion": "SYNC-FIX-50973",
+      "controls": ["sync-fix-50973-wait", "sync-fix-50973"]
+    },
+    {
+      "criterion": "SYNC-FIX-52745",
+      "controls": ["sync-fix-52745"]
+    },
+    {
+      "criterion": "SYNC-FIX-50967",
+      "controls": ["sync-fix-50967"]
+    },
+    {
+      "criterion": "SYNC-FIX-51756",
+      "controls": ["sync-fix-51756"]
+    },
+    {
+      "criterion": "SYNC-FIX-52639",
+      "controls": ["sync-fix-52639"]
+    },
+    {
+      "criterion": "SYNC-FIX-52666",
+      "controls": ["sync-fix-52666"]
+    },
+    {
+      "criterion": "SYNC-FIX-52721",
+      "controls": ["sync-fix-52721"]
+    },
+    {
+      "criterion": "SYNC-FIX-53258",
+      "controls": ["sync-fix-53258"]
+    },
+    {
+      "criterion": "SYNC-FIX-53346",
+      "controls": ["sync-fix-53346"]
+    },
+    {
+      "criterion": "SYNC-FIX-50115",
+      "controls": ["sync-fix-50115", "gitlab-description-stdin", "sync-fix-50115-list"]
+    },
+    {
+      "criterion": "SYNC-FIX-50405",
+      "controls": ["sync-fix-50405"]
+    },
+    {
+      "criterion": "SYNC-FIX-51273",
+      "controls": ["sync-fix-51273"]
+    },
+    {
+      "criterion": "SYNC-FIX-52308",
+      "controls": ["sync-fix-52308-repo", "sync-fix-52308"]
+    },
+    {
+      "criterion": "SYNC-FIX-52376",
+      "controls": ["sync-fix-52376"]
+    },
+    {
+      "criterion": "SYNC-FIX-53814",
+      "controls": ["sync-fix-53814", "sync-fix-53814-private"]
+    },
+    {
+      "criterion": "SYNC-FIX-51894",
+      "controls": ["sync-fix-51894"]
+    },
+    {
+      "criterion": "SYNC-FIX-47720",
+      "controls": [
+        "sync-fix-47720",
+        "sync-fix-47720-graphql",
+        "sync-fix-47720-visible",
+        "sync-fix-47720-rest"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53574",
+      "controls": ["sync-fix-53574"]
+    },
+    {
+      "criterion": "SYNC-FIX-51155",
+      "controls": [
+        "sync-fix-51155-import",
+        "sync-fix-51155",
+        "sync-fix-51155-lfs",
+        "sync-fix-51155-branch"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49915",
+      "controls": ["sync-fix-49915"]
+    },
+    {
+      "criterion": "SYNC-FIX-49960",
+      "controls": ["sync-fix-49960"]
+    },
+    {
+      "criterion": "SYNC-FIX-50182",
+      "controls": ["sync-fix-50182"]
+    },
+    {
+      "criterion": "SYNC-FIX-50123",
+      "controls": ["sync-fix-50123"]
+    },
+    {
+      "criterion": "SYNC-FIX-52668",
+      "controls": ["sync-fix-52668"]
+    },
+    {
+      "criterion": "SYNC-FIX-50091",
+      "controls": ["sync-fix-50091"]
+    },
+    {
+      "criterion": "SYNC-FIX-50219",
+      "controls": ["sync-fix-50219"]
+    },
+    {
+      "criterion": "SYNC-FIX-50301",
+      "controls": ["sync-fix-50301"]
+    },
+    {
+      "criterion": "SYNC-FIX-50397",
+      "controls": ["sync-fix-50397"]
+    },
+    {
+      "criterion": "SYNC-FIX-50449",
+      "controls": ["sync-fix-50449"]
+    },
+    {
+      "criterion": "SYNC-FIX-50526",
+      "controls": ["sync-fix-50526"]
+    },
+    {
+      "criterion": "SYNC-FIX-50672",
+      "controls": ["sync-fix-50672"]
+    },
+    {
+      "criterion": "SYNC-FIX-50803",
+      "controls": ["selected-diff-path", "quality-diff-block", "sync-fix-50803"]
+    },
+    {
+      "criterion": "SYNC-FIX-51427",
+      "controls": ["sync-fix-51427"]
+    },
+    {
+      "criterion": "SYNC-FIX-51641",
+      "controls": ["sync-fix-51641"]
+    },
+    {
+      "criterion": "SYNC-FIX-51869",
+      "controls": ["sync-fix-51869"]
+    },
+    {
+      "criterion": "SYNC-PERF-50074",
+      "controls": ["sync-perf-50074"]
+    },
+    {
+      "criterion": "SYNC-PERF-50077",
+      "controls": ["sync-perf-50077"]
+    },
+    {
+      "criterion": "SYNC-PERF-52080",
+      "controls": ["sync-perf-52080"]
+    },
+    {
+      "criterion": "SYNC-FIX-53370",
+      "controls": ["sync-fix-53370"]
+    },
+    {
+      "criterion": "SYNC-FIX-54174",
+      "controls": ["sync-fix-54174", "compat-stop"]
+    },
+    {
+      "criterion": "SYNC-FIX-52326",
+      "controls": ["sync-fix-52326"]
+    },
+    {
+      "criterion": "SYNC-FIX-49867",
+      "controls": ["sync-fix-49867"]
+    },
+    {
+      "criterion": "SYNC-FIX-50037",
+      "controls": [
+        "sync-fix-50037-muse",
+        "sync-fix-50037",
+        "sync-fix-50037-shared",
+        "sync-fix-50037-ports"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50088",
+      "controls": ["sync-fix-50088"]
+    },
+    {
+      "criterion": "SYNC-FIX-50583",
+      "controls": ["sync-fix-50583"]
+    },
+    {
+      "criterion": "SYNC-FIX-50726",
+      "controls": ["sync-fix-50726"]
+    },
+    {
+      "criterion": "SYNC-FIX-51107",
+      "controls": ["sync-fix-51107"]
+    },
+    {
+      "criterion": "SYNC-FIX-51700",
+      "controls": ["sync-fix-51700"]
+    },
+    {
+      "criterion": "SYNC-FIX-51796",
+      "controls": ["sync-fix-51796"]
+    },
+    {
+      "criterion": "SYNC-FIX-52475",
+      "controls": ["sync-fix-52475"]
+    },
+    {
+      "criterion": "SYNC-FIX-52588",
+      "controls": ["sync-fix-52588"]
+    },
+    {
+      "criterion": "SYNC-FIX-49903",
+      "controls": ["sync-fix-49903"]
+    },
+    {
+      "criterion": "SYNC-FIX-50374",
+      "controls": ["sync-fix-50374"]
+    },
+    {
+      "criterion": "SYNC-FIX-51940",
+      "controls": ["sync-fix-51940"]
+    },
+    {
+      "criterion": "SYNC-FIX-52360",
+      "controls": ["sync-fix-52360"]
+    },
+    {
+      "criterion": "SYNC-FIX-53545",
+      "controls": ["sync-fix-53545"]
+    },
+    {
+      "criterion": "SYNC-FIX-50749",
+      "controls": ["int-retained-history", "int-refused-prompt-files", "sync-fix-50749"]
+    },
+    {
+      "criterion": "SYNC-FIX-50969",
+      "controls": ["sync-fix-50969"]
+    },
+    {
+      "criterion": "SYNC-FIX-52386",
+      "controls": ["sync-fix-52386"]
+    },
+    {
+      "criterion": "SYNC-FIX-52785",
+      "controls": ["sync-fix-52785"]
+    },
+    {
+      "criterion": "SYNC-FIX-50303",
+      "controls": ["sync-fix-50303"]
+    },
+    {
+      "criterion": "SYNC-FIX-51994",
+      "controls": ["sync-fix-51994", "sync-fix-51994-late", "sync-fix-51994-stop"]
+    },
+    {
+      "criterion": "SYNC-FIX-51643",
+      "controls": ["sync-fix-51643"]
+    },
+    {
+      "criterion": "SYNC-FIX-52077",
+      "controls": ["sync-fix-52077", "sync-fix-52077-paste", "int-paste-file-order"]
+    },
+    {
+      "criterion": "SYNC-FIX-52188",
+      "controls": ["sync-fix-52188"]
+    },
+    {
+      "criterion": "SYNC-FIX-52717",
+      "controls": ["sync-fix-52717"]
+    },
+    {
+      "criterion": "SYNC-FIX-52775",
+      "controls": ["sync-fix-52775"]
+    },
+    {
+      "criterion": "SYNC-FIX-52795",
+      "controls": ["sync-fix-52795"]
+    },
+    {
+      "criterion": "SYNC-FIX-53107",
+      "controls": ["sync-fix-53107"]
+    },
+    {
+      "criterion": "SYNC-FIX-53405",
+      "controls": ["sync-fix-53405"]
+    },
+    {
+      "criterion": "SYNC-FIX-53533",
+      "controls": ["sync-fix-53533", "sync-fix-53533-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-53781",
+      "controls": ["sync-fix-53781"]
+    },
+    {
+      "criterion": "SYNC-FIX-53962",
+      "controls": ["sync-fix-53864", "sync-fix-53962"]
+    },
+    {
+      "criterion": "SYNC-FIX-50333",
+      "controls": ["sync-fix-50333"]
+    },
+    {
+      "criterion": "SYNC-FIX-52085",
+      "controls": ["sync-fix-52085"]
+    },
+    {
+      "criterion": "SYNC-FIX-50222",
+      "controls": ["sync-fix-50222"]
+    },
+    {
+      "criterion": "SYNC-FIX-37353",
+      "controls": ["sync-fix-37353"]
+    },
+    {
+      "criterion": "SYNC-FIX-52350",
+      "controls": ["sync-fix-52350"]
+    },
+    {
+      "criterion": "SYNC-FIX-53966",
+      "controls": ["sync-fix-53966-alias", "sync-fix-53966"]
+    },
+    {
+      "criterion": "SYNC-FIX-53983",
+      "controls": ["sync-fix-53983"]
+    },
+    {
+      "criterion": "SYNC-FIX-49806",
+      "controls": ["sync-fix-49806"]
+    },
+    {
+      "criterion": "SYNC-SEGMENTS-52144",
+      "controls": ["sync-segments-52144"]
+    },
+    {
+      "criterion": "SYNC-FIX-49762",
+      "controls": [
+        "sync-fix-49762-client",
+        "sync-fix-49762-browser",
+        "sync-fix-49762-window",
+        "sync-fix-49762-wire",
+        "sync-fix-49762"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49964",
+      "controls": ["sync-fix-49964"]
+    },
+    {
+      "criterion": "SYNC-FIX-50794",
+      "controls": ["sync-fix-50794-compact", "sync-fix-50794"]
+    },
+    {
+      "criterion": "SYNC-FIX-51694",
+      "controls": ["sync-fix-51694"]
+    },
+    {
+      "criterion": "SYNC-FIX-53025",
+      "controls": ["sync-fix-53025"]
+    },
+    {
+      "criterion": "SYNC-FIX-51205",
+      "controls": ["sync-fix-51205", "int-effect-settlement"]
+    },
+    {
+      "criterion": "SYNC-FIX-50780",
+      "controls": ["sync-fix-50780"]
+    },
+    {
+      "criterion": "SYNC-FIX-51118",
+      "controls": ["sync-fix-51118"]
+    },
+    {
+      "criterion": "SYNC-SIDEBAR-49673",
+      "controls": ["selected-composer-placement", "sync-sidebar-49673"]
+    },
+    {
+      "criterion": "SYNC-OVERLAY-49673",
+      "controls": ["sync-overlay-49673"]
+    },
+    {
+      "criterion": "SYNC-FIX-50433",
+      "controls": ["sync-fix-50433"]
+    },
+    {
+      "criterion": "SYNC-FIX-50567",
+      "controls": ["sync-fix-50567"]
+    },
+    {
+      "criterion": "SYNC-FIX-52595",
+      "controls": ["sync-fix-52595"]
+    },
+    {
+      "criterion": "SYNC-FIX-52600",
+      "controls": ["image-recovery-draft", "sync-fix-52600"]
+    },
+    {
+      "criterion": "SYNC-FIX-50581",
+      "controls": [
+        "issue-retry",
+        "sync-fix-50581-merge",
+        "b02-issue-draft-singleflight",
+        "sync-fix-50581"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49919",
+      "controls": ["sync-fix-49919"]
+    },
+    {
+      "criterion": "SYNC-FIX-52056",
+      "controls": ["sync-fix-52056"]
+    },
+    {
+      "criterion": "SYNC-FIX-51899",
+      "controls": ["sync-fix-51899"]
+    },
+    {
+      "criterion": "SYNC-FIX-50527",
+      "controls": ["sync-fix-50527"]
+    },
+    {
+      "criterion": "SYNC-FIX-49809",
+      "controls": [
+        "sync-fix-49809",
+        "sync-fix-49809-mobile",
+        "sync-fix-49809-tip",
+        "sync-fix-49809-url",
+        "sync-fix-49809-icon",
+        "sync-fix-49809-truncate"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50688-SCROLL",
+      "controls": [
+        "sync-fix-50688-timeline",
+        "sync-fix-50688-timeline-discussion",
+        "sync-fix-50688-code",
+        "sync-fix-50688-code-position",
+        "sync-fix-50688-scroll",
+        "sync-fix-50688-line",
+        "sync-fix-50688-tree",
+        "sync-fix-50688-tree-page"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50400",
+      "controls": ["int-reply-utf16-boundary", "sync-fix-50400"]
+    },
+    {
+      "criterion": "SYNC-FIX-50553",
+      "controls": ["sync-fix-50553"]
+    },
+    {
+      "criterion": "SYNC-FIX-50592",
+      "controls": ["sync-fix-50592"]
+    },
+    {
+      "criterion": "SYNC-FIX-50615",
+      "controls": ["sync-fix-50615"]
+    },
+    {
+      "criterion": "SYNC-FIX-50431",
+      "controls": ["sync-fix-50431", "sync-fix-50431-float", "sync-fix-50431-owner"]
+    },
+    {
+      "criterion": "SYNC-FIX-50640",
+      "controls": ["sync-fix-50640"]
+    },
+    {
+      "criterion": "SYNC-FIX-50478",
+      "controls": ["sync-fix-50478"]
+    },
+    {
+      "criterion": "SYNC-FIX-52434",
+      "controls": ["sync-fix-52434", "sync-fix-52434-fallback", "sync-fix-52434-popup"]
+    },
+    {
+      "criterion": "SYNC-FIX-53149",
+      "controls": ["sync-fix-53149", "sync-fix-53149-close"]
+    },
+    {
+      "criterion": "SYNC-FIX-51333",
+      "controls": ["sync-fix-51333", "b03-web-open-profile"]
+    },
+    {
+      "criterion": "SYNC-FIX-51341",
+      "controls": ["sync-fix-51341"]
+    },
+    {
+      "criterion": "SYNC-FIX-51343",
+      "controls": ["sync-fix-51343"]
+    },
+    {
+      "criterion": "SYNC-FIX-51660",
+      "controls": ["sync-fix-51660"]
+    },
+    {
+      "criterion": "SYNC-FIX-53795",
+      "controls": ["sync-fix-53795"]
+    },
+    {
+      "criterion": "SYNC-FIX-53878",
+      "controls": ["sync-fix-53878", "sync-fix-53878-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52015",
+      "controls": ["sync-fix-52015", "sync-fix-52015-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52092",
+      "controls": ["sync-fix-52092"]
+    },
+    {
+      "criterion": "SYNC-FIX-53032",
+      "controls": ["sync-fix-53032", "sync-fix-53032-remote"]
+    },
+    {
+      "criterion": "SYNC-FIX-53677",
+      "controls": ["sync-fix-53677", "sync-fix-53677-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52456",
+      "controls": ["sync-fix-52456"]
+    },
+    {
+      "criterion": "SYNC-FIX-52922",
+      "controls": ["sync-fix-52922-bounded", "sync-fix-52922"]
+    },
+    {
+      "criterion": "SYNC-FIX-53877",
+      "controls": ["sync-fix-53877-unit", "sync-fix-53877"]
+    },
+    {
+      "criterion": "SYNC-FIX-53121",
+      "controls": ["sync-fix-53121", "sync-fix-53121-retry", "sync-fix-53121-cards"]
+    },
+    {
+      "criterion": "SYNC-FIX-53713",
+      "controls": ["sync-fix-53713"]
+    },
+    {
+      "criterion": "SYNC-FIX-51284-LOCAL",
+      "controls": ["sync-fix-51284-local", "sync-fix-51284-pool", "sync-fix-51284-launch"]
+    },
+    {
+      "criterion": "SYNC-FIX-52654",
+      "controls": ["sync-fix-52654"]
+    },
+    {
+      "criterion": "SYNC-FIX-50717",
+      "controls": ["sync-fix-50717", "sync-fix-50717-resume"]
+    },
+    {
+      "criterion": "SYNC-FIX-51977",
+      "controls": ["sync-fix-51977"]
+    },
+    {
+      "criterion": "SYNC-FIX-52392",
+      "controls": ["sync-fix-52392"]
+    },
+    {
+      "criterion": "SYNC-FIX-50719",
+      "controls": ["sync-fix-50719"]
+    },
+    {
+      "criterion": "SYNC-FIX-51628",
+      "controls": ["sync-fix-51628"]
+    },
+    {
+      "criterion": "SYNC-FIX-51252",
+      "controls": ["sync-fix-51252"]
+    },
+    {
+      "criterion": "SYNC-FIX-53817",
+      "controls": ["sync-fix-53817-legacy", "sync-fix-53817"]
+    },
+    {
+      "criterion": "SYNC-FIX-50728",
+      "controls": ["sync-fix-50728"]
+    },
+    {
+      "criterion": "SYNC-FIX-51568",
+      "controls": [
+        "sync-fix-51568",
+        "sync-fix-51568-spawn",
+        "sync-fix-51568-exit",
+        "sync-fix-51568-watchdog"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51572",
+      "controls": ["sync-fix-51572", "sync-fix-51572-startup"]
+    },
+    {
+      "criterion": "SYNC-FIX-49993",
+      "controls": ["sync-fix-49993"]
+    },
+    {
+      "criterion": "SYNC-FIX-51819",
+      "controls": ["sync-fix-51819"]
+    },
+    {
+      "criterion": "SYNC-FIX-53262",
+      "controls": ["sync-fix-53262-menu", "sync-fix-53262-observer", "sync-fix-53262"]
+    },
+    {
+      "criterion": "SYNC-FIX-51203",
+      "controls": ["sync-fix-51203", "sync-fix-51203-mixed", "sync-fix-51203-fallback"]
+    },
+    {
+      "criterion": "SYNC-FIX-48565",
+      "controls": ["sync-fix-48565", "sync-fix-48565-unrelated", "sync-fix-48565-required"]
+    },
+    {
+      "criterion": "SYNC-FIX-49477",
+      "controls": ["sync-fix-49477", "sync-fix-49477-key", "sync-fix-49477-pointer"]
+    },
+    {
+      "criterion": "SYNC-FIX-51877",
+      "controls": ["sync-fix-51877", "sync-fix-51877-settings", "sync-fix-51877-notice"]
+    },
+    {
+      "criterion": "SYNC-FIX-50226",
+      "controls": ["sync-fix-50226-claim", "sync-fix-50226"]
+    },
+    {
+      "criterion": "SYNC-FIX-53262-WARM",
+      "controls": ["sync-fix-53262-warm"]
+    },
+    {
+      "criterion": "SYNC-FIX-49837",
+      "controls": [
+        "sync-fix-49837-render",
+        "sync-fix-49837",
+        "sync-fix-49837-tail",
+        "sync-fix-49837-mobile",
+        "sync-fix-49837-mobiletail",
+        "sync-fix-49837-reasoning"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52794",
+      "controls": ["sync-fix-52794", "sync-fix-52794-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-53135",
+      "controls": ["sync-fix-53135"]
+    },
+    {
+      "criterion": "SYNC-FIX-53138",
+      "controls": ["sync-fix-53138"]
+    },
+    {
+      "criterion": "SYNC-FIX-53157",
+      "controls": ["sync-fix-53157", "sync-fix-53157-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-51103",
+      "controls": ["sync-fix-51103"]
+    },
+    {
+      "criterion": "SYNC-FIX-50871",
+      "controls": ["sync-fix-50871-draft", "sync-fix-50871"]
+    },
+    {
+      "criterion": "SYNC-FIX-50946",
+      "controls": ["sync-fix-50946-pending", "sync-fix-50946"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-COMMIT",
+      "controls": ["sync-fix-53062-commit"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-POST",
+      "controls": ["sync-fix-53062-post"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-UNREF",
+      "controls": ["sync-fix-53062-unref"]
+    },
+    {
+      "criterion": "SYNC-FIX-45709",
+      "controls": ["sync-fix-45709"]
+    },
+    {
+      "criterion": "SYNC-FIX-53403",
+      "controls": ["sync-fix-53403"]
+    },
+    {
+      "criterion": "SYNC-FIX-51752",
+      "controls": ["sync-fix-51752", "sync-fix-51752-history"]
+    },
+    {
+      "criterion": "SYNC-FIX-52265",
+      "controls": ["sync-fix-52265", "b04-server-contexts", "preview-worker-identity"]
+    },
+    {
+      "criterion": "SYNC-FIX-52225",
+      "controls": ["sync-fix-52225", "sync-fix-52225-bound"]
+    },
+    {
+      "criterion": "SYNC-FIX-50155",
+      "controls": ["sync-fix-50155"]
+    },
+    {
+      "criterion": "SYNC-FIX-53865",
+      "controls": ["sync-fix-53865"]
+    },
+    {
+      "criterion": "SYNC-FIX-52734",
+      "controls": ["int-tool-schema-null", "sync-fix-52734"]
+    },
+    {
+      "criterion": "SYNC-FIX-50651",
+      "controls": ["sync-fix-50651", "sync-fix-50651-wire"]
+    },
+    {
+      "criterion": "SYNC-FIX-52822",
+      "controls": [
+        "sync-fix-52822",
+        "sync-fix-52822-panel",
+        "sync-fix-52822-viewer",
+        "sync-fix-52822-wire"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51570",
+      "controls": [
+        "selected-locale",
+        "sync-fix-51570",
+        "sync-fix-51570-stay",
+        "sync-fix-51570-host",
+        "sync-fix-51570-stream"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52379",
+      "controls": ["sync-fix-52379"]
+    },
+    {
+      "criterion": "SYNC-FIX-52413",
+      "controls": ["sync-fix-52413"]
+    },
+    {
+      "criterion": "SYNC-FIX-50322",
+      "controls": ["sync-fix-50322"]
+    },
+    {
+      "criterion": "SYNC-FIX-52333",
+      "controls": ["sync-fix-52333"]
+    },
+    {
+      "criterion": "SYNC-FIX-53366",
+      "controls": ["sync-fix-53366"]
+    },
+    {
+      "criterion": "SYNC-FIX-53431",
+      "controls": ["sync-fix-53431", "sync-fix-53431-web"]
+    },
+    {
+      "criterion": "SYNC-FIX-54101",
+      "controls": ["sync-fix-54101"]
+    },
+    {
+      "criterion": "SYNC-FIX-49924",
+      "controls": ["sync-fix-49924"]
+    },
+    {
+      "criterion": "SYNC-FIX-51093",
+      "controls": ["sync-fix-51093"]
+    },
+    {
+      "criterion": "SYNC-FIX-51349",
+      "controls": ["sync-fix-51349"]
+    },
+    {
+      "criterion": "SYNC-FIX-52235",
+      "controls": ["sync-fix-52235"]
+    },
+    {
+      "criterion": "SYNC-FIX-52127",
+      "controls": ["sync-fix-52127"]
+    },
+    {
+      "criterion": "SYNC-FIX-52499",
+      "controls": ["sync-fix-52499"]
+    },
+    {
+      "criterion": "SYNC-FIX-52522",
+      "controls": ["sync-fix-52522"]
+    },
+    {
+      "criterion": "SYNC-FIX-48754",
+      "controls": [
+        "sync-fix-48754-favorites",
+        "sync-fix-48754-usage",
+        "sync-fix-48754-driver",
+        "sync-fix-48754",
+        "sync-fix-48754-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50785",
+      "controls": ["sync-fix-50785", "sync-fix-50785-cap"]
+    },
+    {
+      "criterion": "SYNC-FIX-51392",
+      "controls": ["sync-fix-51392"]
+    },
+    {
+      "criterion": "SYNC-FIX-51783",
+      "controls": ["sync-fix-51783"]
+    },
+    {
+      "criterion": "SYNC-FIX-51858",
+      "controls": ["sync-fix-51858"]
+    },
+    {
+      "criterion": "SYNC-FIX-53053",
+      "controls": [
+        "sync-fix-53053-email",
+        "sync-fix-53053",
+        "sync-fix-53053-switch",
+        "sync-fix-53053-change",
+        "sync-fix-53053-driver"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-54145",
+      "controls": ["sync-fix-54145"]
+    },
+    {
+      "criterion": "SYNC-FIX-52990",
+      "controls": [
+        "sync-fix-52990",
+        "sync-fix-52990-wire",
+        "sync-fix-52990-host",
+        "sync-fix-52990-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51612",
+      "controls": ["sync-fix-51612"]
+    },
+    {
+      "criterion": "SYNC-FIX-51651",
+      "controls": ["sync-fix-51651"]
+    },
+    {
+      "criterion": "SYNC-FIX-51743",
+      "controls": ["sync-fix-51743"]
+    },
+    {
+      "criterion": "SYNC-FIX-51524",
+      "controls": ["sync-fix-51524"]
+    },
+    {
+      "criterion": "SYNC-FIX-53454",
+      "controls": ["sync-fix-53454"]
+    },
+    {
+      "criterion": "SYNC-FIX-53726",
+      "controls": ["sync-fix-53726"]
+    },
+    {
+      "criterion": "SYNC-FIX-51768",
+      "controls": ["sync-fix-51768"]
+    },
+    {
+      "criterion": "SYNC-FIX-52325",
+      "controls": ["sync-fix-52325"]
+    },
+    {
+      "criterion": "SYNC-FIX-50776",
+      "controls": ["sync-fix-50776"]
+    },
+    {
+      "criterion": "SYNC-FIX-51434",
+      "controls": ["sync-fix-51434"]
+    },
+    {
+      "criterion": "SYNC-FIX-51717",
+      "controls": ["sync-fix-51717"]
+    },
+    {
+      "criterion": "SYNC-FIX-52297",
+      "controls": ["sync-fix-52297"]
+    },
+    {
+      "criterion": "SYNC-FIX-52363",
+      "controls": ["stash-machine-owner", "sync-fix-52363"]
+    },
+    {
+      "criterion": "SYNC-FIX-53764",
+      "controls": ["sync-fix-53764"]
+    },
+    {
+      "criterion": "SYNC-FIX-52810",
+      "controls": ["sync-fix-52810"]
+    },
+    {
+      "criterion": "SYNC-FIX-53414",
+      "controls": ["current-queued-steer", "sync-fix-53414"]
+    },
+    {
+      "criterion": "SYNC-FIX-53506",
+      "controls": ["sync-fix-53506"]
+    },
+    {
+      "criterion": "SYNC-FIX-53799",
+      "controls": ["sync-fix-53799"]
+    },
+    {
+      "criterion": "SYNC-FIX-51212-WIRE",
+      "controls": ["sync-fix-51212-wire"]
+    },
+    {
+      "criterion": "SYNC-FIX-49834",
+      "controls": [
+        "sync-fix-49834",
+        "sync-fix-49834-host",
+        "sync-fix-49834-saved",
+        "sync-fix-49834-attachment",
+        "sync-fix-49834-move",
+        "sync-fix-49834-menu"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52021",
+      "controls": ["sync-fix-52021"]
+    },
+    {
+      "criterion": "SYNC-FIX-53191",
+      "controls": ["sync-fix-53191"]
+    },
+    {
+      "criterion": "SYNC-FIX-53270",
+      "controls": ["sync-fix-53270-idle", "sync-fix-53270", "sync-fix-53270-title"]
+    },
+    {
+      "criterion": "SYNC-FIX-50492",
+      "controls": ["sync-fix-50492-drag", "sync-fix-50492"]
+    },
+    {
+      "criterion": "SYNC-FIX-52075",
+      "controls": ["sync-fix-52075"]
+    },
+    {
+      "criterion": "SYNC-FIX-53920",
+      "controls": ["sync-fix-53920", "sync-fix-53920-focus"]
+    },
+    {
+      "criterion": "SYNC-FIX-49993-VIEW",
+      "controls": ["post-140-missing-thread", "sync-fix-49993-view"]
+    },
+    {
+      "criterion": "SYNC-FIX-51628-VIEW",
+      "controls": ["sync-fix-51628-view"]
+    },
+    {
+      "criterion": "SYNC-FIX-52677",
+      "controls": ["sync-fix-52677"]
+    },
+    {
+      "criterion": "SYNC-FIX-53616",
+      "controls": ["sync-fix-53616", "int-claude-text-routing", "sync-fix-53616-claude"]
+    },
+    {
+      "criterion": "SYNC-FIX-53894",
+      "controls": ["sync-fix-53894"]
+    },
+    {
+      "criterion": "SYNC-FIX-53155",
+      "controls": ["sync-fix-53155"]
+    },
+    {
+      "criterion": "SYNC-FIX-52134",
+      "controls": [
+        "sync-fix-52134-question",
+        "sync-fix-52134-submit",
+        "sync-fix-52134-gone",
+        "sync-fix-52134-duplicate",
+        "sync-fix-52134-removed",
+        "sync-fix-52134",
+        "sync-fix-52134-hidden"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48472",
+      "controls": [
+        "sync-fix-48472-stream",
+        "sync-fix-48472-legacy",
+        "sync-fix-48472-order",
+        "sync-fix-48472-paging",
+        "sync-fix-48472",
+        "sync-fix-48472-queued",
+        "sync-fix-48472-window",
+        "sync-fix-48472-http"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50456",
+      "controls": ["sync-fix-50456"]
+    },
+    {
+      "criterion": "SYNC-FIX-52773",
+      "controls": ["sync-fix-52773", "sync-fix-52773-picker"]
+    },
+    {
+      "criterion": "SYNC-FIX-53973",
+      "controls": ["sync-fix-53973"]
+    },
+    {
+      "criterion": "SYNC-FIX-53004",
+      "controls": ["sync-fix-53004"]
+    },
+    {
+      "criterion": "SYNC-FIX-53774",
+      "controls": ["sync-fix-53774"]
+    },
+    {
+      "criterion": "SYNC-FIX-52182",
+      "controls": [
+        "int-draft-selected-models",
+        "compat-draft-model",
+        "sync-fix-52182",
+        "sync-fix-52182-fallback",
+        "sync-fix-52182-auto",
+        "sync-fix-52182-balanced",
+        "sync-fix-52182-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49824",
+      "controls": ["sync-fix-49824"]
+    },
+    {
+      "criterion": "SYNC-FIX-50146",
+      "controls": ["sync-fix-50146"]
+    },
+    {
+      "criterion": "SYNC-FIX-50559",
+      "controls": ["sync-fix-50559"]
+    },
+    {
+      "criterion": "SYNC-FIX-51919",
+      "controls": ["sync-fix-51919"]
+    },
+    {
+      "criterion": "SYNC-FIX-52094",
+      "controls": ["sync-fix-52094"]
+    },
+    {
+      "criterion": "SYNC-FIX-53812",
+      "controls": ["sync-fix-53812"]
+    },
+    {
+      "criterion": "SYNC-FIX-53392",
+      "controls": ["sync-fix-53392", "sync-fix-53392-limit"]
+    },
+    {
+      "criterion": "SYNC-FIX-50347",
+      "controls": [
+        "sync-fix-50347",
+        "int-theme-seed-overlays",
+        "int-wallpaper-saved-theme",
+        "s4-focus-palette-contrast"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52027",
+      "controls": ["sync-fix-52027"]
+    },
+    {
+      "criterion": "SYNC-FIX-51520",
+      "controls": ["sync-fix-51520", "sc-localdelete-project-entry"]
+    },
+    {
+      "criterion": "SYNC-FIX-53398",
+      "controls": ["sync-fix-53398"]
+    },
+    {
+      "criterion": "SYNC-FIX-53821",
+      "controls": ["sync-fix-53821"]
+    },
+    {
+      "criterion": "SYNC-FIX-50772",
+      "controls": ["sync-fix-50772", "sync-fix-50772-branch"]
+    },
+    {
+      "criterion": "SYNC-FIX-51034",
+      "controls": ["sync-fix-51034"]
+    },
+    {
+      "criterion": "SYNC-FIX-51769",
+      "controls": ["sync-fix-51769"]
+    },
+    {
+      "criterion": "SYNC-FIX-51830",
+      "controls": ["sync-fix-51830"]
+    },
+    {
+      "criterion": "SYNC-FIX-51898",
+      "controls": ["sync-fix-51898", "sync-fix-51898-routine"]
+    },
+    {
+      "criterion": "SYNC-FIX-52157",
+      "controls": [
+        "auth-connect-pending-exchange",
+        "auth-connect-approve-scope",
+        "int-dpop-exchange",
+        "s2-auth-policy-approve-403",
+        "s2-auth-self-revoke-and-current",
+        "sync-fix-52157"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52178",
+      "controls": ["sync-fix-52178"]
+    },
+    {
+      "criterion": "SYNC-FIX-52266",
+      "controls": ["sync-fix-52266"]
+    },
+    {
+      "criterion": "SYNC-FIX-52390",
+      "controls": ["sync-fix-52390"]
+    },
+    {
+      "criterion": "SYNC-FIX-52562",
+      "controls": ["sync-fix-52562"]
+    },
+    {
+      "criterion": "SYNC-FIX-45070",
+      "controls": ["sync-fix-45070"]
+    },
+    {
+      "criterion": "SYNC-FIX-51815",
+      "controls": ["sync-fix-51815"]
+    },
+    {
+      "criterion": "SYNC-FIX-51816",
+      "controls": ["sync-fix-51816"]
+    },
+    {
+      "criterion": "SYNC-FIX-51339",
+      "controls": ["sync-fix-51339", "sync-fix-51339-win", "sync-fix-51339-script"]
+    },
+    {
+      "criterion": "SYNC-FIX-53400",
+      "controls": ["compat-path", "sync-fix-53400"]
+    },
+    {
+      "criterion": "SYNC-FIX-52512",
+      "controls": ["sync-fix-52512"]
+    },
+    {
+      "criterion": "SYNC-FIX-52399",
+      "controls": ["sync-fix-52399"]
+    },
+    {
+      "criterion": "SYNC-FIX-53073",
+      "controls": ["int-provider-fresh-retry", "sync-fix-53073"]
+    },
+    {
+      "criterion": "SYNC-FIX-49940",
+      "controls": ["sync-fix-49940"]
+    },
+    {
+      "criterion": "SYNC-FIX-49813",
+      "controls": ["sync-fix-49813"]
+    },
+    {
+      "criterion": "SYNC-FIX-51317",
+      "controls": ["sync-fix-51317"]
+    },
+    {
+      "criterion": "SYNC-FIX-52147",
+      "controls": ["sync-fix-52147"]
+    },
+    {
+      "criterion": "SYNC-FIX-52803",
+      "controls": ["sync-fix-52803"]
+    },
+    {
+      "criterion": "SYNC-FIX-52870",
+      "controls": ["sync-fix-52870"]
+    },
+    {
+      "criterion": "SYNC-FIX-52913",
+      "controls": ["sync-fix-52913"]
+    },
+    {
+      "criterion": "SYNC-FIX-52919",
+      "controls": ["sync-fix-52919"]
+    },
+    {
+      "criterion": "SYNC-FIX-52921",
+      "controls": ["sync-fix-52921"]
+    },
+    {
+      "criterion": "SYNC-FIX-52335",
+      "controls": ["sync-fix-52335"]
+    },
+    {
+      "criterion": "SYNC-FIX-52872",
+      "controls": ["sync-fix-52872"]
+    },
+    {
+      "criterion": "SYNC-FIX-51962",
+      "controls": ["sync-fix-51962"]
+    },
+    {
+      "criterion": "SYNC-FIX-51636",
+      "controls": ["sync-fix-51636"]
+    },
+    {
+      "criterion": "SYNC-FIX-50685",
+      "controls": ["sync-fix-50685"]
+    },
+    {
+      "criterion": "SYNC-FIX-50692",
+      "controls": ["sync-fix-50692"]
+    },
+    {
+      "criterion": "SYNC-FIX-52387",
+      "controls": ["sync-fix-52387"]
+    },
+    {
+      "criterion": "SYNC-FIX-52482",
+      "controls": ["sync-fix-52482"]
+    },
+    {
+      "criterion": "SYNC-FIX-52930",
+      "controls": ["sync-fix-52930"]
+    },
+    {
+      "criterion": "SYNC-FIX-48506",
+      "controls": [
+        "sync-fix-48506-restore",
+        "sync-fix-48506-result",
+        "sync-fix-48506-partial",
+        "sync-fix-48506-fetch",
+        "sync-fix-48506-childless",
+        "sync-fix-48506-settle",
+        "sync-fix-48506-visible",
+        "sync-fix-48506-delta",
+        "sync-fix-48506-snapshot",
+        "sync-fix-48506-http",
+        "nightly-delivered-message",
+        "sync-fix-48506-legacy",
+        "sync-fix-48506",
+        "sync-fix-48506-preview",
+        "sync-fix-48506-failed",
+        "sync-fix-48506-totals",
+        "sync-fix-48506-live",
+        "sync-fix-48506-notify",
+        "sync-fix-48506-count",
+        "sync-fix-48506-copy",
+        "sync-fix-48506-sync",
+        "sync-fix-48506-async",
+        "sync-fix-48506-late",
+        "sync-fix-48506-newer",
+        "sync-fix-48506-screens"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50815",
+      "controls": ["sync-fix-50815"]
+    },
+    {
+      "criterion": "SYNC-FIX-50828",
+      "controls": ["sync-fix-50828"]
+    },
+    {
+      "criterion": "SYNC-FIX-53238",
+      "controls": ["sync-fix-53238"]
+    },
+    {
+      "criterion": "SYNC-FIX-53671",
+      "controls": ["sync-fix-53671", "sync-fix-53671-keys"]
+    },
+    {
+      "criterion": "SYNC-FIX-52143",
+      "controls": [
+        "sync-fix-52143-workflow",
+        "sync-fix-52143-latest",
+        "sync-fix-52143-pages",
+        "sync-fix-52143",
+        "sync-fix-52143-peer",
+        "sync-fix-52143-follower"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-54111",
+      "controls": ["sync-fix-54111"]
+    },
+    {
+      "criterion": "SYNC-FIX-47946",
+      "controls": ["sync-fix-47946"]
+    },
+    {
+      "criterion": "SYNC-FIX-53385",
+      "controls": ["sync-fix-53385"]
+    },
+    {
+      "criterion": "SYNC-FIX-51233",
+      "controls": ["sync-fix-51233"]
+    },
+    {
+      "criterion": "SYNC-FIX-51331",
+      "controls": ["sync-fix-51331"]
+    },
+    {
+      "criterion": "SYNC-FIX-51347",
+      "controls": ["sync-fix-51347"]
+    },
+    {
+      "criterion": "SYNC-FIX-51463",
+      "controls": ["sync-fix-51463"]
+    },
+    {
+      "criterion": "SYNC-FIX-51487",
+      "controls": ["sync-fix-51487"]
+    },
+    {
+      "criterion": "SYNC-FIX-52394",
+      "controls": ["sync-fix-52394"]
+    },
+    {
+      "criterion": "SYNC-FIX-52481",
+      "controls": ["sync-fix-52481"]
+    },
+    {
+      "criterion": "SYNC-FIX-52517",
+      "controls": ["sync-fix-52517"]
+    },
+    {
+      "criterion": "SYNC-FIX-53183",
+      "controls": ["sync-fix-53183"]
+    },
+    {
+      "criterion": "SYNC-FIX-53845",
+      "controls": ["sync-fix-53845"]
+    },
+    {
+      "criterion": "SYNC-FIX-54176",
+      "controls": ["sync-fix-54176"]
+    },
+    {
+      "criterion": "SYNC-FIX-52663",
+      "controls": ["sync-fix-52663"]
+    },
+    {
+      "criterion": "SYNC-FIX-52689",
+      "controls": ["sync-fix-52689"]
+    },
+    {
+      "criterion": "SYNC-FIX-52711",
+      "controls": ["sync-fix-52711"]
+    },
+    {
+      "criterion": "SYNC-FIX-52752",
+      "controls": ["sync-fix-52752"]
+    },
+    {
+      "criterion": "SYNC-WORK-HISTORY",
+      "controls": ["sync-work-history"]
+    },
+    {
+      "criterion": "SYNC-EDITOR-ISOLATION",
+      "controls": ["sync-editor-isolation"]
+    },
+    {
+      "criterion": "SYNC-FIX-51914",
+      "controls": ["sync-fix-51914"]
+    },
+    {
+      "criterion": "SYNC-FIX-51924",
+      "controls": ["int-mcp-response-reader", "sync-fix-51924", "nightly-mcp-chunk-reader"]
+    },
+    {
+      "criterion": "SYNC-FIX-52631",
+      "controls": ["sync-fix-52631"]
+    },
+    {
+      "criterion": "SYNC-FIX-52729",
+      "controls": ["auth-connect-mcp-excluded", "sync-fix-52729"]
+    },
+    {
+      "criterion": "SYNC-FIX-52808",
+      "controls": ["sync-fix-52808"]
+    },
+    {
+      "criterion": "SYNC-FIX-52873",
+      "controls": [
+        "int-transcript-partial",
+        "sync-fix-52873",
+        "int-transcript-budget",
+        "policy-ceiling-import"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53113",
+      "controls": ["sync-fix-53113-contract", "sync-fix-53113"]
+    },
+    {
+      "criterion": "SYNC-FIX-53425",
+      "controls": ["sync-fix-53425"]
+    },
+    {
+      "criterion": "SYNC-FIX-45690",
+      "controls": ["sync-fix-45690"]
+    },
+    {
+      "criterion": "SYNC-FIX-53733",
+      "controls": ["sync-fix-53733"]
+    },
+    {
+      "criterion": "SYNC-FIX-54142",
+      "controls": ["sync-fix-54142"]
+    },
+    {
+      "criterion": "SYNC-FIX-51218",
+      "controls": ["sync-fix-51218"]
+    },
+    {
+      "criterion": "SYNC-FIX-51814",
+      "controls": ["sync-fix-51814"]
+    },
+    {
+      "criterion": "SYNC-FIX-52424",
+      "controls": ["sync-fix-52424"]
+    },
+    {
+      "criterion": "SYNC-FIX-52851",
+      "controls": ["sync-fix-52851"]
+    },
+    {
+      "criterion": "SYNC-FIX-52906",
+      "controls": ["sync-fix-52906"]
+    },
+    {
+      "criterion": "SYNC-FIX-53023",
+      "controls": ["sync-fix-53023"]
+    },
+    {
+      "criterion": "SYNC-FIX-53458",
+      "controls": ["sync-fix-53458", "sync-fix-53458-desktop"]
+    },
+    {
+      "criterion": "SYNC-FIX-51172",
+      "controls": ["sync-fix-51172"]
+    },
+    {
+      "criterion": "SYNC-FIX-54093",
+      "controls": ["sync-fix-54093"]
+    },
+    {
+      "criterion": "SYNC-FIX-50152",
+      "controls": ["sync-fix-50152"]
+    },
+    {
+      "criterion": "SYNC-FIX-52128",
+      "controls": ["sync-fix-52128"]
+    },
+    {
+      "criterion": "SYNC-FIX-52433",
+      "controls": ["sync-fix-52433"]
+    },
+    {
+      "criterion": "SYNC-FIX-52702",
+      "controls": ["sync-fix-52702"]
+    },
+    {
+      "criterion": "SYNC-FIX-53332",
+      "controls": ["sync-fix-53332"]
+    },
+    {
+      "criterion": "SYNC-FIX-53477",
+      "controls": ["sync-fix-53477"]
+    },
+    {
+      "criterion": "SYNC-FIX-53497",
+      "controls": ["sync-fix-53497"]
+    },
+    {
+      "criterion": "SYNC-FIX-53578",
+      "controls": ["sync-fix-53578"]
+    },
+    {
+      "criterion": "SYNC-FIX-53311",
+      "controls": ["sync-fix-53311"]
+    },
+    {
+      "criterion": "SYNC-FIX-49995",
+      "controls": [
+        "s2-serve-recovery",
+        "s2-serve-concurrency",
+        "s2-serve-verification",
+        "sync-fix-49995"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51116",
+      "controls": ["sync-fix-51116"]
+    },
+    {
+      "criterion": "SYNC-FIX-51648",
+      "controls": ["sync-fix-51648", "nightly-ssh-owner"]
+    },
+    {
+      "criterion": "SYNC-FIX-52455",
+      "controls": ["sync-fix-52455-forward", "sync-fix-52455"]
+    },
+    {
+      "criterion": "SYNC-FIX-48792",
+      "controls": ["sync-fix-48792"]
+    },
+    {
+      "criterion": "SYNC-FIX-53127",
+      "controls": ["sync-fix-53127-serve", "sync-fix-53127", "sync-fix-53127-order"]
+    },
+    {
+      "criterion": "SYNC-FIX-53292",
+      "controls": ["sync-fix-53292"]
+    },
+    {
+      "criterion": "SYNC-FIX-53320",
+      "controls": ["sync-fix-53320"]
+    },
+    {
+      "criterion": "SYNC-FIX-53460",
+      "controls": ["sync-fix-53460"]
+    },
+    {
+      "criterion": "SYNC-FIX-53631",
+      "controls": ["sync-fix-53631-punctuation", "sync-fix-53631-normalization", "sync-fix-53631"]
+    },
+    {
+      "criterion": "SYNC-FIX-53252",
+      "controls": ["sync-fix-53252"]
+    },
+    {
+      "criterion": "SYNC-FIX-53271",
+      "controls": ["sync-fix-53271"]
+    },
+    {
+      "criterion": "SYNC-FIX-52883",
+      "controls": ["sync-fix-52883"]
+    },
+    {
+      "criterion": "SYNC-FIX-51140",
+      "controls": ["sync-fix-51140"]
+    },
+    {
+      "criterion": "SYNC-FIX-52281",
+      "controls": ["sync-fix-52281"]
+    },
+    {
+      "criterion": "SYNC-FIX-52348",
+      "controls": ["sync-fix-52348"]
+    },
+    {
+      "criterion": "SYNC-FIX-52349",
+      "controls": ["sync-fix-52349"]
+    },
+    {
+      "criterion": "SYNC-FIX-41013",
+      "controls": ["sync-fix-41013"]
+    },
+    {
+      "criterion": "SYNC-FIX-52831",
+      "controls": ["sync-fix-52831"]
+    },
+    {
+      "criterion": "SYNC-FIX-30055",
+      "controls": ["sync-fix-30055"]
+    },
+    {
+      "criterion": "SYNC-FIX-50907",
+      "controls": ["sync-mcp-history-admission", "sync-fix-50907"]
+    },
+    {
+      "criterion": "SYNC-FIX-51807",
+      "controls": ["sync-fix-51807", "sync-fix-51807-abort"]
+    },
+    {
+      "criterion": "SYNC-FIX-51951",
+      "controls": ["sync-fix-51951"]
+    },
+    {
+      "criterion": "SYNC-FIX-51958",
+      "controls": ["sync-fix-51958"]
+    },
+    {
+      "criterion": "SYNC-FIX-52024",
+      "controls": ["sync-fix-52024", "sync-fix-52024-registration"]
+    },
+    {
+      "criterion": "SYNC-FIX-52830",
+      "controls": ["sync-fix-52830"]
+    },
+    {
+      "criterion": "SYNC-FIX-52833",
+      "controls": ["sync-fix-52833"]
+    },
+    {
+      "criterion": "SYNC-FIX-52852",
+      "controls": ["int-device-complete-capture", "sync-fix-52852"]
+    },
+    {
+      "criterion": "SYNC-FIX-52948",
+      "controls": ["sync-fix-52948"]
+    },
+    {
+      "criterion": "SYNC-FIX-51984",
+      "controls": ["sync-fix-51984"]
+    },
+    {
+      "criterion": "SYNC-FIX-53719",
+      "controls": ["sync-fix-53719", "windows-editor-path-order"]
+    },
+    {
+      "criterion": "SYNC-FIX-53654",
+      "controls": ["sync-fix-53654"]
+    },
+    {
+      "criterion": "SYNC-FIX-49987",
+      "controls": ["sync-fix-49987"]
+    },
+    {
+      "criterion": "SYNC-FIX-49796",
+      "controls": ["sync-fix-49796"]
+    },
+    {
+      "criterion": "SYNC-FIX-50424",
+      "controls": ["sync-fix-50424"]
+    },
+    {
+      "criterion": "SYNC-FIX-50758",
+      "controls": ["sync-fix-50758"]
+    },
+    {
+      "criterion": "SYNC-FIX-51063",
+      "controls": ["sync-fix-51063"]
+    },
+    {
+      "criterion": "SYNC-FIX-51808",
+      "controls": ["sync-fix-51808"]
+    },
+    {
+      "criterion": "SYNC-FIX-51976",
+      "controls": ["sync-fix-51976"]
+    },
+    {
+      "criterion": "SYNC-FIX-52150",
+      "controls": ["sync-fix-52150"]
+    },
+    {
+      "criterion": "SYNC-FIX-52268",
+      "controls": ["sync-fix-52268"]
+    },
+    {
+      "criterion": "SYNC-FIX-52005",
+      "controls": ["sync-fix-52005"]
+    },
+    {
+      "criterion": "SYNC-FIX-52920",
+      "controls": ["sync-fix-52920"]
+    },
+    {
+      "criterion": "SYNC-FIX-53376-REVIEW",
+      "controls": ["sync-fix-53376-review"]
+    },
+    {
+      "criterion": "SYNC-FIX-53376-FETCH",
+      "controls": ["sync-fix-53376-fetch"]
+    },
+    {
+      "criterion": "SYNC-FIX-51336",
+      "controls": ["sync-fix-51336"]
+    },
+    {
+      "criterion": "SYNC-FIX-51342",
+      "controls": ["sync-fix-51342"]
+    },
+    {
+      "criterion": "SYNC-FIX-51635",
+      "controls": ["sync-fix-51635"]
+    },
+    {
+      "criterion": "SYNC-FIX-52102",
+      "controls": ["sync-fix-52102", "sync-fix-52102-move"]
+    },
+    {
+      "criterion": "SYNC-FIX-52314",
+      "controls": ["sync-fix-52314"]
+    },
+    {
+      "criterion": "SYNC-FIX-52431",
+      "controls": ["sync-fix-52431"]
+    },
+    {
+      "criterion": "SYNC-FIX-52638",
+      "controls": ["sync-fix-52638"]
+    },
+    {
+      "criterion": "SYNC-FIX-52731",
+      "controls": ["sync-fix-52731"]
+    },
+    {
+      "criterion": "SYNC-FIX-52780",
+      "controls": ["sync-fix-52780"]
+    },
+    {
+      "criterion": "SYNC-FIX-52824",
+      "controls": ["sync-fix-52824"]
+    },
+    {
+      "criterion": "SYNC-FIX-52856",
+      "controls": ["sync-fix-52856"]
+    },
+    {
+      "criterion": "SYNC-FIX-53725",
+      "controls": ["sync-fix-53725"]
+    },
+    {
+      "criterion": "SYNC-FIX-54041",
+      "controls": ["sync-fix-54041"]
+    },
+    {
+      "criterion": "SYNC-FIX-53210",
+      "controls": ["sync-fix-53210"]
+    },
+    {
+      "criterion": "SYNC-FIX-52542",
+      "controls": ["sync-fix-52542"]
+    },
+    {
+      "criterion": "SYNC-FIX-53375",
+      "controls": ["sync-fix-53375"]
+    },
+    {
+      "criterion": "SYNC-FIX-50339",
+      "controls": ["sync-fix-50339", "sync-fix-50339-probes"]
+    },
+    {
+      "criterion": "SYNC-FIX-31540",
+      "controls": [
+        "sync-fix-31540",
+        "sync-fix-31540-cursor",
+        "sync-fix-31540-pi",
+        "sync-fix-31540-claude"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53642",
+      "controls": ["sync-fix-53642"]
+    },
+    {
+      "criterion": "SYNC-FIX-51876",
+      "controls": ["sync-fix-51876-idle", "sync-fix-51876"]
+    },
+    {
+      "criterion": "SYNC-FIX-49759",
+      "controls": [
+        "sync-fix-49759-42",
+        "sync-fix-49759-36",
+        "sync-fix-49759",
+        "int-mcp-relay-proof",
+        "int-mcp-session-recovery",
+        "sync-fix-49759-39",
+        "sync-fix-49759-30",
+        "sync-fix-49759-15",
+        "sync-fix-49759-11",
+        "sync-fix-49759-13"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50489",
+      "controls": ["sync-fix-50489", "sync-fix-50489-file"]
+    },
+    {
+      "criterion": "SYNC-FIX-50489-SCROLL",
+      "controls": ["sync-fix-50489-scroll"]
+    },
+    {
+      "criterion": "SYNC-FIX-51693",
+      "controls": ["sync-fix-51693"]
+    },
+    {
+      "criterion": "SYNC-FIX-52354",
+      "controls": ["sync-fix-52354"]
+    },
+    {
+      "criterion": "SYNC-FIX-52945",
+      "controls": ["sync-fix-52945", "sync-fix-52945-url"]
+    },
+    {
+      "criterion": "SYNC-FIX-52223",
+      "controls": [
+        "sync-fix-52223",
+        "sync-fix-52223-access",
+        "sync-fix-52223-reason",
+        "sync-fix-52223-override"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-52630",
+      "controls": ["sync-fix-52630"]
+    },
+    {
+      "criterion": "SYNC-FIX-53972",
+      "controls": ["sync-fix-53972"]
+    },
+    {
+      "criterion": "SYNC-FIX-51706",
+      "controls": ["sync-fix-51706"]
+    },
+    {
+      "criterion": "SYNC-FIX-53110",
+      "controls": ["sync-fix-53110"]
+    },
+    {
+      "criterion": "SYNC-FIX-52141",
+      "controls": [
+        "sync-fix-52141-bridge",
+        "sync-fix-52141",
+        "sync-fix-52141-issue",
+        "sync-fix-52141-desktop"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51141-HANDOFF",
+      "controls": ["sync-fix-51141-handoff-contract", "sync-fix-51141-handoff"]
+    },
+    {
+      "criterion": "SYNC-FIX-51141-MCP-GATEWAY",
+      "controls": [
+        "sync-fix-51141-mcp-client",
+        "sync-fix-51141-mcp-permissions",
+        "b01-preview-open-guard",
+        "b02-issue-draft-boundary-perm",
+        "post-140-mcp-statuses",
+        "sync-fix-51141-mcp-restore",
+        "sync-fix-51141-mcp-claude",
+        "sync-fix-51141-mcp-codex",
+        "sync-fix-51141-mcp-gateway"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49935",
+      "controls": [
+        "sync-fix-49935",
+        "sync-fix-49935-settings",
+        "sync-fix-49935-watch",
+        "sync-fix-49935-terminal",
+        "sync-fix-49935-git"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-51419",
+      "controls": ["sync-fix-51419"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-CANCEL-BODY",
+      "controls": ["sync-fix-53062-cancel-body"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-OVERLAP",
+      "controls": ["sync-fix-53062-overlap"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-SIGNOUT",
+      "controls": ["sync-fix-53062-signout"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-HEADER",
+      "controls": ["sync-fix-53062-header"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-REMOVAL",
+      "controls": ["sync-fix-53062-removal", "sync-fix-53062-shell", "sync-fix-53062-thread"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-LEARN",
+      "controls": ["sync-fix-53062-learn"]
+    },
+    {
+      "criterion": "SYNC-FIX-48480",
+      "controls": ["sync-fix-48480", "sync-fix-48480-wire"]
+    },
+    {
+      "criterion": "SYNC-FIX-48483",
+      "controls": ["sync-fix-48483"]
+    },
+    {
+      "criterion": "SYNC-FIX-49874",
+      "controls": ["sync-fix-49874-tools", "sync-fix-49874-keys", "sync-fix-49874"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-ENCODING",
+      "controls": ["sync-fix-53062-shared", "sync-fix-53062-compare", "sync-fix-53062-encoding"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-FIELDS",
+      "controls": ["sync-fix-53062-fields"]
+    },
+    {
+      "criterion": "SYNC-FIX-48467",
+      "controls": [
+        "sync-fix-48467",
+        "sync-fix-48467-archive",
+        "sync-fix-48467-stream",
+        "sync-fix-48467-reload",
+        "sync-fix-48467-page",
+        "sync-fix-48467-links",
+        "sync-fix-48467-reducer",
+        "sync-fix-48467-gap",
+        "sync-fix-48467-group",
+        "sync-fix-48467-ws",
+        "sync-fix-48467-http"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48486",
+      "controls": [
+        "sync-fix-48486",
+        "sync-fix-48486-order",
+        "sync-fix-48486-reset",
+        "sync-fix-48486-replay",
+        "sync-fix-48486-web",
+        "sync-fix-48486-peer"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48446",
+      "controls": [
+        "sync-fix-48446",
+        "sync-fix-48446-route",
+        "sync-fix-48446-discovery",
+        "sync-fix-48446-replay",
+        "sync-fix-48446-web",
+        "sync-fix-48446-pool",
+        "compat-usage-identity",
+        "sync-fix-48446-watch",
+        "native-widget-identity",
+        "sync-fix-48446-widget"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-APPROVAL",
+      "controls": ["sync-fix-53062-active", "nightly-pairing-groups", "sync-fix-53062-approval"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-EMPTY",
+      "controls": ["sync-fix-53062-empty"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-RESOURCE",
+      "controls": [
+        "sync-fix-53062-resource",
+        "int-mcp-callback-registry",
+        "int-mcp-session-scopes",
+        "int-mcp-hosted-route"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-LINKS",
+      "controls": ["sync-fix-53062-links"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-ASK",
+      "controls": [
+        "int-caller-tool-discovery",
+        "delegate-object",
+        "sync-fix-53062-ask",
+        "int-gemini-schema-selection",
+        "int-mcp-origin",
+        "sco-s3-mcp-exposure-auth",
+        "b02-issue-draft-mcp-http"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-BIND",
+      "controls": ["sync-fix-53062-bind"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-SESSION",
+      "controls": ["sync-fix-53062-session"]
+    },
+    {
+      "criterion": "SYNC-FIX-48443",
+      "controls": ["sync-fix-48443", "b01-preview-refresh-waiting"]
+    },
+    {
+      "criterion": "SYNC-FIX-48507",
+      "controls": [
+        "review-revision-intent",
+        "sync-fix-48507-history",
+        "post-140-legacy-history",
+        "post-140-legacy-denial",
+        "selected-retention",
+        "sync-fix-48507-usage",
+        "sync-fix-48507"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49750",
+      "controls": ["sync-fix-49750", "sync-fix-49750-config"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-HANDOFF",
+      "controls": ["sync-fix-53062-handoff"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-RENEW",
+      "controls": ["sync-fix-53062-renew"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-DESCRIPTOR",
+      "controls": ["sync-fix-53062-descriptor"]
+    },
+    {
+      "criterion": "SYNC-FIX-48490",
+      "controls": ["sync-fix-48490-write", "sync-fix-48490"]
+    },
+    {
+      "criterion": "SYNC-FIX-50503",
+      "controls": ["sync-fix-50503-client", "sync-fix-50503-cors", "sync-fix-50503"]
+    },
+    {
+      "criterion": "SYNC-FIX-48474",
+      "controls": [
+        "sync-fix-48474-23",
+        "sync-fix-48474-21",
+        "sync-fix-48474-cors",
+        "sync-fix-48474-preview",
+        "sync-fix-48474-compression",
+        "sync-fix-48474",
+        "sync-fix-48474-shell",
+        "sync-fix-48474-peer",
+        "sync-fix-48474-guest",
+        "quality-guest-document",
+        "sync-fix-48474-2",
+        "sync-fix-48474-media",
+        "sync-fix-48474-bytes"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48483-WAKE",
+      "controls": ["sync-fix-48483-wake"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-SOCKET",
+      "controls": ["sync-fix-49935-socket"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-SIDEBAR",
+      "controls": ["sync-fix-49935-sidebar"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-LANE",
+      "controls": ["sync-fix-49935-lane"]
+    },
+    {
+      "criterion": "SYNC-FIX-48522",
+      "controls": [
+        "sync-fix-48522-linked",
+        "post-140-cache-encoding",
+        "sync-fix-48522-cache",
+        "sync-fix-48522-jump",
+        "sync-fix-48522-web",
+        "sync-fix-48522-citation",
+        "sync-fix-48522-fork",
+        "sync-fix-48522",
+        "sync-fix-48522-http",
+        "sync-fix-48522-mobile"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48490-TERMINAL",
+      "controls": [
+        "sync-fix-48490-grid",
+        "sync-fix-48490-reopen",
+        "sync-fix-48490-cursor",
+        "sync-fix-48490-reattach",
+        "sync-fix-48490-wire",
+        "sync-fix-48490-retry",
+        "sync-fix-48490-dialog-wire",
+        "sync-fix-48490-hide",
+        "sync-fix-48490-input",
+        "sync-fix-48490-dialog",
+        "sync-fix-48490-drawer",
+        "sync-fix-48490-queue",
+        "sync-fix-48490-terminal",
+        "sync-fix-48490-legacy",
+        "sync-fix-48490-viewer"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-BUNDLE",
+      "controls": ["sync-fix-49935-bundle"]
+    },
+    {
+      "criterion": "SYNC-FIX-48522-SCROLL",
+      "controls": ["sync-fix-48522-scroll", "sync-fix-48522-scroll-live"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-TIMELINE",
+      "controls": ["sync-fix-49935-timeline"]
+    },
+    {
+      "criterion": "SYNC-FIX-48480-REFS",
+      "controls": ["sync-fix-48480-refs", "sync-fix-48480-hidden"]
+    },
+    {
+      "criterion": "SYNC-FIX-49874-SWITCH",
+      "controls": ["sync-fix-49874-cursor", "sync-fix-49874-focus", "sync-fix-49874-switch"]
+    },
+    {
+      "criterion": "SYNC-FIX-52097",
+      "controls": ["sync-fix-52097"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-CARET",
+      "controls": ["sync-fix-49935-caret"]
+    }
+  ]
+}

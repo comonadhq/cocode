@@ -6,14 +6,15 @@ import {
   useVoiceOwnerPresented,
 } from "../../speech/voiceInputSession";
 import { Button } from "../ui/button";
-import { ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
+import { ComposerSpeechControls } from "./ComposerSpeechButton";
+import { VoiceLevelLine } from "./VoiceLevelLine";
 
 export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean }) {
   const session = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
-  const { state, target, recordingStartedAt } = useVoiceInputSessionSnapshot(session);
+  const { state, target } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   const show = session && target?.persistent && state.phase !== "idle" && !hidden && !presented;
-  const { level } = useVoiceInputSessionActivity(show ? session : null, target?.ownerKey ?? null);
+  const { levels } = useVoiceInputSessionActivity(show ? session : null, target?.ownerKey ?? null);
   if (!show) return null;
 
   return (
@@ -29,11 +30,15 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
         >
           <span className="truncate">{target.label ?? "Untitled thread"}</span>
         </Button>
-        <ComposerSpeechRecordingPill
+        {state.phase === "recording" ? (
+          <VoiceLevelLine
+            revision={levels}
+            history={session.getLevelHistory()}
+            className="h-4 w-16 shrink-0 text-foreground"
+          />
+        ) : null}
+        <ComposerSpeechControls
           state={state}
-          progress={null}
-          level={level}
-          recordingStartedAt={recordingStartedAt}
           onStart={() => void session.start(target)}
           onStop={() => void session.stop()}
           onCancel={() => session.cancel()}

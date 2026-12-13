@@ -9,6 +9,8 @@ import {
   type PullRequestReviewThread,
   type ThreadPullRequestLink,
 } from "@cocode/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 import {
   formatComposerContextReference,
@@ -33,6 +35,7 @@ import {
   appendHandoff,
   pullRequestPanelContext,
   threadPullRequestPanelTarget,
+  visibleBody,
   latestPullRequestReviewOutcomes,
   mergePullRequestThreadComments,
   orderPullRequestComments,
@@ -40,7 +43,11 @@ import {
   readPullRequestDetailSnapshot,
   resolveDisplayedPullRequestDetail,
   resolvePullRequestPrimaryControl,
+  resolvePullRequestViewerReview,
   allowsSinglePullRequestMerge,
+  pullRequestTabUsesActivity,
+  shouldLoadPullRequestActivity,
+  shouldRefreshPullRequestActivityRead,
   buildPullRequestTimeline,
   pullRequestLinkSubject,
   writePullRequestDetailSnapshot,
@@ -136,7 +143,7 @@ describe("pull request primary control", () => {
 });
 
 describe("review verdicts", () => {
-  it("keeps each reviewer's last word, whatever order the host returned them in", () => {
+  it("[control:sync-git-53235-review] keeps each reviewer's last word, whatever order the host returned them in", () => {
     const review = (
       id: string,
       login: string,
@@ -159,6 +166,8 @@ describe("review verdicts", () => {
         review("r1", "bilal", "CHANGES_REQUESTED", "2026-07-01T00:00:00Z"),
         review("r2", "octocat", "CHANGES_REQUESTED", "2026-07-02T00:00:00Z"),
         review("r4", "octocat", "COMMENTED", "2026-07-04T00:00:00Z"),
+        review("r5", "Alice", "APPROVED", "2026-07-05T00:00:00Z"),
+        review("r6", "alice", "DISMISSED", "2026-07-06T00:00:00Z"),
       ]).map((entry) => [entry.actor?.login, entry.outcome]),
     ).toEqual([
       ["bilal", "approved"],
@@ -168,7 +177,35 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
-  it("names the comment or commit a link points at for its hover card", () => {
+  it("[control:sync-fix-52551] expands GitHub emoji outside code in linked comments", () => {
+    for (const [url, emoji] of [
+      ["https://github.com/acme/app/pull/7#issuecomment-5", "🎉"],
+      ["https://gitlab.com/acme/app/-/merge_requests/7#note_5", ":tada:"],
+    ] as const) {
+      const subject = pullRequestLinkSubject(url, {
+        comments: [
+          {
+            id: "c5",
+            kind: "issue-comment",
+            author: null,
+            body: "Looks good :tada: but keep `:tada:` in code.",
+            createdAt: "2026-12-01T00:00:00Z",
+            url,
+            path: null,
+            reviewState: null,
+          },
+        ],
+        reviewThreads: [],
+        commits: [],
+      });
+      expect(subject, url).toMatchObject({
+        kind: "comment",
+        excerpt: "Looks good " + emoji + " but keep :tada: in code.",
+      });
+    }
+  });
+
+  it("[control:sync-fix-53645] names the comment or commit a link points at for its hover card", () => {
     const pr = "https://github.com/o/r/pull/1";
     const sha = "a".repeat(40);
     const activity = {
@@ -206,6 +243,10 @@ describe("pull request timeline", () => {
       excerpt: "Looks good, see run()",
     });
     for (const [body, excerpt] of [
+      ["Patch looks fine.<br>Needs a rebase.", "Patch looks fine. Needs a rebase."],
+      ['Linux<img src="https://example.com/linux.svg">Windows', "Linux Windows"],
+      ["<details><summary>Logs</summary>Build failed</details>", "Logs Build failed"],
+      ["<div>".repeat(10000) + "deep", "deep"],
       ["Keep `[!NOTE]` in the file.", "Keep [!NOTE] in the file."],
       ["> [!NOTE]\n> Real alert.", "Real alert."],
       ["Keep [!WARNING] in prose.", "Keep [!WARNING] in prose."],
@@ -295,6 +336,12 @@ describe("pull request timeline", () => {
       ["comments", "old-comment-1", "old-comment-2"],
       ["event", "created"],
     ]);
+  });
+
+  it("[control:sync-text-52933] keeps the indent of a comment that opens with indented code", () => {
+    expect(visibleBody("\n\n    pnpm install\n    pnpm test\n\nBoth fail for me.\n")).toBe(
+      "    pnpm install\n    pnpm test\n\nBoth fail for me.",
+    );
   });
 });
 
@@ -970,6 +1017,17 @@ describe("the compact row's single action slot", () => {
       ...overrides,
     }) as NonNullable<Parameters<typeof resolveThreadPanelPullRequestAction>[0]>;
 
+  it("offers a quick merge only before the pull request enters the queue", () => {
+    expect(resolveThreadPanelPullRequestAction(openDetail())).toBe("merge");
+    expect(
+      resolveThreadPanelPullRequestAction(
+        openDetail({
+          mergeQueue: { id: "Q_1", state: "queued", position: 1 },
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("ranks conflicts above everything, then draft, then failing checks", () => {
     expect(
       resolveThreadPanelPullRequestAction(
@@ -989,7 +1047,7 @@ describe("the compact row's single action slot", () => {
   });
 });
 
-describe("cached pull request detail", () => {
+describe("pull request detail", () => {
   const reference = { projectId: ProjectId.make("project-1"), repository: "acme/web", number: 7 };
   const detail = (overrides: Partial<PullRequestDetail> = {}): PullRequestDetail =>
     ({
@@ -1042,6 +1100,47 @@ describe("cached pull request detail", () => {
       mergeCapabilities: { merge: true, squash: true, rebase: true },
       ...overrides,
     }) as PullRequestDetail;
+
+  it("offers approval only for the displayed head and an eligible reviewer with complete history", () => {
+    const headSha = "1baf7bdcafe";
+    const current = detail({ viewer: "Bilal", headSha });
+    const approval = {
+      ...requirePresent(TIMELINE_SOURCE.comments[0]),
+      kind: "review",
+      reviewState: "APPROVED",
+    } as const;
+    const outcomes = latestPullRequestReviewOutcomes([approval], TIMELINE_SOURCE.commits);
+    const stale = latestPullRequestReviewOutcomes(
+      [{ ...approval, createdAt: "2026-07-01T00:00:00Z" }],
+      TIMELINE_SOURCE.commits,
+    );
+    const expected = { viewer: "Bilal", headSha, approved: true };
+    expect(resolvePullRequestViewerReview(current, headSha, outcomes)).toEqual(expected);
+    expect(resolvePullRequestViewerReview(current, headSha, stale)).toEqual({
+      ...expected,
+      approved: false,
+    });
+    expect(resolvePullRequestViewerReview(current, headSha, null)).toBeNull();
+    expect(resolvePullRequestViewerReview(current, "old", outcomes)).toBeNull();
+    expect(resolvePullRequestViewerReview(detail({ viewer: "Bilal" }), undefined, [])).toBeNull();
+    for (const unavailable of [
+      detail({ headSha }),
+      { ...current, viewer: "OctoCat" },
+      { ...current, isDraft: true },
+      { ...current, state: "closed" as const },
+      { ...current, provider: SourceControlProviderKind.make("gitlab") },
+      { ...current, viewerPermissions: { ...current.viewerPermissions, verdicts: [] } },
+      {
+        ...current,
+        capabilities: {
+          ...current.capabilities,
+          review: { ...current.capabilities.review, verdicts: [] },
+        },
+      },
+    ]) {
+      expect(resolvePullRequestViewerReview(unavailable, headSha, [])).toBeNull();
+    }
+  });
 
   const makeStorage = () => {
     const held = new Map<string, string>();
@@ -1160,5 +1259,99 @@ describe("samePullRequestReadExceptStamps", () => {
       }),
     ).toBe(false);
     expect(samePullRequestReadExceptStamps(read, { ...read, draft: true })).toBe(false);
+  });
+});
+
+describe("shouldLoadPullRequestActivity", () => {
+  it("defers activity while viewing only the guide tab", () => {
+    expect(pullRequestTabUsesActivity("guide")).toBe(false);
+    expect(
+      shouldLoadPullRequestActivity({
+        activeTab: "guide",
+        mountedTabs: new Set(["guide"]),
+      }),
+    ).toBe(false);
+  });
+
+  it("loads activity for tabs that render comments, commits, or threads", () => {
+    const activityTabs: Array<"summary" | "timeline" | "code"> = ["summary", "timeline", "code"];
+    for (const activeTab of activityTabs) {
+      expect(pullRequestTabUsesActivity(activeTab)).toBe(true);
+      expect(shouldLoadPullRequestActivity({ activeTab })).toBe(true);
+    }
+  });
+
+  it("loads activity on guide when intent, timeline reveal, or a previously mounted activity tab requests it", () => {
+    expect(
+      shouldLoadPullRequestActivity({
+        activeTab: "guide",
+        mountedTabs: new Set(["guide"]),
+        activityIntent: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldLoadPullRequestActivity({
+        activeTab: "guide",
+        mountedTabs: new Set(["guide"]),
+        hasTimelineReveal: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldLoadPullRequestActivity({
+        activeTab: "guide",
+        mountedTabs: new Set(["guide", "summary"]),
+      }),
+    ).toBe(true);
+  });
+
+  it("defers activity while rendered inside a hidden background thread", () => {
+    expect(
+      shouldLoadPullRequestActivity({
+        activeTab: "summary",
+        mountedTabs: new Set(["summary", "timeline"]),
+        activityIntent: true,
+        hasTimelineReveal: true,
+        backgroundThread: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("shouldRefreshPullRequestActivityRead", () => {
+  it("refreshes settled failures and expired successes while reusing fresh or in-flight reads", () => {
+    const staleTimeMs = 60_000;
+    const now = 100_000;
+    const freshSuccess = AsyncResult.success("fresh", { timestamp: now - staleTimeMs + 1 });
+    const expiredSuccess = AsyncResult.success("stale", { timestamp: now - staleTimeMs });
+
+    expect(shouldRefreshPullRequestActivityRead(AsyncResult.initial(false), staleTimeMs, now)).toBe(
+      false,
+    );
+    expect(shouldRefreshPullRequestActivityRead(AsyncResult.initial(true), staleTimeMs, now)).toBe(
+      false,
+    );
+    expect(shouldRefreshPullRequestActivityRead(freshSuccess, staleTimeMs, now)).toBe(false);
+    expect(shouldRefreshPullRequestActivityRead(expiredSuccess, staleTimeMs, now)).toBe(true);
+    expect(
+      shouldRefreshPullRequestActivityRead(
+        AsyncResult.success("stale", { timestamp: now - staleTimeMs, waiting: true }),
+        staleTimeMs,
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      shouldRefreshPullRequestActivityRead(
+        AsyncResult.failure(Cause.fail(new Error("boom"))),
+        staleTimeMs,
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      shouldRefreshPullRequestActivityRead(
+        AsyncResult.failure(Cause.fail(new Error("boom")), { waiting: true }),
+        staleTimeMs,
+        now,
+      ),
+    ).toBe(false);
   });
 });

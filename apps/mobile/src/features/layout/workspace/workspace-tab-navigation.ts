@@ -285,6 +285,7 @@ export function workspaceTabNavigationState<
   selections: WorkspaceSelections,
   options: {
     readonly columns: boolean;
+    readonly fromAnotherTab?: boolean;
     readonly check: WorkspaceSelectionCheck;
     readonly overlays?: readonly RouteLike[];
     readonly seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object;
@@ -308,8 +309,14 @@ export function workspaceTabNavigationState<
     return { ...settings, index: routes.length - 1, routes };
   }
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
+  const returnsToChat =
+    !options.columns &&
+    tab === "threads" &&
+    options.fromAnotherTab === true &&
+    selections.threadsDraft === undefined &&
+    selections.threads?.key !== undefined;
   const detail =
-    options.columns && (tab === "threads" || tab === "pullRequests")
+    (options.columns && (tab === "threads" || tab === "pullRequests")) || returnsToChat
       ? detailRoute(state, tab, selections, options.check, options.seedPullRequest)
       : undefined;
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];

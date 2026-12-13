@@ -37,6 +37,7 @@ const namespacePrefixes: Record<string, string> = {
   "http://www.w3.org/ns/SMIL": "smil",
   "http://www.w3.org/ns/ttml": "ttml",
   "http://www.w3.org/2006/04/ttaf1": "ttml",
+  "http://www.w3.org/2006/10/ttaf1": "ttml",
   "http://www.idpf.org/2007/ops": "epub",
   "http://www.w3.org/XML/1998/namespace": "xml",
   "urn:oasis:names:tc:opendocument:xmlns:container": "",
@@ -67,9 +68,8 @@ export function parseXml(source: string): XmlNode {
   try {
     ordered = parser.parse(source) as OrderedXml[];
   } catch (cause) {
-    if (cause instanceof Error && cause.message === "Maximum nested tags exceeded")
-      throw new PreviewError({ code: "xml-too-deep" });
-    throw cause;
+    const deep = cause instanceof Error && cause.message === "Maximum nested tags exceeded";
+    throw new PreviewError({ code: deep ? "xml-too-deep" : "xml-invalid" });
   }
   let count = 0;
   function convert(
@@ -144,10 +144,27 @@ export function find(node: XmlNode, name: string, skip?: string): XmlNode[] {
 }
 export function text(node: XmlNode): string {
   if (node.name === "office:annotation") return "";
-  if (node.name === "text:s") return " ".repeat(repeat(node.attrs["text:c"], 100));
+  if (node.name === "text:s") return " ".repeat(repeat(node.attrs["text:c"], 100, 0));
   if (node.name === "text:tab") return "\t";
-  if (node.name === "text:line-break") return "\n";
+  if (node.name === "text:line-break" || node.name === "br") return "\n";
+  if (node.name === "ruby") return rubyText(node, text);
   return node.name === "#text" ? node.text : node.children.map(text).join("");
+}
+export function rubyText(node: XmlNode, part: (node: XmlNode) => string): string {
+  const elements = node.children.filter((child) => child.name !== "#text" || child.text.trim());
+  let index = -1;
+  return node.children
+    .map((child) => {
+      if (child.name !== "#text" || child.text.trim()) index++;
+      const value = part(child);
+      const container = child.name === "rtc";
+      if ((!container && child.name !== "rt") || !value.trim()) return value;
+      if (container && child.children.some((item) => item.name === "rp")) return value;
+      const before = elements[index - 1]?.name === "rp";
+      const after = elements[index + 1]?.name === "rp";
+      return (container ? before && after : before || after) ? value : `(${value})`;
+    })
+    .join("");
 }
 export function archivePath(base: string, href: string): string | null {
   if (/^(?:[a-z][a-z\d+.-]*:|\/|\\)/i.test(href)) return null;
@@ -175,9 +192,9 @@ export function imageFits(bytes: Uint8Array) {
   return previewImageSize(bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES)) !== null;
 }
 
-export function repeat(value: string | undefined, max: number) {
+export function repeat(value: string | undefined, max: number, minimum: 0 | 1 = 1) {
   const count = Number(value ?? 1);
-  if (!Number.isSafeInteger(count) || count < 1)
+  if (value?.trim() === "" || !Number.isSafeInteger(count) || count < minimum)
     throw new PreviewError({ code: "repeated-content-invalid" });
   return Math.min(count, max);
 }

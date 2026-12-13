@@ -6,7 +6,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const fixture = vi.hoisted(() => ({
   appState: "active",
   appStateListeners: new Set<() => void>(),
+  widgetInstalled: true,
+  widgetListeners: new Set<() => void>(),
   refreshed: [] as string[],
+}));
+
+vi.mock("./subscriptionUsageWidgetPresence", () => ({
+  subscriptionUsageWidgetPresence: {
+    getSnapshot: () => fixture.widgetInstalled,
+    subscribe: (listener: () => void) => {
+      fixture.widgetListeners.add(listener);
+      return () => fixture.widgetListeners.delete(listener);
+    },
+    refresh: () => Promise.resolve(fixture.widgetInstalled),
+  },
 }));
 
 vi.mock("react-native", () => ({
@@ -93,8 +106,9 @@ const syncing = EnvironmentId.make("env-syncing");
 const failed = EnvironmentId.make("env-failed");
 
 describe("installSubscriptionUsageRefresh", () => {
-  it("refreshes connected environments once the catalog is ready and the app is active", () => {
+  it("refreshes connected environments once the catalog is ready and the app is active", async () => {
     fixture.appState = "background";
+    fixture.widgetInstalled = true;
     fixture.refreshed = [];
     registry.set(catalogAtom, { isReady: false });
     registry.set(
@@ -116,6 +130,7 @@ describe("installSubscriptionUsageRefresh", () => {
 
     fixture.appState = "active";
     for (const listener of fixture.appStateListeners) listener();
+    await Promise.resolve();
     expect(fixture.refreshed).toEqual([connected, failed]);
 
     registry.set(shellAtom(syncing), { status: "live", error: Option.none() });
@@ -123,5 +138,30 @@ describe("installSubscriptionUsageRefresh", () => {
 
     dispose();
     expect(fixture.appStateListeners.size).toBe(0);
+    expect(fixture.widgetListeners.size).toBe(0);
+  });
+
+  it("[control:sync-fix-48507] skips quota refreshes when no SubscriptionUsage widget is installed", async () => {
+    fixture.appState = "active";
+    fixture.widgetInstalled = false;
+    fixture.refreshed = [];
+    registry.set(catalogAtom, { isReady: true });
+    registry.set(presentationsAtom, new Map([[connected, { connection: { phase: "connected" } }]]));
+    registry.set(shellAtom(connected), { status: "live", error: Option.none() });
+
+    const dispose = installSubscriptionUsageRefresh();
+    await Promise.resolve();
+    expect(fixture.refreshed).toEqual([]);
+
+    fixture.appState = "background";
+    for (const listener of fixture.appStateListeners) listener();
+    fixture.appState = "active";
+    for (const listener of fixture.appStateListeners) listener();
+    await Promise.resolve();
+    expect(fixture.refreshed).toEqual([]);
+
+    dispose();
+    expect(fixture.appStateListeners.size).toBe(0);
+    expect(fixture.widgetListeners.size).toBe(0);
   });
 });

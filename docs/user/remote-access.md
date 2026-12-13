@@ -33,6 +33,18 @@ By default, any device signed into your CoCode Connect account can connect. Turn
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
 
+### Keep a route working during a Connect outage
+
+While connected through CoCode Connect, open **Settings → Environments → Routes** for the machine.
+Choose **Pair directly** beside a LAN or Tailscale address that CoCode found.
+The host must support direct pairing and allow this device to pair.
+
+The direct session keeps working if Connect goes offline or you revoke the Connect device.
+To end direct access, revoke the separate client session on the host under **Settings → Sharing & access**.
+To forget the route on this device, remove it under **Routes**.
+Signing out of Connect or switching accounts also removes these routes from this device.
+Routes you paired manually stay in place.
+
 ### Rename a machine
 
 In **Settings → Environments**, open the machine's menu and select **Rename**. The server shares the new name with every connected device. On the host, use `cocode environment name "Build server"` or `cocode environment name --reset`.
@@ -59,6 +71,10 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - Provider CLIs must be on a non-interactive login shell's `PATH` (check with `ssh user@example.com 'sh -lc "command -v claude codex"'`).
 - For 2FA/Duo hosts on macOS/Linux, enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
 - Revoke unused SSH sessions in **Settings → Sharing & access** or `cocode auth session revoke <id>`.
+
+If CoCode started the host server over SSH, finish your work before you open the desktop app on the host.
+The app stops that server and interrupts its work. The SSH environment reconnects to the app.
+If the server runs a newer version, the app leaves it running and shows how to stop it.
 
 ## Browser on a remote environment
 
@@ -100,9 +116,25 @@ Open a delegated task or thread link on a linked machine to follow it live (read
 
 Open the thread menu and choose **Continue on another machine**. Pick a linked machine with write access. Choose its project if prompted. Stop any running work before moving from the menu. An agent can also ask you to move its own thread after the current turn ends.
 
-The move requires a Git project with at least one commit. The destination receives the recent conversation and a checkout with the branch tip and uncommitted work. Ignored files stay on the source machine. The source thread remains available for reading. A thread that arrives over a limited link keeps that link's limits until someone with access to manage the destination adopts it.
+The move requires a Git project with at least one commit. Resolve merge conflicts first. Commit or stash changes in other repositories that the project or task tracks.
+
+The destination receives the recent conversation and a new worktree with your staged and unstaged changes. Ignored files stay on the source machine unless Git tracks them. The source thread remains available for reading.
+
+If another worktree at the destination uses the branch, CoCode leaves that worktree and its branch unchanged. The new worktree starts at the thread’s commit with a detached `HEAD`. If no worktree uses the branch and it has commits the thread lacks, CoCode refuses the move.
+
+A thread that arrives over a limited link keeps that link's limits until someone with access to manage the destination adopts it.
 
 The destination follows its project setting for Git submodules. Commit and push changes inside a submodule before moving. Enable submodules on the destination if the move changes a submodule commit in the parent repository.
+
+Update CoCode on both machines before you move Git LFS files or subagent branches. Commit new or changed LFS files. Push those commits. Stage any renames, copies or deletions of LFS files. CoCode cannot move LFS files inside submodules.
+
+LFS files arrive as pointers. To download the contents, install Git LFS on the destination. Make sure you trust the LFS endpoint before you download anything. A moved `.lfsconfig` file can name an endpoint that you do not trust.
+
+Let subagents finish or stop them before the move. Their threads stay on the source machine. The conversation includes their tasks and latest reports, including those from nested subagents. CoCode shortens older reports when space runs out.
+
+For a separate checkout with only pushed work, the report gives the remote commit. Find unpushed work with `git branch --list 'cocode/moved/*'`. The last commit preserves the edits. If the staged version differed, the previous commit preserves it. CoCode carries these branches on later moves. Read the report for work that stayed behind, such as unpushed LFS content or branches beyond the 50 MB bundle limit.
+
+Scheduled tasks for the thread stay on the source machine. CoCode turns them off the next time they try to send to the moved thread. Create the tasks again on the destination machine.
 
 ## Manage or revoke access
 

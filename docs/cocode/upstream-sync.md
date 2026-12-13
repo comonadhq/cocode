@@ -20,3 +20,7 @@ The mirror workflow fetches the scripts and rules from `comonadhq/cocode@main`, 
 ## Selective upstream imports
 
 Maintainers import selected upstream changes from `comonadhq/cocode-upstream` rather than merging upstream wholesale. Every import records the raw upstream commit range, builds a renamed merge baseline when synthetic ancestry differs, and preserves CoCode's fork contracts ([ADR 0004](../adr/0004-upstream-integration-preserves-fork-contracts.md)).
+
+Use the [sync-upstream skill](../../.agents/skills/sync-upstream/SKILL.md) for the audit, selection and release checks.
+Keep the reviewed stable endpoint, later exceptions and deferred work in the private maintainer record.
+A successful mirror refresh only establishes source availability.

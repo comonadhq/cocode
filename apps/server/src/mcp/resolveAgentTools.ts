@@ -10,7 +10,11 @@ import {
   type ServerSettings,
   type ThreadToolOverrides,
 } from "@cocode/contracts";
-import { applyThreadToolOverrides, isSkillDisabled } from "@cocode/shared/agentTools";
+import {
+  applyThreadToolOverrides,
+  disabledAgentMcpServers,
+  isSkillDisabled,
+} from "@cocode/shared/agentTools";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@cocode/provider-core/server/mcpSession";
@@ -33,19 +37,25 @@ export function resolveAgentTools(
     .filter(([, server]) => server.enabled)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  return agentTools(servers, effective.disabledSkills);
+  return agentTools(servers, effective.disabledSkills, disabledAgentMcpServers(settings));
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  disabledAgentMcpServers: ReadonlyArray<string> = [],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
+  const tools = {
+    servers,
+    disabledSkills,
+    ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
+  };
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0
+    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
       ? ""
-      : JSON.stringify({ servers, disabledSkills });
-  return { servers, disabledSkills, fingerprint };
+      : JSON.stringify(tools);
+  return { ...tools, fingerprint };
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>

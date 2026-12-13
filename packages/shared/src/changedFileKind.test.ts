@@ -4,6 +4,22 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
+    ["api/v1/zz_generated.deepcopy.go", "generated"],
+    ["api/zz_generated.notes.ts", "code"],
+    ["Sources/Proto/user.pb.swift", "generated"],
+    ["Sources/Proto/user.grpc.swift", "generated"],
+    ["lib/src/user.pbgrpc.dart", "generated"],
+    ["api/user.pb.gw.go", "generated"],
+    ["Sources/App/GrpcClient.swift", "code"],
+    ["lib/models/user.freezed.dart", "generated"],
+    ["proto/user_pb2_grpc.pyi", "generated"],
+    ["src/types.pyi", "code"],
+    ["App.xcworkspace/xcshareddata/swiftpm/Package.resolved", "generated"],
+    ["gen/user_pb.d.ts", "generated"],
+    [".terraform.lock.hcl", "generated"],
+    ["pdm.lock", "generated"],
+    ["polls/Tests.py", "tests"],
+    ["polls/contests.py", "code"],
     ["src/contest.py", "code"],
     ["test/fixtures/pr.json", "mocks"],
     ["src/MockTransport.ts", "mocks"],
@@ -36,7 +52,7 @@ describe("classifyChangedFile", () => {
     ["src/latest_tests_helper.rs", "code"],
     ["README.md", "docs"],
     ["tests/README.md", "tests"],
-  ] as const)("%s is %s", (path, kind) => {
+  ] as const)("[control:sync-diff-kind-50860] %s is %s", (path, kind) => {
     expect(classifyChangedFile(path)).toBe(kind);
   });
 });

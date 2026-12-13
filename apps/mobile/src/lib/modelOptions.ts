@@ -22,10 +22,12 @@ import {
   getProviderOptionDescriptors,
 } from "@cocode/shared/model";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
+import { resolveUnstartedThreadModelSelection } from "@cocode/client-runtime/state/unstarted-thread-model";
 import { resolveProvidersForCwd } from "@cocode/client-runtime/providerSkills";
 
 export type ModelOption = {
   readonly key: string;
+  readonly slug: string;
   readonly label: string;
   readonly shortName?: string;
   readonly subtitle: string;
@@ -173,6 +175,16 @@ export function serverConfigForCwd<C extends CoCodeServerConfig | null | undefin
   return providers === config.providers ? config : { ...config, providers };
 }
 
+function findSelectedModel(
+  provider: CoCodeServerConfig["providers"][number] | undefined,
+  model: string,
+) {
+  return (
+    provider?.models.find((candidate) => candidate.slug === model) ??
+    provider?.models.find((candidate) => candidate.aliases?.includes(model))
+  );
+}
+
 /** Require explicit projectId or null so omissions cannot bypass project provider disablement. */
 export function isModelSelectionUnavailable(
   config: CoCodeServerConfig | null | undefined,
@@ -199,7 +211,7 @@ export function isModelSelectionUnavailable(
       !provider.installed ||
       provider.auth.status === "unauthenticated" ||
       provider.availability === "unavailable" ||
-      !provider.models.some((model) => model.slug === selection.model))
+      !findSelectedModel(provider, selection.model))
   );
 }
 
@@ -287,6 +299,33 @@ export function resolveNewTaskModelSelection(input: {
     input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
     input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
     null
+  );
+}
+
+export function resolveThreadModelSelection(
+  config: CoCodeServerConfig | null | undefined,
+  thread: Parameters<typeof resolveUnstartedThreadModelSelection>[0] & {
+    readonly projectId: ProjectId;
+  },
+): ModelSelection {
+  if (!config) return thread.modelSelection;
+  return resolveUnstartedThreadModelSelection(thread, config.providers, () =>
+    resolveNewTaskModelSelection({
+      draftSelection: null,
+      projectDefaultSelection: null,
+      stickySelection: null,
+      modelOptions: buildModelOptions(
+        {
+          ...config,
+          providers: config.providers.filter(
+            (provider) => provider.enabled && provider.status !== "disabled",
+          ),
+        },
+        null,
+        undefined,
+        thread.projectId,
+      ),
+    }),
   );
 }
 
@@ -399,6 +438,7 @@ export function buildModelOptions(
       const shortName = resolveModelShortName(model, provider.driver);
       options.set(key, {
         key,
+        slug: model.slug,
         label: model.name,
         ...(shortName ? { shortName } : {}),
         subtitle: model.subProvider ?? "",
@@ -430,16 +470,14 @@ export function buildModelOptions(
 
   if (
     fallbackModelSelection &&
-    (providerInstanceId === undefined ||
-      fallbackModelSelection.instanceId === providerInstanceId) &&
-    (!config?.settings?.providerModelPreferences?.[
-      fallbackModelSelection.instanceId
-    ]?.hiddenModels.includes(fallbackModelSelection.model) ||
-      config?.providers
-        .find((provider) => provider.instanceId === fallbackModelSelection.instanceId)
-        ?.models.find((model) => model.slug === fallbackModelSelection.model)?.isCustom)
+    (providerInstanceId === undefined || fallbackModelSelection.instanceId === providerInstanceId)
   ) {
-    const key = `${fallbackModelSelection.instanceId}:${fallbackModelSelection.model}`;
+    const provider = config?.providers.find(
+      (candidate) => candidate.instanceId === fallbackModelSelection.instanceId,
+    );
+    const model = findSelectedModel(provider, fallbackModelSelection.model);
+    const slug = model?.slug ?? fallbackModelSelection.model;
+    const key = `${fallbackModelSelection.instanceId}:${slug}`;
     const existing = options.get(key);
     if (existing) {
       options.set(key, {
@@ -449,14 +487,13 @@ export function buildModelOptions(
             ? fallbackModelSelection
             : normalizeSelectionOptions(fallbackModelSelection, existing.capabilities),
       });
-    } else {
-      const provider = config?.providers.find(
-        (candidate) => candidate.instanceId === fallbackModelSelection.instanceId,
-      );
+    } else if (
+      model?.isCustom ||
+      !config?.settings?.providerModelPreferences?.[
+        fallbackModelSelection.instanceId
+      ]?.hiddenModels.includes(slug)
+    ) {
       const instanceConfig = config?.settings?.providerInstances[fallbackModelSelection.instanceId];
-      const model = provider?.models.find(
-        (candidate) => candidate.slug === fallbackModelSelection.model,
-      );
       const providerDriver =
         provider?.driver ?? instanceConfig?.driver ?? fallbackModelSelection.instanceId;
       const providerLabel = providerDisplayLabel({
@@ -469,6 +506,7 @@ export function buildModelOptions(
         : undefined;
       options.set(key, {
         key,
+        slug,
         label: model?.name ?? fallbackModelSelection.model,
         ...(shortName ? { shortName } : {}),
         subtitle: model?.subProvider ?? "",
@@ -480,7 +518,7 @@ export function buildModelOptions(
         isLegacy: model?.isLegacy === true,
         ...(isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||
         (provider !== undefined && !isProviderEnabledForProject(config, provider, projectId)) ||
-        provider?.updateRequiredModels?.some((gated) => gated.slug === fallbackModelSelection.model)
+        provider?.updateRequiredModels?.some((gated) => gated.slug === slug)
           ? { isUnavailable: true }
           : {}),
         capabilities: model?.capabilities ?? null,

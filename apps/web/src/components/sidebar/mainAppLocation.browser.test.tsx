@@ -10,6 +10,7 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  isSidebarUtilityPage,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -53,6 +54,15 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
+  it("[control:sync-fix-53497] closes Usage loaded with a trailing slash", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/usage/" });
+    const router = requirePresent(screen.router);
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    expect(router.state.location.pathname).toBe("/usage/");
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
   it("closes Usage without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;
@@ -87,6 +97,21 @@ describe("main app return location", () => {
       closingUsage: THREAD_PATH,
       sidebarBack: THREAD_PATH,
     });
+  });
+
+  it("[control:sync-fix-53545] returns from a utility route with a trailing slash to the original thread", async () => {
+    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+    const router = requirePresent(screen.router);
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    for (const path of ["/workflows/", "/pull-requests/", "/issues/"]) {
+      expect(isSidebarUtilityPage(path), path).toBe(true);
+    }
+    expect(isSidebarUtilityPage("/workflows/detail")).toBe(false);
+    await settled(router, router.navigate({ href: "/workflows/" }));
+    await settled(router, router.navigate({ href: "/pull-requests" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/pull-requests"));
+    expect(router.state.location.pathname).toBe(THREAD_PATH);
   });
 
   it("leaves no stop on Settings for history back after it closes", async () => {

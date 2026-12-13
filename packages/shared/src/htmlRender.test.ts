@@ -52,6 +52,18 @@ describe("injectHtmlRenderBootstrap", () => {
     expect(injected.match(/name="viewport"/g)).toHaveLength(1);
     expect(injected.endsWith("<p>hi</p>")).toBe(true);
   });
+
+  it.each(["<!-->", "<!--->", "<!-- x --!>"])(
+    "[control:sync-text-50936] finds the head and viewport after the comment %s",
+    (comment) => {
+      const html = `${comment}<html><head><meta name="viewport" content="width=1"></head><body><!-- --></body></html>`;
+      const injected = injectHtmlRenderBootstrap(html);
+      expect(injected.indexOf('<meta charset="utf-8">')).toBe(
+        html.indexOf("<head>") + "<head>".length,
+      );
+      expect(injected.match(/name="viewport"/g)).toHaveLength(1);
+    },
+  );
 });
 
 describe("readHtmlRenderLinkRequest", () => {
@@ -87,7 +99,7 @@ describe("readHtmlRenderLinkRequest", () => {
 });
 
 describe("readHtmlRenderImageRequest", () => {
-  it("accepts http(s) and inline image URLs in an open-image notification", () => {
+  it("[control:sync-text-52737] accepts http(s) and inline image URLs in an open-image notification", () => {
     const image = (params: unknown) => ({
       jsonrpc: "2.0",
       method: "cocode/notifications/open-image",
@@ -105,9 +117,33 @@ describe("readHtmlRenderImageRequest", () => {
     );
     expect(boundaryImage?.images[0]?.name.isWellFormed()).toBe(true);
     expect(boundaryImage?.images[0]?.name).toBe("a".repeat(199));
+    const modifiedEmoji = readHtmlRenderImageRequest(
+      image({ src: "https://example.com/a.png", name: "a".repeat(197) + "👍🏽" }),
+    );
+    expect(modifiedEmoji?.images[0]?.name).toBe("a".repeat(197));
     expect(readHtmlRenderImageRequest(image({ src: "javascript:alert(1)" }))).toBeUndefined();
     expect(readHtmlRenderImageRequest(image({ src: "data:text/html,<p>" }))).toBeUndefined();
     expect(readHtmlRenderImageRequest(image({ src: "blob:null/1" }))).toBeUndefined();
+  });
+
+  it("[control:sync-fix-51432] opens an image the page rendered from an octet-stream data URL", () => {
+    const src = "data:application/octet-stream;base64,/9j/4AAQSkZJRg==";
+    expect(
+      readHtmlRenderImageRequest({
+        jsonrpc: "2.0",
+        method: "cocode/notifications/open-image",
+        params: { src, name: "Photo", images: [{ src, name: "Photo" }], index: 0 },
+      }),
+    ).toEqual({ images: [{ src, name: "Photo" }], index: 0 });
+    for (const generic of ["data:binary/octet-stream;base64,AA", "data:;base64,AA"]) {
+      expect(
+        readHtmlRenderImageRequest({
+          jsonrpc: "2.0",
+          method: "cocode/notifications/open-image",
+          params: { src: generic },
+        }),
+      ).toEqual({ images: [{ src: generic, name: "Image" }], index: 0 });
+    }
   });
 });
 

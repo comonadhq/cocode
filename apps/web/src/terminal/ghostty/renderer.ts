@@ -46,7 +46,7 @@ const POWERLINE_SHAPES: ReadonlyMap<string, PowerlineShape> = new Map([
   ["\ue0bf", { kind: "stroke", points: [[0, 0], [1, 1]] }],
 ]);
 
-function cssColor(color: GhosttyColor): string {
+export function cssColor(color: GhosttyColor): string {
   return `rgb(${color.r}, ${color.g}, ${color.b})`;
 }
 
@@ -191,12 +191,16 @@ function fillCellDecorations(
   top: number,
   width: number,
   metrics: GhosttyCellMetrics,
+  underlineColor?: GhosttyColor,
 ): void {
-  if (underline) context.fillRect(left, top + metrics.height - 2, width, 1);
   if (cell.strikethrough) {
     context.fillRect(left, top + Math.floor(metrics.height * 0.55), width, 1);
   }
   if (cell.overline) context.fillRect(left, top + 1, width, 1);
+  if (underline) {
+    if (underlineColor) context.fillStyle = cssColor(underlineColor);
+    context.fillRect(left, top + metrics.height - 2, width, 1);
+  }
 }
 
 function fontForCell(cell: GhosttyCell, fontSize: number, fontFamily: string): string {
@@ -265,6 +269,12 @@ export function renderGhosttySnapshot(options: {
   const focused = options.focused ?? true;
   const selectionBackground = options.selectionBackground ?? DEFAULT_SELECTION_BACKGROUND;
   const hoveredLinkRange = options.hoveredLinkRange ?? null;
+  const inHoveredLink = (row: number, column: number) =>
+    hoveredLinkRange !== null &&
+    row >= hoveredLinkRange.start.y &&
+    row <= hoveredLinkRange.end.y &&
+    (row > hoveredLinkRange.start.y || column >= hoveredLinkRange.start.x) &&
+    (row < hoveredLinkRange.end.y || column <= hoveredLinkRange.end.x);
   const originY = options.originY ?? padding;
   const transform = context.getTransform();
   const rowTop = (row: number) =>
@@ -394,12 +404,7 @@ export function renderGhosttySnapshot(options: {
     for (let column = 0; column < row.cells.length; column += 1) {
       const cell = row.cells[column];
       if (!cell || cell.invisible) continue;
-      const hoveredLink =
-        hoveredLinkRange !== null &&
-        rowIndex >= hoveredLinkRange.start.y &&
-        rowIndex <= hoveredLinkRange.end.y &&
-        (rowIndex > hoveredLinkRange.start.y || column >= hoveredLinkRange.start.x) &&
-        (rowIndex < hoveredLinkRange.end.y || column <= hoveredLinkRange.end.x);
+      const hoveredLink = inHoveredLink(rowIndex, column);
       if (!cell.underline && !cell.strikethrough && !cell.overline && !hoveredLink) continue;
       context.fillStyle = cssColor(cell.foreground);
       const left = padding + column * metrics.width;
@@ -411,6 +416,7 @@ export function renderGhosttySnapshot(options: {
         top,
         metrics.width,
         metrics,
+        cell.underlineColor,
       );
     }
   }
@@ -450,17 +456,23 @@ export function renderGhosttySnapshot(options: {
         } else {
           context.font = fontForCell(cell, fontSize, fontFamily);
           context.textAlign = wide ? "center" : "start";
+          context.save();
+          context.beginPath();
+          context.rect(left, top, width, height);
+          context.clip();
           context.fillText(
             cell.text,
             wide ? left + metrics.width : left,
             top + metrics.baseline,
             width,
           );
+          context.restore();
           context.textAlign = "start";
         }
       }
       if (cell && !cell.invisible) {
-        fillCellDecorations(context, cell, cell.underline, left, top, width, metrics);
+        const underline = cell.underline || inHoveredLink(snapshot.cursorY, snapshot.cursorX);
+        fillCellDecorations(context, cell, underline, left, top, width, metrics);
       }
     }
   }

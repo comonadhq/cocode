@@ -26,6 +26,7 @@ import { environmentSession } from "../state/session";
 import { environmentThreadShells } from "../state/threads";
 import { workspaceConnections } from "../state/workspace";
 import { downloadAttachmentForPreview } from "./attachmentDownload";
+import { notifyClipboardWriteStart } from "./clipboardWriteObserver";
 import {
   persistComposerAttachmentFile,
   removePersistedComposerAttachmentFile,
@@ -58,6 +59,7 @@ export function writeComposerContextClipboard(
   text: string,
   fragment: ComposerContextClipboardFragment,
 ): Promise<void> {
+  notifyClipboardWriteStart();
   const encoded = encodeComposerContextFragment(fragment);
   if (!encoded)
     return Promise.reject(
@@ -74,6 +76,7 @@ export async function importComposerContextClipboard(
   destinationEnvironmentId?: EnvironmentId,
   /** The machines the destination links to, whose threads its agent can read too. */
   linkedEnvironments: ReadonlyMap<EnvironmentId, string> = new Map(),
+  cutImageIds: ReadonlyMap<string, string> = new Map(),
 ) {
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
@@ -128,6 +131,13 @@ export async function importComposerContextClipboard(
       if (!("attachmentId" in record)) {
         records.push(record);
         continue;
+      }
+      if (record.kind === "image" && fragment.source.environmentId === destinationEnvironmentId) {
+        const retainedId = cutImageIds.get(record.attachmentId);
+        if (retainedId !== undefined) {
+          records.push({ ...record, attachmentId: retainedId });
+          continue;
+        }
       }
       try {
         if (existingCount + attachments.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS)

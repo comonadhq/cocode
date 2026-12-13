@@ -39,6 +39,38 @@ export function keepIdleConnections<T extends NodeHttp.Server>(server: T): T {
   return server;
 }
 
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
+const longUploadSockets = new WeakSet<object>();
+
+// A clientError listener disables Node's default error handling for every socket.
+export function exemptLongUploadsFromRequestTimeout<T extends NodeHttp.Server>(server: T): T {
+  const emit = server.emit.bind(server);
+  server.emit = (event: string, ...args: unknown[]) => {
+    const [error, socket] = args;
+    return event === "clientError" &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ERR_HTTP_REQUEST_TIMEOUT" &&
+      typeof socket === "object" &&
+      socket !== null &&
+      longUploadSockets.has(socket)
+      ? true
+      : emit(event, ...args);
+  };
+  return server;
+}
+
+export function allowLongUpload(request: {
+  readonly socket: NodeStream.Duplex;
+  setTimeout(msecs: number): unknown;
+  once(event: "close", listener: () => void): unknown;
+}): void {
+  const { socket } = request;
+  longUploadSockets.add(socket);
+  request.setTimeout(UPLOAD_STALL_TIMEOUT_MS);
+  request.once("close", () => longUploadSockets.delete(socket));
+}
+
 /**
  * NodeHttpServer listens before serve() attaches its handlers, so requests in
  * between would hang. Its own pre-listen fallback stays silent while any other

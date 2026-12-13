@@ -4,6 +4,7 @@ import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { HtmlToolkit } from "./toolkits/html/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
@@ -104,5 +105,54 @@ it("advertises target.options and modelSelection.options as an object map, not a
     expect(options, tool.name).toMatchObject({ type: "object" });
     expect(options, tool.name).not.toHaveProperty("anyOf");
     expect(options, tool.name).not.toHaveProperty("items");
+  }
+});
+
+it("[control:sync-fix-52734] advertises the complete document requirement for both HTML file inputs", () => {
+  for (const tool of [HtmlToolkit.tools.html_preview, HtmlToolkit.tools.html_render]) {
+    expect(advertisedOptions(tool, ["path"])).toMatchObject({
+      type: "string",
+      description: expect.stringContaining("full HTML document"),
+    });
+    expect(advertisedOptions(tool, ["html"])).toMatchObject({
+      type: "string",
+      minLength: 1,
+      maxLength: 512_000,
+    });
+  }
+});
+
+it("[control:sync-fix-52562] advertises instanceId as a required string wherever an agent picks a model", () => {
+  for (const [tool, key] of [
+    [ProjectToolkit.tools.cocode_thread_launch, "modelSelection"],
+    [ThreadToolkit.tools.cocode_thread_configure, "modelSelection"],
+    [ProjectToolkit.tools.cocode_project_create, "defaultModelSelection"],
+    [ProjectToolkit.tools.cocode_project_update, "defaultModelSelection"],
+  ] as const) {
+    const selection = advertisedOptions(tool, [key]);
+    const shape =
+      typeof selection === "object" &&
+      selection !== null &&
+      "anyOf" in selection &&
+      Array.isArray(selection.anyOf)
+        ? selection.anyOf.find(
+            (part: unknown) => typeof part === "object" && part !== null && "properties" in part,
+          )
+        : selection;
+    expect(shape, tool.name).toMatchObject({
+      properties: { instanceId: { type: "string" }, model: { type: "string" } },
+      required: ["instanceId", "model"],
+    });
+    expect(shape, tool.name).not.toHaveProperty("properties.provider");
+
+    const fields: Record<string, Schema.Codec<unknown, unknown>> = tool.parametersSchema.fields;
+    const field = fields[key];
+    if (!field) throw new Error("Missing model selection");
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(field));
+    expect(() => decode({ model: "test" })).toThrow();
+    expect(decode({ provider: "codex", model: "gpt-6-astra" }), tool.name).toEqual({
+      instanceId: "codex",
+      model: "gpt-6-astra",
+    });
   }
 });

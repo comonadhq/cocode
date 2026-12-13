@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ClientMetrics,
+  isCompleteScroll,
   compareClientMetrics,
   soakLeaks,
   summaryTable,
@@ -71,6 +72,14 @@ const withRenders = (commit: string, counts: ReadonlyArray<ReadonlyArray<number>
   });
 
 describe("report math", () => {
+  it("[control:sync-fix-50489-scroll] rejects incomplete scrolls and excess travel outside the layout tolerance", () => {
+    expect(
+      [4_800, 5_975, 5_976, 6_000, 6_024, 6_025].map((distance) =>
+        isCompleteScroll(distance, 6_000),
+      ),
+    ).toEqual([false, false, true, true, true, false]);
+  });
+
   it("calls a change worse only past the threshold and the floor", () => {
     const before = file("a", [
       [100, 102, 98],

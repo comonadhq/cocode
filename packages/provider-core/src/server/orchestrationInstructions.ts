@@ -1,8 +1,14 @@
 import type { ProviderInteractionMode } from "@cocode/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+const THEME_ROUTING =
+  "- When the user asks to restyle CoCode itself by name, call `cocode_theme_read` and then `cocode_theme_set`. Edit files when the user specifies CoCode source or a project’s styles.\n";
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const cocodeCodeOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
+export const cocodeCodeOrchestrationSections = (
+  nativeSubagents = true,
+  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+): ReadonlyArray<string> => [
   `## CoCode orchestration
 
 Ordinary coding tasks need no CoCode tools.
@@ -23,7 +29,7 @@ Ordinary coding tasks need no CoCode tools.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for CoCode's agents: \`cocode_mcp_server_update\`, never settings.json.
-- CoCode tools may load late. Try the name once before you call it absent.`,
+${themeRouting ? THEME_ROUTING : ""}- CoCode tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
@@ -80,6 +86,7 @@ export interface CoCodeAcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasCoCodeMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -95,6 +102,7 @@ export function cocodeAcpPromptWithInstructions(input: {
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasCoCodeMcp === input.state.hasCoCodeMcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -105,7 +113,7 @@ export function cocodeAcpPromptWithInstructions(input: {
       : COCODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasCoCodeMcp
       ? [
-          COCODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
+          ...(input.state.hasBrowserTools ? [COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(input.state.hasDeviceTools ? [COCODE_DEVICE_TOOL_INSTRUCTIONS] : []),
           COCODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           ...(input.state.toolExposure === "deferred-proxy"
@@ -118,10 +126,10 @@ export function cocodeAcpPromptWithInstructions(input: {
   return `<cocode_instructions>\n${instructions.join("\n\n")}\n</cocode_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
-    ? `${COCODE_ORCHESTRATION_INSTRUCTIONS}\n${COCODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : COCODE_ORCHESTRATION_INSTRUCTIONS;
+const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
+  COCODE_ORCHESTRATION_INSTRUCTIONS +
+  (hasBrowserTools ? `\n${COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
+  (hasDeviceTools ? `\n${COCODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependCoCodeOrchestrationInstructions(prompt: string, instructions: string): string {
   return `<cocode_orchestration_instructions>${instructions.trim()}</cocode_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -132,19 +140,26 @@ export function cocodeOrchestrationPrompt(input: {
   readonly prompt: string;
   readonly hasCoCodeMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly browserInstructionsDelivered: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
   if (!input.hasCoCodeMcp) return input.prompt;
   const instructions = [
-    !input.orchestrationDelivered
-      ? orchestrationInstructions(input.hasDeviceTools)
-      : input.hasDeviceTools && !input.deviceInstructionsDelivered
-        ? COCODE_DEVICE_TOOL_INSTRUCTIONS
-        : undefined,
+    ...(input.orchestrationDelivered
+      ? [
+          input.hasBrowserTools && !input.browserInstructionsDelivered
+            ? COCODE_BROWSER_TOOL_INSTRUCTIONS
+            : undefined,
+          input.hasDeviceTools && !input.deviceInstructionsDelivered
+            ? COCODE_DEVICE_TOOL_INSTRUCTIONS
+            : undefined,
+        ]
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -155,6 +170,7 @@ export function cocodeOrchestrationPrompt(input: {
 export function cocodeOrchestrationSystemPrompt(
   hasCoCodeMcp: boolean,
   hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
 ): string | undefined {
-  return hasCoCodeMcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasCoCodeMcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
 }

@@ -4,6 +4,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
+  AuthProvidersManageScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -12,6 +13,7 @@ import {
   type AuthEnvironmentScope,
   type AuthSessionState,
   type EnvironmentCloudLinkStateResult,
+  type ProviderInstallState,
   type ServerProvider,
 } from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -40,6 +42,8 @@ const state = vi.hoisted(() => {
     createProject: vi.fn(),
     importThreads: vi.fn(),
     refreshProviders: vi.fn(),
+    startInstall: vi.fn(),
+    cancelInstall: vi.fn(),
     mutateProviderInstance: vi.fn(),
     completeOnboarding: vi.fn(),
     onDone: vi.fn(),
@@ -171,6 +175,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { terminalEnvironment } from "../../state/terminal";
 import { WelcomePage } from "./WelcomePage";
 
@@ -335,6 +340,8 @@ function setup() {
   state.importThreads
     .mockReset()
     .mockResolvedValue(AsyncResult.success({ importedCount: 1, skippedCount: 0 }));
+  state.startInstall.mockReset();
+  state.cancelInstall.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.completeOnboarding.mockReset().mockResolvedValue(undefined);
@@ -360,6 +367,10 @@ function setup() {
         return state.refreshProviders;
       case "mutateProviderInstance":
         return state.mutateProviderInstance;
+      case serverEnvironment.startProviderInstall:
+        return state.startInstall;
+      case serverEnvironment.cancelProviderInstall:
+        return state.cancelInstall;
       case terminalEnvironment.open:
         return state.openTerminal;
       case terminalEnvironment.write:
@@ -381,7 +392,8 @@ function setup() {
 
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+  appAtomRegistry.set(requirePresent(state.config), {
+    environment: { platform: { os: "darwin" } },
     settings: { providerInstances: {} },
   });
   await using _screen = await mountWelcome({ findProjects: false });
@@ -402,6 +414,23 @@ it("reads no agent history until Find my projects is pressed, which can also all
     },
   });
   await vi.waitFor(() => button("Import 2 projects and start"));
+});
+
+it("[control:sync-welcome-52364] keeps new projects unselected after Select none until the user opts in", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  await click("Review all 2");
+  await click("Select none");
+  await act(async () => {
+    appAtomRegistry.set(candidatesAtom(), [
+      candidate("/projects/first"),
+      candidate("/projects/second"),
+      candidate("/projects/third"),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("0 of 3 selected"));
+  await click("Select all");
+  expect(pageText()).toContain("3 of 3 selected");
 });
 
 it("completes accepted imports when permission is revoked after the final server write", async () => {
@@ -460,11 +489,69 @@ it("offers Update for a signed-in agent whose version is broken, and keeps Start
   expect(button("Import 2 projects and start").disabled).toBe(true);
 });
 
+it("[control:sync-welcome-49783-750613] cancels a late install start only after the user approved that agent", async () => {
+  using _now = setup();
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthProvidersManageScope])),
+  );
+  appAtomRegistry.set(requirePresent(state.config), {
+    cwd: "/Users/dev",
+    environment: { platform: { os: "darwin" } },
+    keybindings: [],
+    settings: { providerInstances: {}, projectSettingsOverrides: {} },
+  });
+  appAtomRegistry.set(requirePresent(state.providers), [
+    {
+      ...readyClaude,
+      installed: false,
+      status: "error",
+      auth: { status: "unknown" },
+      setup: { canInstall: true, canAuthenticate: true },
+    },
+  ]);
+  const start = Promise.withResolvers<ProviderInstallState>();
+  state.startInstall.mockReturnValueOnce(start.promise.then((value) => AsyncResult.success(value)));
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => button("Set up"));
+  await click("Set up");
+  expect(state.startInstall).not.toHaveBeenCalled();
+  await click("Install");
+  const instanceId = readyClaude.instanceId;
+  expect(state.startInstall.mock.calls).toEqual([
+    [{ environmentId: primaryId, input: { instanceId } }],
+  ]);
+  await click("Cancel");
+  expect(state.cancelInstall).not.toHaveBeenCalled();
+  await act(async () =>
+    start.resolve({
+      driver: readyClaude.driver,
+      phase: "downloading",
+      operationId: "late",
+      downloadedBytes: 0,
+      totalBytes: null,
+      version: null,
+      installedVersion: null,
+      canRemove: false,
+      message: null,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(state.cancelInstall.mock.calls).toEqual([
+      [{ environmentId: primaryId, input: { instanceId, operationId: "late" } }],
+    ]),
+  );
+  expect(state.openTerminal).not.toHaveBeenCalled();
+  expect(state.onDone).not.toHaveBeenCalled();
+});
+
 it("checks an agent again once its install command finishes in the setup terminal", async () => {
   using _now = setup();
   appAtomRegistry.set(
     sessionAtom(primaryId),
-    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
+    AsyncResult.success(
+      session([AuthOrchestrationOperateScope, AuthTerminalOperateScope, AuthProvidersManageScope]),
+    ),
   );
   appAtomRegistry.set(requirePresent(state.config), {
     cwd: "/Users/dev",
@@ -476,8 +563,10 @@ it("checks an agent again once its install command finishes in the setup termina
     { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
   ]);
   await using _screen = await mountWelcome();
-  await vi.waitFor(() => button("Install"));
-  await click("Install");
+  await vi.waitFor(() => button("Set up"));
+  await click("Set up");
+  expect(state.writeTerminal).not.toHaveBeenCalled();
+  await click("Open terminal");
   await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
   const { terminalId } = requirePresent(state.openTerminal.mock.calls[0])[0].input;
   const runningTerminalIds = requirePresent(state.runningTerminalIds);

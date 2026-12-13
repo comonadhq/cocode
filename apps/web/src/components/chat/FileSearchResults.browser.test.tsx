@@ -32,4 +32,50 @@ describe("FileSearchResults", () => {
       "export const second",
     ]);
   });
+  it("[control:sync-fix-52936] highlights every case of the pattern once a line shows the search ignored case", async () => {
+    await using screen = await render(
+      <FileSearchResults
+        pattern="todo"
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 3, preview: "// TODO: rename the todo list" },
+          { fileName: "src/b.ts", line: 7, preview: "// Todo: drop this" },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["TODO", "todo", "Todo"]);
+    await screen.rerender(
+      <FileSearchResults
+        pattern="todo"
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 3, preview: "TODO todo" },
+          { fileName: "src/b.ts", preview: "TODO" },
+          { fileName: "src/c.ts", line: 5, preview: "TODO".repeat(251) },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["todo"]);
+  });
+  it("[control:sync-fix-53242] highlights the way ripgrep reads Unicode in the pattern", async () => {
+    await using screen = await render(
+      <FileSearchResults
+        pattern={"[🚀✨]|\\p{Emoji_Presentation}"}
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 2, preview: 'label: "🚀 Launch"' },
+          { fileName: "src/b.ts", line: 5, preview: 'done: "🎉"' },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["🚀", "🎉"]);
+    await screen.rerender(
+      <FileSearchResults
+        pattern={"\\-"}
+        workspaceRoot={undefined}
+        results={[{ fileName: "src/a.ts", line: 1, preview: "a-b" }]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["-"]);
+  });
 });

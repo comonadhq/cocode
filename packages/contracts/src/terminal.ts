@@ -252,6 +252,9 @@ export const TerminalObserveInput = Schema.Struct({
   // The viewer can skip a discarded prefix using the snapshot's parser state.
   supportsSnapshotSequenceState: Schema.optional(Schema.Boolean),
   maxHistoryBytes: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  supportsIncrementalHistory: Schema.optional(Schema.Boolean),
+  afterSequence: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  sessionGeneration: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(128))),
 });
 export type TerminalObserveInput = Schema.Codec.Encoded<typeof TerminalObserveInput>;
 
@@ -353,6 +356,8 @@ export const TerminalSessionSnapshot = Schema.Struct({
   label: Schema.String.check(Schema.isMaxLength(128)),
   updatedAt: Schema.String,
   sequence: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  sessionGeneration: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(128))),
+  incremental: Schema.optional(Schema.Boolean),
   // The PTY grid every renderer of this terminal should draw; absent from older servers.
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),

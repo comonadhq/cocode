@@ -206,7 +206,9 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
         expect((yield* instance.snapshot.getSnapshot).usageLimits).toEqual(latest.usageLimits);
         expect((yield* instance.snapshot.getSnapshot).auth.label).toBe("tier-2");
         const callsBeforeUsageRefresh = spawn.mock.calls.length;
-        yield* instance.snapshot.refreshUsage!;
+        const refreshUsage = instance.snapshot.refreshUsage;
+        if (!refreshUsage) return yield* Effect.die("Missing Muse usage refresh");
+        yield* refreshUsage("manual");
         expect(spawn.mock.calls.length).toBe(callsBeforeUsageRefresh);
         const refreshed = yield* instance.snapshot.refresh;
         expect(refreshed.usageLimits).toEqual(latest.usageLimits);

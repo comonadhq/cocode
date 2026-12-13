@@ -1,3 +1,6 @@
+import { toastManager } from "../ui/toast";
+import { resolveDiffReviewAnchor } from "~/reviewCommentContext";
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -8,12 +11,15 @@ import {
   type PullRequestDiffResult,
   type PullRequestFileViewedState,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+
+vi.mock(import("~/reviewCommentContext"), { spy: true });
 
 const diffFixtures = await vi.hoisted(async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
@@ -79,17 +85,18 @@ const diffFixtures = await vi.hoisted(async () => {
     onlyTestFilesDiffAtom: Atom.make(
       AsyncResult.success({ ...firstPage, patch: filePatch("a.test.ts") }),
     ),
-    testFileDiffAtom: Atom.make(() =>
-      AsyncResult.success({
-        patch:
-          filePatch("early-0.ts") +
-          filePatch("early-1.test.ts", "testOnly()") +
-          filePatch("early-2.generated.ts") +
-          (mocks.refreshed ? filePatch("early-3.ts") : ""),
-        truncated: false,
-        nextCursor: null,
-      }),
-    ),
+    makeTestFileDiffAtom: (isRefreshed: () => boolean) =>
+      Atom.make(() =>
+        AsyncResult.success({
+          patch:
+            filePatch("early-0.ts") +
+            filePatch("early-1.test.ts", "testOnly()") +
+            filePatch("early-2.generated.ts") +
+            (isRefreshed() ? filePatch("early-3.ts") : ""),
+          truncated: false,
+          nextCursor: null,
+        }),
+      ),
     pagedDiffAtom,
     withheldPageAtom: Atom.make(() => AsyncResult.success(withheldPage)),
     fileAtom,
@@ -97,8 +104,7 @@ const diffFixtures = await vi.hoisted(async () => {
     noFileResultsAtom: Atom.make(() => []),
   };
 });
-const { diffAtom, whitespaceOnlyDiffAtom, onlyTestFilesDiffAtom, testFileDiffAtom, pagedDiffAtom } =
-  diffFixtures;
+const { diffAtom, whitespaceOnlyDiffAtom, onlyTestFilesDiffAtom, pagedDiffAtom } = diffFixtures;
 
 const mocks = vi.hoisted(() => {
   const requestedFiles: Array<{ readonly path: string; readonly expectedHeadSha?: string }> = [];
@@ -106,6 +112,7 @@ const mocks = vi.hoisted(() => {
     paged: false,
     shortPages: false,
     withTestFile: false,
+    testFileDiffAtom: diffFixtures.makeTestFileDiffAtom(() => false),
     onlyTestFiles: false,
     whitespaceOnly: false,
     refreshed: false,
@@ -177,7 +184,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
-        return mocks.withTestFile ? testFileDiffAtom : diffAtom;
+        return mocks.withTestFile ? mocks.testFileDiffAtom : diffAtom;
       }) as never,
       diffFiles: (_target, paths) =>
         paths.length === 0 ? diffFixtures.noFileResultsAtom : diffFixtures.fileResultsAtom,
@@ -245,6 +252,7 @@ function setup({ paged, withheld = false }: { paged: boolean; withheld?: boolean
   mocks.paged = paged;
   mocks.shortPages = false;
   mocks.withTestFile = false;
+  mocks.testFileDiffAtom = diffFixtures.makeTestFileDiffAtom(() => mocks.refreshed);
   mocks.onlyTestFiles = false;
   mocks.whitespaceOnly = false;
   mocks.refreshed = false;
@@ -264,7 +272,7 @@ const tab = (
 ) => (
   <PullRequestCodeTab
     scrollerRef={() => {}}
-    environmentId={EnvironmentId.make("environment")}
+    environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
     reference={detail}
     detail={{
       ...detail,
@@ -281,6 +289,34 @@ const tab = (
     onRevealSettled={onRevealSettled}
   />
 );
+
+it("[control:sync-fix-49862] lists the latest GitHub commit first when two timestamps match", async () => {
+  setup({ paged: false });
+  const container = document.createElement("div");
+  container.className = "h-[500px] w-[900px]";
+  const commits = ["Earlier change", "Later change"].map((messageHeadline, index) => ({
+    oid: String(index + 1).repeat(40),
+    messageHeadline,
+    committedDate: "2026-09-01T00:00:00Z",
+    changedFiles: 1,
+  }));
+  await using screen = await render(
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
+      reference={detail}
+      detail={{ ...detail, commits }}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+    />,
+    { container },
+  );
+  await screen.getByRole("button", { name: "Diff scope: All commits" }).click();
+  const items = page.getByRole("menuitemradio");
+  await expect.element(items.nth(1)).toHaveTextContent("Later change2222222");
+  await expect.element(items.nth(2)).toHaveTextContent("Earlier change1111111");
+});
 
 it("loads the selected withheld patch for the displayed review head", async () => {
   setup({ paged: false, withheld: true });
@@ -391,16 +427,17 @@ async function expectFileHeaderShown(
   });
 }
 
-it("scrolls to a file asked for as the tab opens", async () => {
+it("[control:sync-fix-51641] keeps paging in the requested file when the Code tab opens", async () => {
   setup({ paged: true });
   const container = pagedContainer();
   await using screen = await render(tab(0, { path: "early-39.ts", nonce: 1 }), { container });
 
   await expectFileHeaderShown(screen, container, "early-39.ts");
+  expectPreviewPaging(container.querySelector<HTMLElement>(".diff-render-surface"));
 });
 
 // regression: #42199 an agent's push re-keyed every file and dropped the comment being typed
-it("keeps an unfinished inline comment when a background refresh changes another file", async () => {
+it("[control:sync-fix-50527] explains an invalid selection once and keeps an unfinished inline comment when a background refresh changes another file", async () => {
   setup({ paged: false });
   mocks.withTestFile = true;
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
@@ -420,7 +457,7 @@ it("keeps an unfinished inline comment when a background refresh changes another
   const reviewTab = (backgroundRefreshToken: number) => (
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={reviewable}
       detail={reviewable}
       selectedCommitOid={null}
@@ -435,6 +472,16 @@ it("keeps an unfinished inline comment when a background refresh changes another
   const header = screen.getByText("early-0.ts", { exact: true }).first();
   await expect.element(header).toBeVisible();
   const root = header.element().getRootNode() as ShadowRoot;
+  {
+    using _anchor = vi.mocked(resolveDiffReviewAnchor).mockReturnValue(null);
+    using toast = vi.spyOn(toastManager, "add");
+    const line = root.querySelector<HTMLElement>('[data-column-number="2"]');
+    if (!line) throw new Error("Missing line 2");
+    await userEvent.click(line);
+    expect(toast.mock.calls).toEqual([
+      [{ type: "info", title: "Comments must be anchored to a line within the diff." }],
+    ]);
+  }
   await userEvent.click(root.querySelector<HTMLElement>('[data-column-number="1"]')!);
   const input = () => screen.getByRole("textbox", { name: "Comment on lines early-0.ts:1" });
   await input().fill("Unsent review note");
@@ -473,7 +520,7 @@ it("answers a commit's diff link only once that commit's diff is shown", async (
   const scoped = (selectedCommitOid: string | null, revealUrl?: string) => (
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={detail}
       detail={withCommit}
       selectedCommitOid={selectedCommitOid}
@@ -493,4 +540,118 @@ it("answers a commit's diff link only once that commit's diff is shown", async (
   await expect.element(screen.getByText("41 files", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("1+ / 41", { exact: true })).toBeVisible();
   await vi.waitFor(() => expect(settled).toHaveBeenCalledWith(url));
+});
+
+it.each([
+  { control: "[control:sync-fix-49890]", button: "Reply", label: "Reply to this conversation" },
+  { control: "[control:sync-fix-50011]", button: "Edit comment", label: "Edit comment" },
+])("$control keeps the $button draft across refreshes until Cancel", async ({ button, label }) => {
+  setup({ paged: false });
+  mocks.withTestFile = true;
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  const reviewable: PullRequestDetailView = {
+    ...detail,
+    reviewThreads: [
+      {
+        id: "thread-1",
+        path: "early-0.ts",
+        line: 1,
+        side: "right",
+        isResolved: false,
+        isOutdated: false,
+        comments: [
+          {
+            id: "comment-1",
+            author: { login: "reviewer", name: null, avatarUrl: null },
+            body: "Please rename this.",
+            createdAt: "2026-09-01T00:00:00Z",
+            url: null,
+            canEdit: true,
+          },
+        ],
+      },
+    ],
+    capabilities: {
+      ...detail.capabilities,
+      review: { ...detail.capabilities.review, reply: true },
+      edit: { changeRequest: false, comment: true },
+    },
+    viewerPermissions: { ...detail.viewerPermissions, comment: true },
+  };
+  const reviewTab = (backgroundRefreshToken: number) => (
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
+      reference={reviewable}
+      detail={reviewable}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+      backgroundRefreshToken={backgroundRefreshToken}
+    />
+  );
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(reviewTab(0), { container });
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: button, exact: true }).click();
+  const input = () => screen.getByRole("textbox", { name: label });
+  await input().fill("    Unsent review draft");
+  await expect.element(input()).toHaveValue("    Unsent review draft");
+
+  mocks.refreshed = true;
+  await screen.rerender(reviewTab(1));
+
+  await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(input().query()).not.toBeNull());
+  await expect.element(input()).toHaveValue("    Unsent review draft");
+
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  mocks.refreshed = false;
+  await screen.rerender(reviewTab(2));
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: button, exact: true })).toBeVisible();
+  await expect.element(input()).not.toBeInTheDocument();
+});
+
+it("[control:sync-fix-50688-code] keeps an expanded file expanded when remounted, as after a thread switch", async () => {
+  setup({ paged: false });
+  {
+    const container = document.createElement("div");
+    container.className = "flex h-[700px] w-[900px]";
+    await using screen = await render(tab(0), { container });
+    const expand = screen.getByRole("button", { name: "Expand diff", exact: true });
+    await expect.element(expand).toHaveAttribute("aria-expanded", "false");
+    await expand.click();
+    await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+  }
+
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(tab(0), { container });
+  await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Collapse diff", exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+});
+
+it("[control:sync-fix-50688-code-position] comes back at the diff scroll position it left when remounted", async () => {
+  setup({ paged: true });
+  const surface = () => requirePresent(document.querySelector<HTMLElement>(".diff-render-surface"));
+  {
+    await using screen = await render(tab(0), { container: pagedContainer() });
+    await expect.element(screen.getByText("early-0.ts", { exact: true })).toBeVisible();
+    surface().scrollTop = 600;
+    surface().dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(surface().scrollTop).toBe(600));
+  }
+
+  await using screen = await render(tab(0), { container: pagedContainer() });
+  await expect.element(screen.getByText(/\.ts$/).first()).toBeInTheDocument();
+  await vi.waitFor(() => expect(surface().scrollTop).toBe(600));
 });

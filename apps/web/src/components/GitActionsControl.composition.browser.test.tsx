@@ -1,10 +1,15 @@
-import { SourceControlProviderKind, type VcsStatusResult } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  SourceControlProviderKind,
+  type VcsStatusResult,
+} from "@cocode/contracts";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
-import { PublishRepositoryDialog } from "./GitActionsControl";
+import { GitActionsControl, PublishRepositoryDialog } from "./GitActionsControl";
 
 const publish = vi.hoisted(() => ({ run: vi.fn() }));
 const commit = vi.hoisted(() => ({
@@ -56,6 +61,8 @@ vi.mock("~/state/sourceControlActions", () => ({
   }),
 }));
 
+vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => async () => {} }));
+
 function setup() {
   commit.status = undefined;
   publish.run.mockReset();
@@ -97,4 +104,35 @@ it("keeps composition Enter in the repository path from publishing", async () =>
 
   await userEvent.keyboard("{Enter}");
   expect(publish.run).toHaveBeenCalledOnce();
+});
+
+it("[control:sync-fix-51463] describes only the included file's change counts", async () => {
+  setup();
+  const changes = { insertions: 84, deletions: 2 };
+  commit.status = {
+    isRepo: true,
+    hasPrimaryRemote: false,
+    isDefaultRef: false,
+    refName: "feature",
+    hasWorkingTreeChanges: true,
+    workingTree: { rootPath: "/repo", files: [{ path: "readme.md", ...changes }], ...changes },
+    hasUpstream: false,
+    aheadCount: 0,
+    behindCount: 0,
+    pr: null,
+  };
+  await using _screen = await render(
+    <GitActionsControl
+      target={{ cwd: "/repo", name: "repo", key: "repo" }}
+      threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
+      showChanges={false}
+    />,
+  );
+  await page.getByRole("button", { name: "Git action options" }).click();
+  await page.getByRole("menuitem", { name: "Commit", exact: true }).click();
+  const file = page.getByRole("button", { name: "Open readme.md in editor" });
+  await expect.element(file).toHaveAccessibleDescription("84 additions, 2 deletions");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Include readme.md" }).click();
+  await expect.element(file).not.toHaveAttribute("aria-description");
 });

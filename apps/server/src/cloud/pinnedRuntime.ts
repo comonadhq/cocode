@@ -25,11 +25,19 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@cocode/shared/windowsSystem";
-import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
+import {
+  isExactServiceVersion,
+  parseServiceState,
+  SERVICE_LAUNCHER_CONTEXT_ENV,
+  SERVICE_STATE_FILE,
+} from "./serviceProtocol.ts";
 
 const PINNED_RUNTIME_DIR = "runtime";
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);
 const PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT = Duration.minutes(1);
+const PINNED_RUNTIME_DOWNLOAD_RATE_WINDOW_MILLIS = Duration.toMillis(Duration.seconds(60));
+const PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW = 3 * 1024 * 1024;
+const TRICKLE_DESCRIPTION = "download stayed below the minimum throughput";
 const PINNED_RUNTIME_ARCHIVE_FILE = "cocode-runtime-archive";
 // Separate layers share one install lock across this process.
 const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
@@ -132,6 +140,11 @@ const isTransientDownloadFailure = (
   return status !== undefined && (status >= 500 || status === 429 || status === 408);
 };
 
+const isTrickle = (error: HttpClientError.HttpClientError | Cause.TimeoutError): boolean =>
+  error._tag !== "TimeoutError" &&
+  error.reason._tag === "DecodeError" &&
+  error.reason.description === TRICKLE_DESCRIPTION;
+
 const CONTENT_RANGE = /^bytes (\d+)-\d+\/(\d+|\*)$/;
 
 const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array => {
@@ -155,8 +168,6 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
   // Bytes from earlier attempts outlive the retry so a stalled download resumes with Range.
   let chunks: Array<Uint8Array> = [];
   let received = 0;
-  // Bound stalls while holding the install lock, but allow transfers that keep
-  // receiving bytes to finish regardless of their total duration.
   return yield* Effect.suspend(() => {
     if (!resume) {
       chunks = [];
@@ -195,6 +206,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
             }),
           });
         }
+        const checkThroughput = resume && (contentRange !== null || received === 0);
         if (contentRange === null) {
           chunks = [];
           received = 0;
@@ -205,16 +217,43 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
         const total = Number.isFinite(length) && length > 0 ? length : undefined;
         onProgress?.({ stage: "download", received, total });
         const attemptStart = received;
+        let windowStart: number | undefined;
+        let windowBytes = 0;
+        let slowWindow = false;
         yield* response.stream.pipe(
           Stream.timeoutOrElse({
             duration: PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT,
             orElse: () => Stream.fail(new Cause.TimeoutError()),
           }),
           Stream.runForEach((chunk) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
+              if (chunk.byteLength === 0) return;
               chunks.push(chunk);
               received += chunk.byteLength;
               onProgress?.({ stage: "download", received, total });
+              if (!checkThroughput) return;
+              let trickled = slowWindow;
+              slowWindow = false;
+              const now = yield* Clock.currentTimeMillis;
+              windowStart ??= now;
+              windowBytes += chunk.byteLength;
+              if (now - windowStart >= PINNED_RUNTIME_DOWNLOAD_RATE_WINDOW_MILLIS) {
+                const slow = windowBytes < PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW;
+                windowStart = now;
+                windowBytes = 0;
+                if (slow) {
+                  if (total === undefined) slowWindow = true;
+                  else if (received < total) trickled = true;
+                }
+              }
+              if (!trickled) return;
+              return yield* new HttpClientError.HttpClientError({
+                reason: new HttpClientError.DecodeError({
+                  request: response.request,
+                  response,
+                  description: TRICKLE_DESCRIPTION,
+                }),
+              });
             }),
           ),
         );
@@ -240,6 +279,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
         return concatChunks(chunks, received);
       }),
     ),
+    Effect.retry({ while: isTrickle }),
     Effect.retry({ ...DOWNLOAD_RETRY, while: isTransientDownloadFailure }),
     Effect.mapError(
       (cause) =>
@@ -494,6 +534,28 @@ export function launcherOwnsVersionsDir(
   return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePathAtRuntime")(
+  function* (baseDir: string, version: string) {
+    const path = yield* Path.Path;
+    const platform = yield* HostProcess.Platform;
+    const environment = yield* HostProcess.Environment;
+    const servicePath = environment.PATH;
+    if (environment[SERVICE_LAUNCHER_CONTEXT_ENV] === undefined || servicePath === undefined)
+      return;
+    const versionsDir = pinnedRuntimeVersionsDir(path, baseDir);
+    const { versionDir } = pinnedRuntimePaths(path, baseDir, version, platform);
+    const delimiter = platform === "win32" ? ";" : ":";
+    environment.PATH = servicePath
+      .split(delimiter)
+      .map((directory) =>
+        directory !== "" && launcherOwnsVersionsDir(path, versionsDir, directory)
+          ? versionDir
+          : directory,
+      )
+      .join(delimiter);
+  },
+);
+
 /** Node preserves argv0's spelling; resolve bare names on PATH to find the launcher symlink. */
 export const resolveLauncherPath = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -593,7 +655,28 @@ export const readPosixLauncher = Effect.fn("cloud.pinned_runtime.read_posix_laun
   }
 });
 
-export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
+export const ownsVersionExecutable = Effect.fn("cloud.pinned_runtime.owns_version_executable")(
+  function* (versionsDir: string, executable: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    if (isVersionExecutable(path, versionsDir, executable)) return true;
+    const realVersions = yield* fs.realPath(versionsDir).pipe(Effect.option);
+    if (Option.isNone(realVersions)) return false;
+    if (isVersionExecutable(path, realVersions.value, executable)) return true;
+    if ((yield* HostProcess.Platform) === "win32") return false;
+    const directory = yield* fs.realPath(path.dirname(executable)).pipe(Effect.option);
+    return (
+      Option.isSome(directory) &&
+      isVersionExecutable(
+        path,
+        realVersions.value,
+        path.join(directory.value, path.basename(executable)),
+      )
+    );
+  },
+);
+
+export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_launchers")(
   function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -601,15 +684,12 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     const home = yield* HostProcess.HomeDirectory;
     const cwd = yield* HostProcess.WorkingDirectory;
     const resolve = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
-    const realVersionsDir = (yield* resolve(input.versionsDir)) ?? input.versionsDir;
-    const owned = (executable: string) =>
-      isVersionExecutable(path, input.versionsDir, executable) ||
-      isVersionExecutable(path, realVersionsDir, executable);
     const direct = yield* readPosixLauncher(input.launchedAs);
-    if (direct !== undefined && owned(direct.executable)) return input.launchedAs;
-
-    const executable = yield* resolve(input.launchedAs);
-    if (executable === undefined || !owned(executable)) return;
+    const executable = direct?.executable ?? (yield* resolve(input.launchedAs));
+    const launchers: string[] = [];
+    if (executable === undefined || !(yield* ownsVersionExecutable(input.versionsDir, executable)))
+      return launchers;
+    if (direct !== undefined) launchers.push(input.launchedAs);
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(input.versionsDir), PINNED_RUNTIME_LAUNCHERS_FILE))
       .pipe(Effect.orElseSucceed(() => ""));
@@ -626,14 +706,18 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     ]);
     for (const candidate of candidates) {
       const script = yield* resolve(candidate);
-      if (script === undefined || script === executable) continue;
+      if (script === undefined || script === executable || launchers.includes(script)) continue;
       const info = yield* fs.stat(script).pipe(Effect.option);
       if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
       const target: string | undefined = yield* readGeneratedPosixLauncher(script);
-      if (target !== undefined && (yield* resolve(target)) === executable) return script;
+      if (target !== undefined && (yield* resolve(target)) === executable) launchers.push(script);
     }
+    return launchers;
   },
 );
+
+export const findPosixLauncher = (input: Parameters<typeof findPosixLaunchers>[0]) =>
+  findPosixLaunchers(input).pipe(Effect.map((launchers) => launchers[0]));
 
 export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
   function* (input: {

@@ -14,10 +14,11 @@ import {
   formatResetsIn,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitBar,
   type LimitAccount,
   type LimitPoolWindow,
 } from "@cocode/shared/usageLimits";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -30,6 +31,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
+import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { ResetCredits } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
@@ -71,17 +73,15 @@ function AccountChip({ email }: { readonly email: string }) {
 
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
 function PaceGap({
-  timeLeft,
+  tick,
   children,
 }: {
-  readonly timeLeft: number | null;
+  readonly tick: number | null;
   readonly children: ReactNode;
 }) {
   const [width, setWidth] = useState(0);
   const tickX =
-    timeLeft === null || width < 6
-      ? null
-      : Math.min(Math.max((width * timeLeft) / 100, 3), width - 3);
+    tick === null || width < 6 ? null : Math.min(Math.max((width * tick) / 100, 3), width - 3);
   return (
     <View
       pointerEvents="none"
@@ -117,13 +117,13 @@ function PaceGap({
 }
 
 function AccountSegment({
-  remaining,
+  bar,
   color,
-  refillPercent,
+  solid = false,
 }: {
-  readonly remaining: number;
+  readonly bar: ReturnType<typeof usageLimitBar>;
+  readonly solid?: boolean;
   readonly color: string;
-  readonly refillPercent: number;
 }) {
   const patternId = useId().replace(/:/g, "");
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -146,27 +146,34 @@ function AccountSegment({
               <Path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke={color} strokeWidth={1} opacity={0.22} />
             </Pattern>
           </Defs>
-          {refillPercent > 0 ? (
+          <Rect
+            width={`${bar.percent}%`}
+            height="100%"
+            fill={color}
+            opacity={solid ? 0.85 : 0.35}
+          />
+          {bar.refillWidth > 0 ? (
             <Rect
-              x={`${100 - Math.min(100 - remaining, refillPercent)}%`}
-              width={`${Math.min(100 - remaining, refillPercent)}%`}
+              x={`${bar.refillStart}%`}
+              width={`${bar.refillWidth}%`}
               height="100%"
               fill={`url(#${patternId})`}
             />
           ) : null}
-          <Rect width={`${remaining}%`} height="100%" fill={color} opacity={0.35} />
         </Svg>
       ) : null}
     </View>
   );
 }
 
-function PoolWindowCard({
+function PoolWindowRow({
   pool,
   color,
   now,
   environmentIds,
   label,
+  heading,
+  accountLabel,
   description,
   wide,
 }: {
@@ -175,10 +182,20 @@ function PoolWindowCard({
   readonly now: number;
   readonly environmentIds: readonly string[] | null;
   readonly label?: string | null;
+  readonly heading?: ReactNode;
+  readonly accountLabel: string;
   readonly description?: string;
   readonly wide: boolean;
 }) {
   const navigation = useNavigation();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
+  const single = pool.columns.length === 1 ? pool.members[0] : undefined;
+  const quota = usageLimitBar(
+    pool.remainingPercent,
+    showUsed,
+    pool.paceRemainingPercent,
+    single?.window.resetsAt ? single.refillPercent : 0,
+  );
   const [barWidth, setBarWidth] = useState(0);
   // Each segment needs room for its account, percent and reset to label itself.
   const segmentWidth = barWidth / Math.max(pool.columns.length, 1);
@@ -193,37 +210,81 @@ function PoolWindowCard({
       windowKind: pool.kind,
       environmentIds,
     });
+  const reset = nextRefill
+    ? [formatResetsIn(nextRefill.member.window, now), `Restores ${nextRefill.restoresPercent}%`]
+        .filter(Boolean)
+        .join(" · ")
+    : single && formatResetsIn(single.window, now);
   const summary = (
-    <>
-      <View className={wide ? "gap-1" : "flex-row items-start justify-between gap-3"}>
-        <View className="gap-1">
-          {label !== null ? (
-            <Text className="text-sm font-cocode-medium text-foreground">
-              {label ?? pool.label}
-            </Text>
-          ) : null}
-          <View className="flex-row items-baseline gap-1.5">
-            <Text className="text-3xl font-cocode-bold tabular-nums text-foreground">
-              {pool.remainingPercent}%
-            </Text>
-            <Text className="text-sm text-foreground-muted">left</Text>
-          </View>
-        </View>
-        {pool.pace ? (
-          <Text className="text-xs text-foreground-tertiary">{PACE_LABEL[pool.pace]}</Text>
+    <View className="gap-1.5">
+      <View className="flex-row items-center gap-2">
+        {heading ?? (
+          <Text className="min-w-0 flex-1 text-base font-cocode-medium text-foreground">
+            {label ?? pool.label}
+          </Text>
+        )}
+        <Text className="text-base font-cocode-medium tabular-nums text-foreground">
+          {quota.label}
+        </Text>
+        {single ? (
+          <SymbolView
+            name="chevron.right"
+            size={12}
+            tintColorClassName="accent-foreground-tertiary"
+          />
         ) : null}
       </View>
-      {description ? <Text className="text-xs text-foreground-muted">{description}</Text> : null}
-      {nextRefill ? (
-        <Text className="text-xs tabular-nums text-foreground-muted">
-          ↻ +{nextRefill.restoresPercent}%{" "}
-          {formatResetsIn(nextRefill.member.window, now)
-            ?.replace("resets in ", "in ")
-            .replace("resets now", "now")}
-        </Text>
+      {description ? <Text className="text-sm text-foreground-muted">{description}</Text> : null}
+      {single ? (
+        <View className="h-2.5">
+          <PaceGap tick={quota.tick}>
+            <View className="absolute inset-0 overflow-hidden rounded-full bg-subtle">
+              <AccountSegment
+                bar={quota}
+                color={normalizeProviderAccentColor(single.account.accentColor) ?? color}
+                solid
+              />
+            </View>
+          </PaceGap>
+        </View>
       ) : null}
-    </>
+      {reset || pool.pace ? (
+        <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {reset ? (
+            <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text>
+          ) : null}
+          {pool.pace ? (
+            <Text className="text-sm text-foreground-muted">{PACE_LABEL[pool.pace]}</Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
+  if (single) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[
+          accountLabel,
+          label === null ? null : (label ?? pool.label),
+          description,
+          quota.label,
+          pool.paceRemainingPercent === null
+            ? null
+            : `${pool.paceRemainingPercent}% of the window left`,
+          reset,
+          pool.pace && PACE_LABEL[pool.pace],
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        accessibilityHint="Show account details"
+        onPress={() => openAccount(single.account)}
+        className="min-h-[44px] justify-center active:opacity-60"
+      >
+        {summary}
+      </Pressable>
+    );
+  }
   const bar = (
     <View
       className="flex-row gap-1"
@@ -239,24 +300,29 @@ function PoolWindowCard({
           );
         const { account, window } = member;
         const timeLeft = paceRemainingPercent(window, now);
+        const segment = usageLimitBar(
+          remainingPercent(window),
+          showUsed,
+          timeLeft,
+          window.resetsAt ? member.refillPercent : 0,
+        );
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = formatResetsIn(window, now)?.replace("resets in ", "");
         return (
           <Pressable
             key={account.key}
             accessibilityRole="button"
-            accessibilityLabel={`Segment ${index + 1}, ${accountName(account)}, ${remainingPercent(window)}% left${timeLeft === null ? "" : `, ${timeLeft}% of the window left`}`}
+            accessibilityLabel={`Segment ${index + 1}, ${accountName(account)}, ${segment.label}${timeLeft === null ? "" : `, ${timeLeft}% of the window left`}`}
             accessibilityHint="Show account details"
             onPress={() => openAccount(account)}
             className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
           >
-            <PaceGap timeLeft={timeLeft}>
+            <PaceGap tick={segment.tick}>
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
                 <AccountSegment
-                  remaining={remainingPercent(window)}
+                  bar={segment}
                   color={normalizeProviderAccentColor(account.accentColor) ?? color}
-                  refillPercent={window.resetsAt ? member.refillPercent : 0}
                 />
               </View>
             </PaceGap>
@@ -276,7 +342,7 @@ function PoolWindowCard({
                     </Text>
                   )}
                   <Text className="text-sm font-cocode-bold tabular-nums text-foreground">
-                    {remainingPercent(window)}%
+                    {segment.percent}%
                   </Text>
                 </View>
                 {inlineReset && (resetsIn || credits) ? (
@@ -327,13 +393,14 @@ function PoolWindowCard({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
+        const segment = usageLimitBar(remainingPercent(window), showUsed);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = formatResetsIn(window, now);
         return (
           <Pressable
             key={account.key}
             accessibilityRole="button"
-            accessibilityLabel={`Segment ${index + 1}, ${accountName(account)}, ${remainingPercent(window)}% left${resetsIn ? `, ${resetsIn}` : ""}${credits ? `, ${credits} ${credits === 1 ? "reset credit" : "reset credits"} banked` : ""}`}
+            accessibilityLabel={`Segment ${index + 1}, ${accountName(account)}, ${segment.label}${resetsIn ? `, ${resetsIn}` : ""}${credits ? `, ${credits} ${credits === 1 ? "reset credit" : "reset credits"} banked` : ""}`}
             accessibilityHint="Show account details"
             onPress={() => openAccount(account)}
             className="min-h-[44px] flex-row items-center gap-2 active:opacity-60"
@@ -355,7 +422,7 @@ function PoolWindowCard({
               {accountName(account)}
             </Text>
             <Text className="text-sm font-cocode-medium tabular-nums text-foreground">
-              {remainingPercent(window)}%
+              {segment.percent}%
             </Text>
             <View className="flex-row items-center gap-1">
               {resetsIn ? (
@@ -387,7 +454,7 @@ function PoolWindowCard({
   );
   if (wide) {
     return (
-      <View className="flex-row items-center gap-6 rounded-[24px] border-continuous bg-grouped-card p-4">
+      <View className="flex-row items-center gap-6">
         <View className="w-44 gap-1">{summary}</View>
         <View className="min-w-0 flex-1 gap-1">
           {bar}
@@ -397,7 +464,7 @@ function PoolWindowCard({
     );
   }
   return (
-    <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
+    <View className="gap-2">
       {summary}
       {bar}
       {legend}
@@ -417,6 +484,7 @@ export function UsageLimitsSection({
   readonly wide?: boolean;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const selected =
     selectedEnvironmentIds === null
       ? presentations
@@ -427,7 +495,7 @@ export function UsageLimitsSection({
   const externalLinks = collectExternalUsageLinks(selected);
   const colors = useProviderColors();
   return (
-    <View className="gap-6">
+    <View className="gap-4">
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
@@ -451,7 +519,7 @@ export function UsageLimitsSection({
                   <View key={window.id} className="flex-row justify-between gap-3">
                     <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
                     <Text className="text-sm text-foreground-muted">
-                      {`${remainingPercent(window)}% left`}
+                      {usageLimitBar(remainingPercent(window), showUsed).label}
                       {reset ? ` · ${reset}` : ""}
                     </Text>
                   </View>
@@ -462,40 +530,71 @@ export function UsageLimitsSection({
         </View>
       ))}
       {pools.map((pool) => {
-        const windows = displayLimitWindows(pool);
-        return (
-          <Fragment key={pool.driver}>
-            <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-cocode-medium text-foreground">
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
+        const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
+        const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+        const account = single && accountName(single);
+        const count = single?.limits.resetCredits?.availableCount ?? 0;
+        const credits =
+          count > 0 ? `${count} reset ${count === 1 ? "credit" : "credits"} banked` : undefined;
+        const accountLabel = [provider, account === provider ? null : account, credits]
+          .filter(Boolean)
+          .join(", ");
+        const heading = (
+          <View className="min-w-0 grow shrink flex-row items-center gap-2">
+            <ProviderIcon provider={pool.driver} size={20} />
+            <View className="min-w-0 flex-1">
+              <Text className="text-base font-cocode-medium text-foreground">{provider}</Text>
+              {account && account !== provider ? (
+                <Text numberOfLines={1} className="text-sm text-foreground-muted">
+                  {account}
+                </Text>
+              ) : null}
+            </View>
+            {count > 0 ? (
+              <View className="flex-row items-center gap-1" accessible accessibilityLabel={credits}>
+                <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />
+                <Text className="text-sm font-cocode-medium tabular-nums text-foreground">
+                  {count}
                 </Text>
               </View>
-              {windows.map((window) => {
-                const details =
-                  pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool) : undefined;
-                return (
-                  <PoolWindowCard
-                    key={`${window.kind}:${window.id}`}
-                    pool={window}
-                    color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                    now={now}
-                    environmentIds={
-                      selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                    }
-                    label={details?.label}
-                    description={details?.description}
-                    wide={wide}
-                  />
-                );
-              })}
-            </View>
-          </Fragment>
+            ) : null}
+          </View>
+        );
+        const rows = displayLimitWindows(pool).map((window) => ({
+          window,
+          details: pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool) : undefined,
+        }));
+        const inlineHeading = rows.length === 1 && rows[0]?.details?.label === null;
+        return (
+          <View
+            key={pool.driver}
+            className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
+          >
+            {inlineHeading ? null : heading}
+            {rows.map(({ window, details }) => (
+              <PoolWindowRow
+                key={`${window.kind}:${window.id}`}
+                pool={window}
+                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                now={now}
+                environmentIds={
+                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                }
+                heading={inlineHeading ? heading : null}
+                accountLabel={accountLabel}
+                label={details?.label}
+                description={details?.description}
+                wide={wide}
+              />
+            ))}
+          </View>
         );
       })}
       {externalLinks.map((link) => (
-        <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
+        <View
+          key={`${link.driver}:${link.url}`}
+          className="gap-3 rounded-xl border border-border-subtle p-4"
+        >
           <Text className="text-base font-cocode-medium text-foreground">{link.label}</Text>
           <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
           {link.message ? (
@@ -549,6 +648,7 @@ type AccountScreenProps = StaticScreenProps<{
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const { accountKey, windowId, windowKind, environmentIds } = route.params;
   const now = useNowMinuteMs();
@@ -564,7 +664,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     .find((candidate) => candidate.driver === account?.driver)
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
-  const evenPace = window ? paceRemainingPercent(window, now) : null;
+  const quota = window
+    ? usageLimitBar(remainingPercent(window), showUsed, paceRemainingPercent(window, now))
+    : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   return (
@@ -574,7 +676,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
         contentContainerClassName="gap-5 p-5"
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
-        {!account || !window ? (
+        {!account || !window || !quota ? (
           <Text className="text-base text-foreground-muted">
             This account is no longer reporting limits on the selected environments.
           </Text>
@@ -610,7 +712,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
             <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
               <Text className="text-sm font-cocode-medium text-foreground">{window.label}</Text>
               <Text className="text-3xl font-cocode-bold tabular-nums text-foreground">
-                {remainingPercent(window)}% left
+                {quota.label}
               </Text>
               {window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
@@ -621,9 +723,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   })}
                 </Text>
               ) : null}
-              {evenPace !== null ? (
+              {quota.tick !== null ? (
                 <Text className="text-sm text-foreground-muted">
-                  Even pace: {evenPace}% left by now
+                  Even pace: {quota.tick}% {showUsed ? "used" : "left"} by now
                 </Text>
               ) : null}
               {reset && reset.restoresPercent > 0 ? (

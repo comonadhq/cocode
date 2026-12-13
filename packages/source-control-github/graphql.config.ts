@@ -1,6 +1,6 @@
 import { defineConfig } from "@effect/graphql-generator/Config";
 
-// Public schema: https://docs.github.com/public/fpt/schema.docs.graphql. Gate Enterprise-missing fields with @include.
+// Enterprise Server validates fields before @include, so github.com-only fields need separate documents.
 export default defineConfig({
   schema: "./schema/github.graphql",
   documents: ["src/**/*.graphql"],

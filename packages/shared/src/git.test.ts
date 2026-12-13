@@ -11,6 +11,7 @@ import {
   normalizeGitRemoteUrl,
   parseGitRemoteRepository,
   parseOriginUrlFromGitConfig,
+  refSearchMatches,
   resolveAutoFeatureBranchName,
   sanitizeFeatureBranchName,
   WORKTREE_BRANCH_PREFIX,
@@ -169,6 +170,16 @@ describe("parseOriginUrlFromGitConfig", () => {
       expect(parseOriginUrlFromGitConfig(config)).toBe("https://github.com/acme/repo.git");
     },
   );
+});
+
+describe("refSearchMatches", () => {
+  it("[control:sync-fix-50593] matches composed and decomposed accents and keeps literal matches", () => {
+    expect(refSearchMatches("fix/cafe\u0301", "CAF\u00c9")).toBe(true);
+    expect(refSearchMatches("fix/caf\u00e9", "cafe\u0301")).toBe(true);
+    expect(refSearchMatches("fix/caf\u00e9\u0327", "caf\u00e9")).toBe(true);
+    expect(refSearchMatches("fix/caf\u00e9", "caf\u00e8")).toBe(false);
+    expect(refSearchMatches("fix/ΟΣΑ", "ΟΣ")).toBe(true);
+  });
 });
 
 describe("isTemporaryWorktreeBranch", () => {

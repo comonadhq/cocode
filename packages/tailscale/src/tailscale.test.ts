@@ -21,10 +21,13 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
+import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
 import {
   inspectTailscaleServeRoute,
+  manageTailscaleServe,
+  TailscaleServeOwnership,
   makeTailscaleServeOwnership,
   parseTailscaleServeRootHolders,
   parseTailscaleStatus,
@@ -541,6 +544,124 @@ describe("tailscale", () => {
       }
       return JSON.stringify({ Web: web });
     };
+
+    it.effect(
+      "[control:sync-fix-53127-serve] preserves a live Serve route and releases only the replacement",
+      () =>
+        Effect.gen(function* () {
+          let live = true;
+          const steps: string[] = [];
+          const layer = Layer.mergeAll(
+            layerMockSpawner(() => ({
+              stdout: serveStatusFor([
+                { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:9000" },
+              ]),
+            })),
+            Layer.mock(NetService.NetService)({
+              hasListenerOnHost: (port) => Effect.succeed(port === 9000 && live),
+            }),
+            Layer.mock(TailscaleServeOwnership)({
+              publish: (route) =>
+                Effect.sync(() => {
+                  steps.push("publish " + route.localPort);
+                  return {
+                    ...route,
+                    kind: "owned" as const,
+                    ownerId: "new",
+                    magicDnsName: "box.tail.ts.net",
+                    mount: "/",
+                  };
+                }),
+              release: (lease) =>
+                Effect.sync(() => {
+                  steps.push("release " + lease.localPort);
+                  return "closed" as const;
+                }),
+            }),
+          );
+          yield* Effect.gen(function* () {
+            const published = yield* manageTailscaleServe({
+              localHost: "127.0.0.1",
+              localPort: 3773,
+              servePort: 8443,
+            });
+            assert.isFalse(published);
+            assert.deepEqual(steps, []);
+            live = false;
+            yield* TestClock.adjust("30 seconds");
+            assert.deepEqual(steps, ["publish 3773"]);
+          }).pipe(Effect.scoped, Effect.provide(layer));
+          assert.deepEqual(steps, ["publish 3773", "release 3773"]);
+        }),
+    );
+
+    it.effect.each(["read", "publish", "slow", "unsupported"] as const)(
+      "[control:sync-fix-51116] repairs an empty Serve port after a startup %s",
+      (scenario) =>
+        Effect.gen(function* () {
+          let reads = 0;
+          let publishes = 0;
+          let releases = 0;
+          const layer = Layer.mergeAll(
+            layerSpawner(
+              ChildProcessSpawner.make(() =>
+                Effect.gen(function* () {
+                  reads++;
+                  if (reads === 1) {
+                    if (scenario === "read") return mockHandle({ code: 1 });
+                    if (scenario === "slow") yield* Effect.sleep("5 seconds");
+                  }
+                  return mockHandle({ stdout: "{}" });
+                }),
+              ),
+            ),
+            Layer.mock(NetService.NetService)({}),
+            Layer.mock(TailscaleServeOwnership)({
+              publish: (route) =>
+                Effect.gen(function* () {
+                  publishes++;
+                  if (scenario === "publish" && publishes === 1)
+                    return yield* new TailscaleStatusParseError({ cause: "temporary" });
+                  if (scenario === "unsupported")
+                    return yield* new TailscaleCommandExitError({
+                      executable: "tailscale",
+                      subcommand: "serve",
+                      argumentCount: 3,
+                      exitCode: 1,
+                      stderrLength: 18,
+                      stderrDiagnostic: "unsupported-target",
+                    });
+                  return {
+                    ...route,
+                    kind: "owned" as const,
+                    ownerId: "new",
+                    magicDnsName: "box.tail.ts.net",
+                    mount: "/",
+                  };
+                }),
+              release: () =>
+                Effect.sync(() => {
+                  releases++;
+                  return "closed" as const;
+                }),
+            }),
+          );
+          yield* Effect.gen(function* () {
+            const setup = yield* manageTailscaleServe({
+              localHost: "127.0.0.1",
+              localPort: 3773,
+              servePort: 8443,
+            }).pipe(Effect.forkChild);
+            yield* TestClock.adjust("5 seconds");
+            const published = yield* Fiber.join(setup);
+            assert.equal(published, scenario === "slow");
+            assert.equal(publishes, scenario === "read" ? 0 : 1);
+            if (scenario !== "slow") yield* TestClock.adjust("30 seconds");
+            assert.equal(publishes, scenario === "publish" ? 2 : 1);
+          }).pipe(Effect.scoped, Effect.provide(layer));
+          assert.equal(releases, scenario === "unsupported" ? 0 : 1);
+        }),
+    );
 
     it("matches live Serve routes by exact hostname, mount, port, and target", () => {
       const raw = serveStatusFor([

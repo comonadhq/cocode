@@ -24,9 +24,10 @@ const GITCAFE_HOSTS = new Set(["git.cafe", "staging.git.cafe"]);
 
 /** GitCafe serves pull requests at `/pull/<n>` and redirects the older `/pulls/<n>` there. */
 const CHANGE_REQUEST_PATH = /^\/([^/]+\/[^/]+)\/pulls?\/(\d+)(?:\/|$)/u;
-const ISSUE_PATH = /^\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]{0,9})\/?$/u;
+const ISSUE_PATH = /^\/([^/]+\/[^/]+)\/issues\/([1-9][0-9]{0,9})\/?$/u;
 const COMMIT_PATH = /^\/([^/]+\/[^/]+)\/commit\/([0-9a-f]+)\/?$/iu;
 const REPOSITORY_PAGE_PATH = /^\/([^/]+\/[^/]+)\/(?:tree|blob)\/[^/]/u;
+const CHECKOUT_COMMAND = /^cafe\s+pr\s+checkout\s+(\S.*)$/iu;
 
 function parseChangeRequestUrl(url: URL) {
   return GITCAFE_HOSTS.has(url.hostname.toLowerCase())
@@ -73,8 +74,17 @@ export const definition = defineSourceControl({
   // `/pull/` and `/pulls/` are GitHub's and Forgejo's shapes too, so only GitCafe's own hosts
   // claim them.
   parseChangeRequestUrl,
-  parseIssueUrl: (url) =>
-    GITCAFE_HOSTS.has(url.host.toLowerCase()) ? parseIssuePath(url, ISSUE_PATH) : null,
+  parseIssueUrl: (url) => {
+    if (!GITCAFE_HOSTS.has(url.host.toLowerCase())) return null;
+    const link = parseIssuePath(url, ISSUE_PATH);
+    if (link === null) return null;
+    try {
+      const scope = decodeURIComponent(link.scope).toLowerCase();
+      return /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u.test(scope) ? { ...link, scope } : null;
+    } catch {
+      return null;
+    }
+  },
   commitUrl: (input) => buildCommitUrl(input, "commit"),
   parseCommitUrl: (url) =>
     GITCAFE_HOSTS.has(url.hostname.toLowerCase()) ? parseCommitPath(url, COMMIT_PATH) : null,
@@ -95,7 +105,7 @@ export const definition = defineSourceControl({
   changeRequestCloseCommand: /\bcafe\s+(?:pr|stack)\s+(?:merge|close)\b/u,
   authorProfileUrl: () => null,
   reviewSummaryRequired: () => false,
-  checkoutCommandArgument: () => null,
+  checkoutCommandArgument: (input) => CHECKOUT_COMMAND.exec(input)?.[1]?.trim() ?? null,
   isChangeRequestReference: (url) => parsePullRequestUrl(url) !== null,
   checkoutChangeRequestHost: () => null,
   recognizeRemote: ({ hostname }) =>

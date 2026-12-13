@@ -2,6 +2,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from "expo-audio";
+import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Linking, Platform, useWindowDimensions, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -21,6 +22,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import {
@@ -30,8 +32,8 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
-import { LocalModelChoice } from "./VoiceModelSection";
-import { CloudVoiceChoice } from "./CloudVoiceSection";
+import { EnvironmentVoiceStatus, LocalModelChoice, VoiceStatusRow } from "./VoiceModelSection";
+import { CloudVoiceChoice, CloudVoiceSheet, CloudVoiceStatus } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
 import type { EnvironmentId } from "@cocode/contracts";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
@@ -39,6 +41,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
@@ -165,44 +168,44 @@ function EnvironmentChoice({
   );
 }
 
-function EnvironmentMethodSection({
+function EnvironmentMethodSections({
   environment,
   grant,
-  cloudOpen,
-  onCloudOpenChange,
 }: {
   environment: EnvironmentPresentation;
   grant: VoiceGrant | null;
-  cloudOpen: boolean;
-  onCloudOpenChange: (open: boolean) => void;
 }) {
+  const [cloudOpen, setCloudOpen] = useState(false);
   const id = environment.environmentId;
   const destination = grant?.destination.environmentId === id ? grant.destination : null;
   const cloudCapable =
     environment.serverConfig?.environment.capabilities.cloudVoiceTranscription === true ||
     destination?.kind === "cloud";
   return (
-    <SettingsSection title={`Method on ${environment.label}`}>
-      <LocalModelChoice
-        environmentId={id}
-        label={environment.label}
-        selected={destination?.kind === "environment"}
-        onSelect={() => saveDestination(id)}
-      />
-      {cloudCapable ? (
-        <CloudVoiceChoice
-          environment={environment}
-          active={destination?.kind === "cloud" ? destination : null}
-          open={cloudOpen}
-          onOpenChange={onCloudOpenChange}
+    <>
+      <SettingsSection title="Models">
+        <LocalModelChoice
+          environmentId={id}
+          label={environment.label}
+          selected={destination?.kind === "environment"}
+          onSelect={() => saveDestination(id)}
         />
+      </SettingsSection>
+      {cloudCapable ? (
+        <SettingsSection title="Cloud provider">
+          <CloudVoiceChoice
+            environment={environment}
+            active={destination?.kind === "cloud" ? destination : null}
+            open={cloudOpen}
+            onOpenChange={setCloudOpen}
+          />
+        </SettingsSection>
       ) : null}
-    </SettingsSection>
+    </>
   );
 }
 
-export function SettingsVoiceRouteScreen() {
-  const transcriber = useAtomValue(localVoiceTranscriberAtom);
+function useGrantEnvironment() {
   const grant = useAtomValue(voiceGrantAtom);
   const { environments, isReady } = useEnvironments();
   const grantEnvironment = grant
@@ -210,13 +213,149 @@ export function SettingsVoiceRouteScreen() {
         (environment) => environment.environmentId === grant.destination.environmentId,
       )
     : undefined;
+  return { grant, environments, isReady, grantEnvironment };
+}
+
+export function SettingsVoiceRouteScreen() {
+  const navigation = useNavigation();
+  const transcriber = useAtomValue(localVoiceTranscriberAtom);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+
+  const { grant, environments, isReady, grantEnvironment } = useGrantEnvironment();
   const [cloudSheet, setCloudSheet] = useState<EnvironmentId | null>(null);
   const sheetEnvironment = environments.find(
     (environment) =>
       environment.environmentId === cloudSheet &&
       environment.serverConfig?.environment.capabilities.cloudVoiceTranscription === true,
   );
-  const methodEnvironment = sheetEnvironment ?? grantEnvironment;
+  const insets = useSafeAreaInsets();
+  const { permission, request: requestPermission } = useMicrophonePermission();
+  const destination = grant?.destination;
+  const status = !destination ? (
+    <VoiceStatusRow
+      label="On-device transcription"
+      description={
+        transcriber === "checking"
+          ? "Checking…"
+          : transcriber === null
+            ? "Not available on this device"
+            : "Ready"
+      }
+    />
+  ) : !hasEnvironmentVoiceCapture || !grantEnvironment ? null : destination.kind === "cloud" ? (
+    <CloudVoiceStatus environment={grantEnvironment} active={destination} />
+  ) : (
+    <EnvironmentVoiceStatus
+      key={grantEnvironment.environmentId}
+      environmentId={grantEnvironment.environmentId}
+      label={grantEnvironment.label}
+    />
+  );
+
+  return (
+    <SettingsScreen title="Voice">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+        className="flex-1"
+        contentContainerClassName="gap-3 px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+      >
+        <SettingsSection>
+          <SettingsSwitchRow
+            label="Enable dictation"
+            value={
+              !AsyncResult.isSuccess(preferences) || preferences.value.dictationEnabled !== false
+            }
+            disabled={!AsyncResult.isSuccess(preferences) || preferences.waiting}
+            onValueChange={(dictationEnabled) => void savePreferences({ dictationEnabled })}
+          />
+        </SettingsSection>
+        <SettingsSection title="Transcribe on">
+          <ListChoiceRow
+            label="This device"
+            description="Audio stays on this device and is transcribed here."
+            selected={!grant && !sheetEnvironment}
+            onPress={() => {
+              setCloudSheet(null);
+              saveDestination(null);
+            }}
+          />
+          {hasEnvironmentVoiceCapture &&
+            environments.map((environment) => (
+              <EnvironmentChoice
+                key={environment.environmentId}
+                environment={environment}
+                selected={
+                  sheetEnvironment
+                    ? sheetEnvironment.environmentId === environment.environmentId
+                    : grant?.destination.environmentId === environment.environmentId
+                }
+                onCloudOnly={() => setCloudSheet(environment.environmentId)}
+              />
+            ))}
+          {isReady && grant && !grantEnvironment ? (
+            <ListChoiceRow
+              label="Previously selected environment"
+              description="No longer paired"
+              separated
+              selected
+              disabled
+              onPress={() => {}}
+            />
+          ) : null}
+        </SettingsSection>
+        {status ? (
+          <SettingsSection
+            footer={!grant && transcriber === null ? UNAVAILABLE_EXPLANATION : undefined}
+          >
+            {status}
+          </SettingsSection>
+        ) : null}
+        {sheetEnvironment ? (
+          <CloudVoiceSheet
+            environment={sheetEnvironment}
+            active={
+              destination?.kind === "cloud" &&
+              destination.environmentId === sheetEnvironment.environmentId
+                ? destination
+                : null
+            }
+            onClose={() => setCloudSheet(null)}
+          />
+        ) : null}
+        {permission === "ask" || permission === "denied" ? (
+          <SettingsSection
+            title="Microphone access"
+            footer={
+              permission === "ask"
+                ? "Allow microphone access to record and to see your microphones."
+                : `Turn on microphone access for CoCode in Settings to use voice input.`
+            }
+          >
+            <SettingsActionRow
+              icon="mic"
+              label={permission === "ask" ? "Allow microphone access" : "Open Settings"}
+              onPress={permission === "ask" ? requestPermission : () => void Linking.openSettings()}
+            />
+          </SettingsSection>
+        ) : null}
+        <SettingsSection>
+          <ListRow
+            icon="slider.horizontal.3"
+            label="Advanced"
+            description="Models, cloud providers, and microphones"
+            onPress={() => navigation.navigate("SettingsVoiceAdvanced")}
+          />
+        </SettingsSection>
+      </ScrollView>
+    </SettingsScreen>
+  );
+}
+
+export function SettingsVoiceAdvancedRouteScreen() {
+  const { grant, environments, grantEnvironment } = useGrantEnvironment();
   const insets = useSafeAreaInsets();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -224,7 +363,6 @@ export function SettingsVoiceRouteScreen() {
   const entries = deviceMicrophoneOrder(
     AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value.microphones : undefined,
   );
-  const { permission, request: requestPermission } = useMicrophonePermission();
   const [drag, setDrag] = useState<{ readonly key: string; readonly translation: number } | null>(
     null,
   );
@@ -264,7 +402,7 @@ export function SettingsVoiceRouteScreen() {
   const dragTo = drag === null ? -1 : dragFrom + dropSteps(dragFrom, drag.translation);
 
   return (
-    <SettingsScreen title="Voice">
+    <SettingsScreen title="Advanced">
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -272,70 +410,12 @@ export function SettingsVoiceRouteScreen() {
         contentContainerClassName="gap-3 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <SettingsSection title="Transcribe on">
-          <ListChoiceRow
-            label="This device"
-            description="Audio stays on this device and is transcribed here."
-            selected={!grant && !sheetEnvironment}
-            onPress={() => {
-              setCloudSheet(null);
-              saveDestination(null);
-            }}
-          />
-          {hasEnvironmentVoiceCapture &&
-            environments.map((environment) => (
-              <EnvironmentChoice
-                key={environment.environmentId}
-                environment={environment}
-                selected={
-                  sheetEnvironment
-                    ? sheetEnvironment.environmentId === environment.environmentId
-                    : grant?.destination.environmentId === environment.environmentId
-                }
-                onCloudOnly={() => setCloudSheet(environment.environmentId)}
-              />
-            ))}
-          {isReady && grant && !grantEnvironment ? (
-            <ListChoiceRow
-              label="Previously selected environment"
-              description="No longer paired"
-              separated
-              selected
-              disabled
-              onPress={() => {}}
-            />
-          ) : null}
-        </SettingsSection>
-        {hasEnvironmentVoiceCapture && methodEnvironment ? (
-          <EnvironmentMethodSection
-            environment={methodEnvironment}
-            grant={grant}
-            cloudOpen={cloudSheet === methodEnvironment.environmentId}
-            onCloudOpenChange={(open) =>
-              setCloudSheet(open ? methodEnvironment.environmentId : null)
-            }
-          />
-        ) : null}
-        {!grant && transcriber === null ? (
-          <Text className="px-2 text-sm text-foreground-muted">{UNAVAILABLE_EXPLANATION}</Text>
-        ) : null}
-        {permission === "ask" || permission === "denied" ? (
-          <>
-            <SettingsSection title="Microphone access">
-              <SettingsActionRow
-                icon="mic"
-                label={permission === "ask" ? "Allow microphone access" : "Open Settings"}
-                onPress={
-                  permission === "ask" ? requestPermission : () => void Linking.openSettings()
-                }
-              />
-            </SettingsSection>
-            <Text className="px-2 text-sm text-foreground-muted">
-              {permission === "ask"
-                ? "Allow microphone access to record and to see your microphones."
-                : "Turn on microphone access for CoCode in Settings to use voice input."}
-            </Text>
-          </>
+        {!hasEnvironmentVoiceCapture ? null : grantEnvironment ? (
+          <EnvironmentMethodSections environment={grantEnvironment} grant={grant} />
+        ) : environments.length > 0 ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {"Choose an environment under Transcribe on to manage its models and cloud provider."}
+          </Text>
         ) : null}
         <SettingsSection title="Preferred order">
           {entries.map((entry, index) => {

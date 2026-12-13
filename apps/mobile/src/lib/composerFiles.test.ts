@@ -98,15 +98,19 @@ vi.mock("expo-image-manipulator", () => ({
 vi.mock("./uuid", () => ({ uuidv4: () => "attachment-id" }));
 
 import {
+  captureComposerPhoto,
   isComposerImageAttachment,
   pickComposerFiles,
   pickComposerImages,
   pickComposerMedia,
+  requestComposerCameraAccess,
   removePersistedComposerAttachmentFile,
 } from "./composerImages";
 import { isForegroundHandoffActive } from "./foreground-handoff";
 
 const STORED = "file:///documents/cocode-composer-attachments/attachment-id";
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=";
 
 function sizeOtherFilesAs(bytes: number): void {
   mocks.size.mockImplementation((uri: string) => {
@@ -144,6 +148,56 @@ describe("composer file attachments", () => {
     });
     imageFiles.clear();
     sizeOtherFilesAs(42);
+  });
+
+  it("[control:sync-ios-camera] asks for camera access only while the composer is active and iOS permits a prompt", async () => {
+    const denied = { granted: false, canAskAgain: false };
+    const prompt = { granted: false, canAskAgain: true };
+    const granted = { granted: true, canAskAgain: true };
+    const camera = {
+      getCameraPermissionsAsync: vi.fn(async () => prompt),
+      requestCameraPermissionsAsync: vi.fn(async () => granted),
+    };
+    expect(await requestComposerCameraAccess(camera, () => false)).toBe("cancelled");
+    camera.getCameraPermissionsAsync.mockResolvedValueOnce(denied);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("settings");
+    camera.getCameraPermissionsAsync.mockResolvedValueOnce(granted);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("granted");
+    expect(camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("granted");
+    camera.requestCameraPermissionsAsync.mockResolvedValueOnce(denied);
+    expect(await requestComposerCameraAccess(camera, () => true)).toBe("settings");
+    expect(camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("[control:sync-ios-camera-cancel] discards a late camera result when its composer closes during capture", async () => {
+    const photo = Promise.withResolvers<{ uri: string; width: number; height: number }>();
+    const controller = new AbortController();
+    const result = captureComposerPhoto(
+      () => photo.promise,
+      () => !controller.signal.aborted,
+    );
+    controller.abort();
+    photo.resolve({ uri: "file:///cache/late.jpg", width: 12, height: 15 });
+    expect(await result).toBe(false);
+    expect(mocks.delete.mock.calls).toEqual([["file:///cache/late.jpg"]]);
+  });
+
+  it("releases the foreground handoff on camera cancellation and failure", async () => {
+    const takePhoto = vi.fn(async () => {
+      expect(isForegroundHandoffActive()).toBe(true);
+      return null;
+    });
+    const input = { existingCount: 0, source: { takePhoto } };
+    expect(await pickComposerMedia(input)).toEqual({ attachments: [], error: null });
+    expect(isForegroundHandoffActive()).toBe(false);
+    takePhoto.mockRejectedValueOnce(new Error("capture failed"));
+    expect(await pickComposerMedia(input)).toEqual({
+      attachments: [],
+      error: "Could not open the camera.",
+    });
+    expect(isForegroundHandoffActive()).toBe(false);
+    expect(mocks.pickMedia).not.toHaveBeenCalled();
   });
 
   describe("photo library image conversion", () => {
@@ -195,6 +249,25 @@ describe("composer file attachments", () => {
       });
     });
 
+    it("keeps only the draft copy and deletes a photo if the selection goes stale", async () => {
+      const uri = "file:///cache/capture.jpg";
+      const takePhoto = async () => ({
+        canceled: false as const,
+        assets: [{ ...photo, uri, fileName: "photo.jpg", mimeType: "image/jpeg" }],
+      });
+      const input = { existingCount: 0, source: { takePhoto } };
+      imageFiles.set(uri, rendered.base64);
+      expect(await pickComposerMedia({ ...input, acceptSelection: () => false })).toEqual({
+        attachments: [],
+        error: null,
+      });
+      expect(mocks.copy).not.toHaveBeenCalled();
+      const result = await pickComposerImages(input);
+      expect(result.images.map((image) => image.fileUri)).toEqual([STORED + "-photo.jpg"]);
+      expect(imageFiles.get(STORED + "-photo.jpg")).toBe(rendered.base64);
+      expect(mocks.delete.mock.calls).toEqual([[uri], [uri]]);
+    });
+
     it.each(["image/heic"])(
       "renders a %s photo to JPEG natively and stores it in an owned file",
       async (mimeType) => {
@@ -225,7 +298,7 @@ describe("composer file attachments", () => {
       },
     );
 
-    it.each([{ extension: "png", mimeType: "image/png", base64: "iVBORw0KGgo=" }])(
+    it.each([{ extension: "png", mimeType: "image/png", base64: ONE_PIXEL_PNG }])(
       "keeps original $extension bytes from the picker file",
       async (original) => {
         const name = `photo.${original.extension}`;
@@ -268,7 +341,7 @@ describe("composer file attachments", () => {
     };
 
     beforeEach(() => {
-      mocks.readBase64.mockResolvedValue("YWJj");
+      mocks.readBase64.mockResolvedValue(ONE_PIXEL_PNG);
     });
     const video: ImagePickerAsset = {
       uri: "file:///picker/clip.mov",
@@ -358,7 +431,7 @@ describe("composer file attachments", () => {
         assets: [{ uri: `file:///picker/${name}`, name, mimeType, size: 3 }],
       });
       sizeOtherFilesAs(3);
-      mocks.readBase64.mockResolvedValue("YWJj");
+      mocks.readBase64.mockResolvedValue(ONE_PIXEL_PNG);
 
       const result = await pickComposerFiles({ existingCount: 0 });
 
@@ -378,6 +451,27 @@ describe("composer file attachments", () => {
       });
       expect(mocks.manipulate).not.toHaveBeenCalled();
       expect(mocks.delete).not.toHaveBeenCalled();
+    });
+
+    it("[control:sync-fix-53677-mobile] rejects a file named like an image whose bytes do not decode", async () => {
+      mocks.pickFile.mockResolvedValue({
+        canceled: false,
+        assets: [{ uri: "file:///picker/shot.png", name: "shot.png", mimeType: "image/png" }],
+      });
+      sizeOtherFilesAs(33);
+      mocks.readBase64.mockResolvedValue(
+        Buffer.from("<!doctype html><title>404</title>").toString("base64"),
+      );
+      mocks.manipulate.mockReturnValue({
+        renderAsync: async () => {
+          throw new Error("Could not decode image");
+        },
+      });
+
+      const result = await pickComposerFiles({ existingCount: 0 });
+
+      expect(result).toEqual({ files: [], error: "'shot.png' is empty or could not be read." });
+      expect(mocks.delete).toHaveBeenCalledWith(`${STORED}-shot.png`);
     });
 
     it.each([{ name: "diagram.svg", mimeType: "image/svg+xml" }])(

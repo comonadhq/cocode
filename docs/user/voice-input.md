@@ -1,37 +1,47 @@
 # Voice input
 
-Dictate into the composer, citation comments, diff/file annotations, PR comments, and desktop browser annotations. Transcripts land in your draft for review—nothing is sent to an agent until you submit.
+Dictate into a thread, a comment or a desktop browser annotation. Stop recording to review the transcript in your draft.
 
 ## Choose where audio goes
 
-- **Web and desktop**: Nothing is recorded or sent until you choose a destination in **Settings → Voice → Transcribe with**:
-  - **On this Mac (Apple Speech)** (macOS 26+ desktop): Transcribes locally on your Mac (silence filtering and filler removal unavailable; dictionary applies only with cleanup enabled).
-  - **A connected environment**: Sends audio over your authenticated connection to transcribe locally on that host and discards the audio. Never silently fails over to another host.
-  - **Cloud providers (OpenAI, Grok Voice Transcribe, OpenRouter)**: Configure an API key (or [secret reference](./secrets.md)) on an environment to forward recordings to that provider. OpenRouter lets each user pick a model from its live STT catalog and requests zero data retention.
-- **Mobile (iOS)**: Transcribes on-device by default (iOS 26+; first use may download a speech model, then works offline). To transcribe on a paired environment or cloud provider instead, configure **Settings → Voice → Transcribe on**.
+On web and desktop, choose a destination in **Settings → Voice → Transcribe with** before you record.
+
+- **On this Mac (Apple Speech)** keeps audio on your Mac. It requires macOS 26 or later. Apple Speech handles silence itself. Filler removal is unavailable. Your dictionary applies during cleanup only.
+- **A connected environment** transcribes audio on that host over your authenticated connection. It discards the audio after transcription. CoCode never switches to another host automatically.
+- **OpenAI, Grok Voice Transcribe and OpenRouter** receive audio through the environment you choose. Configure an API key or [secret reference](./secrets.md) on that environment. With OpenRouter, you can choose a transcription model. CoCode requests zero data retention.
+
+Choose **Off** to disable voice input on this device.
+
+On iOS 26 or later, CoCode uses on-device transcription by default. The first use can download a speech model for offline use. To use a paired environment or cloud provider, open **Settings → Voice → Transcribe on**. Turn off **Enable dictation** to cancel a recording and hide the microphone on this device. Your destination stays the same when you turn dictation back on.
 
 ## Set up a local transcription model
 
-In **Settings → Voice → Transcription**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
+Choose an environment in **Settings → Voice**. Review the suggested model and its size before you select **Download**.
 
-- **Advanced**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (disable if live preview lags).
+Open **Advanced** to browse models by language. Select **Use model** for an installed model. CoCode can reuse files from Handy or the Hugging Face cache. On web and desktop, **Use existing** links a model file on the environment. CoCode cannot use Core ML, ONNX or MLX builds here.
+
+Under **Advanced**, you can also configure streaming transcription, hardware and the idle unload timeout. **Auto** tries the CPU once if the GPU fails.
 
 ## Dictate and shortcuts
 
-- Press the microphone button or `mod+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**).
-- Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
-- Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
-- You can switch threads or open Settings while dictating; finishing adds the transcript to the original draft.
+Press the microphone to start. Press **Stop voice input** to put the transcript in the original draft. You can switch threads or open Settings while you record. If you discard that draft or the destination disconnects, CoCode cancels dictation.
+
+To submit when transcription finishes, select **Send**, **Save**, **Comment** or **Submit** while recording. On iOS, press and hold **Stop voice input** to cancel. If you leave the thread, CoCode cancels the pending send.
+
+On web and desktop, use `mod+shift+d` to start or stop dictation. Press `Esc` to discard the recording. Choose **Auto**, **Hold** or **Toggle** in **Settings → Voice → Advanced → Dictation shortcut**. You can change the shortcut in [Keybindings](./keybindings.md).
 
 ## Improve recognition and cleanup
 
-- **Language & translation**: Pick a language or **Auto** (plus **Translate to English** where supported).
-- **Personal & project dictionaries**: Add custom terms and common misspelling aliases in **Settings → Voice** (device-level) or scoped to a project/environment (up to 100 combined entries; project entries take priority).
-- **Silence filtering & filler removal**: Skip silence (on by default) and strip hesitation words.
-- **Transcript cleanup** (off by default): Sends the finished transcript and surrounding draft text (never audio) to your [text generation model](./text-generation.md) (or a dedicated **Cleanup model**) to fix punctuation, numbers, and spoken self-corrections (optionally using a custom **Correction cue** like "scratch that"). Press **Skip** during cleanup to insert raw text.
+Choose a language or **Auto** in **Settings → Voice**. Under **Advanced**, you can enable **Translate to English** on supported models, filter silence and remove filler words.
+
+Add names and spelling corrections to your personal or project dictionary under **Advanced**. Project entries take priority. The combined limit is 100 entries.
+
+**Clean up transcripts** is off by default. It sends the transcript and nearby draft text to your [text generation model](./text-generation.md) or your chosen cleanup model. The model receives no audio. Under **Advanced**, you can change the instructions and the **Correction cue**, such as "scratch that". Press **Skip** during cleanup to insert the original transcript.
 
 ## Microphones and testing
 
-- **Microphone priority**: Rank built-in, wired, Bluetooth, and CarPlay devices in **Settings → Voice**—CoCode uses the first connected device in the list.
-- **Test**: Use **Test microphone** (local 10-second loopback, no transcription) to verify input, and **Test model** to preview raw transcription without cleanup.
-- Browser recording requires **HTTPS** or `localhost`—for plain-HTTP remote servers, use the desktop app.
+Rank microphones in **Settings → Voice → Advanced**. CoCode uses the first connected microphone in the list.
+
+On web and desktop, **Test microphone** plays back ten seconds of audio locally without transcription. **Test model** previews the transcript without cleanup.
+
+Browser recording requires HTTPS or `localhost`. Use the desktop app for remote servers that use plain HTTP.

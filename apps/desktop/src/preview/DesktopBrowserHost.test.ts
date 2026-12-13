@@ -112,7 +112,11 @@ const makeDebuggee = (
   });
   let destroyed = false;
   let nativeCaptures = 0;
+  let reloads = 0;
   const webContents = Object.assign(new NodeEvents.EventEmitter(), {
+    reload: () => {
+      reloads += 1;
+    },
     capturePage: () => {
       nativeCaptures += 1;
       if (options.capturesStall?.()) return new Promise(() => {});
@@ -132,6 +136,19 @@ const makeDebuggee = (
     },
     emit: (method: string, params: unknown) => emitter.emit("message", {}, method, params, ""),
     navigate: () => webContents.emit("did-navigate"),
+    reloads: () => reloads,
+    blockUnload: () => {
+      let prevented = false;
+      emitter.emit("message", {}, "Page.javascriptDialogOpening", { type: "beforeunload" }, "");
+      webContents.emit("will-prevent-unload", {
+        defaultPrevented: false,
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      emitter.emit("message", {}, "Page.javascriptDialogClosed", { result: prevented }, "");
+      return prevented;
+    },
     domReady: () => webContents.emit("dom-ready"),
     destroy: () => {
       destroyed = true;
@@ -454,6 +471,82 @@ describe("DesktopBrowserHost", () => {
         { id: 3, result: { data: "captured" } },
       ]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51958] stops prodding for a command sent to a frame that detached unanswered",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        yield* watchReplies(host);
+        debuggee.emit("Target.attachedToTarget", {
+          sessionId: "FRAME-SESSION",
+          targetInfo: { targetId: "FRAME", type: "iframe" },
+        });
+
+        yield* host.handleCommandLine(
+          encodeJson({
+            type: "cdp",
+            ...key,
+            message: encodeJson({
+              id: 1,
+              method: "Runtime.runIfWaitingForDebugger",
+              params: { id: 1 },
+              sessionId: "FRAME-SESSION",
+            }),
+          }),
+        );
+        yield* settle;
+        expect(debuggee.sessionIds).toEqual(["FRAME-SESSION"]);
+        debuggee.emit("Target.detachedFromTarget", { sessionId: "FRAME-SESSION" });
+        yield* TestClock.adjust("10 seconds");
+        const afterDetach = debuggee.nativeCaptures();
+
+        yield* TestClock.adjust("1 hour");
+        expect(debuggee.nativeCaptures()).toBe(afterDetach);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sync-fix-52731] leaves an idle guest unfocused while Playwright sets up targets the page starts",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        yield* watchReplies(host);
+        const send = (id: number, method: string, sessionId: string) =>
+          host.handleCommandLine(
+            encodeJson({
+              type: "cdp",
+              ...key,
+              message: encodeJson({ id, method, params: { id }, sessionId }),
+            }),
+          );
+
+        debuggee.emit("Target.attachedToTarget", {
+          sessionId: "WORKER-SESSION",
+          targetInfo: { targetId: "WORKER", type: "worker" },
+        });
+        yield* send(1, "Runtime.enable", "WORKER-SESSION");
+        yield* send(2, "Network.enable", "WORKER-SESSION");
+        yield* send(3, "Runtime.runIfWaitingForDebugger", "WORKER-SESSION");
+        yield* send(4, "Target.setAutoAttach", "WORKER-SESSION");
+        yield* send(5, "Runtime.runIfWaitingForDebugger", "SERVICE-WORKER-SESSION");
+        yield* send(6, "Target.detachFromTarget", "cocode-preview-page");
+        yield* settle;
+        expect(debuggee.sent).toEqual([1, 2, 3, 4, 5, 6]);
+
+        yield* TestClock.adjust("1 hour");
+        expect(debuggee.focusEmulation).toEqual([]);
+        expect(debuggee.nativeCaptures()).toBe(0);
+
+        yield* command(host, 7, "Runtime.evaluate");
+        yield* settle;
+        expect(debuggee.focusEmulation).toEqual([true]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("stops waiting on a screenshot the page navigated away from", () =>
@@ -843,6 +936,68 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(debuggee.methods).toHaveLength(2);
       expect(refusals).toEqual([10, 11, 12]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("[control:sync-fix-51570-host] relays one viewer choice per blocked reload", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make;
+      const debuggee = makeDebuggee();
+      host.attach(key, debuggee.tab);
+      const dialogEvents: Array<string> = [];
+      yield* host.events.pipe(
+        Stream.map((line) => decodeEvent(new TextDecoder().decode(line))),
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            if (event.type !== "cdp") return;
+            const { method, sessionId } = decodeCdpMessage(event.message);
+            if (method?.includes("Dialog") && sessionId === "cocode-preview-page") {
+              dialogEvents.push(method.slice("Page.javascriptDialog".length));
+            }
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust(0);
+      const raw = (message: Record<string, unknown>) =>
+        host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+      yield* raw({ id: 1, method: "Target.setAutoAttach", params: {} });
+      yield* raw({ id: 2, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
+      yield* TestClock.adjust(0);
+      const reload = (id: number) =>
+        raw({ id, method: "Page.reload", params: {}, sessionId: "cocode-preview-page-1" });
+      const answer = (id: number, accept: boolean) =>
+        raw({
+          id,
+          method: "Page.handleJavaScriptDialog",
+          params: { accept },
+          sessionId: "cocode-preview-page",
+        });
+
+      yield* reload(10);
+      yield* TestClock.adjust(0);
+      expect(debuggee.blockUnload()).toBe(false);
+      yield* TestClock.adjust(0);
+      expect(dialogEvents).toEqual(["Opening"]);
+
+      yield* answer(11, false);
+      yield* TestClock.adjust(0);
+      expect(dialogEvents).toEqual(["Opening", "Closed"]);
+      expect(debuggee.reloads()).toBe(1);
+
+      yield* reload(20);
+      yield* TestClock.adjust(0);
+      expect(debuggee.blockUnload()).toBe(false);
+      yield* answer(21, true);
+      yield* TestClock.adjust(0);
+      expect(dialogEvents).toEqual(["Opening", "Closed", "Opening", "Closed"]);
+      expect(debuggee.reloads()).toBe(3);
+      expect(debuggee.blockUnload()).toBe(true);
+      expect(dialogEvents).toHaveLength(4);
+
+      expect(debuggee.blockUnload()).toBe(false);
+      expect(dialogEvents.slice(4)).toEqual(["Opening", "Closed"]);
+      expect(debuggee.methods).not.toContain("Page.handleJavaScriptDialog");
     }).pipe(Effect.scoped),
   );
 });

@@ -5,6 +5,8 @@ import {
   type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2ThreadTextDelta,
+  type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   type ThreadId as ThreadIdType,
 } from "@cocode/contracts";
@@ -13,6 +15,7 @@ import { pendingBackgroundTurnItems } from "@cocode/shared/orchestrationV2Pendin
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -44,19 +47,24 @@ import {
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
+  applyOrchestrationV2ThreadTextDelta,
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { trackEnvironmentRegistration } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
   applyHistoryPageMeta,
   clearActiveHistoryLoading,
+  deferredWorkRequiresDeferredTurnPage,
   EMPTY_THREAD_HISTORY_META,
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
+  mergeOlderMessagesIntoProjection,
   mergeOlderSubagentsIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -68,6 +76,8 @@ import {
 } from "./threadState.ts";
 
 const THREAD_SUBSCRIPTION_RETRY_DELAY = "250 millis";
+const MAX_TEXT_DELTA_RESYNCS = 2;
+const THREAD_SYNC_ERROR = "Could not synchronize the thread.";
 
 function statusWithoutLiveData(
   data: Option.Option<OrchestrationV2ThreadProjection>,
@@ -243,6 +253,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const registered = yield* trackEnvironmentRegistration(environmentId);
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -302,7 +313,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
   };
-  if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+  const publishResume = registered.pipe(
+    Effect.map((active) => {
+      if (resumeCache?.owner === owner) resumeCache.snapshot = active ? committed : undefined;
+    }),
+  );
+  yield* publishResume;
   const awaitingCompletion = yield* Ref.make(false);
   const applyLock = yield* Semaphore.make(1);
   // Save only completed data/cursor updates. A canceled scope must not cache
@@ -326,7 +342,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
     };
-    if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+    yield* publishResume;
   });
   const persistence = yield* Queue.sliding<OrchestrationV2ThreadDetailSnapshot>(1);
   let queuedSnapshot = Option.getOrUndefined(cached);
@@ -341,7 +357,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     snapshot: OrchestrationV2ThreadDetailSnapshot,
   ) {
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
-    if (committed.state.status === "deleted") return;
+    if (committed.state.status === "deleted" || !(yield* registered)) return;
     if (
       committed.persisted &&
       matchesThreadSnapshot(
@@ -366,8 +382,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           )
             return;
           committed = { ...committed, persisted: true };
-          if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
-        }),
+        }).pipe(Effect.andThen(publishResume)),
       ),
       Effect.catch((error) =>
         Effect.logWarning("Could not persist the thread cache.").pipe(
@@ -382,9 +397,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
 
   yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
+    Effect.gen(function* () {
+      if (!(yield* registered)) {
+        if (resumeCache?.owner === owner) {
+          resumeCache.snapshot = undefined;
+          resumeCache.owner = undefined;
+        }
+        return;
+      }
       const { state: current, sequence: snapshotSequence } = committed;
-      return Option.match(current.data, {
+      yield* Option.match(current.data, {
         onNone: () => Effect.void,
         onSome: (projection) =>
           !current.history.expanded
@@ -405,7 +427,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }),
   );
 
-  yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
 
   const setConnecting = SubscriptionRef.update(state, (current) =>
     current.status === "deleted" || Option.isSome(current.error)
@@ -444,6 +466,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ),
     );
 
+  let snapshotGeneration = 0;
+  const deferTurnsDisabled = yield* Ref.make(false);
+
   const setThread = Effect.fn("EnvironmentThreadState.setThread")(function* (
     thread: OrchestrationV2ThreadProjection,
     options?: {
@@ -451,15 +476,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       readonly history?: ThreadHistoryMeta;
     },
   ) {
+    const replacesHistory = options?.history !== undefined || options?.resetHistory === true;
     const waiting = yield* Ref.get(awaitingCompletion);
     const sequence = yield* SubscriptionRef.get(lastSequence);
     // Atomic with concurrent history meta updates: never get-then-set the whole
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
     const next = yield* SubscriptionRef.updateAndGet(state, (previous) => {
+      if (replacesHistory) snapshotGeneration += 1;
       const history =
         options?.history !== undefined
-          ? options.history
+          ? options.history.loading
+            ? { ...options.history, loading: false }
+            : options.history
           : options?.resetHistory === true
             ? EMPTY_THREAD_HISTORY_META
             : previous.history;
@@ -500,12 +529,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.set(state, {
-      data: Option.none(),
-      status: "deleted",
-      error: Option.none(),
-      history: EMPTY_THREAD_HISTORY_META,
-      sequence: yield* SubscriptionRef.get(lastSequence),
+    const sequence = yield* SubscriptionRef.get(lastSequence);
+    yield* SubscriptionRef.update(state, () => {
+      snapshotGeneration += 1;
+      return {
+        data: Option.none(),
+        status: "deleted" as const,
+        error: Option.none(),
+        history: EMPTY_THREAD_HISTORY_META,
+        sequence,
+      };
     });
     yield* remember;
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
@@ -525,65 +558,72 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   type EventItem = Extract<OrchestrationV2ThreadStreamItem, { kind: "event" }>;
   type SequencedItem = Extract<
     OrchestrationV2ThreadStreamItem,
-    { kind: "event" | "unknown-event" }
+    { kind: "event" | "text-delta" | "unknown-event" }
   >;
   // Per-batch streaming spans add trace volume without a useful timing boundary.
   const applyEventsLocked = Effect.fnUntraced(function* (
     items: ReadonlyArray<SequencedItem>,
     // Replayed catch-up events may predate a backward host clock correction.
     live: boolean,
+    completeCatchUp = false,
   ) {
     const appliedSequence = yield* SubscriptionRef.get(lastSequence);
-    let sequence = appliedSequence;
-    const fresh: EventItem[] = [];
+    let seenSequence = appliedSequence;
+    const fresh: SequencedItem[] = [];
     for (const item of items) {
-      if (item.sequence <= sequence) continue;
-      sequence = item.sequence;
-      if (item.kind === "event") {
-        fresh.push(item);
-        continue;
-      }
-      yield* Effect.logDebug("Skipped a thread event type this client does not know.").pipe(
-        Effect.annotateLogs({
-          environmentId,
-          threadId,
-          eventType: item.eventType.slice(0, 64),
-          sequence: item.sequence,
-        }),
-      );
-    }
-    if (sequence === appliedSequence) return;
-    yield* SubscriptionRef.set(lastSequence, sequence);
-    if (fresh.length === 0) return;
-
-    if (live) {
-      const receivedAtMs = yield* Clock.currentTimeMillis;
-      for (const item of fresh) {
-        observeServerTime(
-          environmentId,
-          DateTime.toEpochMillis(item.event.occurredAt),
-          receivedAtMs,
+      if (item.sequence <= seenSequence) continue;
+      seenSequence = item.sequence;
+      fresh.push(item);
+      if (item.kind === "unknown-event") {
+        yield* Effect.logDebug("Skipped a thread event type this client does not know.").pipe(
+          Effect.annotateLogs({
+            environmentId,
+            threadId,
+            eventType: item.eventType.slice(0, 64),
+            sequence: item.sequence,
+          }),
         );
       }
     }
+    if (fresh.length === 0) return false;
 
     const waiting = yield* Ref.get(awaitingCompletion);
+    const liveAfterBatch = !waiting || completeCatchUp;
     // Apply against the latest projection/history in one update so a concurrent
     // loadEarlier merge (or history-meta patch) cannot be clobbered by a stale
     // get-then-set rebuild.
-    type EventApplyResult =
+    type EventApplyStep =
       | { readonly _tag: "noop" }
       | { readonly _tag: "delete" }
+      | { readonly _tag: "applied" };
+
+    type BatchApplyResult =
+      | { readonly _tag: "noop"; readonly sequence: number }
+      | { readonly _tag: "delete"; readonly sequence: number }
+      | {
+          readonly _tag: "resync";
+          readonly sequence: number;
+          readonly mismatch: OrchestrationV2ThreadTextDelta;
+        }
       | {
           readonly _tag: "applied";
+          readonly sequence: number;
           readonly projection: OrchestrationV2ThreadProjection;
           readonly history: ThreadHistoryMeta;
         };
 
+    const partialFor = (current: EnvironmentThreadState) =>
+      current.history.hasMoreHistory || current.history.historyCursor !== null
+        ? {
+            partialTimeline: true as const,
+            latestLocalTurnOrdinal: current.history.latestLocalTurnOrdinal,
+          }
+        : undefined;
+
     const applyEvent = (
       current: EnvironmentThreadState,
       item: EventItem,
-    ): readonly [EventApplyResult, EnvironmentThreadState] => {
+    ): readonly [EventApplyStep, EnvironmentThreadState] => {
       if (current.status === "deleted") {
         return [{ _tag: "noop" }, current];
       }
@@ -597,15 +637,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         return [{ _tag: "delete" }, current];
       }
 
-      // Incomplete progressive windows only (hasMore or open cursor). Do not
-      // use expanded: it remains true after the last page as a cache marker.
-      const partial =
-        current.history.hasMoreHistory || current.history.historyCursor !== null
-          ? {
-              partialTimeline: true as const,
-              latestLocalTurnOrdinal: current.history.latestLocalTurnOrdinal,
-            }
-          : undefined;
+      const partial = partialFor(current);
       const next = applyOrchestrationV2ProjectionEvent(current.data.value, item.event, partial);
       if (next === null || next === current.data.value) {
         return [{ _tag: "noop" }, current];
@@ -623,31 +655,157 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       const updated: EnvironmentThreadState = {
         ...current,
         data: Option.some(next),
-        status: waiting ? "synchronizing" : "live",
         error: Option.none(),
         history,
       };
-      return [{ _tag: "applied", projection: next, history: updated.history }, updated];
+      return [{ _tag: "applied" }, updated];
+    };
+
+    const applyTextDelta = (
+      current: EnvironmentThreadState,
+      item: OrchestrationV2ThreadTextDelta,
+    ): readonly [boolean, EnvironmentThreadState] => {
+      if (Option.isNone(current.data)) return [false, current];
+      const next = applyOrchestrationV2ThreadTextDelta(
+        current.data.value,
+        item,
+        partialFor(current),
+      );
+      if (next === null) return [false, current];
+      return [true, { ...current, data: Option.some(next), error: Option.none() }];
     };
 
     const result = yield* SubscriptionRef.modify(
       state,
-      (current): readonly [EventApplyResult, EnvironmentThreadState] => {
-        let result: EventApplyResult = { _tag: "noop" };
+      (initial): readonly [BatchApplyResult, EnvironmentThreadState] => {
+        let current = initial;
+        let committedSequence = appliedSequence;
+        let applied = false;
+        let deleted = false;
+        let mismatch: OrchestrationV2ThreadTextDelta | null = null;
         for (const item of fresh) {
-          const [applied, next] = applyEvent(current, item);
+          if (item.kind === "unknown-event") {
+            committedSequence = item.sequence;
+            continue;
+          }
+          if (item.kind === "text-delta") {
+            if (current.status === "deleted") {
+              committedSequence = item.sequence;
+              continue;
+            }
+            const [ok, next] = applyTextDelta(current, item);
+            if (!ok) {
+              mismatch = item;
+              break;
+            }
+            current = next;
+            committedSequence = item.sequence;
+            applied = true;
+            continue;
+          }
+          const [step, next] = applyEvent(current, item);
           current = next;
-          if (applied._tag !== "noop") result = applied;
-          if (applied._tag === "delete") break;
+          committedSequence = item.sequence;
+          if (step._tag === "delete") {
+            deleted = true;
+            break;
+          }
+          if (step._tag === "applied") {
+            applied = true;
+          }
+        }
+        if (mismatch !== null) {
+          const nextStatus =
+            initial.status === "live" || applied ? ("synchronizing" as const) : initial.status;
+          if (applied) {
+            return [
+              { _tag: "resync", sequence: committedSequence, mismatch },
+              { ...current, status: nextStatus, sequence: committedSequence },
+            ];
+          }
+          return [
+            { _tag: "resync", sequence: committedSequence, mismatch },
+            nextStatus === initial.status ? initial : { ...initial, status: nextStatus },
+          ];
+        }
+        if (deleted) {
+          return [{ _tag: "delete", sequence: committedSequence }, initial];
         }
         // A batch that changed nothing keeps its state object, so readers do not re-render.
-        return [result, result._tag === "noop" ? current : { ...current, sequence }];
+        if (applied && Option.isSome(current.data)) {
+          return [
+            {
+              _tag: "applied",
+              sequence: committedSequence,
+              projection: current.data.value,
+              history: current.history,
+            },
+            {
+              ...current,
+              status: liveAfterBatch ? ("live" as const) : ("synchronizing" as const),
+              sequence: committedSequence,
+            },
+          ];
+        }
+        return [{ _tag: "noop", sequence: committedSequence }, initial];
       },
     );
 
+    if (result.sequence > appliedSequence) {
+      yield* SubscriptionRef.set(lastSequence, result.sequence);
+    }
+    if (live && result.sequence > appliedSequence) {
+      const receivedAtMs = yield* Clock.currentTimeMillis;
+      for (const item of fresh) {
+        if (item.sequence > result.sequence) break;
+        if (item.kind === "event") {
+          observeServerTime(
+            environmentId,
+            DateTime.toEpochMillis(item.event.occurredAt),
+            receivedAtMs,
+          );
+        } else if (item.kind === "text-delta") {
+          observeServerTime(environmentId, DateTime.toEpochMillis(item.occurredAt), receivedAtMs);
+        }
+      }
+    }
+
+    if (result._tag === "resync") {
+      const resyncCount = yield* Ref.updateAndGet(deltaResyncs, (count) => count + 1);
+      const fallingBackToFullEvents = resyncCount >= MAX_TEXT_DELTA_RESYNCS;
+      const retryDelay =
+        resyncCount > MAX_TEXT_DELTA_RESYNCS
+          ? subscriptionRetryDelay(
+              THREAD_SUBSCRIPTION_RETRY_DELAY,
+              resyncCount - MAX_TEXT_DELTA_RESYNCS - 1,
+            )
+          : undefined;
+      yield* Effect.logWarning(
+        fallingBackToFullEvents
+          ? "Thread text delta repeatedly mismatched local state; falling back to full thread events."
+          : "Thread text delta did not match local state; requesting a fresh snapshot.",
+      ).pipe(
+        Effect.annotateLogs({
+          environmentId,
+          threadId,
+          sequence: result.mismatch.sequence,
+          target: result.mismatch.target,
+          entityId: result.mismatch.id,
+          offset: result.mismatch.offset,
+          deltaResyncs: resyncCount,
+          ...(retryDelay === undefined ? {} : { retryDelayMs: Duration.toMillis(retryDelay) }),
+        }),
+      );
+      yield* Ref.set(forceSnapshot, true);
+      if (retryDelay !== undefined) {
+        yield* Ref.set(pendingDeltaResyncDelay, retryDelay);
+      }
+      yield* Queue.offer(resubscribes, undefined);
+      return true;
+    }
     if (result._tag === "delete") {
       yield* setDeleted();
-      return;
+      return false;
     }
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
       const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
@@ -660,6 +818,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         ),
       );
     }
+    return false;
   });
 
   const applyItemLocked = Effect.fn("EnvironmentThreadState.applyItemLocked")(function* (
@@ -743,61 +902,111 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         catchUp = [];
         let live = !(yield* Ref.get(awaitingCompletion));
         let events: SequencedItem[] = [];
+        let resyncing = false;
         for (const item of items) {
           if (
             item.kind === "unknown-event" ||
+            item.kind === "text-delta" ||
             (item.kind === "event" && item.event.type !== "thread.deleted")
           ) {
             events.push(item);
             continue;
           }
-          // Clearing the flag first lets the events before the marker publish
-          // "live", so a catch-up ending in the marker is one state change.
-          if (item.kind === "synchronized") yield* Ref.set(awaitingCompletion, false);
-          yield* applyEventsLocked(events, live);
+          if (yield* applyEventsLocked(events, live, item.kind === "synchronized")) {
+            resyncing = true;
+            events = [];
+            break;
+          }
           events = [];
           yield* applyItemLocked(item);
           if (item.kind === "synchronized") live = true;
         }
-        yield* applyEventsLocked(events, live);
+        if (!resyncing) {
+          resyncing = yield* applyEventsLocked(events, live);
+        }
+        if (resyncing) {
+          attempt = undefined;
+          yield* Ref.set(awaitingCompletion, true);
+        }
         yield* remember;
       }),
     );
   });
 
-  const loadEarlier = Effect.fn("EnvironmentThreadState.loadEarlier")(function* (
-    throughEntryId?: string,
-    workAnchorId?: string,
-  ): Effect.fn.Return<ThreadHistoryController.ThreadHistoryLoadEarlierResult> {
+  const WORK_HISTORY_CHANGED_ERROR = "Work history changed. Retry loading it.";
+  const loadEarlier: ThreadHistoryController.ThreadHistoryHandler["loadEarlier"] = Effect.fn(
+    "EnvironmentThreadState.loadEarlier",
+  )(function* (throughEntryId, workAnchorId, targetRunId = null) {
+    const workDeferredOf = (latest: EnvironmentThreadState, anchorId: string) =>
+      Option.getOrNull(latest.data)?.visibleTurnItems.find((row) => row.sourceItemId === anchorId)
+        ?.item.deferredWork;
+    const workCursorOf = (latest: EnvironmentThreadState, anchorId: string) =>
+      workDeferredOf(latest, anchorId)?.cursor ?? null;
     const workCursor = (latest: EnvironmentThreadState) =>
-      Option.getOrNull(latest.data)?.visibleTurnItems.find(
-        (row) => row.sourceItemId === workAnchorId,
-      )?.item.deferredWork?.cursor ?? null;
-    const current = yield* SubscriptionRef.get(state);
+      workAnchorId === undefined ? null : workCursorOf(latest, workAnchorId);
+    const [current, startGeneration] = yield* Effect.sync(
+      () => [SubscriptionRef.getUnsafe(state), snapshotGeneration] as const,
+    );
+    const initialDeferredWork =
+      workAnchorId === undefined ? undefined : workDeferredOf(current, workAnchorId);
+    const expectsDeferredTurn =
+      initialDeferredWork !== undefined &&
+      deferredWorkRequiresDeferredTurnPage(initialDeferredWork);
     const initialCursor =
       workAnchorId === undefined ? current.history.historyCursor : workCursor(current);
-    if (
-      current.status === "deleted" ||
-      Option.isNone(current.data) ||
-      initialCursor === null ||
-      (workAnchorId === undefined && !current.history.hasMoreHistory)
-    )
-      return { _tag: "noop" };
+    const jumping = workAnchorId === undefined && throughEntryId !== undefined;
+    const reachesTarget = (item: OrchestrationV2TurnItem) =>
+      item.id === throughEntryId || ("messageId" in item && item.messageId === throughEntryId);
+    if (current.status === "deleted" || Option.isNone(current.data)) return { _tag: "noop" };
+    const alreadyLoaded =
+      jumping && current.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item));
+
+    const MAX_UNTARGETED_DEFERRED_TURN_EXPANDS = 2;
+    const deferredTurnAnchors: string[] = [];
+    let hasRemainingUntargetedDeferredTurns = false;
+    if (jumping && !alreadyLoaded) {
+      const rows = current.data.value.visibleTurnItems;
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const row = rows[index];
+        if (
+          row?.item.deferredWork?.deferredTurn !== true ||
+          (targetRunId !== null && row.item.runId !== targetRunId)
+        )
+          continue;
+        if (
+          targetRunId === null &&
+          deferredTurnAnchors.length === MAX_UNTARGETED_DEFERRED_TURN_EXPANDS
+        ) {
+          hasRemainingUntargetedDeferredTurns = true;
+          break;
+        }
+        deferredTurnAnchors.push(row.sourceItemId);
+      }
+    }
+    const hasOlderHistory =
+      initialCursor !== null && (workAnchorId !== undefined || current.history.hasMoreHistory);
+    if (!hasOlderHistory && deferredTurnAnchors.length === 0) return { _tag: "noop" };
     if (workAnchorId === undefined && current.history.loading) return { _tag: "busy" };
-    let requestCursor = initialCursor;
+    let requestCursor: string | null = initialCursor;
+    const holdsPosition = (history: ThreadHistoryMeta, cursor: string | null) =>
+      snapshotGeneration === startGeneration &&
+      (cursor === null
+        ? history.historyCursor === null
+        : isActiveHistoryRequestCursor(cursor, history));
     const isCurrent = (latest: EnvironmentThreadState) =>
-      workAnchorId === undefined
-        ? isActiveHistoryRequestCursor(requestCursor, latest.history)
-        : workCursor(latest) === requestCursor;
+      snapshotGeneration === startGeneration &&
+      (workAnchorId === undefined
+        ? holdsPosition(latest.history, requestCursor)
+        : requestCursor !== null && workCursor(latest) === requestCursor);
     const staleResult = (
       latest: EnvironmentThreadState,
     ): ThreadHistoryController.ThreadHistoryLoadEarlierResult =>
       workAnchorId !== undefined && workCursor(latest) !== null
-        ? { _tag: "error", message: "Work history changed. Retry loading it." }
+        ? { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR }
         : { _tag: "noop" };
     if (workAnchorId === undefined)
       yield* patchHistoryMeta((history) =>
-        isActiveHistoryRequestCursor(requestCursor, history)
+        holdsPosition(history, requestCursor)
           ? { ...history, loading: true, error: null }
           : history,
       );
@@ -823,12 +1032,71 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               ]
             : [staleResult(latest), latest],
       );
+    const clearLoadingIfCurrent = () =>
+      patchHistoryMeta((history) =>
+        holdsPosition(history, requestCursor) && history.loading
+          ? { ...history, loading: false }
+          : history,
+      );
 
     const runLoad = Effect.gen(function* () {
+      if (deferredTurnAnchors.length > 0) {
+        let expandedAnyDeferredTurn = false;
+        for (const anchorId of deferredTurnAnchors) {
+          let latest = yield* SubscriptionRef.get(state);
+          if (!isCurrent(latest)) return staleResult(latest);
+          if (latest.status === "deleted" || Option.isNone(latest.data)) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "noop" } as const;
+          }
+          if (latest.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item))) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "loaded" } as const;
+          }
+          if (workCursorOf(latest, anchorId) === null) continue;
+          const expanded = yield* loadEarlier(undefined, anchorId);
+          if (expanded._tag === "error") return yield* failLoad(expanded.message);
+          if (expanded._tag === "loaded") expandedAnyDeferredTurn = true;
+          latest = yield* SubscriptionRef.get(state);
+          if (!isCurrent(latest)) {
+            return expanded._tag === "loaded" ? ({ _tag: "loaded" } as const) : staleResult(latest);
+          }
+          if (
+            latest.status !== "deleted" &&
+            Option.isSome(latest.data) &&
+            latest.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item))
+          ) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "loaded" } as const;
+          }
+        }
+        const afterDeferred = yield* SubscriptionRef.get(state);
+        if (
+          !isCurrent(afterDeferred) ||
+          afterDeferred.status === "deleted" ||
+          Option.isNone(afterDeferred.data)
+        ) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "noop" } as const;
+        }
+        if (hasRemainingUntargetedDeferredTurns && expandedAnyDeferredTurn) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "loaded" } as const;
+        }
+        if (requestCursor === null || !afterDeferred.history.hasMoreHistory) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "noop" } as const;
+        }
+      }
+      if (requestCursor === null) {
+        yield* clearLoadingIfCurrent();
+        return { _tag: "noop" } as const;
+      }
       while (true) {
         const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
         if (Option.isNone(preparedOption) || Option.isNone(httpClient))
           return yield* failLoad("Environment is not connected.");
+        const deferTurns = !(yield* Ref.get(deferTurnsDisabled));
         const views =
           workAnchorId !== undefined
             ? ["work" as const]
@@ -840,6 +1108,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           const pageResult = yield* fetchEnvironmentThreadHistoryPage({
             prepared: preparedOption.value,
             threadId,
+            deferTurns,
             cursor: requestCursor,
             throughEntryId: workAnchorId ?? throughEntryId,
             view,
@@ -848,7 +1117,74 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient.value), Effect.result);
           if (Result.isFailure(pageResult))
             return yield* failLoad(formatHistoryError(pageResult.failure));
-          const page = pageResult.success;
+          const page: OrchestrationV2ThreadHistoryPage = pageResult.success;
+          if (workAnchorId !== undefined && expectsDeferredTurn && page.deferredTurn !== true) {
+            const latest = yield* SubscriptionRef.get(state);
+            if (!isCurrent(latest)) return staleResult(latest);
+            yield* Ref.set(deferTurnsDisabled, true);
+            const reloadResult = yield* snapshotLoader.load(preparedOption.value, threadId, {
+              deferTurns: false,
+            });
+            if (reloadResult._tag === "present") {
+              const applied = yield* applyLock.withPermits(1)(
+                Effect.gen(function* () {
+                  const latest = yield* SubscriptionRef.get(state);
+                  if (!isCurrent(latest)) return staleResult(latest);
+                  if (latest.status === "deleted") return { _tag: "noop" } as const;
+                  attempt = undefined;
+                  catchUp = [];
+                  yield* Ref.set(awaitingCompletion, true);
+                  yield* SubscriptionRef.set(lastSequence, reloadResult.snapshot.snapshotSequence);
+                  const history: ThreadHistoryMeta =
+                    reloadResult.history !== undefined
+                      ? historyMetaFromCachedSnapshot({
+                          ...reloadResult.snapshot,
+                          ...reloadResult.history,
+                        })
+                      : EMPTY_THREAD_HISTORY_META;
+                  yield* setThread(reloadResult.snapshot.projection, { history });
+                  yield* remember;
+                  yield* Queue.offer(resubscribes, undefined);
+                  return { _tag: "loaded" } as const;
+                }),
+              );
+              if (applied._tag !== "loaded") return applied;
+              const holdsAnchor = (latest: EnvironmentThreadState) =>
+                Option.getOrNull(latest.data)?.visibleTurnItems.some(
+                  (row) => row.sourceItemId === workAnchorId,
+                ) === true;
+              let reloaded = yield* SubscriptionRef.get(state);
+              if (!holdsAnchor(reloaded) && reloaded.history.hasMoreHistory) {
+                const throughAnchor = yield* loadEarlier(workAnchorId);
+                if (throughAnchor._tag !== "loaded") return throughAnchor;
+                reloaded = yield* SubscriptionRef.get(state);
+              }
+              if (!holdsAnchor(reloaded)) {
+                return { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR } as const;
+              }
+              const reloadedDeferred = workDeferredOf(reloaded, workAnchorId);
+              if (reloadedDeferred !== undefined) {
+                if (!deferredWorkRequiresDeferredTurnPage(reloadedDeferred)) {
+                  return yield* loadEarlier(undefined, workAnchorId);
+                }
+                return { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR } as const;
+              }
+              return applied;
+            }
+            if (reloadResult._tag === "missing") {
+              return yield* applyLock.withPermits(1)(
+                Effect.gen(function* () {
+                  const latest = yield* SubscriptionRef.get(state);
+                  if (!isCurrent(latest)) return staleResult(latest);
+                  yield* setDeleted();
+                  return { _tag: "noop" } as const;
+                }),
+              );
+            }
+            yield* Ref.set(forceSnapshot, true);
+            yield* Queue.offer(resubscribes, undefined);
+            return yield* failLoad(WORK_HISTORY_CHANGED_ERROR);
+          }
           const complete = view !== "conversation";
           const keepPaging =
             complete &&
@@ -863,50 +1199,63 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 ? "History did not advance."
                 : "Work history did not advance.",
             );
-          const waiting = yield* Ref.get(awaitingCompletion);
           const result = yield* applyLock.withPermits(1)(
-            SubscriptionRef.modify(
-              state,
-              (
-                latest,
-              ): readonly [
-                ThreadHistoryController.ThreadHistoryLoadEarlierResult,
-                EnvironmentThreadState,
-              ] => {
-                if (!isCurrent(latest)) return [staleResult(latest), latest];
-                if (Option.isNone(latest.data) || latest.status === "deleted")
-                  return [{ _tag: "noop" }, { ...latest, history: EMPTY_THREAD_HISTORY_META }];
-                return [
-                  { _tag: "loaded" },
-                  {
-                    ...latest,
-                    data: Option.some(
-                      mergeOlderSubagentsIntoProjection(
-                        mergeOlderHistoryIntoProjection(
-                          latest.data.value,
+            Effect.gen(function* () {
+              const waiting = yield* Ref.get(awaitingCompletion);
+              const applied = yield* SubscriptionRef.modify(
+                state,
+                (
+                  latest,
+                ): readonly [
+                  ThreadHistoryController.ThreadHistoryLoadEarlierResult,
+                  EnvironmentThreadState,
+                ] => {
+                  if (!isCurrent(latest)) return [staleResult(latest), latest];
+                  if (Option.isNone(latest.data) || latest.status === "deleted")
+                    return [{ _tag: "noop" }, { ...latest, history: EMPTY_THREAD_HISTORY_META }];
+                  return [
+                    { _tag: "loaded" },
+                    {
+                      ...latest,
+                      data: Option.some(
+                        mergeRestoredHistoryMessagesIntoProjection(
+                          mergeOlderMessagesIntoProjection(
+                            mergeOlderSubagentsIntoProjection(
+                              mergeOlderHistoryIntoProjection(
+                                latest.data.value,
+                                page.items,
+                                workAnchorId === undefined
+                                  ? undefined
+                                  : {
+                                      anchorId: workAnchorId,
+                                      nextCursor: page.nextCursor,
+                                      deferredTurn: page.deferredTurn,
+                                    },
+                              ),
+                              page.subagents,
+                            ),
+                            page.messages,
+                          ),
                           page.items,
-                          workAnchorId === undefined
-                            ? undefined
-                            : { anchorId: workAnchorId, nextCursor: page.nextCursor },
                         ),
-                        page.subagents,
                       ),
-                    ),
-                    status:
-                      workAnchorId === undefined && complete && waiting
-                        ? "synchronizing"
-                        : latest.status,
-                    history:
-                      workAnchorId === undefined && complete
-                        ? { ...applyHistoryPageMeta(latest.history, page), loading: keepPaging }
-                        : { ...latest.history, expanded: true },
-                  },
-                ];
-              },
-            ),
+                      status:
+                        workAnchorId === undefined && complete && waiting
+                          ? "synchronizing"
+                          : latest.status,
+                      history:
+                        workAnchorId === undefined && complete
+                          ? { ...applyHistoryPageMeta(latest.history, page), loading: keepPaging }
+                          : { ...latest.history, expanded: true },
+                    },
+                  ];
+                },
+              );
+              if (complete && applied._tag === "loaded") yield* remember;
+              return applied;
+            }),
           );
           if (result._tag !== "loaded") return result;
-          if (complete) yield* applyLock.withPermits(1)(remember);
           nextCursor = keepPaging ? page.nextCursor : null;
         }
         if (nextCursor === null) return { _tag: "loaded" } as const;
@@ -917,7 +1266,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       Effect.onInterrupt(() =>
         SubscriptionRef.update(state, (latest) => ({
           ...latest,
-          history: clearActiveHistoryLoading(requestCursor, latest.history),
+          history:
+            workAnchorId !== undefined || snapshotGeneration !== startGeneration
+              ? latest.history
+              : requestCursor !== null
+                ? clearActiveHistoryLoading(requestCursor, latest.history)
+                : latest.history.historyCursor === null && latest.history.loading
+                  ? { ...latest.history, loading: false }
+                  : latest.history,
         })),
       ),
     );
@@ -989,8 +1345,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   if (Option.isSome(historyController)) {
     const scope = yield* Scope.Scope;
     const registration = yield* historyController.value.register(environmentId, threadId, {
-      loadEarlier: (throughEntryId, workAnchorId) =>
-        loadEarlier(throughEntryId, workAnchorId).pipe(
+      loadEarlier: (throughEntryId, workAnchorId, runId) =>
+        loadEarlier(throughEntryId, workAnchorId, runId).pipe(
           Effect.forkIn(scope),
           Effect.flatMap(Fiber.join),
         ),
@@ -1049,6 +1405,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
     ),
   );
+  const deltaResyncs = yield* Ref.make(0);
+  const pendingDeltaResyncDelay = yield* Ref.make<Duration.Duration | undefined>(undefined);
   const markSynchronizing = Effect.gen(function* () {
     if (yield* Ref.get(resumingLive)) return;
     yield* SubscriptionRef.update(state, (current) =>
@@ -1067,9 +1425,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const backOffAfterDefect = Effect.suspend(() => {
     const retryDelay = subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries);
     defectRetries += 1;
-    return setStreamError("Could not synchronize the thread.").pipe(
-      Effect.andThen(Effect.sleep(retryDelay)),
-    );
+    return setStreamError(THREAD_SYNC_ERROR).pipe(Effect.andThen(Effect.sleep(retryDelay)));
   });
   const followThread = (): Effect.Effect<
     void,
@@ -1080,7 +1436,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ORCHESTRATION_V2_WS_METHODS.subscribeThread,
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
         yield* startAttempt;
-        let current = yield* SubscriptionRef.get(state);
+        const deltaRetryDelay = yield* Ref.getAndSet(pendingDeltaResyncDelay, undefined);
+        if (deltaRetryDelay !== undefined) {
+          yield* setStreamError(THREAD_SYNC_ERROR);
+          yield* Effect.sleep(deltaRetryDelay);
+        }
+        const current = yield* SubscriptionRef.get(state);
         // A delete event already cleared this thread. Park without opening the socket.
         if (current.status === "deleted" && httpMisses === 0 && !recheckDeletion) {
           return yield* Effect.never;
@@ -1116,8 +1477,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               }),
             ),
           );
+          const allowDeferredTurns = !(yield* Ref.get(deferTurnsDisabled));
           const httpResult: ThreadSnapshotLoader.ThreadSnapshotLoadResult =
-            yield* snapshotLoader.load(prepared, threadId);
+            yield* snapshotLoader.load(
+              prepared,
+              threadId,
+              allowDeferredTurns ? undefined : { deferTurns: false },
+            );
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
@@ -1146,7 +1512,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   yield* remember;
                 }),
               );
-              current = yield* SubscriptionRef.get(state);
               break;
             }
             case "missing": {
@@ -1173,27 +1538,38 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }
         }
 
-        const sequence = yield* SubscriptionRef.get(lastSequence);
-        const canResume = Option.isSome(current.data) && !(yield* Ref.get(forceSnapshot));
-        yield* Ref.set(resuming, canResume);
-        const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
+        return yield* applyLock.withPermits(1)(
+          Effect.gen(function* () {
+            const latest = yield* SubscriptionRef.get(state);
+            const sequence = yield* SubscriptionRef.get(lastSequence);
+            const canResume = Option.isSome(latest.data) && !(yield* Ref.get(forceSnapshot));
+            yield* Ref.set(resuming, canResume);
+            const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
+            const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
+            const acceptDeferredTurns = !(yield* Ref.get(deferTurnsDisabled));
 
-        const input = {
-          threadId,
-          ...(canResume ? { afterSequence: sequence } : {}),
-          requestCompletionMarker: true as const,
-          ...(acceptBoundedSnapshot
-            ? {
-                acceptBoundedSnapshot: true as const,
-                acceptDeferredWork: true as const,
-                acceptCompactTurnItems: true as const,
-                acceptCompactIds: true as const,
-              }
-            : {}),
-          acceptDedupedBodies: true as const,
-        };
-        attempt = input;
-        return input;
+            const input = {
+              threadId,
+              ...(canResume ? { afterSequence: sequence } : {}),
+              requestCompletionMarker: true as const,
+              ...(acceptBoundedSnapshot
+                ? {
+                    acceptBoundedSnapshot: true as const,
+                    acceptDeferredWork: true as const,
+                    ...(acceptDeferredTurns ? { acceptDeferredTurns: true as const } : {}),
+                    acceptCompactTurnItems: true as const,
+                    acceptCompactIds: true as const,
+                    acceptPrunedOffWindowMessages: true as const,
+                  }
+                : {}),
+              acceptDedupedBodies: true as const,
+              ...(acceptTextDeltas ? { acceptTextDeltas: true as const } : {}),
+              acceptCompactItemBodies: true as const,
+            };
+            attempt = input;
+            return input;
+          }),
+        );
       }),
       {
         // A socket-only open that fails retries over HTTP, which tells a
@@ -1204,7 +1580,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             return yield* Queue.offer(resubscribes, undefined);
           }
           if (!Cause.hasDies(cause)) {
-            return yield* setStreamError("Could not synchronize the thread.");
+            return yield* setStreamError(THREAD_SYNC_ERROR);
           }
           yield* Ref.set(forceSnapshot, true);
           if (yield* Ref.getAndSet(resuming, false)) {
@@ -1259,6 +1635,7 @@ function threadStateChanges(
     Stream.unwrap(
       makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
     ),
+    () => EMPTY_ENVIRONMENT_THREAD_STATE,
   );
 }
 
@@ -1313,6 +1690,7 @@ export * from "./checkpointDiff.ts";
 export * as BoundedThreadSnapshotLoader from "./boundedThreadSnapshotHttp.ts";
 export * as ThreadHistoryController from "./threadHistoryController.ts";
 export type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";
+export * from "./threadHistoryAutoLoad.ts";
 export * from "./threadHistoryMerge.ts";
 export * from "./threadSnapshotHttp.ts";
 export * from "./composerPathSearch.ts";

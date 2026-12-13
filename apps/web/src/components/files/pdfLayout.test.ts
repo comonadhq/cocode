@@ -18,10 +18,11 @@ describe("mixed-height page layout", () => {
     expect(offsets).toEqual([16, 172, 980, 1302]);
   });
 
-  it("jumps to each page so that page becomes current", () => {
+  it("[control:sync-preview-51863] jumps to each page so that page becomes current", () => {
     for (const index of [0, 1, 2])
       expect(currentPdfPage(offsets, 3, pdfPageScrollTop(offsets, index))).toBe(index);
     expect(pdfPageScrollTop(offsets, 7)).toBe(0);
+    expect(currentPdfPage(offsets, 3, 1302)).toBe(2);
   });
 
   it("mounts pages within a viewport above and two below", () => {

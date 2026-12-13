@@ -22,6 +22,7 @@ import {
   createSteadyShellAtoms,
   EMPTY_STEADY_SHELLS_STATE,
   stepSteadyShells,
+  SYNCING_SHOW_DELAY_MS,
   type SteadyShellInput,
   type SteadyShellSignals,
   type SteadyShellsState,
@@ -506,24 +507,25 @@ describe("createSteadyShellAtoms", () => {
     return { registry, steady, cached, liveA, snapshots, shellStates, connections, release };
   };
 
-  it("holds rows for a retry that is connecting, and shows them when the window ends", () => {
+  it("[control:sync-fix-50632-state] tracks only stale environments until the release window ends", () => {
     const { registry, steady, cached, liveA, release } = setup(retry("connecting"));
     expect(registry.get(steady.snapshotAtom(A))).toBe(cached.get(A));
-    expect(registry.get(steady.holdingAtom)).toBe(true);
+    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
 
     vi.advanceTimersByTime(WINDOW);
     expect(registry.get(steady.snapshotAtom(A))).toBe(liveA);
+    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
     release();
   });
 
   it("waits for a retry that starts within the window, and not for one that starts later", () => {
     const soon = setup(retry("backoff", 10_000 + WINDOW));
-    expect(soon.registry.get(soon.steady.holdingAtom)).toBe(true);
+    expect(soon.registry.get(soon.steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
     soon.release();
 
     const later = setup(retry("backoff", 10_000 + WINDOW + 1));
     expect(later.registry.get(later.steady.snapshotAtom(A))).toBe(later.liveA);
-    expect(later.registry.get(later.steady.holdingAtom)).toBe(false);
+    expect(later.registry.get(later.steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
     later.release();
   });
 
@@ -572,5 +574,115 @@ describe("createSteadyShellAtoms", () => {
     vi.advanceTimersByTime(TRAILING);
     expect(registry.get(steady.snapshotAtom(B))).toBe(freshB);
     release();
+  });
+
+  it("[control:sync-fix-51161-shells] keeps unconfirmed rows stale through a missed probe's retries, after a delay", () => {
+    const catalog = Atom.make<EnvironmentCatalogState>({
+      isReady: true,
+      entries: new Map([
+        [A, entry(A)],
+        [B, entry(B)],
+      ]),
+    });
+    const cached = new Map([
+      [A, snapshot(1)],
+      [B, snapshot(2)],
+    ]);
+    const connections = Atom.family(() => Atom.make(connected));
+    const shellStates = Atom.family(() =>
+      Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "cached" }),
+    );
+    const foreground = Atom.make(0);
+    const steady = createSteadyShellAtoms({
+      catalogValueAtom: catalog,
+      snapshotAtom: Atom.family((environmentId: EnvironmentId) =>
+        Atom.make<OrchestrationV2ShellSnapshot | null>(cached.get(environmentId) ?? null),
+      ),
+      shellStateAtom: shellStates,
+      rowActionsAtom: Atom.family(() => Atom.make(0)),
+      connectionStateAtom: connections,
+      serverConfigValueAtom: Atom.family(() => Atom.make(null)),
+      foregroundAtom: foreground,
+    });
+    const registry = AtomRegistry.make();
+    const releaseRows = registry.mount(steady.staleRowEnvironmentIdsAtom);
+    const releaseHeader = registry.mount(steady.syncingEnvironmentIdsAtom);
+    const shown = () => [
+      [...registry.get(steady.staleRowEnvironmentIdsAtom)],
+      [...registry.get(steady.syncingEnvironmentIdsAtom)],
+    ];
+    const setA = (
+      connection: Partial<SupervisorConnectionState>,
+      status: EnvironmentShellState["status"] = "cached",
+    ) => {
+      registry.set(
+        connections(A),
+        AsyncResult.success<SupervisorConnectionState>({
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          ...connection,
+        }),
+      );
+      registry.set(shellStates(A), { ...EMPTY_SHELL_STATE, status });
+    };
+
+    expect(shown()).toEqual([[], []]);
+    vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+    expect(shown()).toEqual([
+      [A, B],
+      [A, B],
+    ]);
+    registry.set(shellStates(B), {
+      ...EMPTY_SHELL_STATE,
+      status: "cached",
+      error: Option.some("failed"),
+    });
+    expect(shown()).toEqual([[A], [A]]);
+    registry.set(shellStates(A), { ...EMPTY_SHELL_STATE, status: "live" });
+    registry.set(shellStates(B), { ...EMPTY_SHELL_STATE, status: "live" });
+    expect(shown()).toEqual([[], []]);
+
+    registry.set(foreground, 1);
+    registry.set(
+      connections(B),
+      AsyncResult.success<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        phase: "connected",
+        confirmedResumes: 1,
+      }),
+    );
+    expect(registry.get(steady.unconfirmedAtom(A))).toBe(true);
+    expect(registry.get(steady.unconfirmedAtom(B))).toBe(false);
+    expect(shown()).toEqual([[], []]);
+    vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+    expect(shown()).toEqual([[A], [A]]);
+
+    const lastFailure = new ConnectionTransientError({ reason: "timeout", detail: "no answer" });
+    setA({ phase: "connecting", stage: "preparing", attempt: 1 });
+    expect(shown()).toEqual([[A], [A]]);
+    setA({ phase: "backoff", attempt: 1, lastFailure, retryAt: 60_000 });
+    expect(shown()).toEqual([[A], []]);
+    setA({ phase: "connecting", stage: "preparing", attempt: 2, lastFailure }, "synchronizing");
+    expect(shown()).toEqual([[A], []]);
+
+    registry.set(foreground, 2);
+    expect(shown()).toEqual([[A], []]);
+    registry.set(
+      connections(B),
+      AsyncResult.success<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        phase: "connected",
+        confirmedResumes: 2,
+      }),
+    );
+    vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+    expect(shown()).toEqual([[A], []]);
+
+    setA({ phase: "connected" }, "live");
+    expect(shown()).toEqual([[], []]);
+    releaseRows();
+    releaseHeader();
   });
 });

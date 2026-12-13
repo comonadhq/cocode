@@ -1,9 +1,14 @@
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import * as Layer from "effect/Layer";
 import {
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadShell,
+  type ThreadPullRequestLink,
   ThreadId,
 } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -127,6 +132,52 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
 });
 
 describe("environment shell synchronization", () => {
+  it.effect(
+    "[control:sync-cost-49808-e418d7] reuses unchanged thread rows in an authoritative reconnect snapshot",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makePersistenceHarness(() => Effect.void);
+        const renamed = { ...v2ThreadShell, id: ThreadId.make("renamed-thread") };
+        const linked = {
+          ...v2ThreadShell,
+          id: ThreadId.make("linked-thread"),
+          pullRequests: [],
+        };
+        const previous = yield* h.send(
+          {
+            kind: "snapshot",
+            snapshot: {
+              ...LIVE_SHELL_SNAPSHOT,
+              snapshotSequence: 2,
+              threads: [v2ThreadShell, renamed, linked],
+            },
+          },
+          (snapshot) => snapshot.snapshotSequence === 2,
+        );
+
+        const replacement = yield* h.send(
+          {
+            kind: "snapshot",
+            snapshot: {
+              ...previous,
+              snapshotSequence: 3,
+              threads: [
+                { ...v2ThreadShell, modelSelection: { ...v2ThreadShell.modelSelection } },
+                { ...renamed, title: "Renamed on reconnect" },
+                { ...v2ThreadShell, id: linked.id },
+              ],
+            },
+          },
+          (snapshot) => snapshot.snapshotSequence === 3,
+        );
+
+        expect(replacement.threads[0]).toBe(previous.threads[0]);
+        expect(replacement.threads[1]).not.toBe(previous.threads[1]);
+        expect(replacement.threads[1]?.title).toBe("Renamed on reconnect");
+        expect(replacement.threads[2]?.pullRequests).toBeUndefined();
+      }),
+  );
+
   it.effect.each([
     { bufferSize: Infinity, expectedSequences: [51], existingRows: false },
     { bufferSize: Infinity, expectedSequences: [51], existingRows: true },
@@ -307,6 +358,49 @@ describe("environment shell synchronization", () => {
         { ...resetRow, title: "After completion" },
       ]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53062-shell] a closing shell cannot repopulate a removed environment",
+    () =>
+      Effect.gen(function* () {
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [TARGET.environmentId, { target: TARGET, profile: Option.none(), enabled: true }],
+          ]),
+        );
+        const registration = Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+          entries,
+          networkStatus: yield* SubscriptionRef.make<"online" | "unknown" | "offline">("online"),
+        });
+        const saves: number[] = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makePersistenceHarness((_id, snapshot) =>
+              Effect.sync(() => {
+                saves.push(snapshot.snapshotSequence);
+              }),
+            ).pipe(Effect.provide(registration));
+            yield* TestClock.adjust("500 millis");
+            expect(saves).toEqual([1]);
+            yield* h.send(
+              {
+                kind: "snapshot",
+                snapshot: {
+                  ...LIVE_SHELL_SNAPSHOT,
+                  snapshotSequence: 2,
+                  projects: [{ ...v2Project, title: "Changed" }],
+                },
+              },
+              (snapshot) => snapshot.snapshotSequence === 2,
+            );
+            yield* SubscriptionRef.set(entries, new Map());
+          }),
+        );
+        expect(saves).toEqual([1]);
+      }),
   );
 
   it.effect("skips unchanged shell writes, persists resets and flushes changed rows", () =>
@@ -527,6 +621,10 @@ describe("environment shell cold start", () => {
     early?: {
       readonly serverResumes: boolean;
       readonly holdLoads?: boolean | "uninterruptible";
+      readonly threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+      readonly loadPullRequests?: Effect.Effect<
+        ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>
+      >;
     },
   ) {
     yield* TestClock.setTime(NOW);
@@ -580,6 +678,7 @@ describe("environment shell cold start", () => {
       loadShell: () =>
         Effect.succeedSome({
           ...v2ShellSnapshot,
+          ...(early?.threads === undefined ? {} : { threads: early.threads }),
           snapshotSequence: CACHED_SEQUENCE,
           ...(origin === undefined ? {} : { origin }),
         }),
@@ -607,6 +706,12 @@ describe("environment shell cold start", () => {
                 ? { resumable: true }
                 : {
                     ...v2ShellSnapshot,
+                    ...(early?.threads === undefined
+                      ? {}
+                      : { threads: early.threads.map(({ pullRequests: _links, ...row }) => row) }),
+                    ...(early?.loadPullRequests === undefined
+                      ? {}
+                      : { loadPullRequests: early.loadPullRequests }),
                     snapshotSequence: HTTP_SEQUENCE + count - 1,
                     projectIdentities: `identities-${count}`,
                   },
@@ -819,6 +924,63 @@ describe("environment shell cold start", () => {
       }),
   );
 
+  it.effect("keeps a late HTTP link fill off rows a socket snapshot confirmed", () =>
+    Effect.gen(function* () {
+      const row = { ...v2ThreadShell, pullRequests: [] };
+      const linksReady = yield* Deferred.make<void>();
+      const h = yield* makeColdStart(
+        { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
+        {
+          serverResumes: false,
+          threads: [row],
+          loadPullRequests: Deferred.await(linksReady).pipe(
+            Effect.as(
+              new Map([
+                [
+                  row.id,
+                  [
+                    {
+                      host: "github.com",
+                      repository: "test/repo",
+                      number: 3,
+                      url: "https://github.com/test/repo/pull/3",
+                      source: "agent",
+                      linkedAt: "2026-06-20T00:00:00.000Z",
+                      snapshot: null,
+                      stack: null,
+                    } satisfies ThreadPullRequestLink,
+                  ],
+                ],
+              ]),
+            ),
+          ),
+        },
+      );
+      yield* Queue.take(h.loadOptions);
+      yield* TestClock.adjust("1 millis");
+      yield* h.connect(FAMILY_CONFIG);
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offerAll(first.events, [
+        {
+          kind: "snapshot",
+          snapshot: {
+            ...v2ShellSnapshot,
+            snapshotSequence: HTTP_SEQUENCE + 1,
+            threads: [{ ...row }],
+          },
+        },
+        { kind: "synchronized" },
+      ]);
+      yield* h.liveAt(HTTP_SEQUENCE + 1);
+
+      yield* Deferred.succeed(linksReady, undefined);
+      yield* TestClock.adjust("500 millis");
+      const { snapshot } = yield* Queue.take(h.saved);
+      expect(snapshot.snapshotSequence).toBe(HTTP_SEQUENCE + 1);
+      expect(snapshot.threads[0]?.pullRequests).toEqual([]);
+    }),
+  );
+
   it.effect("resumes held rows on the socket when the HTTP answer does not come", () =>
     Effect.gen(function* () {
       const h = yield* makeColdStart(
@@ -947,6 +1109,39 @@ describe("environment shell cold start", () => {
       }),
   );
 
+  it.effect("[control:sync-fix-48467-reload] reloads after a patch misses its row", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN);
+      const first = yield* Queue.take(h.subscriptions);
+      expect(first.input).toMatchObject({
+        afterSequence: CACHED_SEQUENCE,
+        compactShell: true,
+        compactIds: true,
+        acceptShellDeltas: true,
+      });
+      yield* Queue.offerAll(first.events, [
+        {
+          kind: "thread.patched",
+          sequence: CACHED_SEQUENCE + 1,
+          threadId: ThreadId.make("missing"),
+          location: "active",
+          patch: { title: "Lost" },
+        },
+        { kind: "synchronized", throughSequence: CACHED_SEQUENCE + 2 },
+      ]);
+      const second = yield* Queue.take(h.subscriptions);
+      expect(second.input).toMatchObject({
+        afterSequence: HTTP_SEQUENCE,
+        compactShell: true,
+        compactIds: true,
+        acceptShellDeltas: true,
+      });
+      expect(second.input).not.toHaveProperty("httpSnapshotFallback");
+      expect(yield* Ref.get(h.httpLoads)).toBe(1);
+      yield* Queue.offer(second.events, { kind: "synchronized" });
+      expect((yield* h.liveAt(HTTP_SEQUENCE)).generation).toBeGreaterThan(0);
+    }),
+  );
   it.effect("reloads over HTTP when the server answers a resume with snapshot-required", () =>
     Effect.gen(function* () {
       const h = yield* makeColdStart(RECENT_ORIGIN);

@@ -521,6 +521,41 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     },
   );
 
+  it.effect(
+    "[control:sync-fix-53073] spares macOS applications and their helpers after adoption by launchd",
+    () =>
+      Effect.gen(function* () {
+        const tables = [
+          [
+            processRow(1000, 10, 0),
+            processRow(1100, 1000, 1),
+            processRow(1101, 1100, 1),
+            processRow(1200, 1000, 1),
+            processRow(1300, 1000, 1),
+          ],
+          [
+            processRow(1100, 1, 1),
+            processRow(1101, 1100, 1),
+            processRow(1200, 1, 1),
+            processRow(1300, 1, 1),
+          ],
+        ];
+        const requested: number[][] = [];
+        const tracker = makeClaudeDescendantPoll(
+          Effect.sync(() => tables.shift() ?? []),
+          (pids) => {
+            requested.push([...pids]);
+            return Effect.succeed(
+              " 1100 /Applications/Editor 2.app/Contents/MacOS/Editor 2\n 1200 /usr/bin/node\n",
+            );
+          },
+        ).track(1000);
+        yield* tracker.refresh;
+        assert.deepStrictEqual(yield* tracker.leftovers, [processRow(1200, 1, 1)]);
+        assert.deepStrictEqual(requested, [[1100, 1200, 1300]]);
+      }),
+  );
+
   it.effect("reads the process table once per poll for every working CLI", () => {
     let reads = 0;
     const descendantPoll = makeClaudeDescendantPoll(

@@ -679,30 +679,47 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const host = input.host ?? { execPath: hostExecPath };
   const runtimePaths = pinnedRuntimePaths(path, input.baseDir, input.cliVersion, platform);
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
-  const xmlSafeInstallerDirectories = installerPath.split(":").filter(
-    (directory) =>
-      directory.length > 0 &&
-      Array.from(directory).every((character) => {
-        const code = character.charCodeAt(0);
-        return code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
-      }),
-  );
-  const environmentPath = Array.from(
-    new Set(
-      [
-        ...xmlSafeInstallerDirectories,
-        path.dirname(host.execPath),
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-        "/usr/sbin",
-        "/sbin",
-      ].map((directory) =>
-        launcherOwnsVersionsDir(path, versionsDir, directory) ? runtimePaths.versionDir : directory,
-      ),
-    ),
-  ).join(":");
+  const canonicalPath = (dir: string) =>
+    fs.realPath(dir).pipe(Effect.orElseSucceed(() => path.resolve(dir)));
+  const environmentPath =
+    platform === "darwin"
+      ? yield* Effect.gen(function* () {
+          const xmlSafeInstallerDirectories = installerPath.split(":").filter(
+            (directory) =>
+              directory.length > 0 &&
+              Array.from(directory).every((character) => {
+                const code = character.charCodeAt(0);
+                return code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+              }),
+          );
+          const realVersionsDir = yield* canonicalPath(versionsDir);
+          const hostDirectory = path.dirname(host.execPath);
+          const hostHome = path.dirname(path.dirname(path.dirname(hostDirectory)));
+          const hostIsPinnedRuntime =
+            pinnedRuntimePaths(path, hostHome, path.basename(hostDirectory), platform).entryPath ===
+            path.resolve(host.execPath);
+          const pathDirectories = yield* Effect.forEach(
+            [
+              ...xmlSafeInstallerDirectories,
+              hostIsPinnedRuntime ? runtimePaths.versionDir : hostDirectory,
+              "/opt/homebrew/bin",
+              "/usr/local/bin",
+              "/usr/bin",
+              "/bin",
+              "/usr/sbin",
+              "/sbin",
+            ],
+            (directory) =>
+              Effect.map(canonicalPath(directory), (realDirectory) =>
+                launcherOwnsVersionsDir(path, versionsDir, directory) ||
+                launcherOwnsVersionsDir(path, realVersionsDir, realDirectory)
+                  ? runtimePaths.versionDir
+                  : directory,
+              ),
+          );
+          return Array.from(new Set(pathDirectories)).join(":");
+        })
+      : "";
 
   const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
   const resolveTarget = (systemdUnitDir: string | undefined) => {
@@ -728,8 +745,6 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   let { manager: detectedManager, unitPath, plan } = resolveTarget(systemdUnitDir);
   const statePath = path.join(input.baseDir, "runtime", SERVICE_STATE_FILE);
   const restartPendingPath = path.join(input.baseDir, "runtime", SERVICE_RESTART_PENDING_FILE);
-  const canonicalPath = (dir: string) =>
-    fs.realPath(dir).pipe(Effect.orElseSucceed(() => path.resolve(dir)));
   const isThisHome = (dir: string) =>
     Effect.zipWith(canonicalPath(dir), canonicalPath(input.baseDir), (a, b) => a === b);
   const otherBaseDirOf = (unit: string) => {

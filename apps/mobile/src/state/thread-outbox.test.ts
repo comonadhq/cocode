@@ -80,6 +80,7 @@ import {
   isQueuedThreadCreationSendable,
   resolveThreadOutboxDeliveryAction,
   resolveThreadOutboxDispatchStep,
+  resolveThreadOutboxFailureAction,
   resolveQueuedThreadSettings,
   shouldRetryThreadOutboxDelivery,
   type QueuedThreadMessage,
@@ -650,6 +651,23 @@ describe("thread outbox", () => {
         ],
       }),
     ).toBe(true);
+  });
+
+  it("[control:sync-fix-50676] returns rejected mode changes to the draft and retries disconnected saves", () => {
+    const action = (error: Error) =>
+      resolveThreadOutboxFailureAction({
+        stage: "settings-sync",
+        error,
+        interrupted: false,
+      });
+    expect(
+      action(
+        new OrchestrationDispatchCommandError({
+          message: "Command message-1:runtime-mode was previously rejected",
+        }),
+      ),
+    ).toBe("restore");
+    expect(action(new Error("Socket is not connected"))).toBe("retry");
   });
 
   it("retries transport failures but drops deterministic command failures", () => {

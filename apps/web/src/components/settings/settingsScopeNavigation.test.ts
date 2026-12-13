@@ -7,7 +7,11 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
-import { retainSettingsScope, validateSettingsRouteSearch } from "./settingsScopeNavigation";
+import {
+  redirectSettingsEntry,
+  retainSettingsScope,
+  validateSettingsRouteSearch,
+} from "./settingsScopeNavigation";
 
 import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
 
@@ -79,6 +83,42 @@ function createSettingsRouter(initialEntry = "/settings/general") {
 }
 
 describe("settings scope navigation", () => {
+  it("[control:sync-fix-53477] redirects trailing slashes for root and moved settings pages", () => {
+    const current = createSettingsRouter().state.location;
+    const entry =
+      (pathname: string, hash = "") =>
+      () =>
+        redirectSettingsEntry({ location: { ...current, pathname, hash } });
+    for (const path of ["/settings", "/settings/"]) {
+      expect(entry(path)).toThrow(
+        expect.objectContaining({
+          options: expect.objectContaining({ to: "/settings/general", replace: true }),
+        }),
+      );
+    }
+    expect(entry("/settings/integrations/")).toThrow(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          to: "/settings/browser",
+          search: true,
+          hash: true,
+          replace: true,
+        }),
+      }),
+    );
+    expect(entry("/settings/general/", "authorized-clients")).toThrow(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          to: "/settings/access",
+          search: true,
+          hash: true,
+          replace: true,
+        }),
+      }),
+    );
+    expect(entry("/settings/general/")).not.toThrow();
+  });
+
   it("clears a checkout when selecting all environments and all projects", async () => {
     const router = createSettingsRouter();
     await router.navigate({ to: "/settings/general", search: checkoutSearch, hash: "old-setting" });

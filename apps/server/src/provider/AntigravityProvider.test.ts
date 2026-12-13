@@ -139,6 +139,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly auth?: { readonly type: string; readonly label: string };
     readonly enabled?: boolean;
     readonly safe?: boolean;
+    readonly readAccountEmail?: Effect.Effect<string | undefined>;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
@@ -156,6 +157,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
+      ...(options.readAccountEmail ? { readAccountEmail: options.readAccountEmail } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
@@ -182,7 +184,8 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
   );
   const nextPublish = (predicate: (snapshot: ServerProvider) => boolean) =>
     Stream.toPull(provider.snapshot.streamChanges.pipe(Stream.filter(predicate))).pipe(
-      Effect.map((pull) => pull.pipe(Effect.map((snapshots) => snapshots[0]))),
+      Effect.flatMap((pull) => pull.pipe(Effect.forkChild({ startImmediately: true }))),
+      Effect.map((fiber) => Fiber.join(fiber).pipe(Effect.map((snapshots) => snapshots[0]))),
     );
   return {
     provider,
@@ -477,7 +480,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
   );
 
   it.effect(
-    "does not let live session thinking-level or model changes overwrite catalog defaults",
+    "[control:sync-fix-51384] learns live model choices without changing catalog defaults",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness();
@@ -536,7 +539,19 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           currentValue: "high",
         });
         expect(carbon?.isDefault).toBeUndefined();
-        expect(carbon?.capabilities?.optionDescriptors).toEqual([]);
+        expect(carbon?.capabilities?.optionDescriptors).toEqual([
+          {
+            id: "thought_level",
+            label: "Thinking Level",
+            type: "select",
+            role: "reasoning",
+            options: [
+              { id: "low", label: "low" },
+              { id: "medium", label: "medium" },
+              { id: "high", label: "high" },
+            ],
+          },
+        ]);
 
         // Updating an observed model's choices keeps its recorded default while still offered,
         // and falls back if the agent removes that default.
@@ -845,7 +860,37 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("reports ready and starts sessions while one shared quota read is pending", () =>
+  it.effect("[control:sync-usage-interval] background checks honor the quota interval", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0);
+      const harness = yield* makeHarness({
+        probeUsage: Ref.updateAndGet(reads, (count) => count + 1).pipe(
+          Effect.map(
+            (usedPercent) =>
+              ({
+                checkedAt: "2026-10-09T12:00:00.000Z",
+                windows: [{ id: "gemini-weekly", kind: "weekly", label: "Gemini", usedPercent }],
+              }) satisfies ServerProviderUsageLimits,
+          ),
+        ),
+      });
+      const published = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits !== undefined,
+      );
+      yield* harness.initialize;
+      expect((yield* published)?.usageLimits?.windows[0]?.usedPercent).toBe(1);
+      yield* harness.provider.snapshot.refreshUsage("automatic");
+      expect(yield* Ref.get(reads)).toBe(1);
+      yield* harness.provider.snapshot.refreshUsage("manual");
+      expect(
+        (yield* harness.provider.snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent,
+      ).toBe(2);
+      yield* harness.provider.snapshot.refreshUsage("automatic");
+      expect(yield* Ref.get(reads)).toBe(2);
+    }),
+  );
+
+  it.effect("[control:sync-usage-join] shares the active quota read", () =>
     Effect.gen(function* () {
       const reads = yield* Ref.make(0);
       const readStarted = yield* Deferred.make<void>();
@@ -861,6 +906,12 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* Deferred.await(readStarted);
       yield* harness.provider.onSessionStarted(started, "/workspace");
       yield* harness.provider.onSessionStarted(started, "/other");
+      const manual = yield* harness.provider.snapshot
+        .refreshUsage("manual")
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      const joined = yield* harness.provider.snapshot
+        .refreshUsage("manual")
+        .pipe(Effect.forkChild({ startImmediately: true }));
       const ready = yield* harness.provider.snapshot.getSnapshot;
       expect(ready).toMatchObject({ status: "ready", auth: { status: "authenticated" } });
       expect(ready.usageLimits).toBeUndefined();
@@ -870,6 +921,10 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
       } satisfies ServerProviderUsageLimits;
       yield* Deferred.succeed(readResult, limits);
+      yield* Fiber.join(manual);
+      yield* Fiber.join(joined);
+      expect(yield* Ref.get(reads)).toBe(1);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
       expect((yield* published)?.usageLimits).toEqual(limits);
     }),
   );
@@ -908,35 +963,181 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("an explicit usage refresh follows usage access without waiting out the throttle", () =>
-    Effect.gen(function* () {
-      const limits = {
-        checkedAt: "2026-10-09T12:00:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
-      } satisfies ServerProviderUsageLimits;
-      const withdrawn = {
-        checkedAt: "2026-10-09T12:01:00.000Z",
-        windows: [],
-        needsUsageAccess: true,
-      } satisfies ServerProviderUsageLimits;
-      const granted = {
-        checkedAt: "2026-10-09T12:02:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 20 }],
-      } satisfies ServerProviderUsageLimits;
-      const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
-      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      expect((yield* published)?.usageLimits).toEqual(limits);
+  it.effect(
+    "[control:sync-usage-withdraw] clears published limits during a pending health check",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 25 }],
+        } satisfies ServerProviderUsageLimits;
+        const withdrawn = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          needsUsageAccess: true,
+        } satisfies ServerProviderUsageLimits;
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
+        const first = yield* harness.nextPublish((snapshot) => snapshot.usageLimits !== undefined);
+        yield* harness.initialize;
+        expect((yield* first)?.usageLimits).toEqual(limits);
 
-      yield* Ref.set(usage, withdrawn);
-      yield* harness.provider.snapshot.refreshUsage;
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
+        const startedCheck = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        yield* Ref.set(
+          harness.probe,
+          Deferred.succeed(startedCheck, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(initializeResult),
+          ),
+        );
+        const check = yield* harness.provider.snapshot.refresh.pipe(Effect.forkChild);
+        yield* Deferred.await(startedCheck);
+        const denied = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.needsUsageAccess === true,
+        );
+        yield* Ref.set(usage, withdrawn);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect((yield* denied)?.usageLimits).toEqual(withdrawn);
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
+        const session = yield* harness.nextPublish(
+          (snapshot) =>
+            snapshot.workspaceSnapshots?.some(
+              (workspace) => workspace.cwd === "/after-revocation",
+            ) === true,
+        );
+        yield* harness.provider.onSessionStarted(started, "/after-revocation");
+        expect((yield* session)?.usageLimits).toEqual(withdrawn);
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* Fiber.join(check)).usageLimits).toEqual(withdrawn);
+      }),
+  );
 
-      yield* Ref.set(usage, granted);
-      yield* harness.provider.snapshot.refreshUsage;
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(granted);
-    }),
+  it.effect(
+    "[control:sync-fix-53053] an explicit usage refresh follows usage access without waiting out the throttle",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [
+            { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 },
+          ],
+        } satisfies ServerProviderUsageLimits;
+        const withdrawn = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          needsUsageAccess: true,
+        } satisfies ServerProviderUsageLimits;
+        const granted = {
+          checkedAt: "2026-10-09T12:02:00.000Z",
+          windows: [
+            { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 20 },
+          ],
+        } satisfies ServerProviderUsageLimits;
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const address = yield* Ref.make("first@example.com");
+        const harness = yield* makeHarness({
+          probeUsage: Ref.get(usage),
+          readAccountEmail: Ref.get(address),
+        });
+        const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+        yield* harness.initialize;
+        expect(yield* published).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: limits,
+        });
+        const denied = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.needsUsageAccess === true,
+        );
+
+        yield* Ref.set(usage, withdrawn);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect((yield* denied)?.auth.email).toBeUndefined();
+        const revoked = yield* harness.provider.snapshot.getSnapshot;
+        expect(revoked.usageLimits).toEqual(withdrawn);
+        expect(revoked.auth.email).toBeUndefined();
+
+        yield* Ref.set(usage, granted);
+        yield* harness.provider.snapshot.refreshUsage("access-change");
+        expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: granted,
+        });
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53053-switch] drops old limits before a failed read under a new account",
+    () =>
+      Effect.gen(function* () {
+        const limits = {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 40 }],
+        } satisfies ServerProviderUsageLimits;
+        const failed = {
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          unavailable: { reason: "probeFailed" },
+        } satisfies ServerProviderUsageLimits;
+        const address = yield* Ref.make("first@example.com");
+        const usage = yield* Ref.make<ServerProviderUsageLimits>(limits);
+        const harness = yield* makeHarness({
+          probeUsage: Ref.get(usage),
+          readAccountEmail: Ref.get(address),
+        });
+        const initial = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits !== undefined,
+        );
+        yield* harness.initialize;
+        expect(yield* initial).toMatchObject({
+          auth: { email: "first@example.com" },
+          usageLimits: limits,
+        });
+        const next = yield* harness.nextPublish(
+          (snapshot) => snapshot.auth.email === "second@example.com",
+        );
+        const completed = yield* harness.nextPublish(
+          (snapshot) => snapshot.usageLimits?.unavailable?.reason === "probeFailed",
+        );
+        yield* Ref.set(address, "second@example.com");
+        yield* Ref.set(usage, failed);
+        yield* harness.provider.onSessionStarted(started);
+        expect((yield* next)?.usageLimits?.windows ?? []).toEqual([]);
+        expect(yield* completed).toMatchObject({
+          auth: { email: "second@example.com" },
+          usageLimits: failed,
+        });
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53053-change] discards the old reading when the account changes during a usage probe",
+    () =>
+      Effect.gen(function* () {
+        const address = yield* Ref.make("first@example.com");
+        const usage = yield* Deferred.make<ServerProviderUsageLimits>();
+        const reading = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          probeUsage: Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(usage)),
+          ),
+          readAccountEmail: Ref.get(address),
+        });
+        yield* harness.initialize;
+        yield* Deferred.await(reading);
+        yield* Ref.set(address, "second@example.com");
+        const join = yield* harness.provider.snapshot
+          .refreshUsage("manual")
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(usage, {
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [{ id: "gemini-5h", kind: "session", label: "Gemini", usedPercent: 40 }],
+        });
+        yield* Fiber.join(join);
+        const snapshot = yield* harness.provider.snapshot.getSnapshot;
+        expect(snapshot.usageLimits).toBeUndefined();
+        expect(snapshot.auth.email).toBe("second@example.com");
+      }),
   );
 
   it.effect(
@@ -957,7 +1158,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* published;
         yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
         yield* harness.provider.onAuthRequired;
-        yield* harness.provider.snapshot.refreshUsage;
+        yield* harness.provider.snapshot.refreshUsage("access-change");
         yield* harness.provider.snapshot.refresh;
         yield* TestClock.adjust(1);
         expect(yield* Ref.get(reads)).toBe(1);

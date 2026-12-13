@@ -43,7 +43,7 @@ describe("project files queries", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps the latest optimistic draft when an older write finishes", () => {
+  it("[control:sync-preview-52583] keeps the latest optimistic draft when an older write finishes", () => {
     vi.stubGlobal("window", {});
     const initial = {
       relativePath: "convex.json",
@@ -72,5 +72,9 @@ describe("project files queries", () => {
     expect(
       confirmProjectFileQueryData(environmentId, "/repo", "convex.json", '{"nodeVersion":"22"}'),
     ).toBe(true);
+    drainRegistryTasks();
+    expect(getOptimisticProjectFileQueryData(environmentId, "/repo", "convex.json")?.contents).toBe(
+      '{"nodeVersion":"22"}',
+    );
   });
 });

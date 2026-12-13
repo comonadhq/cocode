@@ -217,6 +217,50 @@ it.effect(
     }),
 );
 
+it.effect(
+  "[control:sync-fix-53062-signout] a sign-out requested during a save takes effect after that save",
+  () =>
+    Effect.gen(function* () {
+      const saving = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const completed: string[] = [];
+      const secrets = Layer.mock(ServerSecretStore.ServerSecretStore)({
+        set: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(saving, undefined);
+            yield* Deferred.await(finish);
+            completed.push("save");
+          }),
+        remove: () =>
+          Effect.sync(() => {
+            completed.push("clear");
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const manager = yield* CliTokenManager.CloudCliTokenManager;
+        const save = yield* Effect.forkChild(
+          manager.store({
+            accessToken: "fixture",
+            refreshToken: "fixture",
+            expiresAtEpochMs: 1,
+          }),
+        );
+        yield* Deferred.await(saving);
+        const signOut = yield* Effect.forkChild(manager.clear, { startImmediately: true });
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(save);
+        yield* Fiber.join(signOut);
+        assert.deepStrictEqual(completed, ["save", "clear"]);
+      }).pipe(
+        Effect.ensuring(Deferred.succeed(finish, undefined)),
+        provideRefreshManager(
+          HttpClient.make(() => Effect.die("unexpected request")),
+          secrets,
+        ),
+      );
+    }),
+);
+
 it.effect.each([
   { status: 400, code: "invalid_grant", requiresLogin: true, diagnostic: true },
   { status: 403, code: "private-provider-secret", requiresLogin: true, diagnostic: false },

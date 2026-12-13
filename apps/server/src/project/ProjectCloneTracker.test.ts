@@ -9,12 +9,13 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
-import { ProjectConflictError } from "./ProjectService.ts";
+import { ProjectConflictError, ProjectNotFoundError } from "./ProjectService.ts";
 
 const projectId = ProjectId.make("project-1");
 const startInput = {
@@ -36,7 +37,11 @@ function makeHarness(options?: {
       Effect.sync(() => {
         created.push({ projectId: input.projectId, workspaceRoot: input.workspaceRoot });
       }),
-    onCloned: (input) => Effect.sync(() => void cloned.push(input.projectId)),
+    onCloned: (input) =>
+      Effect.sync(() => {
+        cloned.push(input.projectId);
+        return input.workspaceRoot;
+      }),
   };
   const layer = ProjectCloneTracker.layer.pipe(
     Layer.provide(
@@ -141,6 +146,29 @@ describe("ProjectCloneTracker", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("[control:sync-fix-52655] clamps a long failure without splitting an emoji", () => {
+    const detail = `${"a".repeat(997)}👍🏽b`;
+    const harness = makeHarness({
+      clone: () =>
+        Effect.fail(
+          new SourceControlRepositoryError({
+            operation: "cloneRepository",
+            provider: SourceControlProviderKind.make("unknown"),
+            detail,
+          }),
+        ),
+    });
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start(startInput, harness.hooks);
+      const snapshots = yield* tracker.stream.pipe(
+        Stream.takeUntil((items) => items[0]?.phase === "failed"),
+        Stream.runCollect,
+      );
+      expect(snapshots.at(-1)?.[0]?.error).toBe(`${"a".repeat(997)}…`);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("cancel interrupts the clone and removes the partial checkout", () => {
     const harness = makeHarness({ clone: () => Effect.never });
     return Effect.gen(function* () {
@@ -155,6 +183,95 @@ describe("ProjectCloneTracker", () => {
       expect(yield* tracker.retry(projectId)).toBe(true);
     }).pipe(Effect.provide(harness.layer));
   });
+
+  it.effect(
+    "[control:sync-fix-52408-retry] retries project setup without discarding the finished checkout",
+    () => {
+      let checkouts = 0;
+      let attempts = 0;
+      const harness = makeHarness({
+        clone: (input) =>
+          Effect.sync(() => {
+            checkouts++;
+            return {
+              cwd: input.destinationPath,
+              remoteUrl: startInput.remoteUrl,
+              repository: null,
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        const result = tracker.stream.pipe(
+          Stream.map((rows) => rows.find((row) => row.projectId === projectId)),
+          Stream.filter((entry) => entry !== undefined && entry.phase !== "running"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        yield* tracker.start(
+          { ...startInput, subdirectory: "apps/web" },
+          {
+            ...harness.hooks,
+            onCloned: () =>
+              Effect.suspend(() =>
+                ++attempts === 1
+                  ? Effect.fail(new ProjectNotFoundError({ projectId }))
+                  : Effect.succeed(startInput.destinationPath),
+              ),
+          },
+        );
+        expect(yield* result).toMatchObject({
+          phase: "failed",
+          error: "Project project-1 was not found.",
+        });
+        expect(yield* tracker.retry(projectId)).toBe(true);
+        expect((yield* result)?.phase).toBe("done");
+        expect({ checkouts, attempts, discarded: harness.discarded }).toEqual({
+          checkouts: 1,
+          attempts: 2,
+          discarded: [],
+        });
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "[control:sync-fix-52408-order] reports done only after the project settles, and a late cancel keeps it",
+    () => {
+      const settling = Deferred.makeUnsafe<void>();
+      const settled = Deferred.makeUnsafe<void>();
+      const subdirectories: Array<string | null> = [];
+      const harness = makeHarness();
+      const hooks: ProjectCloneTracker.ProjectCloneHooks = {
+        ...harness.hooks,
+        onCloned: (input) =>
+          Effect.gen(function* () {
+            subdirectories.push(input.subdirectory);
+            yield* Deferred.succeed(settling, undefined);
+            yield* Deferred.await(settled);
+            return "/workspace/cocode/apps/web";
+          }),
+      };
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        yield* tracker.start({ ...startInput, subdirectory: "apps/web" }, hooks);
+        yield* Deferred.await(settling);
+        expect(subdirectories).toEqual(["apps/web"]);
+        expect((yield* tracker.get(projectId))?.phase).toBe("running");
+
+        const cancelled = yield* tracker
+          .cancel(projectId)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(settled, undefined);
+        expect(yield* Fiber.join(cancelled)).toBe(true);
+        expect(yield* tracker.get(projectId)).toMatchObject({
+          phase: "done",
+          workspaceRoot: "/workspace/cocode/apps/web",
+        });
+        expect(harness.discarded).toEqual([]);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 
   it.effect("hands git the credential-bearing URL while snapshots carry the redacted one", () => {
     const cloneUrls: Array<string> = [];

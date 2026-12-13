@@ -26,6 +26,7 @@ import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGe
 import {
   generatedThreadTitle,
   investigationUnsupported,
+  timeoutResponse,
   SharedContextProposalsEnvelope,
   SharedContextProposalsOutput,
   TranscriptionPostProcessingOutput,
@@ -378,7 +379,9 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       operation: "generateBranchName",
       ...buildBranchNamePrompt(input),
       modelSelection: input.modelSelection,
-    });
+    }).pipe(
+      timeoutResponse({ operation: "generateBranchName", responseTimeout: input.responseTimeout }),
+    );
     return { branch: sanitizeBranchFragment(generated.branch) };
   });
   const generateThreadTitle: ProviderTextGeneration["generateThreadTitle"] = Effect.fn(

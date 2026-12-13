@@ -104,7 +104,7 @@ describe("toolCallDiff", () => {
     });
   });
 
-  it("names files under the workspace relative to it in headers only", () => {
+  it("[control:sync-diff-52565] names files under the workspace relative to it in headers only", () => {
     const root = "/Users/me/project";
     const paths = (patch: string | undefined) => {
       const rendered = getRenderablePatch(patch);
@@ -151,6 +151,11 @@ describe("toolCallDiff", () => {
     expect(
       paths(toolCallDiff({ fileName: `${root}/a.ts`, diffStr: twoFiles }, root).patch),
     ).toEqual(["a.ts", `backup${root}/b.ts`]);
+    const acp = `--- ${root}/a.ts\n+++ ${root}/a.ts\n${hunk}\n--- ${root}/b.ts\n+++ ${root}/b.ts\n${hunk}`;
+    expect(paths(toolCallDiff({ fileName: `${root}/a.ts`, diffStr: acp }, root).patch)).toEqual([
+      "a.ts",
+      "b.ts",
+    ]);
     // Only where a name starts: a quoted name with a space before the root.
     expect(
       paths(toolCallDiff({ fileName: `${root}/docs ${root}/a.md`, diffStr: hunk }, root).patch),

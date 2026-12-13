@@ -10,7 +10,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -57,6 +59,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
             host,
             token: Redacted.make(tokens[0]!),
             source: "gh" as const,
+            account: "work",
             fingerprint: `${host}:${tokens[0]}`,
           };
         }),
@@ -225,6 +228,9 @@ describe("GitHubRest", () => {
         process: {
           run: (input) => {
             expect(input.command).toBe("gh");
+            if (input.args[0] === "config" && input.args[2] === "user") {
+              return Effect.succeed(TestSourceControlHost.processOutput("bilal\n"));
+            }
             if (input.args[0] === "config") {
               expect(input.args).toEqual(["config", "get", "http_unix_socket"]);
               return Effect.succeed(TestSourceControlHost.processOutput(`${socketPath}\n`));
@@ -364,6 +370,50 @@ describe("GitHubRest", () => {
         Effect.provide(layer.pipe(Layer.provideMerge(FeatureFlags.layerTest()))),
         Effect.provideService(HostProcess.Environment, {}),
       );
+    }),
+  );
+
+  it.effect("[control:sync-fix-49935-socket] only GitHub requests wait for socket discovery", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const events: string[] = [];
+      const host = TestSourceControlHost.layer({
+        process: {
+          run: () =>
+            Effect.gen(function* () {
+              events.push("read");
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              events.push("configured");
+              return TestSourceControlHost.processOutput("");
+            }),
+        },
+      });
+      const fallback = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          events.push("request");
+          return Effect.succeed(HttpClientResponse.fromWeb(request, json({ login: "user" })));
+        }),
+      );
+      const app = Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient;
+        events.push("ready");
+        return yield* Effect.all(
+          [client.get("https://example.test/first"), client.get("https://example.test/second")],
+          { concurrency: "unbounded" },
+        );
+      }).pipe(
+        Effect.provide(GitHubHttpClient.layer.pipe(Layer.provide(Layer.merge(host, fallback)))),
+      );
+      const service = yield* app.pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust(0);
+      expect(events.toSorted()).toEqual(["read", "ready"]);
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(service)).map((response) => response.status)).toEqual([200, 200]);
+      expect(events.slice(2)).toEqual(["configured", "request", "request"]);
     }),
   );
 
@@ -513,6 +563,29 @@ describe("GitHubRest", () => {
       expect(error).toMatchObject({ _tag: "GitHubApiRateLimitError", retryAt: NOW + 60_000 });
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "[control:sync-fix-47720-rest] a missing repository names the account that made the request",
+    () => {
+      const { layer, invalidations } = harness(() =>
+        json({ message: "Not Found" }, { status: 404 }),
+      );
+      return Effect.gen(function* () {
+        const api = yield* GitHubRest.GitHubRest;
+        const error = yield* Effect.flip(
+          api.rest({ host: "github.com", operation: "read", path: "repos/acme/web" }),
+        );
+        expect(error).toMatchObject({
+          _tag: "GitHubApiNotFoundError",
+          credential: "gh",
+          account: "work",
+        });
+        expect(error.message).toContain("Settings → Source control & issues");
+        expect(error.message).not.toContain("first");
+        expect(invalidations()).toBe(0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("drops a refused token so the next request asks the source again", () => {
     const { layer, requests, invalidations } = harness((request) =>

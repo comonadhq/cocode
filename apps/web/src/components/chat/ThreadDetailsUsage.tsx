@@ -15,11 +15,12 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitBar,
 } from "@cocode/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@cocode/client-runtime/state/context-window";
@@ -61,7 +62,6 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
@@ -180,12 +180,13 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
   const threshold = usage.autoCompactThreshold ?? null;
+  const { inputTokens, cachedInputTokens, outputTokens } = usage;
   const tick =
     maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
       ? (threshold / maxTokens) * 100
       : null;
-  const formattingLocale = useFormattingLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens, formattingLocale);
+  const locale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
@@ -201,7 +202,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
           muted
           value={
             maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
+              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`
               : usedTokens
           }
           ariaValue={used !== null ? `${used}% used` : `${usedTokens} tokens used`}
@@ -212,13 +213,25 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
               </span>
               {maxTokens !== null ? (
                 <span className="text-muted-foreground">
-                  {usage.usedTokens.toLocaleString("en-US")} of {maxTokens.toLocaleString("en-US")}{" "}
+                  {usage.usedTokens.toLocaleString(locale)} of {maxTokens.toLocaleString(locale)}{" "}
                   tokens
+                </span>
+              ) : null}
+              {inputTokens != null ? (
+                <span className="text-muted-foreground">
+                  {cachedInputTokens != null && cachedInputTokens > 0
+                    ? `Input: ${inputTokens.toLocaleString(locale)}, ${cachedInputTokens.toLocaleString(locale)} cached`
+                    : `Input: ${inputTokens.toLocaleString(locale)}`}
+                </span>
+              ) : null}
+              {outputTokens != null ? (
+                <span className="text-muted-foreground">
+                  Output: {outputTokens.toLocaleString(locale)}
                 </span>
               ) : null}
               {threshold !== null && threshold > 0 ? (
                 <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold)}
+                  {formatContextWindowCompactionMessage(threshold, locale)}
                 </span>
               ) : null}
             </>
@@ -240,22 +253,24 @@ function LimitRow({
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
+  const bar = usageLimitBar(left, showUsed, timeLeft);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={bar.percent}
       tone={limitTone(left)}
-      tick={timeLeft}
-      value={`${left}%`}
-      ariaValue={`${left}% left`}
+      tick={bar.tick}
+      value={`${bar.percent}%`}
+      ariaValue={bar.label}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {window.label}: {left}% left
+            {window.label}: {bar.label}
           </span>
           {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
           {pace && timeLeft !== null ? (
@@ -278,6 +293,8 @@ function LimitRow({
 function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const bar = usageLimitBar(left, showUsed, window.paceRemainingPercent);
   const accounts = window.members.length;
   const from = poolSources(window);
   const sourceLabels = [...from.hubs, ...(from.signedIn ? ["Signed-in accounts"] : [])];
@@ -293,18 +310,17 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={bar.percent}
       tone={limitTone(left)}
-      tick={window.paceRemainingPercent}
-      value={`${left}%`}
-      ariaValue={`${left}% left`}
+      tick={bar.tick}
+      value={`${bar.percent}%`}
+      ariaValue={bar.label}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {accounts > 1
-              ? `${window.label}: ${left}% left across ${accounts} accounts`
-              : `${window.label}: ${left}% left`}
+            {window.label}: {bar.label}
+            {accounts > 1 ? ` across ${accounts} accounts` : ""}
           </span>
           {window.pace ? (
             <span className="text-muted-foreground">{PACE_LABEL[window.pace]}</span>
@@ -369,11 +385,12 @@ export function UsageRow({
           {label}
         </span>
         {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
             {fill > 0 ? (
               <span
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
+                  "forced-colors:bg-[Highlight]",
                   tone === "error"
                     ? "bg-error"
                     : tone === "warning"
@@ -397,7 +414,7 @@ export function UsageRow({
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium tabular-nums",
+            "text-end font-medium whitespace-nowrap tabular-nums",
             fill === null && "col-span-2",
             tone === "error"
               ? "text-error-foreground"

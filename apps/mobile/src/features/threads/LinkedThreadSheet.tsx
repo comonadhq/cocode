@@ -1,4 +1,10 @@
 import {
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadAction,
+  type ThreadHistoryAutoLoadState,
+} from "@cocode/client-runtime/state/threads";
+import {
   StackActions,
   useIsFocused,
   useNavigation,
@@ -16,7 +22,15 @@ import {
   turnItemOutputText,
 } from "@cocode/client-runtime/work-log/item-detail";
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type * as React from "react";
 import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -281,6 +295,72 @@ export function LinkedThreadView(props: {
   const showHistoryError =
     view !== null && view.thread.historyCursor !== null && view.history.failed;
   const lastLayoutHadHistoryError = useRef(false);
+  const linkedThreadKey = JSON.stringify([
+    target.viaEnvironmentId,
+    target.environmentId,
+    target.threadId,
+  ]);
+  const historyKey = useRef(linkedThreadKey);
+  const historyState = useRef<ThreadHistoryAutoLoadState>(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE);
+  const scrollMetrics = useRef({ scrollOffset: 0, viewportSize: 0, contentSize: 0 });
+  const dragging = useRef(false);
+  const initialized = useRef(false);
+  const bottomInset = useRef(0);
+  const historyCursor = view?.thread.historyCursor ?? null;
+  const historyLoading = view?.history.loading ?? false;
+  const historySuppressed = !focused || !appActive;
+  const historyBoundary = useMemo(
+    () => ({
+      hasMoreHistory: historyCursor !== null,
+      loading: historyLoading,
+      error: showHistoryError ? "failed" : null,
+      leadingItemId: historyCursor,
+      suppressed: historySuppressed,
+    }),
+    [historyCursor, historyLoading, showHistoryError, historySuppressed],
+  );
+  const dispatchHistory = (type: ThreadHistoryAutoLoadAction, boundary = historyBoundary) => {
+    if (historyKey.current !== linkedThreadKey || !view || historyCursor === null) return;
+    const next = transitionThreadHistoryAutoLoad(historyState.current, {
+      type,
+      viewport: {
+        ...scrollMetrics.current,
+        timestampMs: performance.now(),
+        suppressed: boundary.suppressed || !initialized.current,
+      },
+      boundary,
+    });
+    historyState.current = next.state;
+    if (next.effect === "load") {
+      atEnd.current = false;
+      view.loadEarlier();
+    }
+  };
+  const syncHistory = useEffectEvent(
+    (action: "sync" | "layout-settled", boundary: typeof historyBoundary) =>
+      dispatchHistory(action, boundary),
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the native scroll view adjusts its offset after an earlier page arrives
+  useLayoutEffect(() => {
+    if (historyKey.current !== linkedThreadKey) {
+      historyKey.current = linkedThreadKey;
+      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
+      dragging.current = false;
+      initialized.current = false;
+      lastLayoutHadHistoryError.current = false;
+      atEnd.current = true;
+      bottomInset.current = 0;
+      scrollMetrics.current = { scrollOffset: 0, viewportSize: 0, contentSize: 0 };
+    }
+    if (historyCursor === null) {
+      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
+      return;
+    }
+    syncHistory("sync", historyBoundary);
+    if (historyState.current.phase !== "settling") return;
+    const frame = requestAnimationFrame(() => syncHistory("layout-settled", historyBoundary));
+    return () => cancelAnimationFrame(frame);
+  }, [linkedThreadKey, historyCursor, historyBoundary]);
   const working = projection !== null && isLinkedThreadWorking(projection);
   const connection = useConnectLinkedEnvironment(target);
   const connectState = connection.state;
@@ -323,18 +403,52 @@ export function LinkedThreadView(props: {
           contentContainerClassName="gap-3 px-5 pb-3 pt-3"
           // An earlier page lands above what is being read without moving it.
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-          scrollEventThrottle={64}
-          onScroll={({ nativeEvent }) => {
-            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-            atEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
+          scrollEventThrottle={16}
+          onScrollBeginDrag={() => {
+            dragging.current = true;
+            initialized.current = true;
           }}
-          onContentSizeChange={() => {
-            // A page error can resize the top of a short feed whose reader is also near the end.
+          onScrollEndDrag={() => {
+            dragging.current = false;
+          }}
+          onScroll={({ nativeEvent }) => {
+            const { contentOffset, contentSize, layoutMeasurement, contentInset } = nativeEvent;
+            const topInset = contentInset?.top ?? 0;
+            bottomInset.current = contentInset?.bottom ?? 0;
+            const scrollOffset = contentOffset.y + topInset;
+            const scrollingUp =
+              dragging.current && scrollOffset < scrollMetrics.current.scrollOffset - 1;
+            scrollMetrics.current = {
+              scrollOffset,
+              viewportSize: Math.max(0, layoutMeasurement.height - topInset),
+              contentSize: contentSize.height + bottomInset.current,
+            };
+            if (scrollingUp) {
+              atEnd.current = false;
+            } else if (
+              historyState.current.phase === "idle" ||
+              historyState.current.phase === "paused-error"
+            ) {
+              atEnd.current =
+                contentSize.height +
+                  bottomInset.current -
+                  layoutMeasurement.height -
+                  contentOffset.y <
+                80;
+            }
+            dispatchHistory(dragging.current && scrollOffset < -1 ? "intent-up" : "scroll");
+          }}
+          onContentSizeChange={(_width, height) => {
+            scrollMetrics.current = {
+              ...scrollMetrics.current,
+              contentSize: height + bottomInset.current,
+            };
             const historyErrorChanged = lastLayoutHadHistoryError.current !== showHistoryError;
             lastLayoutHadHistoryError.current = showHistoryError;
-            if (atEnd.current && !historyErrorChanged) {
+            if (atEnd.current && !historyErrorChanged && !historyLoading) {
               scroll.current?.scrollToEnd({ animated: false });
             }
+            initialized.current = true;
           }}
         >
           {view === null || projection === null ? (
@@ -356,7 +470,10 @@ export function LinkedThreadView(props: {
                     label="Load earlier"
                     loading={view.history.loading}
                     disabled={view.history.loading}
-                    onPress={view.loadEarlier}
+                    onPress={() => {
+                      atEnd.current = false;
+                      view.loadEarlier();
+                    }}
                   />
                   {showHistoryError ? (
                     <Text

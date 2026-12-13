@@ -6,6 +6,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 
 import {
+  ProjectListEntriesInput,
+  ProjectListEntriesError,
   ProjectFaviconPath,
   ReceivedProjectIcon,
   StoredProjectIcon,
@@ -18,10 +20,22 @@ import {
 } from "./project.ts";
 
 describe("project RPC errors", () => {
-  it("keeps whitespace in file paths across the wire", () => {
+  it("[control:sync-fix-53113-contract] keeps literal paths", () => {
     const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
       Schema.decodeUnknownSync(schema)(Schema.encodeSync(schema)(value));
 
+    for (const cwd of ["/workspace/docs ", "C:\\my workspace\\data ", " repo"]) {
+      expect(roundTrip(ProjectListEntriesInput, { cwd, directoryPath: " docs " })).toEqual({
+        cwd,
+        directoryPath: " docs ",
+      });
+      const error = new ProjectListEntriesError({
+        cwd,
+        normalizedCwd: cwd,
+        failure: "directory_list_failed",
+      });
+      expect(roundTrip(ProjectListEntriesError, error)).toMatchObject({ cwd, normalizedCwd: cwd });
+    }
     for (const relativePath of [" ", " report.txt", "report.txt\t"]) {
       const cwd = "/workspace";
       const resolvedPath = `${cwd}/${relativePath}`;
@@ -60,8 +74,21 @@ describe("project RPC errors", () => {
 
 const decodeFaviconPath = Schema.decodeUnknownEffect(ProjectFaviconPath);
 
-effectIt.effect("project favicon paths accept only supported image files", () =>
+effectIt.effect("[control:sync-fix-52808] keeps exact icon file names", () =>
   Effect.gen(function* () {
+    assert.strictEqual(yield* decodeFaviconPath(" logo.png"), " logo.png");
+    assert.strictEqual((yield* Effect.exit(decodeFaviconPath("   ")))._tag, "Failure");
+    const shell = yield* decodeProjectShell({
+      id: "project-1",
+      title: "Project",
+      workspaceRoot: "/tmp/project",
+      defaultModelSelection: null,
+      scripts: [],
+      faviconPath: " logo.png",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    assert.strictEqual(shell.faviconPath, " logo.png");
     assert.strictEqual(yield* decodeFaviconPath("brand/icon.svg"), "brand/icon.svg");
     assert.strictEqual(
       yield* decodeFaviconPath("Resources/AppIcon.icns"),

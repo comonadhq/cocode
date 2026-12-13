@@ -7,6 +7,7 @@ import { VoiceInputPill } from "./VoiceInputPill";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const VOICE_ERROR_LABELS: Record<string, string> = {
+  "No microphone found.": "No mic found",
   [MICROPHONE_PERMISSION_ERROR]: "Mic blocked",
   "Microphone access is required for voice input.": "Mic blocked",
   "This draft is no longer available.": "Draft unavailable",

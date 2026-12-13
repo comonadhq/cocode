@@ -11,7 +11,12 @@ import {
   rememberModelOptions,
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
-import { canCommitPendingModel, pendingModelAfterPress } from "./thread-settings-sheet-state";
+import {
+  pendingPromptForDraft,
+  modelMatchesCatalogQuery,
+  canCommitPendingModel,
+  pendingModelAfterPress,
+} from "./thread-settings-sheet-state";
 
 function modelOption(
   model: string,
@@ -19,6 +24,7 @@ function modelOption(
 ): ModelOption {
   return {
     key: `codex:${model}`,
+    slug: model,
     label: model,
     subtitle: "",
     providerKey: "codex",
@@ -69,6 +75,21 @@ afterEach(() => {
 });
 
 describe("thread settings sheet state", () => {
+  it("[control:sync-fix-50286-ios] finds an accented model with a decomposed keyboard query", () => {
+    const model = { ...modelOption("cafe-pro"), label: "Café Pro" };
+    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe\u0301 Pro" })).toBe(
+      true,
+    );
+    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe Pro" })).toBe(false);
+  });
+
+  it("[control:sync-model-draft] discards a staged prompt rewrite after the draft recovers a message", () => {
+    const staged = { source: "Review", prompt: "ultrathink Review" };
+    expect(pendingPromptForDraft(staged, "Review")).toBe("ultrathink Review");
+    expect(pendingPromptForDraft(staged, "Review\nRecovered")).toBeNull();
+    expect(pendingPromptForDraft(null, "Review")).toBeNull();
+  });
+
   it("previews remembered options before Save when switching models", () => {
     const remembered = [
       { id: "effort", value: "high" },

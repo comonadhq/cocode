@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointRef,
   CheckpointScopeId,
   NodeId,
   ProjectId,
@@ -19,6 +20,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -579,4 +581,226 @@ it.effect("skips post-turn captures that waited out another capture's timeout in
       assert.strictEqual(yield* Ref.get(attempts), 6, "the waiter probed after a later timeout");
     }).pipe(Effect.provide(layerTest));
   }),
+);
+
+it.effect(
+  "[control:sync-recovery-53062-7fa3f2] keeps an unrecovered snapshot after a failed multi-folder rewind",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const snapshots = new Map<string, CheckpointRef>();
+      const target = CheckpointRef.make("refs/cocode/target");
+      const scopes = ["one", "two"].map((name) => ({
+        id: CheckpointScopeId.make(name),
+        cwd: `/repo/${name}`,
+      }));
+      const layerTest = CheckpointService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            layerNoTrackedFolders,
+            Layer.mock(CheckpointStore.CheckpointStore)({
+              hasCheckpointRef: ({ cwd, checkpointRef }) =>
+                Effect.succeed(checkpointRef === target || snapshots.get(cwd) === checkpointRef),
+              captureCheckpoint: ({ cwd, checkpointRef }) =>
+                Effect.sync(() => {
+                  calls.push(`capture ${cwd}`);
+                  snapshots.set(cwd, checkpointRef);
+                  return null;
+                }),
+              restoreCheckpoint: ({ cwd, checkpointRef }) =>
+                Effect.sync(() => {
+                  const rewind = checkpointRef === target;
+                  calls.push(`${rewind ? "rewind" : "recover"} ${cwd}`);
+                  return rewind ? cwd === "/repo/one" : cwd === "/repo/two";
+                }),
+              deleteCheckpointRefs: ({ cwd, checkpointRefs }) =>
+                Effect.sync(() => {
+                  assert.equal(checkpointRefs.length, 1);
+                  assert.equal(checkpointRefs[0], snapshots.get(cwd));
+                  calls.push(`delete ${cwd}`);
+                  snapshots.delete(cwd);
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      );
+      const service = yield* CheckpointService.CheckpointServiceV2.pipe(Effect.provide(layerTest));
+      const error = yield* service
+        .restore({
+          scopes,
+          targets: scopes.map((scope) => ({
+            scope,
+            checkpoint: { ref: target, status: "ready", ordinalWithinScope: 1 },
+          })),
+        })
+        .pipe(Effect.flip);
+
+      assert.equal(error._tag, "CheckpointRestoreError");
+      assert.equal(error.cause, "Checkpoint ref is unavailable.");
+      assert.deepEqual(calls, [
+        "capture /repo/one",
+        "rewind /repo/one",
+        "capture /repo/two",
+        "rewind /repo/two",
+        "recover /repo/two",
+        "recover /repo/one",
+        "delete /repo/two",
+      ]);
+      assert.deepEqual([...snapshots.keys()], ["/repo/one"]);
+    }),
+);
+
+it.effect(
+  "[control:sync-recovery-53062-a35716] finishes rewind cleanup before a baseline reads the same workspace",
+  () =>
+    Effect.gen(function* () {
+      const deleting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const layerTest = CheckpointService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            layerNoTrackedFolders,
+            Layer.mock(CheckpointStore.CheckpointStore)({
+              isGitRepository: (cwd) =>
+                Effect.sync(() => {
+                  calls.push(`probe ${cwd}`);
+                  return true;
+                }),
+              hasCheckpointRef: ({ checkpointRef }) =>
+                Effect.succeed(!checkpointRef.endsWith("/pre-rewind")),
+              captureCheckpoint: () => Effect.succeed(null),
+              restoreCheckpoint: () => Effect.succeed(true),
+              deleteCheckpointRefs: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(deleting, undefined);
+                  yield* Deferred.await(release);
+                  calls.push("deleted");
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      );
+      const service = yield* CheckpointService.CheckpointServiceV2.pipe(Effect.provide(layerTest));
+      const scope = yield* service.prepareRootRunScope({
+        threadId: ThreadId.make("rewind-cleanup"),
+        runId: RunId.make("run-cleanup"),
+        rootNodeId: NodeId.make("node-cleanup"),
+        providerThreadId: ProviderThreadId.make("provider-cleanup"),
+        cwd: "/repo/one",
+        createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
+      });
+      const checkpoint = {
+        ref: CheckpointRef.make("refs/cocode/target"),
+        status: "ready",
+        ordinalWithinScope: 1,
+      } as const;
+      const rewind = yield* service
+        .restore({ scopes: [scope], targets: [{ scope, checkpoint }] })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(deleting);
+      const baseline = yield* service
+        .captureBaseline({ scope, ordinalWithinScope: 2 })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* service.captureBaseline({
+        scope: { ...scope, cwd: "/repo/two" },
+        ordinalWithinScope: 2,
+      });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(rewind);
+      yield* Fiber.join(baseline);
+      assert.deepEqual(calls, ["probe /repo/two", "deleted", "probe /repo/one"]);
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-51743] warns only when baseline capture fails for a supported repository",
+  () =>
+    Effect.gen(function* () {
+      const scope: OrchestrationV2CheckpointScope = {
+        id: CheckpointScopeId.make("checkpoint-scope:unsupported-repository-baseline"),
+        threadId: ThreadId.make("thread:unsupported-repository-baseline"),
+        runId: RunId.make("run:unsupported-repository-baseline:1"),
+        nodeId: NodeId.make("node:unsupported-repository-baseline:1"),
+        parentScopeId: null,
+        providerThreadId: ProviderThreadId.make("provider-thread:unsupported-repository-baseline"),
+        kind: "root_run",
+        ordinalWithinParent: 0,
+        advancesAppRunCount: true,
+        cwd: "/repo/root",
+        createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
+      };
+      const thread = {
+        projectId: ProjectId.make("project:unsupported-repository-baseline"),
+        worktreePath: null,
+      };
+      for (const { captureError, expectedWarnings } of [
+        {
+          captureError: new VcsUnsupportedOperationError({
+            operation: "VcsDriverRegistry.resolve",
+            kind: "unknown",
+            detail: "No supported VCS repository was detected at /repo/tracked.",
+          }),
+          expectedWarnings: 0,
+        },
+        {
+          captureError: new VcsProcessTimeoutError({
+            operation: "test.capture",
+            command: "git",
+            cwd: "/repo/tracked",
+            timeoutMs: 30000,
+          }),
+          expectedWarnings: 1,
+        },
+      ]) {
+        const warnings: Array<ReadonlyArray<unknown>> = [];
+        const logger = Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") {
+            warnings.push(Array.isArray(message) ? message : [message]);
+          }
+        });
+        const layerTest = CheckpointService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              Layer.merge(
+                NodeServices.layer,
+                Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+                  forThread: () =>
+                    Effect.succeed({
+                      folders: [
+                        {
+                          path: "/repo/tracked",
+                          name: "tracked",
+                          isGitRepository: true,
+                          repositoryPath: "/repo/tracked",
+                        },
+                      ],
+                      extraRoots: [],
+                    }),
+                  submodules: () => Effect.succeed([]),
+                }),
+              ),
+              Layer.mock(CheckpointStore.CheckpointStore)({
+                isGitRepository: (cwd) => Effect.succeed(cwd === "/repo/tracked"),
+                resolveCleanHead: () => Effect.succeed(null),
+                hasCheckpointRef: () => Effect.succeed(false),
+                captureCheckpoint: () => Effect.fail(captureError),
+              }),
+            ),
+          ),
+          Layer.provideMerge(NodeCrypto.layer),
+          Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false })),
+        );
+        yield* Effect.gen(function* () {
+          const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+          yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 0, thread });
+          assert.strictEqual(warnings.length, expectedWarnings);
+        }).pipe(Effect.provide(layerTest));
+      }
+    }),
 );

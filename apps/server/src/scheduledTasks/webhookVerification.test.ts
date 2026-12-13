@@ -14,38 +14,48 @@ const hmac = () => NodeCrypto.createHmac("sha256", secret).update(body);
 describe("verifyWebhookSignature", () => {
   const github = { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" } as const;
 
-  it.effect("rejects a tampered body, a wrong secret, a missing header and a missing prefix", () =>
-    Effect.gen(function* () {
-      const valid = `sha256=${hmac().digest("hex")}`;
-      const tampered = new TextEncoder().encode('{"action":"closed"}');
-      assert.isFalse(
-        yield* verifyWebhookSignature({
-          signature: github,
-          secret,
-          headers: { "x-hub-signature-256": valid },
-          body: tampered,
-        }),
-      );
-      assert.isFalse(
-        yield* verifyWebhookSignature({
-          signature: github,
-          secret: "other",
-          headers: { "x-hub-signature-256": valid },
-          body,
-        }),
-      );
-      assert.isFalse(
-        yield* verifyWebhookSignature({ signature: github, secret, headers: {}, body }),
-      );
-      assert.isFalse(
-        yield* verifyWebhookSignature({
-          signature: github,
-          secret,
-          headers: { "x-hub-signature-256": hmac().digest("hex") },
-          body,
-        }),
-      );
-    }).pipe(Effect.provide(PlatformNodeCrypto.layerMac)),
+  it.effect(
+    "[control:sync-fix-53062-header] rejects altered inputs and absent signature headers",
+    () =>
+      Effect.gen(function* () {
+        const valid = `sha256=${hmac().digest("hex")}`;
+        assert.isFalse(
+          yield* verifyWebhookSignature({
+            signature: { ...github, header: "constructor" },
+            secret,
+            headers: {},
+            body,
+          }),
+        );
+        const tampered = new TextEncoder().encode('{"action":"closed"}');
+        assert.isFalse(
+          yield* verifyWebhookSignature({
+            signature: github,
+            secret,
+            headers: { "x-hub-signature-256": valid },
+            body: tampered,
+          }),
+        );
+        assert.isFalse(
+          yield* verifyWebhookSignature({
+            signature: github,
+            secret: "other",
+            headers: { "x-hub-signature-256": valid },
+            body,
+          }),
+        );
+        assert.isFalse(
+          yield* verifyWebhookSignature({ signature: github, secret, headers: {}, body }),
+        );
+        assert.isFalse(
+          yield* verifyWebhookSignature({
+            signature: github,
+            secret,
+            headers: { "x-hub-signature-256": hmac().digest("hex") },
+            body,
+          }),
+        );
+      }).pipe(Effect.provide(PlatformNodeCrypto.layerMac)),
   );
 
   it.effect("accepts a hex signature with its prefix and a base64 signature without one", () =>

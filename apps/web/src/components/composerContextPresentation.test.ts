@@ -8,6 +8,7 @@ import {
 } from "~/lib/composerContextRecords";
 import {
   composerContextRecordsFromDraft,
+  reviewPreviewName,
   uploadedContextRecordFromDraft,
 } from "./composerContextPresentation";
 
@@ -95,4 +96,13 @@ describe("composerContextRecordsFromDraft", () => {
       attachmentId: fileId,
     });
   });
+});
+
+it("[control:sync-quote-50398] selects a source filename for file excerpts and a diff for changed lines", () => {
+  const changed = { sectionId: "turn:1", filePath: "code.ts" };
+  expect(reviewPreviewName(changed)).toBe("review.diff");
+  expect(reviewPreviewName({ ...changed, sectionId: "file:1" })).toBe("code.ts");
+  expect(reviewPreviewName({ ...changed, filePath: "", fenceLanguage: "python" })).toBe(
+    "review.python",
+  );
 });

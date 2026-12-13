@@ -20,6 +20,9 @@ import {
   makeStoredThreadSnapshotEncoder,
 } from "./threadCacheEncoding.ts";
 
+const decodeRecord = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 const environmentId = EnvironmentId.make("environment-thread-cache");
 const otherThreadId = ThreadId.make("thread-parent");
 const encodeOriginal = Schema.encodeEffect(
@@ -122,6 +125,29 @@ describe("cooperative thread cache encoding", () => {
       const decoded = yield* decodeStoredThreadSnapshot(Option.getOrThrow(encoded));
       expect(decoded.snapshot.projection).toEqual(projection);
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-48522-cache] writes versions that clients without deferred-turn folds discard",
+    () =>
+      Effect.gen(function* () {
+        const preDeferredTurnVersions = [5, 6];
+        const projection = projectionWith(8);
+        for (const format of ["full", "compact"] as const) {
+          const payload = Option.getOrThrow(
+            yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection)),
+          );
+          const record = yield* decodeRecord(payload);
+          expect(preDeferredTurnVersions).not.toContain(record.schemaVersion);
+          const legacy = JSON.stringify({
+            ...record,
+            schemaVersion: format === "full" ? 5 : 6,
+          });
+          expect((yield* decodeStoredThreadSnapshot(legacy)).snapshot.projection).toEqual(
+            projection,
+          );
+        }
+      }),
   );
 
   it.effect("encodes nothing once the rows exceed the budget, warm or cold", () =>

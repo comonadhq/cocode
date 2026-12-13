@@ -1,5 +1,4 @@
 import {
-  clampOrchestratorMcpWaitTimeoutMs,
   type EnvironmentId,
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinksResult,
@@ -25,7 +24,7 @@ import type * as Tool from "effect/ai/Tool";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { readCaller, unavailable } from "../mcp/threadAccess.ts";
+import { readCaller, unavailable, validateThreadWaitTimeoutMs } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -211,16 +210,17 @@ const make = Effect.gen(function* () {
 
   const waitForThread: PeerForwarding["Service"]["waitForThread"] = Effect.fn(
     "PeerForwarding.waitForThread",
-  )((scope, environmentId, input) =>
-    forward<OrchestratorMcpThreadWaitResult>(
+  )(function* (scope, environmentId, input) {
+    const timeoutMs = yield* validateThreadWaitTimeoutMs(input.timeoutMs);
+    return yield* forward<OrchestratorMcpThreadWaitResult>(
       scope,
       "cocode_thread_wait",
       OrchestratorMcpThreadWaitInput,
       OrchestratorMcpThreadWaitResult,
       environmentId,
-      { ...input, timeoutMs: clampOrchestratorMcpWaitTimeoutMs(input.timeoutMs) },
-    ),
-  );
+      { ...input, timeoutMs },
+    );
+  });
 
   // While the beta is off, agents start nothing over links. Tasks already running there keep
   // following through readThread, waitForThread and interruptThread, so they still finish.

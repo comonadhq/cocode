@@ -288,6 +288,7 @@ describe("ssh tunnel scripts", () => {
     return Effect.gen(function* () {
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
       assert.equal(result.remotePort, 3774);
+      assert.equal(result.remoteHost, "127.0.0.1");
     }).pipe(Effect.provide(layerProcess));
   });
 
@@ -485,18 +486,41 @@ describe("ssh tunnel scripts", () => {
     // An alive server whose event loop stalls (e.g. on a blocked fsync) answers late.
     { condition: "server stalls for 20 seconds", reconnectResponseMs: 20_000 },
     // ssh closes the forwarded connection when nothing listens on the remote port.
-    { condition: "server is gone", reconnectResponseMs: 0, serverGone: true },
-  ])("connects and reuses a tunnel whose $condition", ({ reconnectResponseMs, serverGone }) =>
+    {
+      condition: "[control:sync-fix-48792] server is gone",
+      reconnectResponseMs: 0,
+      serverGone: true,
+    },
+    {
+      condition: "server is gone and the former port is occupied",
+      reconnectResponseMs: 0,
+      serverGone: true,
+      portTaken: true,
+    },
+    { condition: "server outlasts the probe", reconnectResponseMs: 60_000 },
+    {
+      condition: "[control:sync-fix-51648] ssh connection died in sleep",
+      reconnectResponseMs: 60_000,
+      resumed: true,
+    },
+  ])("reconnects to a tunnel whose $condition", (scenario) =>
     Effect.gen(function* () {
+      const { reconnectResponseMs, serverGone, portTaken, resumed } = scenario;
       const RESPONSE_MS = 2_500;
       const tunnelSpawned = yield* Deferred.make<void>();
       const reconnectProbed = yield* Deferred.make<void>();
       const forwardReplaced = yield* Deferred.make<void>();
       let forwards = 0;
       let connected = false;
+      let reservations = 0;
+      const forwardPorts: string[] = [];
       const spawner = ChildProcessSpawner.make((command) =>
         commandArgs(command).includes("-N")
-          ? Effect.sync(() => ++forwards).pipe(
+          ? Effect.sync(() => {
+              const args = commandArgs(command);
+              forwardPorts.push(args[args.indexOf("-L") + 1] ?? "");
+              return ++forwards;
+            }).pipe(
               Effect.flatMap((count) =>
                 Deferred.succeed(count === 1 ? tunnelSpawned : forwardReplaced, undefined),
               ),
@@ -508,7 +532,7 @@ describe("ssh tunnel scripts", () => {
         Effect.gen(function* () {
           if (connected) yield* Deferred.succeed(reconnectProbed, undefined);
           yield* Effect.sleep(Duration.millis(connected ? reconnectResponseMs : RESPONSE_MS));
-          if (connected && serverGone) {
+          if (connected && serverGone && forwards === 1) {
             return yield* new HttpClientError.HttpClientError({
               reason: new HttpClientError.TransportError({
                 request,
@@ -524,7 +548,14 @@ describe("ssh tunnel scripts", () => {
         NodeCrypto.layer,
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Layer.succeed(HttpClient.HttpClient, httpClient),
-        Layer.succeed(NetService.NetService, testNetService),
+        Layer.succeed(
+          NetService.NetService,
+          NetService.NetService.of({
+            ...testNetService,
+            reserveLoopbackPort: () => Effect.sync(() => 41_773 + reservations++),
+            canListenOnHost: () => Effect.succeed(!portTaken),
+          }),
+        ),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
       );
@@ -550,6 +581,7 @@ describe("ssh tunnel scripts", () => {
         if (Result.isFailure(result)) return;
 
         connected = true;
+        if (resumed) yield* manager.markTunnelsUnverified;
         const reconnect = yield* Effect.forkChild(manager.ensureEnvironment(result.success.target));
         yield* Deferred.await(reconnectProbed);
         yield* TestClock.adjust(Duration.seconds(60));
@@ -557,7 +589,17 @@ describe("ssh tunnel scripts", () => {
           Fiber.join(reconnect).pipe(Effect.map((environment) => environment.httpBaseUrl)),
           Deferred.await(forwardReplaced).pipe(Effect.as("replaced the forward")),
         );
-        assert.equal(outcome, serverGone ? "replaced the forward" : result.success.httpBaseUrl);
+        const replaced = serverGone || resumed;
+        assert.equal(outcome, replaced ? "replaced the forward" : result.success.httpBaseUrl);
+        if (serverGone) {
+          assert.deepEqual(forwardPorts, [
+            "41773:127.0.0.1:3773",
+            `${portTaken ? 41774 : 41773}:127.0.0.1:3773`,
+          ]);
+          yield* TestClock.adjust(Duration.seconds(60));
+          const restored = yield* Fiber.join(reconnect);
+          assert.equal(restored.httpBaseUrl, `http://127.0.0.1:${portTaken ? 41774 : 41773}/`);
+        }
       }).pipe(Effect.provide(layer), Effect.scoped);
     }),
   );
@@ -887,8 +929,13 @@ describe("ssh tunnel scripts", () => {
 
   it.effect.each([
     { name: "rides a live ControlMaster", masterLive: true },
+    {
+      name: "[control:sync-fix-52455-forward] forwards IPv6 loopback",
+      masterLive: true,
+      ipv6: true,
+    },
     { name: "keeps the auth failure without a live ControlMaster", masterLive: false },
-  ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
+  ])("when the tunnel cannot sign in again, $name", ({ masterLive, ipv6 }) =>
     Effect.gen(function* () {
       const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
       const openedForwards: Array<string | undefined> = [];
@@ -923,7 +970,9 @@ describe("ssh tunnel scripts", () => {
               ? makeSuccessfulProcess("")
               : makeRunningProcess(() => undefined);
           }
-          return makeSuccessfulProcess('{"remotePort":3773}\n');
+          return makeSuccessfulProcess(
+            ipv6 ? '{"remotePort":3773,"remoteHost":"::1"}\n' : '{"remotePort":3773}\n',
+          );
         }),
       );
       const layer = Layer.mergeAll(
@@ -954,7 +1003,9 @@ describe("ssh tunnel scripts", () => {
           return;
         }
         assert.equal(Result.isFailure(result) ? result.failure.message : "connected", "connected");
-        assert.lengthOf(openedForwards, 1);
+        assert.deepEqual(openedForwards, [
+          ipv6 ? "127.0.0.1:41773:[::1]:3773" : "127.0.0.1:41773:127.0.0.1:3773",
+        ]);
         yield* manager.disconnectEnvironment(target);
         // The master keeps a forward after the client that asked for it exits.
         assert.deepEqual(cancelledForwards, openedForwards);
@@ -1265,6 +1316,34 @@ describe("SSH launch during desktop update", () => {
       }),
   );
 
+  it.effect.each([false, true])(
+    "[control:sync-fix-52455] adopts IPv6 loopback with archive mode %s",
+    (archive) =>
+      Effect.gen(function* () {
+        const script = archive
+          ? yield* captureLauncherFor({ archiveVersion: "1.2.3" })
+          : yield* captureLauncher;
+        const result = runLauncher(script, { archive, ipv6Runtime: true });
+        assert.deepEqual(result.output, {
+          remotePort: 4888,
+          remoteHost: "::1",
+          serverKind: "external",
+        });
+        assert.isFalse(result.events.some((event) => /^(start|kill) /.test(event)));
+      }),
+  );
+
+  it.effect("[control:sync-fix-53292] recovers from a failed lock write", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        lockWritesFailUntil: 5_000,
+        allowFailure: true,
+      });
+      assert.equal(result.stderr, "");
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+    }),
+  );
+
   it.effect("starts immediately without a marker", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {});
@@ -1273,6 +1352,34 @@ describe("SSH launch during desktop update", () => {
       assert.equal(result.events.filter((event) => event.startsWith("start ")).length, 1);
       assert.equal(result.events.filter((event) => event.startsWith("marker ")).length, 1);
       assert.equal(result.events.filter((event) => event.startsWith("runtime ")).length, 1);
+    }),
+  );
+  it.effect.each([
+    ["dead owner", "99999999\n", 0],
+    ["empty file", "", 4_000],
+  ] as const)(
+    "[control:sync-fix-53320] fails fast without deleting an abandoned recovery lock (%s)",
+    ([, breakLock, expectedNow]) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          launchLocks: { lock: "99999999\n", breakLock },
+          allowFailure: true,
+        });
+        assert.equal(result.status, 1);
+        assert.equal(result.now, expectedNow);
+        assert.isTrue(result.breakLockExists);
+        assert.include(result.stderr, "A CoCode server launch stopped while recovering");
+        assert.include(result.stderr, ".launch.lock.break");
+      }),
+  );
+
+  it.effect("waits for a live recovery lock instead of failing fast", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        launchLocks: { lock: "99999999\n", breakLock: `${process.pid}\n`, releaseAt: 2_000 },
+      });
+      assert.equal(result.now, 2_000);
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
     }),
   );
 });

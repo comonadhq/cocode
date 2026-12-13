@@ -5,6 +5,7 @@ import type {
   SelectionSide,
 } from "@pierre/diffs";
 import { useState } from "react";
+import { useFlushPendingPosition } from "./useCodeViewScrollRestore";
 
 interface FileRevealHandle {
   getInstance():
@@ -166,5 +167,6 @@ export function createCodeViewFileReveal() {
 
 export function useCodeViewFileReveal() {
   const [reveal] = useState(createCodeViewFileReveal);
+  useFlushPendingPosition(reveal);
   return reveal;
 }

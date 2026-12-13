@@ -18,6 +18,7 @@ describe("offline pull request cache", () => {
     const { DatabaseSync } = await import("node:sqlite");
     const sqlite = new DatabaseSync(":memory:");
     sqlite.exec("PRAGMA user_version = 1");
+    const migrations = vi.fn();
     const database = {
       execAsync: async (sql: string) => {
         sqlite.exec(sql);
@@ -29,6 +30,7 @@ describe("offline pull request cache", () => {
       getAllAsync: async (sql: string, ...args: Array<string | number>) =>
         sqlite.prepare(sql).all(...args),
       withExclusiveTransactionAsync: async (run: (transaction: unknown) => Promise<void>) => {
+        migrations();
         await run(database);
       },
       closeAsync: async () => {
@@ -36,8 +38,32 @@ describe("offline pull request cache", () => {
       },
     };
     openDatabaseAsync.mockResolvedValueOnce(database);
-    return sqlite;
+    return {
+      sqlite,
+      migrations,
+      reopen: () =>
+        openDatabaseAsync.mockResolvedValueOnce({ ...database, closeAsync: async () => undefined }),
+    };
   }
+
+  it.effect(
+    "[control:sync-fix-51419] retains connection settings and skips schema work on reopen",
+    () =>
+      Effect.gen(function* () {
+        const { sqlite, migrations, reopen } = yield* Effect.promise(sqliteDatabase);
+        const first = yield* MobileDatabase.make;
+        yield* first.saveCache(environmentId, "shell", "snapshot", 1, '{"ok":true}');
+        expect(migrations).toHaveBeenCalledTimes(1);
+        sqlite.exec("PRAGMA foreign_keys = OFF");
+        reopen();
+        const reopened = yield* MobileDatabase.make;
+        expect(yield* reopened.loadCache(environmentId, "shell", "snapshot")).toEqual(
+          Option.some('{"ok":true}'),
+        );
+        expect(sqlite.prepare("PRAGMA foreign_keys").get()?.foreign_keys).toBe(1);
+        expect(migrations).toHaveBeenCalledTimes(1);
+      }),
+  );
 
   it.effect("restores saved records and clears them with the environment", () =>
     Effect.gen(function* () {
@@ -62,7 +88,7 @@ describe("offline pull request cache", () => {
     "trims pull-request caches by expiry, count, and UTF-8 bytes without touching other scopes",
     () =>
       Effect.gen(function* () {
-        const sqlite = yield* Effect.promise(sqliteDatabase);
+        const { sqlite } = yield* Effect.promise(sqliteDatabase);
         const database = yield* MobileDatabase.make;
         const now = 1_700_000_000_000;
         using _now = vi.spyOn(Date, "now").mockReturnValue(now);

@@ -4,6 +4,7 @@ import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@cocode/cont
 import * as DateTime from "effect/DateTime";
 
 import {
+  liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolItemForDisplay,
@@ -195,4 +196,27 @@ describe("summarizeToolGroup read counts", () => {
       ]).summary,
     ).toBe("Read 2 files");
   });
+});
+
+describe("liveThoughtLine", () => {
+  it("[control:sync-fix-50266-line] keeps Windows globs in the plain summary", () => {
+    expect(liveThoughtLine("Compare build\\** and dist\\** now.")).toBe(
+      "Compare build\\** and dist\\** now.",
+    );
+  });
+  it.each([
+    ["Check *snake_case* now.", "Check snake_case now."],
+    ["Check _snake_case_ now.", "Check snake_case now."],
+    ["Keep snake_case and a * b * c.", "Keep snake_case and a * b * c."],
+    ["Check *name_ now.", "Check *name_ now."],
+  ])("[control:sync-fix-50788] reads italic identifiers in %s", (input, expected) =>
+    expect(liveThoughtLine(input)).toBe(expected),
+  );
+  it.each([
+    ["See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.", "See Foo now."],
+    ["See [Foo](https://example.com/a\\)b) now.", "See Foo now."],
+    ["See ![diagram](img_(1).png) and [docs](https://x.dev).", "See diagram and docs."],
+  ])("[control:sync-fix-50858] shows the link label for %s", (input, expected) =>
+    expect(liveThoughtLine(input)).toBe(expected),
+  );
 });

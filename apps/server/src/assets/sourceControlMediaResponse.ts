@@ -8,7 +8,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
-const FORWARDED_REQUEST_HEADERS = ["range", "if-range"] as const;
+const FORWARDED_REQUEST_HEADERS = ["range", "if-range", "if-none-match", "if-modified-since"];
 const FORWARDED_RESPONSE_HEADERS = [
   "content-type",
   "content-length",
@@ -41,10 +41,10 @@ export const sourceControlMediaResponse = Effect.fn(
     "x-content-type-options": "nosniff",
   };
   const media = sourceControlDefinitions.mediaUrl(asset.url);
+  if (media === null) return HttpServerResponse.empty({ status: 404, headers });
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  const fetchMedia = drivers.find(({ driver }) => driver.kind === media?.definition.kind)?.instance
-    .fetchMedia;
-  if (media === null || fetchMedia === undefined) {
+  const fetchMedia = (yield* drivers.get(media.definition.kind))?.fetchMedia;
+  if (fetchMedia === undefined) {
     return HttpServerResponse.empty({ status: 404, headers });
   }
   const forwarded: Record<string, string> = {};
@@ -66,8 +66,27 @@ export const sourceControlMediaResponse = Effect.fn(
     ...(repository === undefined ? {} : { repository }),
   });
   if (response === null) return HttpServerResponse.empty({ status: 502, headers });
-  // It carries none of the upstream entity headers: a `content-length` with no body behind it
-  // holds the connection open until the browser gives up on it.
+  if (response.status === 304) {
+    const receivedAt = yield* Clock.currentTimeMillis;
+    const remaining = Math.floor((asset.expiresAt - receivedAt) / 1000);
+    const validators: Record<string, string> = {};
+    for (const name of ["etag", "last-modified"]) {
+      const value = response.headers[name];
+      if (value !== undefined) validators[name] = value;
+    }
+    return HttpServerResponse.empty({
+      status: 304,
+      headers: {
+        ...headers,
+        ...validators,
+        "cache-control":
+          remaining > 0 &&
+          response.headers["cache-control"]?.toLowerCase().includes("no-store") !== true
+            ? "private, no-cache"
+            : "private, no-store",
+      },
+    });
+  }
   if (response.status >= 400) {
     return HttpServerResponse.empty({
       status: response.status >= 500 ? 502 : response.status,

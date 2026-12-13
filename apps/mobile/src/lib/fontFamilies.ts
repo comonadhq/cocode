@@ -48,6 +48,8 @@ export function resolveFontFamilyVariables(
   return {
     "--font-sans": families.regular,
     "--font-medium": families.medium,
+    "--cocode-font-semibold":
+      fontId === "system" && Platform.OS === "android" ? "sans-serif-medium" : families.bold,
     "--font-bold": families.bold,
     "--font-mono": MOBILE_MONO_FONT_FAMILIES[monoFontId],
   };

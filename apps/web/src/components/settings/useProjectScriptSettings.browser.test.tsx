@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { act, render } from "../../../test/render";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -5,7 +6,10 @@ import {
   ProjectId,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
+  type ServerSettings,
+  type ServerSettingsPatch,
 } from "@cocode/contracts";
+import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -157,6 +161,53 @@ describe("useProjectScriptSettings", () => {
       });
       expect(commands.removeKeybinding).not.toHaveBeenCalled();
       expect(commands.upsertKeybinding).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["delete", "reset"])(
+    "[control:sync-script-reset-52594] removes the shortcut once when %s clears the action from every checkout",
+    async (change) => {
+      setup();
+      const checkouts = [ProjectId.make("checkout-a"), ProjectId.make("checkout-b")];
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: Object.fromEntries(
+          checkouts.map((id) => [id, { defaultProjectScripts: [lint] }]),
+        ),
+      };
+      let saved: ServerSettings = settings;
+      commands.updateSettings.mockImplementation(
+        async ({ input }: { input: { patch: ServerSettingsPatch } }) =>
+          AsyncResult.success((saved = applyServerSettingsPatch(saved, input.patch))),
+      );
+      let hook: ProjectScriptSettings | undefined;
+      await using _screen = await render(
+        <Probe
+          targets={checkouts.map((id) => ({
+            environmentId,
+            settings,
+            keybindings: lintBinding,
+            project: { id, scripts: [] },
+          }))}
+          onResult={(next) => (hook = next)}
+        />,
+      );
+
+      await act(async () => {
+        await (change === "delete"
+          ? requirePresent(hook).persist(
+              (current) => current.filter(({ id }) => id !== lint.id),
+              lint.id,
+              null,
+            )
+          : requirePresent(hook).persist(() => null));
+      });
+
+      expect(commands.updateSettings).toHaveBeenCalledTimes(2);
+      expect(commands.removeKeybinding).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: expect.objectContaining({ command: "script.lint.run" }),
+      });
     },
   );
 });

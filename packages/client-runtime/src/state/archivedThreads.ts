@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   type OrchestrationV2ArchivedShellSnapshot,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@cocode/contracts";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
@@ -85,21 +86,30 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
       }
 
       const hidingAnywhere = get(options.anyEnvironmentHidingAtom);
+      const live = new Set(get(options.liveThreadRefsAtom).map(threadKey));
       const hidden = hiddenThreadKeys(
         environments,
         get(options.hiddenThreadKeysAtom),
-        hidingAnywhere ? new Set(get(options.liveThreadRefsAtom).map(threadKey)) : undefined,
+        hidingAnywhere ? live : undefined,
         hidingAnywhere,
       );
-      if (hidden.size === 0) return { snapshots, error, isLoading };
+      const shown = (environmentId: EnvironmentId, thread: { readonly id: ThreadId }) => {
+        const key = threadKey({ environmentId, threadId: thread.id });
+        return !hidden.has(key) && !live.has(key);
+      };
+      if (
+        snapshots.every(({ environmentId, snapshot }) =>
+          snapshot.threads.every((thread) => shown(environmentId, thread)),
+        )
+      ) {
+        return { snapshots, error, isLoading };
+      }
       return {
         snapshots: snapshots.map(({ environmentId, snapshot }) => ({
           environmentId,
           snapshot: {
             ...snapshot,
-            threads: snapshot.threads.filter(
-              (thread) => !hidden.has(threadKey({ environmentId, threadId: thread.id })),
-            ),
+            threads: snapshot.threads.filter((thread) => shown(environmentId, thread)),
           },
         })),
         error,

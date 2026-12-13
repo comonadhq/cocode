@@ -1,6 +1,6 @@
 # Welcome page
 
-The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
+The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. You can skip setup and add an agent later.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
 - To import more projects later, open **Settings → Projects → Import projects and their threads**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
@@ -8,13 +8,11 @@ The Welcome page runs on a fresh local installation to help you verify an agent,
 
 ## Agents
 
-CoCode lists detected agents first (ready ones on top), followed by **Add more agents** for all other supported providers:
+Select **Set up** for Claude Code, Codex, or Antigravity. **Set up all** puts the agents in a queue. CoCode uses compatible installations it finds on the selected computer.
 
-- **Turn on**: Enables a disabled provider and checks its install and sign-in status.
-- **Claude Code**: **Install** or **Sign in** opens a setup terminal using the vendor's installer (so **Update now** keeps working in Settings).
-- **Codex**: **Set up** offers ChatGPT sign-in or your existing Codex CLI.
-- **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Providers**. **Browse** opens the ACP Registry.
-- **Desktop CLI**: Click **Add to PATH** if the `cocode` command isn't yet on your shell `PATH`.
+For each missing CLI, review the command and select **Install**. On an older server, open the setup terminal and press Enter to run the command. Select **Sign in** when the provider needs an account. If the browser blocks the sign-in page, select **Copy link**.
+
+Open **Add more agents** for other providers. Select **Browse** for the ACP Registry. Use **Settings → Providers** to add another account or update a CLI.
 
 Click **Start** once at least one agent is ready, or **Start without an agent** to enter the app immediately (checked projects still import).
 

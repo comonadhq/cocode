@@ -4,7 +4,16 @@ import { describe, expect, it } from "vite-plus/test";
 import { createCodeViewScrollRestore } from "./useCodeViewScrollRestore";
 
 function viewer(scrollHeight: number, height = 500) {
-  const instance = { scrollHeight, height, getHeight: () => 0, getScrollHeight: () => 0 };
+  const instance = {
+    scrollHeight,
+    height,
+    getHeight: () => 0,
+    getScrollHeight: () => 0,
+    getRenderedItems: () => [],
+    getTopForItem: () => undefined,
+    getContainerElement: () => undefined,
+    getScrollTop: () => 0,
+  };
   instance.getHeight = () => instance.height;
   instance.getScrollHeight = () => instance.scrollHeight;
   const scrolls: CodeViewScrollTarget[] = [];
@@ -66,5 +75,19 @@ describe("createCodeViewScrollRestore", () => {
     settling.update("thread-c", true, null);
     settling.flush();
     expect(shrunk.scrolls).toEqual([{ type: "position", position: 1500 }]);
+  });
+
+  it("[control:sync-fix-50688-scroll] keeps a user's new position while another page loads", () => {
+    const first = viewer(10_000);
+    mount("thread-paged", first).onScroll(4000, first.instance);
+    const loading = viewer(900);
+    const restore = mount("thread-paged", loading, false);
+    restore.onScroll(250, loading.instance);
+    loading.instance.scrollHeight = 10_000;
+    restore.flush();
+    expect(loading.scrolls).toEqual([]);
+    const again = viewer(10_000);
+    mount("thread-paged", again);
+    expect(again.scrolls).toEqual([{ type: "position", position: 282 }]);
   });
 });

@@ -6,7 +6,12 @@ import type { AtomRegistry } from "effect/reactivity";
 import { errorDisplayMessage } from "../errors/errorTrace.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type { createEnvironmentPresentationAtoms } from "./presentation.ts";
-import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "./runtime.ts";
+import {
+  type AtomCommandResult,
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "./runtime.ts";
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
 const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
@@ -36,29 +41,36 @@ export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): stri
 }
 
 const limitsRefreshAfter = new Map<EnvironmentId, number>();
-const limitsRefreshes = new Map<EnvironmentId, Promise<unknown>>();
+type LimitsResult = AtomCommandResult<unknown, unknown>;
+const limitsRefreshes = new Map<
+  EnvironmentId,
+  { readonly done: Promise<LimitsResult>; readonly automatic: boolean }
+>();
 
-export async function refreshUsageLimits<A>(
+export async function refreshUsageLimits(
   environmentId: EnvironmentId,
-  refresh: () => Promise<A>,
+  refresh: () => Promise<LimitsResult>,
   automatic = false,
-): Promise<A | undefined> {
+): Promise<LimitsResult | undefined> {
   const pending = limitsRefreshes.get(environmentId);
-  if (pending !== undefined) {
-    return automatic ? undefined : ((await pending) as A);
+  if (pending && (automatic || !pending.automatic)) {
+    return automatic ? undefined : pending.done;
   }
   const refreshAfter = limitsRefreshAfter.get(environmentId) ?? 0;
   // @effect-diagnostics-next-line globalDate:off
   if (automatic && Date.now() < refreshAfter) return;
-  const current = Promise.resolve()
-    .then(refresh)
-    .finally(() => {
+  const done = pending ? pending.done.then(refresh, refresh) : Promise.resolve().then(refresh);
+  const entry = { done, automatic };
+  limitsRefreshes.set(environmentId, entry);
+  try {
+    return await done;
+  } finally {
+    if (limitsRefreshes.get(environmentId) === entry) {
       limitsRefreshes.delete(environmentId);
       // @effect-diagnostics-next-line globalDate:off
       limitsRefreshAfter.set(environmentId, Date.now() + 5 * 60_000);
-    });
-  limitsRefreshes.set(environmentId, current);
-  return await current;
+    }
+  }
 }
 
 export async function refreshUsage({

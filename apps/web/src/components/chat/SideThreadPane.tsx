@@ -1,15 +1,26 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import { sideThreadKindOf } from "@cocode/client-runtime/side-thread";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
+import { selectLatestSubagentsByChildThread } from "@cocode/client-runtime/state/thread-relationships";
+import {
+  normalizeSubagentStatus,
+  reconcileProjectedSubagentWithShell,
+} from "@cocode/client-runtime/state/thread-subagents";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@cocode/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  isOrchestrationV2WorkActive,
+  type ScopedThreadRef,
+} from "@cocode/contracts";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
-import { Trash2Icon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
+import { ArrowLeftIcon, ArrowUpRightIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -24,6 +35,8 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
+import { useEnvironmentProviders } from "../../state/environments";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellStatus } from "../../state/shell";
 import { threadEnvironment, useEnvironmentThread } from "../../state/threads";
@@ -31,32 +44,101 @@ import {
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
 } from "../../threadRoutes";
-import { useOpenThreadFamily } from "../ThreadRouteView";
+import { useOpenThreadFamily, useThreadLoadFailure } from "../../hooks/useOpenThreadFamily";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useThreadPopout } from "../../threadPopoutStore";
+import { textDirection } from "../../textDirection";
 import ChatView from "../ChatView";
+import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { closeThreadFindIn } from "./threadFindStore";
+import {
+  projectionToTimingSource,
+  resolvePanelSubagentStopTarget,
+  toSubagentElapsedInput,
+} from "./threadSubagentsPanel.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/**
- * A side chat or a subagent as a tab: the thread's own chat, which decides its bottom, the
- * composer or the read-only bar, as it does on the main screen. The tab names it and closes it,
- * so only a side chat, which has actions of its own, gets a header.
- */
+export function SubagentPaneHeader(props: {
+  readonly title: string;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly onBackToSubagents?: (() => void) | undefined;
+  readonly onOpenInMainView?: (() => void) | undefined;
+  readonly onClose?: (() => void) | undefined;
+}) {
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
+      {props.onBackToSubagents ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label="Back to subagents"
+              onClick={props.onBackToSubagents}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          }
+          label="Back to subagents"
+          side="bottom"
+        />
+      ) : null}
+      {props.leading}
+      <h2
+        className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
+        dir={textDirection(props.title)}
+      >
+        {props.title}
+      </h2>
+      {props.trailing}
+      {props.onOpenInMainView ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label="Open in main view"
+              onClick={props.onOpenInMainView}
+            >
+              <ArrowUpRightIcon />
+            </Button>
+          }
+          label="Open in main view"
+          side="bottom"
+        />
+      ) : null}
+      {props.onClose ? (
+        <Button variant="ghost-muted" size="icon-xs" aria-label="Close" onClick={props.onClose}>
+          <XIcon />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export default function SideThreadPane(props: {
   /** The thread whose panel shows the tab. */
   readonly parentRef: ScopedThreadRef;
   readonly surface: ThreadSurface;
   readonly parentPanel: SideChatParentPanel;
   readonly onClose: () => void;
+  readonly onBackToSubagents?: (() => void) | undefined;
+  readonly onOpenInMainView?: (() => void) | undefined;
 }) {
   const { parentRef, surface } = props;
   const { threadId } = surface;
   const threadRef = scopeThreadRef(parentRef.environmentId, threadId);
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
   useEffect(() => {
+    if (poppedOut) return;
     const ref = scopeThreadRef(parentRef.environmentId, threadId);
     const unhost = hostRightPanel(ref, parentRef);
     return () => {
@@ -66,7 +148,7 @@ export default function SideThreadPane(props: {
         if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
       });
     };
-  }, [parentRef, threadId]);
+  }, [parentRef, poppedOut, threadId]);
   const shell = useQuietThreadShell(threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
     useEnvironmentShellStatus(parentRef.environmentId),
@@ -84,15 +166,36 @@ export default function SideThreadPane(props: {
     unlistedThreadDetail: unlistedDetail,
     draftThreadExists: false,
   });
+  const loadFailure = useThreadLoadFailure(
+    shell === null ? threadRef : null,
+    renderState,
+    unlistedDetail.error,
+  );
   const projection = useQuietThreadProjection(threadRef)?.projection;
+  const providers = useEnvironmentProviders().get(parentRef.environmentId);
   const thread = shell ?? projection?.thread ?? null;
+  const threadMeta = shell?.source ?? projection?.thread ?? null;
+  const ownerParentId = thread?.lineage.parentThreadId ?? null;
+  const ownerParentRef =
+    ownerParentId !== null && ownerParentId !== threadId
+      ? scopeThreadRef(parentRef.environmentId, ownerParentId)
+      : parentRef;
+  const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
   // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
-  const kind = sideThreadKindOf(thread) ?? "subagent";
+  const kind = sideThreadKindOf(threadMeta) ?? "subagent";
   const isSideChat = kind === "side-chat";
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
+  const canOperateWorkflow = useAtomValue(
+    orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
+  );
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
+  const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
+    reportFailure: false,
+  });
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const [deleting, setDeleting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   // Closing an unused side chat deletes it, which would leave the link unreadable.
   const canAddToChat = shell !== null && shell.latestUserMessageAt !== null;
   const addToChat = () => {
@@ -140,6 +243,80 @@ export default function SideThreadPane(props: {
     }
   };
 
+  const matchedSubagent = isSideChat
+    ? undefined
+    : selectLatestSubagentsByChildThread(ownerParentProjection?.subagents ?? []).get(threadId);
+  const timingSource = shell?.source ?? projectionToTimingSource(projection);
+  const reconciledSubagent =
+    matchedSubagent === undefined
+      ? null
+      : reconcileProjectedSubagentWithShell(matchedSubagent, timingSource);
+  const subagentStatus = isSideChat
+    ? null
+    : reconciledSubagent !== null
+      ? normalizeSubagentStatus(reconciledSubagent.status)
+      : timingSource !== null
+        ? normalizeSubagentStatus(
+            timingSource.activityRunStatus ??
+              (timingSource.status === "queued" ? "pending" : timingSource.status),
+          )
+        : null;
+  const subagentRunning = subagentStatus !== null && isOrchestrationV2WorkActive(subagentStatus);
+  const subagentProviderInstanceId =
+    thread?.modelSelection.instanceId ?? matchedSubagent?.providerInstanceId;
+  const subagentProvider = providers?.find(
+    (entry) => entry.instanceId === subagentProviderInstanceId,
+  );
+  const subagentDriver = subagentProvider?.driver ?? matchedSubagent?.driver;
+  const stopTarget = isSideChat
+    ? null
+    : resolvePanelSubagentStopTarget({
+        subagent: matchedSubagent,
+        childThreadId: threadId,
+        childThread: threadMeta,
+        active: subagentRunning,
+        canOperate,
+        canOperateWorkflow,
+      });
+
+  const stopSubagent = async () => {
+    if (stopTarget === null || stopping) return;
+    setStopping(true);
+    const result =
+      stopTarget.kind === "workflow"
+        ? await stopWorkflowCommand({
+            environmentId: parentRef.environmentId,
+            input: stopTarget.input,
+          })
+        : await interruptTurn({ environmentId: parentRef.environmentId, input: stopTarget.input });
+    setStopping(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title:
+          stopTarget.kind === "workflow" ? "Could not stop workflow" : "Could not stop subagent",
+      });
+    }
+  };
+
+  const subagentTiming =
+    subagentStatus === null
+      ? null
+      : toSubagentElapsedInput({
+          status: subagentStatus,
+          startedAt:
+            reconciledSubagent !== null
+              ? reconciledSubagent.startedAt
+              : (timingSource?.activityRunStartedAt ?? timingSource?.latestRunStartedAt ?? null),
+          completedAt: subagentRunning
+            ? null
+            : reconciledSubagent !== null
+              ? reconciledSubagent.completedAt
+              : (timingSource?.latestRunCompletedAt ?? null),
+        });
+  const showSubagentElapsed =
+    subagentTiming !== null && deriveSubagentElapsedMs(subagentTiming, 0) !== null;
+
   const title =
     thread === null
       ? isSideChat
@@ -157,7 +334,9 @@ export default function SideThreadPane(props: {
     >
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
-          <h2 className="min-w-0 flex-1 truncate text-xs font-medium">{title}</h2>
+          <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
+            {title}
+          </h2>
           <SharedTooltipTrigger
             render={
               <Button
@@ -194,12 +373,78 @@ export default function SideThreadPane(props: {
             <XIcon />
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <SubagentPaneHeader
+          title={title}
+          onBackToSubagents={props.onBackToSubagents}
+          onOpenInMainView={thread !== null ? props.onOpenInMainView : undefined}
+          onClose={props.onClose}
+          leading={
+            <ThreadRelationshipIcon
+              driver={subagentDriver}
+              provider={subagentProvider}
+              status={subagentStatus}
+            />
+          }
+          trailing={
+            <>
+              {subagentStatus !== null ? (
+                <span className="flex shrink-0 items-center gap-1 text-2xs tabular-nums text-muted-foreground">
+                  <span
+                    className={
+                      subagentRunning
+                        ? "text-info"
+                        : subagentStatus === "failed"
+                          ? "text-destructive"
+                          : undefined
+                    }
+                  >
+                    {threadRelationshipStatusLabel(subagentStatus)}
+                  </span>
+                  {showSubagentElapsed && subagentTiming !== null ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <AgentElapsed agent={subagentTiming} compact />
+                    </>
+                  ) : null}
+                </span>
+              ) : null}
+              {stopTarget !== null ? (
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={
+                        stopTarget.kind === "workflow" ? "Stop entire workflow" : "Stop subagent"
+                      }
+                      disabled={stopping}
+                      onClick={() => void stopSubagent()}
+                    >
+                      {stopping ? (
+                        <Spinner size="xs" />
+                      ) : (
+                        <SquareIcon className="size-3 fill-current text-destructive" />
+                      )}
+                    </Button>
+                  }
+                  label={stopTarget.kind === "workflow" ? "Stop entire workflow" : "Stop subagent"}
+                  side="bottom"
+                />
+              ) : null}
+            </>
+          }
+        />
+      )}
       {renderState === "missing" ? (
         <p className="p-3 text-xs text-muted-foreground">
           {isSideChat ? "This side chat was deleted." : "This thread is no longer available."}
         </p>
-      ) : renderState === "loading" && thread === null ? null : (
+      ) : poppedOut ? (
+        <PoppedOutThreadState threadRef={threadRef} />
+      ) : loadFailure !== null && thread === null ? (
+        <p className="p-3 text-xs text-muted-foreground">Could not load this thread</p>
+      ) : (renderState === "loading" || renderState === "failed") && thread === null ? null : (
         <BackgroundThreadContext value>
           <ComposerHandleContext value={null}>
             <ChatView

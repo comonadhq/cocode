@@ -1,8 +1,10 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { SourceControlProviderError } from "@cocode/contracts";
 import { resolveThreadTitleLinks } from "./ThreadTitleLinks.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -13,30 +15,31 @@ const encodeSubject = Schema.encodeSync(
 );
 
 it.effect(
-  "uses provider-selected links, deduplicates anchors, and bounds lookups and summaries",
+  "[control:sync-fix-51510] uses provider-selected links, deduplicates anchors, and bounds lookups and summaries",
   () =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const result = yield* resolveThreadTitleLinks({
         cwd: "/tmp/project",
         message:
-          "https://docs.test/guide **HTTPS://forge.test/change/1**: [hTtPs://forge.test/change/1] HTTPS://forge.test/change/1#discussion HTTPS://forge.test/change/1?view=full `hTtPs://forge.test/change/2` hTtPs://forge.test/change/2. https://forge.test/change/3",
+          "https://docs.test/guide **HTTPS://forge.test/change/1**: 看看 https://forge.test/change/1。 https://forge.test/change/1，然后 （https://forge.test/change/1） [hTtPs://forge.test/change/1] HTTPS://forge.test/change/1#discussion HTTPS://forge.test/change/1?view=full `hTtPs://forge.test/change/2` hTtPs://forge.test/change/2. https://forge.test/change/3",
       }).pipe(
         Effect.provide(
           layerRegistry({
             resolveLink: ({ url, cwd }) =>
-              url.host === "forge.test"
-                ? Effect.sync(() => {
-                    expect(cwd).toBe("/tmp/project");
-                    calls.push(url.href);
-                    // Change 1 puts an emoji across each limit; change 2 ends one inside it.
-                    const pad = url.pathname.endsWith("/1") ? 0 : 1;
-                    return {
-                      title: `${"t".repeat(299 - pad)}🚀${"t".repeat(100)}`,
-                      body: `${"b".repeat(1_199 - pad)}🚀${"b".repeat(800)}`,
-                    };
-                  })
-                : undefined,
+              Effect.succeed(
+                url.host === "forge.test"
+                  ? Effect.sync(() => {
+                      expect(cwd).toBe("/tmp/project");
+                      calls.push(url.href);
+                      const pad = url.pathname.endsWith("/1") ? 0 : 1;
+                      return {
+                        title: `${"t".repeat(299 - pad)}🚀${"t".repeat(100)}`,
+                        body: `${"b".repeat(1_199 - pad)}🚀${"b".repeat(800)}`,
+                      };
+                    })
+                  : undefined,
+              ),
           }),
         ),
       );
@@ -50,25 +53,50 @@ it.effect(
     }),
 );
 
-it.effect("keeps lookup failure out of generation and skips unlinked messages", () =>
-  Effect.gen(function* () {
-    expect(yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "Fix pairing" })).toBeUndefined();
-    expect(
-      yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge.test/change/1" }),
-    ).toContain("unavailable");
-  }).pipe(
-    Effect.provide(
-      layerRegistry({
-        resolveLink: () =>
-          Effect.fail(
-            new SourceControlProviderError({
-              provider: SourceControlProviderKind.make("unknown"),
-              operation: "resolveLink",
-              cwd: "/tmp",
-              detail: "Unavailable",
-            }),
-          ),
-      }),
+it.effect(
+  "[control:sync-fix-51510-host] keeps lookup failure out of generation and skips unlinked messages",
+  () =>
+    Effect.gen(function* () {
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://broken.test/change/1" }),
+      ).toBeUndefined();
+      const slow = yield* resolveThreadTitleLinks({
+        cwd: "/tmp",
+        message: "https://slow.test/change/1",
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* Fiber.join(slow)).toBeUndefined();
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "Fix pairing" }),
+      ).toBeUndefined();
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge.test/change/1" }),
+      ).toContain("unavailable");
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge。test/change/1" }),
+      ).toBe("https://forge.test/change/1: unavailable");
+      expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://forge。test\\change\\1" }),
+      ).toBe("https://forge.test/change/1: unavailable");
+    }).pipe(
+      Effect.provide(
+        layerRegistry({
+          resolveLink: ({ url }) =>
+            url.host === "broken.test"
+              ? Effect.die(new Error("driver failed to load"))
+              : url.host === "slow.test"
+                ? Effect.never
+                : Effect.succeed(
+                    Effect.fail(
+                      new SourceControlProviderError({
+                        provider: SourceControlProviderKind.make("unknown"),
+                        operation: "resolveLink",
+                        cwd: "/tmp",
+                        detail: "Unavailable",
+                      }),
+                    ),
+                  ),
+        }),
+      ),
     ),
-  ),
 );

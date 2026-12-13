@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ServerProviderModel } from "@cocode/contracts";
+import { ProviderDriverKind, type ServerProviderModel } from "@cocode/contracts";
 import type * as ModelCatalog from "@cocode/provider-core/server/ModelCatalog";
 
+import { BUNDLED_MODEL_MANIFEST, resolveProviderCatalog } from "./ModelManifest.ts";
 import { applyCodexModelCatalog } from "./codexModelCatalog.ts";
 
 const model = (overrides: Partial<ServerProviderModel>): ServerProviderModel => ({
@@ -50,6 +51,38 @@ const draft = (version: string | null, models: ReadonlyArray<ServerProviderModel
 });
 
 describe("applyCodexModelCatalog", () => {
+  it("[control:sync-codex] keeps the discovered default when only a custom model matches the catalog preference", () => {
+    const fallback = model({ slug: "gpt-6-astra", isDefault: true });
+    const custom = model({ slug: "gpt-6.3-astra", isCustom: true });
+    const current = draft("0.177.2", [fallback, custom]);
+    const preferred = {
+      defaultChatModel: custom.slug,
+      models: [entry({ slug: custom.slug, adapter: { codex: { minVersion: "0.177.3" } } })],
+    };
+    assert.deepStrictEqual(applyCodexModelCatalog(current, preferred), current);
+    assert.deepStrictEqual(applyCodexModelCatalog(current, undefined), current);
+    const previous = draft(current.version, [fallback]);
+    const bundled = resolveProviderCatalog(
+      BUNDLED_MODEL_MANIFEST,
+      ProviderDriverKind.make("codex"),
+      0,
+    );
+    const oldCli = applyCodexModelCatalog(previous, bundled ?? undefined);
+    assert.deepStrictEqual(oldCli.models, previous.models);
+    assert.deepStrictEqual(
+      oldCli.updateRequiredModels?.find((item) => item.slug === custom.slug),
+      {
+        slug: custom.slug,
+        name: "GPT-6.3 Astra",
+        minVersion: "0.177.3",
+      },
+    );
+    assert.deepStrictEqual(applyCodexModelCatalog(previous, preferred), {
+      ...previous,
+      updateRequiredModels: [{ slug: custom.slug, name: custom.slug, minVersion: "0.177.3" }],
+    });
+  });
+
   it("names current models that need a newer Codex and are missing from discovery", () => {
     assert.deepStrictEqual(applyCodexModelCatalog(draft("1.1.9"), catalog).updateRequiredModels, [
       { slug: "gpt-next", name: "GPT Next", badge: "new", minVersion: "1.2.0" },

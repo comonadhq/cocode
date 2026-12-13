@@ -13,6 +13,15 @@ list, through the release feed at `https://code.comonad.co.uk/releases/`, which
 answers `401` to everyone else. The web app shows only a sign-in form until you
 sign in.
 
+## Before you update a host
+
+Back up your CoCode data before the update. Make sure you can restore the backup.
+Stop the previous host. Update the host before you update the CLI on other machines.
+
+**After you update to a host that supports gate scripts, do not run `v0.1.28` or earlier on the same data.**
+Older desktop and CLI hosts ignore gate scripts. They can start a scheduled task even when its gate denies the run.
+Use a newer host that supports gate scripts. If you restore a backup, you lose changes made after that backup.
+
 ## Command line
 
 Sign in at https://code.comonad.co.uk and copy the install command shown there.
@@ -95,9 +104,9 @@ inside WSL.
 
 The desktop app is macOS on Apple silicon. There is no Linux desktop app, so
 use the command line on Linux. The app updates itself from the release feed
-while you are signed in. There is one stable release. To downgrade, install
-an older release by hand from a signed-in session. GitHub Releases are private;
-the app does not download them directly.
+while you are signed in. There is one stable release. The app does not download
+private GitHub releases directly. If you need an older release, read the
+[host update precautions](#before-you-update-a-host) first.
 
 ### The `cocode` command
 
@@ -113,7 +122,7 @@ The iOS app is installed through TestFlight. The bundle id is `uk.co.comonad.coc
 
 ## Providers
 
-Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
+Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. CoCode installs the CLI and saves the sign-in on the selected computer. You can also use the [Welcome page](./welcome-page.md#agents) for Claude Code, Codex, and Antigravity.
 
 | Provider         | Install and authenticate                                                                                                 | Guide                                     |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
@@ -121,7 +130,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 | **Claude**       | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
 | **Cursor**       | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
 | **Grok Build**   | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
-| **Antigravity**  | Install managed runtime and sign in with Google in Settings.                                                             | [Antigravity](./providers-antigravity.md) |
+| **Antigravity**  | Install the CLI and sign in with Google in Settings.                                                                     | [Antigravity](./providers-antigravity.md) |
 | **OpenCode**     | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
 | **Kiro**         | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
 | **Pi**           | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |

@@ -27,7 +27,6 @@ import { cn } from "../../lib/utils";
 import { resolveDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
@@ -40,12 +39,14 @@ import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
 import {
+  fileChangeInspectorPath,
   fileReadNotFoundText,
   fileSearchInspectorShowsPattern,
   formatFileChangeLine,
 } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
+  readonly rowLabel?: string | undefined;
   readonly onInitialOutputReady?: (() => void) | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
@@ -169,6 +170,22 @@ function ToolOutputImages(props: ToolOutputState) {
       onImageExpand={props.onImageExpand}
     />
   ));
+}
+
+export function TurnItemDetailStatus(props: {
+  readonly pending: boolean;
+  readonly error: string | null;
+  readonly unavailable?: boolean;
+}) {
+  if (props.pending)
+    return <div className="text-muted-foreground text-xs italic">Loading output…</div>;
+  if (props.unavailable)
+    return (
+      <div className="text-muted-foreground text-xs italic">Output is no longer available.</div>
+    );
+  if (props.error)
+    return <div className="text-destructive text-xs">Couldn&apos;t load output: {props.error}</div>;
+  return null;
 }
 
 function ToolOutput(props: ToolOutputState) {
@@ -322,21 +339,39 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     streamsOutput,
   );
   const item = fetched.item;
+  const fileChangePath =
+    item.type === "file_change"
+      ? fileChangeInspectorPath(
+          item.fileName,
+          props.workspaceRoot,
+          props.rowLabel,
+          item.additions !== undefined ||
+            item.deletions !== undefined ||
+            props.onOpenToolDiff !== undefined,
+        )
+      : null;
   const outputState = fetched.output;
   useInitialOutputReady(streamsOutput || outputState.pending, props.onInitialOutputReady);
   return (
     <div className="space-y-2 text-xs" data-v2-item-inspector={item.type}>
-      {item.type === "reasoning" && item.text ? (
-        <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
-          <ChatMarkdown
-            text={item.text}
-            cwd={props.cwd}
-            threadRef={{
-              environmentId: props.environmentId,
-              threadId: props.projectedItem.sourceThreadId,
-            }}
-            lineBreaks
-          />
+      {item.type === "reasoning" && (item.text || outputState.pending || outputState.error) ? (
+        <div className="space-y-1.5">
+          {item.text ? (
+            <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
+              <ChatMarkdown
+                text={item.text}
+                cwd={props.cwd}
+                threadRef={{
+                  environmentId: props.environmentId,
+                  threadId: props.projectedItem.sourceThreadId,
+                }}
+                lineBreaks
+              />
+            </div>
+          ) : null}
+          {outputState.pending || outputState.error ? (
+            <ToolOutput {...outputState} output={null} empty={false} />
+          ) : null}
         </div>
       ) : null}
 
@@ -363,13 +398,22 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "file_change" ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-muted-foreground">
-              {formatWorkspaceRelativePath(item.fileName, props.workspaceRoot)}
-            </span>
+            {fileChangePath !== null ? (
+              <span className="font-mono wrap-anywhere text-muted-foreground">
+                {fileChangePath}
+              </span>
+            ) : null}
             {item.additions !== undefined || item.deletions !== undefined ? (
-              <span>
-                <span className="text-diff-addition">+{formatDiffCount(item.additions ?? 0)}</span>{" "}
-                <span className="text-diff-deletion">-{formatDiffCount(item.deletions ?? 0)}</span>
+              <span
+                role="group"
+                aria-label={`${item.additions ?? 0} additions, ${item.deletions ?? 0} deletions`}
+              >
+                <span aria-hidden="true" className="text-diff-addition">
+                  +{formatDiffCount(item.additions ?? 0)}
+                </span>{" "}
+                <span aria-hidden="true" className="text-diff-deletion">
+                  -{formatDiffCount(item.deletions ?? 0)}
+                </span>
               </span>
             ) : null}
             {props.onOpenToolDiff ? (

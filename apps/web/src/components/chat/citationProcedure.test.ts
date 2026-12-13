@@ -29,21 +29,41 @@ function scriptedHistory(snapshots: ReadonlyArray<CitedThreadSnapshot | null>) {
   };
 }
 
-const notLoaded = { message: null, hasMoreHistory: true } satisfies CitedThreadSnapshot;
+const notLoaded = {
+  message: null,
+  hasMoreHistory: true,
+  deferredTurnFolds: 0,
+} satisfies CitedThreadSnapshot;
 
 describe("loadCitedHistory", () => {
   it("pages history toward a response outside the loaded window", async () => {
-    const history = scriptedHistory([
-      notLoaded,
-      notLoaded,
-      { message: "assistant", hasMoreHistory: true },
-    ]);
+    const history = scriptedHistory([notLoaded, notLoaded, { ...notLoaded, message: "assistant" }]);
     await expect(history.run()).resolves.toEqual({ _tag: "found" });
     expect(history.loads).toBe(2);
   });
 
+  it("[control:sync-fix-48522-citation] opens every newer deferred turn fold on the first click", async () => {
+    const history = scriptedHistory([
+      ...Array.from({ length: 21 }, (_, position) => ({
+        ...notLoaded,
+        deferredTurnFolds: 42 - position * 2,
+      })),
+      { ...notLoaded, message: "assistant", hasMoreHistory: false },
+    ]);
+    await expect(history.run()).resolves.toEqual({ _tag: "found" });
+    expect(history.loads).toBe(21);
+  });
+  it("stops a jump that opens no fold and finds nothing after the page budget", async () => {
+    const history = scriptedHistory([{ ...notLoaded, deferredTurnFolds: 3 }]);
+    await expect(history.run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+    expect(history.loads).toBe(20);
+  });
+
   it("reports an unavailable response once the thread has no more history", async () => {
-    const history = scriptedHistory([notLoaded, { message: null, hasMoreHistory: false }]);
+    const history = scriptedHistory([notLoaded, { ...notLoaded, hasMoreHistory: false }]);
     await expect(history.run()).resolves.toMatchObject({
       _tag: "failed",
       title: "The cited response is unavailable",

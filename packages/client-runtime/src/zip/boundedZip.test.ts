@@ -1,9 +1,21 @@
 import * as DateTime from "effect/DateTime";
 import JSZip from "jszip";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { boundedZip } from "./boundedZip.ts";
 
 describe("boundedZip", () => {
+  it("stops processing the current inflate block at the first oversized XML chunk", async () => {
+    const bytes = await new JSZip()
+      .file("document.xml", "<p/>".repeat(16_384))
+      .generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    const { signal } = new AbortController();
+    using chunks = vi.spyOn(signal, "aborted", "get");
+    await expect(
+      boundedZip(bytes, 100_000, { xmlLimit: 100, ratioFloor: 100_000, signal }),
+    ).rejects.toMatchObject({ code: "archive-expanded-too-large" });
+    expect(chunks).toHaveBeenCalledTimes(1);
+  });
+
   it("enforces xmlLimit case-insensitively on unencrypted and encrypted ZIP entries", async () => {
     const payload = "x".repeat(200);
     const bytes = await new JSZip()

@@ -9,6 +9,7 @@ import {
   providerStatusLabel,
   isProviderStatusBannerDismissedForSession,
   shouldShowProviderStatusBanner,
+  welcomeSetupFor,
 } from "./ProviderStatusBanner";
 
 const provider: ServerProvider = {
@@ -136,5 +137,18 @@ describe("provider down", () => {
     expect(providerBlocksComposer(provider)).toBe(false);
     expect(providerBlocksComposer({ ...missing, status: "disabled" })).toBe(false);
     expect(providerBlocksComposer(undefined)).toBe(false);
+  });
+});
+
+describe("welcomeSetupFor", () => {
+  it("sends a CLI that was never installed, or a signed-out one, to Welcome when the server can set it up", () => {
+    const canSetUp = { canInstall: true, canAuthenticate: true };
+    const missing = { installed: false, status: "error", auth: { status: "unknown" } } as const;
+    const signedOut = { status: "error", auth: { status: "unauthenticated" } } as const;
+    expect(welcomeSetupFor({ ...provider, ...missing, setup: canSetUp })).toBe("install");
+    expect(welcomeSetupFor({ ...provider, ...signedOut, setup: canSetUp })).toBe("signIn");
+    expect(welcomeSetupFor({ ...provider, ...missing })).toBe(null);
+    expect(welcomeSetupFor({ ...provider, ...signedOut })).toBe(null);
+    expect(welcomeSetupFor({ ...provider, setup: canSetUp })).toBe(null);
   });
 });

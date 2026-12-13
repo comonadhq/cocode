@@ -4,6 +4,7 @@ import { pullRequestPendingEditsFor } from "@cocode/client-runtime/state/pull-re
 import {
   AuthSourceControlWriteScope,
   type EnvironmentId,
+  type PullRequestActivity,
   type PullRequestListEntry,
   type PullRequestRef,
   type ProjectId,
@@ -76,14 +77,16 @@ export function usePullRequestDetail(
   environmentId: EnvironmentId,
   reference: PullRequestRef,
   listEntry: PullRequestListEntry | null,
+  options?: { readonly loadActivity?: boolean },
 ) {
+  const loadActivity = options?.loadActivity ?? true;
   const scopeKey = `${environmentId}:${pullRequestRefKey(reference)}`;
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const detailQuery = useEnvironmentQuery(
     pullRequestEnvironment.detail({ environmentId, input: { ...reference, allowStale: false } }),
   );
   const activityQuery = useEnvironmentQuery(
-    pullRequestEnvironment.activity({ environmentId, input: reference }),
+    loadActivity ? pullRequestEnvironment.activity({ environmentId, input: reference }) : null,
   );
   const serverConfigs = useServerConfigs();
   const supportsChecks =
@@ -132,7 +135,17 @@ export function usePullRequestDetail(
   }
   const observedSummary = useSharedPullRequestSummary(environmentId, reference);
   const pendingEdits = useAtomValue(pullRequestPendingEditsFor(environmentId, reference));
-  const activity = activityQuery.data;
+  const [retainedActivity, setRetainedActivity] = useState<{
+    readonly key: string;
+    readonly data: PullRequestActivity | null;
+  }>(() => ({ key: scopeKey, data: activityQuery.data }));
+  const currentRetainedActivity = retainedActivity.key === scopeKey ? retainedActivity.data : null;
+  if (retainedActivity.key !== scopeKey) {
+    setRetainedActivity({ key: scopeKey, data: activityQuery.data });
+  } else if (activityQuery.data !== null && activityQuery.data !== retainedActivity.data) {
+    setRetainedActivity({ key: scopeKey, data: activityQuery.data });
+  }
+  const activity = activityQuery.data ?? currentRetainedActivity;
   const resolvedCoreDetail = resolveDisplayedPullRequestDetail({
     live: liveDetail,
     cached: cachedDetail,

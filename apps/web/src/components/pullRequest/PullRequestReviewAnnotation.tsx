@@ -17,30 +17,56 @@ import {
   CircleIcon,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { create } from "zustand";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
-import { SpeechTextField, TextFieldSpeechControls } from "~/speech/useTextFieldSpeech";
+import { markdownProseDirection } from "~/textDirection";
+import {
+  SpeechTextField,
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+} from "~/speech/useTextFieldSpeech";
 
+import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { isCommentSubmitShortcut } from "../diffs/commentSubmitShortcut";
 import {
   editPullRequestThreadComment,
   mergePullRequestThreadComments,
+  trimCommentBody,
   visibleBody,
 } from "./pullRequestDetail.logic";
 import { PullRequestActorAvatar, PullRequestActorLabel } from "./pullRequestPresentation";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestMarkdownEditor } from "./PullRequestMarkdownEditor";
 import { PullRequestReactionBar } from "./PullRequestReactions";
-import type { PendingReviewComment } from "./pullRequestReviewStore";
+import { pullRequestReviewKey, type PendingReviewComment } from "./pullRequestReviewStore";
 import {
   PullRequestMarkdownTextarea,
   type PullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+interface ReviewDraft {
+  readonly reply: string;
+  readonly replying: boolean;
+  readonly edit: { readonly id: string; readonly text: string } | null;
+}
+
+const EMPTY_DRAFT: ReviewDraft = { reply: "", replying: false, edit: null };
+const useReviewDrafts = create<Readonly<Record<string, ReviewDraft>>>(() => ({}));
+
+function updateReviewDraft(key: string, change: Partial<ReviewDraft>) {
+  useReviewDrafts.setState((drafts) => {
+    const next = { ...(drafts[key] ?? EMPTY_DRAFT), ...change };
+    if (next.replying || next.reply || next.edit) return { ...drafts, [key]: next };
+    const { [key]: _removed, ...remaining } = drafts;
+    return remaining;
+  }, true);
+}
 
 const CARD_CLASS =
   "mx-3 my-2 rounded-xl border border-border/70 bg-background p-3 text-sm shadow-sm";
@@ -68,6 +94,13 @@ function submitKeys(input: {
       input.onSubmit();
     }
   };
+}
+
+export function explainUnanchoredReviewSelection() {
+  toastManager.add({
+    type: "info",
+    title: "Comments must be anchored to a line within the diff.",
+  });
 }
 
 export function toViewerSide(side: PullRequestDiffSide) {
@@ -117,7 +150,12 @@ export function PendingReviewCommentCard({
           <Trash2Icon className="size-3.5" />
         </Button>
       </div>
-      <p className="mt-2 whitespace-pre-wrap leading-relaxed">{comment.body}</p>
+      <p
+        dir={markdownProseDirection(comment.body)}
+        className="mt-2 whitespace-pre-wrap leading-relaxed"
+      >
+        {comment.body}
+      </p>
     </div>
   );
 }
@@ -219,9 +257,11 @@ export function ReviewThreadCard({
   hidden?: boolean;
 }) {
   const [expanded, setExpanded] = useState(hidden !== undefined || !thread.isResolved);
-  const [replying, setReplying] = useState(false);
-  const [reply, setReply] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const draftKey = JSON.stringify([environmentId, pullRequestReviewKey(reference), thread.id]);
+  const { reply, replying, edit } = useReviewDrafts((drafts) => drafts[draftKey] ?? EMPTY_DRAFT);
+  const setReply = (reply: string) => updateReviewDraft(draftKey, { reply });
+  const setReplying = (replying: boolean) => updateReviewDraft(draftKey, { replying });
+  const setEdit = (edit: ReviewDraft["edit"]) => updateReviewDraft(draftKey, { edit });
   const [savingEdit, setSavingEdit] = useState(false);
   const sendingRef = useRef(false);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -249,12 +289,12 @@ export function ReviewThreadCard({
             }
           : previous,
       );
-      setEditingId(null);
+      if (useReviewDrafts.getState()[draftKey]?.edit === edit) setEdit(null);
     }
   };
 
   const send = async (text: string) => {
-    const trimmed = text.trim();
+    const trimmed = trimCommentBody(text);
     if (trimmed.length === 0 || pending || sendingRef.current) return;
     sendingRef.current = true;
     const result = await settlePromise(() => onReply(trimmed));
@@ -270,8 +310,9 @@ export function ReviewThreadCard({
           }
         : previous,
     );
-    setReply("");
-    setReplying(false);
+    if (useReviewDrafts.getState()[draftKey]?.reply === text) {
+      updateReviewDraft(draftKey, { reply: "", replying: false });
+    }
   };
   const loadMore = async () => {
     if (nextCommentsCursor === null || loadingMore) return;
@@ -371,17 +412,18 @@ export function ReviewThreadCard({
                     onRefresh={onReacted}
                   />
                 </div>
-                {editingId === comment.id ? (
+                {edit?.id === comment.id ? (
                   <PullRequestMarkdownEditor
                     className="mt-1"
-                    value={comment.body}
+                    value={edit.text}
+                    onDraftChange={(text) => setEdit({ id: comment.id, text })}
                     cwd={workspaceRoot}
                     environmentId={environmentId}
                     completionScope={completionScope}
                     label="Edit comment"
                     saving={savingEdit}
                     onSave={(body) => void saveEdit(comment.id, body)}
-                    onCancel={() => setEditingId(null)}
+                    onCancel={() => setEdit(null)}
                   />
                 ) : (
                   <div className="mt-1 flex items-start gap-1">
@@ -394,7 +436,7 @@ export function ReviewThreadCard({
                     {canEditComment(comment) ? (
                       <PullRequestEditButton
                         aria-label="Edit comment"
-                        onClick={() => setEditingId(comment.id)}
+                        onClick={() => setEdit({ id: comment.id, text: comment.body })}
                       />
                     ) : null}
                   </div>
@@ -428,25 +470,27 @@ export function ReviewThreadCard({
               >
                 {(speech) => (
                   <div className="mt-2">
-                    <PullRequestMarkdownTextarea
-                      ref={replyRef}
-                      readOnly={speech.freezesEditor}
-                      autoFocus
-                      size="sm"
-                      completionScope={completionScope}
-                      value={reply}
-                      placeholder="Reply"
-                      aria-label="Reply to this conversation"
-                      onValueChange={setReply}
-                      onKeyDown={submitKeys({
-                        value: reply,
-                        pending,
-                        allowEmpty: speech.blocksSubmission,
-                        onSubmit: () => speech.submitAfterDictation((text) => void send(text)),
-                        onCancel: () =>
-                          speech.state.phase === "idle" ? setReplying(false) : speech.cancel(),
-                      })}
-                    />
+                    <TextFieldDictationCover speech={speech}>
+                      <PullRequestMarkdownTextarea
+                        ref={replyRef}
+                        readOnly={speech.freezesEditor}
+                        autoFocus
+                        size="sm"
+                        completionScope={completionScope}
+                        value={reply}
+                        placeholder="Reply"
+                        aria-label="Reply to this conversation"
+                        onValueChange={setReply}
+                        onKeyDown={submitKeys({
+                          value: reply,
+                          pending,
+                          allowEmpty: speech.blocksSubmission,
+                          onSubmit: () => speech.submitAfterDictation((text) => void send(text)),
+                          onCancel: () =>
+                            speech.state.phase === "idle" ? setReplying(false) : speech.cancel(),
+                        })}
+                      />
+                    </TextFieldDictationCover>
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                       <TextFieldSpeechControls speech={speech} disabled={pending} />
                       <Button size="xs" variant="ghost" onClick={() => setReplying(false)}>

@@ -458,18 +458,12 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         const reply = Effect.callback<ReadonlyArray<any>, SqlError>((resume) => {
           const id = nextRequestId++;
           const received = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-          pending.set(id, {
-            endsTransaction,
-            received,
-            rows: [],
-            resume: (reply) =>
-              resume(
-                "rows" in reply
-                  ? Effect.succeed(reply.rows)
-                  : Effect.fail(failedWith(reply.error, reply.error.operation)),
-              ),
-          });
-          if (pending.size === 1) worker.ref();
+          const complete = (reply: WorkerReply) =>
+            resume(
+              "rows" in reply
+                ? Effect.succeed(reply.rows)
+                : Effect.fail(failedWith(reply.error, reply.error.operation)),
+            );
           const cached = input.cached && !hasLargeBinding(input.params);
           const message = {
             id,
@@ -481,6 +475,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
           };
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
           worker.postMessage(message);
+          pending.set(id, { endsTransaction, received, rows: [], resume: complete });
+          if (pending.size === 1) worker.ref();
           // An unsent savepoint must stay queued, or its rollback would target an older sibling's.
           pendingSavepoints.length = 0;
         });
@@ -665,6 +661,7 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
 // write would wait for that sync, so a second connection checkpoints beside the writes.
 const CHECKPOINT_FRAMES = 1000;
 const CHECKPOINT_IDLE_MS = 100;
+const CHECKPOINT_NOTIFY_MS = 50;
 const WRITER_BACKSTOP_FRAMES = 10_000;
 
 const checkpointWorkerSource = `
@@ -741,7 +738,6 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     return undefined;
   }
   const worker = started.success;
-  worker.unref();
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   let stopped = false;
   const stop = (reason: string) => {
@@ -755,21 +751,23 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
   });
   worker.on("error", (cause) => stop(cause.message));
   worker.on("exit", (code) => stop(`exited with code ${code}`));
+  worker.unref();
+  let scheduled: Fiber.Fiber<void> | undefined;
   yield* Effect.addFinalizer(() =>
     Effect.promise(() => {
       stopped = true;
+      scheduled?.interruptUnsafe();
       return worker.terminate();
     }),
   );
-  let scheduled = false;
   return () => {
     if (stopped || scheduled) return;
-    scheduled = true;
-    setImmediate(() => {
-      scheduled = false;
+    const notify = Effect.sync(() => {
+      scheduled = undefined;
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
       if (!stopped) worker.postMessage(0);
     });
+    scheduled = runFork(Effect.delay(notify, CHECKPOINT_NOTIFY_MS));
   };
 });
 
@@ -1101,6 +1099,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     }),
   );
 
+  const isNoTransactionError = (error: SqlError) => {
+    const cause = error.reason.cause;
+    return cause instanceof Error && cause.message === "cannot rollback - no transaction is active";
+  };
+
   const client = yield* Client.make({
     driver: "node:sqlite",
     acquirer: transactionAcquirer,
@@ -1109,6 +1112,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     transactionAcquirer,
     // BEGIN IMMEDIATE avoids read-then-write SQLITE_BUSY_SNAPSHOT, which busy_timeout cannot resolve.
     beginTransaction: options.readonly === true ? "BEGIN" : "BEGIN IMMEDIATE",
+    onCommitFailure: (connection) =>
+      connection.executeUnprepared("ROLLBACK", [], undefined).pipe(
+        Effect.catchIf(isNoTransactionError, () => Effect.void),
+        Effect.asVoid,
+      ),
     spanAttributes: [
       ...(options.spanAttributes ? Object.entries(options.spanAttributes) : []),
       [ATTR_DB_SYSTEM_NAME, "sqlite"],

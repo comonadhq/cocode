@@ -8,6 +8,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   type ServerProvider,
+  type TextGeneratorConfig,
 } from "@cocode/contracts";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
@@ -18,7 +19,9 @@ import { resolveProjectScripts } from "./projectScripts.ts";
 import {
   applyServerSettingsPatch,
   fallbackTextGenerationModelSelection,
+  modelFavoriteChanges,
   modelPreferencesMigrationPatch,
+  resolveModelFavoriteSlug,
   resolveModelPreferences,
   isModelSelectionProviderEnabled,
   resolveReviewGuideModelSelection,
@@ -467,6 +470,32 @@ describe("serverSettings helpers", () => {
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
   });
 
+  it("[control:sync-fix-52334] applies a text generator update only while the generator exists", () => {
+    const id = ProviderInstanceId.make("openrouter");
+    const generator: TextGeneratorConfig = {
+      kind: "openaiCompatible",
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "",
+      enabled: true,
+    };
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      textGenerators: { [id]: generator },
+    });
+    const edited = applyServerSettingsPatch(saved, {
+      textGenerators: { [id]: { update: { ...generator, enabled: false } } },
+    });
+    expect(edited.textGenerators[id]).toEqual({ ...generator, enabled: false });
+
+    const removed = applyServerSettingsPatch(edited, { textGenerators: { [id]: null } });
+    const other = ProviderInstanceId.make("custom");
+    const patch = decodeServerSettingsPatch({
+      textGenerators: { [id]: { update: generator }, [other]: generator },
+    });
+    const lateEdit = applyServerSettingsPatch(removed, patch);
+    expect(lateEdit.textGenerators).toEqual({ [other]: generator });
+    expect(applyServerSettingsPatch(lateEdit, patch)).toEqual(lateEdit);
+  });
+
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {
     const next = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       backgroundActivity: {
@@ -625,6 +654,46 @@ describe("synchronized model preferences", () => {
         setModelFavorites: [{ provider, model: "astra", favorite: false }],
       }).favorites,
     ).toEqual([]);
+  });
+
+  it("[control:sync-fix-48754-favorites] unstars a favorite saved under an alias and stars it again by slug", () => {
+    const other = ProviderInstanceId.make("codex_home");
+    const model = (slug: string, aliases: ReadonlyArray<string>) => ({
+      slug,
+      name: slug,
+      aliases,
+      isCustom: false,
+      capabilities: null,
+    });
+    const providers = [
+      { instanceId: provider, models: [model("carbon", ["default"]), model("flash", ["carbon"])] },
+      { instanceId: other, models: [model("flash", ["default"])] },
+    ];
+    const favorites = [
+      { provider, model: "default" },
+      { provider, model: "carbon" },
+      { provider, model: "default" },
+      { provider, model: "sol" },
+      { provider: other, model: "default" },
+    ];
+    expect(favorites.map((favorite) => resolveModelFavoriteSlug(providers, favorite))).toEqual([
+      "carbon",
+      "carbon",
+      "carbon",
+      "sol",
+      "flash",
+    ]);
+    const row = { provider, model: "carbon" };
+    const unstarred = applyServerSettingsPatch(
+      { ...DEFAULT_SERVER_SETTINGS, favorites },
+      { setModelFavorites: modelFavoriteChanges(providers, favorites, row, false) },
+    );
+    expect(unstarred.favorites).toEqual([favorites[3], favorites[4]]);
+    expect(
+      applyServerSettingsPatch(unstarred, {
+        setModelFavorites: modelFavoriteChanges(providers, unstarred.favorites ?? [], row, true),
+      }).favorites,
+    ).toEqual([favorites[3], favorites[4], row]);
   });
 });
 

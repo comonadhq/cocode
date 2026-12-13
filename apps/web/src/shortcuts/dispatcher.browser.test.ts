@@ -1,7 +1,12 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@cocode/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { dispatchMenuAction, registerCommands, registerMenuAction } from "./dispatcher";
+import {
+  dispatchMenuAction,
+  runMainWindowCommand,
+  registerCommands,
+  registerMenuAction,
+} from "./dispatcher";
 
 function bindings(entries: ReadonlyArray<[string, KeybindingCommand]>): ResolvedKeybindingsConfig {
   return entries.map(([key, command]) => ({
@@ -30,6 +35,40 @@ function press(key: string): KeyboardEvent {
 }
 
 describe("command dispatcher", () => {
+  it("[control:sync-perf-50074] skips binding and context reads for unbound letters after the first lookup", () => {
+    let shortcutReads = 0;
+    const rules = keybindings().map((rule) => ({
+      ...rule,
+      get shortcut() {
+        shortcutReads += 1;
+        return rule.shortcut;
+      },
+    }));
+    const context = vi.fn(() => ({ editableFocus: false }));
+    const actions: string[] = [];
+    using stack = new DisposableStack();
+    stack.defer(
+      registerCommands(
+        { "chat.new": () => void actions.push("new") },
+        {
+          keybindings: () => rules,
+          context,
+        },
+      ),
+    );
+    press("k");
+    expect(actions).toEqual(["new"]);
+    expect(context).toHaveBeenCalledOnce();
+    shortcutReads = 0;
+    context.mockClear();
+    for (const key of "abcdef") press(key);
+    expect(actions).toEqual(["new"]);
+    expect({ shortcutReads, contexts: context.mock.calls.length }).toEqual({
+      shortcutReads: 0,
+      contexts: 0,
+    });
+  });
+
   it("runs the newest scope's handler and nothing below it", () => {
     const global = vi.fn();
     const outer = vi.fn();
@@ -99,6 +138,52 @@ describe("command dispatcher", () => {
 
     expect(command).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("gives a scope only the keys of its own window", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const popout = frame.contentDocument?.defaultView;
+    if (!popout) throw new Error("Missing pop-out");
+    const main = vi.fn();
+    const other = vi.fn();
+    using stack = new DisposableStack();
+    stack.defer(() => frame.remove());
+    stack.defer(registerCommands({ "chat.new": main }, { keybindings }));
+    stack.defer(registerCommands({ "chat.new": other }, { keybindings, view: popout }));
+
+    press("k");
+    expect(main).toHaveBeenCalledOnce();
+    expect(other).not.toHaveBeenCalled();
+
+    popout.dispatchEvent(
+      new popout.KeyboardEvent("keydown", { key: "k", cancelable: true, bubbles: true }),
+    );
+    expect(other).toHaveBeenCalledOnce();
+    expect(main).toHaveBeenCalledOnce();
+  });
+
+  it("runs only the named main-window command for a key pressed in a pop-out", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const popout = frame.contentDocument?.defaultView;
+    if (!popout) throw new Error("Missing pop-out");
+    const main = vi.fn();
+    const mainThread = vi.fn();
+    const inPopout = vi.fn();
+    using stack = new DisposableStack();
+    stack.defer(() => frame.remove());
+    stack.defer(
+      registerCommands({ "chat.new": main, "thread.settle": mainThread }, { keybindings }),
+    );
+    stack.defer(registerCommands({ "chat.new": inPopout }, { keybindings, view: popout }));
+    const event = new popout.KeyboardEvent("keydown", { key: "k", cancelable: true });
+
+    expect(runMainWindowCommand("chat.new", event)).toBe(true);
+    expect(main).toHaveBeenCalledOnce();
+    expect(inPopout).not.toHaveBeenCalled();
+    expect(mainThread).not.toHaveBeenCalled();
+    expect(runMainWindowCommand("commandPalette.toggle", event)).toBe(false);
   });
 
   it("routes a menu action to its newest handler", () => {

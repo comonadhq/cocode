@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
   isFreshFirstRunWorkspace,
+  isWelcomePathname,
   resolveFirstRunDecision,
   transitionFirstRunGateState,
 } from "./firstRun.logic";
@@ -149,4 +150,13 @@ describe("isFreshFirstRunWorkspace", () => {
       }),
     ).toBe(false);
   });
+});
+
+it("[control:sync-welcome-53637] keeps agent setup at either Welcome URL without capturing child routes", () => {
+  expect(["/welcome", "/welcome/", "/welcome/next", "/welcomes"].map(isWelcomePathname)).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
 });

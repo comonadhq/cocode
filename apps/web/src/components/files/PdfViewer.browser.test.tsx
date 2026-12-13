@@ -1,4 +1,5 @@
-import { createRef } from "react";
+import { expectPreviewPaging } from "../../../test/previewKeys";
+import { createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
@@ -39,7 +40,7 @@ vi.mock(import("./pdfDocument"), async (importOriginal) => {
   };
 });
 
-import PdfViewer from "./PdfViewer";
+import PdfViewer, { type PdfViewState } from "./PdfViewer";
 import type { SharedPdfWorker } from "./pdfDocument";
 
 // Page 1 is a short banner whose title is drawn in two runs with a font change, so pdf.js
@@ -78,7 +79,7 @@ function testPdf(
   return new Blob([source], { type: "application/pdf" });
 }
 
-it("fits the width, then finds split and rotated text and jumps to its page", async () => {
+it("[control:sync-fix-50526] keeps PDF paging and finds split and rotated text after fitting the width", async () => {
   const url = URL.createObjectURL(testPdf());
   try {
     const container = document.createElement("div");
@@ -98,7 +99,7 @@ it("fits the width, then finds split and rotated text and jumps to its page", as
 
     const find = screen.getByRole("searchbox", { name: "Find in PDF" });
     await expect.element(find).not.toBeInTheDocument();
-    region.focus();
+    expectPreviewPaging(region);
     await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
     await expect.element(find).toHaveFocus();
     await find.fill("quarterly outlook");
@@ -279,3 +280,64 @@ it("follows a link to another page and exposes a web link", async () => {
     URL.revokeObjectURL(url);
   }
 });
+it.each(["wheel", "gesture"])(
+  "[control:sync-fix-54041] zooms a PDF around the pointer during %s pinches across parent updates",
+  async (kind) => {
+    const url = URL.createObjectURL(
+      testPdf([
+        { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (One) Tj ET" },
+        { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (Two) Tj ET" },
+      ]),
+    );
+    using _revoke = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    function Host() {
+      const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
+      return <PdfViewer src={url} title="Pinch PDF" initialView={view} onViewChange={setView} />;
+    }
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:600px";
+    await using screen = await render(<Host />, { container });
+    await expect.element(screen.getByText("1 / 2 pages")).toBeVisible();
+    const region = screen.getByRole("region").element();
+    const canvas = () => {
+      const page = region.querySelector('canvas[aria-label="Page 1"]');
+      if (!page) throw new Error("Missing first page");
+      return page;
+    };
+    await vi.waitFor(() =>
+      expect(canvas().getBoundingClientRect().width).toBe(region.clientWidth - 32),
+    );
+    const start = canvas().getBoundingClientRect();
+    const clientX = start.left + start.width / 2;
+    const clientY = start.top + start.height * 0.6;
+    const options = { bubbles: true, cancelable: true, clientX, clientY };
+    const dispatch = (event: Event) => {
+      canvas().dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(dispatch(new WheelEvent("wheel", { ...options, deltaY: -12 }))).toBe(false);
+    if (kind === "gesture")
+      expect(
+        dispatch(Object.assign(new Event("gesturestart", options), { clientX, clientY, scale: 1 })),
+      ).toBe(true);
+    for (let step = 1; step <= 3; step++) {
+      const width = canvas().getBoundingClientRect().width;
+      const pinch =
+        kind === "wheel"
+          ? new WheelEvent("wheel", { ...options, deltaY: -25, ctrlKey: true })
+          : Object.assign(new Event("gesturechange", options), {
+              clientX,
+              clientY,
+              scale: 1.2 ** step,
+            });
+      expect(dispatch(pinch)).toBe(true);
+      await vi.waitFor(() => expect(canvas().getBoundingClientRect().width).toBeGreaterThan(width));
+    }
+    const rect = canvas().getBoundingClientRect();
+    expect(Math.abs(rect.top + rect.height * 0.6 - clientY)).toBeLessThan(3);
+    expect(Math.abs(rect.left + rect.width / 2 - clientX)).toBeLessThan(3);
+    await expect
+      .element(screen.getByRole("button", { name: "Fit width" }))
+      .not.toHaveTextContent("Fit width");
+  },
+);

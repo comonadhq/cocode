@@ -4,9 +4,18 @@ import {
   type Command,
   type DoubleQuotedChild,
   type HereDoc,
+  type SyntaxNode,
   type Word,
   type WordPart,
 } from "unbash";
+
+import {
+  FISH_SHORT_FLAGS,
+  FISH_VALUE_OPTIONS,
+  POWERSHELL_OPTIONS_WITH_VALUE,
+  isPwshVersion,
+  powerShellParameter,
+} from "./commandLabel.ts";
 
 /** starts[i]..ends[i] spans the original spelling of text[i], including escapes. */
 export interface EmbeddedScript {
@@ -43,8 +52,6 @@ interface Interpreter {
   readonly positionalScript?: number;
   readonly repeatable?: boolean;
   readonly subcommand?: string;
-  /** PowerShell matches parameters case-insensitively; the lists above are lowercase. */
-  readonly ignoreCase?: boolean;
 }
 
 const MAX_DEPTH = 4;
@@ -101,7 +108,8 @@ const INTERPRETERS: Record<string, Interpreter> = {
     language: "fish",
     inline: flagIn("-c", "--command"),
     // Bundles like -lc and -ic; a c after -C, -d, -o or -p is that option's value.
-    shortFlags: /^-(?!-)[hilnNPv]*/u,
+    shortFlags: FISH_SHORT_FLAGS,
+    valueOptions: FISH_VALUE_OPTIONS,
     stdin: "without-script-file",
   },
   node: {
@@ -121,7 +129,53 @@ const INTERPRETERS: Record<string, Interpreter> = {
     ]),
     stdin: "without-script-file",
   },
-  bun: { language: "typescript", inline: flagIn("-e", "--eval", "-p", "--print"), stdin: "never" },
+  bun: {
+    language: "typescript",
+    inline: flagIn("-e", "--eval", "-p", "--print"),
+    valueOptions: new Set([
+      "-c",
+      "-d",
+      "-l",
+      "-r",
+      "--conditions",
+      "--config",
+      "--console-depth",
+      "--cpu-prof-dir",
+      "--cpu-prof-interval",
+      "--cpu-prof-name",
+      "--cron-period",
+      "--cron-title",
+      "--cwd",
+      "--define",
+      "--dns-result-order",
+      "--drop",
+      "--elide-lines",
+      "--env-file",
+      "--extension-order",
+      "--feature",
+      "--fetch-preconnect",
+      "--heap-prof-dir",
+      "--heap-prof-name",
+      "--import",
+      "--install",
+      "--jsx-factory",
+      "--jsx-fragment",
+      "--jsx-import-source",
+      "--jsx-runtime",
+      "--loader",
+      "--main-fields",
+      "--max-http-header-size",
+      "--port",
+      "--preload",
+      "--require",
+      "--shell",
+      "--title",
+      "--tsconfig-override",
+      "--unhandled-rejections",
+      "--user-agent",
+    ]),
+    stdin: "never",
+  },
   deno: {
     language: "typescript",
     inline: () => false,
@@ -157,11 +211,10 @@ const INTERPRETERS: Record<string, Interpreter> = {
   },
   pwsh: {
     language: "powershell",
-    inline: flagIn("-c", "-command"),
-    valueOptions: new Set(["-executionpolicy", "-workingdirectory", "-windowstyle"]),
-    scriptFileOptions: new Set(["-f", "-file", "-encodedcommand"]),
+    inline: flagIn("command"),
+    valueOptions: POWERSHELL_OPTIONS_WITH_VALUE,
+    scriptFileOptions: new Set(["file", "encodedcommand"]),
     stdin: "never",
-    ignoreCase: true,
   },
   psql: {
     ...SQL_SHELL,
@@ -212,6 +265,7 @@ const PROGRAM_WRAPPERS: Record<string, ReadonlySet<string>> = {
   command: new Set(),
   builtin: new Set(),
   timeout: new Set(["-k", "--kill-after", "-s", "--signal"]),
+  arch: new Set(["-arch", "-d", "-e"]),
 };
 PROGRAM_WRAPPERS.gtimeout = PROGRAM_WRAPPERS.timeout!;
 
@@ -272,7 +326,7 @@ function scriptsIn(source: MappedText, depth: number): EmbeddedScript[] {
   return found;
 }
 
-function isNode(value: unknown): value is { readonly type: string } {
+function isNode(value: unknown): value is SyntaxNode {
   return typeof value === "object" && value !== null && "type" in value;
 }
 
@@ -289,20 +343,21 @@ function forEachCommand(
   seen.add(node);
   switch (node.type) {
     case "Command":
-      visit(node as Command);
+      visit(node);
       break;
     case "CommandExpansion":
-    case "ProcessSubstitution": {
-      const { script } = node as Extract<WordPart, { type: "CommandExpansion" }>;
+    case "ProcessSubstitution":
+    case "ArithmeticCommandExpansion": {
+      const { script } = node;
       if (script && !script.errors?.length && script.source === undefined) {
         forEachCommand(script.commands, visit, seen);
       }
       return;
     }
   }
-  // Word parts are lazy getters, which Object.values skips.
-  if ("parts" in node) forEachCommand(node.parts, visit, seen);
-  for (const value of Object.values(node)) {
+  const fields: object =
+    "toJSON" in node && typeof node.toJSON === "function" ? node.toJSON() : node;
+  for (const value of Object.values(fields)) {
     if (typeof value === "object") forEachCommand(value, visit, seen);
   }
 }
@@ -414,7 +469,7 @@ function interpreterArgs(
   let useStdin = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    const flag = interpreter.ignoreCase ? arg.value.toLowerCase() : arg.value;
+    const flag = arg.value;
     if (!optionsEnded && (flag === "--" || (shellInline && flag === "-"))) {
       optionsEnded = true;
       continue;
@@ -425,6 +480,10 @@ function interpreterArgs(
       flag !== "-"
     ) {
       let [name = flag, value] = flag.startsWith("--") ? flag.split(/=(.*)/su) : [flag];
+      if (interpreter.language === "powershell") {
+        name = powerShellParameter(name) ?? name;
+        if (isPwshVersion(program, name)) return { scripts, scriptFromFile: false };
+      }
       const at = interpreter.shortFlags?.exec(flag)?.[0].length;
       if (at && at < flag.length) [name, value] = [`-${flag[at]}`, flag.slice(at + 1) || undefined];
       if (interpreter.scriptFileOptions?.has(name)) {
@@ -443,9 +502,11 @@ function interpreterArgs(
           return { scripts, scriptFromFile: true };
         }
         // zsh and ksh attach `-o` names (`-oshwordsplit`).
-        const opts = program === "zsh" || program === "ksh" ? flag.split("o", 1)[0]! : flag;
-        // `-c` makes the first operand the script, so more options may follow it.
-        if (interpreter.inline(opts)) shellInline = true;
+        const opts =
+          program === "zsh" || program === "ksh" ? (flag.split("o", 1)[0] ?? flag) : flag;
+        const zshBundle = program === "zsh" && /^[+-][a-zA-Z]+$/u.test(opts);
+        if (interpreter.inline(opts) || (zshBundle && opts.includes("c"))) shellInline = true;
+        if (zshBundle && opts.includes("b")) optionsEnded = true;
         // `-s` reads the script from stdin even with operands.
         if (/^[+-][a-zA-Z]*s[a-zA-Z]*$/u.test(opts)) useStdin = opts[0] === "-";
         if (value === undefined) index += shellOptionValues(program, flag);
@@ -453,6 +514,9 @@ function interpreterArgs(
       }
       if (interpreter.inline(name)) {
         const next = args[index + 1];
+        if (interpreter.language === "powershell" && next?.value === "-") {
+          return { scripts, scriptFromFile: false };
+        }
         if (value !== undefined) scripts.push({ word: arg, start: flag.length - value.length });
         else if (next) scripts.push(whole(next));
         else return { scripts, scriptFromFile: true };
@@ -465,7 +529,7 @@ function interpreterArgs(
     }
     if (shellInline) return { scripts: [whole(arg)], scriptFromFile: false };
     positionals.push(arg);
-    if (interpreter.stdin === "without-script-file" && !interpreter.subcommand) break;
+    if (interpreter.stdin !== "always" && !interpreter.subcommand) break;
   }
   if (shellInline) return { scripts, scriptFromFile: true };
 
@@ -487,6 +551,7 @@ const LONG_OPTIONS_FIRST = new Set(["bash", "dash", "sh"]);
 /** How many following words a shell option consumes as values. */
 function shellOptionValues(program: string, flag: string): number {
   if (flag.startsWith("--")) {
+    if (program === "zsh" && flag === "--emulate") return 1;
     return (program === "bash" || program === "sh") && SHELL.valueOptions?.has(flag) ? 1 : 0;
   }
   // zsh and ksh take an `-o` value attached (`-oextendedglob`); other shells read one word per o or O in a bundle (`-oe pipefail`).

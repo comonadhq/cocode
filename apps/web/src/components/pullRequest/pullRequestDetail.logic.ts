@@ -1,3 +1,4 @@
+import { expandGithubEmojiAliases } from "@cocode/client-runtime/pull-request-markdown";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -8,6 +9,7 @@ import { stripInlineContextReferences } from "~/lib/composerContextReferences";
 import type { Nodes } from "hast";
 import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
 
+import { PREVIEW_BLOCK_TAGS } from "./pullRequestMarkdown.logic";
 import { markdownHtmlComments, markdownTree } from "~/markdown/wordsHast";
 import {
   capitalizeTerm,
@@ -15,6 +17,7 @@ import {
   type ChangeRequestTerminology,
 } from "@cocode/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
+import type { AsyncResult } from "effect/reactivity";
 import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   GitCommandError,
@@ -51,7 +54,8 @@ import {
   visibleThreadPullRequests,
 } from "@cocode/client-runtime/thread-pull-requests";
 
-import { inferReviewCommentFenceLanguage, type ReviewCommentContext } from "~/reviewCommentContext";
+import { inferReviewCommentFenceLanguage } from "@cocode/shared/reviewCommentFormat";
+import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 export const PULL_REQUEST_MERGE_METHOD_LABELS: Record<PullRequestMergeMethod, string> = {
   merge: "Merge",
@@ -289,13 +293,22 @@ export function isStackedPullRequestBase(
 
 type PullRequestActionableDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "capabilities" | "viewerPermissions" | "mergeCapabilities"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "capabilities"
+  | "viewerPermissions"
+  | "mergeCapabilities"
+  | "mergeQueue"
 >;
 
 export function allowedPullRequestMergeMethods(
-  detail: Pick<PullRequestActionableDetail, "capabilities" | "mergeCapabilities"> | null,
+  detail: Pick<
+    PullRequestActionableDetail,
+    "capabilities" | "mergeCapabilities" | "mergeQueue"
+  > | null,
 ): ReadonlyArray<PullRequestMergeMethod> {
-  return detail === null
+  return detail === null || detail.mergeQueue !== undefined
     ? []
     : detail.capabilities.mergeMethods.filter((method) => detail.mergeCapabilities[method]);
 }
@@ -449,7 +462,7 @@ export function latestPullRequestReviewOutcomes(
   for (const comment of comments) {
     const outcome = pullRequestReviewOutcome(comment.reviewState);
     if (outcome === null) continue;
-    const login = comment.author?.login ?? `ghost:${comment.id}`;
+    const login = comment.author?.login.toLowerCase() ?? `ghost:${comment.id}`;
     const current = latest.get(login);
     // Hosts can return reviews out of order.
     if (current !== undefined && instant(current.at) > instant(comment.createdAt)) continue;
@@ -462,6 +475,29 @@ export function latestPullRequestReviewOutcomes(
     });
   }
   return [...latest.values()].filter((entry) => entry.outcome !== "dismissed");
+}
+
+export function resolvePullRequestViewerReview(
+  detail: PullRequestDetail,
+  shownHeadSha: string | undefined,
+  outcomes: ReadonlyArray<PullRequestReviewOutcomeEntry> | null,
+) {
+  const { viewer, headSha } = detail;
+  if (
+    !viewer ||
+    !headSha ||
+    headSha !== shownHeadSha ||
+    detail.state !== "open" ||
+    detail.isDraft ||
+    detail.author?.login.toLowerCase() === viewer.toLowerCase() ||
+    !detail.capabilities.review.verdicts.includes("approve") ||
+    !detail.viewerPermissions.verdicts.includes("approve") ||
+    outcomes === null ||
+    sourceControlClients.get(detail.provider).omitsReviewVerdicts
+  )
+    return null;
+  const own = outcomes.find((entry) => entry.actor?.login.toLowerCase() === viewer.toLowerCase());
+  return { viewer, headSha, approved: own?.outcome === "approved" && !own.stale };
 }
 
 export interface PullRequestTimelineEvent {
@@ -526,9 +562,13 @@ export function groupPullRequestTimelineConversations(
   return rows;
 }
 
+export function trimCommentBody(body: string): string {
+  return body.replace(/^\s*\n/u, "").trimEnd();
+}
+
 /** Marker-only bodies are empty; otherwise retain text, including fenced HTML comments. */
 export function visibleBody(body: string): string | null {
-  return body.replace(/<!--[\s\S]*?-->/gu, "").trim().length === 0 ? null : body.trim();
+  return body.replace(/<!--[\s\S]*?-->/gu, "").trim().length === 0 ? null : trimCommentBody(body);
 }
 
 function commentTimelineEvent(comment: PullRequestComment): PullRequestTimelineEvent {
@@ -711,17 +751,28 @@ export type PullRequestLinkSubject =
 
 const LINK_EXCERPT_LENGTH = 280;
 
-function markdownExcerpt(body: string): string | null {
+function markdownExcerpt(body: string, githubEmoji: boolean): string | null {
   const words: string[] = [];
-  const visit = (node: Nodes) => {
-    if (node.type === "text") words.push(node.value);
-    if (node.type === "element" && node.tagName === "pre") return;
-    // Footnote markers and the footnote list are not part of the comment's prose.
+  const pending: Array<{ node: Nodes; inCode: boolean } | " "> = [
+    { node: markdownTree(body), inCode: false },
+  ];
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    if (entry === " ") {
+      words.push(entry);
+      continue;
+    }
+    const { node, inCode } = entry;
+    if (node.type === "text")
+      words.push(githubEmoji && !inCode ? expandGithubEmojiAliases(node.value) : node.value);
+    const block = node.type === "element" && PREVIEW_BLOCK_TAGS.has(node.tagName);
+    if (block || (node.type === "element" && node.tagName === "img")) words.push(" ");
     if (
       node.type === "element" &&
-      (node.properties.dataFootnotes !== undefined || node.properties.dataFootnoteRef !== undefined)
+      (node.tagName === "pre" ||
+        node.properties.dataFootnotes !== undefined ||
+        node.properties.dataFootnoteRef !== undefined)
     )
-      return;
+      continue;
     if (node.type === "element" && node.tagName === "blockquote") {
       const paragraph = node.children.find((child) => child.type === "element");
       const first = paragraph?.tagName === "p" ? paragraph.children[0] : undefined;
@@ -732,10 +783,19 @@ function markdownExcerpt(body: string): string | null {
         }
       }
     }
-    if ("children" in node) for (const child of node.children) visit(child);
-  };
-  visit(markdownTree(body, { skipHtml: true }));
-  const text = words.join(" ").replace(/\s+/gu, " ").trim();
+    if (block) pending.push(" ");
+    if ("children" in node) {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        const child = node.children[index];
+        if (child)
+          pending.push({
+            node: child,
+            inCode: inCode || (node.type === "element" && node.tagName === "code"),
+          });
+      }
+    }
+  }
+  const text = words.join("").replace(/\s+/gu, " ").trim();
   if (text === "") return null;
   if (text.length <= LINK_EXCERPT_LENGTH) return text;
   let end = LINK_EXCERPT_LENGTH - 1;
@@ -773,7 +833,10 @@ export function pullRequestLinkSubject(
     author: found.author,
     createdAt: found.createdAt,
     reviewState: comment?.reviewState ?? null,
-    excerpt: markdownExcerpt(found.body),
+    excerpt: markdownExcerpt(
+      found.body,
+      sourceControlClients.parseChangeRequestUrl(url)?.definition.kind === "github",
+    ),
   };
 }
 
@@ -1707,6 +1770,40 @@ export function resolveDisplayedPullRequestDetail(input: {
   return link !== undefined && (link.authority ?? link.host) === input.reference.host.toLowerCase()
     ? input.cached
     : null;
+}
+
+export type PullRequestActivityTab = "summary" | "guide" | "timeline" | "code";
+
+export function pullRequestTabUsesActivity(tab: PullRequestActivityTab): boolean {
+  return tab !== "guide";
+}
+
+export function shouldLoadPullRequestActivity(input: {
+  readonly activeTab: PullRequestActivityTab;
+  readonly mountedTabs?: ReadonlySet<PullRequestActivityTab> | null;
+  readonly activityIntent?: boolean;
+  readonly backgroundThread?: boolean;
+  readonly hasTimelineReveal?: boolean;
+}): boolean {
+  if (input.backgroundThread === true) return false;
+  if (input.hasTimelineReveal === true || input.activityIntent === true) return true;
+  if (pullRequestTabUsesActivity(input.activeTab)) return true;
+  if (input.mountedTabs != null) {
+    for (const mounted of input.mountedTabs) {
+      if (pullRequestTabUsesActivity(mounted)) return true;
+    }
+  }
+  return false;
+}
+
+export function shouldRefreshPullRequestActivityRead(
+  result: AsyncResult.AsyncResult<unknown, unknown>,
+  staleTimeMs: number,
+  now = Date.now(),
+): boolean {
+  if (result.waiting) return false;
+  if (result._tag === "Failure") return true;
+  return result._tag === "Success" && now - result.timestamp >= staleTimeMs;
 }
 
 const OBSERVATION_STAMPS = new Set(["observedAt", "readAt"]);

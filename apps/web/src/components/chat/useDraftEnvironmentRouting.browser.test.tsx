@@ -202,6 +202,7 @@ function setup() {
           label: id,
           displayUrl: null,
           relayManaged: false,
+          pinned: false,
           entry: {
             target: new PrimaryConnectionTarget({
               environmentId: id,
@@ -555,4 +556,101 @@ it("keeps a workspace the user picked when the draft switches machine by hand", 
   await screen.getByRole("button", { name: `Switch to ${b}` }).click();
   await expect.element(screen.getByText(b)).toBeInTheDocument();
   expect(store.getDraftSession(draftId)?.envMode).toBe("local");
+});
+
+it("[control:sync-fix-52182] keeps a remote base the user picked when the draft switches machine by hand", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  resources.refs = [
+    { name: "main", current: true, isDefault: true, worktreePath: null },
+    {
+      name: "origin/release/next",
+      isRemote: true,
+      current: false,
+      isDefault: false,
+      worktreePath: null,
+    },
+  ];
+  store.setDraftThreadContext(draftId, {
+    envMode: "worktree",
+    workspaceExplicit: true,
+    branch: "origin/release/next",
+  });
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)?.branch).toBe("origin/release/next");
+});
+
+it("[control:sync-fix-52182-fallback] takes the destination's default base when the picked one is missing there", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  resources.refs = [{ name: "main", current: true, isDefault: true, worktreePath: null }];
+  store.setDraftThreadContext(draftId, {
+    envMode: "worktree",
+    workspaceExplicit: true,
+    branch: "origin/release/next",
+  });
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)?.branch).toBe("main");
+});
+
+it("[control:sync-fix-52182-auto] keeps a remote base the user picked when the draft switches to Auto balance", async () => {
+  const { draftId, input, store } = fanoutSetup();
+  store.setDraftThreadContext(draftId, { envMode: "worktree", branch: "origin/release/next" });
+  await using screen = await render(
+    <Harness input={{ ...input, draftThread: store.getDraftSession(draftId) }} />,
+  );
+  await screen.getByRole("button", { name: "Auto balance" }).click();
+  expect(store.getDraftSession(draftId)?.branch).toBe("origin/release/next");
+});
+
+it("[control:sync-fix-52182-balanced] keeps a remote base the user picked when Auto balance moves the draft to another machine", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  resources.projects = resources.projects.map((project): EnvironmentProject => ({
+    ...project,
+    defaultThreadEnvMode: "worktree",
+  }));
+  resources.refs = [
+    { name: "main", current: true, isDefault: true, worktreePath: null },
+    {
+      name: "origin/release/next",
+      isRemote: true,
+      current: false,
+      isDefault: false,
+      worktreePath: null,
+    },
+  ];
+  store.setDraftThreadContext(draftId, {
+    envMode: "worktree",
+    branch: "origin/release/next",
+    environmentSelection: "auto",
+    loadBalancedEnvironmentId: null,
+  });
+  resources.pickedEnvironmentId = b;
+  await using screen = await render(
+    <Harness input={{ ...input, draftThread: store.getDraftSession(draftId) }} />,
+  );
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      environmentId: b,
+      envMode: "worktree",
+      branch: "origin/release/next",
+    }),
+  );
+  await vi.waitFor(() => expect(resources.beforeRefs).toHaveBeenCalled());
+  await act(async () => {});
+  expect(store.getDraftSession(draftId)).toMatchObject({
+    envMode: "worktree",
+    branch: "origin/release/next",
+  });
 });

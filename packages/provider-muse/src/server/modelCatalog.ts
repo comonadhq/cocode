@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import {
   createMuseSdkHost,
   createMuseSdkHostEffect,
+  isAvailableAutoReview,
   MuseSdkError,
   type MuseSdkHost,
 } from "./sdk.ts";
@@ -49,6 +50,9 @@ const ModelCatalogEntry = Schema.Struct({
 });
 const decodeModelList = Schema.decodeUnknownEffect(
   Schema.Struct({ providerId: Schema.String, models: Schema.Array(ModelCatalogEntry) }),
+);
+const decodePermissionProfiles = Schema.decodeUnknownEffect(
+  Schema.Struct({ profiles: Schema.Array(Schema.Unknown) }),
 );
 
 export function museModelCapabilities(
@@ -115,6 +119,9 @@ export const discoverMuseModels = Effect.fn("discoverMuseModels")(function* (
         ...(environment ? { environment } : {}),
         ...(cwd ? { cwd } : {}),
         readOnly: true,
+        // Ephemeral Muse hosts cannot select a profile. Discovery never starts a session.
+        sessionLogging: true,
+        experimentalApi: true,
         startupTimeoutMs: resolveMuseStartupTimeoutMs(environment),
       },
       createHost,
@@ -130,8 +137,17 @@ export const discoverMuseModels = Effect.fn("discoverMuseModels")(function* (
   if (catalog.providerId !== "meta") {
     return yield* new MuseCatalogError({ detail: "Muse returned a catalog for another provider." });
   }
+  const supportsAutoReview = yield* Effect.tryPromise({
+    try: () => host.connection.request("permissionProfile/list", {}),
+    catch: (cause) => new MuseSdkError({ operation: "permissionProfile/list", cause }),
+  }).pipe(
+    Effect.timeout(2_000),
+    Effect.flatMap(decodePermissionProfiles),
+    Effect.map(({ profiles }) => profiles.some(isAvailableAutoReview)),
+    Effect.orElseSucceed(() => false),
+  );
   const seen = new Set<string>();
-  return catalog.models.flatMap((model): ServerProviderModel[] => {
+  const models = catalog.models.flatMap((model): ServerProviderModel[] => {
     if (model.providerId !== "meta" || seen.has(model.modelId)) return [];
     seen.add(model.modelId);
     const label = model.displayLabel.trim() || model.modelId;
@@ -149,4 +165,5 @@ export const discoverMuseModels = Effect.fn("discoverMuseModels")(function* (
       },
     ];
   });
+  return { models, supportsAutoReview };
 });

@@ -41,6 +41,7 @@ class FakeText {
 
 class FakeElement {
   readonly nodeType = ELEMENT_NODE;
+  nextSibling: FakeElement | FakeText | null = null;
   checked = false;
   readonly childNodes: Array<FakeElement | FakeText> = [];
   readonly classList = {
@@ -66,6 +67,11 @@ class FakeElement {
   }
 
   append(...children: Array<FakeElement | FakeText>): this {
+    const previous = this.childNodes.at(-1);
+    if (previous instanceof FakeElement) previous.nextSibling = children[0] ?? null;
+    children.forEach((child, index) => {
+      if (child instanceof FakeElement) child.nextSibling = children[index + 1] ?? null;
+    });
     this.childNodes.push(...children);
     return this;
   }
@@ -167,6 +173,45 @@ describe("serializeRenderedMarkdownFragment", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    "Wrap formulas in $...$ to render them",
+    "Expand $HOME/$USER first",
+    "Café 🙂 costs $a$ or $b$",
+    "C:\\work\\file$a$.txt",
+    "$x C:\\a\\b$ and $y$",
+  ])(
+    "[control:sync-fix-53279] copies literal dollar signs that do not read back as math: %s",
+    (value) => {
+      const container = new FakeElement("DIV").append(new FakeText(value));
+      const markdown = serializeRenderedMarkdownFragment(asNode(container));
+      for (const math of [true, false]) {
+        expect(readBack(markdown, { math }).children.map(inline)).toEqual([["text", value]]);
+      }
+    },
+  );
+  it("[control:sync-fix-52880] keeps a copied bare URL separate from a following wildcard", () => {
+    const url = "https://example.com/api/";
+    const anchor = new FakeElement("A", [], { href: url }).append(new FakeText(url));
+    const container = new FakeElement("DIV").append(
+      new FakeText("CORS allows "),
+      anchor,
+      new FakeText("* only"),
+    );
+
+    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+    expect(elementsOf(paragraph)[0]?.properties.href).toBe(url);
+    expect(textOf(paragraph)).toBe(`CORS allows ${url}* only`);
+  });
+
+  it("[control:sync-fix-53285] keeps a file chip after punctuation as a link", () => {
+    const container = new FakeElement("DIV").append(
+      new FakeText("Read!"),
+      new FakeElement("SPAN", [], { "data-markdown-copy": "[source](./source.ts)" }),
+    );
+    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+    expect(elementsOf(paragraph).map((child) => child.tagName)).toEqual(["a"]);
+    expect(textOf(paragraph)).toBe("Read!source");
+  });
   it("keeps a multi-line code selection plain instead of inline-wrapping it", () => {
     const code = new FakeElement("CODE").append(new FakeText("first line\nsecond line"));
     const container = new FakeElement("DIV").append(code);
@@ -175,6 +220,7 @@ describe("serializeRenderedMarkdownFragment", () => {
   });
 
   it.each([
+    String.raw`edit C:\proj\pkg\__init__.py and C:/temp/**bold**.txt`,
     String.raw`see C:\me\.cocode\shot.png`,
     String.raw`C:\work\_build`,
     "C:/work/_build/out.txt",
@@ -194,7 +240,7 @@ describe("serializeRenderedMarkdownFragment", () => {
     "a | b\n:--- | ---:\nc | d",
     "| a |\n| - |",
     "a\n:---\nb\n---:",
-  ])("copies prose that parses back unchanged: %s", (value) => {
+  ])("[control:sync-fix-50160] copies prose that parses back unchanged: %s", (value) => {
     const container = new FakeElement("DIV").append(new FakeText(value));
     const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
     expect(paragraph.tagName).toBe("p");
@@ -274,6 +320,11 @@ describe("serializeRenderedMarkdownFragment", () => {
   });
 
   it.each([
+    [String.raw`C:\work\[id]\page.tsx`, "https://example.com"] as const,
+    ["C:/work/a]b", "https://example.com"] as const,
+    ["C:]", "https://example.com"] as const,
+    ["Setup", "#setup"] as const,
+    ["#setup", "#setup"] as const,
     ["array[index]", "https://example.com"] as const,
     ["C:\\repo\\file[1].ts", "https://example.com"] as const,
     ...[
@@ -284,18 +335,21 @@ describe("serializeRenderedMarkdownFragment", () => {
       "support@example.com-",
       "first_last@example.com",
     ].map((label) => [label, `mailto:${label}`] as const),
-  ])("keeps the link label and destination: %s", (label, href) => {
-    const anchor = new FakeElement("A", [], { href }).append(new FakeText(label));
-    const container = new FakeElement("DIV").append(anchor);
-    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
-    expect(
-      paragraph.children.map((child) =>
-        child.type === "element"
-          ? [child.tagName, decodeURI(String(child.properties.href)), textOf(child)]
-          : [child.type, textOf(child)],
-      ),
-    ).toEqual([["a", href, label]]);
-  });
+  ])(
+    "[control:sync-fix-50458] [control:sync-fix-52926] keeps the link label and destination: %s",
+    (label, href) => {
+      const anchor = new FakeElement("A", [], { href }).append(new FakeText(label));
+      const container = new FakeElement("DIV").append(anchor);
+      const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+      expect(
+        paragraph.children.map((child) =>
+          child.type === "element"
+            ? [child.tagName, decodeURI(String(child.properties.href)), textOf(child)]
+            : [child.type, textOf(child)],
+        ),
+      ).toEqual([["a", href, label]]);
+    },
+  );
 
   it("copies a command and the prose after it as shown, without code fences", () => {
     const container = new FakeElement("DIV").append(
@@ -409,7 +463,7 @@ describe("copying a table as HTML", () => {
   });
 });
 
-describe("copying a table as CSV", () => {
+describe("copying table cells", () => {
   const row = (...cells: FakeElement[]) => new FakeElement("TR").append(...cells);
   const td = (...children: Array<FakeElement | FakeText>) =>
     new FakeElement("TD").append(...children);
@@ -420,6 +474,56 @@ describe("copying a table as CSV", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("[control:sync-fix-52427] keeps Markdown values under their headers when cells are merged", () => {
+    const text = (value: string) => td(new FakeText(value));
+    const table = new FakeElement("TABLE").append(
+      new FakeElement("THEAD").append(
+        row(
+          new FakeElement("TH", [], { colspan: "2" }).append(new FakeText("AB")),
+          new FakeElement("TH").append(new FakeText("C")),
+        ),
+      ),
+      new FakeElement("TBODY").append(
+        row(new FakeElement("TD", [], { colspan: "2" }).append(new FakeText("wide")), text("c1")),
+        row(
+          new FakeElement("TD", [], { rowspan: "2" }).append(
+            new FakeElement("STRONG").append(new FakeText("tall")),
+          ),
+          text("b2"),
+          text("c2"),
+        ),
+        row(text("b3"), text("c3")),
+      ),
+    );
+
+    expect(serializeRenderedMarkdownFragment(asNode(new FakeElement("DIV").append(table)))).toBe(
+      [
+        "| AB |  | C |",
+        "| --- | --- | --- |",
+        "| wide |  | c1 |",
+        "| **tall** | b2 | c2 |",
+        "|  | b3 | c3 |",
+      ].join("\n"),
+    );
+  });
+
+  it("[control:sync-fix-53316] keeps each column's left, centre and right alignment in copied Markdown", () => {
+    const th = (value: string, textAlign: string) =>
+      Object.assign(new FakeElement("TH").append(new FakeText(value)), { style: { textAlign } });
+    const table = new FakeElement("TABLE").append(
+      new FakeElement("THEAD").append(
+        row(th("الاسم", "left"), th("الوسط", "center"), th("المجموع", "right"), th("ملاحظة", "")),
+      ),
+      new FakeElement("TBODY").append(row(td(new FakeText("أحمد")), td(new FakeText("نعم")))),
+    );
+
+    expect(
+      serializeRenderedMarkdownFragment(asNode(new FakeElement("DIV").append(table))).split(
+        "\n",
+      )[1],
+    ).toBe("| :--- | :---: | ---: | --- |");
   });
 
   it("separates line breaks and block edges, and leaves out hidden elements", () => {

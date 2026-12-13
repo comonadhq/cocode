@@ -5,6 +5,7 @@ import type {
   ServerConfig,
   ThreadId,
 } from "@cocode/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
@@ -16,6 +17,7 @@ import { pendingSubagentRequestsByThread, sameQuietThread } from "./threadShell.
 
 const STEADY_SHELL_RELEASE_WINDOW_MS = 3_000;
 const STEADY_SHELL_TRAILING_WINDOW_MS = 5_000;
+export const SYNCING_SHOW_DELAY_MS = 180;
 
 export interface SteadyShellInput {
   readonly environmentId: EnvironmentId;
@@ -50,6 +52,8 @@ export interface SteadyShellSignals {
   /** A list shows the rows. While none does, the rows show as they come. */
   readonly onScreen: boolean;
 }
+
+const NO_ENVIRONMENTS: ReadonlySet<EnvironmentId> = new Set();
 
 const DEFAULT_SIGNALS: SteadyShellSignals = { foreground: 0, requests: 0, onScreen: true };
 
@@ -368,6 +372,23 @@ function activeConnection(connection: SupervisorConnectionState, alwaysOn: boole
   return connection.phase === "connected" || (connection.phase === "connecting" && alwaysOn);
 }
 
+function checkingIn(connection: SupervisorConnectionState): boolean {
+  return (
+    connection.phase === "connected" ||
+    (connection.phase === "connecting" &&
+      connection.attempt <= 1 &&
+      connection.lastFailure?.reason !== "approval-pending")
+  );
+}
+
+function refreshing(connection: SupervisorConnectionState): boolean {
+  return (
+    connection.phase === "connected" ||
+    ((connection.phase === "connecting" || connection.phase === "backoff") &&
+      connection.lastFailure?.reason !== "approval-pending")
+  );
+}
+
 function retryingAt(connection: SupervisorConnectionState): number | null {
   return connection.phase === "backoff" && connection.lastFailure?.reason !== "approval-pending"
     ? connection.retryAt
@@ -395,6 +416,14 @@ export function createSteadyShellAtoms<E>(input: {
   /** Whether a list shows the rows. Without it, one always does. */
   readonly onScreenAtom?: Atom.Atom<boolean>;
 }) {
+  const connectionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      AsyncResult.getOrElse(
+        get(input.connectionStateAtom(environmentId)),
+        () => AVAILABLE_CONNECTION_STATE,
+      ),
+    ),
+  );
   const alwaysOnAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.environment.alwaysOn),
   );
@@ -412,10 +441,7 @@ export function createSteadyShellAtoms<E>(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const snapshot = get(input.snapshotAtom(environmentId));
       const shell = get(input.shellStateAtom(environmentId));
-      const connection = AsyncResult.getOrElse(
-        get(input.connectionStateAtom(environmentId)),
-        () => AVAILABLE_CONNECTION_STATE,
-      );
+      const connection = get(connectionAtom(environmentId));
       const alwaysOn = get(alwaysOnAtom(environmentId)) !== false;
       inputs.push({
         environmentId,
@@ -449,20 +475,96 @@ export function createSteadyShellAtoms<E>(input: {
     ).pipe(Atom.withLabel(`steady-shell-snapshot:${environmentId}`)),
   );
 
-  const holdingAtom = Atom.make((get) => {
+  const holdingEnvironmentIdsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
     const { shells } = get(stateAtom);
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      if (shells.get(environmentId)?.shown !== get(input.snapshotAtom(environmentId))) return true;
+    const held = new Set<EnvironmentId>();
+    for (const id of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      if (shells.get(id)?.shown !== get(input.snapshotAtom(id))) held.add(id);
     }
-    return false;
-  }).pipe(Atom.withLabel("steady-shells-holding"));
+    const previous = Option.getOrNull(get.self<ReadonlySet<EnvironmentId>>());
+    return previous !== null &&
+      previous.size === held.size &&
+      [...held].every((id) => previous.has(id))
+      ? previous
+      : held;
+  }).pipe(Atom.withLabel("steady-shells-holding-environments"));
+
+  const checkingInAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => checkingIn(get(connectionAtom(environmentId)))),
+  );
+  const staleRows = (get: Atom.AtomContext, environmentId: EnvironmentId): boolean => {
+    const shell = get(stateAtom).shells.get(environmentId);
+    if (shell === undefined || shell.shown === null) return false;
+    const { status, error } = get(input.shellStateAtom(environmentId));
+    return (
+      (status === "cached" && Option.isNone(error)) ||
+      shell.unconfirmed ||
+      (status === "synchronizing" && !shell.caughtUp) ||
+      shell.shown !== get(input.snapshotAtom(environmentId))
+    );
+  };
+  const delayedEnvironmentIdsAtom = (
+    label: string,
+    matches: (get: Atom.AtomContext, environmentId: EnvironmentId) => boolean,
+  ) => {
+    const since = new Map<EnvironmentId, number>();
+    return Atom.make((get): ReadonlySet<EnvironmentId> => {
+      const at = now();
+      const matched = new Set<EnvironmentId>();
+      const ids = new Set<EnvironmentId>();
+      let wakeAt = Infinity;
+      for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+        if (!matches(get, environmentId)) continue;
+        matched.add(environmentId);
+        const start = since.get(environmentId) ?? at;
+        since.set(environmentId, start);
+        const showAt = start + SYNCING_SHOW_DELAY_MS;
+        if (at >= showAt) ids.add(environmentId);
+        else wakeAt = Math.min(wakeAt, showAt);
+      }
+      for (const environmentId of since.keys()) {
+        if (!matched.has(environmentId)) since.delete(environmentId);
+      }
+      if (wakeAt !== Infinity) {
+        const timer = setTimeout(() => get.refreshSelf(), wakeAt - at);
+        get.addFinalizer(() => clearTimeout(timer));
+      }
+      if (ids.size === 0) return NO_ENVIRONMENTS;
+      const previous = Option.getOrNull(get.self<ReadonlySet<EnvironmentId>>());
+      return previous !== null &&
+        previous.size === ids.size &&
+        [...ids].every((id) => previous.has(id))
+        ? previous
+        : ids;
+    }).pipe(Atom.withLabel(label));
+  };
+
+  const staleRowEnvironmentIdsAtom = delayedEnvironmentIdsAtom(
+    "steady-shells-stale-row-environments",
+    (get, environmentId) =>
+      refreshing(get(connectionAtom(environmentId))) && staleRows(get, environmentId),
+  );
+  const syncingEnvironmentIdsAtom = delayedEnvironmentIdsAtom(
+    "steady-shells-syncing-environments",
+    (get, environmentId) => get(checkingInAtom(environmentId)) && staleRows(get, environmentId),
+  );
+
+  const unconfirmedAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(stateAtom).shells.get(environmentId)?.unconfirmed === true &&
+        get(checkingInAtom(environmentId)),
+    ).pipe(Atom.withLabel(`steady-shells-unconfirmed:${environmentId}`)),
+  );
 
   return {
     /** The snapshot a thread list shows for an environment. */
     snapshotAtom,
-    /** True while a list shows rows older than the server data the client holds. */
-    holdingAtom,
+    holdingEnvironmentIdsAtom,
     /** Add one to show every environment's latest rows now, for an action that plans from them. */
     latestRequestsAtom,
+    staleRowEnvironmentIdsAtom,
+    syncingEnvironmentIdsAtom,
+    unconfirmedAtom,
   };
 }

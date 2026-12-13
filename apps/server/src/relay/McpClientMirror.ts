@@ -9,6 +9,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -53,6 +54,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
+  const httpClient = yield* HttpClient.HttpClient;
   const publishRequests = yield* Queue.dropping<void>(1);
   const requestPublish = Queue.offer(publishRequests, undefined).pipe(Effect.asVoid);
 
@@ -86,7 +88,9 @@ const make = Effect.gen(function* () {
           snapshot,
         },
       });
-      const relay = yield* makeRelayEnvironmentClient(connection);
+      const relay = yield* makeRelayEnvironmentClient(connection).pipe(
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
       yield* relay.server
         .publishMcpClients({ params: { environmentId }, payload: { proof } })
         .pipe(Effect.timeout("10 seconds"));

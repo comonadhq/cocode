@@ -7,7 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 type RefreshResult = AsyncResult.AsyncResult<void, string>;
 
 const state = vi.hoisted(() => ({
-  refresh: (_environmentId: string): Promise<RefreshResult> => {
+  refresh: (_environmentId: string, _fresh?: boolean): Promise<RefreshResult> => {
     throw new Error("refresh not set up");
   },
 }));
@@ -21,11 +21,11 @@ vi.mock("../../state/server", async () => {
           _registry: unknown,
           input: {
             readonly environmentId: string;
-            readonly input?: { readonly limitsOnly?: boolean };
+            readonly input?: { readonly limitsOnly?: boolean; readonly fresh?: boolean };
           },
         ) => {
-          expect(input.input).toEqual({ limitsOnly: true });
-          return Effect.promise(() => state.refresh(input.environmentId)).pipe(
+          expect(input.input).toEqual({ limitsOnly: true, fresh: expect.any(Boolean) });
+          return Effect.promise(() => state.refresh(input.environmentId, input.input?.fresh)).pipe(
             Effect.flatMap((result) =>
               result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
             ),
@@ -41,7 +41,7 @@ import { limitsRefreshFailuresAtom, refreshEnvironmentLimits } from "./usageLimi
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 
-function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
+function setup(refresh: typeof state.refresh) {
   state.refresh = refresh;
   const registry = AtomRegistry.make();
   return {
@@ -54,15 +54,19 @@ function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
   };
 }
 
-it("skips an automatic refresh inside the throttle window without touching the outcome", async () => {
+it("[control:sync-usage-mobile] asks for fresh limits only on manual refresh and retains the result during the cooldown", async () => {
   const a = EnvironmentId.make("mobile-limits-throttle");
-  const { registry, failures } = setup(() => Promise.resolve(failure));
+  const requests: Array<boolean | undefined> = [];
+  const { registry, failures } = setup(async (_, fresh) => {
+    requests.push(fresh);
+    return requests.length === 1 ? failure : success;
+  });
   failures([a]);
-  await refreshEnvironmentLimits(registry, a);
+  await refreshEnvironmentLimits(registry, a, { automatic: true });
   expect(failures([a])).toEqual([a]);
-  state.refresh = () => Promise.resolve(success);
   await refreshEnvironmentLimits(registry, a, { automatic: true });
   expect(failures([a])).toEqual([a]);
   await refreshEnvironmentLimits(registry, a);
   expect(failures([a])).toEqual([]);
+  expect(requests).toEqual([false, true]);
 });

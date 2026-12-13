@@ -31,6 +31,14 @@ const SETTINGS_SEARCH_TERMS = {
   ],
   SettingsNotifications: ["push", "alerts", "live activity", "agent activity"],
   SettingsAppearance: [
+    "show usage consumed",
+    "usage limits",
+    "usage bars",
+    "bar direction",
+    "used",
+    "remaining",
+    "quota",
+    "percent",
     "theme",
     "dark mode",
     "light mode",
@@ -150,6 +158,7 @@ const SETTINGS_SEARCH_TERMS = {
     "link machine",
     "fast worktree checkout",
     "clone cache",
+    "background compaction",
   ],
   SettingsEnvironmentMaintenance: ["updates", "provider updates", "restart", "manage environments"],
   SettingsAbout: [

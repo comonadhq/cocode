@@ -43,9 +43,12 @@ export const EVENT_CODE_SHORTCUT_KEYS: Readonly<Record<string, string>> = {
   Slash: "/",
 };
 
-// macOS US layout Option+letter glyphs (Option+P types "π"). Dead keys (E, I, N, U) are absent.
 const US_MAC_OPTION_GLYPH_LETTERS: ReadonlyMap<string, string> = new Map([
   ["å", "a"],
+  ["´", "e"],
+  ["ˆ", "i"],
+  ["˜", "n"],
+  ["¨", "u"],
   ["∫", "b"],
   ["ç", "c"],
   ["∂", "d"],
@@ -81,12 +84,16 @@ export function normalizeEventKey(key: string): string {
 
 export type ShortcutKeyboardLayoutMap = Pick<ReadonlyMap<string, string>, "get">;
 
+function typesCharacter(key: string) {
+  return key.length === 1 || key === "Dead";
+}
+
 export function shortcutKeyFromEvent(
   event: Pick<ShortcutEventLike, "key" | "code" | "shiftKey" | "altKey">,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): string {
   const layoutKey = normalizeEventKey(event.key);
-  if (/^[a-z]$/.test(layoutKey)) return layoutKey;
+  if (!typesCharacter(event.key) || /^[a-z]$/.test(layoutKey)) return layoutKey;
   const mappedKey = event.code ? keyboardLayoutMap?.get(event.code)?.toLowerCase() : undefined;
   if (mappedKey && /^[a-z]$/.test(mappedKey)) return mappedKey;
   // Only the US layout's glyph at its own key: other layouts and AltGr keep their character.
@@ -99,13 +106,20 @@ export function shortcutKeyFromEvent(
   return physicalKey ?? layoutKey;
 }
 
+export function shiftedBracketKey(event: Pick<ShortcutEventLike, "key" | "shiftKey" | "altKey">) {
+  if (!event.shiftKey || event.altKey) return undefined;
+  return event.key === "{" ? "[" : event.key === "}" ? "]" : undefined;
+}
+
 export function resolveEventKeys(
   event: ShortcutEventLike,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): Set<string> {
   const layoutKey = normalizeEventKey(event.key);
   const keys = new Set([layoutKey]);
-  const letterCode = event.code?.match(/^Key([A-Z])$/)?.[1];
+  const bracket = shiftedBracketKey(event);
+  if (bracket) keys.add(bracket);
+  const letterCode = typesCharacter(event.key) ? event.code?.match(/^Key([A-Z])$/)?.[1] : undefined;
   const shortcutKey = shortcutKeyFromEvent(event, keyboardLayoutMap);
   if (letterCode && !/^[a-z]$/.test(shortcutKey)) {
     keys.add(letterCode.toLowerCase());
@@ -132,21 +146,26 @@ export function matchesKeybindingShortcutModifiers(
   );
 }
 
+export function matchingShortcutKeys(
+  event: ShortcutEventLike,
+  platform: string,
+  keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
+): ReadonlySet<string> {
+  const mac = isMacPlatform(platform);
+  if (!mac && event.getModifierState?.("AltGraph") && !/^[a-z0-9]$/i.test(event.key)) {
+    return new Set();
+  }
+  return resolveEventKeys(event, mac && event.altKey ? keyboardLayoutMap : undefined);
+}
+
 export function matchesKeybindingShortcut(
   event: ShortcutEventLike,
   shortcut: KeybindingShortcut,
   platform: string,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): boolean {
-  if (
-    !isMacPlatform(platform) &&
-    event.getModifierState?.("AltGraph") &&
-    !/^[a-z0-9]$/i.test(event.key)
-  )
-    return false;
-  if (!matchesKeybindingShortcutModifiers(event, shortcut, platform)) return false;
-  return resolveEventKeys(
-    event,
-    isMacPlatform(platform) && event.altKey ? keyboardLayoutMap : undefined,
-  ).has(shortcut.key);
+  return (
+    matchesKeybindingShortcutModifiers(event, shortcut, platform) &&
+    matchingShortcutKeys(event, platform, keyboardLayoutMap).has(shortcut.key)
+  );
 }

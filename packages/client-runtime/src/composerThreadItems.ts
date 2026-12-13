@@ -140,7 +140,7 @@ export function matchComposerEnvironmentItems(input: {
   environmentId: EnvironmentId;
   query: string;
 }): ComposerEnvironmentItem[] {
-  const query = input.query.trim().toLowerCase();
+  const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
   const paired = new Set(input.environments.map((environment) => environment.environmentId));
   const linkedOnly = Array.from(input.linkedEnvironments, ([environmentId, label]) => ({
@@ -152,7 +152,7 @@ export function matchComposerEnvironmentItems(input: {
     .filter(
       (environment) =>
         environment.environmentId !== input.environmentId &&
-        environment.label.toLowerCase().includes(query),
+        foldSearchQuery(environment.label).includes(query),
     )
     .map((environment) => ({
       id: `environment:${environment.environmentId}`,

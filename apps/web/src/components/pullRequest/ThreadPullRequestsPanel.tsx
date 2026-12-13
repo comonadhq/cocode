@@ -26,6 +26,7 @@ import {
   encodePullRequestDragPayload,
 } from "~/components/chat/composerMentionDrag";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { preloadPullRequestDetailPanel } from "../chat/rightPanelSurfacePreload";
 import {
   findProjectForChangeRequest,
   resolveChangeRequestLinkTarget,
@@ -479,7 +480,9 @@ function EnabledThreadPullRequestsPanel({
     JSON.stringify([threadRef, visible, opensInApp]),
   );
   const intendLink = useStableCallback((link: ThreadPullRequestLink | null) => {
-    prefetch(link === null ? null : resolveLink(link));
+    const target = link === null ? null : resolveLink(link);
+    if (target !== null) preloadPullRequestDetailPanel();
+    prefetch(target);
   });
   const supportsWatch = capabilities?.threadPullRequestWatch === true;
   const canStartWatch = thread !== null && canStartThreadPullRequestWatch(thread);

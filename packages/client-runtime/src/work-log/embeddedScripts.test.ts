@@ -134,7 +134,18 @@ describe("embeddedScripts", () => {
     [`echo "$(node -e 'console.log(1)')"`, "javascript", "console.log(1)"],
     [`python3 <<< 'print(1)'`, "python", "print(1)"],
   ])("finds the inline script in %s", (command, language, script) => {
-    expect(scriptsOf(command)).toEqual([[language, script, expect.any(String)]]);
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
+  });
+
+  it.each([
+    ["FOO=$(python3 -c 'print(1)')", "python", "print(1)"],
+    ["export FOO=$(node -e 'console.log(1)')", "javascript", "console.log(1)"],
+    ["ARR=($(python3 -c 'print(1)'))", "python", "print(1)"],
+    ["a[$(python3 -c 'print(1)')]=2", "python", "print(1)"],
+    ["(( x = $(python3 -c 'print(1)') ))", "python", "print(1)"],
+    ["for (( i = $(python3 -c 'print(0)'); i < 1; i++ )); do :; done", "python", "print(0)"],
+  ])("[control:sync-fix-53613] maps the nested script in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
   });
 
   it.each([
@@ -177,12 +188,20 @@ describe("embeddedScripts", () => {
 
   it.each([
     ["a script file", `python3 build.py <<EOF\ndata\nEOF`],
+    ["Bun script arguments", "bun run dev -p 3000"],
+    ["PowerShell script arguments", "pwsh ./build.ps1 -c Release"],
+    ["a Bun option value", "bun --preload -e file.ts"],
+    ["PowerShell input from stdin", "pwsh -c -"],
+    ["an abbreviated file parameter", "pwsh -Fi build.ps1 -c Release"],
+    ["an encoded command", "pwsh -ec encoded -c ignored"],
+    ["arguments after a version query", "pwsh -v ignored -c ignored"],
     ["a module", `python3 -m json.tool <<EOF\n{}\nEOF`],
     ["a SQL file", `psql -f migrate.sql <<EOF\ny\nEOF`],
     ["a SQL file given with =", `psql --file=migrate.sql <<EOF\ny\nEOF`],
     ["plain commands", `rg -n "foo" src && git status`],
     ["an unnamed heredoc into a plain command", `git commit -F - <<'EOF'\nfix: x\nEOF`],
     ["an empty script", `bash -lc '   '`],
+    ["a malformed arithmetic substitution", "echo $(( $(python3 -c 'print(1)' | ) ))"],
     ["a perl -i backup suffix of e", `perl -pie 's/foo/bar/' input.txt`],
     ["a ruby -i backup suffix of e", `ruby -ie 'puts 1' input.txt`],
     ["a python -W value of c", `python3 -Wc 'print(1)'`],
@@ -232,8 +251,38 @@ describe("embeddedScripts", () => {
     ["a ksh -o option name containing c", `ksh -onoclobber run.sh`],
     ["a shell clearing -s with +s", `dash -s +s run.sh <<'EOF'\necho hi\nEOF`],
     ["a heredoc `cat` sends to stdout while stderr goes to a file", `cat 2>log.ts <<'EOF'\nx\nEOF`],
-  ])("finds nothing for %s", (_case, command) => {
+  ])("[control:sync-command-50338] finds nothing for %s", (_case, command) => {
     expect(scriptsOf(command)).toEqual([]);
+  });
+});
+
+describe("interpreter options before inline scripts", () => {
+  it.each([
+    ["arch -arch x86_64 node -e 'console.log(1)'", "javascript", "console.log(1)"],
+    ["arch -d DEBUG -e FOO=1 -arm64 ruby -e 'puts 1'", "ruby", "puts 1"],
+  ])("[control:sync-fix-52727] finds the script after arch in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
+  });
+
+  it.each([
+    ["zsh +bc 'echo hi'", [["shellscript", "echo hi", "echo hi"]]],
+    ["zsh -b -c 'echo hi'", []],
+    ["zsh +b -c 'echo hi'", []],
+    ["bash +c 'echo hi'", []],
+  ])("[control:sync-fix-50997] respects the shell option bundle in %s", (command, expected) => {
+    expect(scriptsOf(command)).toEqual(expected);
+  });
+
+  it.each([
+    ['pwsh -NoP -exec bypass -c "Get-Date"', "powershell", "Get-Date"],
+    ['powershell.exe -NoProfile -CoMm "Get-Date"', "powershell", "Get-Date"],
+    ["fish -C 'set -x CI 1' --debug-output log -c 'git status'", "fish", "git status"],
+    ["zsh --emulate sh -c 'git status'", "shellscript", "git status"],
+    ['pwsh -SettingsFile s.json -c "Get-Date"', "powershell", "Get-Date"],
+    ["bun --cwd dir -e 'console.log(1)'", "typescript", "console.log(1)"],
+    ["bun -d FOO:3 -l .js:jsx -e 'console.log(FOO)'", "typescript", "console.log(FOO)"],
+  ])("marks exactly the script in %s", (command, language, script) => {
+    expect(scriptsOf(command)).toEqual([[language, script, script]]);
   });
 });
 

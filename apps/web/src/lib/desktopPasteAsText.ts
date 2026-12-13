@@ -1,5 +1,7 @@
 import type { DesktopBridge } from "@cocode/contracts";
 
+import { focusedThreadPopout } from "../threadPopoutStore";
+
 export const DESKTOP_PASTE_AS_TEXT_EVENT = "cocode:paste-as-text";
 
 /**
@@ -12,9 +14,11 @@ export function installDesktopPasteAsText(
 ): (() => void) | undefined {
   return bridge?.onMenuAction((action) => {
     if (action !== "paste-as-text") return;
-    (document.activeElement ?? target).dispatchEvent(
-      new Event(DESKTOP_PASTE_AS_TEXT_EVENT, { bubbles: true }),
-    );
-    void bridge.pasteAsText();
+    const popout = focusedThreadPopout();
+    const focused = popout
+      ? (popout.window.document.activeElement ?? popout.window)
+      : (document.activeElement ?? target);
+    focused.dispatchEvent(new Event(DESKTOP_PASTE_AS_TEXT_EVENT, { bubbles: true }));
+    void bridge.pasteAsText(popout?.name);
   });
 }

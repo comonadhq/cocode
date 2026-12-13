@@ -373,10 +373,9 @@ it.each([
 
 // regression: #31079 paste rules restyled dropped text, and dropped Markdown skipped the composer's parser
 it.each([
-  // Shown bold like the same paste; the sent text stays verbatim.
-  ["signal = (7 * 2**3 * 5)**4", "signal = (7 * 23 * 5)4"],
+  ["signal = (7 * 2**3 * 5)**4", "signal = (7 * 2**3 * 5)**4"],
   ["a **bold** and *soft* word", "a bold and soft word"],
-])("drops %s like a paste", async (dropped, shown) => {
+])("[control:sync-drop-literal] drops %s like a paste", async (dropped, shown) => {
   await using screen = await mountEditor("");
   const { editor } = screen;
   await act(async () => {
@@ -791,5 +790,72 @@ it.each([true, false])(
     });
     await userEvent.keyboard("X");
     await vi.waitFor(() => expect(editor.getText()).toBe("DrXaft"));
+  },
+);
+
+it("[control:sync-fix-50146] shows the folder name and retains the original Windows mention path", async () => {
+  const path = "C:\\work\\Cafe\u0301";
+  const value = `Inspect @${path} please`;
+  await using screen = await mountEditor(value);
+  const chip = screen.getByRole("button", { name: `Preview ${path}` });
+  await vi.waitFor(() => expect(chip.element().textContent).toBe("Café"));
+  expect(serializeEditorDoc(screen.editor.state.doc).value).toBe(value);
+});
+
+it("[control:sync-fix-49874-cursor] expands the cursor again when literal text becomes a skill chip", async () => {
+  const composerFor = (literalText: boolean) => (
+    <Composer
+      value="x $babysit tail"
+      richTextEnabled
+      skills={[babysit]}
+      literalText={literalText}
+    />
+  );
+  await using screen = await render(composerFor(true));
+  await act(async () => {
+    editorIn(screen.container).commands.setTextSelection(6);
+  });
+  await screen.rerender(composerFor(false));
+  const editor = editorIn(screen.container);
+  await act(async () => {
+    editor.commands.insertContent("!");
+  });
+  expect(serializeEditorDoc(editor.state.doc).value).toBe("x $babysit t!ail");
+});
+
+it.each([false, true])(
+  "[control:sync-fix-49935-caret] stops blinking at rest and wakes for composition in rich mode %s",
+  async (rich) => {
+    await using screen = await mountEditor("Write", rich);
+    const view = screen.editor.view;
+    const dom = view.dom;
+    const animation = () => getComputedStyle(dom).getPropertyValue("caret-animation");
+    using _timers = fakeTimers();
+    await act(() => view.focus());
+    expect(dom.ownerDocument.activeElement).toBe(dom);
+    await act(() => vi.advanceTimersByTime(14_999));
+    expect(animation()).toBe("auto");
+    await act(() => vi.advanceTimersByTime(1));
+    expect(animation()).toBe("manual");
+    await act(() => {
+      dom.dispatchEvent(new CompositionEvent("compositionstart"));
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("auto");
+    await act(() => {
+      dom.dispatchEvent(new CompositionEvent("compositionend"));
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("manual");
+    await act(() => {
+      screen.editor.commands.setTextSelection(2);
+    });
+    expect(animation()).toBe("auto");
+    await act(() => {
+      dom.blur();
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("auto");
+    expect(screen.editor.getText()).toBe("Write");
   },
 );

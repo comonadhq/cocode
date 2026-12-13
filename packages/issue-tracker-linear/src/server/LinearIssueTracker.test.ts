@@ -57,7 +57,10 @@ const issue = (
   creator: JULIUS,
   botActor: null,
   assignee: THEO,
-  labels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
+  labels: {
+    nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  },
   ...overrides,
 });
 
@@ -309,6 +312,83 @@ describe("LinearIssueTracker", () => {
       );
       expect([refused.reason, refused.retryAt]).toEqual(["rate-limited", resetAt]);
     }),
+  );
+
+  it.effect.each([51, 250, 251])(
+    "[control:sync-fix-51269] preserves unrelated labels when editing an issue with %i labels",
+    (count) =>
+      Effect.gen(function* () {
+        const labels = Array.from({ length: count }, (_, index) => ({
+          id: `label_${index}`,
+          name: `Label ${index}`,
+          color: "#f00",
+        }));
+        const pageInfo = { hasNextPage: false, endCursor: null };
+        const updates: Array<unknown> = [];
+        const { tracker } = fakeLinear({
+          CoCodeViewer: () => ({
+            viewer: JULIUS,
+            organization: { urlKey: "acme" },
+            teams: { nodes: [] },
+          }),
+          CoCodeIssue: ({ labelCount }) => {
+            const limit = typeof labelCount === "number" ? labelCount : 50;
+            return {
+              issue: {
+                ...bareDetail("ENG-7"),
+                labels: {
+                  nodes: labels.slice(0, limit),
+                  pageInfo: { hasNextPage: count > limit, endCursor: null },
+                },
+              },
+            };
+          },
+          CoCodeTeam: () => ({
+            teams: {
+              nodes: [
+                {
+                  id: "team_eng",
+                  key: "ENG",
+                  name: "Engineering",
+                  states: { nodes: [], pageInfo },
+                  labels: {
+                    nodes: labels.map((label) => ({ ...label, description: null })),
+                    pageInfo,
+                  },
+                  members: { nodes: [], pageInfo },
+                  templates: { nodes: [] },
+                },
+              ],
+            },
+            issueLabels: { nodes: [], pageInfo },
+          }),
+          CoCodeIssueUpdate: (variables) => {
+            updates.push(variables.input);
+            return { issueUpdate: { success: true } };
+          },
+        });
+        const api = yield* tracker;
+        const detail = yield* api.getIssue({ ...target, key: "ENG-7" });
+        const update = api.update({
+          ...target,
+          key: "ENG-7",
+          labels: detail.labels
+            .filter((label) => label.name !== "Label 0")
+            .map((label) => label.name),
+        });
+        if (count > 250) {
+          const failure = yield* Effect.flip(update);
+          expect(failure.detail).toBe(
+            "Linear did not return all labels. Edit this issue’s labels in Linear.",
+          );
+          expect(updates).toEqual([]);
+          yield* api.update({ ...target, key: "ENG-7", title: "Keep labels" });
+          expect(updates).toEqual([{ title: "Keep labels" }]);
+          return;
+        }
+        yield* update;
+        expect(updates).toEqual([{ labelIds: labels.slice(1).map((label) => label.id) }]);
+      }),
   );
 
   it.effect("reads an issue with its comments, reactions, history and linked pull requests", () =>

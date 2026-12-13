@@ -75,4 +75,22 @@ describe("createVcsStatusRevalidationAtomFamily", () => {
       vi.useRealTimers();
     }
   });
+  it("[control:sync-fix-48480] omits status on subscribed refreshes", () => {
+    const connectedAtom = Atom.make(true);
+    const run = vi.fn(() => Effect.succeed(null));
+    const family = createVcsStatusRevalidationAtomFamily({
+      refreshStatus: { label: "refresh-status", run },
+      connected: () => connectedAtom,
+      omitResult: true,
+    });
+    const registry = AtomRegistry.make();
+    const unmount = registry.mount(family({ environmentId, cwd: "/repo" }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(expect.anything(), {
+      environmentId,
+      input: { cwd: "/repo", omitResult: true },
+    });
+    unmount();
+    registry.dispose();
+  });
 });

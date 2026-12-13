@@ -5,9 +5,11 @@ import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
   type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@cocode/contracts";
 import { isSvgAttachment } from "@cocode/shared/image";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -143,6 +145,55 @@ export const validateAttachmentUploadToken = Effect.fn("AttachmentUpload.validat
   return claims;
 });
 
+const DISK_RESERVE_BYTES = 1024 ** 3;
+const reservedUploadBytes = new Map<string, number>();
+
+export const AvailableUploadSpace = Context.Reference<
+  (directory: string) => Effect.Effect<number, PlatformError.PlatformError>
+>("cocode/assets/AvailableUploadSpace", {
+  defaultValue: () =>
+    Effect.fn("AttachmentUpload.availableSpace")(function* (directory: string) {
+      const { bavail, bsize } = yield* Effect.tryPromise({
+        try: () => NodeFSP.statfs(directory),
+        catch: (cause) =>
+          PlatformError.systemError({
+            _tag: "Unknown",
+            module: "FileSystem",
+            method: "statfs",
+            pathOrDescriptor: directory,
+            cause,
+          }),
+      });
+      return bavail * bsize;
+    }),
+});
+
+const reserveLargeUploadSpace = Effect.fn("AttachmentUpload.reserveSpace")(function* (
+  directory: string,
+  sizeBytes: number,
+) {
+  const uploadAndThreadCopy = 2 * sizeBytes;
+  const available = yield* AvailableUploadSpace;
+  const reserved = () => reservedUploadBytes.get(directory) ?? 0;
+  const before = reserved();
+  const free = yield* available(directory);
+  return yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      if (free < DISK_RESERVE_BYTES + Math.max(before, reserved()) + uploadAndThreadCopy)
+        return false;
+      reservedUploadBytes.set(directory, reserved() + uploadAndThreadCopy);
+      return true;
+    }),
+    (accepted) =>
+      Effect.sync(() => {
+        if (!accepted) return;
+        const remaining = reserved() - uploadAndThreadCopy;
+        if (remaining === 0) reservedUploadBytes.delete(directory);
+        else reservedUploadBytes.set(directory, remaining);
+      }),
+  );
+});
+
 export type StoreAttachmentUploadResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly status: number; readonly detail: string };
@@ -184,7 +235,18 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
   let receivedBytes = 0;
   const bodyStream = body instanceof Uint8Array ? Stream.make(body) : body;
   return yield* Effect.gen(function* () {
-    yield* fileSystem.makeDirectory(path.dirname(finalPath), { recursive: true });
+    const directory = path.dirname(finalPath);
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    if (
+      claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES &&
+      !(yield* reserveLargeUploadSpace(directory, claims.sizeBytes))
+    ) {
+      return {
+        ok: false,
+        status: 507,
+        detail: "Not enough disk space for this file.",
+      } satisfies StoreAttachmentUploadResult;
+    }
     yield* Stream.run(
       bodyStream.pipe(
         Stream.takeWhile((chunk) => {
@@ -264,6 +326,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     Effect.ensuring(
       fileSystem.remove(partPath, { force: true }).pipe(Effect.orElseSucceed(() => undefined)),
     ),
+    Effect.scoped,
   );
 });
 

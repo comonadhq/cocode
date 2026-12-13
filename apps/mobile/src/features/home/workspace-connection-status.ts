@@ -3,6 +3,7 @@ import type { WorkspaceState } from "../../state/workspaceModel";
 export interface WorkspaceConnectionStatusPresentation {
   readonly label: string;
   readonly showsProgress: boolean;
+  readonly syncing: boolean;
 }
 
 function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
@@ -36,10 +37,20 @@ function workspaceConnectionStatusLabel(state: WorkspaceState): string {
 
 export function workspaceConnectionStatusPresentation(
   state: WorkspaceState,
+  syncingRows = false,
 ): WorkspaceConnectionStatusPresentation | null {
-  if (!shouldShowWorkspaceConnectionStatus(state)) return null;
+  const shown = shouldShowWorkspaceConnectionStatus(state);
+  if (
+    syncingRows &&
+    state.networkStatus !== "offline" &&
+    (!shown || (state.hasReadyEnvironment && state.hasLoadedShellSnapshot))
+  ) {
+    return { label: "Syncing threads...", showsProgress: false, syncing: true };
+  }
+  if (!shown) return null;
   return {
     label: workspaceConnectionStatusLabel(state),
+    syncing: false,
     showsProgress:
       state.networkStatus !== "offline" &&
       (state.hasReadyEnvironment || state.connectionError === null) &&

@@ -30,6 +30,7 @@ const input = { threadId, providerThreadId, server: McpServerName.make("logs") }
 
 const harness = (options: {
   readonly enabled: boolean;
+  readonly immediate?: boolean;
   /** CoCode's discovery finds no OAuth sign-in for the server. */
   readonly cocodeCantSignIn?: boolean;
   /** CoCode refused where the server sends its sign-in. */
@@ -86,7 +87,7 @@ const harness = (options: {
           Effect.sync(() => void calls.cocodeCompleted.push(callbackUrl)),
       }),
     ),
-    Layer.provide(
+    Layer.provideMerge(
       ServerSettings.ServerSettingsService.layerTest({
         mcpGatewayEnabled: options.enabled,
         mcpServers: options.removed
@@ -125,7 +126,9 @@ const harness = (options: {
               start: () =>
                 Effect.sync(() => {
                   calls.native.push("start");
-                  return { authorizationUrl: "https://agent.example/authorize" };
+                  return {
+                    authorizationUrl: options.immediate ? null : "https://agent.example/authorize",
+                  };
                 }),
               complete: () => Effect.sync(() => void calls.native.push("complete")),
               ...(options.noReconnect
@@ -150,7 +153,7 @@ const harness = (options: {
       }),
     ),
   );
-  return { calls, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
+  return { calls, layer, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
 };
 
 const callbackUrl = "http://127.0.0.1:4000/callback?code=c";
@@ -297,7 +300,7 @@ const toolsHarness = (
             : Effect.sync(() => void signedIn.delete(grantOf(server))),
       }),
     ),
-    Layer.provide(
+    Layer.provideMerge(
       ServerSettings.ServerSettingsService.layerTest({
         mcpGatewayEnabled: enabled,
         ...(options.projectSettingsOverrides === undefined
@@ -362,7 +365,7 @@ const toolsHarness = (
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
   );
-  return { calls, signedIn, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
+  return { calls, signedIn, layer, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
 };
 
 it.effect(
@@ -398,6 +401,52 @@ it.effect(
       });
       for (const secret of ["header-secret", "client-secret", "env-secret", "X-Api-Key"]) {
         assert.notInclude(JSON.stringify(listed), secret);
+      }
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-51141-mcp-restore] only a completed sign-in restores that server's notices",
+  () =>
+    Effect.gen(function* () {
+      for (const owner of ["agent", "immediate", "gateway", "tools", "refused"]) {
+        const { layer } =
+          owner === "tools"
+            ? toolsHarness(true)
+            : harness({
+                enabled: owner === "gateway" || owner === "refused",
+                immediate: owner === "immediate",
+                untrusted: owner === "refused",
+              });
+        yield* Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const service = yield* McpSignIn.McpSignIn;
+          const names = settings.getSettings.pipe(
+            Effect.map((current) => current.dismissedMcpSignIns),
+          );
+          for (const server of ["logs", "other.logs"]) {
+            yield* settings.updateSettings({
+              setMcpSignInNoticeDismissed: { server, dismissed: true },
+            });
+          }
+          if (owner === "refused") {
+            yield* Effect.flip(service.start(input));
+            assert.deepStrictEqual(yield* names, ["logs", "other.logs"]);
+            return;
+          }
+          if (owner === "tools") {
+            yield* service.gatewaySignInStart(input);
+            assert.deepStrictEqual(yield* names, ["logs", "other.logs"]);
+            yield* service.gatewaySignInComplete({ ...input, callbackUrl });
+          } else {
+            const started = yield* service.start(input);
+            if (started.authorizationUrl !== null) {
+              assert.deepStrictEqual(yield* names, ["logs", "other.logs"]);
+              yield* service.complete({ ...input, callbackUrl });
+            }
+          }
+          assert.deepStrictEqual(yield* names, ["other.logs"]);
+        }).pipe(Effect.provide(layer));
       }
     }),
 );

@@ -218,6 +218,15 @@ describe("CDP relay extra sessions", () => {
     // Other events still reach a session while its frame is unacknowledged.
     relay.event("Page.loadEventFired", { timestamp: 1 }, undefined);
     expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
+    frame(103);
+    relay.event("Page.frameResized", {}, undefined);
+    expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
+    ack(extra, 102);
+    await settle();
+    expect(delivered()).toEqual([]);
+    frame(104);
+    expect(delivered()).toEqual([[extra, 104]]);
+    expect(nativeAcks.slice(-2)).toEqual([103, 104]);
   });
 });
 
@@ -385,5 +394,67 @@ describe("CDP relay reconnects", () => {
     ];
     expect(await connect()).toEqual(expected);
     expect(await connect()).toEqual(expected);
+  });
+  it("[control:sync-fix-53270] sends a binding's calls only to the page sessions that added it", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const send = vi.fn(async () => ({}));
+    const relay = makeRelay(makeTarget(send), (raw) => written.push(JSON.parse(raw)));
+    relay.receive(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: {} }));
+    relay.receive(
+      JSON.stringify({
+        id: 2,
+        method: "Target.attachToTarget",
+        params: { targetId: "GUEST-TARGET" },
+      }),
+    );
+    await settle();
+    const extra = written.find((m) => m["id"] === 2)?.["result"];
+    if (!Predicate.isObject(extra) || typeof extra["sessionId"] !== "string")
+      throw new Error("Missing page session");
+    const owner = extra["sessionId"];
+    const addBinding = (id: number, name: string, sessionId: string) =>
+      relay.receive(
+        JSON.stringify({ id, method: "Runtime.addBinding", params: { name }, sessionId }),
+      );
+    addBinding(3, "pageBinding", "cocode-preview-page");
+    addBinding(4, "extraBinding", owner);
+    await settle();
+    written.length = 0;
+
+    relay.event("Runtime.bindingCalled", { name: "extraBinding", payload: "" }, "");
+    relay.event("Runtime.bindingCalled", { name: "pageBinding", payload: "" }, "");
+    relay.event("Runtime.bindingCalled", { name: "unknown", payload: "" }, "");
+
+    expect(written).toEqual([
+      {
+        method: "Runtime.bindingCalled",
+        params: { name: "extraBinding", payload: "" },
+        sessionId: owner,
+      },
+      {
+        method: "Runtime.bindingCalled",
+        params: { name: "pageBinding", payload: "" },
+        sessionId: "cocode-preview-page",
+      },
+    ]);
+    relay.receive(
+      JSON.stringify({
+        id: 5,
+        method: "Runtime.removeBinding",
+        params: { name: "extraBinding" },
+        sessionId: owner,
+      }),
+    );
+    await settle();
+    written.length = 0;
+    relay.event("Runtime.bindingCalled", { name: "extraBinding", payload: "" }, "");
+    relay.event("Runtime.bindingCalled", { name: "extraBinding", payload: "" }, "child-frame");
+    expect(written).toEqual([
+      {
+        method: "Runtime.bindingCalled",
+        params: { name: "extraBinding", payload: "" },
+        sessionId: "child-frame",
+      },
+    ]);
   });
 });

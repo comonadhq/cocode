@@ -454,11 +454,14 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     );
     if (updateResult._tag === "Failure") {
       setLiveActivityStatus(isSignedIn ? "enabled" : "signed-out");
-      if (!reportPartialEnvironmentUpdate(squashAtomCommandFailure(updateResult))) {
-        reportAtomCommandResult(updateResult, {
-          label: "live activity disable",
-        });
-      }
+      if (isAtomCommandInterrupted(updateResult)) return;
+      const error = squashAtomCommandFailure(updateResult);
+      if (reportPartialEnvironmentUpdate(error)) return;
+      reportAtomCommandResult(updateResult, { label: "live activity disable" });
+      Dialog.alert(
+        Platform.OS === "android" ? "Ongoing activity unavailable" : "Live Activities unavailable",
+        error instanceof Error ? error.message : "Could not turn off agent activity updates.",
+      );
       return;
     }
     refreshManagedRelayEnvironments();
@@ -553,7 +556,9 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             }
             onValueChange={(enabled) => void handleLiveActivitiesChange(enabled)}
           />
-          {liveActivityStatus === "signed-out" && canClearLiveActivitiesPreference ? (
+          {canClearLiveActivitiesPreference &&
+          (liveActivityStatus === "signed-out" ||
+            (liveActivityStatus === "enabled" && !deviceRegistered)) ? (
             <SettingsRow
               icon="bolt.circle"
               label="Turn off Live Activity preference"

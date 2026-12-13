@@ -1,15 +1,21 @@
+import { WorkspaceMutationIdContext } from "../chat/ChatMarkdownMedia";
+import { InlineAudioPreview } from "./InlineAudioPreview";
+import recording from "~/assets/notification-input.mp3?url";
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import JSZip from "jszip";
-import { StrictMode, type ReactNode } from "react";
+import { createContext, StrictMode, use, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import appCss from "~/index.css?inline";
 import { isMacPlatform } from "~/lib/utils";
 import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/workspaceFocus";
+
+const RefreshPending = createContext(false);
 
 const state = vi.hoisted(() => ({
   file: null as ProjectReadFileResult | null,
@@ -18,7 +24,10 @@ const state = vi.hoisted(() => ({
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   assetUrlForRevision: null as
-    | ((revision: string | null | undefined) => import("~/assets/assetUrls").AssetUrlState)
+    | ((
+        revision: string | null | undefined,
+        waiting: boolean,
+      ) => import("~/assets/assetUrls").AssetUrlState)
     | null,
   assetResources: [] as Array<import("@cocode/contracts").AssetResource>,
   mintUrl: vi.fn<() => Promise<string | null>>(),
@@ -76,8 +85,11 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
     resource: import("@cocode/contracts").AssetResource | null,
     revision?: string | null,
   ) => {
+    const waiting = use(RefreshPending);
     if (resource) state.assetResources.push(resource);
-    return state.assetUrlForRevision ? state.assetUrlForRevision(revision) : state.assetUrl;
+    return state.assetUrlForRevision
+      ? state.assetUrlForRevision(revision, waiting)
+      : state.assetUrl;
   },
 }));
 vi.mock(import("~/browser/previewRuntime"), async (original) => ({
@@ -476,7 +488,7 @@ describe("source file scroll", () => {
       expectedIncludedLine: 290,
     },
   ])(
-    "$label",
+    "[control:sync-fix-51308] $label",
     async ({
       label,
       startLine,
@@ -563,15 +575,20 @@ describe("source file scroll", () => {
       await mouse("mousePressed", startX, startRect.top + 5);
       await anchored;
       await mouse("mouseMoved", startRect.left + 80, nearEdgeY);
-      await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
-      await vi.waitFor(() => {
-        const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
-        if (direction === "down") {
-          expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
-        } else {
-          expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
-        }
-      });
+      const firstMounted = () => Number(rows()[0]?.getAttribute("data-line"));
+      const rowsPerMove = 20;
+      const step = rowsPerMove * startRect.height * (direction === "down" ? 1 : -1);
+      for (let offset = 0; offset < lines.length; offset += rowsPerMove) {
+        scroller.scrollTop += step;
+        await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
+        const first = firstMounted();
+        if (direction === "down" ? first >= targetFirstMounted : first <= targetFirstMounted) break;
+      }
+      if (direction === "down") {
+        expect(firstMounted()).toBeGreaterThanOrEqual(targetFirstMounted);
+      } else {
+        expect(firstMounted()).toBeLessThanOrEqual(targetFirstMounted);
+      }
       await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
 
       const overlayRanges = shadowRoot()!.querySelectorAll("[data-selection-range]");
@@ -593,6 +610,50 @@ describe("source file scroll", () => {
       expect(copied).toContain(`line ${expectedIncludedLine} markdown content`);
     },
   );
+});
+
+it("[control:sync-fix-52406] keeps inline audio across URL renewals and reloads replaced recordings at the same URL", async () => {
+  using _settings = setup();
+  const preview = (mutation: string) => (
+    <WorkspaceMutationIdContext value={mutation}>
+      <InlineAudioPreview
+        name="sound.mp3"
+        environmentId={environmentId}
+        resource={{
+          _tag: "media-file",
+          threadId: threadRef.threadId,
+          path: "/repo/sound.mp3",
+        }}
+      />
+    </WorkspaceMutationIdContext>
+  );
+  const grants = new Map<string | null | undefined, typeof state.assetUrl>();
+  state.assetUrlForRevision = (revision) => {
+    const grant = grants.get(revision) ?? state.assetUrl;
+    grants.set(revision, grant);
+    return grant;
+  };
+  const mint = (id: number, fileRevision: string) => {
+    state.assetUrl = {
+      _tag: "Success",
+      url: `${recording}?mint=${id}`,
+      expiresAt: 0,
+      fileRevision,
+    };
+  };
+  mint(1, "original");
+  await using screen = await render(preview("first"));
+  await expect.element(screen.getByRole("button", { name: "Play sound.mp3" })).toBeEnabled();
+  const original = requirePresent(screen.container.querySelector("audio"));
+  mint(2, "original");
+  await screen.rerender(preview("second"));
+  expect(screen.container.querySelector("audio")).toBe(original);
+  expect(new URL(original.src).searchParams.get("mint")).toBe("1");
+  mint(1, "replacement");
+  await screen.rerender(preview("third"));
+  const reloaded = requirePresent(screen.container.querySelector("audio"));
+  expect(reloaded).not.toBe(original);
+  expect(new URL(reloaded.src).searchParams.get("file-revision")).toBe("replacement");
 });
 
 describe("rendered Markdown task saves", () => {
@@ -779,8 +840,7 @@ describe("workspace large file preview refresh", () => {
       byteLength: 1_200_000,
       truncated: true,
     };
-    let waitingForRefresh = false;
-    state.assetUrlForRevision = (revision) => {
+    state.assetUrlForRevision = (revision, waitingForRefresh) => {
       const refreshed = (revision ?? null) !== workspaceMutationId;
       if (refreshed && waitingForRefresh) {
         return {
@@ -808,13 +868,17 @@ describe("workspace large file preview refresh", () => {
       return Promise.resolve(new Response("", { status: 404 }));
     });
 
-    await using screen = await render(filePreview("large.md", workspaceMutationId));
+    const preview = (waiting: boolean) => (
+      <RefreshPending value={waiting}>
+        {filePreview("large.md", workspaceMutationId)}
+      </RefreshPending>
+    );
+    await using screen = await render(preview(true));
     await expect.element(screen.getByText("Initial large body.")).toBeVisible();
 
-    waitingForRefresh = true;
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
-    waitingForRefresh = false;
-    await screen.rerender(filePreview("large.md", workspaceMutationId));
+    await expect.element(screen.getByRole("status", { name: "Loading file" })).toBeVisible();
+    await screen.rerender(preview(false));
 
     await expect.element(screen.getByText("Updated large body.")).toBeVisible();
   });
@@ -928,6 +992,55 @@ describe("table preview select all", () => {
   });
 });
 
+describe("rendered Markdown fragment links", () => {
+  const sections = Array.from(
+    { length: 40 },
+    (_, index) => `## Part ${index}\n\n${"Words. ".repeat(80)}`,
+  );
+  it("[control:sync-fix-52819] scrolls to a heading in a piece the list has not mounted yet", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = `[Jump](#bottom-section)\n\n${sections.join("\n\n")}\n\n## Bottom Section\n`;
+    await using screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "long.md")}
+      </div>,
+    );
+    const link = screen.getByRole("link", { name: "Jump" });
+    await expect.element(link).toBeVisible();
+    expect(document.getElementById("user-content-bottom-section")).toBeNull();
+    await userEvent.click(link);
+    await expect.element(screen.getByRole("heading", { name: "Bottom Section" })).toBeInViewport();
+  });
+
+  it("[control:sync-fix-52927] resolves a repeated heading across distant pieces in both directions", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = `## Setup\n\n[Second](#setup-1)\n\n${sections.join("\n\n")}\n\n## Setup\n\n[First](#setup)\n`;
+    await using screen = await render(sized(markdownPreview(false, contents, "repeated.md")));
+    const second = screen.getByRole("link", { name: "Second" });
+    const first = screen.getByRole("link", { name: "First" });
+    await expect.element(second).toBeInViewport();
+    await userEvent.click(second);
+    await expect.element(first).toBeInViewport();
+    await userEvent.click(first);
+    await expect.element(second).toBeInViewport();
+  });
+
+  it("[control:sync-fix-53186] reserves an explicit id in a later piece before assigning heading ids", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = `[Jump](#bottom-section)\n\n## Setup\n\n${sections.join("\n\n")}\n\n## Bottom Section\n\n<a id="setup">Explicit</a> [Back](#setup-1)\n`;
+    await using screen = await render(sized(markdownPreview(false, contents, "explicit.md")));
+    const link = screen.getByRole("link", { name: "Jump" });
+    await expect.element(link).toBeInViewport();
+    await userEvent.click(link);
+    await expect.element(screen.getByRole("heading", { name: "Bottom Section" })).toBeInViewport();
+    await userEvent.click(screen.getByRole("link", { name: "Back" }));
+    await expect.element(screen.getByRole("heading", { name: "Setup" })).toBeInViewport();
+  });
+});
+
 describe("rendered Markdown relative images", () => {
   it.each([
     ["2026-11-23T14:05/README.md", "/workspace/2026-11-23T14:05/diagram.png"],
@@ -958,3 +1071,190 @@ function sized(children: ReactNode) {
     </div>
   );
 }
+
+describe("source file quotes", () => {
+  async function openSelection() {
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await using resources = new AsyncDisposableStack();
+    resources.use(setup());
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    resources.defer(() => style.remove());
+    const thread = { environmentId, threadId: ThreadId.make("quote-selection") };
+    resources.defer(() => useComposerDraftStore.getState().clearComposerContent(thread));
+    const preview = (contents: string) => {
+      state.file = {
+        relativePath: "src/sample.ts",
+        contents,
+        byteLength: contents.length,
+        truncated: false,
+      };
+      return (
+        <div className="flex h-[500px] w-[800px] flex-col">
+          {filePreview("src/sample.ts", null, null, thread)}
+        </div>
+      );
+    };
+    const screen = resources.use(
+      await render(
+        preview("const alpha = 1;\nconst beta = 2;\nconst gamma = 3;\nconst delta = 4;"),
+      ),
+    );
+    const select = async (keys: string) => {
+      const root = await vi.waitFor(() => {
+        const shadow = requirePresent(
+          screen.container.querySelector("diffs-container")?.shadowRoot,
+        );
+        expect(shadow.querySelector('[data-content][contenteditable="true"]')).not.toBeNull();
+        return shadow;
+      });
+      const anchored = new Promise<Event>((resolve) => {
+        document.addEventListener("selectionchange", resolve, { once: true });
+      });
+      await userEvent.click(requirePresent(root.querySelector<HTMLElement>('[data-line="1"]')));
+      await anchored;
+      await vi.waitFor(() => {
+        expect(deepActiveElement()?.matches("[data-content]")).toBe(true);
+        expect(root.querySelector("[data-caret]")).not.toBeNull();
+      });
+      await userEvent.keyboard(keys);
+      await vi.waitFor(() => expect(root.querySelector("[data-selection-range]")).not.toBeNull());
+      return vi.waitFor(() =>
+        requirePresent(document.querySelector("[data-file-selection-toolbar]")),
+      );
+    };
+    const mounted = resources.move();
+    return {
+      screen,
+      select,
+      reload: () => screen.rerender(preview("const one = 10;\nconst two = 20;\n")),
+      comments: () =>
+        useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments ?? [],
+      [Symbol.asyncDispose]: () => mounted.disposeAsync(),
+    };
+  }
+
+  it("[control:sync-quote-editor] [control:sync-quote-keyboard] adds the exact lines to the draft from the toolbar and the comment form", async () => {
+    await using file = await openSelection();
+    const toolbar = await file.select("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
+    document.dispatchEvent(new Event("selectionchange"));
+    const root = requirePresent(file.screen.container.querySelector("diffs-container")?.shadowRoot);
+    expect(root.querySelector("[data-selection-range]")).not.toBeNull();
+    await userEvent.click(
+      requirePresent(
+        toolbar.querySelector<HTMLButtonElement>(
+          'button[aria-label="Quote selection in composer"]',
+        ),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(file.comments()).toHaveLength(1);
+      expect(file.comments()[0]).toMatchObject({
+        filePath: "src/sample.ts",
+        sectionId: "file:src/sample.ts",
+        sectionTitle: "File excerpt",
+        rangeLabel: "L1 to L3",
+        text: "",
+        fenceLanguage: "ts",
+        diff: "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;",
+      });
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull();
+    });
+    const next = await file.select("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+    await userEvent.click(
+      requirePresent(
+        next.querySelector<HTMLButtonElement>('button[aria-label="Comment on selection"]'),
+      ),
+    );
+    const quote = await vi.waitFor(() =>
+      requirePresent(
+        Array.from(
+          file.screen.container.querySelectorAll("[data-diff-comment-annotation] button"),
+        ).find((candidate) => candidate.textContent?.trim() === "Quote"),
+      ),
+    );
+    await userEvent.click(quote);
+    await vi.waitFor(() => {
+      expect(file.comments()).toHaveLength(2);
+      expect(file.comments()[1]).toMatchObject({
+        rangeLabel: "L1 to L2",
+        sectionTitle: "File excerpt",
+        text: "",
+      });
+      expect(file.screen.container.querySelector("[data-diff-comment-annotation]")).toBeNull();
+    });
+  });
+
+  it("[control:sync-quote-dismissal] dismisses the selection on Escape and on file reload without changing the draft", async () => {
+    await using file = await openSelection();
+    const keys = "{Shift>}{ArrowDown}{ArrowRight}{/Shift}";
+    await file.select(keys);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+    );
+    await file.select(keys);
+    await file.reload();
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+    );
+    expect(file.comments()).toEqual([]);
+  });
+});
+
+it("[control:sync-fix-49907] [control:sync-fix-50102] keeps a draft on a CR line and lets the user comment again when its line is removed", async () => {
+  using _settings = setup();
+  await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+  const file = (contents: string) => {
+    state.file = {
+      relativePath: "server.ts",
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+    };
+    return filePreview("server.ts");
+  };
+  const lineNumber = (line: number) =>
+    screen.container
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector<HTMLElement>(`[data-column-number="${line}"]`);
+  await using screen = await render(file("const a = 1;\nconst b = 2;\nconst c = 3;\n"));
+  await vi.waitFor(() => expect(lineNumber(3)).toBeTruthy());
+  await userEvent.click(requirePresent(lineNumber(3)));
+  await screen.getByRole("textbox", { name: "Comment on lines L3" }).fill("Unsent note");
+
+  await screen.rerender(file("const a = 1;\rconst b = 2;\rconst c = 4;"));
+  await expect
+    .element(screen.getByRole("textbox", { name: "Comment on lines L3" }))
+    .toHaveValue("Unsent note");
+  await screen.rerender(file("const a = 1;\n"));
+  await vi.waitFor(() => expect(lineNumber(3)).toBeNull());
+  await userEvent.click(requirePresent(lineNumber(1)));
+  await expect
+    .element(screen.getByRole("textbox", { name: "Comment on lines L1" }))
+    .toBeInTheDocument();
+});
+
+describe("workspace image previews", () => {
+  it("[control:sync-fix-54097] keeps an unchanged image loaded across commands and reloads it on refresh", async () => {
+    using _settings = setup();
+    localStorage.setItem("cocode.fileExplorerOpen", "true");
+    state.assetUrl = {
+      _tag: "Success",
+      url: "/favicon-16x16.png",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      fileRevision: "revision-1",
+    };
+    const image = () => screen.container.querySelector("img[src^='/favicon-16x16.png']");
+    await using screen = await render(filePreview("diagram.png", "mutation-1"));
+    await vi.waitFor(() => expect(image()).not.toBeNull());
+    const loaded = image();
+
+    await screen.rerender(filePreview("diagram.png", "mutation-2"));
+    expect(image(), "an unchanged image was remounted").toBe(loaded);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
+    await vi.waitFor(() => expect(requirePresent(image())).not.toBe(loaded));
+  });
+});

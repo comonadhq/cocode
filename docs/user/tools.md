@@ -13,6 +13,11 @@ into CoCode's list, so every agent gets it. `${NAME}` references come along; key
 written into the agent's config don't, so the form asks for them again. CoCode never changes those
 files. A server that signs in with OAuth needs signing in again in CoCode.
 
+If an agent's own server asks you to sign in, select **Turn off** to skip that server.
+The change applies to new Claude and Codex sessions in CoCode across all projects on that
+environment. To restore the server, select **Turn on** under **Settings → Tools → Found in your agents**.
+On iOS, open the environment in **Settings → Environments** and use **Tools**.
+
 If the file isn't valid JSON or holds a value CoCode can't read, CoCode runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 

@@ -25,10 +25,10 @@ import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import { Command } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { cli } from "../binCli.ts";
+import { cli, layerCliRuntime } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -48,7 +48,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 const runCli = (args: ReadonlyArray<string>) =>
   Command.runWith(cli, { version: "0.0.0" })(args).pipe(Effect.provide(layerCliRuntime));
 
@@ -117,7 +116,7 @@ const readProjects = (baseDir: string) =>
   withProjectService(baseDir, (projects) => projects.snapshot);
 
 it.effect(
-  "adds, renames, and removes projects, and tracks folders on add, through the V2 project CLI domain",
+  "[control:sync-fix-52663] adds, renames and removes projects with complete tracked folder names",
   () =>
     Effect.gen(function* () {
       const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-v2-project-cli-"));
@@ -201,7 +200,11 @@ it.effect(
       const straddling = NodePath.join(named, `${"a".repeat(127)}🚀`);
       const fitting = NodePath.join(named, `${"b".repeat(126)}🚀`);
       const padded = NodePath.join(named, `${" ".repeat(127)}🚀`);
-      for (const folder of [straddling, fitting, padded]) NodeFS.mkdirSync(folder);
+      const joined = NodePath.join(named, `${"c".repeat(126)}👩‍💻`);
+      const flag = NodePath.join(named, `${"d".repeat(126)}🇧🇪`);
+      const accented = NodePath.join(named, `${"e".repeat(127)}q\u0301`);
+      for (const folder of [straddling, fitting, padded, joined, flag, accented])
+        NodeFS.mkdirSync(folder);
       yield* runCli([
         "project",
         "add",
@@ -216,6 +219,12 @@ it.effect(
         fitting,
         "--track",
         padded,
+        "--track",
+        joined,
+        "--track",
+        flag,
+        "--track",
+        accented,
         "--base-dir",
         baseDir,
       ]).pipe(Effect.provideService(HostProcess.HomeDirectory, NodeOS.tmpdir()));
@@ -226,8 +235,44 @@ it.effect(
         { path: straddling, name: "a".repeat(127) },
         { path: fitting, name: `${"b".repeat(126)}🚀` },
         { path: padded, name: "🚀" },
+        { path: joined, name: "c".repeat(126) },
+        { path: flag, name: "d".repeat(126) },
+        { path: accented, name: "e".repeat(127) },
       ]);
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("[control:sync-fix-49889] distinguishes projects linked to the same folder", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-project-links-" });
+    const root = yield* fs.realPath(tmp);
+    const baseDir = NodePath.join(root, "state");
+    const realRoot = NodePath.join(root, "workspace");
+    const linkRoot = NodePath.join(root, "one");
+    const otherLinkRoot = NodePath.join(root, "two");
+    yield* fs.makeDirectory(realRoot);
+    NodeFS.symlinkSync(realRoot, linkRoot, "junction");
+    NodeFS.symlinkSync(realRoot, otherLinkRoot, "junction");
+
+    yield* runCli(["project", "add", linkRoot, "--base-dir", baseDir]);
+    yield* runCli(["project", "add", otherLinkRoot, "--base-dir", baseDir]);
+    const ambiguous = yield* runCli(["project", "remove", realRoot, "--base-dir", baseDir]).pipe(
+      Effect.match({
+        onFailure: (error) => error,
+        onSuccess: () => assert.fail("Two links to one folder must not pick a project."),
+      }),
+    );
+    assert.include(ambiguous.message, "matches several projects");
+    assert.equal((yield* readProjects(baseDir)).projects.length, 2);
+    yield* runCli(["project", "remove", otherLinkRoot, "--base-dir", baseDir]);
+
+    yield* runCli(["project", "rename", realRoot, "Beta", "--base-dir", baseDir]);
+    assert.equal((yield* readProjects(baseDir)).projects[0]?.title, "Beta");
+
+    yield* runCli(["project", "remove", realRoot, "--base-dir", baseDir]);
+    assert.deepEqual((yield* readProjects(baseDir)).projects, []);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("does not send a token to whatever took over a dead server's port", () =>
@@ -258,6 +303,93 @@ it.effect("does not send a token to whatever took over a dead server's port", ()
     assert.equal(requests, 0);
     assert.equal((yield* readProjects(baseDir)).projects[0]?.workspaceRoot, workspaceRoot);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-cli-client] reads and changes live projects through the configured CLI client",
+  () =>
+    Effect.gen(function* () {
+      const { baseDir, project } = yield* makeProjectLookupFixture();
+      const snapshot = yield* readProjects(baseDir);
+      yield* persistServerRuntimeState({
+        path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const requests: string[] = [];
+      const client = HttpClient.make((request) => {
+        requests.push(request.method + " " + new URL(request.url).pathname);
+        const response =
+          request.method === "GET"
+            ? Response.json(snapshot)
+            : Response.json(
+                {
+                  _tag: "EnvironmentRequestInvalidError",
+                  code: "invalid_request",
+                  reason: "project_not_empty",
+                  traceId: "test",
+                },
+                { status: 400 },
+              );
+        return Effect.succeed(HttpClientResponse.fromWeb(request, response));
+      });
+      const error = yield* Command.runWith(cli, { version: "0.0.0" })([
+        "project",
+        "remove",
+        project.id,
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          async () => new Response(null, { status: 503 }),
+        ),
+        Effect.provide(NetService.layer),
+        Effect.flip,
+      );
+      assert.deepEqual(requests, ["GET /api/projects", "POST /api/projects/mutate"]);
+      assert.include(error.message, "--force");
+      assert.deepEqual((yield* readProjects(baseDir)).projects, snapshot.projects);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "[control:sync-fix-52206] explains how to remove a nonempty project on a live server",
+  () =>
+    Effect.gen(function* () {
+      const { baseDir, project } = yield* makeProjectLookupFixture();
+      const snapshot = yield* readProjects(baseDir);
+      yield* persistServerRuntimeState({
+        path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const fetch: typeof globalThis.fetch = async (_input, init) =>
+        init?.method === "POST"
+          ? Response.json(
+              {
+                _tag: "EnvironmentRequestInvalidError",
+                code: "invalid_request",
+                reason: "project_not_empty",
+                traceId: "trace-project-not-empty",
+              },
+              { status: 400 },
+            )
+          : Response.json(snapshot);
+
+      const error = yield* runCli(["project", "remove", project.id, "--base-dir", baseDir]).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.flip,
+      );
+
+      assert.include(error.message, "not empty");
+      assert.include(error.message, "--force");
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 const makeProjectLookupFixture = Effect.fn("ProjectCliTest.makeProjectLookupFixture")(function* () {
@@ -446,6 +578,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         );
 
         assert.include(error.message, "not empty");
+        assert.include(error.message, "--force");
         assert.deepEqual(
           (yield* readProjects(baseDir)).projects.map((entry) => entry.id),
           [project.id],

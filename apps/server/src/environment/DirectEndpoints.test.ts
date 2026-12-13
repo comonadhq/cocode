@@ -1,3 +1,4 @@
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId } from "@cocode/contracts";
@@ -15,7 +16,16 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+let mockedNetworkInterfaces: (() => ReturnType<typeof NodeOS.networkInterfaces>) | undefined;
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeOS>();
+  return {
+    ...actual,
+    networkInterfaces: () => mockedNetworkInterfaces?.() ?? actual.networkInterfaces(),
+  };
+});
 
 import * as ServerConfig from "../config.ts";
 import * as DirectEndpoints from "./DirectEndpoints.ts";
@@ -94,12 +104,12 @@ const vpnInterface = (address: string) => [
   },
 ];
 
-const virtualInterface = (address: string) => [
+const virtualInterface = (address: string, mac = "02:42:ac:11:00:01") => [
   {
     address,
     netmask: "255.255.0.0",
     family: "IPv4" as const,
-    mac: "02:42:ac:11:00:01",
+    mac,
     internal: false,
     cidr: `${address}/16`,
   },
@@ -115,16 +125,29 @@ describe("resolveBoundEndpoints", () => {
     ]);
   });
 
+  it("[control:sync-fix-50174] omits Kubernetes services and Calico tunnels from direct endpoints", () => {
+    const interfaces = {
+      ...INTERFACES,
+      "kube-ipvs0": [...virtualInterface("10.233.0.1"), ...virtualInterface("10.233.0.3")],
+      tunl0: virtualInterface("10.234.5.1"),
+    };
+    expect(resolveBoundEndpoints({ ...bound, interfaces })).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+    ]);
+  });
+
   it("skips container and VM networks, which only this machine reaches", () => {
     const interfaces = {
       ...INTERFACES,
       docker0: virtualInterface("172.17.0.1"),
-      "br-3f2a1b": virtualInterface("172.18.0.1"),
+      "br-3f2a1b4c5d6e": virtualInterface("172.18.0.1"),
       virbr0: virtualInterface("192.168.122.1"),
       "ve-cocode": virtualInterface("172.20.0.1"),
       "vEthernet (WSL)": virtualInterface("172.24.0.1"),
       bridge100: virtualInterface("192.168.64.1"),
       vmbr0: virtualInterface("192.168.1.20"),
+      "br-lan": virtualInterface("192.168.10.20"),
       fhciowner: virtualInterface("10.221.0.1"),
     };
     expect(
@@ -137,6 +160,7 @@ describe("resolveBoundEndpoints", () => {
       { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
       { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
       { kind: "lan", httpBaseUrl: "http://192.168.1.20:3773/" },
+      { kind: "lan", httpBaseUrl: "http://192.168.10.20:3773/" },
     ]);
   });
 
@@ -368,5 +392,106 @@ describe("DirectEndpoints Tailscale Serve", () => {
     Effect.gen(function* () {
       expect(yield* resolveWithServe(502)).toEqual([]);
     }),
+  );
+
+  effectIt.effect(
+    "keeps the newer interface capture when an older async bridge check completes last",
+    () =>
+      Effect.gen(function* () {
+        const olderBridgeCheckStarted = yield* Deferred.make<void>();
+        const finishOlderBridgeCheck = yield* Deferred.make<void>();
+        const olderResolveBridgeStarted = yield* Deferred.make<void>();
+        const finishOlderResolveBridge = yield* Deferred.make<void>();
+        const lanOnly: ReturnType<typeof NodeOS.networkInterfaces> = {
+          en0: INTERFACES.en0,
+        };
+        const lanPlusSecond: ReturnType<typeof NodeOS.networkInterfaces> = {
+          en0: INTERFACES.en0,
+          en2: virtualInterface("192.168.1.20", "aa:bb:cc:dd:ee:02"),
+        };
+        const lanPlusThird: ReturnType<typeof NodeOS.networkInterfaces> = {
+          en0: INTERFACES.en0,
+          en3: virtualInterface("192.168.1.30", "aa:bb:cc:dd:ee:03"),
+        };
+        let currentInterfaces = lanOnly;
+        let en0Checks = 0;
+
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            mockedNetworkInterfaces = () => currentInterfaces;
+          }),
+          () =>
+            Effect.sync(() => {
+              mockedNetworkInterfaces = undefined;
+            }),
+        );
+
+        const service = yield* DirectEndpoints.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layerServeConfig("0.0.0.0"),
+              Layer.succeed(HostProcess.Platform, "linux"),
+              Layer.succeed(
+                FileSystem.FileSystem,
+                FileSystem.makeNoop({
+                  exists: (path) => {
+                    if (path === "/sys/class/net/en0/bridge") {
+                      en0Checks += 1;
+                      if (en0Checks === 1) {
+                        return Deferred.succeed(olderBridgeCheckStarted, undefined).pipe(
+                          Effect.andThen(Deferred.await(finishOlderBridgeCheck)),
+                          Effect.as(false),
+                        );
+                      }
+                      if (en0Checks === 3) {
+                        return Deferred.succeed(olderResolveBridgeStarted, undefined).pipe(
+                          Effect.andThen(Deferred.await(finishOlderResolveBridge)),
+                          Effect.as(false),
+                        );
+                      }
+                    }
+                    return Effect.succeed(false);
+                  },
+                }),
+              ),
+              layerTailscaleUp,
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) => Effect.succeed(serveProbeResponse(request, 200))),
+              ),
+            ),
+          ),
+        );
+
+        const expectedSecond = [
+          { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+          { kind: "lan", httpBaseUrl: "http://192.168.1.20:3773/" },
+          { kind: "tailnet", httpBaseUrl: "https://bb-1.tail1234.ts.net/" },
+        ];
+        const expectedThird = [
+          { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+          { kind: "lan", httpBaseUrl: "http://192.168.1.30:3773/" },
+          { kind: "tailnet", httpBaseUrl: "https://bb-1.tail1234.ts.net/" },
+        ];
+
+        const olderAvailable = yield* Effect.forkScoped(service.resolveAvailable());
+        yield* Deferred.await(olderBridgeCheckStarted);
+
+        currentInterfaces = lanPlusSecond;
+        const newerResolved = yield* service.resolve();
+        expect(newerResolved).toEqual(expectedSecond);
+
+        yield* Deferred.succeed(finishOlderBridgeCheck, undefined);
+        expect(yield* Fiber.join(olderAvailable)).toEqual(expectedSecond);
+
+        const olderResolve = yield* Effect.forkScoped(service.resolve());
+        yield* Deferred.await(olderResolveBridgeStarted);
+
+        currentInterfaces = lanPlusThird;
+        expect(yield* service.resolveAvailable()).toEqual(expectedThird);
+
+        yield* Deferred.succeed(finishOlderResolveBridge, undefined);
+        expect(yield* Fiber.join(olderResolve)).toEqual(expectedThird);
+      }),
   );
 });

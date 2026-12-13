@@ -627,7 +627,7 @@ export const make = Effect.gen(function* () {
           accessToken: access.access_token,
           expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
         });
-        yield* credentials.put(connection.connectionId, renewed);
+        yield* credentials.put(connection.connectionId, renewed, current.accessToken);
         return renewed;
       }),
     );
@@ -669,7 +669,13 @@ export const make = Effect.gen(function* () {
       let credential = yield* directDpopToken(connection);
       let socket = yield* openSocket(credential);
       // A token the host refuses before its expiry, such as after a clock jump, renews once.
-      if (Result.isFailure(socket) && socket.failure._tag === "EnvironmentAuthInvalidError") {
+      if (
+        Result.isFailure(socket) &&
+        socket.failure._tag === "EnvironmentAuthInvalidError" &&
+        socket.failure.reason === "invalid_credential" &&
+        socket.failure.credentialFailureReason !== "session_revoked" &&
+        socket.failure.dpopFailureReason === undefined
+      ) {
         credential = yield* directDpopToken(connection, credential.accessToken);
         socket = yield* openSocket(credential);
       }
@@ -721,7 +727,16 @@ export const make = Effect.gen(function* () {
       socketUrl: string,
       descriptor: ExecutionEnvironmentDescriptor,
     ) => ({ ...httpAuthorization(token, endpoint?.httpBaseUrl), socketUrl, descriptor });
-    const openSocket = Effect.fnUntraced(function* (issued: IssuedDpopToken, timeoutMs?: number) {
+    type SocketResult = Result.Result<
+      ReturnType<typeof authorized>,
+      | RemoteEnvironmentAuthError
+      | ConnectionAttemptError
+      | { readonly _tag: "RelayDescriptorMismatch"; readonly error: ConnectionBlockedError }
+    >;
+    const openSocket = Effect.fnUntraced(function* (
+      issued: IssuedDpopToken,
+      timeoutMs?: number,
+    ): Effect.fn.Return<SocketResult, ConnectionAttemptError> {
       const socket = createDpopSocketUrl(issued.token, timeoutMs, endpoint).pipe(Effect.result);
       const known = directDescriptor ?? issued.descriptor;
       if (known !== undefined) {
@@ -736,7 +751,17 @@ export const make = Effect.gen(function* () {
         yield* Fiber.interrupt(reading);
         return Result.fail(opened.failure);
       }
-      return Result.succeed(authorized(issued.token, opened.success, yield* Fiber.join(reading)));
+      const descriptor = yield* Fiber.join(reading);
+      if (descriptor.environmentId !== input.expectedEnvironmentId) {
+        return Result.fail({
+          _tag: "RelayDescriptorMismatch",
+          error: environmentMismatchError({
+            expected: input.expectedEnvironmentId,
+            actual: descriptor.environmentId,
+          }),
+        });
+      }
+      return Result.succeed(authorized(issued.token, opened.success, descriptor));
     });
     let selected = yield* getDpopToken(input);
     if (selected.fromCache) {
@@ -750,7 +775,11 @@ export const make = Effect.gen(function* () {
       }
       // An unreachable direct address says nothing about the token, so keep
       // it for the CoCode Connect route rather than forcing a relay round trip.
-      if (endpoint !== undefined && cachedSocket.failure._tag !== "EnvironmentAuthInvalidError") {
+      if (
+        endpoint !== undefined &&
+        cachedSocket.failure._tag !== "EnvironmentAuthInvalidError" &&
+        cachedSocket.failure._tag !== "RelayDescriptorMismatch"
+      ) {
         return yield* mapDpopSocketError(cachedSocket.failure);
       }
       yield* assertSession(selected.identity);
@@ -766,6 +795,7 @@ export const make = Effect.gen(function* () {
           removeRejectedToken(input.expectedEnvironmentId, selected.token.accessToken),
         );
       }
+      if (socket.failure._tag === "RelayDescriptorMismatch") return yield* socket.failure.error;
       return yield* mapDpopSocketError(socket.failure);
     }
     yield* assertSession(selected.identity);

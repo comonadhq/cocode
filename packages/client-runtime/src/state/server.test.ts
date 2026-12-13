@@ -1,7 +1,13 @@
+import * as Context from "effect/Context";
+import { vi } from "vite-plus/test";
+import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 import {
   EnvironmentId,
+  DEFAULT_SERVER_SETTINGS,
   ServerSelfUpdateError,
   ProviderInstanceId,
+  UsageDay,
+  type UsageSummary,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -13,6 +19,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -43,6 +50,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   createServerEnvironmentAtoms,
+  mcpSignInNoticeChange,
   type FetchedMachineCatalog,
   makeEnvironmentServerWelcomeState,
   makeEnvironmentServerConfigState,
@@ -53,6 +61,9 @@ import {
   nudgeReconnectDuringUpdateRestart,
   resolveServerConfigValue,
   resolveServerWelcomeState,
+  diagnosticsHistorySinceTimestamp,
+  hydrateUsageSummary,
+  mergeIncrementalDiagnosticsBuckets,
   resolveServerUpdateProgressResult,
   serverUpdateStateAtom,
   validateServerUpdateReadyEvent,
@@ -70,6 +81,51 @@ const CONFIG = {
   settings: {},
   environment: { capabilities: { environmentThemes: true } },
 } as unknown as ServerConfig;
+
+it("[control:sync-fix-51141-mcp-client] preserves old hosts, server controls and managed notice policy", () => {
+  const config: ServerConfig = {
+    ...CONFIG,
+    environment: {
+      ...CONFIG.environment,
+      capabilities: {
+        ...CONFIG.environment.capabilities,
+        mcpSignInNotices: true,
+      },
+    },
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        logs: {
+          enabled: true,
+          transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+        },
+      },
+    },
+  };
+  expect(mcpSignInNoticeChange(CONFIG, "logs")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "cocode")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "cocode-direct")).toBeNull();
+  expect(mcpSignInNoticeChange(config, "agent")).toBeNull();
+  const change = mcpSignInNoticeChange(config, "logs");
+  expect(change?.input.patch).toEqual({
+    setMcpSignInNoticeDismissed: { server: "logs", dismissed: true },
+  });
+  expect(
+    mcpSignInNoticeChange(
+      { ...config, settings: { ...config.settings, dismissedMcpSignIns: ["logs"] } },
+      "logs",
+    )?.input.patch,
+  ).toEqual({ setMcpSignInNoticeDismissed: { server: "logs", dismissed: false } });
+  expect(
+    mcpSignInNoticeChange(
+      {
+        ...config,
+        managedPolicy: { organization: "Acme", lockedSettings: ["dismissedMcpSignIns"] },
+      },
+      "logs",
+    )?.lockedReason,
+  ).toBe("Managed by Acme.");
+});
 
 const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
   version: 1,
@@ -1177,3 +1233,274 @@ describe("launcher update resume", () => {
       }),
   );
 });
+
+const RpcTestClient = Context.Service<WsRpcProtocolClient>("ServerTests.Client");
+const serverReads = Effect.fn("ServerTests.serverReads")(function* () {
+  const calls = { lifecycle: 0, tools: 0, gateway: 0, icons: 0, resources: 0 };
+  const client = Object.assign(
+    yield* RpcTestClient.pipe(Effect.provide(Layer.mock(RpcTestClient)({}))),
+    {
+      [WS_METHODS.subscribeServerConfig]: () => Stream.never,
+      [WS_METHODS.subscribeServerLifecycle]: () => {
+        calls.lifecycle++;
+        return Stream.never;
+      },
+      [WS_METHODS.toolsList]: () =>
+        Effect.sync(() => {
+          calls.tools++;
+          return { tools: [], mcpServers: [] };
+        }),
+      [WS_METHODS.mcpGatewayServers]: () =>
+        Effect.sync(() => {
+          calls.gateway++;
+          return { enabled: true, servers: [] };
+        }),
+      [WS_METHODS.mcpServerIcons]: () =>
+        Effect.sync(() => {
+          calls.icons++;
+          return { icons: {} };
+        }),
+      [WS_METHODS.serverGetHostResources]: () =>
+        Effect.sync(() => ({
+          sampledAt: calls.resources++,
+          cpuUtilization: 0.25,
+          cpuCount: 8,
+          availableMemoryBytes: 8000,
+          totalMemoryBytes: 16000,
+        })),
+    },
+  );
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: TARGET,
+    state: yield* SubscriptionRef.make<typeof AVAILABLE_CONNECTION_STATE>({
+      ...AVAILABLE_CONNECTION_STATE,
+      phase: "connected",
+      desired: true,
+      network: "online",
+      generation: 1,
+    }),
+    session: yield* SubscriptionRef.make(Option.some(session(client))),
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  });
+  const runtime = Atom.runtime(
+    Layer.mergeAll(
+      Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+        entries: yield* SubscriptionRef.make<
+          EnvironmentRegistry.EnvironmentRegistry["Service"]["entries"]["value"]
+        >(new Map()),
+        networkStatus:
+          yield* SubscriptionRef.make<
+            EnvironmentRegistry.EnvironmentRegistry["Service"]["networkStatus"]["value"]
+          >("online"),
+
+        run: (_id, effect) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        followStream: (_id, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        runStream: (_id, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      }),
+      Layer.mock(Persistence.EnvironmentCacheStore)({ loadServerConfig: () => Effect.succeedNone }),
+      Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
+    ),
+  );
+  const config = { ...CONFIG, settings: DEFAULT_SERVER_SETTINGS };
+  const configAtom = Atom.make<ServerConfig | null>(config).pipe(Atom.keepAlive);
+  const atoms = createServerEnvironmentAtoms(runtime, { initialConfigValueAtom: () => configAtom });
+  const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (r) =>
+    Effect.sync(() => r.dispose()),
+  );
+  const target = { environmentId: TARGET.environmentId, input: {} };
+  return { atoms, calls, config, configAtom, registry, target };
+});
+it.effect(
+  "shares one lifecycle stream across application events and independent gateway reads",
+  () =>
+    Effect.gen(function* () {
+      const { atoms, calls, registry, target } = yield* serverReads();
+      const gateway = atoms.mcpGatewayServers(target);
+      const icons = atoms.mcpServerIcons(target);
+      const unmounts = [
+        registry.mount(atoms.welcome(target)),
+        registry.mount(atoms.updateOutcome(target)),
+        registry.mount(atoms.legacyThreadMigration(target)),
+        registry.mount(gateway),
+        registry.mount(icons),
+      ];
+      yield* Effect.addFinalizer(() => Effect.sync(() => unmounts.forEach((release) => release())));
+      yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+      yield* AtomRegistry.getResult(registry, icons, { suspendOnWaiting: true });
+      expect(calls).toEqual({ lifecycle: 1, tools: 0, gateway: 1, icons: 1, resources: 0 });
+      bumpMcpGatewayRevision(registry, target.environmentId);
+      yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+      yield* AtomRegistry.getResult(registry, icons, { suspendOnWaiting: true });
+      expect(calls).toEqual({ lifecycle: 1, tools: 0, gateway: 2, icons: 2, resources: 0 });
+    }),
+);
+it.effect("stops host resource reads after the last visible reader unmounts", () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+    const { atoms, calls, registry, target } = yield* serverReads();
+    const live = atoms.liveHostResources(target);
+    const remove = registry.mount(live);
+    const initial = yield* AtomRegistry.getResult(registry, live, { suspendOnWaiting: true });
+    expect(initial.sampledAt).toBe(0);
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(4999));
+    expect(calls.resources).toBe(1);
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
+    expect(calls.resources).toBe(2);
+    remove();
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30000));
+    expect(calls.resources).toBe(2);
+  }),
+);
+describe("resource telemetry history", () => {
+  it("requests full history after a read with no retained samples so recovered samples backfill", () => {
+    const lastBucketStartMs = Date.parse("2026-06-17T12:00:50.000Z");
+    const previous = (retainedSampleCount: number) =>
+      Option.some({
+        windowMs: 60_000,
+        bucketMs: 10_000,
+        retainedSampleCount,
+        buckets: [{ startedAt: DateTime.makeUnsafe(lastBucketStartMs) }],
+      });
+    expect(diagnosticsHistorySinceTimestamp(previous(0), {})).toBeUndefined();
+    expect(diagnosticsHistorySinceTimestamp(previous(3), {})).toBe(lastBucketStartMs);
+  });
+
+  it("rejects incremental merge when windowStartMs cuts through a retained bucket without replacement", () => {
+    const baseMs = Date.parse("2026-06-17T12:00:00.000Z");
+    const bucket = (startOffsetMs: number, endOffsetMs: number, avgCpuPercent: number) => ({
+      startedAt: DateTime.makeUnsafe(baseMs + startOffsetMs),
+      endedAt: DateTime.makeUnsafe(baseMs + endOffsetMs),
+      avgCpuPercent,
+    });
+    const merged = mergeIncrementalDiagnosticsBuckets(
+      Option.some({
+        windowMs: 30_000,
+        bucketMs: 10_000,
+        buckets: [bucket(0, 10_000, 10), bucket(10_000, 20_000, 50), bucket(20_000, 30_000, 30)],
+      }),
+      {
+        readAt: DateTime.makeUnsafe(baseMs + 42_000),
+        windowMs: 30_000,
+        bucketMs: 10_000,
+        incremental: true,
+        buckets: [
+          bucket(20_000, 30_000, 30),
+          bucket(30_000, 40_000, 40),
+          bucket(40_000, 42_000, 42),
+        ],
+      },
+    );
+    expect(merged).toBeNull();
+  });
+});
+
+describe("usage summary revision deduplication", () => {
+  it("hydrateUsageSummary reuses cached buckets only when notModified matches base.revision", () => {
+    const bucket: UsageSummary["buckets"][number] = {
+      day: UsageDay.make("2026-08-01"),
+      provider: "claude",
+      model: "claude-fable-5",
+      totals: {
+        uncachedInputTokens: 10,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 5,
+        reasoningTokens: 0,
+      },
+      costUsd: 0.01,
+      cacheSavingsUsd: 0,
+      costSource: "modelPriced",
+      records: 1,
+      unpricedRecords: 0,
+      sessions: 1,
+    };
+    const base: UsageSummary = {
+      contractVersion: 6,
+      readAt: "2026-08-01T10:00:00.000Z",
+      timeZone: "UTC",
+      sinceDay: UsageDay.make("2026-08-01"),
+      untilDay: UsageDay.make("2026-08-01"),
+      buckets: [bucket],
+      sources: [],
+      pricing: {
+        status: "fresh",
+        source: "litellm",
+        fetchedAt: "2026-08-01T09:00:00.000Z",
+        knownModels: 1,
+      },
+      scanDurationMs: 10,
+      revision: "rev-2",
+    };
+
+    const matched = hydrateUsageSummary(
+      { ...base, buckets: [], revision: "rev-2", notModified: true },
+      base,
+    );
+    expect(matched.buckets).toEqual([bucket]);
+    expect(matched.notModified).toBeUndefined();
+
+    const mismatchedReply: UsageSummary = {
+      ...base,
+      buckets: [],
+      revision: "rev-1",
+      notModified: true,
+    };
+    expect(hydrateUsageSummary(mismatchedReply, base)).toBe(mismatchedReply);
+
+    expect(hydrateUsageSummary(mismatchedReply, null)).toBe(mismatchedReply);
+    const { revision: _ignoredRevision, ...baseWithoutRevision } = base;
+    const missingRevisionReply: UsageSummary = {
+      ...baseWithoutRevision,
+      buckets: [],
+      notModified: true,
+    };
+    expect(hydrateUsageSummary(missingRevisionReply, baseWithoutRevision)).toBe(
+      missingRevisionReply,
+    );
+  });
+});
+
+it.effect(
+  "[control:sync-fix-49750-config] ignores unrelated settings and follows gateway and skill changes separately",
+  () =>
+    Effect.gen(function* () {
+      const { atoms, calls, config, configAtom, registry, target } = yield* serverReads();
+      const tools = atoms.toolsList(target);
+      const gateway = atoms.mcpGatewayServers(target);
+      const removeTools = registry.mount(tools);
+      const removeGateway = registry.mount(gateway);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          removeTools();
+          removeGateway();
+        }),
+      );
+      const check = Effect.fn("ServerTests.check")(function* (
+        toolsReads: number,
+        gatewayReads: number,
+      ) {
+        yield* AtomRegistry.getResult(registry, tools, { suspendOnWaiting: true });
+        yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+        expect([calls.tools, calls.gateway]).toEqual([toolsReads, gatewayReads]);
+      });
+      yield* check(1, 1);
+      const next = { ...config.settings, defaultAutoPull: !config.settings.defaultAutoPull };
+      registry.set(configAtom, { ...config, settings: next });
+      yield* check(1, 1);
+      const withSkills = { ...next, disabledSkills: ["test-skill"] };
+      registry.set(configAtom, { ...config, settings: withSkills });
+      yield* check(2, 1);
+      registry.set(configAtom, {
+        ...config,
+        settings: { ...withSkills, mcpGatewayEnabled: !withSkills.mcpGatewayEnabled },
+      });
+      yield* check(2, 2);
+    }),
+);

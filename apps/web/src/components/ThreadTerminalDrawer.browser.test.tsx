@@ -48,6 +48,7 @@ const fixture = vi.hoisted(() => {
       _status: "closed" | "starting" | "running",
       _version: number,
       _generation?: number,
+      _attachGeneration?: number,
     ) => {},
     sessionEvent: (
       _thread: ScopedThreadRef,
@@ -143,11 +144,12 @@ vi.mock("../state/terminalSessions", async () => {
       metadata(thread.environmentId),
       AsyncResult.waiting(AsyncResult.success([summary(thread.threadId, pid)])),
     );
-  fixture.setSession = (thread, status, version, generation) => {
+  fixture.setSession = (thread, status, version, generation, attachGeneration = 0) => {
     appAtomRegistry.set(session(thread.environmentId, thread.threadId), {
       ...EMPTY_TERMINAL_SESSION_STATE,
       status,
       version,
+      attachGeneration,
       ...(generation === undefined
         ? {}
         : { output: { ...EMPTY_TERMINAL_SESSION_STATE.output, generation } }),
@@ -400,8 +402,8 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
   });
   const canActivate = (text: string) => fixture.surfaceOptions.at(-1)!.canActivateLink!(text);
   const validate = (text: string) => fixture.surfaceOptions.at(-1)!.validateLink!(text);
-  const hover = (text: string | null, fallback?: string) =>
-    act(() => fixture.surfaceOptions.at(-1)!.onLinkHover!(text, fallback));
+  const hover = (text: string | null, ...fallbacks: string[]) =>
+    act(() => requirePresent(fixture.surfaceOptions.at(-1)?.onLinkHover)(text, ...fallbacks));
 
   expect(canActivate("https://example.com")).toBe(true);
   for (const branch of ["cocode/fix-html-image-details", "cocode/fix-html-…mage-details"]) {
@@ -446,6 +448,22 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
   });
   expect(canActivate("./src/a.js:1:function")).toBe(false);
   expect(canActivate("./src/a.js:1")).toBe(true);
+  const quoted = "Trace, ./src/a.js:1:function";
+  const quotedResult = Atom.make<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>(
+    AsyncResult.initial(),
+  );
+  fixture.metadata.set(key("/repo/" + quoted), quotedResult);
+  await hover(quoted, "./src/a.js:1:function", "./src/a.js:1");
+  expect(canActivate("./src/a.js:1")).toBe(false);
+  await act(async () => {
+    appAtomRegistry.set(quotedResult, AsyncResult.success(null));
+  });
+  expect(canActivate("./src/a.js:1")).toBe(true);
+  await act(async () => {
+    appAtomRegistry.set(quotedResult, AsyncResult.success({ kind: "file" }));
+  });
+  expect(canActivate(quoted)).toBe(true);
+  expect(canActivate("./src/a.js:1")).toBe(false);
   fixture.metadata.set(
     key("/repo/src:1:22:DD"),
     Atom.make<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>(
@@ -499,7 +517,7 @@ it("stops a split paste on its original process once that process is replaced", 
   ]);
 });
 
-it("resends a failed resize once in each writable session", async () => {
+it("[control:sync-fix-48490-drawer] resends a failed resize once in each writable session", async () => {
   const { other: threadRef } = setup();
   const resizes: unknown[] = [];
   const failure = AsyncResult.failure(Cause.die(new Error("resize rejected")));
@@ -533,4 +551,30 @@ it("resends a failed resize once in each writable session", async () => {
     input: { threadId: threadRef.threadId, terminalId: "term-1", cols: 57, rows: 41 },
   };
   expect(resizes).toEqual([resize, resize, resize]);
+  await act(async () => {
+    fixture.setSession(threadRef, "running", 2, 2, 1);
+  });
+  expect(resizes).toEqual([resize, resize, resize, resize, resize]);
+});
+
+it("[control:sync-fix-48490-queue] sends queued input when a delta reattaches the same shell", async () => {
+  const { other: threadRef } = setup();
+  const writing = Promise.withResolvers<{ _tag: "Success" }>();
+  fixture.runWrite = () => writing.promise;
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const paste = "p".repeat(66000);
+  await act(async () => {
+    fixture.typeIntoSurface?.(paste);
+    fixture.typeIntoSurface?.("second");
+  });
+  expect(fixture.writes.map((v) => v.data.length)).toEqual([65536]);
+  await act(async () => {
+    fixture.setSession(threadRef, "running", 2, 0, 2);
+    writing.resolve({ _tag: "Success" });
+  });
+  expect(fixture.writes.map((v) => v.data.length)).toEqual([65536, 464, 6]);
+  expect(fixture.writes.map((v) => v.data).join("")).toBe(paste + "second");
 });

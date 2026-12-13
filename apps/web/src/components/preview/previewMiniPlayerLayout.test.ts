@@ -19,6 +19,17 @@ const tallComposer: PreviewMiniPlayerObstacles = {
 };
 
 describe("resolvePreviewMiniPlayerFrame", () => {
+  it("fits a portrait phone's default preview inside the default box", () => {
+    expect(
+      resolvePreviewMiniPlayerFrame({
+        width: null,
+        position: null,
+        source: { width: 390, height: 844 },
+        container,
+      }),
+    ).toMatchObject({ width: 148, height: 320 });
+  });
+
   it("shrinks to the space above the composer without losing the stored width", () => {
     const frame = resolvePreviewMiniPlayerFrame({
       width: 800,
@@ -28,6 +39,23 @@ describe("resolvePreviewMiniPlayerFrame", () => {
       obstacles: tallComposer,
     });
     expect(frame).toEqual({ x: 100, y: PREVIEW_MINI_PLAYER_EDGE_GAP, width: 602, height: 376 });
+  });
+
+  it("[control:sync-mini-player-52861] fits a default-size player between the find bar and the composer", () => {
+    const frame = (position: { x: number; y: number } | null, findBarBottom = 100) =>
+      resolvePreviewMiniPlayerFrame({
+        width: null,
+        position,
+        source: { width: 390, height: 844 },
+        container,
+        obstacles: {
+          ...tallComposer,
+          detailsCard: { left: 100, right: 988, bottom: findBarBottom },
+        },
+      });
+    expect(frame({ x: 600, y: 300 })).toEqual({ x: 600, y: 100 + gap, width: 128, height: 276 });
+    expect(frame(null)).toEqual({ x: 860, y: 100 + gap, width: 128, height: 276 });
+    expect(frame({ x: 600, y: 300 }, 300)).toMatchObject({ width: 148, height: 320 });
   });
 });
 

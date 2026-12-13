@@ -2,14 +2,33 @@ import {
   makeThreadRequestsResolvedAnnouncer,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
-import { ApprovalRequestId, EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
+import { scopedThreadKey, scopeProjectRef } from "@cocode/client-runtime/environment";
+import {
+  ApprovalRequestId,
+  EnvironmentId,
+  ProjectId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  RuntimeRequestId,
+  ThreadId,
+} from "@cocode/contracts";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
-import { useComposerDraftStore } from "./composerDraftStore";
+import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+  addPreparingComposerImages,
+  cancelPreparingComposerImages,
+  countPreparingComposerImages,
+} from "./components/chat/preparingComposerImages";
+import { DraftId, queuedRunEditDraftId, useComposerDraftStore } from "./composerDraftStore";
 import { formatInlineContextReference } from "./lib/composerContextReferences";
 import { threadContextReference } from "./lib/composerContextRecords";
 import {
+  createPendingUserInputVoicePersistentDraft,
+  trackPendingUserInputRequest,
+  usePendingUserInputQuestionIndex,
   questionAttachmentDraftId,
+  reserveQuestionAttachmentDownload,
+  setQuestionAttachmentsAside,
+  restoreQuestionAttachments,
   changeQuestionAttachmentPreparation,
   clearQuestionAttachmentDraft,
   usePendingUserInputAnswers,
@@ -64,6 +83,26 @@ it("keeps question files separate from the normal draft and other questions", ()
   expect(release).toHaveBeenCalledWith([image]);
   expect(revoke).toHaveBeenCalledWith(image.previewUrl);
   revoke.mockRestore();
+});
+
+it("[control:sync-fix-49906] keeps a download set aside by an option out of the replacement answer", async () => {
+  const key = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
+  const thread = { environmentId, threadId };
+  const stale = reserveQuestionAttachmentDownload(key);
+  const replacement = Promise.withResolvers<ReturnType<typeof reserveQuestionAttachmentDownload>>();
+  stale.signal.addEventListener(
+    "abort",
+    () => replacement.resolve(reserveQuestionAttachmentDownload(key)),
+    { once: true },
+  );
+  expect(setQuestionAttachmentsAside(key, thread, thread)).toEqual([]);
+  expect(stale.signal.aborted).toBe(true);
+  const current = await replacement.promise;
+  stale.release();
+  expect(useQuestionAttachmentPreparation.getState().counts[key]).toBe(1);
+  expect(current.signal.aborted).toBe(false);
+  current.release();
+  expect(useQuestionAttachmentPreparation.getState().counts[key] ?? 0).toBe(0);
 });
 
 it("clears attachment drafts for requests the thread resolved, wherever they were answered", () => {
@@ -161,3 +200,111 @@ it.each(["cancelled", "expired"] as const)(
     expect(usePendingUserInputAnswers.getState()).toEqual({});
   },
 );
+
+it.each([
+  { target: "queued edit", full: "queued edit", ready: 1, preparing: 1, setAside: true },
+  { target: "queued edit", full: "thread", ready: 2, preparing: 0, setAside: true },
+  { target: "draft thread", full: "draft thread", ready: 1, preparing: 1, setAside: false },
+] as const)(
+  "[control:sync-input-53093] answering from a $target while the $full is one short of the limit sets aside: $setAside",
+  ({ target, full, ready, preparing, setAside }) => {
+    const store = useComposerDraftStore.getState();
+    const thread = { environmentId, threadId };
+    const key = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
+    onTestFinished(() => {
+      cancelPreparingComposerImages(key);
+      cancelPreparingComposerImages(scopedThreadKey(thread));
+    });
+    const draftThread = DraftId.make("draft-1");
+    if (target === "draft thread") {
+      store.setProjectDraftThreadId(
+        scopeProjectRef(environmentId, ProjectId.make("project-1")),
+        draftThread,
+        { threadId },
+      );
+    }
+    const drafts = {
+      thread,
+      "queued edit": queuedRunEditDraftId(thread, "run-1"),
+      "draft thread": draftThread,
+    };
+    const file = (id: string) => ({
+      type: "file" as const,
+      id,
+      name: `${id}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      file: new File(["x"], `${id}.txt`, { type: "text/plain" }),
+    });
+    const filler = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 }, (_, i) =>
+      file(`filler-${i}`),
+    );
+    store.addFiles(drafts[full], filler);
+    const readyIds = Array.from({ length: ready }, (_, i) => `ready-${i}`);
+    store.addFiles(key, readyIds.map(file));
+    const preparingIds = Array.from({ length: preparing }, (_, i) => `preparing-${i}`);
+    addPreparingComposerImages(
+      key,
+      preparingIds.map((id) => ({
+        id,
+        name: `${id}.png`,
+        file: new File(["p"], id),
+        hidden: false,
+      })),
+    );
+
+    expect(setQuestionAttachmentsAside(key, drafts[target], thread)).toEqual(
+      setAside ? [...readyIds, ...preparingIds] : null,
+    );
+    const landed = store.getComposerDraft(drafts[target])?.files.map(({ id }) => id) ?? [];
+    expect(landed.filter((id) => id.startsWith("ready-"))).toEqual(setAside ? readyIds : []);
+    expect(countPreparingComposerImages(scopedThreadKey(thread))).toBe(setAside ? preparing : 0);
+    if (setAside) {
+      restoreQuestionAttachments(key, drafts[target], thread, [...readyIds, ...preparingIds]);
+    }
+    expect(store.getComposerDraft(key)?.files.map(({ id }) => id)).toEqual(readyIds);
+    expect(countPreparingComposerImages(key)).toBe(preparing);
+  },
+);
+
+it("[control:sync-fix-52134-question] persists question voice drafts while pending and stops writing once resolved", () => {
+  const request = RuntimeRequestId.make("voice-question");
+  const requestKey = userInputDraftKey(environmentId, threadId, request);
+  const question = {
+    id: "q2",
+    options: [{ label: "Option A", value: "a" }],
+    initialAnswer: "seed",
+  };
+  const onOpen = vi.fn();
+  trackPendingUserInputRequest(environmentId, threadId, request);
+  const draft = createPendingUserInputVoicePersistentDraft({
+    environmentId,
+    threadId,
+    requestId: request,
+    question,
+    questionIndex: 1,
+    onOpen,
+  });
+
+  expect(draft.readStoredText()).toBe("seed");
+  usePendingUserInputAnswers.setState({
+    [requestKey]: { q2: { customAnswer: "", selectedOptionValues: ["a"] } },
+  });
+  expect(draft.readStoredText()).toBe("");
+  draft.commitStoredText("dictated answer");
+  expect(usePendingUserInputAnswers.getState()[requestKey]?.q2).toEqual({
+    customAnswer: "dictated answer",
+  });
+
+  draft.open();
+  expect(usePendingUserInputQuestionIndex.getState()[requestKey]).toBe(1);
+  expect(onOpen).toHaveBeenCalledOnce();
+
+  makeThreadRequestsResolvedAnnouncer(
+    environmentId,
+    threadId,
+  )([{ id: request, status: "resolved" }]);
+  expect(draft.readStoredText()).toBeNull();
+  draft.commitStoredText("ignored after resolved announcement");
+  expect(usePendingUserInputAnswers.getState()[requestKey]).toBeUndefined();
+});

@@ -21,7 +21,11 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)** have a limit of 50 MiB each on mobile and over the relay. On web and desktop, you can upload up to 2 GiB per file on this computer or directly over Tailscale. Older servers can set a lower limit.
+
+If a large upload stops after a switch to the relay, reconnect directly to restart it. You can still send files that finished uploading to the same environment.
+
+Agents receive video attachments as file paths. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos directly to Gemini models.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
@@ -71,7 +75,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Quote an assistant response
 
-- **Web and desktop**: Select text in an assistant message and click **Cite in composer**. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+- On web and desktop, select text in an assistant message. Click **Cite** to add it to the composer. Click the pencil on the chip to add or edit a comment. Click the chip to return to the source.
 - **Mobile**: Long-press an assistant response, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source message.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
@@ -111,7 +115,7 @@ Press `ArrowUp` in an empty composer to cycle backward through earlier prompts i
 
 Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a predicted next message in the empty composer after a Claude or Codex turn completes.
 
-- Press `Tab` to accept or `Escape` to dismiss.
+- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
 - Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
 - Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
 
@@ -141,6 +145,7 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
+- **Move up** and **Move down** change the order without sending a message. On iOS, press and hold a message to find these actions.
 - **Remove**: Cancels the queued message.
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
@@ -152,6 +157,10 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message; CoCode commands (like `/model`) and `$` skills work on any line.
 - `/compact` reduces context usage when supported by the provider.
+- To prepare a shorter context while the agent works, turn on **Settings → Labs → Background compaction** for the host.
+  This option starts off and can use extra tokens. It supports Claude, Pi, OpenCode 1.x and Codex with remote compaction v2.
+  Changes to Codex take effect on the next turn. Turn the option off to stop preparing new summaries.
+  The setting for idle threads stays separate.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider; enabled shared context remains available).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).

@@ -78,6 +78,7 @@ const state = vi.hoisted(() => ({
     modelSelection: { instanceId: "codex", model: "gpt-5.4" },
     runtimeMode: "full-access",
     interactionMode: "default",
+    itemCount: 0,
     runtime: null,
     latestRun: null as unknown,
   },
@@ -139,7 +140,7 @@ vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
-vi.mock("./entities", () => ({ useServerConfigs: () => new Map() }));
+vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
 vi.mock("./session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
@@ -518,6 +519,57 @@ describe("mobile task permissions", () => {
     );
   });
 
+  it("[control:sync-fix-51386] sends an empty thread's first message to an installed agent when its stored one is missing", async () => {
+    state.grantedEnvironments.add("secondary");
+    const claude = ProviderInstanceId.make("claudeAgent");
+    if (!state.serverConfig) throw new Error("Missing server configuration");
+    const fields = {
+      version: null,
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      skills: [],
+      slashCommands: [],
+    };
+    state.serverConfig = {
+      ...state.serverConfig,
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [
+        {
+          instanceId: ProviderInstanceId.make("codex"),
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: false,
+          status: "error",
+          auth: { status: "unknown" },
+          models: [],
+          ...fields,
+        },
+        {
+          instanceId: claude,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: "claude-opus-4-6",
+              name: "Claude Opus 4.6",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+          ...fields,
+        },
+      ],
+    };
+    expect(await useThreadComposerState(NO_SIDE_CHATS).onSendMessage()).toBe("message");
+    expect(state.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelSelection: expect.objectContaining({ instanceId: claude }),
+      }),
+    );
+  });
+
   it("queues a goal command with the thread's settings and leaves the draft alone", async () => {
     state.grantedEnvironments.add("secondary");
     state.draft.modelSelection = {
@@ -643,7 +695,12 @@ describe("mobile task permissions", () => {
     await requests.onSubmitUserInput();
     expect(state.answer).toHaveBeenCalledWith({
       environmentId: "secondary",
-      input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
+      input: {
+        threadId: "thread",
+        requestId: "input",
+        creationSource: "mobile",
+        answers: { language: "TypeScript" },
+      },
     });
   });
 
@@ -726,6 +783,7 @@ describe("mobile task permissions", () => {
       input: {
         threadId,
         requestId,
+        creationSource: "mobile",
         answers: { language: expect.stringContaining(annotation.comment) },
         attachmentsByQuestionId: {
           language: [

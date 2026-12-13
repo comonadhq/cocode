@@ -1,5 +1,9 @@
 import { pullRequestFilterProjects } from "@cocode/client-runtime/pull-request-project-filter";
-import { parsePullRequestQuery } from "@cocode/client-runtime/pull-request-query";
+import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import {
+  combinePullRequestFilters,
+  parsePullRequestQuery,
+} from "@cocode/client-runtime/pull-request-query";
 import {
   ProjectId,
   resolvePullRequestAuthorFilter,
@@ -322,7 +326,7 @@ export function pullRequestListInput(
   return {
     state: controls.state,
     involvement: controls.involvement,
-    filters: { ...controls.filters, ...parsed.filters },
+    filters: combinePullRequestFilters(parsed, controls.filters),
     limit: PR_LIST_PAGE_SIZE,
     ...(controls.projectId ? { projectId: ProjectId.make(controls.projectId) } : {}),
     ...(parsed.text ? { query: parsed.text } : {}),
@@ -425,6 +429,96 @@ export function pullRequestLabelColors(
   return colors;
 }
 
+export interface PullRequestListAnsweredHead {
+  readonly environmentId: string;
+  readonly projectId?: string | undefined;
+  readonly projectIds?: readonly string[] | undefined;
+  readonly head: Pick<PullRequestListResult, "errors" | "providers" | "viewers">;
+}
+
+export function pullRequestListCoveredRepositories(
+  answeredHeads: readonly PullRequestListAnsweredHead[],
+  projects: readonly {
+    readonly id: string;
+    readonly environmentId: string;
+    readonly isScratch?: true;
+    readonly repositoryIdentity?: { readonly canonicalKey?: string | null } | null;
+  }[],
+  connectedEnvironmentIds: ReadonlySet<string>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const covered = new Map<string, Set<string>>();
+  for (const source of answeredHeads) {
+    if (!connectedEnvironmentIds.has(source.environmentId)) continue;
+    const resolveProject = (project: (typeof projects)[number]) => {
+      const rawCanonicalKey = project.repositoryIdentity?.canonicalKey?.toLowerCase();
+      if (!rawCanonicalKey) return null;
+      const slash = rawCanonicalKey.indexOf("/");
+      if (slash <= 0) return null;
+      const rawHost = rawCanonicalKey.slice(0, slash);
+      const rawPath = rawCanonicalKey.slice(slash + 1);
+      const provider =
+        source.head.providers.find((item) => item.projectIds?.some((id) => id === project.id)) ??
+        source.head.providers.find((item) => item.host.toLowerCase() === rawHost);
+      const host = provider ? provider.host.toLowerCase() : rawHost;
+      return {
+        key: sourceControlClients.canonicalRepositoryKey(`${host}/${rawPath}`),
+        provider,
+        host,
+      };
+    };
+    const failedProjectIds = new Set<string>(source.head.errors.map((error) => error.projectId));
+
+    const failedRepositoryKeys = new Set<string>();
+    for (const project of projects) {
+      if (project.environmentId !== source.environmentId || !failedProjectIds.has(project.id))
+        continue;
+      const resolved = resolveProject(project);
+      if (resolved) failedRepositoryKeys.add(resolved.key);
+    }
+    const viewersByHost = new Map(
+      Object.entries(source.head.viewers).map(([host, viewer]) => [
+        host.toLowerCase(),
+        viewer.trim().toLowerCase(),
+      ]),
+    );
+    for (const project of projects) {
+      if (project.isScratch || project.environmentId !== source.environmentId) continue;
+      if (source.projectId !== undefined && project.id !== source.projectId) continue;
+      if (source.projectIds !== undefined && !source.projectIds.includes(project.id)) continue;
+      if (failedProjectIds.has(project.id)) continue;
+      const resolved = resolveProject(project);
+      if (!resolved?.provider?.configured || failedRepositoryKeys.has(resolved.key)) continue;
+      let viewers = covered.get(resolved.key);
+      if (viewers === undefined) {
+        viewers = new Set();
+        covered.set(resolved.key, viewers);
+      }
+      const viewer = viewersByHost.get(resolved.host);
+      if (viewer) viewers.add(viewer);
+    }
+  }
+  return covered;
+}
+
+function pullRequestListEntryRepositoryKey(
+  entry: Pick<PullRequestListEntry, "host" | "repository" | "url">,
+): string {
+  const parsed = sourceControlClients.parseChangeRequestUrl(entry.url);
+  if (parsed !== null) {
+    const parsedHost = (parsed.link.authority ?? parsed.link.host).toLowerCase();
+    const canonicalParsed = sourceControlClients.canonicalRepositoryKey(
+      `${parsedHost}/${parsed.link.repository}`.toLowerCase(),
+    );
+    const entryHost = entry.host.toLowerCase();
+    if (parsedHost === entryHost || canonicalParsed.startsWith(`${entryHost}/`)) {
+      return canonicalParsed;
+    }
+  }
+  return sourceControlClients.canonicalRepositoryKey(
+    `${entry.host}/${entry.repository}`.toLowerCase(),
+  );
+}
+
 export function filterPullRequestList<
   Entry extends PullRequestListEntry & { environmentId?: string },
 >(
@@ -434,11 +528,12 @@ export function filterPullRequestList<
   query: string,
   localSearchHosts: ReadonlySet<string>,
   connectedEnvironmentIds?: ReadonlySet<string>,
+  coveredRepositories?: ReadonlyMap<string, ReadonlySet<string>>,
 ) {
   const normalize = (value: string) => value.toLowerCase();
   const parsed = parsePullRequestQuery(query);
   const words = parsed.text.toLowerCase().split(/\s+/).filter(Boolean);
-  const filters = { ...controls.filters, ...parsed.filters };
+  const filters = combinePullRequestFilters(parsed, controls.filters);
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
     if (controls.projectId && entry.projectId !== controls.projectId) return false;
@@ -473,11 +568,24 @@ export function filterPullRequestList<
     }
     return true;
   });
+  const viewerScoped =
+    controls.involvement === "authored" ||
+    controls.involvement === "reviewing" ||
+    (filters.author !== undefined && /^@?me$/i.test(filters.author.trim()));
   const reachable = (entry: Entry) =>
     !connectedEnvironmentIds ||
     (entry.environmentId !== undefined && connectedEnvironmentIds.has(entry.environmentId));
   const unique = new Map<string, Entry>();
   for (const entry of filtered) {
+    if (coveredRepositories && !reachable(entry)) {
+      const coveredViewers = coveredRepositories.get(pullRequestListEntryRepositoryKey(entry));
+      if (coveredViewers !== undefined) {
+        if (!viewerScoped) continue;
+        const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
+        const entryViewer = viewers[viewerKey]?.trim().toLowerCase();
+        if (entryViewer && coveredViewers.has(entryViewer)) continue;
+      }
+    }
     const key = pullRequestListKey(entry);
     const held = unique.get(key);
     if (!held || (!reachable(held) && reachable(entry))) unique.set(key, entry);

@@ -984,6 +984,53 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-51335] puts the runtime an update installs on PATH through a symlinked CoCode home",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, baseDir, runtime } = yield* makeHarness("darwin");
+        const path = yield* Path.Path;
+        const linkedBaseDir = path.join(home, "cocode-link");
+        yield* fs.symlink(baseDir, linkedBaseDir);
+        const installed = pinnedRuntimePaths(path, linkedBaseDir, "1.2.4", "darwin").versionDir;
+        const updated = yield* makeService(
+          `/usr/bin:${runtime.versionDir}:/bin`,
+          "1.2.4",
+          linkedBaseDir,
+          false,
+          pinnedRuntimePaths(path, linkedBaseDir, "1.2.3", "darwin").entryPath,
+        );
+        const plan = yield* updated.install();
+
+        expect(yield* fs.readFileString(plan.unitPath)).toContain(
+          `    <key>PATH</key>\n    <string>/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>`,
+        );
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-52836] puts the custom home's runtime on PATH when the npm launcher installs it",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, runtime } = yield* makeHarness("darwin");
+        const path = yield* Path.Path;
+        const serviceBaseDir = path.join(home, "service-home");
+        const installed = pinnedRuntimePaths(path, serviceBaseDir, "1.2.4", "darwin").versionDir;
+        const updated = yield* makeService(
+          "/usr/bin:/bin",
+          "1.2.4",
+          serviceBaseDir,
+          false,
+          runtime.entryPath,
+        );
+        const plan = yield* updated.install();
+
+        expect(yield* fs.readFileString(plan.unitPath)).toContain(
+          `    <key>PATH</key>\n    <string>/usr/bin:/bin:${installed}:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>`,
+        );
+      }),
+  );
+
   it.effect("puts the runtime an update installs on the launch agent PATH", () =>
     Effect.gen(function* () {
       const { makeService, fs, baseDir, runtime } = yield* makeHarness("darwin");

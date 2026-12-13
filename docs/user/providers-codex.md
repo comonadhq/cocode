@@ -4,16 +4,16 @@ Use your ChatGPT plan or an existing Codex CLI login to run Codex in CoCode.
 
 ## Connect with ChatGPT
 
-Connect during onboarding or in **Settings → Providers** (select your target environment first for remote machines). CoCode manages the Codex runtime and signs you in via OpenAI.
+Select your environment in **Settings → Providers** and connect your ChatGPT account. CoCode manages the Codex runtime and signs you in via OpenAI.
 
-- Manage shared usage and credits through **Manage usage** in CoCode.
+- CoCode cannot show five-hour or weekly limits for a ChatGPT connection. Select **Manage usage** to see usage and credits in ChatGPT. To see limits in CoCode, [use the Codex CLI to sign in with your subscription](#use-an-existing-codex-login).
 - **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
 - **Speed options**: Fast and Ultrafast speeds are not available through ChatGPT sharing—[use an existing Codex login](#use-an-existing-codex-login) instead.
 - Disconnecting stops running threads while preserving history.
 
 ## Use an existing Codex login
 
-Run `codex login` on the environment's machine, then add a Codex instance in **Settings → Providers** via **Configure manually**. See [provider setup](./install.md#providers) for installation details.
+Select **Set up** for Codex on the [Welcome page](./welcome-page.md#agents). You can also run `codex login` on the environment's machine, then add a Codex instance in **Settings → Providers** via **Configure manually**. See [provider setup](./install.md#providers) for installation details.
 
 If provider status checks time out on a slower machine, set `COCODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 

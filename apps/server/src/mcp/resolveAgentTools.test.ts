@@ -91,3 +91,26 @@ describe("listAgentTools", () => {
     ).toEqual(["github", "tracker"]);
   });
 });
+
+describe("resolveAgentTools", () => {
+  it("[control:sync-mcp-switch-52997] keeps environment, project and built-in servers out of the agent's disabled list", () => {
+    const off = {
+      ...settings,
+      disabledAgentMcpServers: [
+        "figma",
+        "docs",
+        "tracker",
+        "figma",
+        "github",
+        "cocode",
+        "cocode-direct",
+        "a.b",
+      ],
+    };
+    const tools = resolveAgentTools(off, projectId);
+    expect(tools.disabledAgentMcpServers).toEqual(["figma"]);
+    expect(tools.servers.map((server) => server.name)).toEqual(["docs", "tracker"]);
+    expect(resolveAgentTools(off, null).disabledAgentMcpServers).toEqual(["figma"]);
+    expect(tools.fingerprint).not.toBe(resolveAgentTools(settings, projectId).fingerprint);
+  });
+});

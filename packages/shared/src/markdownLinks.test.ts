@@ -7,6 +7,7 @@ import {
 } from "./markdownLinks.ts";
 
 import {
+  absoluteFilePathMatches,
   inlineCodeFilePathCandidate,
   isMarkdownFileLinkLabel,
   parseMarkdownFileLink,
@@ -22,6 +23,54 @@ describe("isMarkdownFileLinkLabel", () => {
   });
 });
 
+describe("absoluteFilePathMatches", () => {
+  it.each([
+    "“/tmp/file.ts”",
+    "‘/tmp/file.ts’",
+    "«/tmp/file.ts»",
+    "„/tmp/file.ts”",
+    "‚/tmp/file.ts‘",
+    "‛/tmp/file.ts’",
+  ])(
+    "[control:sync-fix-52561] [control:sync-fix-52809] excludes typographic quotes from %s",
+    (quoted) => {
+      expect(absoluteFilePathMatches(`see ${quoted} now`)).toEqual([
+        { index: 5, path: "/tmp/file.ts" },
+      ]);
+    },
+  );
+
+  it("[control:sync-fix-52923] links a dashed file name before a second dash leads into prose", () => {
+    for (const path of ["/tmp/draft—final.md", "/tmp/a.md–b.md:12", "/tmp/dir/index.ts"]) {
+      expect(absoluteFilePathMatches(`see ${path}—the latest`)).toEqual([{ index: 4, path }]);
+    }
+    expect(absoluteFilePathMatches(`see /tmp/index.ts${"—more".repeat(20)}`)).toEqual([
+      { index: 4, path: "/tmp/index.ts" },
+    ]);
+  });
+  it("leaves an ellipsis after a complete file name outside the link", () => {
+    expect(absoluteFilePathMatches("see /tmp/file.ts… and more")).toEqual([
+      { index: 4, path: "/tmp/file.ts" },
+    ]);
+  });
+
+  it.each([
+    ["see /tmp/dir/file.ts—the handler", "/tmp/dir/file.ts"],
+    ["see /tmp/dir/file.ts:12–that one", "/tmp/dir/file.ts:12"],
+    ["see /tmp/dir/file.ts—", "/tmp/dir/file.ts"],
+    ["see /tmp/draft—final.md now", "/tmp/draft—final.md"],
+    ["see /tmp/a—b/file.ts now", "/tmp/a—b/file.ts"],
+    ["see /tmp/v1.2—old/file.ts now", "/tmp/v1.2—old/file.ts"],
+    ["see /tmp/a.md—b.md now", "/tmp/a.md—b.md"],
+    ["see /tmp/notes.2024—draft.md now", "/tmp/notes.2024—draft.md"],
+    ["see /tmp/a.md—b.md:12 now", "/tmp/a.md—b.md:12"],
+    ["see /tmp/draft—final.md#L12 now", "/tmp/draft—final.md#L12"],
+    ["see (/tmp/draft—final.md) now", "/tmp/draft—final.md"],
+  ])("[control:sync-fix-52840] distinguishes prose dashes from file names in %s", (text, path) => {
+    expect(absoluteFilePathMatches(text)).toEqual([{ index: text.indexOf("/"), path }]);
+  });
+});
+
 describe("inlineCodeFilePathCandidate", () => {
   // regression: #13909 model ids in inline code do not become file chips
   it.each([
@@ -31,13 +80,29 @@ describe("inlineCodeFilePathCandidate", () => {
     ["origin/main", null],
     ["z-ai/glm-5.3", null],
     ["docker/Dockerfile", "docker/Dockerfile"],
+    ["!dist/index.js", null],
+    ["src/a.ts,src/b.ts", null],
+    ["make&&./run.sh", null],
+    ["docs/R&D/notes.md", null],
+    ["odd/C%23.md", null],
     // regression: #30757 an agent's shortened path is not a file
     ["/tmp/claude-1000/...", null],
     // regression: #37740 absolute paths with spaces are files, commands are not
     ["/Users/me/Path Test/notes with spaces.md", "/Users/me/Path Test/notes with spaces.md"],
     ["cd /tmp && ls", null],
-  ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
+    ["~\\@work\\notes.md", "~/@work/notes.md"],
+    ["~\\$235/mo", null],
+    ["\\$0.50", null],
+  ])("[control:sync-fix-51867] distinguishes file paths from code in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
+  });
+
+  it.each([
+    ["docs/My%20File.md", "/workspace/docs/My File.md"],
+    ["pages/posts/%5Bid%5D.tsx", "/workspace/pages/posts/[id].tsx"],
+  ])("resolves the encoded path %s in inline code", (code, target) => {
+    const candidate = inlineCodeFilePathCandidate(code);
+    expect(resolveMarkdownFileLinkTarget(candidate ?? undefined, "/workspace")).toBe(target);
   });
 });
 
@@ -47,7 +112,13 @@ describe("parseMarkdownFileLink", () => {
     ["app/routes/posts.$postId.tsx", "app/routes/posts.$postId.tsx"],
     ["app/(marketing)/page.tsx:12", "app/(marketing)/page.tsx"],
     ["pages/posts/%5Bid%5D.tsx", "pages/posts/[id].tsx"],
-  ])("recognizes %s as a file", (href, path) => {
+    ["~\\@work\\notes.md", "~/@work/notes.md"],
+    ["docs/R&D/notes.md", "docs/R&D/notes.md"],
+    ["it's.md", "it's.md"],
+    ["a,b.md", "a,b.md"],
+    ["hi!.md", "hi!.md"],
+    ["odd/C%23.md", "odd/C#.md"],
+  ])("[control:sync-fix-52574] recognizes %s as a file", (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });
 
@@ -59,7 +130,6 @@ describe("parseMarkdownFileLink", () => {
     },
   );
 
-  // regression: #41223 names the parser rejects bare; the composer adds `./` to them
   it.each(["C#/Program.cs"])("resolves the composer's link to %s", (path) => {
     const destination = /\]\((.*)\)$/.exec(serializeComposerFileLink(path))?.[1];
     expect(resolveMarkdownFileLinkTarget(destination ?? "", "/workspace/project")).toBe(
@@ -71,9 +141,13 @@ describe("parseMarkdownFileLink", () => {
     "https://example.com/docs",
     "TODO:12",
     "me@example.com",
+    "Q&A",
+    "foo&bar",
+    "?a=1&b=2",
     "sandbox://server/share/notes.txt",
     "sandbox:/%2Fserver/share/notes.txt",
     "sandbox:/%5Cserver/share/notes.txt",
+    "~\\$235/mo",
   ])("does not treat %s as a file", (href) => {
     expect(parseMarkdownFileLink(href)).toBeNull();
   });
@@ -97,6 +171,15 @@ describe("parseMarkdownFileLink", () => {
     );
     expect(parseMarkdownFileLink("Résumé%20final.pdf")?.path).toBe("Résumé final.pdf");
     expect(parseMarkdownFileLink("資料.備份")?.path).toBe("資料.備份");
+  });
+
+  it("[control:sync-fix-53085-path] ignores a zero-width prefix before an absolute path", () => {
+    for (const href of [
+      "\u200C/home/user/reports/cases.zip",
+      "%E2%80%8C/home/user/reports/cases.zip",
+    ]) {
+      expect(resolveMarkdownFileLinkTarget(href, "/repo")).toBe("/home/user/reports/cases.zip");
+    }
   });
 
   it("reads line ranges and opens them at their first line", () => {
@@ -127,6 +210,16 @@ describe("extractInlineCodeSpans", () => {
   ])("skips code spans inside code blocks in %j", (markdown, spans) => {
     expect(extractInlineCodeSpans(markdown)).toEqual(spans);
   });
+
+  it.each([
+    ["[`./a/shared.ts`](https://x.dev) `./b/shared.ts`", ["./b/shared.ts"]],
+    ["![[`./a/shared.ts`](y) `./c.ts`](i.png) `./b/shared.ts`", ["./b/shared.ts"]],
+  ])(
+    "[control:sync-fix-50882] skips code spans inside link and image labels in %j",
+    (markdown, spans) => {
+      expect(extractInlineCodeSpans(markdown)).toEqual(spans);
+    },
+  );
 });
 
 describe("extractMarkdownLinkHrefs", () => {
@@ -135,11 +228,15 @@ describe("extractMarkdownLinkHrefs", () => {
     ["[a [b](x) [c \\[d](y) [e\\]](z)", ["x", "y", "z"]],
     ["[literal](\n\n./old/a.ts)\n\n[actual](./new/a.ts)", ["./new/a.ts"]],
     ["[a]( \n \n<./old/a.ts>) [b](\n./new/a.ts)", ["./new/a.ts"]],
+    ["- run `vp\n- [shared.ts](./a/shared.ts) or `b`", ["./a/shared.ts"]],
     [`See ${serializeComposerFileLink("pages/posts/[id].tsx")} now`, ["pages/posts/%5Bid%5D.tsx"]],
     ["[a](</tmp/one/a.ts >) [b]( /tmp/two/b.ts )", ["/tmp/one/a.ts ", "/tmp/two/b.ts"]],
-  ])("extracts links from incomplete and nested text", (markdown, hrefs) => {
-    expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
-  });
+  ])(
+    "[control:sync-text-50468] extracts links from incomplete and nested text",
+    (markdown, hrefs) => {
+      expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
+    },
+  );
 
   it.each([
     ["```md\n- [Setup](./a/README.md)\n```\n\nSee [README.md](./b/README.md)", ["./b/README.md"]],

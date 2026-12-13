@@ -1,25 +1,36 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
+import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
+import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly icon: (typeof ENVIRONMENT_MACHINE_SYMBOLS)[EnvironmentMachineKind];
 }
 
-export function homeListFilterEnvironments(environments: ReadonlyArray<WorkspaceEnvironment>) {
-  return Arr.sort(
-    environments
-      .filter((environment) => environment.isEnabled)
-      .map((environment) => ({
-        environmentId: environment.environmentId,
-        label: environment.environmentLabel,
-        connectionState: environment.connectionState,
-      })),
-    Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+export function homeListFilterEnvironments(
+  environments: ReadonlyArray<WorkspaceEnvironment>,
+  machines: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>,
+) {
+  return orderPinnedEnvironmentsFirst(
+    Arr.sort(
+      environments
+        .filter((environment) => environment.isEnabled)
+        .map((environment) => ({
+          environmentId: environment.environmentId,
+          label: environment.environmentLabel,
+          icon: ENVIRONMENT_MACHINE_SYMBOLS[machines.get(environment.environmentId) ?? "server"],
+          connectionState: environment.connectionState,
+          isPinned: environment.isPinned,
+        })),
+      Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+    ),
+    (environment) => environment.isPinned,
   );
 }
 
@@ -34,6 +45,7 @@ export function buildHomeListFilterMenuItems(props: {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly onSelectThreads?: () => void;
   readonly onProjectChange: (projectKey: string | null) => void;
 }): AppBarMenuItem[] {
   const items: AppBarMenuItem[] = [
@@ -51,6 +63,7 @@ export function buildHomeListFilterMenuItems(props: {
         ...props.environments.map((environment) => ({
           id: `environment:${environment.environmentId}`,
           title: environment.label,
+          icon: environment.icon,
           selected: props.selectedEnvironmentId === environment.environmentId,
           onPress: () => props.onEnvironmentChange(environment.environmentId),
         })),
@@ -80,5 +93,13 @@ export function buildHomeListFilterMenuItems(props: {
     });
   }
 
+  if (props.onSelectThreads) {
+    items.push({
+      id: "select",
+      title: "Select threads",
+      icon: "checkmark.circle",
+      onPress: props.onSelectThreads,
+    });
+  }
   return items;
 }

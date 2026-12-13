@@ -5,6 +5,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { FetchHttpClient } from "effect/http";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -19,6 +20,7 @@ import {
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
+  readAntigravityProfileMcpNames,
   waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
 
@@ -230,28 +232,40 @@ describe("applyAntigravityAcpModelSelection", () => {
       }),
   );
 
-  it.effect("selects the manifest default for the alias when the account offers it", () =>
-    Effect.gen(function* () {
-      const { runtime, selections } = makeModelRuntime();
-      const model = yield* applyAntigravityAcpModelSelection({
-        runtime,
-        model: ANTIGRAVITY_DEFAULT_MODEL,
-        defaultModel: "gemini-saved",
-        mapError: (cause) => cause,
-      });
-      expect(model).toBe("gemini-saved");
-      expect(selections).toEqual(["gemini-saved"]);
+  it.effect(
+    "[control:sync-fix-48754] selects the manifest default for the alias when the account offers it",
+    () =>
+      Effect.gen(function* () {
+        const { runtime, selections } = makeModelRuntime();
+        const model = yield* applyAntigravityAcpModelSelection({
+          runtime,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-saved",
+          mapError: (cause) => cause,
+        });
+        expect(model).toBe("gemini-saved");
+        expect(selections).toEqual(["gemini-saved"]);
 
-      const { runtime: other, selections: otherSelections } = makeModelRuntime();
-      const fallback = yield* applyAntigravityAcpModelSelection({
-        runtime: other,
-        model: ANTIGRAVITY_DEFAULT_MODEL,
-        defaultModel: "gemini-not-offered",
-        mapError: (cause) => cause,
-      });
-      expect(fallback).toBe("gemini-default");
-      expect(otherSelections).toEqual([]);
-    }),
+        const { runtime: other, selections: otherSelections } = makeModelRuntime();
+        const fallback = yield* applyAntigravityAcpModelSelection({
+          runtime: other,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-not-offered",
+          mapError: (cause) => cause,
+        });
+        expect(fallback).toBe("gemini-default");
+        expect(otherSelections).toEqual([]);
+
+        const { runtime: legacy, selections: legacySelections } = makeModelRuntime();
+        const family = yield* applyAntigravityAcpModelSelection({
+          runtime: legacy,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          defaultModel: "gemini-saved-high",
+          mapError: (cause) => cause,
+        });
+        expect(family).toBe("gemini-saved");
+        expect(legacySelections).toEqual(["gemini-saved"]);
+      }),
   );
 
   it.effect.each(["gemini-removed"])(
@@ -377,6 +391,41 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
       }),
   );
 
+  it.effect(
+    "[control:sync-agy-audio] uses the saved path for audio beyond the combined limit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeAttachmentFixture();
+        const wav = { ...textAttachment, name: "clip.wav", mimeType: "audio/wav" };
+        const clip = yield* fixture.write(wav, "RIFF");
+        const pdf = yield* fixture.write(pdfAttachment, "");
+        const input = `Listen to ${clip.filePath}`;
+        for (const remaining of [4, 3]) {
+          const size = 50 * 1024 * 1024 - remaining;
+          yield* fixture.fs.truncate(pdf.filePath, size);
+          const prompt = yield* buildAntigravityPrompt({
+            input,
+            attachments: [pdfAttachment, wav],
+            resolveAttachmentPath: fixture.resolve,
+            promptCapabilities: { image: true, audio: true, embeddedContext: true },
+          });
+          expect(prompt).toEqual([
+            { type: "text", text: input },
+            {
+              type: "resource_link",
+              uri: pdf.uri,
+              name: "report.pdf",
+              mimeType: "application/pdf",
+              size,
+            },
+            ...(remaining === 4
+              ? [{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" }]
+              : []),
+          ]);
+        }
+      }),
+  );
+
   it.effect("keeps folded clipboard text out of native context", () =>
     Effect.gen(function* () {
       const fixture = yield* makeAttachmentFixture();
@@ -401,6 +450,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 
   it.effect.each([
     { name: "archive.zip", mimeType: "application/zip" },
+    { name: "large.wav", mimeType: "audio/wav", sizeBytes: 20 * 1024 * 1024 + 1 },
     { name: "large.txt", mimeType: "text/plain", sizeBytes: 1024 * 1024 + 1 },
   ])("keeps $name as a file path without reading or spending the native media budget", (file) =>
     Effect.gen(function* () {
@@ -522,58 +572,97 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 });
 
 it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
-  const spawnedAt = Date.UTC(2026, 0, 1);
-  const writeProfile = Effect.fn(function* (servers: Record<string, number | "disabled">) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const profile = yield* fs.makeTempDirectoryScoped();
-    const mcpServers: Record<string, object> = {};
-    for (const [name, loadedAt] of Object.entries(servers)) {
-      mcpServers[name] =
-        loadedAt === "disabled" ? { command: "x", disabled: true } : { command: "x" };
-      if (loadedAt === "disabled") continue;
-      const directory = path.join(profile, "antigravity-acp", "mcp", name);
-      yield* fs.makeDirectory(directory, { recursive: true });
-      // Numbers are seconds here.
-      yield* fs.utimes(directory, loadedAt / 1000, loadedAt / 1000);
-    }
-    yield* fs.makeDirectory(path.join(profile, "config"));
-    yield* fs.writeFileString(
-      path.join(profile, "config", "mcp_config.json"),
-      JSON.stringify({ mcpServers }),
-    );
-    return profile;
-  });
+  it.effect(
+    "[control:sync-fix-50785-cap] bounds the first prompt wait when an enabled server never settles",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fs.makeTempDirectoryScoped();
+        const logFile = path.join(profile, "process.log");
+        yield* fs.makeDirectory(path.join(profile, "config"));
+        yield* fs.writeFileString(
+          path.join(profile, "config", "mcp_config.json"),
+          '{"mcpServers":{"hub":{}}}',
+        );
+        yield* fs.writeFileString(
+          logFile,
+          "I1207 12:00:00.000000 50 server.go:1427] Language server listening on random port at 43219 for HTTP\r\n",
+        );
+        const checked = Promise.withResolvers<void>();
+        const info = yield* fs.stat(logFile);
+        const done = yield* Deferred.make<void>();
+        let checks = 0;
+        const wait = yield* Effect.forkChild(
+          waitForAntigravityProfileMcpServers(profile, logFile).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              stat: () =>
+                Effect.sync(() => {
+                  checked.resolve();
+                  return info;
+                }),
+            }),
+            Effect.provideService(FetchHttpClient.Fetch, () => {
+              checks++;
+              checked.resolve();
+              return Promise.resolve(
+                Response.json({
+                  states: [{ spec: { serverName: "other" }, status: "MCP_SERVER_STATUS_READY" }],
+                }),
+              );
+            }),
+            Effect.ensuring(Effect.sync(() => checked.resolve())),
+            Effect.andThen(Deferred.succeed(done, undefined)),
+          ),
+        );
+        yield* Effect.promise(() => checked.promise);
+        expect(checks).toBeGreaterThan(0);
+        yield* TestClock.adjust("9999 millis");
+        expect(yield* Deferred.isDone(done)).toBe(false);
+        yield* TestClock.adjust("1 millis");
+        yield* Fiber.join(wait);
+        expect(yield* Deferred.isDone(done)).toBe(true);
+      }),
+  );
+});
 
-  it.effect("ignores tools left by an earlier process and gives up after the cap", () =>
+describe("readAntigravityProfileMcpNames", () => {
+  it.effect("[control:sync-fix-51783] waits only for servers of plugins agy loads", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const profile = yield* writeProfile({ hub: spawnedAt - 1_000 });
-      const staleInfo = yield* fs.stat(path.join(profile, "antigravity-acp", "mcp", "hub"));
-      const firstCheck = yield* Deferred.make<void>();
-      const secondCheck = yield* Deferred.make<void>();
-      let checks = 0;
-      const fiber = yield* Effect.forkChild(
-        waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fs,
-            // Synchronous, so each check is judged and the next sleep starts before the test resumes.
-            stat: () =>
-              Effect.succeed(staleInfo).pipe(
-                Effect.tap(() =>
-                  Deferred.succeed(++checks === 1 ? firstCheck : secondCheck, undefined),
-                ),
-              ),
-          }),
-        ),
+      const profile = yield* fs.makeTempDirectoryScoped();
+      const plugins = path.join(profile, "config", "plugins");
+      const mcpConfig = JSON.stringify({ mcpServers: { srv: { command: "x" } } });
+      const addPlugin = Effect.fn("addPlugin")(function* (
+        name: string,
+        manifest?: { readonly name: string; readonly disabled?: boolean },
+      ) {
+        const directory = path.join(plugins, name);
+        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.writeFileString(path.join(directory, "mcp_config.json"), mcpConfig);
+        if (manifest !== undefined) {
+          yield* fs.writeFileString(path.join(directory, "plugin.json"), JSON.stringify(manifest));
+        }
+      });
+      yield* addPlugin("on", { name: "on" });
+      yield* addPlugin("shipoff", { name: "shipoff", disabled: true });
+      yield* addPlugin("nomanifest");
+
+      yield* addPlugin("off", { name: "off" });
+      yield* addPlugin("forceOn", { name: "forceOn", disabled: true });
+      yield* addPlugin("broken", { name: "broken" });
+      yield* fs.makeDirectory(path.join(plugins, "broken", ".antigravity-plugin"));
+      yield* fs.writeFileString(
+        path.join(plugins, "broken", ".antigravity-plugin", "plugin.json"),
+        "{",
       );
-      yield* Deferred.await(firstCheck);
-      yield* TestClock.adjust("100 millis");
-      // A second check means the stale folder did not count as ready.
-      yield* Deferred.await(secondCheck);
-      yield* TestClock.adjust("5 seconds");
-      yield* Fiber.join(fiber);
-    }),
+      yield* fs.writeFileString(
+        path.join(profile, "config", "config.json"),
+        JSON.stringify({ plugins: { off: { enabled: false }, forceOn: { enabled: true } } }),
+      );
+      expect(yield* readAntigravityProfileMcpNames(profile)).toEqual(["forceOn_srv", "on_srv"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

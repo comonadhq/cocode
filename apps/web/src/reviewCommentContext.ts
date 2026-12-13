@@ -1,3 +1,10 @@
+import {
+  type DiffReviewLine,
+  fileReviewSectionTitle,
+  findReviewCommentRange,
+  getDiffChangeMarker,
+  inferReviewCommentFenceLanguage,
+} from "@cocode/shared/reviewCommentFormat";
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
 import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
@@ -42,13 +49,6 @@ export interface ReviewCommentContext {
   readonly pullRequest?: PullRequestContextMetadata | undefined;
 }
 
-interface DiffReviewLine {
-  readonly change: "context" | "add" | "delete";
-  readonly oldLineNumber: number | null;
-  readonly newLineNumber: number | null;
-  readonly content: string;
-}
-
 export function formatReviewCommentFence(language: string, contents: string): string {
   const longestBacktickRun = Math.max(
     0,
@@ -68,11 +68,11 @@ export function buildFileReviewComment(input: {
 }): ReviewCommentContext {
   const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
   const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
-  const selectedLines = input.contents.split("\n").slice(startLine - 1, endLine);
+  const selectedLines = input.contents.split(/\r\n|\r|\n/).slice(startLine - 1, endLine);
   return {
     id: input.id,
     sectionId: `file:${input.filePath}`,
-    sectionTitle: "File comment",
+    sectionTitle: fileReviewSectionTitle(input.text),
     filePath: input.filePath,
     startIndex: startLine - 1,
     endIndex: endLine - 1,
@@ -81,19 +81,6 @@ export function buildFileReviewComment(input: {
     diff: selectedLines.join("\n"),
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
   };
-}
-
-export function inferReviewCommentFenceLanguage(filePath: string): string {
-  const normalizedPath = filePath.replaceAll("\\", "/");
-  const fileName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1).toLowerCase();
-  const extensionIndex = fileName.lastIndexOf(".");
-  if (extensionIndex > 0 && extensionIndex < fileName.length - 1) {
-    return fileName.slice(extensionIndex + 1);
-  }
-  if (fileName.startsWith(".") && fileName.length > 1) {
-    return fileName.slice(1);
-  }
-  return "text";
 }
 
 function stripTrailingNewline(value: string): string {
@@ -223,6 +210,8 @@ export function restoreDiffReviewCommentRange(
   fileDiff: FileDiffMetadata,
   comment: ReviewCommentContext,
 ): SelectedLineRange | null {
+  const moved = relocateDiffReviewComment(fileDiff, comment);
+  if (moved?.selection) return moved.selection;
   if (comment.selection) return comment.selection;
 
   const includeExpandedContext = !fileDiff.isPartial;
@@ -426,12 +415,6 @@ function getDiffRange(
   };
 }
 
-function getDiffChangeMarker(change: DiffReviewLine["change"]): string {
-  if (change === "add") return "+";
-  if (change === "delete") return "-";
-  return " ";
-}
-
 function formatDiffReviewRangeLabel(lines: ReadonlyArray<DiffReviewLine>): string {
   const firstLine = lines[0];
   const lastLine = lines.at(-1);
@@ -513,8 +496,32 @@ export function buildDiffReviewComment(input: {
   };
 }
 
+export function relocateDiffReviewComment(
+  fileDiff: FileDiffMetadata,
+  comment: ReviewCommentContext,
+): ReviewCommentContext | null {
+  if (comment.selection) {
+    const inPlace = buildDiffReviewComment({ ...comment, fileDiff, range: comment.selection });
+    if (inPlace?.diff === comment.diff) return inPlace;
+  }
+  const rows = buildDiffReviewLines(fileDiff, !fileDiff.isPartial);
+  const found = findReviewCommentRange(rows, comment);
+  if (!found) return null;
+  const first = rows[found.startIndex];
+  const last = rows[found.endIndex];
+  if (!first || !last) return null;
+  const start = getDiffReviewSelectionPoint(first);
+  const end = getDiffReviewSelectionPoint(last);
+  if (!start || !end) return null;
+  return buildDiffReviewComment({
+    ...comment,
+    fileDiff,
+    range: { start: start.lineNumber, side: start.side, end: end.lineNumber, endSide: end.side },
+  });
+}
+
 export function buildReviewCommentRenderablePatch(comment: ReviewCommentContext): string {
-  if ((comment.fenceLanguage ?? "diff") !== "diff") {
+  if ((comment.fenceLanguage ?? "diff") !== "diff" || comment.sectionId.startsWith("file:")) {
     return "";
   }
   if (comment.diff.trim().length === 0) {

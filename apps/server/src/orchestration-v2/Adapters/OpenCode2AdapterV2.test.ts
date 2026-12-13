@@ -2175,43 +2175,67 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect("ends the turn when an answer to its request cannot be delivered", () =>
-    Effect.gen(function* () {
-      const failedReply = reply("permission.reply", {
-        status: 500,
-        body: { _tag: "UnknownError", message: "reply failed" },
-      });
-      const replyOut = out("permission.reply", {
-        sessionID: SESSION,
-        requestID: shellAsk.data.id,
-        decision: "once",
-      });
-      const { runtime, thread } = yield* resumed(
-        [
-          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
-          promptAccepted,
-          shellAskEvent,
-          replyOut,
-          failedReply,
-          replyOut,
-          failedReply,
-          out("session.interrupt", { sessionID: SESSION }),
-          reply("session.interrupt", { interrupted: true }),
-        ],
-        { supervised: true },
-      );
-      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
-      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
-      yield* runtime.startTurn(turnInput(thread, bigPickle, "approval-required"));
-      const request = yield* Fiber.join(requested);
-      yield* runtime.respondToRuntimeRequest({ requestId: request!.id, decision: "accept" });
-      const ended = yield* Fiber.join(terminal);
-      assert.equal(ended?.status, "failed");
-      assert.equal(
-        ended?.status === "failed" ? ended.failure.message : undefined,
-        "OpenCode is waiting on a request CoCode couldn't answer.",
-      );
-    }),
+  it.effect.each([
+    {
+      name: "approval",
+      request: shellAskEvent,
+      method: "permission.reply",
+      body: { sessionID: SESSION, requestID: shellAsk.data.id, decision: "once" },
+      response: { decision: "accept" } satisfies Omit<
+        ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+        "requestId"
+      >,
+      outcome: "Success",
+    },
+    {
+      name: "form",
+      request: event("form.created", { form: colorForm }),
+      method: "session.form.reply",
+      body: { sessionID: SESSION, formID: colorForm.id, answer: { q0: "Red" } },
+      response: { answers: { q0: "Red" } },
+      outcome: "Failure",
+    },
+  ])(
+    "[control:sync-fix-52768] ends the turn when the $name response cannot be delivered",
+    (sample) =>
+      Effect.gen(function* () {
+        const failedReply = reply(sample.method, {
+          status: 500,
+          body: { _tag: "UnknownError", message: "reply failed" },
+        });
+        const replyOut = out(sample.method, sample.body);
+        const { runtime, thread } = yield* resumed(
+          [
+            out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+            promptAccepted,
+            sample.request,
+            replyOut,
+            failedReply,
+            replyOut,
+            failedReply,
+            out("session.interrupt", { sessionID: SESSION }),
+            reply("session.interrupt", { interrupted: true }),
+          ],
+          { supervised: true },
+        );
+        const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+        yield* runtime.startTurn(turnInput(thread, bigPickle, "approval-required"));
+        const request = yield* Fiber.join(requested);
+        assert.isDefined(request);
+        const response = yield* runtime
+          .respondToRuntimeRequest({ requestId: request.id, ...sample.response })
+          .pipe(Effect.result);
+        const ended = yield* Fiber.join(terminal);
+        assert.equal(ended?.status, "failed");
+        assert.equal(
+          ended?.status === "failed" ? ended.failure.message : undefined,
+          "OpenCode is waiting on a request CoCode couldn't answer.",
+        );
+        assert.equal(response._tag, sample.outcome);
+        if (response._tag === "Failure")
+          assert.equal(response.failure._tag, "ProviderAdapterRuntimeRequestResponseError");
+      }),
   );
 
   it.effect("declines a form CoCode cannot show with the reason, instead of leaving it open", () =>
@@ -4389,6 +4413,110 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         },
       );
     }),
+  );
+
+  const partialCatalog = {
+    location: { directory: WORK },
+    data: modelCatalog.data.map((model) => ({
+      ...model,
+      id: "other-model",
+      modelID: "other-model",
+    })),
+  };
+  const coldStartStepEnded = event("session.step.ended", {
+    sessionID: SESSION,
+    assistantMessageID: "msg_0eb735d5b001oAFVeY5jz3WD4Z",
+    finish: "stop",
+    cost: 0,
+    tokens: { input: 1200, output: 40, reasoning: 0, cache: { read: 300, write: 0 } },
+  });
+  const runColdStartTurn = (entries: ReadonlyArray<ProviderReplayEntry>) =>
+    Effect.gen(function* () {
+      const runtime = yield* openCode2ReplayRuntime(entries);
+      const thread = yield* runtime.resumeThread({
+        providerThread: providerThread(yield* DateTime.now),
+        threadId,
+        modelSelection: bigPickle,
+        runtimePolicy: policy(),
+      });
+      const turn = yield* runtime.events.pipe(
+        Stream.filter(
+          (e) => e.type === "provider_turn.updated" && e.providerTurn.completedAt !== null,
+        ),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      yield* runtime.startTurn(turnInput(thread));
+      const settled = Option.getOrUndefined(yield* Fiber.join(turn));
+      assert.equal(
+        settled?.type === "provider_turn.updated"
+          ? settled.providerTurn.tokenUsage?.maxTokens
+          : null,
+        160_000,
+      );
+      assert.equal(runtime.getModelContextWindow?.(bigPickle, WORK), 160_000);
+    });
+
+  it.effect(
+    "[control:sync-fix-53401-update] refreshes context windows on model.updated after an unsettled cold-start catalog",
+    () => {
+      const modelUpdated = (directory: string): ProviderReplayEntry => ({
+        type: "emit_inbound",
+        frame: {
+          type: "sdk.event",
+          event: {
+            id: `evt_modelupdated_${directory.replaceAll(/[^a-z0-9]/gi, "")}`,
+            created: 1,
+            type: "model.updated",
+            location: { directory },
+            data: {},
+          },
+        },
+      });
+      return runColdStartTurn([
+        out("event.subscribe"),
+        out("model.list", "<any>"),
+        reply("model.list", partialCatalog),
+        out("session.get", { sessionID: SESSION }),
+        replyData("session.get", sessionInfo()),
+        ...noOpenRequests,
+        ...withInstructions([
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          coldStartStepEnded,
+          modelUpdated(WORK + "/"),
+          modelUpdated("/work/unrelated"),
+          event("session.execution.succeeded", { sessionID: SESSION }),
+          out("model.list", { "location[directory]": WORK }),
+          reply("model.list", partialCatalog),
+          out("model.list", { "location[directory]": WORK }),
+          reply("model.list", modelCatalog),
+        ]),
+      ]);
+    },
+  );
+
+  it.effect(
+    "[control:sync-fix-53401] refreshes an unknown context window before settling a turn after a cold start",
+    () =>
+      runColdStartTurn([
+        out("event.subscribe"),
+        out("model.list", "<any>"),
+        reply("model.list", { location: { directory: WORK }, data: [] }),
+        out("model.list", { "location[directory]": WORK }),
+        reply("model.list", partialCatalog),
+        out("session.get", { sessionID: SESSION }),
+        replyData("session.get", sessionInfo()),
+        ...noOpenRequests,
+        ...withInstructions([
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          coldStartStepEnded,
+          out("model.list", { "location[directory]": WORK }),
+          reply("model.list", modelCatalog),
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ]),
+      ]),
   );
 
   const ASSISTANT = "msg_0eb735d5b001oAFVeY5jz3WD4Z";

@@ -1,10 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - CLI integration exercises the Node HTTP boundary.
 import * as NodeHttp from "node:http";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import * as NetService from "@cocode/shared/Net";
 import * as RelayClient from "@cocode/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -16,7 +13,7 @@ import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
-import { makeCli } from "../binCli.ts";
+import { makeCli, layerCliRuntime } from "../binCli.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "../cloud/CliState.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
@@ -66,245 +63,236 @@ it.effect("does not install the relay client when the user declines the managed 
   }),
 );
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))(
-  "cocode connect unlink and status",
-  (it) => {
-    const runConnect = (
-      recordedPid: number,
-      options?: {
-        readonly portFreed?: boolean;
-        readonly command?: "unlink" | "status";
-        readonly linkMode?: "managed" | "publish_only";
-        /** Linked from desktop, web, or mobile: no CLI-desired link is stored. */
-        readonly linkedByApp?: boolean;
-      },
-    ) =>
-      Effect.gen(function* () {
-        const requests: Array<string> = [];
-        const warnings: Array<string> = [];
-        const server = yield* Effect.acquireRelease(
-          Effect.callback<NodeHttp.Server>((resume) => {
-            const listening = NodeHttp.createServer((request, response) => {
-              requests.push(`${request.method} ${request.url}`);
-              response.writeHead(200, { "content-type": "application/json" });
-              response.end(JSON.stringify({ ok: true, endpointRuntimeStatus: null }));
-            });
-            listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
-          }),
-          (listening) => Effect.sync(() => listening.close()),
-        );
-        const address = server.address();
-        if (address === null || typeof address === "string") {
-          return yield* Effect.die(new Error("Expected a TCP address"));
-        }
-        if (options?.portFreed) {
-          yield* Effect.callback<void>((resume) => {
-            server.close(() => resume(Effect.void));
+it.layer(layerCliRuntime)("cocode connect unlink and status", (it) => {
+  const runConnect = (
+    recordedPid: number,
+    options?: {
+      readonly portFreed?: boolean;
+      readonly command?: "unlink" | "status";
+      readonly linkMode?: "managed" | "publish_only";
+      /** Linked from desktop, web, or mobile: no CLI-desired link is stored. */
+      readonly linkedByApp?: boolean;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const requests: Array<string> = [];
+      const warnings: Array<string> = [];
+      const server = yield* Effect.acquireRelease(
+        Effect.callback<NodeHttp.Server>((resume) => {
+          const listening = NodeHttp.createServer((request, response) => {
+            requests.push(`${request.method} ${request.url}`);
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: true, endpointRuntimeStatus: null }));
           });
-        }
+          listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
+        }),
+        (listening) => Effect.sync(() => listening.close()),
+      );
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        return yield* Effect.die(new Error("Expected a TCP address"));
+      }
+      if (options?.portFreed) {
+        yield* Effect.callback<void>((resume) => {
+          server.close(() => resume(Effect.void));
+        });
+      }
 
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "cocode-connect-unlink-test-",
+      });
+      const state = yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: address.port,
+      });
+      yield* persistServerRuntimeState({
+        path: `${baseDir}/userdata/server-runtime.json`,
+        state: { ...state, pid: recordedPid },
+      });
+      if (options?.command === "status") {
+        yield* fs.makeDirectory(`${baseDir}/userdata/secrets`, { recursive: true });
+        yield* options.linkedByApp
+          ? Effect.all([
+              fs.writeFileString(
+                `${baseDir}/userdata/secrets/${CLOUD_LINKED_USER_ID}.bin`,
+                "user_app_linked",
+              ),
+              fs.writeFileString(
+                `${baseDir}/userdata/secrets/${CLOUD_ENDPOINT_RUNTIME_CONFIG}.bin`,
+                "{}",
+              ),
+              fs.writeFileString(
+                `${baseDir}/userdata/secrets/${RELAY_ENVIRONMENT_CREDENTIAL_SECRET}.bin`,
+                "relay_credential",
+              ),
+            ])
+          : fs.writeFileString(
+              `${baseDir}/userdata/secrets/${CLOUD_CLI_DESIRED_LINK_SECRET}.bin`,
+              options.linkMode ?? "managed",
+            );
+      }
+
+      yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
+        "connect",
+        options?.command ?? "unlink",
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        // TestConsole has no reader for Console.warn.
+        Effect.updateService(Console.Console, (console) => ({
+          ...console,
+          warn: (...args: ReadonlyArray<unknown>) => {
+            warnings.push(args.join(" "));
+          },
+        })),
+      );
+
+      return { baseDir, requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+          Layer.fresh(TestConsole.layer),
+        ),
+      ),
+    );
+
+  // Above Linux's PID ceiling, as in pair.test.ts: no process can hold it.
+  const deadPid = 4_194_305;
+
+  it.effect("does not send a token to whatever took over a dead server's port", () =>
+    Effect.gen(function* () {
+      const { requests } = yield* runConnect(deadPid);
+
+      assert.deepEqual(requests, []);
+    }),
+  );
+
+  it.effect("status does not send a token to whatever took over a dead server's port", () =>
+    Effect.gen(function* () {
+      const { requests } = yield* runConnect(deadPid, { command: "status" });
+
+      assert.deepEqual(requests, []);
+    }),
+  );
+
+  it.effect("[control:nightly-cli-home] status suggestions keep the selected home", () =>
+    Effect.gen(function* () {
+      const { baseDir, printed } = yield* runConnect(deadPid, { command: "status" });
+      assert.include(printed, `connect link --base-dir ${baseDir}`);
+      assert.include(printed, `service status --base-dir ${baseDir}`);
+    }),
+  );
+
+  it.effect("status asks a running server to check reachability", () =>
+    Effect.gen(function* () {
+      const { requests } = yield* runConnect(process.pid, { command: "status" });
+
+      assert.deepEqual(requests, ["POST /api/connect/reachability"]);
+    }),
+  );
+
+  it.effect("asks a running server to stop its tunnel", () =>
+    Effect.gen(function* () {
+      const { requests, printed, warnings } = yield* runConnect(process.pid);
+
+      assert.deepEqual(requests, ["POST /api/connect/unlink"]);
+      assert.include(printed, "CoCode Connect is disabled locally.");
+      assert.notInclude(warnings.join("\n"), "cloudflared process");
+    }),
+  );
+});
+
+it.layer(layerCliRuntime)("connect under a managed policy", (it) => {
+  it.effect(
+    "[control:policy-cli-connect-link] refuses to link when the policy turns Connect off",
+    () =>
+      Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({
-          prefix: "cocode-connect-unlink-test-",
-        });
-        const state = yield* makePersistedServerRuntimeState({
-          config: { host: "127.0.0.1", devUrl: undefined },
-          port: address.port,
-        });
-        yield* persistServerRuntimeState({
-          path: `${baseDir}/userdata/server-runtime.json`,
-          state: { ...state, pid: recordedPid },
-        });
-        if (options?.command === "status") {
-          yield* fs.makeDirectory(`${baseDir}/userdata/secrets`, { recursive: true });
-          yield* options.linkedByApp
-            ? Effect.all([
-                fs.writeFileString(
-                  `${baseDir}/userdata/secrets/${CLOUD_LINKED_USER_ID}.bin`,
-                  "user_app_linked",
-                ),
-                fs.writeFileString(
-                  `${baseDir}/userdata/secrets/${CLOUD_ENDPOINT_RUNTIME_CONFIG}.bin`,
-                  "{}",
-                ),
-                fs.writeFileString(
-                  `${baseDir}/userdata/secrets/${RELAY_ENVIRONMENT_CREDENTIAL_SECRET}.bin`,
-                  "relay_credential",
-                ),
-              ])
-            : fs.writeFileString(
-                `${baseDir}/userdata/secrets/${CLOUD_CLI_DESIRED_LINK_SECRET}.bin`,
-                options.linkMode ?? "managed",
-              );
-        }
-
-        yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
-          "connect",
-          options?.command ?? "unlink",
-          "--base-dir",
-          baseDir,
-        ]).pipe(
-          // TestConsole has no reader for Console.warn.
-          Effect.updateService(Console.Console, (console) => ({
-            ...console,
-            warn: (...args: ReadonlyArray<unknown>) => {
-              warnings.push(args.join(" "));
-            },
-          })),
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-connect-policy-" });
+        const policyPath = `${baseDir}/policy.json`;
+        yield* fs.writeFileString(
+          policyPath,
+          JSON.stringify({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { connect: false },
+          }),
         );
+        const refused = yield* Command.runWith(makeCli({ cloudEnabled: true }), {
+          version: "0.0.0",
+        })(["connect", "link", "--headless", "--base-dir", baseDir]).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { COCODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
+            ),
+          ),
+          Effect.flip,
+        );
+        assert.equal(refused.message, "Example Corp's policy does not allow CoCode Connect.");
+        assert.notInclude((yield* TestConsole.logLines).join("\n"), "CoCode Connect\n");
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(TestConsole.layer))),
+  );
+});
 
-        return { baseDir, requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
-      }).pipe(
-        Effect.scoped,
+it.layer(layerCliRuntime)("cocode connect link next step", (it) => {
+  it.effect("tells the user to restart a server that is already running, not to start one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-connect-link-test-" });
+      const relayClientPath = `${baseDir}/bin/cloudflared`;
+      yield* fs.makeDirectory(`${baseDir}/bin`, { recursive: true });
+      yield* fs.writeFileString(
+        relayClientPath,
+        `#!/bin/sh\necho "cloudflared version ${RelayClient.CLOUDFLARED_VERSION}"\n`,
+      );
+      yield* fs.chmod(relayClientPath, 0o755);
+      yield* fs.makeDirectory(`${baseDir}/userdata/secrets`, { recursive: true });
+      yield* fs.writeFileString(
+        `${baseDir}/userdata/secrets/cloud-cli-oauth-token.bin`,
+        JSON.stringify({
+          accessToken: "access",
+          refreshToken: "refresh",
+          expiresAtEpochMs: 4_102_444_800_000,
+          identity: "user@example.com",
+        }),
+      );
+      const state = yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3773,
+      });
+      yield* persistServerRuntimeState({
+        path: `${baseDir}/userdata/server-runtime.json`,
+        state: { ...state, pid: process.pid },
+      });
+
+      yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
+        "connect",
+        "link",
+        "--headless",
+        "--base-dir",
+        baseDir,
+      ]).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
-            Layer.fresh(TestConsole.layer),
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { COCODE_CLOUDFLARED_PATH: relayClientPath } }),
           ),
         ),
       );
 
-    // Above Linux's PID ceiling, as in pair.test.ts: no process can hold it.
-    const deadPid = 4_194_305;
-
-    it.effect("does not send a token to whatever took over a dead server's port", () =>
-      Effect.gen(function* () {
-        const { requests } = yield* runConnect(deadPid);
-
-        assert.deepEqual(requests, []);
-      }),
-    );
-
-    it.effect("status does not send a token to whatever took over a dead server's port", () =>
-      Effect.gen(function* () {
-        const { requests } = yield* runConnect(deadPid, { command: "status" });
-
-        assert.deepEqual(requests, []);
-      }),
-    );
-
-    it.effect("[control:nightly-cli-home] status suggestions keep the selected home", () =>
-      Effect.gen(function* () {
-        const { baseDir, printed } = yield* runConnect(deadPid, { command: "status" });
-        assert.include(printed, `connect link --base-dir ${baseDir}`);
-        assert.include(printed, `service status --base-dir ${baseDir}`);
-      }),
-    );
-
-    it.effect("status asks a running server to check reachability", () =>
-      Effect.gen(function* () {
-        const { requests } = yield* runConnect(process.pid, { command: "status" });
-
-        assert.deepEqual(requests, ["POST /api/connect/reachability"]);
-      }),
-    );
-
-    it.effect("asks a running server to stop its tunnel", () =>
-      Effect.gen(function* () {
-        const { requests, printed, warnings } = yield* runConnect(process.pid);
-
-        assert.deepEqual(requests, ["POST /api/connect/unlink"]);
-        assert.include(printed, "CoCode Connect is disabled locally.");
-        assert.notInclude(warnings.join("\n"), "cloudflared process");
-      }),
-    );
-  },
-);
-
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))(
-  "connect under a managed policy",
-  (it) => {
-    it.effect(
-      "[control:policy-cli-connect-link] refuses to link when the policy turns Connect off",
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-connect-policy-" });
-          const policyPath = `${baseDir}/policy.json`;
-          yield* fs.writeFileString(
-            policyPath,
-            JSON.stringify({
-              schemaVersion: 1,
-              organization: "Example Corp",
-              limits: { connect: false },
-            }),
-          );
-          const refused = yield* Command.runWith(makeCli({ cloudEnabled: true }), {
-            version: "0.0.0",
-          })(["connect", "link", "--headless", "--base-dir", baseDir]).pipe(
-            Effect.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({ env: { COCODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
-              ),
-            ),
-            Effect.flip,
-          );
-          assert.equal(refused.message, "Example Corp's policy does not allow CoCode Connect.");
-          assert.notInclude((yield* TestConsole.logLines).join("\n"), "CoCode Connect\n");
-        }).pipe(Effect.scoped, Effect.provide(Layer.fresh(TestConsole.layer))),
-    );
-  },
-);
-
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))(
-  "cocode connect link next step",
-  (it) => {
-    it.effect("tells the user to restart a server that is already running, not to start one", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-connect-link-test-" });
-        const relayClientPath = `${baseDir}/bin/cloudflared`;
-        yield* fs.makeDirectory(`${baseDir}/bin`, { recursive: true });
-        yield* fs.writeFileString(
-          relayClientPath,
-          `#!/bin/sh\necho "cloudflared version ${RelayClient.CLOUDFLARED_VERSION}"\n`,
-        );
-        yield* fs.chmod(relayClientPath, 0o755);
-        yield* fs.makeDirectory(`${baseDir}/userdata/secrets`, { recursive: true });
-        yield* fs.writeFileString(
-          `${baseDir}/userdata/secrets/cloud-cli-oauth-token.bin`,
-          JSON.stringify({
-            accessToken: "access",
-            refreshToken: "refresh",
-            expiresAtEpochMs: 4_102_444_800_000,
-            identity: "user@example.com",
-          }),
-        );
-        const state = yield* makePersistedServerRuntimeState({
-          config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3773,
-        });
-        yield* persistServerRuntimeState({
-          path: `${baseDir}/userdata/server-runtime.json`,
-          state: { ...state, pid: process.pid },
-        });
-
-        yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
-          "connect",
-          "link",
-          "--headless",
-          "--base-dir",
-          baseDir,
-        ]).pipe(
-          Effect.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({ env: { COCODE_CLOUDFLARED_PATH: relayClientPath } }),
-            ),
-          ),
-        );
-
-        const printed = (yield* TestConsole.logLines).join("\n");
-        const restart = yield* resolveHostCliCommand("service restart", ["--base-dir", baseDir]);
-        const serve = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
-        assert.include(printed, "✓ Authorized as user@example.com");
-        assert.include(printed, `\`${restart.command}\``);
-        assert.notInclude(printed, `\`${serve.command}\``);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.merge(Layer.succeed(HostProcess.Environment, {}), Layer.fresh(TestConsole.layer)),
-        ),
+      const printed = (yield* TestConsole.logLines).join("\n");
+      const restart = yield* resolveHostCliCommand("service restart", ["--base-dir", baseDir]);
+      const serve = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
+      assert.include(printed, "✓ Authorized as user@example.com");
+      assert.include(printed, `\`${restart.command}\``);
+      assert.notInclude(printed, `\`${serve.command}\``);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(Layer.succeed(HostProcess.Environment, {}), Layer.fresh(TestConsole.layer)),
       ),
-    );
-  },
-);
+    ),
+  );
+});

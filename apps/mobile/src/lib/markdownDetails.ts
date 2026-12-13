@@ -18,7 +18,8 @@ type OpenFold = { start: number; openTagEnd: number; open: boolean };
 
 const parser = unified().use(remarkParse);
 const DETAILS_TAG = /^<(\/?)details\b/i;
-const SUMMARY = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i;
+const SUMMARY = /^\s*<summary\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/summary\s*>/i;
+const SUMMARY_INNER_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 
 /**
  * Splits top-level `<details>` blocks out of chat Markdown so they can render as folds.
@@ -87,7 +88,7 @@ export function splitMarkdownDetails(markdown: string): ReadonlyArray<MarkdownDe
     const summary = SUMMARY.exec(body);
     if (summary) body = body.slice(summary[0].length);
     const label = summary
-      ? decodeHtmlEntities((summary[1] ?? "").replace(/<[^>]*>/g, "")).trim()
+      ? decodeHtmlEntities((summary[1] ?? "").replace(SUMMARY_INNER_TAG, "")).trim()
       : "";
     segments.push({
       kind: "details",

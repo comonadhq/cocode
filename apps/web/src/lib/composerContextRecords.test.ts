@@ -189,6 +189,24 @@ describe("composerContextRecords", () => {
     expect(record.label).toBe("a".repeat(63));
   });
 
+  it("[control:sync-fix-53725] restores legacy shape counts and bounds placeholders from pasted annotations", () => {
+    const older = {
+      ...previewAnnotationContextRecord(annotation),
+      targetSummary: "1 selected element, 2 marked regions, 3 drawings.",
+    };
+    const restored = previewAnnotationFromRecord(older);
+    expect(restored.elements[0]?.id).toBe("el_1");
+    expect(restored.regions).toHaveLength(2);
+    expect(restored.strokes).toHaveLength(3);
+    const bounded = previewAnnotationFromRecord({
+      ...older,
+      targetSummary: `${"9".repeat(400)} marked regions`,
+      strokeCount: 501,
+    });
+    expect(bounded.regions).toHaveLength(500);
+    expect(bounded.strokes).toHaveLength(500);
+    expect(previewAnnotationFromRecord({ ...older, regionCount: 0 }).regions).toEqual([]);
+  });
   it("restores multiple edits on one target without parsing display strings", () => {
     const styleChanges = [
       ...annotation.styleChanges,
@@ -207,13 +225,71 @@ describe("composerContextRecords", () => {
     expect(restored.elements[0]?.id).toBe("el_1");
   });
 
+  it("[control:sync-fix-50400] preserves an annotation with long style values during encoding", () => {
+    const previousValue = "8px ".repeat(2_100);
+    const value = `${"x".repeat(7_998)}😀tail`;
+    const record = previewAnnotationContextRecord({
+      ...annotation,
+      styleChanges: annotation.styleChanges.map((change) => ({ ...change, previousValue, value })),
+    });
+
+    expect(record.styleChanges).toEqual([`font-size: ${previousValue.slice(0, 2_036)}…`]);
+    expect(record.styleChangeDetails?.[0]).toMatchObject({
+      previousValue: `${previousValue.slice(0, 7_999)}…`,
+      value: `${value.slice(0, 7_998)}…`,
+    });
+    expect(decodeMessageContext({ version: 1, records: [record] }).records).toEqual([record]);
+  });
+
+  it("[control:sync-fix-50553] keeps an annotation with more selected elements and style changes than a record holds", () => {
+    const elements = Array.from({ length: 60 }, (_, index) => ({
+      ...requirePresent(annotation.elements[0]),
+      id: `el_${index}`,
+    }));
+    const styleChanges = elements.flatMap((target) =>
+      ["font-size", "color", "padding", "margin"].map((property) => ({
+        targetId: target.id,
+        selector: "#pay",
+        property,
+        previousValue: "",
+        value: "1px",
+      })),
+    );
+    const record = previewAnnotationContextRecord({ ...annotation, elements, styleChanges });
+
+    expect(decodeMessageContext({ version: 1, records: [record] }).records).toEqual([record]);
+    expect(record.targetSummary).toBe("60 selected elements");
+    expect(record.elements).toHaveLength(50);
+    expect(record.styleChanges).toHaveLength(200);
+    expect(record.styleChangeDetails).toEqual(styleChanges.slice(0, 200));
+    expect(record.elementIds).toHaveLength(50);
+    expect(record.elementIds?.[49]).toBe("el_49");
+  });
+
+  it.each([
+    ["a joined emoji", "\u{1F469}\u200D\u{1F4BB}"],
+    ["combining marks", "e\u0301\u0302"],
+  ])(
+    "[control:sync-fix-50592] drops %s that would cross the annotation label limit whole",
+    (_name, cluster) => {
+      const prefix = "a".repeat(45);
+      const record = previewAnnotationContextRecord({
+        ...annotation,
+        comment: `${prefix}${cluster} and make the button bigger`,
+      });
+      expect(record.label).toBe(`${prefix}…`);
+    },
+  );
+
   it("clamps oversized review and terminal selections so the records still encode", () => {
+    const filePath = "x".repeat(2_045) + ".ts";
+    const sectionId = `pull-request-guide:${filePath}`;
     const build = (diffLength: number) =>
       reviewCommentContextRecord({
         id: "rc-big",
-        sectionId: "file:a/b.ts",
+        sectionId,
         sectionTitle: "File comment",
-        filePath: "a/b.ts",
+        filePath,
         startIndex: 0,
         endIndex: 1,
         rangeLabel: "L1",
@@ -222,6 +298,8 @@ describe("composerContextRecords", () => {
       });
 
     const atLimit = build(32_000);
+    expect(atLimit.sectionId).toBe(sectionId.slice(0, 255));
+    expect(atLimit.filePath).toBe(filePath);
     expect(atLimit.diff).toHaveLength(32_000);
     const overLimit = build(32_001);
     expect(overLimit.diff.length).toBeLessThanOrEqual(32_000);

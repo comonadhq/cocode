@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - native inference and IPC cleanup need killable Promise boundaries outside the Effect runtime.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@cocode/contracts";
 import { createSpeechAudio } from "./audio.ts";
@@ -8,6 +9,7 @@ const entry = `
 const createSpeechAudio = ${createSpeechAudio.toString()};
 let speech;
 let model;
+let threads;
 let vadModel;
 let vad;
 let session;
@@ -32,7 +34,7 @@ const newAudio = (filterSilence) => createSpeechAudio({
 });
 const openAsr = async () => {
   if (nativeStreaming) {
-    session = model.createSession();
+    session = model.createSession(threads);
     stream = await session.stream(options);
   }
 };
@@ -67,8 +69,12 @@ const begin = async (message, live) => {
 };
 const transcribe = async (pcm) => {
   try {
-    const result = await model.transcribe(pcm, options);
-    texts.push(result.text);
+    const offline = model.createSession(threads);
+    try {
+      texts.push((await offline.run(pcm, options)).text);
+    } finally {
+      offline.dispose();
+    }
   } catch (error) {
     if ((error?.constructor?.name !== "OutputTruncated" &&
          error?.constructor?.name !== "InputTooLong") || pcm.length <= 4000) throw error;
@@ -145,6 +151,7 @@ process.on("message", async (message) => {
       if (message.acceleration.startsWith("gpu:") && !device)
         throw new Error("The selected speech GPU is unavailable.");
       model = await TranscribeModel.load(message.path, device ? { device } : { backend: message.acceleration });
+      threads = model.backend === "CPU" ? { nThreads: message.nThreads } : undefined;
       process.send({ type: "cocode-speech-reply", ok: true, backend: model.backend,
         languages: model.capabilities.languages,
         supportsStreaming: model.capabilities.supportsStreaming,
@@ -383,9 +390,16 @@ async function loadNativeSpeechModelOnce(
     stop();
     await exited.promise;
   };
+  const cores = NodeOS.availableParallelism();
   let loaded: Reply;
   try {
-    loaded = await send({ kind: "load", path, moduleUrl, acceleration });
+    loaded = await send({
+      kind: "load",
+      path,
+      moduleUrl,
+      acceleration,
+      nThreads: Math.min(cores, 2),
+    });
   } catch (error) {
     await dispose();
     throw error;

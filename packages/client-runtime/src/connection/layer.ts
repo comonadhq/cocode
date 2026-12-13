@@ -19,7 +19,7 @@ import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 
-const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
+export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
@@ -40,7 +40,7 @@ const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompat
           for (const entry of current.environments.values()) {
             const status = Option.getOrNull(entry.status);
             const descriptor = status?.descriptor;
-            if (status === null || descriptor === undefined) continue;
+            if (status === null) continue;
             const environmentId = entry.environment.environmentId;
             // Discovery describes the server behind the relay route. A direct
             // connection (the desktop's own server, a saved URL, SSH) can reach
@@ -57,12 +57,25 @@ const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompat
             const fresh =
               previous?.checkedAt !== status.checkedAt ||
               (previous.descriptor?.orchestrationProtocolVersion ?? 1) !==
-                (descriptor.orchestrationProtocolVersion ?? 1) ||
-              previous.descriptor?.serverVersion !== descriptor.serverVersion;
-            const error = orchestrationProtocolCompatibilityError(descriptor);
+                (descriptor?.orchestrationProtocolVersion ?? 1) ||
+              previous.descriptor?.serverVersion !== descriptor?.serverVersion;
+            const error =
+              descriptor === undefined ? null : orchestrationProtocolCompatibilityError(descriptor);
             // A replayed health result must not clear a newer socket rejection.
-            if (error !== null || fresh) yield* registry.setCompatibility(environmentId, error);
+            if (descriptor !== undefined && (error !== null || fresh))
+              yield* registry.setCompatibility(environmentId, error);
             seenChecks.set(environmentId, status);
+            if (
+              !saved.enabled ||
+              error !== null ||
+              entry.availability !== "online" ||
+              previous?.checkedAt === status.checkedAt
+            )
+              continue;
+            const connectionState = yield* registry
+              .state(environmentId)
+              .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.undefined }));
+            if (connectionState?.phase === "backoff") yield* registry.retryNow(environmentId);
           }
         }).pipe(
           Effect.catch((error) =>

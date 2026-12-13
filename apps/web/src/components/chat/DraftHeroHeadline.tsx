@@ -3,7 +3,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@cocode/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@cocode/client-runtime/environment";
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
-import { FolderPlusIcon } from "lucide-react";
+import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -27,6 +27,7 @@ import {
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
+import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { useSortedProjectGroups } from "../CommandPaletteLookups";
@@ -34,7 +35,6 @@ import {
   Combobox,
   ComboboxEmpty,
   ComboboxItem,
-  ComboboxList,
   ComboboxPopup,
   ComboboxSearchInput,
   ComboboxTrigger,
@@ -72,6 +72,12 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
+  const groupName = useComposerDraftStore((store) =>
+    draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
+  );
+  const sendsToGroup =
+    environments.find((entry) => entry.environmentId === activeProjectRef?.environmentId)
+      ?.serverConfig?.settings.threadGroupsEnabled === true;
   const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
@@ -79,7 +85,7 @@ export function DraftHeroHeadline({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const pickerFilter = useComboboxFilter();
-  const highlightedPickerValueRef = useRef<string | null>(null);
+  const picker = useVirtualizedCombobox();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
 
   const environmentLabelById = new Map(
@@ -170,7 +176,9 @@ export function DraftHeroHeadline({
     }
     pendingScratchRef.current = null;
     if (!moveDraftToProject(draftId, project)) {
-      void openProjectDraft(scopeProjectRef(project.environmentId, project.id));
+      const projectRef = scopeProjectRef(project.environmentId, project.id);
+      const group = useComposerDraftStore.getState().getDraftSession(draftId)?.group;
+      void openProjectDraft(projectRef, group ? { group } : undefined);
     }
   };
   const startScratch = async (): Promise<boolean> => {
@@ -189,6 +197,7 @@ export function DraftHeroHeadline({
     return true;
   };
 
+  const triggerLabel = isScratchDraft ? "No project" : (activeProjectTitle ?? "Choose a project");
   const projectSelector = shouldShowProjectMenu ? (
     <Combobox
       items={pickerItems}
@@ -197,10 +206,12 @@ export function DraftHeroHeadline({
       itemToStringLabel={(item) => item.label}
       isItemEqualToValue={(a, b) => a.value === b.value}
       open={pickerOpen}
-      onItemHighlighted={(item) => {
-        highlightedPickerValueRef.current = item?.value ?? null;
+      virtualized
+      onItemHighlighted={(item, eventDetails) => {
+        picker.onItemHighlighted(pickerOpen, item?.value, eventDetails);
       }}
       onOpenChange={(open) => {
+        if (!open) picker.clearHighlight();
         setPickerOpen(open);
         setPickerQuery("");
       }}
@@ -224,15 +235,13 @@ export function DraftHeroHeadline({
           render={
             <ComboboxTrigger
               render={<InlineButton tone="picker" />}
+              aria-label={triggerLabel}
               data-draft-project-trigger=""
               className="pointer-events-auto min-w-0 max-w-full align-baseline"
             />
           }
         >
-          <DraftProjectName
-            value={isScratchDraft ? "No project" : (activeProjectTitle ?? "Choose a project")}
-            singleLine
-          />
+          <DraftProjectName value={triggerLabel} singleLine />
         </TooltipTrigger>
         {activeProjectTitle && !isScratchDraft ? (
           <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
@@ -249,7 +258,7 @@ export function DraftHeroHeadline({
           value={pickerQuery}
           onChange={(event) => setPickerQuery(event.target.value)}
           onKeyDown={(event) => {
-            const highlighted = highlightedPickerValueRef.current;
+            const highlighted = picker.getHighlightedKey();
             const group = highlighted ? projectEntryByKey.get(highlighted)?.group : undefined;
             if (!group || !canPinProjectGroup(group) || !isProjectPinShortcut(event, keybindings)) {
               return;
@@ -260,16 +269,31 @@ export function DraftHeroHeadline({
           }}
         />
         <ComboboxEmpty>No matching projects.</ComboboxEmpty>
-        <ComboboxList>
-          {(item: PickerItem) => {
+        <VirtualizedComboboxList
+          items={filteredPickerItems.map((item) => item.value)}
+          controller={picker}
+          initialSelectedIndex={pickerItems.findIndex((item) => item.value === activeProjectKey)}
+          searchQuery={pickerQuery}
+          renderItem={(_key, index) => {
+            const item = filteredPickerItems[index];
+            if (item === undefined) return null;
+
             const entry = projectEntryByKey.get(item.value);
             return (
-              <ComboboxItem key={item.value} hideIndicator value={item}>
+              <ComboboxItem
+                index={index}
+                aria-posinset={index + 1}
+                aria-setsize={filteredPickerItems.length}
+                key={item.value}
+                hideIndicator
+                value={item}
+              >
                 {item.value === ADD_PROJECT_VALUE ? (
                   <FolderPlusIcon className="size-4 shrink-0" />
                 ) : entry ? (
                   <ProjectFavicon
                     project={entry.group}
+                    defer
                     fallbackProjects={groupIconFallbacks(entry.group.memberProjects, entry.group)}
                     className="size-4 shrink-0"
                   />
@@ -298,7 +322,7 @@ export function DraftHeroHeadline({
               </ComboboxItem>
             );
           }}
-        </ComboboxList>
+        />
       </ComboboxPopup>
     </Combobox>
   ) : (
@@ -368,6 +392,12 @@ export function DraftHeroHeadline({
       {scratchWorkspaceRoot === null ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
           {isScratchDraft ? projectSelector : orStartWithoutProject}
+        </p>
+      )}
+      {groupName === null || !sendsToGroup ? null : (
+        <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
+          <ListTreeIcon aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 truncate">In group {groupName}</span>
         </p>
       )}
     </div>

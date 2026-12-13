@@ -19,7 +19,11 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { PreviewClearProfileInput } from "./preview.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { containsSecretReference } from "./settingsSecretValue.ts";
-import { ListTextGeneratorModelsInput } from "./settings.ts";
+import {
+  ListTextGeneratorModelsInput,
+  requiredScopesForServerSettingsPatch,
+  ServerSettingsPatch,
+} from "./settings.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -30,6 +34,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.sharedContextEnqueueImport]: AuthSettingsWriteScope,
   [WS_METHODS.sharedContextLocalDeletionEffect]: AuthSettingsWriteScope,
   [WS_METHODS.sharedContextRemoveHeldPartition]: AuthSettingsWriteScope,
+  [WS_METHODS.providerInstallStart]: AuthProvidersManageScope,
+  [WS_METHODS.providerInstallCancel]: AuthProvidersManageScope,
+  [WS_METHODS.providerInstallRemove]: AuthProvidersManageScope,
+  [WS_METHODS.providerAuthStart]: AuthProvidersManageScope,
+  [WS_METHODS.providerAuthComplete]: AuthProvidersManageScope,
+  [WS_METHODS.providerAuthRespond]: AuthProvidersManageScope,
+  [WS_METHODS.providerAuthCancel]: AuthProvidersManageScope,
+  [WS_METHODS.providerAuthLogout]: AuthProvidersManageScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -133,6 +145,18 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const isAgentMcpServerUpdate = Schema.is(
+  Schema.Struct({
+    patch: Schema.Union([
+      Schema.Struct({
+        setAgentMcpServerDisabled: ServerSettingsPatch.fields.setAgentMcpServerDisabled.schema,
+      }),
+      Schema.Struct({
+        setMcpSignInNoticeDismissed: ServerSettingsPatch.fields.setMcpSignInNoticeDismissed.schema,
+      }),
+    ]),
+  }),
+);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
@@ -144,6 +168,9 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.serverUpdateSettings && isAgentMcpServerUpdate(input)) {
+    return requiredScopesForServerSettingsPatch(input.patch);
+  }
   if (method === WS_METHODS.previewStageExtension && input !== undefined) {
     const payload = decodeStageExtension(input);
     if (payload.source.kind === "unpacked") {

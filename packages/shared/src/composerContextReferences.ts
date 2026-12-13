@@ -14,8 +14,9 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { graphemePrefix, trimCutPrefix } from "./String.ts";
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
+import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "cocode-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -78,11 +79,9 @@ export function sanitizeComposerContextLabel(label: string, kind: ComposerContex
     .replace(/[[\]\\\r\n]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
-  const before = normalized.charCodeAt(end - 1);
-  const after = normalized.charCodeAt(end);
-  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
-  const cleaned = normalized.slice(0, end);
+  if (normalized.length <= COMPOSER_CONTEXT_LABEL_MAX_CHARS) return normalized || kind;
+  const prefix = graphemePrefix(normalized, COMPOSER_CONTEXT_LABEL_MAX_CHARS);
+  const cleaned = trimCutPrefix(prefix, normalized.slice(prefix.length));
   return cleaned.length > 0 ? cleaned : kind;
 }
 
@@ -130,7 +129,7 @@ export function threadLinkContextReferences(
         const known = title(ref);
         return known === undefined ? [] : [threadContextRecord(ref, known)];
       })[0] ??
-      threadContextRecord(candidates[0]!, label?.trim() || "Thread");
+      threadContextRecord(candidates[0]!, (label && threadLinkLabelText(label).trim()) || "Thread");
     const contextId = accept(record);
     if (contextId === undefined) return undefined;
     records.set(record.contextId, record);
@@ -197,6 +196,14 @@ function fencedCodeRanges(markdown: string) {
   };
   visit(markdownParser.parse(markdown));
   return ranges;
+}
+
+export function followsClosingCodeFence(prompt: string, cursor: number): boolean {
+  const lineStart =
+    Math.max(prompt.lastIndexOf("\n", cursor - 1), prompt.lastIndexOf("\r", cursor - 1)) + 1;
+  if (!FENCE_CLOSER.test(prompt.slice(lineStart, cursor))) return false;
+  const lineEnd = cursor + prompt.slice(cursor).search(/[^ \t]|$/);
+  return fencedCodeRanges(prompt).some(({ end }) => end === lineEnd);
 }
 
 export function collectComposerContextReferences(

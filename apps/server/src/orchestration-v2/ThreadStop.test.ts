@@ -1,3 +1,4 @@
+import { AgentScope } from "@cocode/shared/AgentScope";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -34,6 +35,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { OrchestrationEffectRequestV2 } from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -191,7 +193,7 @@ it.effect.each([
   ["question", "thread.stop"],
   ["restart", "thread.stop"],
 ] as const)(
-  "Stop clears an orphaned follow-up when its child is finished; its own Stop does unless a run is bound (%s via %s)",
+  "[control:sync-fix-52597-stop] Stop clears an orphaned follow-up when its child is finished; its own Stop does unless a run is bound (%s via %s)",
   ([childState, type]) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -442,6 +444,8 @@ it.effect.each([
         commandId: CommandId.make(`stop-orphan:${childState}`),
         threadId: parentThreadId,
       };
+      const parentBeforeStop = yield* orchestrator.getThreadProjection(parentThreadId);
+      yield* TestClock.adjust("1 day");
       yield* orchestrator.dispatch(
         type === "run.interrupt"
           ? { ...stop, type, runId: parent.runs.at(-1)!.id, holdQueue: true }
@@ -450,6 +454,13 @@ it.effect.each([
             : { ...stop, type },
       );
       const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      if (type === "subagent.stop") {
+        assert.deepEqual(after.thread.updatedAt, parentBeforeStop.thread.updatedAt);
+        assert.deepEqual(
+          (yield* orchestrator.getThreadShell(parentThreadId))?.updatedAt,
+          parentBeforeStop.thread.updatedAt,
+        );
+      }
       // The Lineage stop of one subagent leaves the parent's watches alone.
       assert.lengthOf(
         (after.thread.pullRequests ?? []).filter((link) => link.watch !== undefined),
@@ -513,6 +524,40 @@ it.effect.each([
             ["cancelled"],
           );
         }
+      }
+      if (type === "subagent.stop" && childState === "idle") {
+        yield* orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("settle-orphan-child"),
+          threadId: childThreadId,
+        });
+        const settledChild = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.isNotNull(settledChild.thread.settledAt);
+        const eventStore = yield* EventStore.EventStoreV2;
+        const afterSequence = yield* eventStore.latestSequence({ threadId: childThreadId });
+        yield* TestClock.adjust("1 day");
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop-orphan-child"),
+          threadId: childThreadId,
+        });
+        const written = yield* eventStore
+          .read({ threadId: childThreadId, afterSequence })
+          .pipe(Stream.runCollect);
+        assert.deepEqual(
+          written.map(({ event }) => [
+            event.type,
+            event.type === "turn-item.updated" ? event.payload.type : null,
+          ]),
+          [["turn-item.updated", "run_interrupt_request"]],
+        );
+        const stoppedChild = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.deepEqual(stoppedChild.thread.settledAt, settledChild.thread.settledAt);
+        assert.deepEqual(stoppedChild.thread.updatedAt, settledChild.thread.updatedAt);
+        assert.deepEqual(
+          (yield* orchestrator.getThreadShell(childThreadId))?.updatedAt,
+          settledChild.thread.updatedAt,
+        );
       }
     }).pipe(Effect.provide(layerTest)),
 );
@@ -1921,7 +1966,7 @@ it.effect.each([
   { followUp: "switched provider instance", startedBeforeRelease: true, switchesInstance: true },
   { followUp: "has fresh context", startedBeforeRelease: true, freshContext: true },
 ])(
-  "Force stop keeps only the session of a queued follow-up that $followUp",
+  "[control:sync-exact-stop] Force stop keeps only the session of a queued follow-up that $followUp",
   ({ startedBeforeRelease, switchesInstance = false, freshContext = false }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("thread-stop-force-stop-follow-up");
@@ -2039,6 +2084,8 @@ it.effect.each([
           });
         }),
       );
+      const stoppedScopes: string[] = [];
+      const agentScope = yield* AgentScope;
       const layerLive = ThreadManagementService.layer.pipe(
         Layer.provide(layerSessionsStartingFollowUpFirst),
         Layer.provideMerge(
@@ -2110,8 +2157,27 @@ it.effect.each([
           creationSource: "web",
         });
 
-        const result = yield* threads.forceStopThread({ threadId });
+        const active = started[0];
+        assert.isDefined(active);
+        const stop = threads.forceStopThread({ threadId, runId: active.runId });
+        const denied = yield* stop.pipe(
+          Effect.provideService(DispatchModeLimit, {
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          }),
+          Effect.result,
+        );
+        assert.equal(denied._tag, "Failure");
+        assert.deepEqual(stoppedScopes, []);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runs[0]?.status,
+          "running",
+        );
+        const result = yield* stop;
         yield* worker.drain();
+        const stale = yield* stop.pipe(Effect.flip);
+        assert.equal(stale.reason, "superseded");
+        assert.deepEqual(stoppedScopes, [threadId]);
 
         assert.deepEqual(
           started.map((turn) => turn.runOrdinal),
@@ -2173,6 +2239,14 @@ it.effect.each([
       }).pipe(
         Effect.provideService(Scheduler.PreventSchedulerYield, true),
         Effect.provide(layerLive),
+        Effect.provideService(AgentScope, {
+          ...agentScope,
+          kill: (id) =>
+            Effect.sync(() => {
+              stoppedScopes.push(id);
+              return false;
+            }),
+        }),
       );
     }),
 );

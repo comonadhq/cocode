@@ -54,7 +54,7 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput(input)).toBe(expected);
   });
 
-  it("opens what users type as addresses", () => {
+  it("[control:sync-fix-53403] opens addresses with explicit ports and spaces", () => {
     expect(resolveAddressBarInput("localhost:5173")).toBe("http://localhost:5173/");
     expect(resolveAddressBarInput("127.0.0.1:3000/path")).toBe("http://127.0.0.1:3000/path");
     expect(resolveAddressBarInput("my-box.tailnet.ts.net")).toBe("https://my-box.tailnet.ts.net/");
@@ -64,10 +64,39 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput("example.com:8080")).toBe("https://example.com:8080/");
     expect(resolveAddressBarInput("[::1]:3000")).toBe("http://[::1]:3000/");
     expect(resolveAddressBarInput("app.localhost:5173")).toBe("http://app.localhost:5173/");
+    expect(resolveAddressBarInput("app.localhost:5173/hello world")).toBe(
+      "http://app.localhost:5173/hello%20world",
+    );
+    expect(resolveAddressBarInput("api.dev.localhost:3000#my section")).toBe(
+      "http://api.dev.localhost:3000/#my%20section",
+    );
+    expect(resolveAddressBarInput("127.0.0.1:3000/one two")).toBe(
+      "http://127.0.0.1:3000/one%20two",
+    );
+    for (const text of ["localhost:3000 is offline", "-a.localhost:3000/hello world"])
+      expect(resolveAddressBarInput(text)).toBe(
+        `https://duckduckgo.com/?q=${encodeURIComponent(text)}`,
+      );
+
     expect(resolveAddressBarInput("192.168.1.5:3000")).toBe("https://192.168.1.5:3000/");
   });
 
-  it("searches for text that is not an address", () => {
+  it("[control:sync-fix-53865] opens local paths with spaces on the default port", () => {
+    expect(resolveAddressBarInput("app.localhost/hello world")).toBe(
+      "http://app.localhost/hello%20world",
+    );
+    expect(resolveAddressBarInput("localhost?q=a b")).toBe("http://localhost/?q=a%20b");
+    for (const text of [
+      "10.0.0.0/8 vs 172.16.0.0/12",
+      "16:9/4:3 ratio",
+      "example.com/path words",
+    ]) {
+      expect(resolveAddressBarInput(text)).toBe(
+        `https://duckduckgo.com/?q=${encodeURIComponent(text)}`,
+      );
+    }
+  });
+  it("[control:sync-fix-53223] searches for text that is not an address", () => {
     expect(resolveAddressBarInput("weather")).toBe("https://duckduckgo.com/?q=weather");
     expect(resolveAddressBarInput("how to center a div")).toBe(
       "https://duckduckgo.com/?q=how%20to%20center%20a%20div",
@@ -80,6 +109,10 @@ describe("resolveAddressBarInput", () => {
     );
     expect(resolveAddressBarInput("what is 10:30")).toBe(
       "https://duckduckgo.com/?q=what%20is%2010%3A30",
+    );
+    expect(resolveAddressBarInput("std::vector")).toBe("https://duckduckgo.com/?q=std%3A%3Avector");
+    expect(() => resolveAddressBarInput("mailto:alice@example.com")).toThrow(
+      expect.objectContaining({ reason: "unsupported-protocol", protocol: "mailto:" }),
     );
     expect(resolveAddressBarInput("note: buy milk")).toBe(
       "https://duckduckgo.com/?q=note%3A%20buy%20milk",

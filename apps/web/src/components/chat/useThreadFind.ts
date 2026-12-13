@@ -2,6 +2,8 @@ import type { InlineSkill } from "@cocode/shared/inlineSkills";
 import type { OrchestrationV2SearchThreadResult, ScopedThreadRef } from "@cocode/contracts";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useThreadProjection } from "~/state/entities";
@@ -11,10 +13,10 @@ import type { ThemeAppearance } from "~/themePalette";
 import { type ThreadFindMatch, type ThreadFindStart, stepThreadFindIndex } from "./threadFind";
 import {
   CLOSED_THREAD_FIND,
-  closeThreadFind,
+  closeThreadFindIn,
   setThreadFindQuery,
+  threadFindStoreOf,
   useThreadFindOpen,
-  useThreadFindStore,
   type ThreadFindLocalSelection,
   type ThreadFindState,
 } from "./threadFindStore";
@@ -40,24 +42,28 @@ export function useThreadFind({
   const refreshAfterSearchRef = useRef(false);
   const threadKey = thread ? scopedThreadKey(thread) : null;
   const isOpen = useThreadFindOpen(thread, enabled);
-  const stored = useThreadFindStore();
+  const store = threadFindStoreOf(useOwnerWindow());
+  const stored = useStore(store);
   const state = isOpen ? stored : CLOSED_THREAD_FIND;
   const theme = useRenderedAppearance();
   const requestId =
     state.localSelection && state.localSelection.theme !== theme
       ? state.navigationId
       : state.requestId;
+  const stepped = state.localSelection;
+  const restart =
+    stepped && stepped.theme !== theme && stepped.navigationId > state.requestId
+      ? { entryId: stepped.match.entryId, occurrence: stepped.match.occurrence }
+      : null;
   const setState = (update: (previous: ThreadFindState) => Partial<ThreadFindState>) =>
-    useThreadFindStore.setState((previous) =>
-      previous.threadKey === threadKey ? update(previous) : previous,
-    );
+    store.setState((previous) => (previous.threadKey === threadKey ? update(previous) : previous));
 
   const remote = useServerResults(
     isOpen ? thread : null,
     state.query,
-    state.offset,
+    restart ? 0 : state.offset,
     requestId,
-    state.start,
+    restart ?? state.start,
     skills,
     progressive,
     theme,
@@ -239,7 +245,9 @@ export function useThreadFind({
       },
       onNext: () => step(1),
       onPrevious: () => step(-1),
-      onClose: closeThreadFind,
+      onClose: () => {
+        if (threadKey !== null) closeThreadFindIn(threadKey);
+      },
     },
     timelineProps: timeline,
   };

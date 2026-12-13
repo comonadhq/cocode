@@ -15,6 +15,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "./DeviceService.ts";
+import { AGENT_DEVICE_VERSION } from "./DeviceToolchain.ts";
 import * as EasDeviceHost from "./EasDeviceHost.ts";
 
 const APP_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
@@ -267,59 +268,62 @@ const makeHost = (
   );
 
 describe("Expo Simulators host", () => {
-  it.effect("starts a bounded session and routes its stream and agent to that session", () =>
-    Effect.gen(function* () {
-      const expo = fakeExpo();
-      const scope = yield* Scope.make();
-      const host = yield* makeHost(expo, config(), scope);
-      const ready = yield* host.ensureReady(() => Effect.void);
-      const catalog = (yield* ready.devices.list).devices;
-      expect(catalog.map((device) => [device.id, device.booted])).toEqual([
-        ["eas-ios", false],
-        ["eas-android", false],
-      ]);
+  it.effect(
+    "[control:sync-cloud-device-46144] starts a bounded session and routes its stream and agent to that session",
+    () =>
+      Effect.gen(function* () {
+        const expo = fakeExpo();
+        const scope = yield* Scope.make();
+        const host = yield* makeHost(expo, config(), scope);
+        const ready = yield* host.ensureReady(() => Effect.void);
+        const catalog = (yield* ready.devices.list).devices;
+        expect(catalog.map((device) => [device.id, device.booted])).toEqual([
+          ["eas-ios", false],
+          ["eas-android", false],
+        ]);
 
-      expect(yield* ready.devices.boot(catalog[0]!)).toBe("session-1");
-      expect(expo.named("CoCodeCreateEasSimulatorSession")[0]?.variables.input).toMatchObject({
-        appId: APP_ID,
-        platform: "IOS",
-        type: "AGENT_DEVICE",
-        maxRunTimeMinutes: 25,
-        maxIdleTimeMinutes: 5,
-      });
-      const listed = (yield* ready.devices.list).devices;
-      expect(listed.find((device) => device.id === "session-1")?.booted).toBe(true);
-      expect(yield* ready.devices.agentEndpoint!("session-1")).toEqual({
-        baseUrl: "https://agent.test",
-        token: "agent-token",
-        agentDeviceId: "UDID-1",
-      });
+        expect(yield* ready.devices.boot(catalog[0]!)).toBe("session-1");
+        expect(expo.named("CoCodeCreateEasSimulatorSession")[0]?.variables.input).toMatchObject({
+          appId: APP_ID,
+          platform: "IOS",
+          type: "AGENT_DEVICE",
+          packageVersion: AGENT_DEVICE_VERSION,
+          maxRunTimeMinutes: 25,
+          maxIdleTimeMinutes: 5,
+        });
+        const listed = (yield* ready.devices.list).devices;
+        expect(listed.find((device) => device.id === "session-1")?.booted).toBe(true);
+        expect(yield* ready.devices.agentEndpoint!("session-1")).toEqual({
+          baseUrl: "https://agent.test",
+          token: "agent-token",
+          agentDeviceId: "UDID-1",
+        });
 
-      const routed = yield* ready.upstream!(
-        "/vendor/serve-sim/helper/session-1/webrtc/offer",
-        new URLSearchParams("hostId=eas"),
-      );
-      expect(routed).toEqual({
-        url: "https://preview.test/helper/UDID-1/webrtc/offer?hostId=eas",
-        headers: { authorization: "Bearer preview-token" },
-        protocols: ["serve-sim.token.preview-token"],
-      });
-      expect(
-        yield* ready.upstream!(
-          "/vendor/serve-sim/helper/ws",
-          new URLSearchParams("device=session-1"),
-        ),
-      ).toMatchObject({ url: "https://preview.test/helper/ws?device=UDID-1" });
-      expect(yield* ready.upstream!("/vendor/serve-emu/ws", new URLSearchParams())).toBeNull();
-      expect(
-        yield* ready.upstream!("/vendor/serve-sim/helper/%E0/config", new URLSearchParams()),
-      ).toBeNull();
+        const routed = yield* ready.upstream!(
+          "/vendor/serve-sim/helper/session-1/webrtc/offer",
+          new URLSearchParams("hostId=eas"),
+        );
+        expect(routed).toEqual({
+          url: "https://preview.test/helper/UDID-1/webrtc/offer?hostId=eas",
+          headers: { authorization: "Bearer preview-token" },
+          protocols: ["serve-sim.token.preview-token"],
+        });
+        expect(
+          yield* ready.upstream!(
+            "/vendor/serve-sim/helper/ws",
+            new URLSearchParams("device=session-1"),
+          ),
+        ).toMatchObject({ url: "https://preview.test/helper/ws?device=UDID-1" });
+        expect(yield* ready.upstream!("/vendor/serve-emu/ws", new URLSearchParams())).toBeNull();
+        expect(
+          yield* ready.upstream!("/vendor/serve-sim/helper/%E0/config", new URLSearchParams()),
+        ).toBeNull();
 
-      yield* Scope.close(scope, Exit.void);
-      expect(expo.named("CoCodeStopEasSimulatorSession").map((call) => call.variables.id)).toEqual([
-        "session-1",
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+        yield* Scope.close(scope, Exit.void);
+        expect(
+          expo.named("CoCodeStopEasSimulatorSession").map((call) => call.variables.id),
+        ).toEqual(["session-1"]);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect("reads its token from the secret provider the setting names", () =>

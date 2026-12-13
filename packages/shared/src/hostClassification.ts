@@ -185,3 +185,5 @@ export const listensOnLoopback = (host: string | undefined): boolean =>
 
 export const formatHostForUrl = (host: string): string =>
   host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+
+export const isDockerBridge = (name: string): boolean => /^br-[0-9a-f]{12}$/u.test(name);

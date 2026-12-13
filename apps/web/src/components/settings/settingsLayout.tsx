@@ -24,6 +24,8 @@ import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import {
   isProjectScopedSettingKey,
   listProjectOverrides,
+  type WritingSection,
+  settingRowValue,
   type ProjectOverrideEntry,
   scopedSettingsAreMixed,
   scopedSettingsSource,
@@ -290,63 +292,45 @@ export function SettingsUnavailableGroup({
 function projectOverrides(
   context: ReturnType<typeof useOptionalSettingsScope>,
   scopedKeys: ReadonlyArray<keyof ServerSettings>,
+  writingSection: WritingSection | undefined,
 ): SettingOverridingProject[] {
   if (context === null || scopedKeys.length === 0) return [];
-  return listProjectOverrides(context.connectedEnvironments, scopedKeys).flatMap((entry) => {
-    const group = context.groups.find((candidate) =>
-      candidate.memberProjects.some(
-        (member) => member.environmentId === entry.environmentId && member.id === entry.projectId,
-      ),
-    );
-    if (!group) return [];
-    return [
-      {
-        ...entry,
-        label: group.displayName,
-        open: () =>
-          context.selectScope({
-            project: group.projectKey,
-            ...(context.search.machine ? { machine: context.search.machine } : {}),
-          }),
-      },
-    ];
-  });
+  return listProjectOverrides(context.connectedEnvironments, scopedKeys, writingSection).flatMap(
+    (entry) => {
+      const group = context.groups.find((candidate) =>
+        candidate.memberProjects.some(
+          (member) => member.environmentId === entry.environmentId && member.id === entry.projectId,
+        ),
+      );
+      if (!group) return [];
+      return [
+        {
+          ...entry,
+          label: group.displayName,
+          open: () =>
+            context.selectScope({
+              project: group.projectKey,
+              ...(context.search.machine ? { machine: context.search.machine } : {}),
+            }),
+        },
+      ];
+    },
+  );
 }
 
-export function SettingsRow({
-  title,
-  description,
-  status,
-  resetAction,
-  onResetOverride,
-  control,
+export function useSettingsControlLock({
   serverScoped = false,
   devicePreference = false,
   settingKeys = EMPTY_SETTING_KEYS,
   managedPaths = EMPTY_MANAGED_PATHS,
-  mixed: mixedOverride,
   managed,
-  formatSettingValue,
-  children,
-  className,
-  ...rowProps
-}: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
-  title: ReactNode;
-  description?: ReactNode;
-  status?: ReactNode;
-  resetAction?: ReactNode;
-  onResetOverride?: () => void;
-  control?: ReactNode;
+}: {
   serverScoped?: boolean;
   devicePreference?: boolean;
   settingKeys?: readonly (keyof ServerSettings)[];
   managedPaths?: readonly string[];
-  mixed?: boolean;
   managed?: string | undefined;
-  formatSettingValue?: SettingValueFormatter;
-  children?: ReactNode;
 }) {
-  const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
   const primarySettingsAvailable = usePrimarySettingsAvailable();
   const context = useOptionalSettingsScope();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -370,27 +354,109 @@ export function SettingsRow({
       ).map((config) => config?.managedPolicy),
       [...settingKeys, ...managedPaths],
     );
-  const clearOverrides = useClearScopedSettings();
-  const clearProjectOverrides = useClearProjectOverrides();
   const isProjectScope =
     context !== null && (context.scope.kind === "project" || context.scope.kind === "checkout");
   const scopedKeys = settingKeys.filter(isProjectScopedSettingKey);
   const environmentWide = isProjectScope && serverScoped && scopedKeys.length === 0;
   const deviceReadOnly = isProjectScope && devicePreference;
-  const mixed =
-    mixedOverride ?? (context !== null && scopedSettingsAreMixed(context.targets, settingKeys));
-  const source =
-    context && isProjectScope ? scopedSettingsSource(context.targets, scopedKeys) : null;
   const unavailable =
     serverScoped &&
     (!canWriteSettings ||
       !(context ? context.connectedEnvironments.length > 0 : primarySettingsAvailable));
-  const inheritedFrom =
-    source === "environment" && context?.scope.environmentIds.length === 1
-      ? (context.environments.find(
-          (environment) => environment.environmentId === context.scope.environmentIds[0],
-        )?.label ?? "environment")
-      : "environment";
+  const reason =
+    lockedReason ??
+    (unavailable
+      ? !canWriteSettings
+        ? `This connection lacks permission to change settings on ${
+            context
+              ? context.connectedEnvironments
+                  .filter((target) => !writableIds.has(target.environmentId))
+                  .map((target) => target.label)
+                  .join(", ") || "the selected environment"
+              : (primaryEnvironment?.label ?? "the primary environment")
+          }.`
+        : context
+          ? "Reconnect the selected environment to change this setting."
+          : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE
+      : environmentWide
+        ? "Environment-wide setting. Select an environment to change it."
+        : deviceReadOnly
+          ? "Device preference. Select a device to change it."
+          : undefined);
+  return { reason, unavailable, context, canWriteSettings, isProjectScope, scopedKeys };
+}
+
+export function SettingsInertControl({
+  reason,
+  className,
+  children,
+}: {
+  reason: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          tabIndex={0}
+          className={cn(
+            "flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            className,
+          )}
+        />
+      }
+      label={reason}
+    >
+      <div inert className={cn("flex items-center gap-2 opacity-50", className)}>
+        {children}
+      </div>
+    </SharedTooltipTrigger>
+  );
+}
+
+export function SettingsRow({
+  title,
+  description,
+  status,
+  resetAction,
+  onResetOverride,
+  control,
+  serverScoped = false,
+  devicePreference = false,
+  settingKeys = EMPTY_SETTING_KEYS,
+  writingSection,
+  managedPaths = EMPTY_MANAGED_PATHS,
+  mixed: mixedOverride,
+  managed,
+  formatSettingValue,
+  children,
+  className,
+  ...rowProps
+}: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
+  title: ReactNode;
+  description?: ReactNode;
+  status?: ReactNode;
+  resetAction?: ReactNode;
+  onResetOverride?: () => void;
+  control?: ReactNode;
+  serverScoped?: boolean;
+  devicePreference?: boolean;
+  settingKeys?: readonly (keyof ServerSettings)[];
+  writingSection?: WritingSection;
+  managedPaths?: readonly string[];
+  mixed?: boolean;
+  managed?: string | undefined;
+  formatSettingValue?: SettingValueFormatter;
+  children?: ReactNode;
+}) {
+  const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
+  const { reason, unavailable, context, canWriteSettings, isProjectScope, scopedKeys } =
+    useSettingsControlLock({ serverScoped, devicePreference, settingKeys, managedPaths, managed });
+  const clearOverrides = useClearScopedSettings();
+  const clearProjectOverrides = useClearProjectOverrides();
+  const mixed =
+    mixedOverride ?? (context !== null && scopedSettingsAreMixed(context.targets, settingKeys));
   const environmentSettingsById = new Map(
     (context?.connectedEnvironments ?? []).flatMap((environment) =>
       environment.serverConfig
@@ -398,61 +464,41 @@ export function SettingsRow({
         : [],
     ),
   );
-  const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
+  const source =
+    context && isProjectScope
+      ? scopedSettingsSource(context.targets, scopedKeys, environmentSettingsById, writingSection)
+      : null;
+  const inheritedFrom =
+    source === "environment" && context?.scope.environmentIds.length === 1
+      ? (context.environments.find(
+          (environment) => environment.environmentId === context.scope.environmentIds[0],
+        )?.label ?? "environment")
+      : "environment";
+  const overridingProjects = isProjectScope
+    ? []
+    : projectOverrides(context, scopedKeys, writingSection);
   const renderedReset =
-    unavailable || deviceReadOnly || lockedReason !== undefined ? null : isProjectScope &&
-      scopedKeys.length > 0 ? (
+    reason !== undefined ? null : isProjectScope && scopedKeys.length > 0 ? (
       source === "project" || source === "mixed" ? (
         <SettingResetButton
           label={typeof title === "string" ? title : "override"}
           tooltip="Reset to inherited value"
-          onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
+          onClick={() =>
+            onResetOverride ? onResetOverride() : clearOverrides(scopedKeys, writingSection)
+          }
         />
       ) : null
     ) : (
       resetAction
     );
-  const inertControl = (message: string) => (
-    <SharedTooltipTrigger
-      render={
-        <span
-          tabIndex={0}
-          className="flex w-full items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[32rem]/settings-row:w-auto"
-        />
-      }
-      label={message}
-    >
-      <div
-        inert
-        className="flex w-full items-center gap-2 opacity-50 @min-[32rem]/settings-row:w-auto"
-      >
-        {control}
-      </div>
-    </SharedTooltipTrigger>
-  );
   const renderedControl =
-    lockedReason !== undefined && control
-      ? inertControl(lockedReason)
-      : unavailable && control
-        ? inertControl(
-            !canWriteSettings
-              ? `This connection lacks permission to change settings on ${
-                  context
-                    ? context.connectedEnvironments
-                        .filter((target) => !writableIds.has(target.environmentId))
-                        .map((target) => target.label)
-                        .join(", ") || "the selected environment"
-                    : (primaryEnvironment?.label ?? "the primary environment")
-                }.`
-              : context
-                ? "Reconnect the selected environment to change this setting."
-                : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
-          )
-        : environmentWide && control
-          ? inertControl("Environment-wide setting. Select an environment to change it.")
-          : deviceReadOnly && control
-            ? inertControl("Device preference. Select a device to change it.")
-            : control;
+    reason !== undefined && control ? (
+      <SettingsInertControl reason={reason} className="w-full @min-[32rem]/settings-row:w-auto">
+        {control}
+      </SettingsInertControl>
+    ) : (
+      control
+    );
   const customized =
     context !== null &&
     settingKeys.some((key) =>
@@ -460,7 +506,10 @@ export function SettingsRow({
         const environmentSettings = environmentSettingsById.get(candidate.environmentId);
         return (
           environmentSettings !== undefined &&
-          !Equal.equals(environmentSettings[key], DEFAULT_SERVER_SETTINGS[key])
+          !Equal.equals(
+            settingRowValue(environmentSettings, key, writingSection),
+            settingRowValue(DEFAULT_SERVER_SETTINGS, key, writingSection),
+          )
         );
       }),
     );
@@ -483,12 +532,13 @@ export function SettingsRow({
         targets={context.targets}
         environments={context.connectedEnvironments}
         keys={settingKeys}
+        writingSection={writingSection}
         overridingProjects={overridingProjects}
         {...(formatSettingValue ? { formatSettingValue } : {})}
         {...(canWriteSettings
           ? {
               onClearOverrides: (entries: readonly ProjectOverrideEntry[]) =>
-                clearProjectOverrides(entries, scopedKeys),
+                clearProjectOverrides(entries, scopedKeys, writingSection),
             }
           : {})}
       />
@@ -510,7 +560,7 @@ export function SettingsRow({
       <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
-            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
             {renderedInheritance ? (
               <span
                 className={cn(

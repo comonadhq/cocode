@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAccessTokenType,
@@ -18,10 +19,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApi from "effect/http-api/HttpApi";
+import * as Logger from "effect/Logger";
+import * as Tracer from "effect/Tracer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerConfig from "../config.ts";
@@ -170,6 +177,16 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(pairingResponse.status).toBe(200);
+          const unbound = await environmentA.handler(
+            postJson(
+              "/api/auth/pairing-token",
+              { bindToSessionKey: true },
+              { cookie: devCookieHeader },
+            ),
+            requestContext,
+          );
+          expect(unbound.status).toBe(400);
+          expect(await unbound.json()).toMatchObject({ reason: "session_key_required" });
           const pairing = (await pairingResponse.json()) as { credential: string };
           const restrictedResponse = await environmentA.handler(
             postJson("/api/auth/browser-session", { credential: pairing.credential }),
@@ -395,7 +412,7 @@ it.live(
 );
 
 it.live(
-  "[control:int-dpop-exchange] checks token-endpoint DPoP proofs without writing replay state",
+  "[control:int-dpop-exchange] [control:sync-fix-53062-empty] checks token-endpoint DPoP proofs without writing replay state",
   () =>
     Effect.gen(function* () {
       const random = yield* SecureRandom.SecureRandom;
@@ -451,6 +468,9 @@ it.live(
             );
             expect(badProof.status).toBe(401);
             expect(badProof.headers.get("www-authenticate")).toBe("DPoP");
+            const empty = await environment.handler(tokenRequest(DEV_TOKEN, ""), requestContext);
+            expect(empty.status).toBe(401);
+            expect(empty.headers.get("www-authenticate")).toBe("DPoP");
             expect(written).toEqual([]);
           }),
         (environment) => Effect.promise(() => environment.dispose()),
@@ -601,6 +621,33 @@ it.live(
           });
 
         const tokenA = yield* connectWith(keyA);
+        const direct = yield* handle(
+          postJson(
+            "/api/auth/pairing-token",
+            { bindToSessionKey: true },
+            {
+              host: "127.0.0.1",
+              authorization: `DPoP ${tokenA}`,
+              dpop: keyA.sign({
+                method: "POST",
+                url: "http://127.0.0.1/api/auth/pairing-token",
+                token: tokenA,
+                iat,
+              }),
+            },
+          ),
+        );
+        expect(direct.status).toBe(200);
+        const grant = yield* decodePairing(yield* bodyOf(direct));
+        const wrongKey = yield* environmentAuth
+          .exchangeBootstrapCredentialForAccessToken(
+            grant.credential,
+            undefined,
+            { deviceType: "mobile" },
+            { proofKeyThumbprint: keyB.thumbprint },
+          )
+          .pipe(Effect.flip);
+        expect(wrongKey._tag).toBe("ServerAuthInvalidCredentialError");
         yield* connectWith(keyB);
 
         const dpopRevoke = (
@@ -658,4 +705,115 @@ it.live(
         expect(yield* environmentAuth.listConnectDevices()).toEqual([]);
       }),
     ),
+);
+
+it.effect("[control:sync-fix-52157] records the session endpoint on the request span", () =>
+  Effect.gen(function* () {
+    const spans: Tracer.Span[] = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    const route = yield* HttpRouter.toHttpEffect(layerRoutes);
+    const response = yield* route.pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(new Request("http://127.0.0.1/api/auth/session")),
+      ),
+      Effect.provide(yield* makeRequestContext),
+      Effect.withTracer(tracer),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      spans
+        .find((span) => span.name === "environment.auth.session")
+        ?.attributes.get("environment.endpoint"),
+    ).toBe("session");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "[control:sync-fix-52178] logs request failures and leaves client disconnects quiet",
+  () =>
+    Effect.gen(function* () {
+      const messages: unknown[] = [];
+      const check = (exit: Effect.Effect<never, string>) =>
+        AuthHttp.annotateEnvironmentRequest("session").pipe(
+          Effect.andThen(exit),
+          Effect.scoped,
+          Effect.exit,
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(new Request("http://127.0.0.1/api/auth/session")),
+          ),
+          Effect.provide(Logger.layer([Logger.make(({ message }) => messages.push(message))])),
+        );
+      yield* check(Effect.interrupt);
+      expect(messages).toEqual([]);
+      yield* check(Effect.fail("failed"));
+      expect(messages).toEqual([
+        ["environment api request failed", expect.objectContaining({ endpoint: "session" })],
+      ]);
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-49759-15] reports expired and revoked sessions on 401 without revealing unverified tokens",
+  () =>
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        HttpRouter.serve(layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.provideMerge(layerEnvironmentAuth),
+          Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(layerConfig))),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      );
+      const serverAuth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const client = Context.get(services, HttpClient.HttpClient);
+
+      const expired = yield* serverAuth.issueSession();
+      const revoked = yield* serverAuth.issueSession();
+      yield* serverAuth.revokeSession(revoked.sessionId);
+
+      const ticket = (authorization: string) =>
+        client
+          .execute(
+            HttpClientRequest.post("/api/auth/websocket-ticket/rpc").pipe(
+              HttpClientRequest.setHeader("authorization", authorization),
+            ),
+          )
+          .pipe(
+            Effect.flatMap((response) =>
+              response.json.pipe(Effect.map((body) => ({ status: response.status, body }))),
+            ),
+          );
+
+      const revokedReply = yield* ticket(`Bearer ${revoked.token}`);
+      expect(revokedReply.status).toBe(401);
+      expect(revokedReply.body).toMatchObject({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "session_revoked",
+      });
+
+      yield* TestClock.adjust("31 days");
+      const expiredReply = yield* ticket(`Bearer ${expired.token}`);
+      expect(expiredReply.status).toBe(401);
+      expect(expiredReply.body).toMatchObject({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "session_expired",
+      });
+
+      const forgedReply = yield* ticket("Bearer forged.token");
+      expect(forgedReply.status).toBe(401);
+      expect(forgedReply.body).toMatchObject({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+      });
+      expect(forgedReply.body).not.toHaveProperty("credentialFailureReason");
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

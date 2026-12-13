@@ -1,4 +1,5 @@
 import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Queue from "effect/Queue";
 import * as Tracer from "effect/Tracer";
@@ -16,6 +17,7 @@ import {
 import { resolveProjectScripts } from "@cocode/shared/projectScripts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -210,6 +212,47 @@ const layerProjectServiceDependencies = Layer.mergeAll(
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-race-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect("[control:sync-fix-49867] serializes folder discovery across project roots", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const path = yield* Path.Path;
+    const rows = Arr.makeBy(3, (index) => ({
+      project_id: `scan:${index}`,
+      title: `Project ${index}`,
+      workspace_root: path.resolve("projects", String(index)),
+      scripts_json: "[]",
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-01T00:00:00.000Z",
+      deleted_at: null,
+      auto_pull: 0,
+    }));
+    yield* sql`INSERT INTO projection_projects ${sql.insert(rows)}`;
+    const started = yield* Queue.unbounded<string>();
+    const release = yield* Deferred.make<void>();
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(
+        FileSystem.FileSystem,
+        FileSystem.makeNoop({
+          readFileString: (file) =>
+            Queue.offer(started, path.dirname(file)).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as('{"ignoreRepositories":["."]}'),
+            ),
+        }),
+      ),
+    );
+    const snapshot = yield* service.snapshot;
+    assert.equal(snapshot.projects.length, 3);
+    const first = yield* Queue.take(started);
+    yield* TestClock.adjust(0);
+    const waiting = yield* Queue.size(started);
+    yield* Deferred.succeed(release, undefined);
+    const others = yield* Queue.takeN(started, 2);
+    assert.equal(waiting, 0);
+    assert.deepEqual(new Set([first, ...others]), new Set(rows.map((row) => row.workspace_root)));
+  }).pipe(Effect.provide(layerProjectServiceDependencies)),
 );
 
 it.effect("a retry finishes saving project actions after a settings write failure", () =>
@@ -488,6 +531,47 @@ it.layer(layerTest)("ProjectService", (it) => {
         { path: path.join(moved, "web"), name: "web", discovered: true },
       ]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "[control:sync-fix-52408] a finished clone opens at its subfolder when the checkout has it",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const checkout = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-clone-" }),
+        );
+        yield* fileSystem.makeDirectory(`${checkout}/apps/web`, { recursive: true });
+        const finish = (key: string, subdirectory: string | null) =>
+          Effect.gen(function* () {
+            const projectId = ProjectId.make(`project:clone-${key}`);
+            yield* service.create({
+              commandId: CommandId.make(`command:clone:create:${key}`),
+              projectId,
+              title: "Clone",
+              workspaceRoot: checkout,
+            });
+            const project = yield* service.finishClone({
+              projectId,
+              workspaceRoot: checkout,
+              subdirectory,
+            });
+            yield* service.delete({
+              commandId: CommandId.make(`command:clone:delete:${key}`),
+              projectId,
+            });
+            return project.workspaceRoot;
+          });
+
+        assert.equal(yield* finish("nested", "apps/web"), path.join(checkout, "apps/web"));
+        assert.equal(yield* finish("missing", "apps/gone"), checkout);
+        assert.equal(yield* finish("escape", "../"), checkout);
+        const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "clone-sibling-" });
+        yield* fileSystem.symlink(outside, path.join(checkout, "other"));
+        assert.equal(yield* finish("external-link", "other"), checkout);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("auto-bootstraps a workspace exactly once", () =>
@@ -910,4 +994,170 @@ it.effect("serializes two projects claiming the same workspace root", () =>
     assert.equal((yield* Fiber.join(first)).id, "project:race:first");
     assert.equal((yield* Fiber.join(second))._tag, "ProjectConflictError");
   }).pipe(Effect.provide(layerProjectServiceDependencies)),
+);
+
+it.effect("bumps topologyRevision even when interrupted after a durable project commit", () =>
+  Effect.gen(function* () {
+    const eventSink = yield* EventSink.EventSinkV2;
+    const committed = yield* Deferred.make<void>();
+    const releaseCommit = yield* Deferred.make<void>();
+    const gatedSink = EventSink.EventSinkV2.of({
+      ...eventSink,
+      commitProjectCommand: (input) =>
+        Effect.gen(function* () {
+          const result = yield* eventSink.commitProjectCommand(input);
+          yield* Deferred.succeed(committed, undefined);
+          yield* Deferred.await(releaseCommit);
+          return result;
+        }),
+    });
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(EventSink.EventSinkV2, gatedSink),
+    );
+    const projectId = ProjectId.make("project:interrupt-topology");
+    const commandId = CommandId.make("command:interrupt-topology:create");
+    assert.equal(yield* service.topologyRevision, 0);
+
+    const creation = yield* service
+      .create({
+        commandId,
+        projectId,
+        title: "Interrupted create",
+        workspaceRoot: "/work/interrupted-create",
+      })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.await(committed);
+    const interrupting = yield* Fiber.interrupt(creation).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.succeed(releaseCommit, undefined);
+    yield* Fiber.join(interrupting);
+
+    const exit = yield* Fiber.await(creation);
+    assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+    assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+    assert.equal(yield* service.topologyRevision, 1);
+
+    yield* service.create({
+      commandId,
+      projectId,
+      title: "Interrupted create",
+      workspaceRoot: "/work/interrupted-create",
+    });
+    assert.equal(yield* service.topologyRevision, 1);
+  }).pipe(Effect.provide(layerProjectServiceDependencies)),
+);
+
+it.effect(
+  "advances topologyRevision only after real commits, never during beforeCommit or on failed writes",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const eventSink = yield* EventSink.EventSinkV2;
+      let failSettingsWrite = true;
+      let failCommit = false;
+      const observedDuringBeforeCommit: Array<number> = [];
+      let serviceRef: Context.Service.Shape<typeof ProjectService.ProjectService> | null = null;
+
+      const service = yield* ProjectService.make.pipe(
+        Effect.provideService(ServerSettings.ServerSettingsService, {
+          ...settings,
+          updateSettings: (patch) =>
+            Effect.gen(function* () {
+              if (serviceRef !== null) {
+                observedDuringBeforeCommit.push(yield* serviceRef.topologyRevision);
+              }
+              if (failSettingsWrite) {
+                failSettingsWrite = false;
+                return yield* new ServerSettingsError({
+                  settingsPath: "/synthetic/settings.json",
+                  operation: "write-file",
+                  cause: new Error("Temporary settings write failure"),
+                });
+              }
+              return yield* settings.updateSettings(patch);
+            }),
+        }),
+        Effect.provideService(EventSink.EventSinkV2, {
+          ...eventSink,
+          commitProjectCommand: (input) =>
+            failCommit
+              ? Effect.suspend(() => {
+                  failCommit = false;
+                  return new EventSink.EventSinkWriteError({
+                    eventCount: 1,
+                    commandId: input.commandId,
+                    cause: new Error("Simulated commit rollback"),
+                  });
+                })
+              : eventSink.commitProjectCommand(input),
+        }),
+      );
+      serviceRef = service;
+
+      const projectId = ProjectId.make("project:before-commit-topology");
+      assert.equal(yield* service.topologyRevision, 0);
+
+      yield* service.create({
+        commandId: CommandId.make("command:before-commit-topology:create"),
+        projectId,
+        title: "Before commit topology",
+        workspaceRoot: "/work/before-commit-a",
+      });
+      assert.equal(yield* service.topologyRevision, 1);
+
+      yield* service.update({
+        commandId: CommandId.make("command:before-commit-topology:rename"),
+        projectId,
+        title: "Renamed",
+      });
+      assert.equal(yield* service.topologyRevision, 1);
+
+      const scripts: ReadonlyArray<import("@cocode/contracts").ProjectScript> = [
+        {
+          id: "setup",
+          name: "Setup",
+          command: "pnpm install",
+          icon: "configure",
+          runOnWorktreeCreate: true,
+        },
+      ];
+      const moveWithScripts = {
+        commandId: CommandId.make("command:before-commit-topology:move"),
+        projectId,
+        workspaceRoot: "/work/before-commit-b",
+        scripts,
+      };
+
+      const beforeCommitErr = yield* service.update(moveWithScripts).pipe(Effect.flip);
+      assert.equal(beforeCommitErr._tag, "ProjectOperationError");
+      assert.deepEqual(observedDuringBeforeCommit, [1]);
+      assert.equal(yield* service.topologyRevision, 1);
+      assert.equal(
+        Option.getOrThrow(yield* service.getById(projectId)).workspaceRoot,
+        "/work/before-commit-a",
+      );
+
+      failCommit = true;
+      const commitErr = yield* service.update(moveWithScripts).pipe(Effect.flip);
+      assert.equal(commitErr._tag, "ProjectOperationError");
+      assert.deepEqual(observedDuringBeforeCommit, [1]);
+      assert.equal(yield* service.topologyRevision, 1);
+
+      const moved = yield* service.update(moveWithScripts);
+      assert.equal(moved.workspaceRoot, "/work/before-commit-b");
+      assert.deepEqual(resolveProjectScripts(yield* settings.getSettings, moved), scripts);
+      assert.deepEqual(observedDuringBeforeCommit, [1, 1]);
+      assert.equal(yield* service.topologyRevision, 2);
+
+      yield* service.update(moveWithScripts);
+      assert.deepEqual(observedDuringBeforeCommit, [1, 1]);
+      assert.equal(yield* service.topologyRevision, 2);
+
+      yield* service.delete({
+        commandId: CommandId.make("command:before-commit-topology:delete"),
+        projectId,
+      });
+      assert.equal(yield* service.topologyRevision, 3);
+    }).pipe(Effect.provide(layerProjectServiceDependencies)),
 );

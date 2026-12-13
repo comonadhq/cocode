@@ -288,7 +288,39 @@ export class SourceSelection {
     if (this.#press === "none") return;
     const mounted = this.#read(root, false);
     this.#press = "none";
+    if (this.#offsets?.anchor === 0 && this.#offsets.focus === this.#text.length) {
+      const range = root.ownerDocument
+        .getSelection()
+        ?.getComposedRanges({ shadowRoots: [root] })[0];
+      if (range && !rowOf(range.startContainer) && !rowOf(range.endContainer)) return;
+    }
     this.#draw(root, mounted);
+  }
+
+  selectedLineRange(
+    root: ShadowRoot,
+    source: Source,
+  ): { readonly startLine: number; readonly endLine: number } | null {
+    this.sync(root, source);
+    if (!this.#offsets) return null;
+    const start = Math.min(this.#offsets.anchor, this.#offsets.focus);
+    const end = Math.max(this.#offsets.anchor, this.#offsets.focus);
+    if (start === end) return null;
+    const startLineIndex = this.#lineAt(start);
+    let endLineIndex = this.#lineAt(end);
+    if (endLineIndex > startLineIndex && end === this.#starts[endLineIndex]) {
+      endLineIndex -= 1;
+    }
+    return {
+      startLine: startLineIndex + 1,
+      endLine: Math.max(startLineIndex, endLineIndex) + 1,
+    };
+  }
+
+  clear() {
+    this.#offsets = undefined;
+    this.#parked = undefined;
+    this.#press = "none";
   }
 
   copy(root: ShadowRoot, source: Source): string | undefined {

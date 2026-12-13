@@ -549,6 +549,20 @@ const makeNestedRepository = ({ git }: CaptureIndexChange) =>
 it.effect.each([
   { name: "nothing changed", reuses: true, change: () => Effect.void },
   {
+    name: "an untracked file changed case",
+    reuses: true,
+    setup: ({ git }: CaptureIndexChange) => git(["config", "core.ignorecase", "true"]),
+    change: ({ fs, path, cwd }: CaptureIndexChange) =>
+      fs.rename(path.join(cwd, "nested/small.txt"), path.join(cwd, "nested/Small.txt")),
+  },
+  {
+    name: "an untracked directory changed case",
+    reuses: true,
+    setup: ({ git }: CaptureIndexChange) => git(["config", "core.ignorecase", "true"]),
+    change: ({ fs, path, cwd }: CaptureIndexChange) =>
+      fs.rename(path.join(cwd, "nested"), path.join(cwd, "Nested")),
+  },
+  {
     name: "an untracked file was rewritten at the same size",
     reuses: true,
     change: ({ write }: CaptureIndexChange) =>
@@ -1773,6 +1787,55 @@ it.effect("restores a checkpoint before the first commit without staging its fil
       assert.strictEqual(staged.stdout.trim(), nested ? "outside.txt" : "");
     }
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect(
+  "[control:sync-fix-50743] restores files renamed afterwards to a lowercase spelling",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cocode-case-rename-restore-",
+      });
+      yield* runGit(cwd, ["init"]);
+      yield* runGit(cwd, ["config", "user.email", "test@test.com"]);
+      yield* runGit(cwd, ["config", "user.name", "Test"]);
+      yield* fileSystem.makeDirectory(path.join(cwd, "Components"));
+      yield* fileSystem.writeFileString(path.join(cwd, "Components", "Button.tsx"), "button\n");
+      yield* fileSystem.writeFileString(path.join(cwd, "Components", "Card.tsx"), "card\n");
+      yield* fileSystem.writeFileString(path.join(cwd, "Utils.ts"), "utils\n");
+      yield* runGit(cwd, ["add", "-A"]);
+      yield* runGit(cwd, ["commit", "-m", "initial"]);
+      yield* fileSystem.writeFileString(path.join(cwd, "Components", "Button.tsx"), "edited\n");
+      const checkpointRef = CheckpointRef.make("refs/cocode/checkpoints/case-rename");
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      yield* runGit(cwd, ["mv", "Components", "renaming"]);
+      yield* runGit(cwd, ["mv", "renaming", "components"]);
+      yield* runGit(cwd, ["mv", "Utils.ts", "renaming.ts"]);
+      yield* runGit(cwd, ["mv", "renaming.ts", "utils.ts"]);
+      yield* runGit(cwd, ["commit", "-m", "lowercase"]);
+
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({ cwd, checkpointRef, fallbackToHead: false }),
+      );
+
+      assert.deepStrictEqual((yield* fileSystem.readDirectory(cwd)).toSorted(), [
+        ".git",
+        "Components",
+        "Utils.ts",
+      ]);
+      assert.strictEqual(
+        yield* fileSystem.readFileString(path.join(cwd, "Components", "Button.tsx")),
+        "edited\n",
+      );
+      assert.strictEqual(
+        yield* fileSystem.readFileString(path.join(cwd, "Components", "Card.tsx")),
+        "card\n",
+      );
+      assert.strictEqual(yield* fileSystem.readFileString(path.join(cwd, "Utils.ts")), "utils\n");
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
 it.effect("restores edits to skip-worktree files whose checkpoint content matches HEAD", () =>

@@ -34,7 +34,14 @@ export function createLocalApi(): LocalApi {
         }
 
         if (!isWebUrl(url)) throw new Error("Unable to open link.");
-        window.open(url, "_blank", "noopener,noreferrer");
+        const opened = window.open("", "_blank");
+        if (!opened) throw new Error("Unable to open link.");
+        opened.opener = null;
+        const link = opened.document.createElement("a");
+        link.href = url;
+        link.rel = "noreferrer";
+        opened.document.body.append(link);
+        link.click();
       },
       openSystemSettings: async (pane) => {
         if (!window.desktopBridge) {

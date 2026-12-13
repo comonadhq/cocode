@@ -679,6 +679,54 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-recovery-53503-57d0af] keeps a stopped backend down when its scheduled restart waited for the lock",
+    () =>
+      Effect.gen(function* () {
+        const configuring = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let attempts = 0;
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("preflight must block the process")),
+          ),
+          configResolve: Effect.gen(function* () {
+            attempts += 1;
+            if (attempts === 2) {
+              yield* Deferred.succeed(configuring, undefined);
+              yield* Deferred.await(release);
+            }
+            return {
+              ...baseConfig,
+              preflightFailure: Option.some({ reason: "offline", fatal: false }),
+            };
+          }),
+        });
+
+        yield* instance.start;
+        assert.isTrue((yield* instance.snapshot).restartScheduled);
+        const start = yield* instance.start.pipe(Effect.forkChild);
+        yield* Deferred.await(configuring);
+        const stop = yield* instance.stop().pipe(Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("500 millis");
+        assert.isFalse((yield* instance.snapshot).restartScheduled);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(start);
+        yield* Fiber.join(stop);
+        yield* TestClock.adjust("500 millis");
+
+        assert.equal(attempts, 2);
+        const stopped = yield* instance.snapshot;
+        assert.isFalse(stopped.desiredRunning);
+        assert.isFalse(stopped.restartScheduled);
+        yield* instance.start;
+        assert.equal(attempts, 3);
+        assert.isTrue((yield* instance.snapshot).desiredRunning);
+        yield* instance.stop();
+      }),
+  );
+
   it.effect("restarts when start is requested during stop teardown", () =>
     Effect.gen(function* () {
       const starts = yield* Queue.unbounded<number>();
@@ -840,9 +888,12 @@ describe("DesktopBackendManager", () => {
     Effect.gen(function* () {
       const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
       const progress: Array<{ current: number; total: number } | null> = [];
+      const unavailableBackend = Queue.unbounded<number>().pipe(
+        Effect.tap((responses) => Queue.offer(responses, 503)),
+      );
       const outputProcessed = yield* Queue.unbounded<void>();
       const startInstance = (
-        status: Ref.Ref<number>,
+        responses: Queue.Queue<number>,
         onReady?: Effect.Effect<void>,
         stdout: string | Stream.Stream<Uint8Array> = "",
       ) =>
@@ -863,7 +914,7 @@ describe("DesktopBackendManager", () => {
             ),
           ),
           httpClientLayer: layerHttpClient((request) =>
-            Ref.get(status).pipe(Effect.map((code) => responseForRequest(request, code))),
+            Queue.take(responses).pipe(Effect.map((code) => responseForRequest(request, code))),
           ),
           backendOutputLog: {
             writeOutputChunk: () => Queue.offer(outputProcessed, undefined).pipe(Effect.asVoid),
@@ -876,17 +927,17 @@ describe("DesktopBackendManager", () => {
           ...(onReady ? { onReady } : {}),
         }).pipe(Effect.tap((instance) => instance.start));
 
-      const slowStatus = yield* Ref.make(503);
+      const slowResponses = yield* unavailableBackend;
       const ready = yield* Deferred.make<void>();
-      yield* startInstance(slowStatus, Deferred.succeed(ready, undefined).pipe(Effect.asVoid));
+      yield* startInstance(slowResponses, Deferred.succeed(ready, undefined).pipe(Effect.asVoid));
       yield* Queue.take(outputProcessed);
       yield* TestClock.adjust(Duration.seconds(66));
-      yield* Ref.set(slowStatus, 200);
+      yield* Queue.offer(slowResponses, 200);
       yield* TestClock.adjust(Duration.millis(100));
       yield* Deferred.await(ready);
       assert.isTrue(Option.isNone(yield* Queue.poll(reports)));
 
-      const migratingStatus = yield* Ref.make(503);
+      const migrationResponses = yield* unavailableBackend;
       const migrated = yield* Deferred.make<void>();
       const output = yield* Queue.unbounded<Uint8Array>();
       const writeOutput = (text: string) =>
@@ -894,7 +945,7 @@ describe("DesktopBackendManager", () => {
           Effect.andThen(Queue.take(outputProcessed)),
         );
       yield* startInstance(
-        migratingStatus,
+        migrationResponses,
         Deferred.succeed(migrated, undefined).pipe(Effect.asVoid),
         Stream.fromQueue(output),
       );
@@ -934,13 +985,13 @@ describe("DesktopBackendManager", () => {
         `${DATABASE_MIGRATIONS_STARTED_MESSAGE}\n${DATABASE_MIGRATION_PROGRESS_MESSAGE} (1 of 1)\n`,
       );
       assert.deepStrictEqual(progress.at(-1), { current: 1, total: 1 });
-      yield* Ref.set(migratingStatus, 200);
+      yield* Queue.offer(migrationResponses, 200);
       yield* TestClock.adjust(Duration.millis(100));
       yield* Deferred.await(migrated);
       assert.isNull(progress.at(-1));
 
       yield* startInstance(
-        yield* Ref.make(503),
+        yield* unavailableBackend,
         undefined,
         `${DATABASE_MIGRATIONS_STARTED_MESSAGE}\n${DATABASE_MIGRATIONS_FINISHED_MESSAGE}\n`,
       );

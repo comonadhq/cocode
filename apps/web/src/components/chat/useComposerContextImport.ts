@@ -19,6 +19,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftId,
+  composerFileDedupKey,
   composerFileMatchesReattachMarker,
   composerFileNeedsReattach,
   useComposerDraftStore,
@@ -45,16 +46,26 @@ import {
   questionAttachmentDraftId,
   reserveQuestionAttachmentDownload,
 } from "../../questionAttachments";
-import { collectInlineContextIds } from "../../lib/composerContextReferences";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+} from "../../lib/composerContextReferences";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";
-import { readComposerImageBytes } from "./composerAttachmentFiles";
+import {
+  composerFilesHaveSameBytes,
+  composerImageDedupKey,
+  readComposerImageBytes,
+} from "./composerAttachmentFiles";
 import { serializeComposerImages } from "./composerImagePersistence";
 import { randomUUID } from "~/lib/utils";
 import { readPreparedConnection } from "~/state/session";
 import { resolveAssetUrl } from "~/assets/assetUrls";
-import { toKindScopedComposerContextId } from "@cocode/shared/composerContextReferences";
+import {
+  replaceComposerContextReferences,
+  toKindScopedComposerContextId,
+} from "@cocode/shared/composerContextReferences";
 import { toastManager } from "../ui/toast";
 import {
   type ComposerDraftContextRecords,
@@ -105,7 +116,10 @@ export function useComposerContextImport(input: {
   readonly composerContextRecords: ComposerDraftContextRecords;
   readonly composerImages: ReadonlyArray<ComposerImageAttachment>;
   readonly pendingThreadImportsRef: RefObject<Map<string, number>>;
-  readonly addComposerFilesToDraft: (files: ComposerFileAttachment[]) => string[];
+  readonly addComposerFilesToDraft: (
+    files: ComposerFileAttachment[],
+    options?: { readonly allowDuplicates?: boolean },
+  ) => string[];
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
@@ -175,6 +189,21 @@ export function useComposerContextImport(input: {
   const questionRequests = questionThread
     ? environmentThreadDetails.pendingRequestsAtom(questionThread)
     : null;
+  const heldFiles = (attachment: Parameters<typeof composerFileDedupKey>[0]) =>
+    getComposerDraft(attachmentDraftTarget)?.files.filter(
+      (file) =>
+        !composerFileNeedsReattach(file) &&
+        composerFileDedupKey(file) === composerFileDedupKey(attachment),
+    ) ?? [];
+  const isSameFile = (
+    held: ComposerFileAttachment,
+    file: File | undefined,
+    attachmentId: string,
+    sourceEnvironmentId: EnvironmentId,
+  ) =>
+    (file !== undefined && held.file === file) ||
+    (held.uploadedAttachmentId === attachmentId &&
+      held.uploadEnvironmentId === sourceEnvironmentId);
   const runAttachmentImport = async (
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
@@ -254,16 +283,57 @@ export function useComposerContextImport(input: {
     // Question cleanup can move an accepted image. Prepare its saved record before publishing it.
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
+    const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
+    const allowDuplicates =
+      getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
+        (annotation) => annotation.id === localId,
+      ) ?? false;
+    const candidates = reservation || allowDuplicates || stagedImage ? [] : heldFiles(metadata);
+    let held: ComposerImageAttachment | ComposerFileAttachment | undefined;
+    if (stagedImage && !reservation && !allowDuplicates) {
+      held = getComposerDraft(attachmentDraftTarget)?.images.find(
+        (image) => composerImageDedupKey(image) === composerImageDedupKey(stagedImage),
+      );
+    }
+    let compared = false;
+    for (const candidate of candidates) {
+      if (isSameFile(candidate, file, record.attachmentId, sourceEnvironmentId)) {
+        held = candidate;
+        break;
+      }
+      if (candidate.file === null) continue;
+      compared = true;
+      if (await composerFilesHaveSameBytes(candidate.file, file)) {
+        held = candidate;
+        break;
+      }
+    }
+    if (compared) {
+      if (!ownsAttachment()) return;
+      if (held && !getComposerDraft(attachmentDraftTarget)?.files.some((f) => f.id === held?.id))
+        held = undefined;
+    }
+    const heldDifferentBytes = candidates.length > 0 && !held;
+    if (held) {
+      const pasted = toKindScopedComposerContextId(record.kind, localId);
+      const contextId = toKindScopedComposerContextId(record.kind, held.id);
+      const prompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
+      useComposerDraftStore.getState().setPrompt(
+        composerDraftTarget,
+        replaceComposerContextReferences(prompt, (occurrence) =>
+          occurrence.contextId === pasted
+            ? formatInlineContextReference({ ...occurrence, contextId })
+            : occurrence.source,
+        ),
+      );
+      return;
+    }
     const replacesFileMarker =
       record.kind === "file" &&
       getComposerDraft(attachmentDraftTarget)?.files.some(
         (candidate) =>
           composerFileNeedsReattach(candidate) &&
-          composerFileMatchesReattachMarker(candidate, {
-            name: record.name,
-            mimeType: file.type,
-            sizeBytes: file.size,
-          }),
+          composerFileMatchesReattachMarker(candidate, metadata),
       );
     if (
       !replacesFileMarker &&
@@ -276,12 +346,7 @@ export function useComposerContextImport(input: {
     reservation?.release();
     if (stagedImage) {
       const image = { ...stagedImage, previewUrl: URL.createObjectURL(file) };
-      const accepted = addComposerDraftImages(attachmentDraftTarget, [image], {
-        allowDuplicates:
-          getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
-            (annotation) => annotation.id === localId,
-          ) ?? false,
-      });
+      const accepted = addComposerDraftImages(attachmentDraftTarget, [image], { allowDuplicates });
       if (!accepted.includes(localId)) {
         fail("The draft rejected this attachment (duplicate or attachment limit reached).");
         return;
@@ -290,16 +355,9 @@ export function useComposerContextImport(input: {
         .getState()
         .appendPersistedAttachments(attachmentDraftTarget, [image], serialized);
     } else {
-      const accepted = addComposerFilesToDraft([
-        {
-          type: "file",
-          id: localId,
-          name: record.name,
-          mimeType: file.type,
-          sizeBytes: file.size,
-          file,
-        },
-      ]);
+      const accepted = addComposerFilesToDraft([{ type: "file", id: localId, ...metadata, file }], {
+        allowDuplicates: heldDifferentBytes,
+      });
       if (!accepted.includes(localId))
         fail("The draft rejected this attachment (duplicate or attachment limit reached).");
     }
@@ -491,6 +549,21 @@ export function useComposerContextImport(input: {
             break;
           }
           if (sourceEnvironmentId === null) break;
+          const copied = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
+          const held =
+            record.kind !== "file" || questionAttachmentTarget !== null
+              ? undefined
+              : heldFiles(
+                  copied
+                    ? { name: record.name, mimeType: copied.type, sizeBytes: copied.size }
+                    : record,
+                ).find((candidate) =>
+                  isSameFile(candidate, copied, record.attachmentId, sourceEnvironmentId),
+                );
+          if (held) {
+            rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, held.id));
+            break;
+          }
           const localId = dependentAttachmentLocalIds.get(record.contextId) ?? randomUUID();
           rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, localId));
           void importAttachmentRecord(record, localId, sourceEnvironmentId);

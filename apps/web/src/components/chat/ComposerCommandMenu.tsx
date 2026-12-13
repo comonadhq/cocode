@@ -24,9 +24,11 @@ import {
   UserRoundIcon,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
@@ -116,6 +118,19 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
 }) {
+  const doc = useOwnerWindow().document;
+  const subscribeToFocus = (notify: () => void) => {
+    doc.addEventListener("focusin", notify, true);
+    doc.addEventListener("focusout", notify, true);
+    return () => {
+      doc.removeEventListener("focusin", notify, true);
+      doc.removeEventListener("focusout", notify, true);
+    };
+  };
+  const hasFocus = useSyncExternalStore(subscribeToFocus, () => {
+    const id = CSS.escape(props.listId);
+    return Boolean(doc.activeElement?.closest(`[aria-controls="${id}"], #${id}`));
+  });
   const listRef = useRef<HTMLDivElement>(null);
   const highlightScrollTopRef = useRef<number | null>(null);
   const [descriptionDismissed, setDescriptionDismissed] = useState(false);
@@ -177,7 +192,9 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   triggerKind={props.triggerKind}
                   resolvedTheme={props.resolvedTheme}
                   isActive={props.activeItemId === item.id}
-                  descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
+                  descriptionDismissed={
+                    props.activeItemId === item.id && (descriptionDismissed || !hasFocus)
+                  }
                   onHighlight={props.onHighlightedItemChange}
                   onSelect={props.onSelect}
                 />
@@ -228,9 +245,14 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
   useLayoutEffect(() => {
     const description = descriptionRef.current;
-    setDescriptionTruncated(
-      props.isActive && !!description && description.scrollWidth > description.clientWidth,
-    );
+    if (!props.isActive || !description) {
+      setDescriptionTruncated(false);
+      return;
+    }
+    const measure = () =>
+      setDescriptionTruncated(description.scrollWidth > description.clientWidth);
+    measure();
+    return observeResize(description, measure);
   }, [props.isActive]);
 
   return (

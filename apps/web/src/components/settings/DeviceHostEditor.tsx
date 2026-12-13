@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as Option from "effect/Option";
 import type { SshDeviceHostConfig } from "@cocode/contracts";
+import { T } from "gt-react";
 import { CheckIcon, ChevronDownIcon, MonitorIcon, XIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -26,6 +27,7 @@ import {
 export function DeviceHostEditor({
   host,
   isNew,
+  removed,
   targets,
   busy,
   onSave,
@@ -33,6 +35,7 @@ export function DeviceHostEditor({
 }: {
   host: SshDeviceHostConfig;
   isNew: boolean;
+  removed: boolean;
   targets: ReadonlyArray<DeviceHostCheckTarget>;
   busy: boolean;
   onSave: (host: SshDeviceHostConfig) => void;
@@ -50,6 +53,7 @@ export function DeviceHostEditor({
         <DeviceHostEditorForm
           host={host}
           isNew={isNew}
+          removed={removed}
           targets={targets}
           busy={busy}
           onSave={onSave}
@@ -63,6 +67,7 @@ export function DeviceHostEditor({
 function DeviceHostEditorForm({
   host,
   isNew,
+  removed,
   targets,
   busy,
   onSave,
@@ -70,6 +75,7 @@ function DeviceHostEditorForm({
 }: {
   host: SshDeviceHostConfig;
   isNew: boolean;
+  removed: boolean;
   targets: ReadonlyArray<DeviceHostCheckTarget>;
   busy: boolean;
   onSave: (host: SshDeviceHostConfig) => void;
@@ -83,6 +89,7 @@ function DeviceHostEditorForm({
   const checking = Object.values(results ?? {}).some((check) => check.status === "pending");
   const input = parseDeviceHostDraft({ ...draft, label: draft.label.trim() || draft.target });
   const valid = Option.isSome(input);
+  const canSave = valid && draft.label.trim() !== "" && !busy && !checking && !removed;
   const failed = Object.values(results ?? {}).filter((check) => check.status === "failed").length;
   const checksOpen =
     targets.length === 1 ||
@@ -99,7 +106,7 @@ function DeviceHostEditorForm({
       className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
-        if (Option.isSome(input) && draft.label.trim() && !busy && !checking) onSave(input.value);
+        if (canSave) onSave(input.value);
       }}
     >
       <DialogHeader>
@@ -275,12 +282,17 @@ function DeviceHostEditorForm({
             </CollapsiblePanel>
           ) : null}
         </Collapsible>
+        {removed ? (
+          <p className="text-xs text-destructive" role="alert">
+            <T>This device host no longer exists.</T>
+          </p>
+        ) : null}
       </DialogPanel>
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy || checking || !valid || !draft.label.trim()}>
+        <Button type="submit" disabled={!canSave}>
           {busy ? <Spinner size="xs" /> : null} Save host
         </Button>
       </DialogFooter>

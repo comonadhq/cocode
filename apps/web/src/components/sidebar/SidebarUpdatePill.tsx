@@ -21,6 +21,7 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateCheckError,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
@@ -411,7 +412,9 @@ function SidebarUpdateControl() {
     );
   };
 
-  if (!isElectron && !runsEverything && !isRunningEverything) return null;
+  const canCheckDesktop =
+    isElectron && state !== null && getDesktopUpdateDisabledReason(state, updatesDenial) === null;
+  if (!canCheckDesktop && !showUpdateDetails && !showCheckIcon) return null;
 
   const statusIcon = (
     <DesktopUpdateStatusIcon

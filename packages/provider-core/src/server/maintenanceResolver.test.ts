@@ -11,6 +11,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -491,6 +492,48 @@ it.layer(
       }),
   );
 
+  it.effect.each([false, true])(
+    "[control:sync-fix-54069] resolves the npm command behind an Omarchy account dispatcher with Vite+ %s",
+    (systemFirst) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tempDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const bin = NodePath.join(
+          tempDir,
+          "lib",
+          "node_modules",
+          "@example",
+          "package-tool",
+          "bin",
+        );
+        const dispatcherDir = NodePath.join(tempDir, ".local/share/omarchy/agent-accounts/bin");
+        const executable = windowsHost ? "package-tool.exe" : "package-tool";
+        writeExecutable(NodePath.join(bin, executable));
+        writeExecutable(NodePath.join(dispatcherDir, executable));
+        const directories = [dispatcherDir];
+        if (systemFirst) {
+          const viteHome = NodePath.join(tempDir, ".vite-plus");
+          const shim = NodePath.join(viteHome, "bin");
+          writeExecutable(NodePath.join(shim, executable));
+          yield* fs.writeFileString(
+            NodePath.join(viteHome, "config.json"),
+            JSON.stringify({ shimMode: "system_first" }),
+          );
+          directories.push(shim);
+        }
+        const env = {
+          HOME: tempDir,
+          PATH: [...directories, bin].join(NodePath.delimiter),
+        };
+        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
+          packageToolUpdate,
+          { binaryPath: "package-tool", env },
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+        expect(capabilities.update?.lockKey).toBe(`npm-global:${normalizeCommandPath(tempDir)}`);
+        expect(capabilities.update?.env).toEqual(env);
+      }).pipe(Effect.scoped),
+  );
+
   it("derives the npm prefix only from the global lib/node_modules layout", () => {
     expect(
       npmGlobalPrefixFromCommandPath(
@@ -776,6 +819,18 @@ it.layer(
       latestVersion: "1.1.0",
     },
     {
+      case: "the eligible release beside an outdated nested copy",
+      outdated: {
+        "@example/package-tool": [
+          { current: "0.9.0", wanted: "0.9.0", latest: "1.1.0", dependent: "other-tool" },
+          { current: "1.0.0", wanted: "1.1.0", latest: "1.1.0", dependent: "lib" },
+        ],
+      },
+      exitCode: 1,
+      status: "behind_latest",
+      latestVersion: "1.1.0",
+    },
+    {
       case: "no update during cooldown",
       outdated: {},
       exitCode: 0,
@@ -798,7 +853,7 @@ it.layer(
       latestVersion: null,
     },
   ])(
-    "advertises $case for npm-global installs",
+    "[control:sync-package-version-53936] advertises $case for npm-global installs",
     (fixture) =>
       Effect.gen(function* () {
         const tempDir = yield* makeTempDir("cocode-npm-latest");
@@ -919,7 +974,7 @@ it.layer(
   );
 
   it.effect.skipIf(windowsHost)(
-    "switches to bun updates when the resolved binary lives in bun's global bin",
+    "[control:sync-setup-54049] switches to bun updates when the resolved binary lives in bun's global bin",
     () =>
       Effect.gen(function* () {
         const tempDir = yield* makeTempDir("cocode-bun-capabilities");
@@ -940,6 +995,7 @@ it.layer(
         expect(capabilities.update).toMatchObject({
           command: "bun i -g @example/package-tool@latest",
           lockKey: "bun-global",
+          env: { PATH: bunBinDir, BUN_INSTALL: NodePath.join(tempDir, ".bun") },
         });
       }),
   );

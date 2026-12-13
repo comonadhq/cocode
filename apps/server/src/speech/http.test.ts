@@ -12,7 +12,6 @@ import {
   type AuthEnvironmentScope,
   CloudSpeechError,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  SPEECH_MAX_OPTIONS_BYTES,
   TextGenerationError,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentAuthenticatedAuth,
@@ -71,9 +70,9 @@ const dependencies = Layer.mergeAll(
   ),
 );
 
-effectIt.live("rejects oversized chunked audio without invoking transcription", () =>
+effectIt.live("transcribes chunked audio longer than five minutes", () =>
   Effect.gen(function* () {
-    const transcribe = vi.fn(() => Effect.succeed("unexpected"));
+    const transcribe = vi.fn((audio: Uint8Array) => Effect.succeed(String(audio.byteLength)));
     const routes = HttpApiBuilder.layer(
       HttpApi.make("environment").add(EnvironmentVoiceHttpApi),
     ).pipe(
@@ -119,25 +118,27 @@ effectIt.live("rejects oversized chunked audio without invoking transcription", 
         }),
       );
       expect(changeKey.status).toBe(403);
-      yield* Effect.promise(() =>
-        expect(
-          fetch(url, {
-            method: "POST",
-            headers: { "content-type": "application/octet-stream" },
-            body: new ReadableStream({
-              start(controller) {
-                controller.enqueue(
-                  new Uint8Array(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4),
-                );
-                controller.enqueue(new Uint8Array(4));
-                controller.close();
-              },
-            }),
-            duplex: "half",
+      const pcm = new Uint8Array(16_000 * 6 * 60 * 4);
+      pcm[pcm.length - 1] = 63;
+      const body = encodeSpeechPcmRequest(pcm, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+      const response = yield* Effect.promise(() =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(body.subarray(0, body.length - 4));
+              controller.enqueue(body.subarray(body.length - 4));
+              controller.close();
+            },
           }),
-        ).resolves.toMatchObject({ status: 413 }),
+          duplex: "half",
+        }),
       );
-      expect(transcribe).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      const audio = transcribe.mock.lastCall?.[0];
+      expect(audio?.length).toBe(23_040_000);
+      expect(audio?.at(-1)).toBe(63);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, dependencies)));
   }),
 );
@@ -368,11 +369,7 @@ effectIt.effect.each([
             : encodeSpeechPcmRequest(new Uint8Array(3), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS),
       });
       const decode = vi.spyOn(request, "arrayBuffer");
-      if ("oversized" in options)
-        request.headers.set(
-          "content-length",
-          String(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 5),
-        );
+      if ("oversized" in options) request.headers.set("content-length", String(1024 ** 3 + 1));
       const context = yield* Layer.build(Layer.mergeAll(dependencies, NodeServices.layer));
       const response = yield* Effect.promise(() => handler(request, context));
       if ("oversized" in options) expect(decode).not.toHaveBeenCalled();

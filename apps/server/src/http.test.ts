@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { describe } from "vite-plus/test";
+import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -14,7 +15,14 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
-import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpServerRequest,
+  HttpRouter,
+  HttpServerResponse,
+} from "effect/http";
 
 import {
   injectMcpAppCsp,
@@ -22,13 +30,20 @@ import {
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
 } from "@cocode/shared/mcpApp";
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@cocode/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSessionId,
+  ORCHESTRATION_PROTOCOL_HEADER,
+} from "@cocode/contracts";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@cocode/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@cocode/shared/htmlRender";
 
+import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
+import { layerOtlpSerialization } from "@cocode/shared/observability";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -122,7 +137,7 @@ describe("workspace page preview responses", () => {
 });
 
 describe("browser API CORS", () => {
-  it("accepts protocol negotiation with authenticated browser headers", async () => {
+  it("[control:sync-fix-50503-cors] [control:sync-fix-48474-cors] accepts compressed uploads and conditional reads", async () => {
     const layerRoute = Layer.effectDiscard(
       Effect.gen(function* () {
         const router = yield* HttpRouter.HttpRouter;
@@ -146,6 +161,9 @@ describe("browser API CORS", () => {
               ORCHESTRATION_PROTOCOL_HEADER,
               "authorization",
               "dpop",
+              "content-encoding",
+              "if-none-match",
+              "if-modified-since",
             ].join(", "),
           },
         }),
@@ -160,7 +178,16 @@ describe("browser API CORS", () => {
       );
       expect(allowedHeaders.has(ORCHESTRATION_PROTOCOL_HEADER)).toBe(true);
       expect(allowedHeaders.has("authorization")).toBe(true);
+      expect(allowedHeaders.has("content-encoding")).toBe(true);
       expect(allowedHeaders.has("dpop")).toBe(true);
+      expect(allowedHeaders.has("if-none-match")).toBe(true);
+      expect(allowedHeaders.has("if-modified-since")).toBe(true);
+      const get = await handler(
+        new Request("https://backend.example/api/environment", {
+          headers: { origin: "https://code.comonad.co.uk" },
+        }),
+      );
+      expect(get.headers.get("access-control-expose-headers")).toBe("etag");
     } finally {
       await dispose();
     }
@@ -282,7 +309,11 @@ describe("desktop readiness proof", () => {
   );
 });
 
-const layerFileResponse = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer);
+const layerFileResponse = Layer.mergeAll(
+  NodeHttpPlatform.layer,
+  NodeServices.layer,
+  NodeCrypto.layerDigest,
+);
 
 const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (staticDir: string) {
   const config = yield* ServerConfig.ServerConfig;
@@ -707,3 +738,180 @@ describe("downloadContentDisposition", () => {
     expect(downloadContentDisposition('we"ird\n.pdf')).toBe('attachment; filename="we_ird_.pdf"');
   });
 });
+
+describe("browser trace export", () => {
+  const authenticated = Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+    authenticateHttpRequest: () =>
+      Effect.succeed({
+        sessionId: AuthSessionId.make("otlp-test"),
+        subject: "otlp-test",
+        method: "bearer-access-token",
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+  });
+
+  it("[control:sync-fix-50503] reads plain and gzip OTLP within the same size limit", async () => {
+    const names: Array<string> = [];
+    const layer = ServerHttp.layerOtlpTracesProxyRoute.pipe(
+      Layer.provideMerge([
+        ServerConfig.layerTest(process.cwd(), { prefix: "http-otlp-test-" }),
+        authenticated,
+        Layer.mock(BrowserTraceCollector.BrowserTraceCollector, {
+          record: (records) =>
+            Effect.sync(() => {
+              for (const record of records) names.push(record.name);
+            }),
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected export")),
+        ),
+        layerOtlpSerialization("http/json"),
+      ]),
+      Layer.provide(NodeServices.layer),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(layer, { disableLogger: true });
+    const post = (body: string | Uint8Array<ArrayBuffer>) =>
+      handler(
+        new Request("https://backend.example/api/observability/v1/traces", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(typeof body === "string" ? {} : { "content-encoding": "gzip" }),
+          },
+          body,
+        }),
+      );
+    const json = JSON.stringify({
+      resourceSpans: [
+        {
+          scopeSpans: [
+            { spans: [{ name: "browser.work", startTimeUnixNano: "0", endTimeUnixNano: "1000" }] },
+          ],
+        },
+      ],
+    });
+    try {
+      expect((await post(json)).status).toBe(204);
+      expect((await post(NodeZlib.gzipSync(json))).status).toBe(204);
+      expect(
+        (await post(NodeZlib.gzipSync(json + " ".repeat(ServerHttp.API_MAX_BODY_BYTES)))).status,
+      ).toBe(413);
+      expect((await post(new Uint8Array([1, 2, 3]))).status).toBe(400);
+      expect(names).toEqual(["browser.work", "browser.work"]);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.effect(
+    "[control:sync-fix-52390] acknowledges locally recorded traces when the external collector rejects them",
+    () =>
+      Effect.gen(function* () {
+        const otlpTracesUrl = "https://collector.example/v1/traces";
+        const received: string[] = [];
+        const requestedUrls: Array<string> = [];
+        const config = yield* ServerConfig.ServerConfig;
+        const route = yield* HttpRouter.toHttpEffect(ServerHttp.layerOtlpTracesProxyRoute);
+        const response = yield* route.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("https://backend.example/api/observability/v1/traces", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  resourceSpans: [
+                    {
+                      scopeSpans: [
+                        {
+                          spans: [
+                            {
+                              name: "browser.work",
+                              startTimeUnixNano: "0",
+                              endTimeUnixNano: "1000",
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              }),
+            ),
+          ),
+          Effect.provide([
+            ServerConfig.layer({ ...config, otlpTracesUrl }),
+            authenticated,
+            Layer.mock(BrowserTraceCollector.BrowserTraceCollector, {
+              record: (records) =>
+                Effect.sync(() => {
+                  received.push(...records.map((record) => record.name));
+                }),
+            }),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make((request) => {
+                requestedUrls.push(request.url);
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
+                );
+              }),
+            ),
+            layerOtlpSerialization("http/json"),
+          ]),
+        );
+
+        expect(response.status).toBe(204);
+        expect(requestedUrls).toEqual([otlpTracesUrl]);
+        expect(received).toEqual(["browser.work"]);
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "http-otlp-test-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
+});
+
+it.effect(
+  "[control:sync-fix-48474-preview] revalidates rendered HTML and styles across same-size edits",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const when = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T00:00:00Z"));
+      for (const file of ["index.html", "theme.css"]) {
+        const path = root + "/" + file;
+        const input = { path, renderIntent: "file-preview" } satisfies Parameters<
+          typeof assetFileResponse
+        >[0];
+        yield* fs.writeFileString(path, "before");
+        yield* fs.utimes(path, when, when);
+        const response = yield* assetFileResponse(input);
+        const etag = response.headers.etag;
+        expect(etag).toMatch(/^W\/"fp-[0-9a-f]{32}"$/);
+        if (!etag) throw new Error("Missing preview ETag");
+        const cached = yield* assetFileResponse(input, undefined, undefined, "GET", etag);
+        expect(cached.status).toBe(304);
+        expect(cached.headers["cache-control"]).toBe("private, no-cache");
+        expect(cached.headers.vary).toBe("Accept-Encoding");
+        expect(cached.body._tag).toBe("Empty");
+        const head = yield* assetFileResponse(input, undefined, undefined, "HEAD", etag);
+        expect(head.status).toBe(304);
+        yield* fs.writeFileString(path, "edited");
+        yield* fs.utimes(path, when, when);
+        const changed = yield* assetFileResponse(input, undefined, undefined, "GET", etag);
+        expect(changed.status).toBe(200);
+        expect(changed.headers.etag).not.toBe(etag);
+        const text = yield* Effect.promise(() => HttpServerResponse.toWeb(changed).text());
+        expect(text).toBe(file === "index.html" ? "edited" + FILE_PREVIEW_SCROLL_SCRIPT : "edited");
+        if (file === "theme.css") {
+          const part = yield* assetFileResponse(input, "bytes=2-4", undefined, "GET", etag);
+          expect(part.status).toBe(206);
+          expect(yield* Effect.promise(() => HttpServerResponse.toWeb(part).text())).toBe("ite");
+        }
+      }
+    }).pipe(Effect.provide(layerFileResponse)),
+);
