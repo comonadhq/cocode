@@ -1713,3 +1713,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52134] Keep dictation with the original citation or pending question.
 
 [criterion:SYNC-FIX-48472] Load earlier replies with the history page on compatible clients.
+
+[criterion:SYNC-FIX-50456] Explain limits for ChatGPT connections and keep links with their provider.

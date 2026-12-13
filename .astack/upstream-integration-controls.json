@@ -4749,6 +4749,10 @@
         "sync-fix-48472-window",
         "sync-fix-48472-http"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50456",
+      "controls": ["sync-fix-50456"]
     }
   ]
 }

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  collectExternalUsageLinks,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -1363,4 +1364,39 @@ it.each([
   [3_600_000, "1h 0m"],
 ] as const)("[control:sync-fix-53822] counts down the last minute at %i ms", (ms, expected) => {
   expect(formatDuration(ms)).toBe(expected);
+});
+
+it("[control:sync-fix-50456] keeps a usage explanation per provider and endpoint across connected accounts", () => {
+  const externalUsage = { label: "Usage", url: "https://chatgpt.com/#settings/Usage" };
+  const limits = { checkedAt: "2026-09-03T11:00:00.000Z", windows: [], externalUsage };
+  const rows = [
+    provider({
+      displayName: "Work",
+      usageLimits: { ...limits, unavailable: { reason: "unsupported", message: "Use ChatGPT" } },
+    }),
+    provider({ displayName: "Personal", usageLimits: limits }),
+    provider({ displayName: "Work", usageLimits: limits }),
+    provider({
+      driver: ProviderDriverKind.make("other"),
+      displayName: "Other",
+      usageLimits: limits,
+    }),
+  ];
+  const links = collectExternalUsageLinks(
+    new Map([
+      [
+        EnvironmentId.make("one"),
+        { entry: { target: { label: "Laptop" } }, serverConfig: { providers: rows } },
+      ],
+    ]),
+  );
+  expect(links).toStrictEqual([
+    {
+      ...externalUsage,
+      driver: "codex",
+      message: "Use ChatGPT",
+      accounts: ["Work on Laptop", "Personal on Laptop"],
+    },
+    { ...externalUsage, driver: "other", message: undefined, accounts: ["Other on Laptop"] },
+  ]);
 });

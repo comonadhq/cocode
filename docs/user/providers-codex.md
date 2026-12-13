@@ -6,7 +6,7 @@ Use your ChatGPT plan or an existing Codex CLI login to run Codex in CoCode.
 
 Select your environment in **Settings → Providers** and connect your ChatGPT account. CoCode manages the Codex runtime and signs you in via OpenAI.
 
-- Manage shared usage and credits through **Manage usage** in CoCode.
+- CoCode cannot show five-hour or weekly limits for a ChatGPT connection. Select **Manage usage** to see usage and credits in ChatGPT. To see limits in CoCode, [use the Codex CLI to sign in with your subscription](#use-an-existing-codex-login).
 - **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
 - **Speed options**: Fast and Ultrafast speeds are not available through ChatGPT sharing—[use an existing Codex login](#use-an-existing-codex-login) instead.
 - Disconnecting stops running threads while preserving history.
