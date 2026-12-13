@@ -8814,6 +8814,18 @@
     {
       "path": "apps/server/src/orchestration-v2/usageLimitRecovery.ts",
       "obligation": "SYNC-FIX-47946"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadRepositorySections.tsx",
+      "obligation": "SYNC-FIX-51233"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/ChangeBreakdownGrid.tsx",
+      "obligation": "SYNC-FIX-51233"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestPresentation.tsx",
+      "obligation": "SYNC-FIX-51233"
     }
   ],
   "domain": {
@@ -9779,7 +9791,8 @@
         "SYNC-FIX-52143",
         "SYNC-FIX-54111",
         "SYNC-FIX-47946",
-        "SYNC-FIX-53385"
+        "SYNC-FIX-53385",
+        "SYNC-FIX-51233"
       ]
     }
   },

@@ -198,6 +198,7 @@ function setup(input: {
   issues?: ThreadIssueLink[];
   configLoaded?: boolean;
   hasServerThread?: boolean;
+  workingTree?: { insertions: number; deletions: number };
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   draftId?: DraftId;
 }) {
@@ -214,8 +215,13 @@ function setup(input: {
           hasPrimaryRemote: true,
           isDefaultRef: false,
           refName: input.repo.currentBranch,
-          hasWorkingTreeChanges: false,
-          workingTree: { rootPath: input.workspaceRoot, files: [], insertions: 0, deletions: 0 },
+          hasWorkingTreeChanges: input.workingTree !== undefined,
+          workingTree: {
+            rootPath: input.workspaceRoot,
+            files: [],
+            insertions: input.workingTree?.insertions ?? 0,
+            deletions: input.workingTree?.deletions ?? 0,
+          },
           hasUpstream: false,
           aheadCount: 0,
           behindCount: 0,
@@ -456,4 +462,21 @@ it("[control:sync-fix-51899] opens linked items from a repository branch toolbar
   expect(
     selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id,
   ).toBe("pull-requests");
+});
+
+it("[control:sync-fix-51233] names the Changes row's line counts in words for screen readers", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 84, deletions: 2 },
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+
+  const changes = page.getByRole("button", { name: /^Changes/ });
+  await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
 });
