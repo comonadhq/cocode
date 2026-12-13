@@ -909,3 +909,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50823] Keep a pending Claude completion across project folder changes.
 
 [criterion:SYNC-FIX-52609] Show Claude workflow activity between snapshots.
+
+[criterion:SYNC-FIX-53529] Keep the provider error on failed Claude web searches.
