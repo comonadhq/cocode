@@ -160,12 +160,6 @@ export class TaskFolders extends Context.Service<
     }) => Effect.Effect<TaskFolder, TaskFolderError>;
     /** The task folder that is, or contains, `target`. */
     readonly find: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
-    /**
-     * Removes repository worktrees, then the project folder, then the links and the folder.
-     * `inspect` may keep a checkout, with the reason to report, or allow forcing it; without it
-     * every checkout is removed with `force`. `forget` drops the record, shrinking it to what was
-     * kept; otherwise the record stays so the folder can be restored when its thread resumes.
-     */
     readonly remove: (input: {
       readonly root: string;
       readonly force: boolean;
@@ -175,6 +169,7 @@ export class TaskFolders extends Context.Service<
       readonly deleteBranch?: string | undefined;
       readonly inspect?: (
         checkout: TaskFolderCheckout,
+        phase: "teardown" | "remove",
       ) => Effect.Effect<{ readonly keep: string | null; readonly force: boolean }>;
     }) => Effect.Effect<TaskFolderRemoval, TaskFolderError>;
     readonly removeWorktree: (input: {
@@ -891,17 +886,8 @@ const make = Effect.gen(function* () {
     const removed: string[] = [];
     const kept: Array<{ path: string; reason: string }> = [];
     let remaining = taskFolder.repositories;
-    const verdicts = new Map<string, { readonly keep: string | null; readonly force: boolean }>();
-    const verdict = Effect.fnUntraced(function* (checkout: TaskFolderCheckout) {
-      const known = verdicts.get(checkout.worktreePath);
-      if (known !== undefined) return known;
-      const decided =
-        input.inspect === undefined
-          ? { keep: null, force: input.force }
-          : yield* input.inspect(checkout);
-      verdicts.set(checkout.worktreePath, decided);
-      return decided;
-    });
+    const inspect = (checkout: TaskFolderCheckout, phase: "teardown" | "remove") =>
+      input.inspect?.(checkout, phase) ?? Effect.succeed({ keep: null, force: input.force });
     // The project's own teardown goes first; what it leaves is removed below as usual. Only when
     // every checkout may go: the command cannot be told which ones to keep.
     const layout = laidOut
@@ -922,7 +908,7 @@ const make = Effect.gen(function* () {
       const allGo = Effect.gen(function* () {
         for (const checkout of checkouts) {
           if (!(yield* exists(checkout.worktreePath))) continue;
-          if ((yield* verdict(checkout)).keep !== null) return false;
+          if ((yield* inspect(checkout, "teardown")).keep !== null) return false;
         }
         return true;
       });
@@ -936,13 +922,8 @@ const make = Effect.gen(function* () {
           taskFolder.repositories.map((repository) => repository.repositoryPath),
           // The wait for a turn can be long: a checkout that gained work during it is looked at
           // again, and the command stays unrun when one is now kept.
-          Effect.suspend(() => {
-            verdicts.clear();
-            return Effect.map(allGo, (go) => (go ? () => {} : null));
-          }),
+          Effect.map(allGo, (go) => (go ? () => {} : null)),
         ).pipe(Effect.ignoreCause({ log: true }));
-        // The command took its time: what it left is looked at again before it is removed.
-        verdicts.clear();
       }
     }
     const removeOne = Effect.fnUntraced(function* (checkout: TaskFolderCheckout) {
@@ -952,7 +933,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignoreCause({ log: true }));
         return true;
       }
-      const { keep, force } = yield* verdict(checkout);
+      const { keep, force } = yield* inspect(checkout, "remove");
       if (keep !== null) {
         kept.push({ path: checkout.worktreePath, reason: keep });
         return false;

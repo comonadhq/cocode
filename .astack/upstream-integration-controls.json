@@ -3119,6 +3119,10 @@
         "sync-fix-50153-staged",
         "sync-fix-50153-other"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50792",
+      "controls": ["sync-fix-50792", "sync-fix-50792-ignored"]
     }
   ]
 }

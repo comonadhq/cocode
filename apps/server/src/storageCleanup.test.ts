@@ -31,7 +31,7 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
-import { layerTaskFoldersWithGit } from "./workspace/TaskFolders.testkit.ts";
+import { approveLayoutCommands, layerTaskFoldersWithGit } from "./workspace/TaskFolders.testkit.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as Settings from "./serverSettings.ts";
@@ -1096,12 +1096,17 @@ it.live(
     ),
 );
 
-const mergedTaskFolderWithNestedCheckout = (scenario: "clean" | "other" | "unshipped" | "staged") =>
+const mergedTaskFolderWithNestedCheckout = (
+  scenario: "clean" | "other" | "unshipped" | "staged",
+  withTeardown?: "gitlink" | "ignored checkout",
+) =>
   runCleanupTest(
     Effect.gen(function* () {
+      const ignoredNestedCheckout = withTeardown === "ignored checkout";
       const { service, fs, repo, command, setTaskFolders, setThreads, setBranchPullRequests } =
         yield* cleanupFixture({
           ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          ...(ignoredNestedCheckout ? { worktreeKeepWhen: "tracked-changes" } : {}),
           worktreeOnMerge: true,
           worktreeOnDelete: true,
           worktreeAfterDays: null,
@@ -1116,14 +1121,49 @@ const mergedTaskFolderWithNestedCheckout = (scenario: "clean" | "other" | "unshi
       yield* command(folder, ["config", "user.email", "cleanup@example.test"]);
       yield* command(folder, ["config", "user.name", "Cleanup test"]);
       yield* fs.writeFileString(`${folder}/tracked.txt`, "original\n");
+      if (ignoredNestedCheckout) yield* fs.writeFileString(`${folder}/.gitignore`, "/task-cache\n");
       yield* command(folder, ["add", "."]);
       yield* command(folder, ["commit", "-m", "initial"]);
-      yield* command(repo, ["add", "nested"]);
+      if (ignoredNestedCheckout) {
+        yield* fs.writeFileString(`${repo}/.gitignore`, "/nested/\n");
+        yield* command(repo, ["add", ".gitignore"]);
+      } else {
+        yield* command(repo, ["add", "nested"]);
+      }
       if (scenario === "other") {
         const commit = (yield* command(folder, ["rev-parse", "HEAD"])).stdout.trim();
         yield* command(repo, ["update-index", "--add", "--cacheinfo", `160000,${commit},other`]);
       }
-      yield* command(repo, ["commit", "-m", "record nested gitlink"]);
+      if (withTeardown) {
+        yield* fs.writeFileString(
+          `${repo}/layout.cjs`,
+          `const { execFileSync } = require("node:child_process");
+const { statSync, unlinkSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { COCODE_WORKTREE_PROJECT_PATH: project, COCODE_WORKTREE_BRANCH: branch } = process.env;
+const nested = join(project, "nested");
+const [operation, requiredFile] = process.argv.slice(2);
+if (operation === "create") {
+  execFileSync("git", ["worktree", "add", "-b", branch, project, "main"]);
+  execFileSync("git", ["-C", "nested", "worktree", "add", "-b", branch, nested, "main"]);
+  writeFileSync("task-cache", "");
+} else {
+  statSync(join(nested, requiredFile));
+  unlinkSync("task-cache");
+}`,
+        );
+        yield* fs.writeFileString(
+          `${repo}/cocode.json`,
+          JSON.stringify({
+            worktreeLayout: {
+              create: "node layout.cjs create",
+              remove: `node layout.cjs remove ${ignoredNestedCheckout ? "task-cache" : "tracked.txt"}`,
+            },
+          }),
+        );
+        yield* command(repo, ["add", "cocode.json", "layout.cjs"]);
+      }
+      yield* command(repo, ["commit", "-m", "configure nested checkout"]);
       yield* command(repo, ["push", "origin", "main"]);
       const context = yield* Layer.build(
         layerTaskFoldersWithGit({
@@ -1132,6 +1172,7 @@ const mergedTaskFolderWithNestedCheckout = (scenario: "clean" | "other" | "unshi
           thread: null,
         }).pipe(Layer.provide(NodeCrypto.layer)),
       );
+      if (withTeardown) yield* Effect.provideContext(approveLayoutCommands, context);
       const taskFolders = Context.get(context, TaskFolders.TaskFolders);
       const plan = yield* taskFolders.plan({ projectId: ProjectId.make("project-1") });
       const { taskFolder } = yield* taskFolders.create({
@@ -1143,6 +1184,9 @@ const mergedTaskFolderWithNestedCheckout = (scenario: "clean" | "other" | "unshi
       });
       const root = taskFolder.root;
       const projectCheckout = taskFolder.projectPath;
+      if (withTeardown) expect(yield* fs.exists(`${repo}/task-cache`)).toBe(true);
+      if (ignoredNestedCheckout)
+        yield* fs.writeFileString(`${projectCheckout}/nested/task-cache`, "");
       if (scenario === "other")
         yield* fs.writeFileString(`${projectCheckout}/other/precious.txt`, "local\n");
       yield* fs.writeFileString(`${projectCheckout}/tracked.txt`, "shipped\n");
@@ -1197,6 +1241,7 @@ const mergedTaskFolderWithNestedCheckout = (scenario: "clean" | "other" | "unshi
         return;
       }
 
+      if (withTeardown) expect(yield* fs.exists(`${repo}/task-cache`)).toBe(false);
       if (scenario === "other") {
         expect(report.entries.find((entry) => entry.path === root)).toMatchObject({
           outcome: "kept",
@@ -1228,6 +1273,16 @@ it.live("[control:sync-fix-50153-staged] keeps an updated gitlink in the outer i
 it.live(
   "[control:sync-fix-50153-other] keeps a merged task folder whose checkout has files inside another repository's gitlink",
   () => mergedTaskFolderWithNestedCheckout("other"),
+);
+
+it.live(
+  "[control:sync-fix-50792] runs the approved teardown before removing a nested gitlink",
+  () => mergedTaskFolderWithNestedCheckout("clean", "gitlink"),
+);
+
+it.live(
+  "[control:sync-fix-50792-ignored] leaves ignored files available for the approved teardown",
+  () => mergedTaskFolderWithNestedCheckout("clean", "ignored checkout"),
 );
 
 it.live("removes clean submodules recursively, including deinitialized repositories", () =>
