@@ -248,6 +248,21 @@ describe("composerContextRecords", () => {
     expect(record.elementIds?.[49]).toBe("el_49");
   });
 
+  it.each([
+    ["a joined emoji", "\u{1F469}\u200D\u{1F4BB}"],
+    ["combining marks", "e\u0301\u0302"],
+  ])(
+    "[control:sync-fix-50592] drops %s that would cross the annotation label limit whole",
+    (_name, cluster) => {
+      const prefix = "a".repeat(45);
+      const record = previewAnnotationContextRecord({
+        ...annotation,
+        comment: `${prefix}${cluster} and make the button bigger`,
+      });
+      expect(record.label).toBe(`${prefix}…`);
+    },
+  );
+
   it("clamps oversized review and terminal selections so the records still encode", () => {
     const filePath = "x".repeat(2_045) + ".ts";
     const sectionId = `pull-request-guide:${filePath}`;

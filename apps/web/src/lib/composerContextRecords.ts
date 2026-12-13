@@ -35,6 +35,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@cocode/contracts";
+import { graphemePrefix, trimCutPrefix } from "@cocode/shared/String";
 import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import {
@@ -118,11 +119,8 @@ export function previewAnnotationContextLabel(annotation: PreviewAnnotationPaylo
   const comment = annotation.comment.trim().replace(/\s+/g, " ");
   if (comment) {
     if (comment.length <= PREVIEW_LABEL_MAX_CHARS) return comment;
-    let end = PREVIEW_LABEL_MAX_CHARS - 1;
-    const previous = comment.charCodeAt(end - 1);
-    const next = comment.charCodeAt(end);
-    if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
-    return `${comment.slice(0, end).trimEnd()}…`;
+    const prefix = graphemePrefix(comment, PREVIEW_LABEL_MAX_CHARS - 1);
+    return `${trimCutPrefix(prefix, comment.slice(prefix.length))}…`;
   }
   return annotation.pageTitle?.trim() || "Preview annotation";
 }

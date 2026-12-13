@@ -1471,3 +1471,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50400] Bound style summaries and values in preview annotations.
 
 [criterion:SYNC-FIX-50553] Keep large preview selections within record limits.
+
+[criterion:SYNC-FIX-50592] Keep whole graphemes in preview labels.
