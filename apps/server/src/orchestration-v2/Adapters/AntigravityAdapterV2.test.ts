@@ -334,115 +334,127 @@ describe("AntigravityAdapterV2 compaction", () => {
 });
 
 describe("AntigravityAdapterV2 profile MCP wait", () => {
+  const checkPrompt = (outcome: string, plugin: boolean) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
+      const configDirectory = plugin
+        ? path.join(profileDirectory, "config", "plugins", "slowprobe")
+        : path.join(profileDirectory, "config");
+      yield* fileSystem.makeDirectory(configDirectory, { recursive: true });
+      if (plugin)
+        yield* fileSystem.writeFileString(
+          path.join(configDirectory, "plugin.json"),
+          '{"name":"slowprobe"}',
+        );
+      yield* fileSystem.writeFileString(
+        path.join(configDirectory, "mcp_config.json"),
+        '{"mcpServers":{"slow":{"command":"x"},"disabled":{"disabled":true}}}',
+      );
+      yield* fileSystem.makeDirectory(
+        path.join(profileDirectory, "antigravity-acp", "mcp", "slow"),
+        { recursive: true },
+      );
+      const calls: Array<string> = [];
+      const requests: Array<string> = [];
+      const checked = Promise.withResolvers<void>();
+      const inner = yield* AcpSessionRuntime.AcpSessionRuntime.pipe(
+        Effect.provide(
+          Layer.mock(AcpSessionRuntime.AcpSessionRuntime)({
+            prompt: () =>
+              Effect.sync(() => {
+                calls.push("prompt");
+                checked.resolve();
+              }).pipe(Effect.as({ stopReason: "end_turn" })),
+            cancel: Effect.sync(() => void calls.push("cancel")),
+          }),
+        ),
+      );
+      const adapter = makeAntigravityAcpAdapterFlavor({
+        instanceId: ProviderInstanceId.make("antigravity-mcp-wait-test"),
+        random: yield* SecureRandom.SecureRandom,
+        fileSystem,
+        path,
+        host: yield* ProviderHost.ProviderHost,
+        selfInvocation: yield* resolveSelfInvocation(),
+        makeRuntime: ({ profileMcpLogFile }) =>
+          Effect.gen(function* () {
+            if (profileMcpLogFile !== undefined) {
+              yield* fileSystem.makeDirectory(path.dirname(profileMcpLogFile), {
+                recursive: true,
+              });
+              yield* fileSystem.writeFileString(
+                profileMcpLogFile,
+                "I1207 12:00:00.000000 50 server.go:1427] Language server listening on random port at 43219 for HTTP\n",
+              );
+            }
+            return inner;
+          }).pipe(Effect.orDie),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        profileDirectory,
+      });
+      const runtime = yield* adapter.makeRuntime({
+        cwd: profileDirectory,
+        mcpServers: [],
+        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: profileDirectory,
+        }),
+        clientCapabilities: {},
+        clientInfo: { name: "fixture", version: "1" },
+        protocolLogging: {},
+        onTermination: () => Effect.void,
+      });
+      const dispatched = yield* Deferred.make<void>();
+      const prompt = yield* Effect.forkChild(
+        runtime.prompt({ prompt: [] }, { dispatched }).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, (input) => {
+            requests.push(String(input));
+            checked.resolve();
+            return Promise.resolve(
+              Response.json({
+                states: [
+                  {
+                    spec: { serverName: plugin ? "slowprobe_slow" : "slow" },
+                    status:
+                      requests.length === 1
+                        ? "MCP_SERVER_STATUS_PENDING"
+                        : "MCP_SERVER_STATUS_READY",
+                  },
+                ],
+              }),
+            );
+          }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Effect.promise(() => checked.promise);
+      assert.deepEqual(calls, []);
+      const endpoint =
+        "http://127.0.0.1:43219/exa.language_server_pb.LanguageServerService/GetMcpServerStates";
+      assert.deepEqual(requests, [endpoint]);
+      if (outcome === "stopped") {
+        yield* runtime.cancel;
+        assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "cancelled" });
+        assert.isTrue(yield* Deferred.isDone(dispatched));
+        assert.deepEqual(calls, ["cancel"]);
+      } else {
+        yield* TestClock.adjust("250 millis");
+        assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "end_turn" });
+        assert.deepEqual(requests, [endpoint, endpoint]);
+        assert.deepEqual(calls, ["prompt"]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerSession));
   it.effect.each(["ready", "stopped"])(
     "[control:sync-fix-50785] ignores other process caches until the current process is %s",
-    (outcome) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
-        const configDirectory = path.join(profileDirectory, "config");
-        yield* fileSystem.makeDirectory(configDirectory, { recursive: true });
-        yield* fileSystem.writeFileString(
-          path.join(configDirectory, "mcp_config.json"),
-          '{"mcpServers":{"slow":{"command":"x"},"disabled":{"disabled":true}}}',
-        );
-        yield* fileSystem.makeDirectory(
-          path.join(profileDirectory, "antigravity-acp", "mcp", "slow"),
-          { recursive: true },
-        );
-        const calls: Array<string> = [];
-        const requests: Array<string> = [];
-        const checked = Promise.withResolvers<void>();
-        const inner = yield* AcpSessionRuntime.AcpSessionRuntime.pipe(
-          Effect.provide(
-            Layer.mock(AcpSessionRuntime.AcpSessionRuntime)({
-              prompt: () =>
-                Effect.sync(() => {
-                  calls.push("prompt");
-                  checked.resolve();
-                }).pipe(Effect.as({ stopReason: "end_turn" })),
-              cancel: Effect.sync(() => void calls.push("cancel")),
-            }),
-          ),
-        );
-        const adapter = makeAntigravityAcpAdapterFlavor({
-          instanceId: ProviderInstanceId.make("antigravity-mcp-wait-test"),
-          random: yield* SecureRandom.SecureRandom,
-          fileSystem,
-          path,
-          host: yield* ProviderHost.ProviderHost,
-          selfInvocation: yield* resolveSelfInvocation(),
-          makeRuntime: ({ profileMcpLogFile }) =>
-            Effect.gen(function* () {
-              if (profileMcpLogFile !== undefined) {
-                yield* fileSystem.makeDirectory(path.dirname(profileMcpLogFile), {
-                  recursive: true,
-                });
-                yield* fileSystem.writeFileString(
-                  profileMcpLogFile,
-                  "I1207 12:00:00.000000 50 server.go:1427] Language server listening on random port at 43219 for HTTP\n",
-                );
-              }
-              return inner;
-            }).pipe(Effect.orDie),
-          withProcess: (_stop, task) => task,
-          defaultModel: Effect.undefined,
-          profileDirectory,
-        });
-        const runtime = yield* adapter.makeRuntime({
-          cwd: profileDirectory,
-          mcpServers: [],
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-            runtimeMode: "approval-required",
-            interactionMode: "default",
-            cwd: profileDirectory,
-          }),
-          clientCapabilities: {},
-          clientInfo: { name: "fixture", version: "1" },
-          protocolLogging: {},
-          onTermination: () => Effect.void,
-        });
-        const dispatched = yield* Deferred.make<void>();
-        const prompt = yield* Effect.forkChild(
-          runtime.prompt({ prompt: [] }, { dispatched }).pipe(
-            Effect.provideService(FetchHttpClient.Fetch, (input) => {
-              requests.push(String(input));
-              checked.resolve();
-              return Promise.resolve(
-                Response.json({
-                  states: [
-                    {
-                      spec: { serverName: "slow" },
-                      status:
-                        requests.length === 1
-                          ? "MCP_SERVER_STATUS_PENDING"
-                          : "MCP_SERVER_STATUS_READY",
-                    },
-                  ],
-                }),
-              );
-            }),
-          ),
-          { startImmediately: true },
-        );
-        yield* Effect.promise(() => checked.promise);
-        assert.deepEqual(calls, []);
-        const endpoint =
-          "http://127.0.0.1:43219/exa.language_server_pb.LanguageServerService/GetMcpServerStates";
-        assert.deepEqual(requests, [endpoint]);
-        if (outcome === "stopped") {
-          yield* runtime.cancel;
-          assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "cancelled" });
-          assert.isTrue(yield* Deferred.isDone(dispatched));
-          assert.deepEqual(calls, ["cancel"]);
-        } else {
-          yield* TestClock.adjust("250 millis");
-          assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "end_turn" });
-          assert.deepEqual(requests, [endpoint, endpoint]);
-          assert.deepEqual(calls, ["prompt"]);
-        }
-      }).pipe(Effect.scoped, Effect.provide(layerSession)),
+    (outcome) => checkPrompt(outcome, false),
+  );
+  it.effect(
+    "[control:sync-fix-51392] holds the first prompt until an enabled plugin server is ready",
+    () => checkPrompt("ready", true),
   );
 });
 
