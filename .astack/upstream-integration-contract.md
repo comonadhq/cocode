@@ -1917,3 +1917,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50152] Open Labs search results across environments.
 
 [criterion:SYNC-FIX-52128] Recognize imports after MCP server names get a suffix.
+
+[criterion:SYNC-FIX-52433] Hide the scope bar on open source licenses.

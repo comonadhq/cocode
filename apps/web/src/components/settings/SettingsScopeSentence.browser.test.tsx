@@ -4,8 +4,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
+import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 
+vi.mock(import("./useRenderedSettingsPathname"), { spy: true });
 const measurements = vi.hoisted(() => ({ reads: 0 }));
 const selectScope = vi.hoisted(() => vi.fn());
 vi.mock("./SettingsScopeContext", () => {
@@ -93,4 +95,24 @@ it("[control:sync-fix-51877-notice] offers scoped settings for projects with the
   await userEvent.click(screen.getByRole("button", { name: /Shared.*work\/0/ }));
   expect(selectScope.mock.calls).toEqual([[{ project: "id-0" }]]);
   expect(reads).toBeLessThan(3000);
+});
+
+it("[control:sync-fix-52433] hides the scope controls on licenses and restores them on Labs", async () => {
+  selectScope.mockReset();
+  await vi.mocked(useRenderedSettingsPathname).withImplementation(
+    () => "/settings/open-source-licenses",
+    async () => {
+      await using screen = await render(<SettingsScopeSentence />);
+      expect(screen.getByLabelText(/Environment scope/).query()).toBeNull();
+      expect(screen.getByLabelText(/Project scope/).query()).toBeNull();
+    },
+  );
+  await vi.mocked(useRenderedSettingsPathname).withImplementation(
+    () => "/settings/labs",
+    async () => {
+      await using screen = await render(<SettingsScopeSentence />);
+      await expect.element(screen.getByLabelText(/Environment scope/)).toBeVisible();
+      await expect.element(screen.getByLabelText(/Project scope/)).toBeVisible();
+    },
+  );
 });
