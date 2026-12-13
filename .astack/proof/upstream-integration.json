@@ -7650,6 +7650,10 @@
     {
       "path": "apps/web/src/lib/discardComposerDraft.ts",
       "obligation": "SYNC-FIX-52015"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
+      "obligation": "SYNC-FIX-52092"
     }
   ],
   "domain": {
@@ -8445,7 +8449,8 @@
         "SYNC-FIX-51660",
         "SYNC-FIX-53795",
         "SYNC-FIX-53878",
-        "SYNC-FIX-52015"
+        "SYNC-FIX-52015",
+        "SYNC-FIX-52092"
       ]
     }
   },

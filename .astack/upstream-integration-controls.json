@@ -576,7 +576,8 @@
     "apps/web/src/browser/browserViewportLayout.test.ts",
     "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
     "apps/web/src/lib/discardComposerDraft.test.ts",
-    "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts"
+    "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
+    "apps/web/src/components/promptLinks/linkedPrompt.test.ts"
   ],
   "links": [
     {
@@ -4193,6 +4194,10 @@
     {
       "criterion": "SYNC-FIX-52015",
       "controls": ["sync-fix-52015", "sync-fix-52015-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52092",
+      "controls": ["sync-fix-52092"]
     }
   ]
 }

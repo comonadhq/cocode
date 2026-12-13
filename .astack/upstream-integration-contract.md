@@ -1499,3 +1499,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53878] Reserve queued attachment names for folded pastes.
 
 [criterion:SYNC-FIX-52015] Confirm before replacing drafts with attachments.
+
+[criterion:SYNC-FIX-52092] Protect images still in preparation from prompt links.
