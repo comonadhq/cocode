@@ -2175,3 +2175,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48480-REFS] Defer patch and comparison reads until visible.
 
 [criterion:SYNC-FIX-49874-SWITCH] Reuse timeline rows and restore composer focus on entry.
+
+[criterion:SYNC-FIX-52097] Limit CPU dictation to two threads during recording and transcription.

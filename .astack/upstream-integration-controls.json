@@ -793,7 +793,8 @@
     "packages/client-runtime/src/state/terminalSession.test.ts",
     "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
     "apps/desktop/scripts/main-process-bundle.test.mjs",
-    "apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx"
+    "apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx",
+    "apps/server/src/speech/native.test.ts"
   ],
   "links": [
     {
@@ -6021,6 +6022,10 @@
     {
       "criterion": "SYNC-FIX-49874-SWITCH",
       "controls": ["sync-fix-49874-cursor", "sync-fix-49874-focus", "sync-fix-49874-switch"]
+    },
+    {
+      "criterion": "SYNC-FIX-52097",
+      "controls": ["sync-fix-52097"]
     }
   ]
 }

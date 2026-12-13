@@ -10038,6 +10038,14 @@
     {
       "path": "apps/web/src/routes/_chat.draft.$draftId.tsx",
       "obligation": "SYNC-FIX-49874-SWITCH"
+    },
+    {
+      "path": "apps/server/src/speech/native.test.ts",
+      "obligation": "SYNC-FIX-52097"
+    },
+    {
+      "path": "apps/server/src/speech/native.ts",
+      "obligation": "SYNC-FIX-52097"
     }
   ],
   "domain": {
@@ -11171,7 +11179,8 @@
         "SYNC-FIX-48522-SCROLL",
         "SYNC-FIX-49935-TIMELINE",
         "SYNC-FIX-48480-REFS",
-        "SYNC-FIX-49874-SWITCH"
+        "SYNC-FIX-49874-SWITCH",
+        "SYNC-FIX-52097"
       ]
     }
   },
