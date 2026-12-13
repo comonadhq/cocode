@@ -682,6 +682,12 @@ describe("findSearchTokenRanges", () => {
 });
 
 describe("scoreMessageMatch", () => {
+  it("[control:sync-fix-52366] matches phrases across a single line break within a paragraph", () => {
+    expect(scoreMessageMatch("The alpha\n\nbravo update", "alpha bravo")?.quality).toBe(1.1);
+    expect(scoreMessageMatch("The alpha\nbravo update", "alpha bravo")?.quality).toBe(1.25);
+    expect(scoreMessageMatch("The alpha\n\nbravo update", '"alpha bravo"')).toBeNull();
+  });
+
   it("[control:sync-text-50346] needs short words at a word start and ranks other words found inside words lower", () => {
     const text = `Saved the drafts. ${"More notes. ".repeat(40)}Then enableFTS and Enable FTS.`;
     const fts = scoreMessageMatch(text, "fts");

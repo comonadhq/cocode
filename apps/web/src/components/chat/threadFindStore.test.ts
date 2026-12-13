@@ -120,4 +120,11 @@ describe("findForMessageMatch", () => {
       findForMessageMatch({ snippet: "Check autoresume before résumés" }, "resume").query,
     ).toBe("résumé");
   });
+  it("[control:sync-fix-52366-web] opens on a word when a message snippet joins separate paragraphs", () => {
+    const parted = { snippet: "The alpha bravo update", quality: 1.1 };
+    expect(findForMessageMatch(parted, "alpha bravo").query).toBe("alpha");
+    expect(findForMessageMatch({ ...parted, quality: 1.25 }, "alpha bravo").query).toBe(
+      "alpha bravo",
+    );
+  });
 });

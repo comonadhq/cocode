@@ -7,6 +7,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import {
   findMessagePhrase,
   findSearchTokenRanges,
+  isMessagePhraseMatch,
   isMessageWordAt,
   isMessageWordStartAt,
   messageSearchTokens,
@@ -203,10 +204,11 @@ export function useThreadFindOpen(thread: ScopedThreadRef | null, enabled: boole
 }
 
 export function findForMessageMatch(
-  match: Pick<OrchestrationThreadSearchMatch, "snippet" | "messageId">,
+  match: Pick<OrchestrationThreadSearchMatch, "snippet" | "messageId" | "quality">,
   query: string,
 ): PendingThreadFind {
-  const { snippet, messageId } = match;
+  const { snippet, messageId, quality } = match;
+  const together = quality === undefined || isMessagePhraseMatch(quality);
   const tokens = messageSearchTokens(query);
   const word =
     tokens.long.reduce((longest, token) => (token.length > longest.length ? token : longest), "") ||
@@ -214,7 +216,7 @@ export function findForMessageMatch(
   const words = findSearchTokenRanges(snippet, word);
   const shown =
     (tokens.exact ? findSearchTokenRanges(snippet, query)[0] : undefined) ??
-    findMessagePhrase(snippet, query) ??
+    (together ? findMessagePhrase(snippet, query) : null) ??
     words.find((range) => isMessageWordAt(snippet, range)) ??
     words.find((range) => isMessageWordStartAt(snippet, range)) ??
     words[0];
