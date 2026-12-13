@@ -3362,6 +3362,133 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  const settleAsyncRunAfterTurn = Effect.fn("settleAsyncRunAfterTurn")(function* (
+    fake: FakePi,
+    continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  ) {
+    const { runtime, takeEvent } = yield* openRuntime(
+      fake,
+      "default",
+      THREAD_ID,
+      SESSION_ID,
+      undefined,
+      continuationRequests,
+    );
+    const providerThread = yield* runtime.ensureThread({
+      threadId: THREAD_ID,
+      modelSelection: modelSelection("default"),
+      runtimePolicy,
+    });
+    yield* startTurn(runtime, providerThread);
+    yield* fake.takeRequest("prompt");
+    yield* fake.emit({ type: "agent_start" });
+    const emitSnapshot = (state: string) =>
+      fake.emit({
+        type: "extension_ui_request",
+        id: `widget-${state}`,
+        method: "setWidget",
+        widgetKey: "subagent-async",
+        widgetLines: [
+          `PI_SUBAGENT_ASYNC_JSON:${JSON.stringify({
+            kind: "pi-subagents.async-status-snapshot",
+            version: 1,
+            generatedAt: 2_000,
+            runs: [
+              {
+                id: "run-1",
+                kind: "single",
+                state,
+                children: [{ id: "step-1", kind: "step", state, agent: "delegate" }],
+              },
+            ],
+          })}`,
+        ],
+      });
+    yield* emitSnapshot("running");
+    yield* fake.emit({
+      type: "tool_execution_end",
+      toolCallId: "call_async",
+      toolName: "subagent",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "Async run started: run-1" }],
+        details: { asyncId: "run-1", results: [] },
+      },
+    });
+    const started = yield* takeEvent((event) => event.type === "background_work.updated");
+    assert.isTrue(started.type === "background_work.updated" && started.pending);
+    yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+    yield* fake.emit({ type: "agent_settled" });
+    yield* takeEvent((event) => event.type === "turn.terminal");
+    yield* emitSnapshot("complete");
+    return { runtime, takeEvent, providerThread };
+  });
+
+  it.effect(
+    "[control:sync-fix-52911] keeps an idle session's settled async run pending until Pi's completion wake",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const offers =
+          yield* Queue.unbounded<ProviderContinuationRequests.ProviderContinuationRequest>();
+        const { runtime, takeEvent } = yield* settleAsyncRunAfterTurn(fake, {
+          offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid),
+        });
+
+        yield* fake.emit({ type: "agent_start" });
+        const offer = yield* Queue.take(offers);
+        const next = yield* takeEvent(
+          (event) =>
+            event.type === "background_work.updated" ||
+            (event.type === "provider_session.updated" &&
+              event.providerSession.status === "running"),
+        );
+        assert.equal(next.type, "provider_session.updated", "released before the wake started");
+        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
+        yield* requirePresent(offer.dispatchIfCurrent)(Effect.void);
+        const released = yield* takeEvent((event) => event.type === "background_work.updated");
+        assert.isTrue(released.type === "background_work.updated" && !released.pending);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "[control:sync-fix-52911-expiry] releases a settled async run when Pi never wakes the idle session",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent, providerThread } = yield* settleAsyncRunAfterTurn(fake);
+
+        yield* fake.emit({
+          type: "extension_ui_request",
+          id: "status-barrier",
+          method: "setStatus",
+          statusKey: "barrier",
+          statusText: "done",
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "provider_session.updated" &&
+            (event.providerSession.extensionStatuses ?? []).some(
+              (status) => status.key === "barrier",
+            ),
+        );
+        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
+        const pendingForThread = requirePresent(runtime.hasPendingBackgroundWorkForThread);
+        assert.isTrue(yield* pendingForThread(providerThread, { includeSubagents: true }));
+        assert.isFalse(yield* pendingForThread(providerThread));
+        assert.isFalse(
+          yield* pendingForThread(
+            { ...providerThread, id: ProviderThreadId.make("unrelated") },
+            { includeSubagents: true },
+          ),
+        );
+        yield* TestClock.adjust(Duration.seconds(5));
+        const released = yield* takeEvent((event) => event.type === "background_work.updated");
+        assert.isTrue(released.type === "background_work.updated" && !released.pending);
+        assert.isFalse(yield* requirePresent(runtime.hasPendingBackgroundWork));
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("persists edit patches and write content on file change items", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;

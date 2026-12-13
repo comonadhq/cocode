@@ -803,3 +803,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51019] Mark a steer at the prompt where Pi reads it.
 
 [criterion:SYNC-FIX-52807] Replace Pi after a rejected session switch.
+
+[criterion:SYNC-FIX-52911] Keep delegated Pi sessions alive for completion wakes.
