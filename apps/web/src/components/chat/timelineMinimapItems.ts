@@ -102,15 +102,16 @@ function markdownNodeText(node: Nodes): string {
     : text;
 }
 
-export function markdownPlainText(markdown: string): string {
-  return markdownNodeText(markdownTree(markdown)).replace(/\s+/g, " ").trim();
+export function markdownPlainText(markdown: string, options?: { singleTilde?: boolean }): string {
+  return markdownNodeText(markdownTree(markdown, options)).replace(/\s+/g, " ").trim();
 }
 
 // The tooltip shows a few lines; bound parsing work for long messages and streaming responses.
-function markdownMinimapPreview(markdown: string | null) {
+function markdownMinimapPreview(markdown: string | null, options?: { singleTilde?: boolean }) {
   if (markdown === null) return null;
   const compact = markdownPlainText(
     markdown.slice(0, splitsSurrogatePair(markdown, 1_500) ? 1_499 : 1_500),
+    options,
   );
   return compact.length > 0 ? compact : null;
 }
@@ -127,7 +128,7 @@ export function resolveTimelineMinimapPreview(
         );
   return {
     ...item,
-    userText: markdownMinimapPreview(userText),
+    userText: markdownMinimapPreview(userText, { singleTilde: false }),
     assistantText: markdownMinimapPreview(item.assistantText),
   };
 }

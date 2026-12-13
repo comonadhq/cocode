@@ -979,3 +979,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52154] Remove linked worktrees in a separate process.
 
 [criterion:SYNC-FIX-53508] Restore worktree files when removal fails.
+
+[criterion:SYNC-FIX-50260] Keep single tildes in user minimap text.

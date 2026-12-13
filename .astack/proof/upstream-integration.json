@@ -6410,6 +6410,14 @@
     {
       "path": "apps/server/src/vcs/worktreeRemoval.ts",
       "obligation": "SYNC-FIX-52154"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineMinimapItems.test.ts",
+      "obligation": "SYNC-FIX-50260"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineMinimapItems.ts",
+      "obligation": "SYNC-FIX-50260"
     }
   ],
   "domain": {
@@ -6945,7 +6953,8 @@
         "SYNC-FIX-51889",
         "SYNC-FIX-52409",
         "SYNC-FIX-52154",
-        "SYNC-FIX-53508"
+        "SYNC-FIX-53508",
+        "SYNC-FIX-50260"
       ]
     }
   },
