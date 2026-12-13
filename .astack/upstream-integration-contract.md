@@ -1427,3 +1427,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SEGMENTS-52144] Share space between labels and align the selection in both reading directions.
 
 [criterion:SYNC-FIX-49762] Edit the first handoff prompt after a failed run without restoring files.
+
+[criterion:SYNC-FIX-49964] Retire plans and tasks from discarded runs.

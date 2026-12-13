@@ -4005,6 +4005,10 @@
         "sync-fix-49762-wire",
         "sync-fix-49762"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49964",
+      "controls": ["sync-fix-49964"]
     }
   ]
 }
