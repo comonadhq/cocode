@@ -565,6 +565,40 @@ describe("composerDraftStore context persistence", () => {
     }
   });
 
+  it("[control:sync-draft-merge-read] preserves both tabs when the merged draft cannot be read", async () => {
+    vi.useFakeTimers();
+    const storage = createMockStorage();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("localStorage", storage);
+    vi.resetModules();
+    try {
+      const { useComposerDraftStore: first } = await import("./composerDraftStore");
+      vi.resetModules();
+      const { useComposerDraftStore: other } = await import("./composerDraftStore");
+      const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("first"));
+      const otherRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("other"));
+      other.getState().setPrompt(otherRef, "other");
+      window.dispatchEvent(new Event("beforeunload"));
+      const original = storage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+      expect(original).toContain('"other"');
+      storage.getItem.mockImplementationOnce(() => {
+        throw new Error("Read failed");
+      });
+      first.getState().setPrompt(ref, "unsent");
+      vi.runOnlyPendingTimers();
+      expect(storage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBe(original);
+      first.getState().setPrompt(ref, "edited");
+      vi.runOnlyPendingTimers();
+      await first.persist.rehydrate();
+      expect(first.getState().getComposerDraft(ref)?.prompt).toBe("edited");
+      expect(first.getState().getComposerDraft(otherRef)?.prompt).toBe("other");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("keeps a draft another tab saved after this tab loaded", async () => {
     const sharedStorage = createMemoryStorage();
     vi.stubGlobal("localStorage", sharedStorage);

@@ -1739,6 +1739,10 @@
     {
       "criterion": "SYNC-BLOCKED-STORES",
       "controls": ["sync-blocked-views", "sync-blocked-drafts"]
+    },
+    {
+      "criterion": "SYNC-DRAFT-MERGE-READ",
+      "controls": ["sync-draft-merge-read"]
     }
   ]
 }

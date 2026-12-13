@@ -5580,7 +5580,8 @@
         "SYNC-FIX-48552",
         "SYNC-FIX-49818",
         "SYNC-FIX-52890",
-        "SYNC-BLOCKED-STORES"
+        "SYNC-BLOCKED-STORES",
+        "SYNC-DRAFT-MERGE-READ"
       ]
     }
   },
