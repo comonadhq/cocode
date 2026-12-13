@@ -1171,3 +1171,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50633] Recover moves that finish during the startup scan.
 
 [criterion:SYNC-FIX-50652] Allow other threads to move while one waits.
+
+[criterion:SYNC-FIX-51569] Check the source commit before offering destinations.

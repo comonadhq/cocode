@@ -694,41 +694,54 @@ it.live("refuses to move a thread whose provider is missing on the destination",
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("refuses to move a non-Git project and preserves its files and thread", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-handoff-folder-" });
-      const source = path.join(root, "source");
-      const destination = path.join(root, "destination");
-      const file = path.join(source, "notes.md");
-      yield* fileSystem.makeDirectory(source);
-      yield* fileSystem.makeDirectory(destination);
-      yield* fileSystem.writeFileString(file, "# findings\n");
-      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* serveBox(destination, path.join(root, "box-state"), turns);
-      const a = yield* makeLaptop(source, turns);
-      yield* linkTo(a.links, b, "full-access");
-      yield* createThread(a, null);
+it.live(
+  "[control:sync-fix-51569] disables moves outside Git and preserves the source files and thread",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-handoff-folder-",
+        });
+        const source = path.join(root, "source");
+        const destination = path.join(root, "destination");
+        const file = path.join(source, "notes.md");
+        yield* fileSystem.makeDirectory(source);
+        yield* fileSystem.makeDirectory(destination);
+        yield* fileSystem.writeFileString(file, "# findings\n");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(destination, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(source, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, null);
+        expect(yield* a.handoff.options(threadId)).toEqual([
+          {
+            environmentId: box.environmentId,
+            label: "Box",
+            projectId: null,
+            reason:
+              "This thread's folder is not a Git repository with a commit, so it cannot move.",
+          },
+        ]);
 
-      const failure = yield* a.handoff
-        .start({
-          threadId,
-          environmentId: box.environmentId,
-          projectId: ProjectId.make("project:box"),
-        })
-        .pipe(Effect.flip);
+        const failure = yield* a.handoff
+          .start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+          })
+          .pipe(Effect.flip);
 
-      expect(failure.reason).toBe("refused");
-      expect(failure.message).toBe(`${source} is not a git checkout with a commit.`);
-      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
-        "failed",
-      );
-      expect((yield* b.orchestrator.getShellSnapshot()).threads).toEqual([]);
-      expect(yield* fileSystem.readFileString(file)).toBe("# findings\n");
-    }).pipe(Effect.provide(layerTestHost)),
-  ),
+        expect(failure.reason).toBe("refused");
+        expect(failure.message).toBe(`${source} is not a git checkout with a commit.`);
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "failed",
+        );
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toEqual([]);
+        expect(yield* fileSystem.readFileString(file)).toBe("# findings\n");
+      }).pipe(Effect.provide(layerTestHost)),
+    ),
 );
 
 it.live("a thread on a branch ending in a nonbreaking space lands on that branch", () =>

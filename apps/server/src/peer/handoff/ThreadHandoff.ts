@@ -688,6 +688,13 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
+      const cwd =
+        records.thread.worktreePath ??
+        (yield* projects.getById(records.thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        ));
+      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
       return yield* Effect.forEach(
         listed,
         (link) =>
@@ -703,6 +710,14 @@ const make = Effect.gen(function* () {
                     : link.status !== "reachable"
                       ? "Not answering right now."
                       : "This link is read-only, so nothing can be moved over it.",
+              };
+            }
+            if (notGit) {
+              return {
+                ...destination,
+                projectId: null,
+                reason:
+                  "This thread's folder is not a Git repository with a commit, so it cannot move.",
               };
             }
             return yield* resolveDestination(link.environmentId).pipe(
