@@ -1203,3 +1203,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50992] Time branch generation after ACP Registry startup.
 
 [criterion:SYNC-FIX-52343] Show OpenCode context usage while the turn runs.
+
+[criterion:SYNC-FIX-53387] Show Pi extension output after a turn ends.

@@ -6794,6 +6794,26 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts",
       "obligation": "SYNC-FIX-52343"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/PiAdapterV2.testkit.ts",
+      "obligation": "SYNC-FIX-53387"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/index.ts",
+      "obligation": "SYNC-FIX-53387"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/pi_late_extension_output/input.ts",
+      "obligation": "SYNC-FIX-53387"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/pi_late_extension_output/output.ts",
+      "obligation": "SYNC-FIX-53387"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/pi_late_extension_output/pi_transcript.ndjson",
+      "obligation": "SYNC-FIX-53387"
     }
   ],
   "domain": {
@@ -7441,7 +7461,8 @@
         "SYNC-FIX-53111",
         "SYNC-FIX-50837",
         "SYNC-FIX-50992",
-        "SYNC-FIX-52343"
+        "SYNC-FIX-52343",
+        "SYNC-FIX-53387"
       ]
     }
   },
