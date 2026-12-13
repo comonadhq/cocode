@@ -13,6 +13,7 @@ import {
   hubRoutes,
   instanceHubs,
   limitsNotice,
+  orderUsageLimits,
   type LimitPoolWindow,
 } from "@cocode/shared/usageLimits";
 
@@ -37,7 +38,7 @@ export function resolveThreadDetailsLimits(
   // a different login or workspace, so fall back to the instance's own snapshot.
   const own =
     report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ??
-    provider.usageLimits;
+    (provider.usageLimits && orderUsageLimits(provider.driver, provider.usageLimits));
   if (!own) return null;
   const hubs = instanceHubs(provider, sources);
   if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };

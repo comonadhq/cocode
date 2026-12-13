@@ -1,11 +1,13 @@
-import type {
-  AntigravitySettings,
-  ServerProviderUsageLimits,
-  ServerProviderUsageWindow,
+import {
+  ProviderDriverKind,
+  type AntigravitySettings,
+  type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
 } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { compareSemverVersions } from "@cocode/shared/semver";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
+import { orderUsageLimits } from "@cocode/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,11 +20,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { collectUint8StreamText } from "@cocode/provider-core/server/collectStreamText";
-import {
-  clampPercent,
-  makeUnavailableUsageLimits,
-  makeUsageLimits,
-} from "@cocode/provider-core/server/usageLimits";
+import { clampPercent, makeUnavailableUsageLimits } from "@cocode/provider-core/server/usageLimits";
 
 import {
   antigravityAuthUsesBrowser,
@@ -104,7 +102,7 @@ function antigravityUsageOutputToLimits(
     }
   }
   return windows.length > 0
-    ? makeUsageLimits({ checkedAt, windows })
+    ? orderUsageLimits(ProviderDriverKind.make("antigravity"), { checkedAt, windows })
     : makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",

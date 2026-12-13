@@ -6382,6 +6382,18 @@
     {
       "path": "packages/client-runtime/src/scheduledTaskTimeZone.ts",
       "obligation": "SYNC-FIX-54163"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.test.ts",
+      "obligation": "SYNC-FIX-49811"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
+      "obligation": "SYNC-FIX-49811"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.logic.ts",
+      "obligation": "SYNC-FIX-49811"
     }
   ],
   "domain": {
@@ -6905,7 +6917,8 @@
         "SYNC-FIX-53452",
         "SYNC-FIX-53730",
         "SYNC-FIX-53892",
-        "SYNC-FIX-54163"
+        "SYNC-FIX-54163",
+        "SYNC-FIX-49811"
       ]
     }
   },

@@ -444,7 +444,9 @@
     "apps/web/src/components/workflows/WorkflowRunFeed.browser.test.tsx",
     "apps/mobile/src/features/settings/scheduledTaskDraft.test.ts",
     "packages/client-runtime/src/scheduledTaskTimeZone.test.ts",
-    "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx"
+    "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
+    "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
+    "apps/server/src/provider/antigravityUsageLimits.test.ts"
   ],
   "links": [
     {
@@ -2856,6 +2858,16 @@
     {
       "criterion": "SYNC-FIX-54163",
       "controls": ["sync-fix-54163", "sync-fix-54163-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-49811",
+      "controls": [
+        "sync-fix-49811",
+        "sync-fix-49811-card",
+        "post-140-antigravity-quota",
+        "sync-fix-49811-server",
+        "post-140-antigravity-missing-sign-in"
+      ]
     }
   ]
 }
