@@ -6362,6 +6362,14 @@
     {
       "path": "apps/web/src/routes/_chat.settings.tsx",
       "obligation": "SYNC-FIX-51330"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowRunFeed.browser.test.tsx",
+      "obligation": "SYNC-FIX-53730"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+      "obligation": "SYNC-FIX-53730"
     }
   ],
   "domain": {
@@ -6882,7 +6890,8 @@
         "SYNC-FIX-50773",
         "SYNC-FIX-51330",
         "SYNC-FIX-51469",
-        "SYNC-FIX-53452"
+        "SYNC-FIX-53452",
+        "SYNC-FIX-53730"
       ]
     }
   },

@@ -949,3 +949,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51469] Match quoted task destination titles without their delimiters.
 
 [criterion:SYNC-FIX-53452] Find scheduled task destinations by title words in any order.
+
+[criterion:SYNC-FIX-53730] Show whole seconds until the paused workflow resumes.
