@@ -1981,3 +1981,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51958] Release pending focus holds when a frame detaches.
 
 [criterion:SYNC-FIX-52024] Stop a failed emulator launch after its serial registers.
+
+[criterion:SYNC-FIX-52830] Prefer a complete SDK over a partial configured path.

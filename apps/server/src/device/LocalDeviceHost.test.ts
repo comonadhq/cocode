@@ -391,19 +391,32 @@ describe("Android SDK availability", () => {
     }),
   );
 
-  it.effect("discovers the standard macOS SDK without ANDROID_HOME", () =>
-    Effect.gen(function* () {
-      const root = "/test/home/Library/Android/sdk";
-      const reason = yield* diagnose(
-        [
-          `${root}/platform-tools/adb`,
-          `${root}/emulator/emulator`,
-          `${root}/cmdline-tools/latest/bin/avdmanager`,
-        ],
-        { HOME: "/test/home" },
-      );
-      expect(reason).toBeNull();
-    }),
+  it.effect(
+    "[control:sync-fix-52830] discovers the standard macOS SDK when ANDROID_HOME is unset or incomplete",
+    () =>
+      Effect.gen(function* () {
+        const root = "/test/home/Library/Android/sdk";
+        const reason = yield* diagnose(
+          [
+            `${root}/platform-tools/adb`,
+            `${root}/emulator/emulator`,
+            `${root}/cmdline-tools/latest/bin/avdmanager`,
+          ],
+          { HOME: "/test/home" },
+        );
+        expect(reason).toBeNull();
+        expect(
+          yield* diagnose(
+            [
+              "/old-sdk/emulator/emulator",
+              `${root}/platform-tools/adb`,
+              `${root}/emulator/emulator`,
+              `${root}/cmdline-tools/latest/bin/avdmanager`,
+            ],
+            { HOME: "/test/home", ANDROID_HOME: "/old-sdk" },
+          ),
+        ).toBeNull();
+      }),
   );
 });
 

@@ -5417,6 +5417,10 @@
     {
       "criterion": "SYNC-FIX-52024",
       "controls": ["sync-fix-52024", "sync-fix-52024-registration"]
+    },
+    {
+      "criterion": "SYNC-FIX-52830",
+      "controls": ["sync-fix-52830"]
     }
   ]
 }
