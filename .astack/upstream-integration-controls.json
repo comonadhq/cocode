@@ -512,7 +512,9 @@
     "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
     "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
     "packages/client-runtime/src/diffFileOrder.test.ts",
-    "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts"
+    "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabCli.test.ts"
   ],
   "links": [
     {
@@ -3647,6 +3649,10 @@
     {
       "criterion": "SYNC-FIX-53346",
       "controls": ["sync-fix-53346"]
+    },
+    {
+      "criterion": "SYNC-FIX-50115",
+      "controls": ["sync-fix-50115", "gitlab-description-stdin", "sync-fix-50115-list"]
     }
   ]
 }

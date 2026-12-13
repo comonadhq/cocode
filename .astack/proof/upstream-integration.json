@@ -7002,6 +7002,22 @@
     {
       "path": "packages/shared/src/mediaPreview.ts",
       "obligation": "SYNC-FIX-51756"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+      "obligation": "SYNC-FIX-50115"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+      "obligation": "SYNC-FIX-50115"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
+      "obligation": "SYNC-FIX-50115"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.ts",
+      "obligation": "SYNC-FIX-50115"
     }
   ],
   "domain": {
@@ -7687,7 +7703,8 @@
         "SYNC-FIX-52666",
         "SYNC-FIX-52721",
         "SYNC-FIX-53258",
-        "SYNC-FIX-53346"
+        "SYNC-FIX-53346",
+        "SYNC-FIX-50115"
       ]
     }
   },
