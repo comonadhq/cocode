@@ -9,6 +9,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -70,6 +71,7 @@ export class PullRequestWatchService extends Context.Service<
         readonly state?: "merged" | "closed";
         /** CI as the start read saw it. Checks that already passed never wake the watch. */
         readonly checksState?: PullRequestChecksState;
+        readonly snoozedUntil?: string;
       },
       | PullRequestWatchFailedError
       | PullRequestWatchFromSubagentError
@@ -185,11 +187,17 @@ const make = Effect.gen(function* () {
         ),
       );
     const after = yield* requireThread(thread.id);
+    const now = yield* DateTime.now;
+    const snoozedUntil =
+      !watching && after.snoozedUntil != null && DateTime.isGreaterThan(after.snoozedUntil, now)
+        ? DateTime.formatIso(after.snoozedUntil)
+        : undefined;
     return {
       ...target,
       watching: watchedLink(after)?.watch !== undefined,
       wasWatching,
       ...(checksStateAtStart !== undefined && { checksState: checksStateAtStart }),
+      ...(snoozedUntil !== undefined && { snoozedUntil }),
     };
   });
 

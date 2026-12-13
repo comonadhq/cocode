@@ -64,6 +64,7 @@ import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previ
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
+  snoozedUnwatchNext,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
@@ -1783,6 +1784,10 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
       return listed("threads");
     case "cocode_thread_search":
       return listed("matches");
+    case "unwatch_pull_request":
+      return typeof value.snoozedUntil === "string"
+        ? { ...value, next: snoozedUnwatchNext(value.snoozedUntil) }
+        : value;
     case "link_pull_request":
     case "link_pull_requests":
     case "pull_request_create":

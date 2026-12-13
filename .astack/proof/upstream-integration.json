@@ -8582,6 +8582,22 @@
     {
       "path": "apps/server/src/pullRequest/http.ts",
       "obligation": "SYNC-FIX-52157"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
+      "obligation": "SYNC-FIX-52266"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+      "obligation": "SYNC-FIX-52266"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/pull-requests.ndjson",
+      "obligation": "SYNC-FIX-52266"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.ts",
+      "obligation": "SYNC-FIX-52266"
     }
   ],
   "domain": {
@@ -9509,7 +9525,8 @@
         "SYNC-FIX-51830",
         "SYNC-FIX-51898",
         "SYNC-FIX-52157",
-        "SYNC-FIX-52178"
+        "SYNC-FIX-52178",
+        "SYNC-FIX-52266"
       ]
     }
   },

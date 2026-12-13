@@ -1763,3 +1763,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52157] Name the endpoint in environment request traces.
 
 [criterion:SYNC-FIX-52178] Keep client disconnects out of request failure logs.
+
+[criterion:SYNC-FIX-52266] Report the remaining snooze when a watch stops.
