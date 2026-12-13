@@ -1465,3 +1465,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50527] Explain when a review selection has no anchor.
 
 [criterion:SYNC-FIX-49809] Open linked requests from the mobile Git menu.
+
+[criterion:SYNC-FIX-50688-SCROLL] Restore pull request folds and scroll after switching threads.

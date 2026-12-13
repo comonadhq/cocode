@@ -11,6 +11,7 @@ import {
   type PullRequestDiffResult,
   type PullRequestFileViewedState,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -271,7 +272,7 @@ const tab = (
 ) => (
   <PullRequestCodeTab
     scrollerRef={() => {}}
-    environmentId={EnvironmentId.make("environment")}
+    environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
     reference={detail}
     detail={{
       ...detail,
@@ -302,7 +303,7 @@ it("[control:sync-fix-49862] lists the latest GitHub commit first when two times
   await using screen = await render(
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={detail}
       detail={{ ...detail, commits }}
       selectedCommitOid={null}
@@ -456,7 +457,7 @@ it("[control:sync-fix-50527] explains an invalid selection once and keeps an unf
   const reviewTab = (backgroundRefreshToken: number) => (
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={reviewable}
       detail={reviewable}
       selectedCommitOid={null}
@@ -519,7 +520,7 @@ it("answers a commit's diff link only once that commit's diff is shown", async (
   const scoped = (selectedCommitOid: string | null, revealUrl?: string) => (
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={detail}
       detail={withCommit}
       selectedCommitOid={selectedCommitOid}
@@ -585,7 +586,7 @@ it.each([
   const reviewTab = (backgroundRefreshToken: number) => (
     <PullRequestCodeTab
       scrollerRef={() => {}}
-      environmentId={EnvironmentId.make("environment")}
+      environmentId={EnvironmentId.make(expect.getState().currentTestName ?? "environment")}
       reference={reviewable}
       detail={reviewable}
       selectedCommitOid={null}
@@ -616,4 +617,41 @@ it.each([
   await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: button, exact: true })).toBeVisible();
   await expect.element(input()).not.toBeInTheDocument();
+});
+
+it("[control:sync-fix-50688-code] keeps an expanded file expanded when remounted, as after a thread switch", async () => {
+  setup({ paged: false });
+  {
+    const container = document.createElement("div");
+    container.className = "flex h-[700px] w-[900px]";
+    await using screen = await render(tab(0), { container });
+    const expand = screen.getByRole("button", { name: "Expand diff", exact: true });
+    await expect.element(expand).toHaveAttribute("aria-expanded", "false");
+    await expand.click();
+    await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+  }
+
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(tab(0), { container });
+  await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Collapse diff", exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+});
+
+it("[control:sync-fix-50688-code-position] comes back at the diff scroll position it left when remounted", async () => {
+  setup({ paged: true });
+  const surface = () => requirePresent(document.querySelector<HTMLElement>(".diff-render-surface"));
+  {
+    await using screen = await render(tab(0), { container: pagedContainer() });
+    await expect.element(screen.getByText("early-0.ts", { exact: true })).toBeVisible();
+    surface().scrollTop = 600;
+    surface().dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(surface().scrollTop).toBe(600));
+  }
+
+  await using screen = await render(tab(0), { container: pagedContainer() });
+  await expect.element(screen.getByText(/\.ts$/).first()).toBeInTheDocument();
+  await vi.waitFor(() => expect(surface().scrollTop).toBe(600));
 });

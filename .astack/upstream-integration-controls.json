@@ -565,7 +565,10 @@
     "apps/web/src/components/issue/IssuesPage.browser.test.tsx",
     "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx",
     "packages/client-runtime/src/threadPullRequests.test.ts",
-    "apps/mobile/src/state/use-thread-pr.test.ts"
+    "apps/mobile/src/state/use-thread-pr.test.ts",
+    "apps/web/src/components/diffs/useCodeViewScrollRestore.test.ts",
+    "apps/web/src/components/diffs/useCodeViewScrollRestore.browser.test.tsx",
+    "apps/web/src/components/diffs/DiffFileTree.browser.test.tsx"
   ],
   "links": [
     {
@@ -4104,6 +4107,19 @@
         "sync-fix-49809-url",
         "sync-fix-49809-icon",
         "sync-fix-49809-truncate"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-50688-SCROLL",
+      "controls": [
+        "sync-fix-50688-timeline",
+        "sync-fix-50688-timeline-discussion",
+        "sync-fix-50688-code",
+        "sync-fix-50688-code-position",
+        "sync-fix-50688-scroll",
+        "sync-fix-50688-line",
+        "sync-fix-50688-tree",
+        "sync-fix-50688-tree-page"
       ]
     }
   ]
