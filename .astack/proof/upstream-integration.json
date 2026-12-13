@@ -8166,6 +8166,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestRow.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/guide/GuideRail.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
