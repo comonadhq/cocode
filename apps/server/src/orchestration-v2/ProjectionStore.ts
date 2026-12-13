@@ -5209,6 +5209,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 };
               });
 
+        const localRows = activeLocalTurnItems(projection);
+        const localUserTurns = localRows.filter((row) => isThreadHistoryUserTurn(row.item)).length;
         // Filled local pages need only the inherited count for cursor positions.
         // Run-forked parents still need the recursive read to include their ancestry.
         if (
@@ -5216,8 +5218,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           window.historyAnchor === undefined &&
           seenThreadIds.size === 0 &&
           sourceWindow !== undefined &&
-          activeLocalTurnItems(projection).filter((row) => isThreadHistoryUserTurn(row.item))
-            .length >= Math.max(window.userTurnLimit, THREAD_HISTORY_PAGE_POLICY.maxUserTurns)
+          localUserTurns >= Math.max(window.userTurnLimit, THREAD_HISTORY_PAGE_POLICY.maxUserTurns)
         ) {
           const counted = yield* sql<{ readonly inherited_rows: number | null }>`
             ${yield* retainedWindowRows(forkedFrom.threadId, {
@@ -5251,7 +5252,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const sourceProjection = yield* readProjection(
           forkedFrom.threadId,
           new Set([...seenThreadIds, threadId]),
-          sourceWindow,
+          sourceWindow !== undefined &&
+            sourceWindow.userTurnLimit !== undefined &&
+            sourceWindow.rowLimit > 0 &&
+            localUserTurns > 0
+            ? {
+                ...sourceWindow,
+                rowLimit: Math.max(
+                  sourceWindow.rowLimit,
+                  THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT - localRows.length,
+                ),
+              }
+            : sourceWindow,
         );
         return {
           ...projection,

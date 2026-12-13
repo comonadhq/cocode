@@ -1055,3 +1055,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53091] Rank linked issues and pull requests above ordinary mentions.
 
 [criterion:SYNC-FIX-51835] Resume Codex child threads after a server restart.
+
+[criterion:SYNC-FIX-53953] Page through long inherited turns in thread forks.
