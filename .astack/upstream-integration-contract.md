@@ -1995,3 +1995,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53719] Reject oversized media before reading the response body.
 
 [criterion:SYNC-FIX-53654] Finish an active refresh when its caller cancels.
+
+[criterion:SYNC-FIX-49987] Supply missing disposal symbols before app startup.

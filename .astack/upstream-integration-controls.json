@@ -712,7 +712,8 @@
     "apps/server/src/mcp/McpToolAccess.test.ts",
     "packages/client-runtime/src/state/terminal.test.ts",
     "apps/server/src/mcp/McpDeviceToolkit.test.ts",
-    "apps/desktop/src/ipc/methods/window.test.ts"
+    "apps/desktop/src/ipc/methods/window.test.ts",
+    "apps/web/src/bootstrap.test.ts"
   ],
   "links": [
     {
@@ -5447,6 +5448,10 @@
     {
       "criterion": "SYNC-FIX-53654",
       "controls": ["sync-fix-53654"]
+    },
+    {
+      "criterion": "SYNC-FIX-49987",
+      "controls": ["sync-fix-49987"]
     }
   ]
 }

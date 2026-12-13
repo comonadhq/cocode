@@ -9122,6 +9122,14 @@
     {
       "path": "apps/desktop/src/ipc/methods/window.test.ts",
       "obligation": "SYNC-FIX-53719"
+    },
+    {
+      "path": "apps/web/src/bootstrap.test.ts",
+      "obligation": "SYNC-FIX-49987"
+    },
+    {
+      "path": "apps/web/src/bootstrap.ts",
+      "obligation": "SYNC-FIX-49987"
     }
   ],
   "domain": {
@@ -10165,7 +10173,8 @@
         "SYNC-FIX-52948",
         "SYNC-FIX-51984",
         "SYNC-FIX-53719",
-        "SYNC-FIX-53654"
+        "SYNC-FIX-53654",
+        "SYNC-FIX-49987"
       ]
     }
   },
