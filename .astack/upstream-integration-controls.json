@@ -741,7 +741,8 @@
     "apps/web/src/components/PermissionUpdateNotice.test.ts",
     "apps/web/src/hostedPairing.browser.test.ts",
     "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
-    "packages/client-runtime/src/linkRequest.test.ts"
+    "packages/client-runtime/src/linkRequest.test.ts",
+    "apps/web/src/lib/pinchZoom.browser.test.ts"
   ],
   "links": [
     {
@@ -5657,6 +5658,10 @@
         "sync-fix-52223-reason",
         "sync-fix-52223-override"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52630",
+      "controls": ["sync-fix-52630"]
     }
   ]
 }

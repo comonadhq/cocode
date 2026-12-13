@@ -1808,6 +1808,10 @@ body {
   padding-right: var(--desktop-window-right-resize-inset);
 }
 
+:root[data-pinch-zoomed] :is(#root, #root *) {
+  overscroll-behavior: auto;
+}
+
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
 }

@@ -9430,6 +9430,14 @@
     {
       "path": "packages/client-runtime/src/linkRequest.ts",
       "obligation": "SYNC-FIX-52223"
+    },
+    {
+      "path": "apps/web/src/lib/pinchZoom.browser.test.ts",
+      "obligation": "SYNC-FIX-52630"
+    },
+    {
+      "path": "apps/web/src/lib/pinchZoom.ts",
+      "obligation": "SYNC-FIX-52630"
     }
   ],
   "domain": {
@@ -10513,7 +10521,8 @@
         "SYNC-FIX-51693",
         "SYNC-FIX-52354",
         "SYNC-FIX-52945",
-        "SYNC-FIX-52223"
+        "SYNC-FIX-52223",
+        "SYNC-FIX-52630"
       ]
     }
   },
