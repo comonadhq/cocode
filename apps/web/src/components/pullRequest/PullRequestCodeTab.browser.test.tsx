@@ -1,3 +1,5 @@
+import { toastManager } from "../ui/toast";
+import { resolveDiffReviewAnchor } from "~/reviewCommentContext";
 import { expectPreviewPaging } from "../../../test/previewKeys";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -15,6 +17,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+
+vi.mock(import("~/reviewCommentContext"), { spy: true });
 
 const diffFixtures = await vi.hoisted(async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
@@ -432,7 +436,7 @@ it("[control:sync-fix-51641] keeps paging in the requested file when the Code ta
 });
 
 // regression: #42199 an agent's push re-keyed every file and dropped the comment being typed
-it("keeps an unfinished inline comment when a background refresh changes another file", async () => {
+it("[control:sync-fix-50527] explains an invalid selection once and keeps an unfinished inline comment when a background refresh changes another file", async () => {
   setup({ paged: false });
   mocks.withTestFile = true;
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
@@ -467,6 +471,16 @@ it("keeps an unfinished inline comment when a background refresh changes another
   const header = screen.getByText("early-0.ts", { exact: true }).first();
   await expect.element(header).toBeVisible();
   const root = header.element().getRootNode() as ShadowRoot;
+  {
+    using _anchor = vi.mocked(resolveDiffReviewAnchor).mockReturnValue(null);
+    using toast = vi.spyOn(toastManager, "add");
+    const line = root.querySelector<HTMLElement>('[data-column-number="2"]');
+    if (!line) throw new Error("Missing line 2");
+    await userEvent.click(line);
+    expect(toast.mock.calls).toEqual([
+      [{ type: "info", title: "Comments must be anchored to a line within the diff." }],
+    ]);
+  }
   await userEvent.click(root.querySelector<HTMLElement>('[data-column-number="1"]')!);
   const input = () => screen.getByRole("textbox", { name: "Comment on lines early-0.ts:1" });
   await input().fill("Unsent review note");

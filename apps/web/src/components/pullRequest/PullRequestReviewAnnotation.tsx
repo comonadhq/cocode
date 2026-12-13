@@ -28,6 +28,7 @@ import {
   TextFieldSpeechControls,
 } from "~/speech/useTextFieldSpeech";
 
+import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { isCommentSubmitShortcut } from "../diffs/commentSubmitShortcut";
@@ -92,6 +93,13 @@ function submitKeys(input: {
       input.onSubmit();
     }
   };
+}
+
+export function explainUnanchoredReviewSelection() {
+  toastManager.add({
+    type: "info",
+    title: "Comments must be anchored to a line within the diff.",
+  });
 }
 
 export function toViewerSide(side: PullRequestDiffSide) {

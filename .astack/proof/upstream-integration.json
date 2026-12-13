@@ -7518,6 +7518,14 @@
     {
       "path": "apps/web/src/components/BranchToolbarBranchSelector.tsx",
       "obligation": "SYNC-FIX-51899"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/guide/GuideExcerpt.tsx",
+      "obligation": "SYNC-FIX-50527"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/guide/GuideFileDiff.tsx",
+      "obligation": "SYNC-FIX-50527"
     }
   ],
   "domain": {
@@ -8294,7 +8302,8 @@
         "SYNC-FIX-50581",
         "SYNC-FIX-49919",
         "SYNC-FIX-52056",
-        "SYNC-FIX-51899"
+        "SYNC-FIX-51899",
+        "SYNC-FIX-50527"
       ]
     }
   },
