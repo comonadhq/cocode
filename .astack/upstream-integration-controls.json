@@ -2767,6 +2767,10 @@
     {
       "criterion": "SYNC-FIX-50112",
       "controls": ["sync-fix-50112", "sync-fix-50112-task"]
+    },
+    {
+      "criterion": "SYNC-FIX-50135",
+      "controls": ["sync-fix-50135", "sync-fix-50135-write"]
     }
   ]
 }

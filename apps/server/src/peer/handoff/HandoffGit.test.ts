@@ -1258,8 +1258,8 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           " D old.ts",
           " M app.ts",
           "?? .gitignore",
-          "?? new.ts",
           "A  checked.log",
+          "A  new.ts",
         ]);
         // Ignored files stay where they were.
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, ".env")));
@@ -1426,8 +1426,8 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           " D old.ts",
           " M app.ts",
           "?? .gitignore",
-          "?? new.ts",
           "?? packages/",
+          "A  new.ts",
         ]);
       }),
     ),
@@ -1742,5 +1742,78 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         assert.isTrue(yield* fileSystem.exists(path.join(root, "box-worktree", "pushed.ts")));
       }),
     ),
+  );
+
+  it.effect("[control:sync-fix-50135] keeps staged content separate from later edits", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* sh(laptop, ["checkout", "--quiet", "-b", "fix/staged"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "staged content\n");
+        yield* sh(laptop, ["add", "app.ts"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "unstaged content\n");
+
+        const index = path.join(laptop, ".git", "index");
+        const before = yield* fileSystem.readFile(index);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "staged", outDir });
+        assert.deepEqual(yield* fileSystem.readFile(index), before);
+        assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+        const worktree = path.join(root, "box-staged");
+        yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: worktree,
+          handoffId: "staged",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+          "unstaged content\n",
+        );
+        assert.equal(yield* sh(worktree, ["show", ":app.ts"]), "staged content");
+        assert.deepEqual(yield* status(worktree), ["MM app.ts"]);
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/cocode"]), "");
+      }),
+    ),
+  );
+
+  it.effect(
+    "[control:sync-fix-50135-write] aborts both handoff refs if the index ref cannot be written",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          yield* workOnLaptop(laptop);
+          const before = yield* sh(laptop, ["ls-files", "--stage"]);
+          const refs = path.join(laptop, ".git", "refs", "cocode", "handoff", "blocked");
+          yield* fileSystem.makeDirectory(refs, { recursive: true });
+          const lock = path.join(refs, "index.lock");
+          yield* fileSystem.writeFileString(lock, "busy\n");
+          const pack = handoff.pack({ cwd: laptop, handoffId: "blocked", outDir });
+          const result = yield* Effect.result(pack);
+          assert.equal(
+            result._tag === "Failure" && result.failure.message,
+            "git update-ref failed.",
+          );
+          assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+          assert.equal(yield* fileSystem.readFileString(lock), "busy\n");
+          assert.equal(yield* sh(laptop, ["ls-files", "--stage"]), before);
+          assert.deepEqual(yield* fileSystem.readDirectory(outDir), []);
+          yield* fileSystem.remove(lock);
+          const packed = yield* pack;
+          const refsAfter = yield* sh(laptop, ["bundle", "list-heads", packed.bundlePath]);
+          assert.include(refsAfter, "refs/cocode/handoff/blocked/index");
+          assert.equal(yield* sh(laptop, ["for-each-ref", "refs/cocode"]), "");
+        }),
+      ),
   );
 });

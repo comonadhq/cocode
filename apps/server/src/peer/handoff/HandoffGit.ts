@@ -1018,27 +1018,67 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    const stagedIndexPath = `${indexPath}-staged`;
+    const staged = yield* Effect.gen(function* () {
+      const userIndex = yield* outPath(topLevel, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "index",
+      ]);
+      const env = { ...packNoHooksEnv, GIT_INDEX_FILE: stagedIndexPath, ...IDENTITY };
+      const indexError = (cause: unknown) =>
+        new HandoffGitStepError({
+          step: "write-tree",
+          detail: "Could not copy the Git index for this move.",
+          cause,
+        });
+      if (yield* fileSystem.exists(userIndex).pipe(Effect.mapError(indexError))) {
+        yield* fileSystem.copyFile(userIndex, stagedIndexPath).pipe(Effect.mapError(indexError));
+      } else {
+        yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", "--empty"], { env });
+      }
+      const tree = (yield* git(topLevel, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
+      if (tree === (yield* out(topLevel, ["rev-parse", `${tip}^{tree}`]))) return null;
+      yield* requireNoLfsPointers(topLevel, tree);
+      return (yield* git(
+        topLevel,
+        [...NO_HOOKS_ARGS, "commit-tree", tree, "-p", tip, "-m", "CoCode handoff index"],
+        { env },
+      )).stdout.trim();
+    }).pipe(
+      Effect.ensuring(
+        Effect.forEach([stagedIndexPath, `${stagedIndexPath}.lock`], (file) =>
+          fileSystem.remove(file, { force: true }).pipe(Effect.ignore),
+        ),
+      ),
+    );
     const baseRemote = yield* readFirstRemote(topLevel, [
       "origin",
       yield* readConfiguredRemote(topLevel, branch),
     ]);
-    const snapshotRef = handoffRef(input.handoffId, "snapshot");
-    yield* git(topLevel, [...NO_HOOKS_ARGS, "update-ref", snapshotRef, snapshot], {
-      env: packNoHooksEnv,
-    });
+    const refs = [{ name: handoffRef(input.handoffId, "snapshot"), commit: snapshot }];
+    if (staged !== null) refs.push({ name: handoffRef(input.handoffId, "index"), commit: staged });
     const bundlePath = path.join(input.outDir, `${input.handoffId}.bundle`);
-    yield* git(topLevel, [
-      "bundle",
-      "create",
-      bundlePath,
-      snapshotRef,
-      ...(baseRemote === null ? [] : ["--not", `--remotes=${baseRemote.name}`]),
-    ]).pipe(
-      Effect.ensuring(
-        git(topLevel, [...NO_HOOKS_ARGS, "update-ref", "-d", snapshotRef], {
-          env: packNoHooksEnv,
-        }).pipe(Effect.ignore),
-      ),
+    yield* Effect.acquireUseRelease(
+      git(topLevel, [...NO_HOOKS_ARGS, "update-ref", "--stdin", "-z"], {
+        env: packNoHooksEnv,
+        stdin: refs.map(({ name, commit }) => `update ${name}\0${commit}\0\0`).join(""),
+      }),
+      () =>
+        git(topLevel, [
+          "bundle",
+          "create",
+          bundlePath,
+          ...refs.map(({ name }) => name),
+          ...(baseRemote === null ? [] : ["--not", `--remotes=${baseRemote.name}`]),
+        ]),
+      () =>
+        Effect.forEach(refs, ({ name, commit }) =>
+          git(topLevel, [...NO_HOOKS_ARGS, "update-ref", "-d", name, commit], {
+            env: packNoHooksEnv,
+          }).pipe(Effect.ignore),
+        ),
     );
     const bundleBytes = Number(
       (yield* fileSystem.stat(bundlePath).pipe(
@@ -1442,6 +1482,7 @@ const make = Effect.gen(function* () {
 
   const apply: HandoffGit["Service"]["apply"] = Effect.fn("HandoffGit.apply")(function* (input) {
     const fetched = handoffRef(input.handoffId, "snapshot");
+    const fetchedStaged = handoffRef(input.handoffId, "index");
     const undo: Array<Effect.Effect<void>> = [];
     let rolledBack = false;
     let commonDir: string | null = null;
@@ -1502,12 +1543,18 @@ const make = Effect.gen(function* () {
           return yield* new HandoffMissingBaseError();
         }
       }
-      // Registered before fetch: a failing fetch can still leave the ref behind.
-      undo.push(
-        git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", fetched], {
-          env: noHooksEnv,
-        }).pipe(Effect.ignore),
+      const hasStaged =
+        (yield* out(repoRoot, ["bundle", "list-heads", input.bundlePath, fetchedStaged])) !== "";
+      const fetchedRefs = hasStaged ? [fetched, fetchedStaged] : [fetched];
+      const removeFetched = Effect.forEach(
+        fetchedRefs,
+        (ref) =>
+          git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref], {
+            env: noHooksEnv,
+          }).pipe(Effect.ignore),
+        { discard: true },
       );
+      undo.push(removeFetched);
       yield* git(
         repoRoot,
         [
@@ -1517,7 +1564,7 @@ const make = Effect.gen(function* () {
           "--no-tags",
           "--no-recurse-submodules",
           input.bundlePath,
-          `+${handoffRef(input.handoffId, "snapshot")}:${fetched}`,
+          ...fetchedRefs.map((ref) => `+${ref}:${ref}`),
         ],
         { env: noHooksEnv },
       );
@@ -1536,6 +1583,23 @@ const make = Effect.gen(function* () {
         });
       }
       yield* requireNoLfsPointers(repoRoot, input.snapshot);
+      const stagedCommit = hasStaged ? yield* out(repoRoot, ["rev-parse", fetchedStaged]) : null;
+      if (stagedCommit !== null) {
+        const stagedLineage = yield* out(repoRoot, [
+          "rev-list",
+          "--parents",
+          "-n",
+          "1",
+          stagedCommit,
+        ]);
+        if (stagedLineage !== `${stagedCommit} ${input.tip}`) {
+          return yield* new HandoffGitStepError({
+            step: "fetch",
+            detail: "The staged changes were not made on the commit they were sent with.",
+          });
+        }
+        yield* requireNoLfsPointers(repoRoot, stagedCommit);
+      }
 
       // Plan and validate submodules before touching any branch or creating the worktree.
       const snapshotGitlinks = yield* listTreeGitlinks(repoRoot, input.snapshot);
@@ -1825,7 +1889,7 @@ const make = Effect.gen(function* () {
           ...(snapshotHasFiles ? [] : ["-c", "core.sparseCheckout=false"]),
           "reset",
           "--quiet",
-          input.tip,
+          stagedCommit ?? input.tip,
           "--",
           ".",
         ],
@@ -1838,9 +1902,7 @@ const make = Effect.gen(function* () {
         ),
         worktreeNoHooksEnv,
       );
-      yield* git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", fetched], {
-        env: noHooksEnv,
-      }).pipe(Effect.ignore);
+      yield* removeFetched;
       return { branch, undo: repoLocks.withLock(resolvedCommonDir, rollback) };
       // An interrupted apply is taken back like a failed one.
     }).pipe(

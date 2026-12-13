@@ -915,3 +915,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49968] Fetch missing history from a renamed Git remote.
 
 [criterion:SYNC-FIX-50112] Refuse a move that would leave edits in a tracked repository.
+
+[criterion:SYNC-FIX-50135] Keep staged content separate from later edits during a move.
