@@ -1,3 +1,4 @@
+import { PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE } from "@cocode/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -79,6 +80,38 @@ it("[control:sync-fix-51341] keeps a rejected file prompt available and ignores 
 describe("preview stream control", () => {
   beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
   afterEach(() => vi.unstubAllGlobals());
+  it("[control:sync-fix-50651] reports why the browser cannot start and does not reconnect", () => {
+    vi.useFakeTimers();
+    try {
+      const onUnavailable = vi.fn();
+      const onUnauthorized = vi.fn();
+      createPreviewStreamClient(target, {
+        onFrame: vi.fn(),
+        onControl: vi.fn(),
+        onViewport: vi.fn(),
+        onConnectedChange: vi.fn(),
+        onUnauthorized,
+        onUnavailable,
+      });
+      const socket = FakeSocket.current;
+      const reason =
+        "CoCode is installing its headless browser (unpacking). Try again in a minute.";
+      socket.message(JSON.stringify({ type: "unavailable", message: reason }));
+      socket.dispatchEvent(
+        Object.assign(new Event("close"), {
+          code: PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
+          reason: "truncated",
+        }),
+      );
+      vi.advanceTimersByTime(10_000);
+      expect(onUnavailable).toHaveBeenCalledWith(reason);
+      expect(onUnauthorized).not.toHaveBeenCalled();
+      expect(FakeSocket.current).toBe(socket);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   const connect = () => {
     const onFrame = vi.fn();
     const onControl = vi.fn();

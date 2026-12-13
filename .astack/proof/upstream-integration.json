@@ -7986,6 +7986,22 @@
     {
       "path": "apps/server/src/mcp/toolkits/html/tools.ts",
       "obligation": "SYNC-FIX-52734"
+    },
+    {
+      "path": "apps/mobile/src/features/browser/preview-stream.browser.ts",
+      "obligation": "SYNC-FIX-50651"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserStream.test.ts",
+      "obligation": "SYNC-FIX-50651"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserStream.ts",
+      "obligation": "SYNC-FIX-50651"
+    },
+    {
+      "path": "apps/web/src/browser/serverPictureInPicture.ts",
+      "obligation": "SYNC-FIX-50651"
     }
   ],
   "domain": {
@@ -8829,7 +8845,8 @@
         "SYNC-FIX-52225",
         "SYNC-FIX-50155",
         "SYNC-FIX-53865",
-        "SYNC-FIX-52734"
+        "SYNC-FIX-52734",
+        "SYNC-FIX-50651"
       ]
     }
   },

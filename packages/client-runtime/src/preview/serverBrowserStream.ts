@@ -2,6 +2,7 @@
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@cocode/contracts";
@@ -252,6 +253,7 @@ export interface PreviewStreamEvents {
   /** The upgrade was refused; refresh access and start a new client. */
   readonly onUnauthorized: () => void;
   readonly onGone?: () => void;
+  readonly onUnavailable?: (reason: string) => void;
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
 }
 
@@ -299,6 +301,7 @@ export function createPreviewStreamClient(
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
+    let unavailable: string | null = null;
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
@@ -343,6 +346,7 @@ export function createPreviewStreamClient(
         tabId,
         options,
         selectedIndex,
+        message: reason,
       } = message as Record<string, unknown>;
       if (
         type === "fileChooser" &&
@@ -385,6 +389,8 @@ export function createPreviewStreamClient(
         events.onPointer?.({ phase, x, y, sequence });
       } else if (type === "popup" && typeof tabId === "string") {
         events.onPopup?.(tabId);
+      } else if (type === "unavailable" && typeof reason === "string") {
+        unavailable = reason;
       } else if (type === "clipboard" && typeof text === "string") {
         events.onClipboard?.(text);
       } else if (
@@ -439,6 +445,11 @@ export function createPreviewStreamClient(
       if (event.code === 4404) {
         stopped = true;
         events.onGone?.();
+        return;
+      }
+      if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
+        stopped = true;
+        events.onUnavailable?.(unavailable ?? event.reason);
         return;
       }
       if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {

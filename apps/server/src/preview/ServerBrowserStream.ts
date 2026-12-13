@@ -3,6 +3,7 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
 } from "@cocode/contracts";
 import * as Clock from "effect/Clock";
@@ -24,6 +25,7 @@ import * as Socket from "effect/socket/Socket";
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
@@ -101,6 +103,11 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             ServerBrowserTabNotFoundError: () => Effect.succeed({ _tag: "gone" as const }),
             ServerBrowserLaunchError: (error) => {
               const setup = hostSetup(error.cause);
+              if (setup === undefined && isBrowserUnavailable(error.cause))
+                return Effect.succeed({
+                  _tag: "unavailable",
+                  message: error.cause.message,
+                } satisfies { _tag: "unavailable"; message: string });
               return setup === undefined
                 ? Effect.fail(error)
                 : Effect.succeed({ _tag: "hostSetup" as const, reason: encodeHostSetup(setup) });
@@ -125,6 +132,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       if (attached._tag === "hostSetup") {
         yield* writer.write(
           new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, attached.reason),
+        );
+        return HttpServerResponse.empty();
+      }
+      if (attached._tag === "unavailable") {
+        yield* writer.write(encodeUnavailable({ type: "unavailable", message: attached.message }));
+        yield* writer.write(
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
+            Buffer.byteLength(attached.message) <= 123
+              ? attached.message
+              : "CoCode's headless browser is not available.",
+          ),
         );
         return HttpServerResponse.empty();
       }
@@ -257,8 +276,20 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
     : isLibrariesError(cause)
       ? { need: "libraries", command: cause.setupCommand }
       : undefined;
+const isBrowserUnavailable = Schema.is(
+  Schema.Union([
+    PreviewBrowser.PreviewBrowserInstallError,
+    PreviewBrowser.PreviewBrowserInstallingError,
+    PreviewBrowser.PreviewBrowserUnsupportedError,
+  ]),
+);
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
+const encodeUnavailable = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({ type: Schema.Literal("unavailable"), message: Schema.String }),
+  ),
+);
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 
 // The request span already covers this download route.

@@ -1595,3 +1595,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53865] Keep local paths with spaces on the default port.
 
 [criterion:SYNC-FIX-52734] Describe the HTML input as a complete document.
+
+[criterion:SYNC-FIX-50651] Surface the server reason when a browser cannot start.

@@ -8,6 +8,7 @@ import {
   AuthPreviewOperateScope,
   AuthSessionId,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
   type AuthEnvironmentScope,
 } from "@cocode/contracts";
@@ -23,6 +24,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import { routeLayer } from "./ServerBrowserStream.ts";
@@ -520,6 +522,7 @@ it.effect.each([
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
       setupCommand: "sudo cocode browser setup",
     }),
+    title: "tells viewers how to set up the sandbox",
     need: "sandbox",
   },
   {
@@ -527,9 +530,15 @@ it.effect.each([
       setupCommand: "sudo cocode browser setup",
       libraries: ["libnss3.so"],
     }),
+    title: "tells viewers how to install host libraries",
     need: "libraries",
   },
-])("tells viewers the command that sets up the host ($need)", ({ error, need }) =>
+  {
+    title: "[control:sync-fix-50651-wire] sends the full launch error before closing the stream",
+    need: "unavailable",
+    error: new PreviewBrowser.PreviewBrowserInstallError({ detail: "Missing files. ".repeat(15) }),
+  },
+])("$title", ({ error, need }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
       clearProfile: () => Effect.void,
@@ -560,11 +569,16 @@ it.effect.each([
     );
     const server = Context.get(services, HttpServer.HttpServer);
     const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const messages: unknown[] = [];
     const closed = Promise.withResolvers<{ code: number; reason: string }>();
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const socket = new WebSocket(
           `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=one-use-ticket`,
+        );
+        socket.addEventListener("message", (event) => messages.push(event.data));
+        socket.addEventListener("error", () =>
+          closed.resolve({ code: 1006, reason: "upgrade failed" }),
         );
         socket.addEventListener("close", (event) =>
           closed.resolve({ code: event.code, reason: event.reason }),
@@ -574,6 +588,12 @@ it.effect.each([
       (socket) => Effect.sync(() => socket.close()),
     );
     const { code, reason } = yield* Effect.promise(() => closed.promise);
+    if (need === "unavailable") {
+      expect(messages).toEqual([JSON.stringify({ type: "unavailable", message: error.message })]);
+      expect(code).toBe(PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE);
+      expect(reason).toBe("CoCode's headless browser is not available.");
+      return;
+    }
     expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
     expect(yield* decodeHostSetup(reason)).toEqual({
       need,
