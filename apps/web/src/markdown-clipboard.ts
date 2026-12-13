@@ -427,6 +427,11 @@ function escapeTablePipes(text: string, inTableCell: boolean): string {
   return inTableCell ? text.replaceAll("|", "\\|") : text;
 }
 
+const LINE_START_TAGS = new Set(["BLOCKQUOTE", "HR", "OL", "P", "PRE", "TABLE", "UL"]);
+const startsLine = (node: Node) =>
+  node.nodeType === Node.ELEMENT_NODE &&
+  (LINE_START_TAGS.has(node.nodeName) || /^H[1-6]$/.test(node.nodeName));
+
 function serializeChildren(node: Node, inTableCell = false): string {
   let out = "";
   for (const child of node.childNodes) {
@@ -437,6 +442,7 @@ function serializeChildren(node: Node, inTableCell = false): string {
       while (out[out.length - 2 - backslashes] === "\\") backslashes += 1;
       if (backslashes % 2 === 0) out = out.slice(0, -1) + "\\!";
     }
+    if (next && out && !out.endsWith("\n") && startsLine(child)) out += "\n\n";
     out += next;
   }
   return out;
