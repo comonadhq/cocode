@@ -1015,6 +1015,19 @@ describe("rendered Markdown fragment links", () => {
     await userEvent.click(first);
     await expect.element(second).toBeInViewport();
   });
+
+  it("[control:sync-fix-53186] reserves an explicit id in a later piece before assigning heading ids", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = `[Jump](#bottom-section)\n\n## Setup\n\n${sections.join("\n\n")}\n\n## Bottom Section\n\n<a id="setup">Explicit</a> [Back](#setup-1)\n`;
+    await using screen = await render(sized(markdownPreview(false, contents, "explicit.md")));
+    const link = screen.getByRole("link", { name: "Jump" });
+    await expect.element(link).toBeInViewport();
+    await userEvent.click(link);
+    await expect.element(screen.getByRole("heading", { name: "Bottom Section" })).toBeInViewport();
+    await userEvent.click(screen.getByRole("link", { name: "Back" }));
+    await expect.element(screen.getByRole("heading", { name: "Setup" })).toBeInViewport();
+  });
 });
 
 describe("rendered Markdown relative images", () => {
