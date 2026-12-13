@@ -5482,6 +5482,18 @@
     {
       "path": "apps/server/src/provider/CodexChatGptHandoff.ts",
       "obligation": "SYNC-HANDOFF-CLIENT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectSettingsUpgrade.integration.test.ts",
+      "obligation": "SYNC-GENERATOR-CLIENT"
+    },
+    {
+      "path": "apps/server/src/textGeneration/TextGenerators.test.ts",
+      "obligation": "SYNC-GENERATOR-CLIENT"
+    },
+    {
+      "path": "apps/server/src/textGeneration/TextGenerators.ts",
+      "obligation": "SYNC-GENERATOR-CLIENT"
     }
   ],
   "domain": {
@@ -5831,7 +5843,8 @@
         "SYNC-AWARENESS-CLIENT",
         "SYNC-ICON-CLIENT",
         "SYNC-MCP-OAUTH-CLIENT",
-        "SYNC-HANDOFF-CLIENT"
+        "SYNC-HANDOFF-CLIENT",
+        "SYNC-GENERATOR-CLIENT"
       ]
     }
   },

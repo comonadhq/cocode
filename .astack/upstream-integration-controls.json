@@ -342,7 +342,8 @@
     "apps/server/src/mcp/McpServerIcons.test.ts",
     "apps/server/src/mcp/McpClientOAuth.test.ts",
     "apps/server/src/mcp/McpGateway.test.ts",
-    "apps/server/src/provider/CodexChatGptAuth.test.ts"
+    "apps/server/src/provider/CodexChatGptAuth.test.ts",
+    "apps/server/src/textGeneration/TextGenerators.test.ts"
   ],
   "links": [
     {
@@ -2018,6 +2019,10 @@
     {
       "criterion": "SYNC-HANDOFF-CLIENT",
       "controls": ["sync-handoff-client"]
+    },
+    {
+      "criterion": "SYNC-GENERATOR-CLIENT",
+      "controls": ["sync-generator-client", "int-text-generator-destination"]
     }
   ]
 }

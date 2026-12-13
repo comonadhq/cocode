@@ -607,3 +607,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MCP-OAUTH-CLIENT] Use the configured HTTP client for MCP sign-in.
 
 [criterion:SYNC-HANDOFF-CLIENT] Use the configured HTTP client during Codex account handoff.
+
+[criterion:SYNC-GENERATOR-CLIENT] Use the configured HTTP client for text generation.

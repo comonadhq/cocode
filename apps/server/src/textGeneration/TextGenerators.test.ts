@@ -1,3 +1,5 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { it } from "@effect/vitest";
 import {
   type ManagedPolicySummary,
@@ -9,6 +11,7 @@ import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResol
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vite-plus/test";
 
@@ -85,6 +88,59 @@ it.effect.each([
     );
     expect(failure.detail).toMatch(/rejected the API key: Incorrect API key provided$/);
   }),
+);
+
+it.effect(
+  "[control:sync-generator-client] sends generation through the configured server client",
+  () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const client = HttpClient.make((req) => {
+        requests.push(req.url);
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            req,
+            Response.json({
+              choices: [{ message: { content: JSON.stringify({ title: "Selected client" }) } }],
+            }),
+          ),
+        );
+      });
+      const generators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              ServerSettings.layerTest({
+                textGenerators: {
+                  [ID]: {
+                    kind: "openaiCompatible",
+                    baseUrl: "https://api.test/v1",
+                    apiKey: "test",
+                  },
+                },
+              }),
+            ),
+            Layer.provide(
+              Layer.mergeAll(
+                NodeServices.layer,
+                NodeCrypto.layerSecureRandom,
+                Layer.succeed(HttpClient.HttpClient, client),
+              ),
+            ),
+          ),
+        ),
+      );
+      const run = yield* generators.runner(ID);
+      if (run === undefined) return expect.fail("Missing generator");
+      const result = yield* run(request).pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          async () => new Response(null, { status: 503 }),
+        ),
+      );
+      expect(result).toEqual({ title: "Selected client" });
+      expect(requests).toEqual(["https://api.test/v1/chat/completions"]);
+    }),
 );
 
 it.effect("a turned-off text generator fails instead of calling its API", () =>
