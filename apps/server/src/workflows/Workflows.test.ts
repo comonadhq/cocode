@@ -3821,3 +3821,167 @@ it.effect("one run moving sends a watcher an update about that run, not the whol
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect(
+  "[control:sync-fix-49972-cancel] cancellation waits for a sweep that is starting a recovered run",
+  () =>
+    Effect.gen(function* () {
+      const events: Array<string> = [];
+      const made = workflow(
+        "made",
+        {
+          version: 1,
+          payload: Schema.Struct({}),
+          onEnd: () => Effect.sync(() => events.push("removed")),
+        },
+        () =>
+          Effect.andThen(
+            step(
+              "make",
+              { returns: Schema.Void },
+              Effect.asVoid(Effect.sync(() => events.push("made"))),
+            ),
+            wait("hold", { returns: Schema.Null }),
+          ),
+      );
+      let cutOff = true;
+      let gate: "off" | "armed" | "held" = "off";
+      const handing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const ended = yield* Deferred.make<void>();
+      const cancelling = yield* Deferred.make<void>();
+      const store = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) => ({
+          ...real,
+          runStarted: (run: Parameters<typeof real.runStarted>[0]) =>
+            Effect.tap(real.runStarted(run), () => {
+              if (!cutOff) return Effect.void;
+              cutOff = false;
+              return Effect.die("the server stopped before dispatch");
+            }),
+          run: (runId: string) => {
+            if (gate === "held")
+              return Effect.tap(real.run(runId), () => Deferred.succeed(cancelling, undefined));
+            if (gate !== "armed") return real.run(runId);
+            gate = "held";
+            return Effect.andThen(
+              Effect.andThen(Deferred.succeed(handing, undefined), Deferred.await(release)),
+              real.run(runId),
+            );
+          },
+          runEnded: (...args: Parameters<typeof real.runEnded>) =>
+            Effect.tap(real.runEnded(...args), () => Deferred.succeed(ended, undefined)),
+        })),
+      );
+      const { boot, clock } = yield* harness(store);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* clock.close;
+          yield* workflows.sweep;
+          yield* TestClock.adjust(0);
+          const stopped = yield* Effect.exit(
+            workflows.start("made", {}, { idempotencyKey: "made" }),
+          );
+          assert.equal(stopped._tag, "Failure");
+          const [run] = yield* workflows.list();
+          if (run === undefined) return yield* Effect.die("missing interrupted run");
+          gate = "armed";
+          const recovery = yield* Effect.forkChild(workflows.sweep);
+          const held = yield* Effect.raceFirst(
+            Deferred.await(handing).pipe(Effect.as(true)),
+            Fiber.join(recovery).pipe(Effect.as(false)),
+          );
+          assert.isTrue(held, "the sweep never recovered the interrupted run");
+          const cancelled = yield* Effect.forkChild(workflows.cancel(run.runId));
+          yield* Deferred.await(cancelling);
+          yield* TestClock.adjust(0);
+          assert.isFalse(yield* Deferred.isDone(ended));
+          yield* Deferred.succeed(release, undefined);
+          yield* clock.open;
+          yield* Fiber.join(recovery);
+          yield* Fiber.join(cancelled);
+          yield* workflows.watch.pipe(
+            Stream.mapEffect(() => workflows.get(run.runId)),
+            Stream.filter(({ steps }) =>
+              steps.some((step) => step.name === "onEnd" && step.status === "completed"),
+            ),
+            Stream.runHead,
+          );
+          assert.equal((yield* workflows.get(run.runId)).run.status, "cancelled");
+          assert.equal(events.at(-1), "removed");
+        }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)), Effect.ensuring(clock.open)),
+        [made],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "[control:sync-fix-49972] an issue trigger's start cut off before the engine got it runs after a restart",
+  () =>
+    Effect.gen(function* () {
+      let cutOff = true;
+      const store = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) => ({
+          ...real,
+          runStarted: (run: Parameters<typeof real.runStarted>[0]) =>
+            Effect.tap(real.runStarted(run), () => {
+              if (run.workflow !== "triage" || !cutOff) return Effect.void;
+              cutOff = false;
+              return Effect.die("the server stopped before dispatch");
+            }),
+        })),
+      );
+      const { boot, forge, clock, database } = yield* harness(store);
+      const trigger = triage.triggers.find((trigger) => trigger.kind === "issues");
+      if (trigger?.kind !== "issues") throw new Error("triage watches issues");
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* clock.close;
+          yield* workflows.sweep;
+          const issue = issueAt("1", DateTime.formatIso(yield* DateTime.now));
+          forge.open.push(issue);
+          const stopped = yield* Effect.exit(
+            workflows.start("triage", issue, {
+              idempotencyKey: `trigger:triage/${trigger.id}:${issue.url}`,
+            }),
+          );
+          assert.equal(stopped._tag, "Failure");
+          const [run] = yield* workflows.list();
+          if (run === undefined) return yield* Effect.die("missing interrupted run");
+          assert.equal(run.status, "running");
+          assert.deepStrictEqual((yield* workflows.get(run.runId)).steps, []);
+          yield* clock.open;
+        }),
+        [triage],
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* workflows.sweep;
+          const [run] = yield* workflows.list();
+          if (run === undefined) return yield* Effect.die("lost interrupted run");
+          yield* TestClock.adjust(0);
+          const journal = yield* Effect.flatMap(
+            SqlClient.SqlClient,
+            (sql) => sql<{ readonly n: number | bigint }>`
+            SELECT COUNT(*) AS n FROM cluster_messages WHERE entity_id = ${run.runId}
+          `,
+          ).pipe(Effect.provide(database));
+          assert.isAbove(
+            Number(journal[0]?.n ?? 0),
+            0,
+            "the interrupted run never reached the engine",
+          );
+          const done = yield* workflows.waitFor(run.runId, status("completed", "paused"));
+          assert.equal(done.result, "#1");
+          yield* workflows.sweep;
+          assert.deepStrictEqual(forge.comments, ["1: Looking at Issue 1."]);
+        }),
+        [triage],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

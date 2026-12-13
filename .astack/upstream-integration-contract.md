@@ -963,3 +963,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52124] Recover silent Antigravity prompts and resume interrupted turns.
 
 [criterion:SYNC-FIX-54107] Close Pi subagents after a refused launch.
+
+[criterion:SYNC-FIX-49972] Recover a workflow interrupted before dispatch.
