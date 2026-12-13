@@ -8598,6 +8598,10 @@
     {
       "path": "evals/mcp-tool-use/run.ts",
       "obligation": "SYNC-FIX-52266"
+    },
+    {
+      "path": "apps/server/src/http.test.ts",
+      "obligation": "SYNC-FIX-52390"
     }
   ],
   "domain": {
@@ -9526,7 +9530,8 @@
         "SYNC-FIX-51898",
         "SYNC-FIX-52157",
         "SYNC-FIX-52178",
-        "SYNC-FIX-52266"
+        "SYNC-FIX-52266",
+        "SYNC-FIX-52390"
       ]
     }
   },

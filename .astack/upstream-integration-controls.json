@@ -658,7 +658,8 @@
     "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx",
     "apps/web/src/assets/projectFaviconCache.browser.test.ts",
     "apps/server/src/mcpApps/McpAppModelContext.test.ts",
-    "apps/server/src/auth/http.test.ts"
+    "apps/server/src/auth/http.test.ts",
+    "apps/server/src/http.test.ts"
   ],
   "links": [
     {
@@ -4891,6 +4892,10 @@
     {
       "criterion": "SYNC-FIX-52266",
       "controls": ["sync-fix-52266"]
+    },
+    {
+      "criterion": "SYNC-FIX-52390",
+      "controls": ["sync-fix-52390"]
     }
   ]
 }

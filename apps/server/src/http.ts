@@ -500,9 +500,7 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
             otlpTracesUrl,
           }),
         ),
-        Effect.orElseSucceed(() =>
-          HttpServerResponse.text("Trace export failed.", { status: 502 }),
-        ),
+        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 204 })),
       );
   }).pipe(
     Effect.catchTags({

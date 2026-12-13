@@ -14,7 +14,14 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
-import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpServerRequest,
+  HttpRouter,
+  HttpServerResponse,
+} from "effect/http";
 
 import {
   injectMcpAppCsp,
@@ -22,13 +29,20 @@ import {
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
 } from "@cocode/shared/mcpApp";
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@cocode/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSessionId,
+  ORCHESTRATION_PROTOCOL_HEADER,
+} from "@cocode/contracts";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@cocode/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@cocode/shared/htmlRender";
 
+import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
+import { layerOtlpSerialization } from "@cocode/shared/observability";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -706,4 +720,86 @@ describe("downloadContentDisposition", () => {
     expect(downloadContentDisposition("report.pdf")).toBe('attachment; filename="report.pdf"');
     expect(downloadContentDisposition('we"ird\n.pdf')).toBe('attachment; filename="we_ird_.pdf"');
   });
+});
+
+describe("browser trace export", () => {
+  const authenticated = Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+    authenticateHttpRequest: () =>
+      Effect.succeed({
+        sessionId: AuthSessionId.make("otlp-test"),
+        subject: "otlp-test",
+        method: "bearer-access-token",
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+  });
+
+  it.effect(
+    "[control:sync-fix-52390] acknowledges locally recorded traces when the external collector rejects them",
+    () =>
+      Effect.gen(function* () {
+        const otlpTracesUrl = "https://collector.example/v1/traces";
+        const received: string[] = [];
+        const requestedUrls: Array<string> = [];
+        const config = yield* ServerConfig.ServerConfig;
+        const route = yield* HttpRouter.toHttpEffect(ServerHttp.layerOtlpTracesProxyRoute);
+        const response = yield* route.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("https://backend.example/api/observability/v1/traces", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  resourceSpans: [
+                    {
+                      scopeSpans: [
+                        {
+                          spans: [
+                            {
+                              name: "browser.work",
+                              startTimeUnixNano: "0",
+                              endTimeUnixNano: "1000",
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              }),
+            ),
+          ),
+          Effect.provide([
+            ServerConfig.layer({ ...config, otlpTracesUrl }),
+            authenticated,
+            Layer.mock(BrowserTraceCollector.BrowserTraceCollector, {
+              record: (records) =>
+                Effect.sync(() => {
+                  received.push(...records.map((record) => record.name));
+                }),
+            }),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make((request) => {
+                requestedUrls.push(request.url);
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
+                );
+              }),
+            ),
+            layerOtlpSerialization("http/json"),
+          ]),
+        );
+
+        expect(response.status).toBe(204);
+        expect(requestedUrls).toEqual([otlpTracesUrl]);
+        expect(received).toEqual(["browser.work"]);
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "http-otlp-test-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
 });
