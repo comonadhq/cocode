@@ -2,7 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -30,24 +30,33 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-it("keeps the search query and results after opening a result", async () => {
+async function openSearchApp() {
   const first = threadWithHistory("search-first", 1);
   const second = threadWithHistory("search-second", 1);
-  using _environment = installFakeEnvironment([first, second]);
+  await using resources = new AsyncDisposableStack();
+  resources.use(installFakeEnvironment([first, second]));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  using _auth = vi
-    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
-    .mockResolvedValue({ status: "authenticated" });
+  resources.use(
+    vi
+      .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+      .mockResolvedValue({ status: "authenticated" }),
+  );
   await page.viewport(1400, 900);
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${second.id}`] }),
   );
   await router.load();
   // AppRoot owns the application router.
-  await using screen = await render(<AppRoot router={router} />, { router: false });
+  const screen = resources.use(await render(<AppRoot router={router} />, { router: false }));
+  return { screen, first, second, router, app: resources.move() };
+}
+
+it("keeps the search query and results after opening a result", async () => {
+  const { screen, first, second, router, app } = await openSearchApp();
+  await using _app = app;
   const search = screen.getByRole("combobox", { name: "Search threads" });
   const results = screen.getByRole("listbox", { name: "Thread search results" });
   await vi.waitFor(() => {
@@ -84,4 +93,23 @@ it("keeps the search query and results after opening a result", async () => {
   await page.getByRole("menuitem", { name: "Clear search history" }).click();
   await expect.element(recent).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("");
+});
+
+it("[control:sync-fix-52175] widens the header icon buttons' touch targets without covering each other", async () => {
+  const touch = async (enabled: boolean) => {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
+  };
+  await touch(true);
+  await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
+  const { app } = await openSearchApp();
+  await using _app = app;
+  const projectsLocator = page.getByRole("combobox", { name: "Projects" });
+  await expect.element(projectsLocator).toBeVisible();
+  const projects = projectsLocator.element();
+  const newThread = page.getByRole("button", { name: "New thread" }).element();
+  const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
+  const box = newThread.getBoundingClientRect();
+  expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
+  const edge = projects.getBoundingClientRect();
+  expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
 });

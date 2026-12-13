@@ -372,7 +372,8 @@
     "packages/shared/src/grepOutput.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
     "apps/server/src/provider/AcpRegistryProbe.test.ts",
-    "apps/web/src/components/chat/composerPromptHistory.test.ts"
+    "apps/web/src/components/chat/composerPromptHistory.test.ts",
+    "apps/web/src/components/Sidebar.search.browser.test.tsx"
   ],
   "links": [
     {
@@ -2237,6 +2238,10 @@
     {
       "criterion": "SYNC-FIX-52566",
       "controls": ["sync-fix-52566"]
+    },
+    {
+      "criterion": "SYNC-FIX-52175",
+      "controls": ["sync-fix-52175"]
     }
   ]
 }

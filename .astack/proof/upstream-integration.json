@@ -5774,6 +5774,14 @@
     {
       "path": "apps/web/src/components/chat/composerPromptHistory.ts",
       "obligation": "SYNC-FIX-52566"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.search.browser.test.tsx",
+      "obligation": "SYNC-FIX-52175"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
+      "obligation": "SYNC-FIX-52175"
     }
   ],
   "domain": {
@@ -6164,7 +6172,8 @@
         "SYNC-FIX-47724",
         "SYNC-FIX-40280",
         "SYNC-FIX-50027",
-        "SYNC-FIX-52566"
+        "SYNC-FIX-52566",
+        "SYNC-FIX-52175"
       ]
     }
   },
