@@ -11,6 +11,7 @@ import {
 import { cn } from "~/lib/utils";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { markdownProseDirection } from "~/textDirection";
 
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
@@ -98,6 +99,7 @@ export function IssueCommentComposer({
           >
             <TextFieldDictationCover speech={speech}>
               <textarea
+                dir={markdownProseDirection(body)}
                 ref={textareaRef}
                 rows={2}
                 className={cn(
