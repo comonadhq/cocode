@@ -1,3 +1,5 @@
+import type { Nodes } from "hast";
+import { markdownTree } from "../markdown/wordsHast";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { splitMarkdown } from "@cocode/shared/markdownChunks";
 import { ChunkedMarkdown } from "./files/ChunkedMarkdown";
@@ -1006,5 +1008,32 @@ describe("ChatMarkdown copy of line breaks", () => {
     selection.addRange(range);
 
     expect(chatMarkdownClipboardPayload(selection)?.text).toBe("first line\nsecond line");
+  });
+});
+
+describe("ChatMarkdown copy of file link labels", () => {
+  it.each([
+    "file:///C:/work/[id]/page.tsx",
+    String.raw`file:///C:\work\app\page.tsx`,
+    "file:///home/me/[id]/page.tsx",
+  ])("[control:sync-fix-50660] copies the label as shown: %s", async (url) => {
+    setup();
+    await using screen = await renderText(`See <${url}> here`, {
+      className: "user-message-markdown",
+      lineBreaks: true,
+      parseRawHtml: false,
+      extensions: { userMessage: true, leadingWhitespace: true },
+    });
+    const copy = screen.container
+      .querySelector("[data-markdown-copy]")
+      ?.getAttribute("data-markdown-copy");
+    const link = markdownTree(copy ?? "", { singleTilde: false }).children[0];
+    const label = (node: Nodes): string =>
+      "value" in node
+        ? node.value
+        : node.type === "element" || node.type === "root"
+          ? node.children.map(label).join("")
+          : "";
+    expect(label(requirePresent(link))).toBe(url);
   });
 });

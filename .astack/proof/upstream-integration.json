@@ -6074,7 +6074,8 @@
         "SYNC-QUOTE-EDITOR",
         "SYNC-FIX-49907",
         "SYNC-FIX-50102",
-        "SYNC-FIX-54097"
+        "SYNC-FIX-54097",
+        "SYNC-FIX-50660"
       ]
     }
   },
