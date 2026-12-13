@@ -633,7 +633,7 @@ export function UserMessageContextReferenceChip(props: {
   });
 }
 
-const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true };
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true };
 
 function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentContext }) {
   const renderedAppearance = useRenderedAppearance();

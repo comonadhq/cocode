@@ -1742,7 +1742,7 @@ it("[control:sync-input-53224] keeps concurrent approvals actionable outside col
     .toBeVisible();
 });
 
-it("[control:sync-quote-50459-4feb59] shows quoted lines from a patch file in a sent comment", async () => {
+it("[control:sync-quote-50459-4feb59] [control:sync-fix-50273] shows a quoted patch and the indentation in a sent comment", async () => {
   setup();
   const lines = "-const retries = 1;\n+const retries = 3;";
   const comment = reviewCommentContextRecord(
@@ -1751,7 +1751,7 @@ it("[control:sync-quote-50459-4feb59] shows quoted lines from a patch file in a 
       filePath: "patches/fix.diff",
       startLine: 5,
       endLine: 6,
-      text: "Is this still needed?",
+      text: "Check the limit:\n  keep this line indented",
       contents: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n" + lines,
     }),
   );
@@ -1762,7 +1762,11 @@ it("[control:sync-quote-50459-4feb59] shows quoted lines from a patch file in a 
   ]);
   await click(screen.button(/^Review comment,/));
   const dialog = page.getByRole("dialog");
-  await expect.element(dialog.getByText(comment.text)).toBeVisible();
+  await expect.element(dialog.getByText("keep this line indented", { exact: false })).toBeVisible();
+  const indent = dialog.element().querySelector("[data-leading-whitespace]");
+  expect(indent?.textContent).toBe("  ");
+  if (!indent) throw new Error("Missing comment indentation");
+  expect(getComputedStyle(indent).whiteSpace).toBe("pre-wrap");
   await vi.waitFor(() => expect(dialog.element().textContent).toContain(lines));
 });
 

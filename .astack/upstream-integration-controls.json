@@ -2375,6 +2375,10 @@
         "sync-fix-49822",
         "sync-fix-49822-mobile"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50273",
+      "controls": ["sync-fix-50273"]
     }
   ]
 }

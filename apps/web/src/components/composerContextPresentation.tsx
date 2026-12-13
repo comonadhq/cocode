@@ -353,7 +353,7 @@ export function reviewPreviewName(
   return previewName;
 }
 
-const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true };
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true };
 
 function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentContext }) {
   return (
