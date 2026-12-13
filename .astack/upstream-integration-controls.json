@@ -525,7 +525,8 @@
     "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx",
     "apps/web/src/components/chat/AgentElapsed.browser.test.tsx",
     "apps/web/src/components/usage/UsageShareBar.browser.test.tsx",
-    "apps/web/src/components/guest/GuestPage.browser.test.tsx"
+    "apps/web/src/components/guest/GuestPage.browser.test.tsx",
+    "apps/web/src/components/settings/SettingsPanels.browser.test.tsx"
   ],
   "links": [
     {
@@ -3742,6 +3743,10 @@
     {
       "criterion": "SYNC-FIX-50301",
       "controls": ["sync-fix-50301"]
+    },
+    {
+      "criterion": "SYNC-FIX-50397",
+      "controls": ["sync-fix-50397"]
     }
   ]
 }
