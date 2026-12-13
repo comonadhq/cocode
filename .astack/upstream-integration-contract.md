@@ -1945,3 +1945,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53127] Wait for Serve and verify its HTTPS address before terminal output.
 
 [criterion:SYNC-FIX-53292] Remove an empty launch lock after the owner write fails.
+
+[criterion:SYNC-FIX-53320] Report an abandoned SSH recovery lock without deleting it.

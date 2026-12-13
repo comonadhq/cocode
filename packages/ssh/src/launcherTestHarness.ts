@@ -70,6 +70,11 @@ export function runLauncher(
   options: {
     readonly marker?: unknown;
     readonly ipv6Runtime?: boolean;
+    readonly launchLocks?: {
+      readonly lock?: string;
+      readonly breakLock?: string;
+      readonly releaseAt?: number;
+    };
     readonly lockWritesFailUntil?: number;
     readonly allowFailure?: boolean;
     readonly archive?: boolean;
@@ -169,6 +174,10 @@ fi
 if [ -n "$TEST_CLOCK_JUMP" ] && [ ! -e "$HOME/jumped" ]; then
   printf '%s' "$TEST_CLOCK_JUMP" > "$HOME/clock"
   touch "$HOME/jumped"
+fi
+if [ -n "$TEST_RELEASE_LOCKS_AT" ] && [ ! -e "$HOME/released-locks" ] && [ "$(cat "$HOME/clock")" -ge "$TEST_RELEASE_LOCKS_AT" ]; then
+  rm -f "$HOME/.cocode/ssh-launch/.launch.lock" "$HOME/.cocode/ssh-launch/.launch.lock.break"
+  touch "$HOME/released-locks"
 fi`,
     );
     executable("nohup", 'printf "%s" "$$" > "$HOME/started-server"');
@@ -184,6 +193,17 @@ if [ "$*" = "-p $TEST_SERVER_PID -o lstart=" ]; then
 fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
+    const sshLaunchDir = NodePath.join(home, ".cocode/ssh-launch");
+    if (options.launchLocks) {
+      NodeFS.mkdirSync(sshLaunchDir, { recursive: true });
+      if (options.launchLocks.lock !== undefined)
+        NodeFS.writeFileSync(NodePath.join(sshLaunchDir, ".launch.lock"), options.launchLocks.lock);
+      if (options.launchLocks.breakLock !== undefined)
+        NodeFS.writeFileSync(
+          NodePath.join(sshLaunchDir, ".launch.lock.break"),
+          options.launchLocks.breakLock,
+        );
+    }
     if (options.recordedKind) {
       const state = NodePath.join(home, ".cocode/ssh-launch/test-target");
       NodeFS.mkdirSync(state, { recursive: true });
@@ -311,6 +331,10 @@ ${source}`,
           TEST_ARCHIVE_RECORD:
             options.runningArchiveVersion === undefined && !options.ipv6Runtime ? "0" : "1",
           TEST_IPV6_RUNTIME: options.ipv6Runtime ? "1" : "0",
+          TEST_RELEASE_LOCKS_AT:
+            options.launchLocks?.releaseAt === undefined
+              ? ""
+              : String(options.launchLocks.releaseAt),
           TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
           TEST_ALLOW_REPLACEMENT: options.allowReplacement ? "1" : "0",
           TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
@@ -341,6 +365,7 @@ ${source}`,
       stderr: result.stderr,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
+      breakLockExists: NodeFS.existsSync(NodePath.join(sshLaunchDir, ".launch.lock.break")),
       markerExists: NodeFS.existsSync(markerPath),
       pairingOutput: pairing?.stdout.trim(),
       runnerSource:
