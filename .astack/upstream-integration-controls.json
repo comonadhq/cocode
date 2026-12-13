@@ -337,7 +337,8 @@
     "apps/web/src/components/ui/combobox.test.tsx",
     "apps/web/src/markdown-clipboard.test.ts",
     "packages/shared/src/markdownChunks.test.ts",
-    "packages/provider-core/src/server/IdAllocator.test.ts"
+    "packages/provider-core/src/server/IdAllocator.test.ts",
+    "apps/server/src/cloud/CloudLink.test.ts"
   ],
   "links": [
     {
@@ -1987,6 +1988,16 @@
     {
       "criterion": "SYNC-FIX-52984",
       "controls": ["sync-fix-52984"]
+    },
+    {
+      "criterion": "SYNC-CLOUD-CLIENT",
+      "controls": [
+        "int-mcp-owned-origin",
+        "auth-connect-mint",
+        "sync-cloud-client",
+        "policy-connect-off",
+        "s2-runtime-recovery-teardown"
+      ]
     }
   ]
 }

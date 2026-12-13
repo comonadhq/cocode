@@ -90,6 +90,7 @@ const observeRelayUrlReads = (reads: Queue.Queue<void>) =>
 
 const layerMirror = <E, R>(secrets: Layer.Layer<ServerSecretStore.ServerSecretStore, E, R>) =>
   McpClientMirror.layer.pipe(
+    Layer.provide(FetchHttpClient.layer),
     Layer.provideMerge(McpClients.layer),
     Layer.provideMerge(EnvironmentAuth.layer),
     Layer.provide(ManagedPolicy.layerTest()),

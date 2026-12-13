@@ -5438,6 +5438,26 @@
     {
       "path": "packages/provider-core/src/server/IdAllocator.ts",
       "obligation": "SYNC-FIX-52984"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.test.ts",
+      "obligation": "SYNC-CLOUD-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.ts",
+      "obligation": "SYNC-CLOUD-CLIENT"
+    },
+    {
+      "path": "apps/server/src/relay/McpClientMirror.test.ts",
+      "obligation": "SYNC-CLOUD-CLIENT"
+    },
+    {
+      "path": "apps/server/src/relay/McpClientMirror.ts",
+      "obligation": "SYNC-CLOUD-CLIENT"
+    },
+    {
+      "path": "apps/server/src/relay/relayEnvironmentClient.ts",
+      "obligation": "SYNC-CLOUD-CLIENT"
     }
   ],
   "domain": {
@@ -5782,7 +5802,8 @@
         "SYNC-FIX-52642",
         "SYNC-FIX-52975",
         "SYNC-FIX-53426",
-        "SYNC-FIX-52984"
+        "SYNC-FIX-52984",
+        "SYNC-CLOUD-CLIENT"
       ]
     }
   },

@@ -94,6 +94,7 @@ const withService = <A, E>(
       },
       { preconnect: () => {} },
     );
+    const { onHttpRequest } = options;
     const layerDependencies = Layer.mergeAll(
       Layer.mock(ServerSecretStore.ServerSecretStore)({
         get: (name) =>
@@ -166,16 +167,16 @@ const withService = <A, E>(
         address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
       }),
       Layer.mock(ServerConfig.ServerConfig)({} as ServerConfig.ServerConfig["Service"]),
-      Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          options.onHttpRequest
-            ? Effect.succeed(
-                HttpClientResponse.fromWeb(request, options.onHttpRequest(request.url, stored)),
-              )
-            : Effect.die("unused"),
-        ),
-      ),
+      onHttpRequest
+        ? Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.succeed(
+                HttpClientResponse.fromWeb(request, onHttpRequest(request.url, stored)),
+              ),
+            ),
+          )
+        : FetchHttpClient.layer,
       NodeServices.layer,
       NodeCrypto.layer,
     );
@@ -266,6 +267,38 @@ it.effect(
         }).pipe(Effect.provide(NodeCrypto.layer)),
       ),
     ),
+);
+
+it.effect(
+  "[control:sync-cloud-client] sends both preferences through the configured relay client",
+  () => {
+    const requests: string[] = [];
+    return withService(
+      {
+        onHttpRequest: (url) => {
+          requests.push(url);
+          return url.endsWith("/link-preferences")
+            ? Response.json({ holdWebhooksWhileOffline: true })
+            : Response.json({ ok: true });
+        },
+      },
+      ({ preferences, stored, relayCalls, link }) =>
+        Effect.gen(function* () {
+          yield* preferences.update({ publishAgentActivity: true, holdWebhooksWhileOffline: true });
+          assert.deepEqual(requests, [
+            "https://relay.test/v1/environments/environment-1/link-preferences",
+          ]);
+          assert.deepEqual(stored.get(HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET), encode("true"));
+          stored.set(CLOUD_LINKED_USER_ID, encode("owner"));
+          assert.deepEqual(yield* link.updateLiveActivityPreference(true), { ok: true });
+          assert.deepEqual(requests, [
+            "https://relay.test/v1/environments/environment-1/link-preferences",
+            "https://relay.test/v1/environments/environment-1/live-activity-preference",
+          ]);
+          assert.deepEqual(relayCalls, []);
+        }),
+    );
+  },
 );
 
 it.effect("tells the relay before saving the hold setting locally", () =>
