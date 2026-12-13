@@ -23,6 +23,7 @@ const LIST_ITEM = /^( {0,3}(?:[-*+]|\d{1,9}[.)]))([ \t]+|(?=\r?$))/;
 // Further markers on an item's first line open nested items that start on the same line.
 const NESTED_LIST_MARKER = /([-*+]|\d{1,9}[.)])([ \t]+|(?=\r?$))/gy;
 const BLOCK_QUOTE = /^ {0,3}>/;
+const INLINE_MATH_LINE = /^ {0,3}(\${2,})[^$\r\n].*?(?<!\$)\1(?!\$)(?=[ \t]*[^ \t\r\n])/;
 const DISPLAY_MATH_OPEN = /^ {0,3}\$\$/;
 // CommonMark HTML blocks of types 1-5 and display math run past blank lines until their closer.
 const SPANNING_BLOCKS: ReadonlyArray<readonly [open: RegExp, close: RegExp]> = [
@@ -1355,7 +1356,7 @@ function splitMarkdownBlocks(
             !inIndentedCode &&
             !isDefinition &&
             !BLANK_LINE.test(line) &&
-            !isSpanningBlockOpen(line)
+            (!isSpanningBlockOpen(line) || INLINE_MATH_LINE.test(line))
           ) {
             isBodyLine[lineIndex] =
               ATX_HEADING.test(line) || thematicBreak || setextHeading

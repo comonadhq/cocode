@@ -5418,6 +5418,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestMarkdown.tsx",
       "obligation": "SYNC-FIX-52502"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.test.ts",
+      "obligation": "SYNC-FIX-50796"
     }
   ],
   "domain": {
@@ -5747,7 +5751,8 @@
         "SYNC-FIX-52926",
         "SYNC-FIX-53285",
         "SYNC-FIX-52502",
-        "SYNC-FIX-53230"
+        "SYNC-FIX-53230",
+        "SYNC-FIX-50796"
       ]
     }
   },

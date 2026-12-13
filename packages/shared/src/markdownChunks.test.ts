@@ -386,6 +386,14 @@ describe("chunked Markdown footnotes", () => {
     expect(split.footnotes).toBeUndefined();
   });
 
+  it.each(["$$x$$ after[^1]", "$$$x$$$ after[^1]", "  $$x$$ after[^1]"])(
+    "[control:sync-fix-50796] finds a footnote after inline math in %s",
+    (line) => {
+      const filler = "filler paragraph text.\n\n".repeat(10);
+      const text = `${filler}${line}\n\n${filler}[^1]: note\n`;
+      expect(splitMarkdown(text, 100).footnotes?.chunkRefs.flat()).toEqual(["1"]);
+    },
+  );
   it("collects footnote definitions and per-chunk references across pieces", () => {
     const paragraphs = Array.from(
       { length: 60 },
