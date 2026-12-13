@@ -1897,3 +1897,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54142] Verify the published branch when local tracking is missing.
 
 [criterion:SYNC-FIX-51218] Ignore sidebar drops from portals.
+
+[criterion:SYNC-FIX-51814] Clone prompt links on the only available machine.
