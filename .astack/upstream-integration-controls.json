@@ -486,7 +486,8 @@
     "apps/web/src/components/files/fullFileText.test.ts",
     "packages/shared/src/notebookOutput.test.ts",
     "apps/web/src/components/files/office/word-text.test.ts",
-    "apps/web/src/components/files/office/sheet-resize.browser.test.ts"
+    "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
+    "apps/web/src/components/files/office/sheet-cells.test.ts"
   ],
   "links": [
     {
@@ -3432,6 +3433,10 @@
     {
       "criterion": "SYNC-FIX-53063",
       "controls": ["sync-fix-53063"]
+    },
+    {
+      "criterion": "SYNC-FIX-53112",
+      "controls": ["sync-fix-53112"]
     }
   ]
 }

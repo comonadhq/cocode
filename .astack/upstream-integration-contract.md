@@ -1193,3 +1193,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52879] Account for typed arrays in the TIFF metadata limit.
 
 [criterion:SYNC-FIX-53063] Ignore scrollbar clicks when opening spreadsheet links.
+
+[criterion:SYNC-FIX-53112] Move out of merged spreadsheet cells after a drag.

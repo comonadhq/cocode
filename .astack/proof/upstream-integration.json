@@ -6762,6 +6762,14 @@
     {
       "path": "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
       "obligation": "SYNC-FIX-53063"
+    },
+    {
+      "path": "apps/web/src/components/files/office/sheet-cells.test.ts",
+      "obligation": "SYNC-FIX-53112"
+    },
+    {
+      "path": "apps/web/src/components/files/office/sheet-cells.ts",
+      "obligation": "SYNC-FIX-53112"
     }
   ],
   "domain": {
@@ -7404,7 +7412,8 @@
         "SYNC-FIX-52494",
         "SYNC-FIX-52688",
         "SYNC-FIX-52879",
-        "SYNC-FIX-53063"
+        "SYNC-FIX-53063",
+        "SYNC-FIX-53112"
       ]
     }
   },
