@@ -92,6 +92,7 @@ it("[control:quality-window] paints nearby and active matches in a large row", a
       query="e"
       activeRowId="row"
       activeOccurrence={count - 1}
+      navigationId={0}
       onActiveRange={onActiveRange}
     />,
   );
@@ -135,6 +136,7 @@ it("paints every match near the viewport when cells lay text out in a different 
       query="e"
       activeRowId={null}
       activeOccurrence={0}
+      navigationId={0}
       onActiveRange={() => {}}
     />,
   );
@@ -160,6 +162,7 @@ it("skips a hidden block's matches without measuring each one", async () => {
       query="e"
       activeRowId={null}
       activeOccurrence={0}
+      navigationId={0}
       onActiveRange={() => {}}
     />,
   );
@@ -182,6 +185,7 @@ it("registers a row's matches only while it is near the viewport, and again afte
       query="e"
       activeRowId="far"
       activeOccurrence={1}
+      navigationId={0}
       onActiveRange={onActiveRange}
     />,
   );
@@ -209,6 +213,7 @@ it("paints a row's matches once the hidden wrapper around it is revealed", async
       query="e"
       activeRowId={null}
       activeOccurrence={0}
+      navigationId={0}
       onActiveRange={() => {}}
     />,
   );
@@ -237,4 +242,48 @@ it("[control:sync-find-51477-dom] preserves the full range of repeated spaces in
   expect(
     collectThreadFindRanges(container, "deploy Café").map(({ range }) => range.toString()),
   ).toEqual(["deploy  Café"]);
+});
+
+it("[control:sync-fix-53233] respects a manual collapse until Find navigates again", async () => {
+  using timeline = mountTimeline(
+    `<div data-timeline-row-id="row"><div hidden="until-found"><div data-thread-find-text>needle needle</div></div></div>`,
+  );
+  const fold = requirePresent(timeline.container.querySelector("[hidden]"));
+  let reveals = 0;
+  fold.addEventListener("beforematch", () => {
+    reveals++;
+    fold.removeAttribute("hidden");
+  });
+  const onActiveRange = vi.fn<(range: Range | null) => void>();
+  const highlights = (navigationId: number, activeOccurrence: number) => (
+    <Highlights
+      container={timeline.container}
+      query="needle"
+      activeRowId="row"
+      activeOccurrence={activeOccurrence}
+      navigationId={navigationId}
+      onActiveRange={onActiveRange}
+    />
+  );
+  const shown = (start = 0) =>
+    vi.waitFor(() => expect(onActiveRange.mock.lastCall?.[0]?.startOffset).toBe(start));
+  const collapseStays = async () => {
+    const calls = onActiveRange.mock.calls.length;
+    fold.setAttribute("hidden", "until-found");
+    await vi.waitFor(() => expect(onActiveRange.mock.calls.length).toBeGreaterThan(calls));
+    expect(fold.hasAttribute("hidden")).toBe(true);
+  };
+  await using screen = await render(highlights(0, 0));
+  await shown();
+  await collapseStays();
+
+  await screen.rerender(highlights(1, 1));
+  await shown(7);
+  await screen.rerender(highlights(2, 0));
+  await shown();
+  await collapseStays();
+
+  await screen.rerender(highlights(3, 0));
+  await shown();
+  expect(reveals).toBe(3);
 });
