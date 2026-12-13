@@ -654,7 +654,8 @@
     "apps/web/src/proposedPlan.test.ts",
     "apps/web/src/themePalette.test.ts",
     "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx",
-    "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts"
+    "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx"
   ],
   "links": [
     {
@@ -4844,6 +4845,10 @@
     {
       "criterion": "SYNC-FIX-53398",
       "controls": ["sync-fix-53398"]
+    },
+    {
+      "criterion": "SYNC-FIX-53821",
+      "controls": ["sync-fix-53821"]
     }
   ]
 }

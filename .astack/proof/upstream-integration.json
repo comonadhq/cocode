@@ -8558,6 +8558,10 @@
     {
       "path": "apps/web/src/components/settings/ProjectSettingsPanel.logic.ts",
       "obligation": "SYNC-FIX-51520"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx",
+      "obligation": "SYNC-FIX-53821"
     }
   ],
   "domain": {
@@ -9477,7 +9481,8 @@
         "SYNC-FIX-50347",
         "SYNC-FIX-52027",
         "SYNC-FIX-51520",
-        "SYNC-FIX-53398"
+        "SYNC-FIX-53398",
+        "SYNC-FIX-53821"
       ]
     }
   },
