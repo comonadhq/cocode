@@ -340,12 +340,113 @@ describe("azureCliInvocation", () => {
 
   it.effect("runs the install's interpreter in UTF-8 mode", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* invocationFor(msi), {
+      const { batchArgs, ...invocation } = yield* invocationFor(msi);
+      assert.deepStrictEqual(invocation, {
         command: msi.interpreter,
         args: ["-X", "utf8", "-IBm", "azure.cli"],
         env: { AZ_INSTALLER: "MSI" },
       });
+      assert.deepStrictEqual(batchArgs?.slice(0, 4), ["-X", "utf8", "-IB", "-c"]);
     }),
+  );
+});
+
+describe("AzureDevOpsCli.executeAll", () => {
+  const interpreter = "C:\\CLI2\\python.exe";
+  const windows = Layer.mergeAll(
+    layerSupport,
+    Layer.succeed(HostProcess.Platform, "win32"),
+    Layer.succeed(HostProcess.Environment, { PATH: "C:\\tools" }),
+    Layer.succeed(SpawnExecutableResolution, async () => "C:\\CLI2\\wbin\\az.cmd"),
+    Layer.succeed(AzureCliInstallLocation, () => ({
+      interpreter,
+      installer: "MSI" satisfies AzureCliInstall["installer"],
+    })),
+  );
+  const show = (id: string) => ["repos", "pr", "show", "--detect", "false", "--id", id];
+
+  it.effect("[control:sync-fix-51203-mixed] repeats only the failed read after a mixed batch", () =>
+    Effect.gen(function* () {
+      mockRun.mockImplementation((input) => {
+        const boundary = input.args.at(-1) ?? "";
+        return Effect.succeed(
+          input.stdin === undefined
+            ? processOutput(`{"again":${input.args.at(-1)}}`)
+            : {
+                ...processOutput(
+                  `{"id":1}\r\n${boundary} 0\r\n${boundary} 1\r\n{"id":3}${boundary} 0\r\n`,
+                ),
+                stderr: `${boundary} 0\r\nERROR: TF401180\r\n${boundary} 1\r\n${boundary} 0\r\n`,
+              },
+        );
+      });
+      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
+      const results = yield* az.executeAll({
+        cwd: "/repo",
+        concurrency: 2,
+        commands: [show("1"), show("2"), show("3")],
+      });
+
+      const [batch, ...reruns] = mockRun.mock.calls.map(([input]) => input);
+      expect(batch?.command).toBe(interpreter);
+      expect(batch?.args.slice(0, 4)).toEqual(["-X", "utf8", "-IB", "-c"]);
+      expect(batch?.stdin).toBe(JSON.stringify([show("1"), show("2"), show("3")]));
+      expect(reruns.map((input) => input.args.slice(-7))).toEqual([show("2")]);
+      expect(
+        results.map((result) => (result._tag === "Success" ? result.success.stdout.trim() : null)),
+      ).toEqual(['{"id":1}', '{"again":2}', '{"id":3}']);
+    }).pipe(Effect.provide(AzureDevOpsCli.layer.pipe(Layer.provide(windows)))),
+  );
+
+  it.effect.each(["truncated", "invalidUtf8", "missingMarkers"])(
+    "[control:sync-fix-51203-fallback] repeats incomplete batch reads in order for %s",
+    (failure) =>
+      Effect.gen(function* () {
+        mockRun.mockImplementation((input) => {
+          if (input.stdin === undefined)
+            return Effect.succeed(processOutput(`{"id":${input.args.at(-1)}}`));
+          const marker = failure === "missingMarkers" ? "" : `${input.args.at(-1)} 0\n`;
+          return Effect.succeed({
+            ...processOutput(`corrupt${marker}corrupt${marker}`),
+            stderr: marker + marker,
+            stdoutTruncated: failure === "truncated",
+            stderrInvalidUtf8: failure === "invalidUtf8",
+          });
+        });
+        const az = yield* AzureDevOpsCli.AzureDevOpsCli;
+        const results = yield* az.executeAll({
+          cwd: "/repo",
+          concurrency: 1,
+          commands: [show("1"), show("2")],
+        });
+        const [batch, ...reruns] = mockRun.mock.calls.map(([input]) => input);
+        expect(batch?.stdin).toBe(JSON.stringify([show("1"), show("2")]));
+        expect(reruns.map((input) => input.args.slice(-7))).toEqual([show("1"), show("2")]);
+        expect(
+          results.map((result) => (result._tag === "Success" ? result.success.stdout : null)),
+        ).toEqual(['{"id":1}', '{"id":2}']);
+      }).pipe(Effect.provide(AzureDevOpsCli.layer.pipe(Layer.provide(windows)))),
+  );
+  it.effect("runs one process per read where only the launcher is known", () =>
+    Effect.gen(function* () {
+      mockRun.mockImplementation((input) =>
+        Effect.succeed(processOutput(`{"id":${input.args.at(-1)}}`)),
+      );
+      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
+      const results = yield* az.executeAll({
+        cwd: "/repo",
+        concurrency: 2,
+        commands: [show("1"), show("2")],
+      });
+
+      expect(mockRun.mock.calls.map(([input]) => [input.command, input.stdin])).toEqual([
+        ["az", undefined],
+        ["az", undefined],
+      ]);
+      expect(
+        results.map((result) => (result._tag === "Success" ? result.success.stdout : null)),
+      ).toEqual(['{"id":1}', '{"id":2}']);
+    }).pipe(Effect.provide(layer)),
   );
 });
 

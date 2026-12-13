@@ -11,6 +11,9 @@ import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 
+import * as HostProcess from "@cocode/shared/HostProcess";
+import { SpawnExecutableResolution } from "@cocode/shared/shell";
+import { AzureCliInstallLocation } from "./azureCliLauncher.ts";
 import * as AzureDevOpsCli from "./AzureDevOpsCli.ts";
 import * as AzureDevOpsIssueTracker from "./AzureDevOpsIssueTracker.ts";
 
@@ -138,6 +141,20 @@ function answer(args: ReadonlyArray<string>): string {
   throw new Error(`unexpected az invocation ${args.join(" ")}`);
 }
 
+function cli(service: Pick<AzureDevOpsCli.AzureDevOpsCli["Service"], "execute">) {
+  return Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+    ...service,
+    executeAll: ({ cwd, commands, concurrency }) =>
+      Effect.forEach(commands, (args) => Effect.result(service.execute({ cwd, args })), {
+        concurrency,
+      }),
+  });
+}
+
+const decodeCommands = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+);
+
 function tracker(
   onExecute: (args: ReadonlyArray<string>, stdin: string | undefined) => string,
   release: Effect.Effect<void> = Effect.void,
@@ -146,7 +163,7 @@ function tracker(
     Effect.provide(
       Layer.mergeAll(
         NodeFileSystem.layer,
-        Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+        cli({
           execute: ({ args, stdin }) =>
             Effect.sync(() => TestSourceControlHost.processOutput(onExecute(args, stdin))).pipe(
               Effect.tap(() => release),
@@ -158,6 +175,85 @@ function tracker(
 }
 
 describe("AzureDevOpsIssueTracker", () => {
+  it.effect.each(["MSI", "ZIP", "missing interpreter", "linux"])(
+    "[control:sync-fix-51203] shares only concurrent workflow reads and keeps detail output on %s",
+    (install) =>
+      Effect.gen(function* () {
+        const known = install === "MSI" || install === "ZIP";
+        const interpreter = "C:\\CLI2\\python.exe";
+        const release = yield* Deferred.make<void>();
+        const calls: string[] = [];
+        let workflows = 0;
+        const read = (args: ReadonlyArray<string>) => {
+          if (args.includes("workitemtypes")) workflows++;
+          return answer(args);
+        };
+        const support = Layer.mergeAll(
+          NodeFileSystem.layer,
+          Layer.succeed(HostProcess.Platform, install === "linux" ? "linux" : "win32"),
+          Layer.succeed(HostProcess.Environment, { PATH: "C:\\tools" }),
+          Layer.succeed(SpawnExecutableResolution, async () => "C:\\CLI2\\wbin\\az.cmd"),
+          Layer.succeed(AzureCliInstallLocation, () =>
+            known ? { interpreter, installer: install } : undefined,
+          ),
+          TestSourceControlHost.layer({
+            process: {
+              run: ({ command, args, stdin }) =>
+                Effect.gen(function* () {
+                  calls.push(command);
+                  const boundary = args.at(-1);
+                  const commands = stdin === undefined ? [] : decodeCommands(stdin);
+                  const output =
+                    stdin === undefined
+                      ? TestSourceControlHost.processOutput(read(args.slice(known ? 4 : 0)))
+                      : {
+                          ...TestSourceControlHost.processOutput(
+                            commands
+                              .map((commandArgs) => `${read(commandArgs)}\r\n${boundary} 0\r\n`)
+                              .join(""),
+                          ),
+                          stderr: commands.map(() => `${boundary} 0\r\n`).join(""),
+                        };
+                  yield* Deferred.await(release);
+                  return output;
+                }),
+            },
+          }),
+        );
+        const api = yield* AzureDevOpsIssueTracker.make.pipe(
+          Effect.provide(AzureDevOpsCli.layer.pipe(Layer.provideMerge(support))),
+        );
+        const detail = api.getIssue({
+          cwd: "/w",
+          host: "dev.azure.com",
+          scope: "acme/Web App",
+          key: "7",
+        });
+        const pending = yield* Effect.forkChild(Effect.all([detail, detail], { concurrency: 2 }));
+        yield* TestClock.adjust(0);
+        yield* Deferred.succeed(release, undefined);
+        const issues = yield* Fiber.join(pending);
+        const firstCalls = calls.length;
+        const firstReads = workflows;
+        const later = yield* detail;
+        expect(issues).toEqual([later, later]);
+        expect(later.comments.map((comment) => comment.id)).toEqual(["1", "3"]);
+        expect(later.states.map((state) => state.name)).toEqual(["Active", "Shipped"]);
+        expect(later.linkedPullRequests.map((pr) => pr.number)).toEqual([50]);
+        expect([...new Set(calls)]).toEqual([known ? interpreter : "az"]);
+        expect({
+          firstCalls,
+          firstReads,
+          laterCalls: calls.length - firstCalls,
+          laterReads: workflows - firstReads,
+        }).toEqual({
+          firstCalls: known ? 7 : 9,
+          firstReads: 1,
+          laterCalls: known ? 4 : 5,
+          laterReads: 1,
+        });
+      }),
+  );
   it.effect("maps a work item, its conversation and revisions to the neutral issue shape", () =>
     Effect.gen(function* () {
       const seen: string[][] = [];
@@ -247,7 +343,7 @@ describe("AzureDevOpsIssueTracker", () => {
           Effect.provide(
             Layer.mergeAll(
               NodeFileSystem.layer,
-              Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+              cli({
                 execute: ({ args }) => {
                   const resource = args[args.indexOf("--resource") + 1] ?? "";
                   return broken.has(resource)

@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   NonNegativeInt,
   TrimmedNonEmptyString,
@@ -226,6 +227,16 @@ export class AzureDevOpsCli extends Context.Service<
       readonly remoteUrl?: string;
       readonly stdin?: string;
     }) => Effect.Effect<SourceControlHost.SourceControlProcessOutput, AzureDevOpsCliError>;
+
+    readonly executeAll: (input: {
+      readonly cwd: string;
+      readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+      readonly concurrency: number;
+    }) => Effect.Effect<
+      ReadonlyArray<
+        Result.Result<SourceControlHost.SourceControlProcessOutput, AzureDevOpsCliError>
+      >
+    >;
 
     readonly listPullRequests: (input: {
       readonly cwd: string;
@@ -492,6 +503,44 @@ export interface AzureCliInvocation {
   /** Arguments `az` needs before the caller's, to run the CLI in UTF-8 mode. */
   readonly args: ReadonlyArray<string>;
   readonly env?: NodeJS.ProcessEnv;
+  readonly batchArgs?: ReadonlyArray<string>;
+}
+
+const BATCH_SCRIPT = `import json, runpy, sys, traceback
+boundary = sys.argv[1]
+for args in json.load(sys.stdin):
+    sys.argv = ["az", *args]
+    try:
+        runpy.run_module("azure.cli", run_name="__main__")
+        code = 0
+    except SystemExit as exit:
+        code = exit.code
+    except Exception:
+        traceback.print_exc()
+        code = 1
+    for stream in (sys.stdout, sys.stderr):
+        stream.write("%s %s\\n" % (boundary, code))
+        stream.flush()
+`;
+const BATCH_OUTPUT_BYTES_PER_COMMAND = 1_000_000;
+
+const encodeCommands = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+);
+
+function batchSegments(output: string, boundary: string) {
+  const segments: Array<{ readonly text: string; readonly exitCode: string }> = [];
+  let start = 0;
+  for (;;) {
+    const marker = output.indexOf(boundary, start);
+    const end = marker === -1 ? -1 : output.indexOf("\n", marker);
+    if (end === -1) return segments;
+    segments.push({
+      text: output.slice(start, marker),
+      exitCode: output.slice(marker + boundary.length, end).trim(),
+    });
+    start = end + 1;
+  }
 }
 
 /**
@@ -516,6 +565,7 @@ export const azureCliInvocation = Effect.fn("AzureDevOpsCli.invocation")(functio
         args: ["-X", "utf8", "-IBm", "azure.cli"],
         // What the launcher sets before running this same interpreter.
         env: { AZ_INSTALLER: install.installer },
+        batchArgs: ["-X", "utf8", "-IB", "-c", BATCH_SCRIPT],
       } satisfies AzureCliInvocation);
 });
 
@@ -531,7 +581,7 @@ export const textOption = (option: string, value: string) =>
 /** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
-  const invocation = yield* azureCliInvocation();
+  const invocation: AzureCliInvocation = yield* azureCliInvocation();
 
   const execute: AzureDevOpsCli["Service"]["execute"] = Effect.fn("AzureDevOpsCli.execute")(
     function* (input) {
@@ -597,6 +647,76 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const executeBatch = Effect.fn("AzureDevOpsCli.executeBatch")(function* (input: {
+    readonly cwd: string;
+    readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+    readonly batchArgs: ReadonlyArray<string>;
+  }) {
+    const boundary = SecureRandom.uuidV4Unsafe();
+    return yield* process
+      .run({
+        operation: "AzureDevOpsCli.executeBatch",
+        command: invocation.command,
+        args: [...input.batchArgs, boundary],
+        cwd: input.cwd,
+        ...(invocation.env === undefined ? {} : { env: invocation.env }),
+        stdin: encodeCommands(input.commands),
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+        maxOutputBytes: input.commands.length * BATCH_OUTPUT_BYTES_PER_COMMAND,
+      })
+      .pipe(
+        Effect.map((output) => {
+          if (
+            output.stdoutTruncated ||
+            output.stderrTruncated ||
+            output.stdoutInvalidUtf8 ||
+            output.stderrInvalidUtf8
+          )
+            return [];
+          const stdout = batchSegments(output.stdout, boundary);
+          const stderr = batchSegments(output.stderr, boundary);
+          return input.commands.map((_, index) => {
+            const written = stdout[index];
+            const logged = stderr[index];
+            return written?.exitCode === "0" && logged?.exitCode === "0"
+              ? {
+                  ...output,
+                  stdout: written.text,
+                  stderr: logged.text,
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                }
+              : undefined;
+          });
+        }),
+        Effect.catch(() =>
+          Effect.logDebug("Azure batch failed, falling back to separate read commands").pipe(
+            Effect.as([]),
+          ),
+        ),
+      );
+  });
+
+  const executeAll: AzureDevOpsCli["Service"]["executeAll"] = Effect.fn(
+    "AzureDevOpsCli.executeAll",
+  )(function* (input) {
+    const { batchArgs } = invocation;
+    const answered =
+      batchArgs === undefined || input.commands.length < 2 || input.commands.some(detectsScope)
+        ? []
+        : yield* executeBatch({ ...input, batchArgs });
+    return yield* Effect.forEach(
+      input.commands,
+      (args, index) => {
+        const output = answered[index];
+        return output === undefined
+          ? Effect.result(execute({ cwd: input.cwd, args }))
+          : Effect.succeed(Result.succeed(output));
+      },
+      { concurrency: input.concurrency },
+    );
+  });
+
   const executeJson = (input: Parameters<AzureDevOpsCli["Service"]["execute"]>[0]) =>
     execute({
       ...input,
@@ -649,6 +769,7 @@ export const make = Effect.gen(function* () {
 
   return AzureDevOpsCli.of({
     execute,
+    executeAll,
     listPullRequests: Effect.fn("AzureDevOpsCli.listPullRequests")(function (input) {
       const branch = SourceControlProvider.sourceBranch(input);
       // az checks literal ref prefixes before constructing the request URL.

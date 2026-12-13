@@ -126,6 +126,13 @@ const decodeMembers = Schema.decodeUnknownResult(
 );
 const decodeUnknown = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown));
 
+const jsonArgs = (args: ReadonlyArray<string>) => [
+  ...args,
+  "--only-show-errors",
+  "--output",
+  "json",
+];
+
 /** The parts of an `organization/project` scope, as the organization URL and the project name. */
 function parseScope(
   host: string,
@@ -262,13 +269,33 @@ export const make: Effect.Effect<
     azure
       .execute({
         cwd: input.cwd,
-        args: [...input.args, "--only-show-errors", "--output", "json"],
+        args: jsonArgs(input.args),
         ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
       })
       .pipe(
         Effect.map((result) => result.stdout.trim()),
         Effect.mapError(fail(input.operation)),
       );
+
+  const ran = (
+    operation: string,
+    result: Effect.Success<ReturnType<typeof azure.executeAll>>[number] | undefined,
+  ) =>
+    result === undefined
+      ? Effect.fail(unreadable(operation, "Missing Azure read result"))
+      : Effect.fromResult(result).pipe(
+          Effect.map((output) => output.stdout.trim()),
+          Effect.mapError(fail(operation)),
+        );
+
+  const decoded =
+    <A>(operation: string, decode: (raw: string) => Result.Result<A, unknown>) =>
+    (raw: string): Effect.Effect<A, IssueTrackerError> => {
+      const answer = decode(raw);
+      return Result.isSuccess(answer)
+        ? Effect.succeed(answer.success)
+        : Effect.fail(unreadable(operation, answer.failure));
+    };
 
   const read = <A>(input: {
     readonly cwd: string;
@@ -277,14 +304,7 @@ export const make: Effect.Effect<
     readonly stdin?: string | undefined;
     readonly decode: (raw: string) => Result.Result<A, unknown>;
   }): Effect.Effect<A, IssueTrackerError> =>
-    run(input).pipe(
-      Effect.flatMap((raw) => {
-        const decoded = input.decode(raw);
-        return Result.isSuccess(decoded)
-          ? Effect.succeed(decoded.success)
-          : Effect.fail(unreadable(input.operation, decoded.failure));
-      }),
-    );
+    run(input).pipe(Effect.flatMap(decoded(input.operation, input.decode)));
 
   const decodeAs =
     <A>(schema: (value: unknown) => Result.Result<A, unknown>) =>
@@ -381,31 +401,40 @@ export const make: Effect.Effect<
       timeToLive: (exit) => (Exit.isSuccess(exit) ? CLOSED_STATES_TTL : Duration.zero),
     });
 
-  const workItem = (input: {
-    readonly cwd: string;
-    readonly operation: string;
-    readonly organization: string;
-    readonly project: string;
-    readonly number: number;
-    readonly closed: Effect.Effect<ClosedStates, IssueTrackerError>;
-  }): Effect.Effect<AzureDevOpsWorkItem, IssueTrackerError> =>
-    run({
-      cwd: input.cwd,
-      operation: input.operation,
-      args: [
-        "boards",
-        "work-item",
-        "show",
-        "--detect",
-        "false",
-        "--organization",
-        input.organization,
-        "--id",
-        String(input.number),
-        "--expand",
-        "relations",
-      ],
-    }).pipe(
+  const detailTypes = yield* Cache.makeWith(
+    (key: WorkflowKey) =>
+      workItemTypes({
+        cwd: key.cwd,
+        organization: key.organization,
+        project: key.project,
+        operation: "getIssue",
+      }),
+    { capacity: Infinity, timeToLive: () => Duration.zero },
+  );
+
+  const workItemArgs = (input: { readonly organization: string; readonly number: number }) => [
+    "boards",
+    "work-item",
+    "show",
+    "--detect",
+    "false",
+    "--organization",
+    input.organization,
+    "--id",
+    String(input.number),
+    "--expand",
+    "relations",
+  ];
+
+  const toWorkItem = (
+    input: {
+      readonly operation: string;
+      readonly project: string;
+      readonly closed: Effect.Effect<ClosedStates, IssueTrackerError>;
+    },
+    raw: Effect.Effect<string, IssueTrackerError>,
+  ): Effect.Effect<AzureDevOpsWorkItem, IssueTrackerError> =>
+    raw.pipe(
       Effect.flatMap((raw) =>
         Effect.flatMap(input.closed, (closed) => {
           const decoded = decodeWorkItemJson(raw, closed);
@@ -426,6 +455,15 @@ export const make: Effect.Effect<
       ),
     );
 
+  const workItem = (input: {
+    readonly cwd: string;
+    readonly operation: string;
+    readonly organization: string;
+    readonly project: string;
+    readonly number: number;
+    readonly closed: Effect.Effect<ClosedStates, IssueTrackerError>;
+  }) => toWorkItem(input, run({ ...input, args: workItemArgs(input) }));
+
   /** The work item as `az` addresses it, or a not-found for a key that names no id. */
   const target = (
     operation: string,
@@ -441,6 +479,32 @@ export const make: Effect.Effect<
     );
 
   /** Newest first, so the first page is the current discussion and a cursor leads to older ones. */
+  const commentsArgs = (input: {
+    readonly organization: string;
+    readonly project: string;
+    readonly number: number;
+    readonly cursor?: string | undefined;
+  }) =>
+    invokeArgs({
+      ...input,
+      resource: "comments",
+      route: [`workItemId=${input.number}`],
+      apiVersion: "7.1-preview",
+      query: [
+        `$top=${PAGE_SIZE}`,
+        "order=desc",
+        "$expand=reactions",
+        "api-version=7.1-preview.4",
+        ...(input.cursor === undefined ? [] : [`continuationToken=${input.cursor}`]),
+      ],
+    });
+
+  const toComments = (operation: string, raw: Effect.Effect<string, IssueTrackerError>) =>
+    raw.pipe(
+      Effect.flatMap(decoded(operation, decodeCommentsJson)),
+      Effect.map((page) => ({ ...page, comments: page.comments.toReversed() })),
+    );
+
   const comments = (input: {
     readonly cwd: string;
     readonly operation: string;
@@ -448,25 +512,7 @@ export const make: Effect.Effect<
     readonly project: string;
     readonly number: number;
     readonly cursor?: string | undefined;
-  }) =>
-    read({
-      cwd: input.cwd,
-      operation: input.operation,
-      args: invokeArgs({
-        ...input,
-        resource: "comments",
-        route: [`workItemId=${input.number}`],
-        apiVersion: "7.1-preview",
-        query: [
-          `$top=${PAGE_SIZE}`,
-          "order=desc",
-          "$expand=reactions",
-          "api-version=7.1-preview.4",
-          ...(input.cursor === undefined ? [] : [`continuationToken=${input.cursor}`]),
-        ],
-      }),
-      decode: decodeCommentsJson,
-    }).pipe(Effect.map((page) => ({ ...page, comments: page.comments.toReversed() })));
+  }) => toComments(input.operation, run({ ...input, args: commentsArgs(input) }));
 
   const updates = Effect.fn("AzureDevOpsIssueTracker.updates")(function* (input: {
     readonly cwd: string;
@@ -504,13 +550,12 @@ export const make: Effect.Effect<
     const numbers = [
       ...new Set(input.item.relations.flatMap((relation) => pullRequestNumberOf(relation) ?? [])),
     ].slice(0, LINKED_PULL_REQUEST_LIMIT);
-    return Effect.forEach(
-      numbers,
-      (number) =>
-        read({
-          cwd: input.cwd,
-          operation: "getIssue",
-          args: [
+    return azure
+      .executeAll({
+        cwd: input.cwd,
+        concurrency: 2,
+        commands: numbers.map((number) =>
+          jsonArgs([
             "repos",
             "pr",
             "show",
@@ -520,34 +565,38 @@ export const make: Effect.Effect<
             input.organization,
             "--id",
             String(number),
-          ],
-          decode: decodePullRequestJson,
-        }).pipe(
-          Effect.map((pullRequest) =>
-            pullRequest === null || pullRequest.location === null
-              ? []
-              : [
-                  {
-                    repository: `${pullRequest.location.project}/${pullRequest.location.repository}`,
-                    number: pullRequest.number,
-                    title: pullRequest.title,
-                    url: pullRequest.url,
-                    state: pullRequest.state,
-                    isDraft: pullRequest.isDraft,
-                    // Azure links a pull request to a work item but never says whether completing
-                    // it resolves the item; that lives in a completion option nothing reports.
-                    closesIssue: false,
-                  },
-                ],
-          ),
-          // A link to a pull request this account cannot see is left out, not a failed detail.
-          Effect.catchIf(
-            (error) => error.reason === "not-found",
-            () => Effect.succeed([]),
+          ]),
+        ),
+      })
+      .pipe(
+        Effect.flatMap(
+          Effect.forEach((result) =>
+            ran("getIssue", result).pipe(
+              Effect.flatMap(decoded("getIssue", decodePullRequestJson)),
+              Effect.map((pullRequest) =>
+                pullRequest === null || pullRequest.location === null
+                  ? []
+                  : [
+                      {
+                        repository: `${pullRequest.location.project}/${pullRequest.location.repository}`,
+                        number: pullRequest.number,
+                        title: pullRequest.title,
+                        url: pullRequest.url,
+                        state: pullRequest.state,
+                        isDraft: pullRequest.isDraft,
+                        closesIssue: false,
+                      },
+                    ],
+              ),
+              Effect.catchIf(
+                (error) => error.reason === "not-found",
+                () => Effect.succeed([]),
+              ),
+            ),
           ),
         ),
-      { concurrency: 2 },
-    ).pipe(Effect.map((links) => links.flat()));
+        Effect.map((links) => links.flat()),
+      );
   };
 
   const update = (input: {
@@ -713,13 +762,34 @@ export const make: Effect.Effect<
         Effect.flatMap(
           Effect.fn("AzureDevOpsIssueTracker.getIssue")(function* (scope) {
             const at = { ...scope, cwd: input.cwd, operation: "getIssue" };
-            const typesRead = yield* Effect.cached(workItemTypes(at));
+            const typesRead = yield* Effect.cached(
+              Cache.get(
+                detailTypes,
+                new WorkflowKey({
+                  cwd: input.cwd,
+                  organization: scope.organization,
+                  project: scope.project,
+                }),
+              ),
+            );
             const closed = Effect.map(typesRead, closedStateNames);
-            const [types, itemRead, conversationRead, eventsRead] = yield* Effect.all(
+            const [types, [itemRead, conversationRead], eventsRead] = yield* Effect.all(
               [
                 typesRead,
-                Effect.result(workItem({ ...at, closed })),
-                Effect.result(comments(at)),
+                azure
+                  .executeAll({
+                    cwd: input.cwd,
+                    concurrency: 2,
+                    commands: [jsonArgs(workItemArgs(at)), jsonArgs(commentsArgs(at))],
+                  })
+                  .pipe(
+                    Effect.flatMap(([item, conversation]) =>
+                      Effect.all([
+                        Effect.result(toWorkItem({ ...at, closed }, ran("getIssue", item))),
+                        Effect.result(toComments("getIssue", ran("getIssue", conversation))),
+                      ]),
+                    ),
+                  ),
                 Effect.result(updates({ ...at, closed })),
               ],
               { concurrency: "unbounded" },

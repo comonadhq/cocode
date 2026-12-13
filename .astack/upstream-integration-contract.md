@@ -1545,3 +1545,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51819] Watch for another device while onboarding shows an empty list.
 
 [criterion:SYNC-FIX-53262] Reuse parsed diff patches and preserve file observers.
+
+[criterion:SYNC-FIX-51203] Share concurrent Azure workflow reads and batch supported CLI operations.

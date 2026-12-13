@@ -4302,6 +4302,10 @@
     {
       "criterion": "SYNC-FIX-53262",
       "controls": ["sync-fix-53262-menu", "sync-fix-53262-observer", "sync-fix-53262"]
+    },
+    {
+      "criterion": "SYNC-FIX-51203",
+      "controls": ["sync-fix-51203", "sync-fix-51203-mixed", "sync-fix-51203-fallback"]
     }
   ]
 }
