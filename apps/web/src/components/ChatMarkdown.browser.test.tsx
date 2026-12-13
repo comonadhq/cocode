@@ -159,6 +159,8 @@ vi.mock(import("../hooks/useSettings"), async (original) => {
   return { ...actual, useClientSettings };
 });
 
+import { MarkdownFindContext } from "./chat/markdownFindContext";
+import { collectThreadFindRanges } from "./chat/threadFindHighlights";
 import ChatMarkdown from "./ChatMarkdown";
 import {
   chatMarkdownClipboardPayload,
@@ -1232,4 +1234,26 @@ it("[control:sync-fix-54101] keeps a relative workflow run link in the app", asy
     expect(screen.router?.state.location.pathname).toBe("/workflows");
     expect(screen.router?.state.location.search).toMatchObject({ env: "env-1", run: "run%3A1" });
   });
+});
+
+it("[control:sync-fix-52235] counts a suspended diagram source once during thread find", async () => {
+  setup();
+  const pending = Promise.withResolvers<string>();
+  renderDiagram.mockReturnValue(pending.promise);
+  await using screen = await render(
+    <div data-timeline-row-id="diagram">
+      <div data-thread-find-text>
+        <MarkdownFindContext value>
+          <ChatMarkdown cwd={undefined} text={"```mermaid\ngraph LR\nneedle-->Done\n```"} />
+        </MarkdownFindContext>
+      </div>
+    </div>,
+  );
+  await vi.waitFor(() => expect(renderDiagram).toHaveBeenCalled());
+  const occurrences = () =>
+    collectThreadFindRanges(screen.container, "needle").map((match) => match.occurrence);
+  const loading = occurrences();
+  await act(() => pending.resolve("Ready"));
+  await expect.element(screen.getByRole("img", { name: "Ready" })).toBeInTheDocument();
+  expect([loading, occurrences()]).toEqual([[0], [0]]);
 });
