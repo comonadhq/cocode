@@ -154,6 +154,9 @@ export function restoreFocusOnThreadEnter(
   focus.navigationRequestThreadKey = null;
   focus.enteredThreadKey = threadKey;
   const previous = lastThreadFocus.get(threadKey);
+  const isTerminalElement = (element: Element) =>
+    element.closest("[data-terminal-owner]") !== null ||
+    Array.from(focusTargets).some((target) => target.element?.contains(element));
   const remember = () => {
     const element = content.root.ownerDocument.activeElement;
     if (!element) return;
@@ -168,7 +171,40 @@ export function restoreFocusOnThreadEnter(
       lastThreadFocus.set(threadKey, "composer");
     }
   };
-  content.root.ownerDocument.addEventListener("focusin", remember);
+  const onFocusIn = () => {
+    remember();
+    if (focus.pending?.threadKey !== threadKey) return;
+    const element = content.root.ownerDocument.activeElement;
+    if (
+      element &&
+      content.root.contains(element) &&
+      element.closest('[data-workspace-area="composer"]')
+    ) {
+      focus.pending = null;
+    }
+  };
+  const OwnerElement = content.root.ownerDocument.defaultView?.Element;
+  const onPointerDown = (event: Event) => {
+    if (focus.pending?.threadKey !== threadKey) return;
+    if (OwnerElement === undefined || !(event.target instanceof OwnerElement)) return;
+    if (!isTerminalElement(event.target)) focus.pending = null;
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (focus.pending?.threadKey !== threadKey) return;
+    if (OwnerElement === undefined || !(event.target instanceof OwnerElement)) return;
+    const { key } = event;
+    if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
+    if (
+      (key === "Tab" && !isTerminalElement(event.target)) ||
+      (content.root.contains(event.target) &&
+        event.target.closest('[data-workspace-area="composer"]'))
+    ) {
+      focus.pending = null;
+    }
+  };
+  content.root.ownerDocument.addEventListener("focusin", onFocusIn);
+  content.root.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
+  content.root.ownerDocument.addEventListener("keydown", onKeyDown, true);
   if (!requestedByHandler) {
     const drawer = selectThreadTerminalUiState(
       useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
@@ -196,7 +232,9 @@ export function restoreFocusOnThreadEnter(
   }
   if (requestedByHandler) remember();
   return () => {
-    content.root.ownerDocument.removeEventListener("focusin", remember);
+    content.root.ownerDocument.removeEventListener("focusin", onFocusIn);
+    content.root.ownerDocument.removeEventListener("pointerdown", onPointerDown, true);
+    content.root.ownerDocument.removeEventListener("keydown", onKeyDown, true);
     // A handler navigating elsewhere marks its target before this cleanup runs.
     if (focus.enteredThreadKey === threadKey) focus.enteredThreadKey = null;
   };
