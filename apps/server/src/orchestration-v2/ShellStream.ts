@@ -29,6 +29,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Equal from "effect/Equal";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -156,6 +157,11 @@ export const bufferShellLiveStream = <E, R>(
           return `thread:${item.location}:${item.thread.id}`;
         case "thread.removed":
           return `thread:${item.location}:${item.threadId}`;
+        case "thread.patched":
+        case "cursor":
+          return `delta:${item.sequence}`;
+        default:
+          return item satisfies never;
       }
     },
     limits,
@@ -792,9 +798,9 @@ const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
 const UNCHANGED_THREAD_SHELL_RESEND_MS = 5_000;
 
 /** Resend unchanged shells after UNCHANGED_THREAD_SHELL_RESEND_MS so skipped deltas cannot leave resume cursors behind. */
-export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamItem, E, R>(
-  stream: Stream.Stream<A, E, R>,
-): Stream.Stream<A, E, R> {
+export function skipUnchangedThreadShells<E, R>(
+  stream: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
+): Stream.Stream<OrchestrationV2ShellStreamItem, E, R> {
   return Stream.suspend(() => {
     const lastSent = new Map<
       OrchestrationV2ThreadShell["id"],
@@ -828,6 +834,102 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
           return true;
         }),
       ),
+    );
+  });
+}
+
+function changedThreadFields(
+  previous: Readonly<Record<string, unknown>>,
+  current: Readonly<Record<string, unknown>>,
+) {
+  for (const key of Object.keys(previous)) {
+    if (previous[key] !== undefined && current[key] === undefined) return null;
+  }
+  const patch: Record<string, unknown> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(current)) {
+    if (key === "id" || value === undefined || Equal.equals(value, previous[key])) continue;
+    if (++count > 12) return null;
+    patch[key] = value;
+  }
+  return patch;
+}
+
+export function shellSnapshotWireOptions(options: {
+  readonly compactShell?: boolean;
+  readonly compactIds?: boolean;
+}): { readonly compactShell?: true; readonly idTable?: true } {
+  return {
+    ...(options.compactShell ? { compactShell: true } : {}),
+    ...(options.compactIds ? { idTable: true } : {}),
+  };
+}
+
+export function applyShellStreamWireOptions<E, R>(
+  stream: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
+  options: {
+    readonly compactShell?: boolean;
+    readonly compactIds?: boolean;
+    readonly acceptShellDeltas?: boolean;
+  },
+): Stream.Stream<OrchestrationV2ShellStreamItem, E, R> {
+  if (!options.compactShell && !options.compactIds && !options.acceptShellDeltas) return stream;
+  return Stream.suspend(() => {
+    const rows = new Map<ThreadId, OrchestrationV2ThreadShell>();
+    const remember = (thread: OrchestrationV2ThreadShell) => {
+      rows.delete(thread.id);
+      rows.set(thread.id, thread);
+      if (rows.size > 2048) {
+        const first = rows.keys().next().value;
+        if (first !== undefined) rows.delete(first);
+      }
+    };
+    return stream.pipe(
+      Stream.map((item): OrchestrationV2ShellStreamItem => {
+        switch (item.kind) {
+          case "snapshot":
+            if (options.acceptShellDeltas && item.resolvedRepositoryIdentityRoots === undefined) {
+              rows.clear();
+              for (const thread of item.snapshot.threads) remember(thread);
+            }
+            return {
+              ...item,
+              ...shellSnapshotWireOptions(options),
+            };
+          case "thread.removed":
+            rows.delete(item.threadId);
+            return item;
+          case "thread.updated": {
+            const { sequence, thread, location } = item;
+            if (location !== "active") rows.delete(thread.id);
+            else if (options.acceptShellDeltas) {
+              const previous = rows.get(thread.id);
+              remember(thread);
+              if (previous) {
+                const patch = changedThreadFields(previous, thread);
+                if (patch !== null) {
+                  return Object.keys(patch).length === 0
+                    ? { kind: "cursor", sequence }
+                    : { kind: "thread.patched", sequence, location, threadId: thread.id, patch };
+                }
+              }
+            }
+            return options.compactShell ? { ...item, compactShell: true } : item;
+          }
+          case "project.updated":
+            return options.compactShell ? { ...item, compactShell: true } : item;
+          case "snapshot-required":
+            rows.clear();
+            return item;
+          case "project.removed":
+          case "cursor":
+          case "thread.patched":
+          case "synchronized":
+            return item;
+          default:
+            return item satisfies never;
+        }
+      }),
     );
   });
 }

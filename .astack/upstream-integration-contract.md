@@ -2115,3 +2115,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-ENCODING] Require canonical base64url for signature and proof data.
 
 [criterion:SYNC-FIX-53062-FIELDS] Require exactly two fields in signed session records.
+
+[criterion:SYNC-FIX-48467] Compress shell snapshots and negotiate live thread updates.

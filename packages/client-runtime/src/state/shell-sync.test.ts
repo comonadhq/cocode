@@ -1109,6 +1109,39 @@ describe("environment shell cold start", () => {
       }),
   );
 
+  it.effect("[control:sync-fix-48467-reload] reloads after a patch misses its row", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN);
+      const first = yield* Queue.take(h.subscriptions);
+      expect(first.input).toMatchObject({
+        afterSequence: CACHED_SEQUENCE,
+        compactShell: true,
+        compactIds: true,
+        acceptShellDeltas: true,
+      });
+      yield* Queue.offerAll(first.events, [
+        {
+          kind: "thread.patched",
+          sequence: CACHED_SEQUENCE + 1,
+          threadId: ThreadId.make("missing"),
+          location: "active",
+          patch: { title: "Lost" },
+        },
+        { kind: "synchronized", throughSequence: CACHED_SEQUENCE + 2 },
+      ]);
+      const second = yield* Queue.take(h.subscriptions);
+      expect(second.input).toMatchObject({
+        afterSequence: HTTP_SEQUENCE,
+        compactShell: true,
+        compactIds: true,
+        acceptShellDeltas: true,
+      });
+      expect(second.input).not.toHaveProperty("httpSnapshotFallback");
+      expect(yield* Ref.get(h.httpLoads)).toBe(1);
+      yield* Queue.offer(second.events, { kind: "synchronized" });
+      expect((yield* h.liveAt(HTTP_SEQUENCE)).generation).toBeGreaterThan(0);
+    }),
+  );
   it.effect("reloads over HTTP when the server answers a resume with snapshot-required", () =>
     Effect.gen(function* () {
       const h = yield* makeColdStart(RECENT_ORIGIN);

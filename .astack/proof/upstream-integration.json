@@ -9574,6 +9574,46 @@
     {
       "path": "packages/shared/src/dpop.ts",
       "obligation": "SYNC-FIX-53062-ENCODING"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/clientGroup.test.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/clientGroup.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/olderSettledThreads.test.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/olderSettledThreads.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/orchestration.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shellPullRequests.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shellReducer.test.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shellSnapshotHttp.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2ShellWire.test.ts",
+      "obligation": "SYNC-FIX-48467"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2ShellWire.ts",
+      "obligation": "SYNC-FIX-48467"
     }
   ],
   "domain": {
@@ -10677,7 +10717,8 @@
         "SYNC-FIX-48483",
         "SYNC-FIX-49874",
         "SYNC-FIX-53062-ENCODING",
-        "SYNC-FIX-53062-FIELDS"
+        "SYNC-FIX-53062-FIELDS",
+        "SYNC-FIX-48467"
       ]
     }
   },

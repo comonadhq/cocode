@@ -52,6 +52,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ShellStreamItem,
   type OrchestrationProjectShell,
   type ServerConfigStreamEvent,
   type ServerProvider,
@@ -204,7 +205,10 @@ import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
-import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
+import {
+  applyShellStreamWireOptions,
+  projectIdentitiesDigest,
+} from "./orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1366,6 +1370,55 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+it.effect(
+  "[control:sync-fix-48467-ws] sends patches only after a complete row on the same stream",
+  () =>
+    Effect.gen(function* () {
+      const thread = liveThreadShell(ThreadId.make("live"), { activeRunId: null });
+      const update = (
+        sequence: number,
+        row: OrchestrationV2ThreadShell,
+      ): Extract<OrchestrationV2ShellStreamItem, { kind: "thread.updated" }> => ({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: row,
+      });
+      const start = update(10, thread);
+      const next = update(11, { ...thread, title: "Revised" });
+      const removed: OrchestrationV2ShellStreamItem = {
+        kind: "thread.removed",
+        sequence: 12,
+        threadId: thread.id,
+        location: "active",
+      };
+      const again = update(13, { ...thread, title: "Another" });
+      const input = [start, next, removed, again];
+      const stream = Stream.fromIterable(input);
+      assert.deepStrictEqual(
+        yield* Stream.runCollect(applyShellStreamWireOptions(stream, {})),
+        input,
+      );
+      const compact = applyShellStreamWireOptions(stream, {
+        compactShell: true,
+        acceptShellDeltas: true,
+      });
+      const expected: OrchestrationV2ShellStreamItem[] = [
+        { ...start, compactShell: true },
+        {
+          kind: "thread.patched",
+          sequence: 11,
+          location: "active",
+          threadId: thread.id,
+          patch: { title: "Revised" },
+        },
+        removed,
+        { ...again, compactShell: true },
+      ];
+      assert.deepStrictEqual(yield* Stream.runCollect(compact), expected);
+      assert.deepStrictEqual(yield* Stream.runCollect(compact), expected);
+    }),
+);
 it.effect("shell snapshots omit idle children and older settled threads only on request", () =>
   Effect.gen(function* () {
     const shell = (

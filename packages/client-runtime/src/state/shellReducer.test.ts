@@ -1,10 +1,27 @@
-import { ProjectId, ThreadId, type ThreadPullRequestLink } from "@cocode/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import {
+  OrchestrationV2ShellHttpSnapshot,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type ThreadPullRequestLink,
+} from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
 
-import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { v2Now, v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import {
+  decodeShellSnapshotDeferringPullRequests,
+  type DeferredShellSnapshot,
+} from "./shellPullRequests.ts";
 import {
   applyShellStreamEvent,
   applyShellStreamEvents,
+  applyShellStreamEventsWithStatus,
+  applyShellStreamThreadPatch,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
@@ -110,6 +127,8 @@ describe("applyShellStreamEvent", () => {
   });
 });
 
+const encodeHttpShell = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot));
+
 describe("reuseUnchangedThreadShells", () => {
   const link: ThreadPullRequestLink = {
     host: "github.com",
@@ -124,6 +143,35 @@ describe("reuseUnchangedThreadShells", () => {
   const linked = { ...v2ThreadShell, pullRequests: [link] };
   const other = { ...v2ThreadShell, id: ThreadId.make("thread-other"), title: "Other" };
 
+  it.effect(
+    "[control:sync-fix-48467-links] defers links in compact rows and keeps empty lists",
+    () =>
+      Effect.gen(function* () {
+        const other = ThreadId.make("explicit-empty");
+        const compact = yield* encodeHttpShell({
+          ...v2ShellSnapshot,
+          threads: [linked, { ...v2ThreadShell, id: other, pullRequests: [] }],
+          projectIdentities: "identity",
+          compactShell: true,
+          idTable: true,
+        });
+        expect(compact).toMatchObject({ compactShell: true });
+        const decoded: DeferredShellSnapshot = yield* decodeShellSnapshotDeferringPullRequests(
+          JSON.parse(JSON.stringify(compact)),
+        );
+        expect(decoded).not.toHaveProperty("projectIdentities");
+        expect(decoded.threads[0]?.pullRequests).toBeUndefined();
+        if (!decoded.loadPullRequests) throw new Error("Missing deferred links");
+        const links = yield* Effect.forkChild(decoded.loadPullRequests);
+        yield* TestClock.adjust("1 millis");
+        expect(yield* Fiber.join(links)).toEqual(
+          new Map([
+            [v2ThreadShell.id, [link]],
+            [other, []],
+          ]),
+        );
+      }),
+  );
   it("keeps the previous object for an unchanged row, even without its deferred links", () => {
     const previous = { ...v2ShellSnapshot, threads: [linked, other] };
     const { pullRequests: _links, ...withoutLinks } = linked;
@@ -217,5 +265,119 @@ describe("applyShellStreamEvents", () => {
     expect(next.snapshotSequence).toBe(6);
     expect(applyShellStreamEvents(seed, [remove(3, a), update(4, b)])).toBe(seed);
     expect(applyShellStreamEvents(seed, [])).toBe(seed);
+  });
+
+  it("[control:sync-fix-48467-reducer] applies sparse changes and keeps untouched fields", () => {
+    const later = DateTime.makeUnsafe(DateTime.toEpochMillis(v2Now) + 5_000);
+    const tracked = {
+      ...a,
+      pendingBackgroundTasks: [],
+      providerInstanceHistory: [ProviderInstanceId.make("codex")],
+    };
+    const seed = {
+      ...v2ShellSnapshot,
+      snapshotSequence: 4,
+      threads: [tracked, b],
+      archivedThreads: [archived],
+    };
+
+    const afterCursor = applyShellStreamEvent(seed, { kind: "cursor", sequence: 5 });
+    expect(afterCursor.snapshotSequence).toBe(5);
+    expect(afterCursor.threads).toBe(seed.threads);
+    expect(afterCursor.projects).toBe(seed.projects);
+    expect(afterCursor.archivedThreads).toBe(seed.archivedThreads);
+    expect(applyShellStreamEvent(afterCursor, { kind: "cursor", sequence: 5 })).toBe(afterCursor);
+
+    const noopPatched = applyShellStreamThreadPatch(tracked, {
+      title: tracked.title,
+      itemCount: tracked.itemCount,
+    });
+    expect(noopPatched).toBe(tracked);
+
+    const withSubagents = applyShellStreamThreadPatch(tracked, { runningSubagentCount: 2 });
+    expect(withSubagents.runningSubagentCount).toBe(2);
+    expect(applyShellStreamThreadPatch(withSubagents, { runningSubagentCount: 2 })).toBe(
+      withSubagents,
+    );
+    const zeroSubagents = applyShellStreamThreadPatch(withSubagents, { runningSubagentCount: 0 });
+    expect(zeroSubagents.runningSubagentCount).toBe(0);
+
+    const mixed: Array<ShellStreamEvent> = [
+      { kind: "cursor", sequence: 6 },
+      {
+        kind: "thread.patched",
+        sequence: 7,
+        location: "active",
+        threadId: tracked.id,
+        patch: { itemCount: 3, visibleItemCount: 3, lastVisitedAt: later, updatedAt: later },
+      },
+      {
+        kind: "thread.patched",
+        sequence: 8,
+        location: "active",
+        threadId: tracked.id,
+        patch: { itemCount: 3 },
+      },
+      {
+        kind: "thread.patched",
+        sequence: 9,
+        location: "archive",
+        threadId: b.id,
+        patch: { archivedAt: later },
+      },
+    ];
+    const batched = applyShellStreamEvents(seed, mixed);
+    const sequential = mixed.reduce(applyShellStreamEvent, seed);
+    expect(batched).toEqual(sequential);
+    expect(batched.snapshotSequence).toBe(9);
+    expect(batched.threads).toHaveLength(1);
+    expect(batched.threads[0]?.itemCount).toBe(3);
+    expect(batched.threads[0]?.visibleItemCount).toBe(3);
+    expect(batched.threads[0]?.lastVisitedAt).toEqual(later);
+    expect(batched.threads[0]?.providerInstanceHistory).toEqual([ProviderInstanceId.make("codex")]);
+  });
+
+  it("[control:sync-fix-48467-gap] stops at a missing target without advancing its cursor", () => {
+    const seed = { ...v2ShellSnapshot, snapshotSequence: 4, threads: [a] };
+    const missingId = ThreadId.make("missing-thread");
+
+    const single = applyShellStreamEventsWithStatus(seed, [
+      {
+        kind: "thread.patched",
+        sequence: 5,
+        location: "active",
+        threadId: missingId,
+        patch: { title: "Ghost" },
+      },
+    ]);
+    expect(single.missingPatchTarget).toBe(true);
+    expect(single.snapshot).toBe(seed);
+
+    const stale = applyShellStreamEventsWithStatus(seed, [
+      {
+        kind: "thread.patched",
+        sequence: 4,
+        location: "active",
+        threadId: missingId,
+        patch: { title: "Stale" },
+      },
+    ]);
+    expect(stale.missingPatchTarget).toBe(false);
+    expect(stale.snapshot).toBe(seed);
+
+    const multi = applyShellStreamEventsWithStatus(seed, [
+      update(5, { ...a, title: "Applied before gap" }),
+      {
+        kind: "thread.patched",
+        sequence: 6,
+        location: "active",
+        threadId: missingId,
+        patch: { title: "Missing" },
+      },
+      { kind: "cursor", sequence: 7 },
+    ]);
+    expect(multi.missingPatchTarget).toBe(true);
+    expect(multi.snapshot.snapshotSequence).toBe(5);
+    expect(multi.snapshot.threads[0]?.title).toBe("Applied before gap");
   });
 });

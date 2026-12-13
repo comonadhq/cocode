@@ -757,7 +757,11 @@
     "packages/client-runtime/src/operations/commands.test.ts",
     "packages/shared/src/mcpApp.test.ts",
     "packages/shared/src/dpop.test.ts",
-    "apps/server/src/auth/utils.test.ts"
+    "apps/server/src/auth/utils.test.ts",
+    "packages/contracts/src/orchestrationV2ShellWire.test.ts",
+    "packages/client-runtime/src/state/olderSettledThreads.test.ts",
+    "packages/client-runtime/src/state/shellReducer.test.ts",
+    "packages/client-runtime/src/rpc/clientGroup.test.ts"
   ],
   "links": [
     {
@@ -5774,6 +5778,22 @@
     {
       "criterion": "SYNC-FIX-53062-FIELDS",
       "controls": ["sync-fix-53062-fields"]
+    },
+    {
+      "criterion": "SYNC-FIX-48467",
+      "controls": [
+        "sync-fix-48467",
+        "sync-fix-48467-archive",
+        "sync-fix-48467-stream",
+        "sync-fix-48467-reload",
+        "sync-fix-48467-page",
+        "sync-fix-48467-links",
+        "sync-fix-48467-reducer",
+        "sync-fix-48467-gap",
+        "sync-fix-48467-group",
+        "sync-fix-48467-ws",
+        "sync-fix-48467-http"
+      ]
     }
   ]
 }
