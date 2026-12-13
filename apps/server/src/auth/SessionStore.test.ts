@@ -129,6 +129,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }),
   );
 
+  it.effect("[control:sync-fix-53062-fields] rejects extra fields in a session record", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const issued = yield* sessions.issue({ subject: "fixture" });
+      expect((yield* sessions.verify(issued.token)).sessionId).toBe(issued.sessionId);
+      const result = yield* sessions
+        .verify(issued.token + ".")
+        .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "accepted" }));
+      expect(result).toBe("MalformedSessionTokenError");
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

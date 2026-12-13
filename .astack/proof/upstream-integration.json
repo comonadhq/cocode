@@ -10676,7 +10676,8 @@
         "SYNC-FIX-48480",
         "SYNC-FIX-48483",
         "SYNC-FIX-49874",
-        "SYNC-FIX-53062-ENCODING"
+        "SYNC-FIX-53062-ENCODING",
+        "SYNC-FIX-53062-FIELDS"
       ]
     }
   },
