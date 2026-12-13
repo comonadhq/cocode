@@ -6078,6 +6078,14 @@
     {
       "path": "apps/server/src/device/LocalDeviceHost.ts",
       "obligation": "SYNC-FIX-51462"
+    },
+    {
+      "path": "apps/server/src/cloud/pinnedRuntime.test.ts",
+      "obligation": "SYNC-FIX-52014"
+    },
+    {
+      "path": "apps/server/src/cloud/pinnedRuntime.ts",
+      "obligation": "SYNC-FIX-52014"
     }
   ],
   "domain": {
@@ -6511,7 +6519,8 @@
         "SYNC-FIX-53846",
         "SYNC-FIX-54069",
         "SYNC-FIX-51606",
-        "SYNC-FIX-51462"
+        "SYNC-FIX-51462",
+        "SYNC-FIX-52014"
       ]
     }
   },

@@ -252,6 +252,132 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-52014] reconnects a trickling archive and resumes it past the retry budget",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-pinned-trickle-" });
+        const slice = 128 * 1024;
+        const archive = new Uint8Array(32 * slice);
+        const total = archive.length;
+        const ranges: Array<string | undefined> = [];
+        const requested = yield* Deferred.make<void>();
+        const install = yield* ensurePinnedRuntimeInstalled({
+          baseDir,
+          version,
+          fs,
+          path,
+          platform: "linux",
+          arch: "x64",
+          httpClient: HttpClient.make((request) => {
+            if (request.url.endsWith("/SHA256SUMS")) {
+              return archiveHex(archive).pipe(
+                Effect.map((hex) =>
+                  HttpClientResponse.fromWeb(request, new Response(`${hex}  ${archiveName}\n`)),
+                ),
+              );
+            }
+            ranges.push(request.headers["range"]);
+            Deferred.doneUnsafe(requested, Effect.void);
+            const start = Number(/^bytes=(\d+)-$/.exec(request.headers["range"] ?? "")?.[1] ?? 0);
+            const response = HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: start > 0 ? 206 : 200,
+                headers:
+                  start > 0
+                    ? { "content-range": `bytes ${start}-${total - 1}/${total}` }
+                    : { "content-length": `${total}` },
+              }),
+            );
+            const slices = Array.from({ length: (total - start) / slice }, (_, index) =>
+              archive.slice(start + index * slice, start + (index + 1) * slice),
+            );
+            const trickle = Stream.fromIterable(slices).pipe(
+              Stream.mapEffect((bytes) => Effect.sleep("20 seconds").pipe(Effect.as(bytes))),
+            );
+            return Effect.succeed(Object.create(response, { stream: { value: trickle } }));
+          }),
+          runner: extractingRunner(fs, path),
+          validate: () => Effect.void,
+        }).pipe(Effect.forkScoped);
+        yield* Deferred.await(requested);
+        yield* TestClock.adjust(Duration.minutes(15));
+        const installed = yield* Fiber.join(install);
+        assert.equal(yield* fs.readFileString(installed.sentinelPath), `${version}\n`);
+        assert.deepEqual(
+          ranges,
+          Array.from({ length: 8 }, (_, index) =>
+            index === 0 ? undefined : `bytes=${index * 4 * slice}-`,
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-52014-complete] keeps a lengthless archive whose last window is slow",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-pinned-lengthless-" });
+        const unit = 256 * 1024;
+        const archive = new Uint8Array(32 * unit);
+        const checksums = yield* archiveHex(archive).pipe(
+          Effect.map((hex) => `${hex}  ${archiveName}\n`),
+        );
+        const parts = [26, 28, 30, 31, 32];
+        const body = Stream.fromIterable(parts.entries()).pipe(
+          Stream.mapEffect(([index, last]) => {
+            const first = parts[index - 1] ?? 0;
+            const chunk = archive.slice(first * unit, last * unit);
+            return index === 0
+              ? Effect.succeed(chunk)
+              : Effect.sleep("30 seconds").pipe(Effect.as(chunk));
+          }),
+        );
+        const requested = yield* Deferred.make<void>();
+        const progress: PinnedRuntimeProgress[] = [];
+        let downloads = 0;
+        const install = yield* ensurePinnedRuntimeInstalled({
+          baseDir,
+          version,
+          fs,
+          path,
+          platform: "linux",
+          arch: "x64",
+          httpClient: HttpClient.make((request) => {
+            if (request.url.endsWith("/SHA256SUMS")) {
+              return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(checksums)));
+            }
+            downloads += 1;
+            Deferred.doneUnsafe(requested, Effect.void);
+            const response = HttpClientResponse.fromWeb(request, new Response(null));
+            return Effect.succeed(Object.create(response, { stream: { value: body } }));
+          }),
+          runner: extractingRunner(fs, path),
+          validate: () => Effect.void,
+          onProgress: (event) => progress.push(event),
+        }).pipe(Effect.forkScoped);
+        yield* Deferred.await(requested);
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* TestClock.adjust(Duration.minutes(4));
+        const installed = yield* Fiber.join(install);
+        assert.equal(yield* fs.readFileString(installed.sentinelPath), `${version}\n`);
+        assert.equal(downloads, 1);
+        assert.deepEqual(
+          progress.findLast((event) => event.stage === "download"),
+          {
+            stage: "download",
+            received: archive.length,
+            total: archive.length,
+          },
+        );
+      }),
+  );
+
   it.effect("refuses an archive whose checksum does not match the release", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

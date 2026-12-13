@@ -403,7 +403,8 @@
     "packages/provider-pi/src/server/maintenance.test.ts",
     "packages/provider-pi/src/server/driver.test.ts",
     "apps/server/src/provider/EventNdjsonLogger.test.ts",
-    "apps/server/src/device/LocalDeviceHost.test.ts"
+    "apps/server/src/device/LocalDeviceHost.test.ts",
+    "apps/server/src/cloud/pinnedRuntime.test.ts"
   ],
   "links": [
     {
@@ -2450,6 +2451,10 @@
     {
       "criterion": "SYNC-FIX-51462",
       "controls": ["sync-fix-51462", "sync-fix-51462-path", "nightly-sdk-root"]
+    },
+    {
+      "criterion": "SYNC-FIX-52014",
+      "controls": ["sync-fix-52014", "sync-fix-52014-complete"]
     }
   ]
 }
