@@ -1531,3 +1531,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51628] Preserve idle thread rows through reconnects.
 
 [criterion:SYNC-FIX-51252] Refresh eligible provider health before reporting linked capabilities.
+
+[criterion:SYNC-FIX-53817] Retry a backed-off relay after a fresh online check.

@@ -1,4 +1,5 @@
 import {
+  ORCHESTRATION_PROTOCOL_VERSION,
   DEFAULT_SERVER_SETTINGS,
   type DesktopSshEnvironmentTarget,
   EnvironmentId,
@@ -62,7 +63,9 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
-import { adoptDiscoveredEnvironments } from "./layer.ts";
+import * as TestClock from "effect/testing/TestClock";
+import type { RelayEnvironmentStatusResponse } from "@cocode/contracts/relay";
+import { adoptDiscoveredEnvironments, watchDiscoveredCompatibility } from "./layer.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import { v2ShellSnapshot } from "../state/orchestrationV2TestFixtures.ts";
 
@@ -664,6 +667,131 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect.each([
+    {
+      target: RELAY_TARGET,
+      includeDescriptor: false,
+      name: "[control:sync-fix-53817-legacy] wakes an online relay without a descriptor",
+      phase: "connected",
+      sessions: 2,
+    },
+    {
+      target: RELAY_TARGET,
+      includeDescriptor: true,
+      name: "[control:sync-fix-53817] wakes a relay after a fresh online check",
+      phase: "connected",
+      sessions: 2,
+    },
+    {
+      target: BEARER_TARGET,
+      includeDescriptor: true,
+      name: "leaves a direct route in backoff after relay discovery",
+      phase: "backoff",
+      sessions: 1,
+    },
+  ])("$name", ({ target, phase, sessions, includeDescriptor }) =>
+    Effect.gen(function* () {
+      const environmentId = target.environmentId;
+      const label = target.label;
+      const endpoint: RelayEnvironmentStatusResponse["endpoint"] = {
+        httpBaseUrl: "https://relay.example.test",
+        wsBaseUrl: "wss://relay.example.test",
+        providerKind: "cloudflare_tunnel",
+      };
+      const harness = yield* makeHarness([target]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const discoveryState =
+          yield* SubscriptionRef.make<RelayEnvironmentDiscovery.RelayEnvironmentDiscoveryState>(
+            RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+          );
+        const publish = (
+          availability: RelayEnvironmentDiscovery.RelayEnvironmentAvailability,
+          checkedAt: string,
+        ) => {
+          const status: RelayEnvironmentStatusResponse = {
+            environmentId,
+            endpoint,
+            status: availability === "online" ? "online" : "offline",
+            checkedAt,
+            ...(includeDescriptor
+              ? {
+                  descriptor: {
+                    environmentId,
+                    label,
+                    platform: { os: "linux", arch: "x64" },
+                    serverVersion: "1.0.0",
+                    orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+                    capabilities: { repositoryIdentity: true },
+                  },
+                }
+              : {}),
+          };
+          const environments = new Map<
+            string,
+            RelayEnvironmentDiscovery.RelayDiscoveredEnvironment
+          >([
+            [
+              environmentId,
+              {
+                environment: { environmentId, label, endpoint, linkedAt: checkedAt },
+                availability,
+                status: Option.some(status),
+                error: Option.none(),
+              },
+            ],
+          ]);
+          return SubscriptionRef.set(discoveryState, {
+            ...RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+            listed: true,
+            environments,
+          });
+        };
+
+        yield* registry.start;
+        yield* watchDiscoveredCompatibility().pipe(
+          Effect.provideService(
+            RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+            RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+              state: discoveryState,
+              refresh: Effect.void,
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        yield* publish("online", "2026-09-15T00:00:00Z");
+        yield* TestClock.adjust(0);
+
+        const first = requirePresent((yield* Ref.get(harness.sessions)).at(-1));
+        yield* Deferred.fail(
+          first.closed,
+          new ConnectionTransientError({ reason: "transport", detail: "host stopped" }),
+        );
+        yield* awaitConnectionState(registry, environmentId, (state) => state.phase === "backoff");
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+
+        yield* publish("online", "2026-09-15T00:00:00Z");
+        yield* TestClock.adjust(0);
+        expect((yield* registry.state(environmentId)).phase).toBe("backoff");
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+
+        yield* publish("offline", "2026-09-15T00:02:00Z");
+        yield* TestClock.adjust(0);
+        expect((yield* registry.state(environmentId)).phase).toBe("backoff");
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+
+        yield* publish("online", "2026-09-15T00:03:00Z");
+        yield* TestClock.adjust(0);
+        expect((yield* registry.state(environmentId)).phase).toBe(phase);
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(sessions);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
   it.effect(
     "[control:post-140-account-connections] saves the account's environments, and a removed one stays removed until sign-out",
     () =>

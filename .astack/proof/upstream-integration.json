@@ -7754,6 +7754,10 @@
     {
       "path": "packages/client-runtime/src/relay/discovery.ts",
       "obligation": "SYNC-FIX-50719"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/layer.ts",
+      "obligation": "SYNC-FIX-53817"
     }
   ],
   "domain": {
@@ -8565,7 +8569,8 @@
         "SYNC-FIX-52392",
         "SYNC-FIX-50719",
         "SYNC-FIX-51628",
-        "SYNC-FIX-51252"
+        "SYNC-FIX-51252",
+        "SYNC-FIX-53817"
       ]
     }
   },
