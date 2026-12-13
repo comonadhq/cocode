@@ -6370,6 +6370,18 @@
     {
       "path": "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
       "obligation": "SYNC-FIX-53730"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
+      "obligation": "SYNC-FIX-54163"
+    },
+    {
+      "path": "packages/client-runtime/src/scheduledTaskTimeZone.test.ts",
+      "obligation": "SYNC-FIX-54163"
+    },
+    {
+      "path": "packages/client-runtime/src/scheduledTaskTimeZone.ts",
+      "obligation": "SYNC-FIX-54163"
     }
   ],
   "domain": {
@@ -6892,7 +6904,8 @@
         "SYNC-FIX-51469",
         "SYNC-FIX-53452",
         "SYNC-FIX-53730",
-        "SYNC-FIX-53892"
+        "SYNC-FIX-53892",
+        "SYNC-FIX-54163"
       ]
     }
   },

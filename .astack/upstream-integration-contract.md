@@ -953,3 +953,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53730] Show whole seconds until the paused workflow resumes.
 
 [criterion:SYNC-FIX-53892] Restore the saved checkout when a task returns to its project.
+
+[criterion:SYNC-FIX-54163] Suggest the next whole local hour for a one-time task.

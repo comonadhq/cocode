@@ -41,7 +41,10 @@ import {
   type WebhookFilterDraft,
 } from "@cocode/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@cocode/client-runtime/scheduled-task-worktree";
-import { scheduleTimeZoneLabel } from "@cocode/client-runtime/scheduled-task-time-zone";
+import {
+  nextLocalHour,
+  scheduleTimeZoneLabel,
+} from "@cocode/client-runtime/scheduled-task-time-zone";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -1135,7 +1138,7 @@ function TaskForm({
                     mode,
                     runAt:
                       mode === "once" && !current.schedule.runAt
-                        ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000).toISOString()
+                        ? nextLocalHour(Date.now()).toISOString()
                         : current.schedule.runAt,
                   },
                 }));

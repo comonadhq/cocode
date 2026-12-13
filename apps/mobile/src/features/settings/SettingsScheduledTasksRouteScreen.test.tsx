@@ -115,7 +115,9 @@ vi.mock("../../state/entities", () => ({
     { environmentId: "target", id: "target-project", title: "Target project" },
   ],
   useServerConfigs: () => new Map(),
-  useEnvironmentServerConfig: () => null,
+  useEnvironmentServerConfig: () => ({
+    environment: { platform: { machine: "desktop" }, capabilities: { oneTimeSchedules: true } },
+  }),
   useThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
@@ -236,6 +238,24 @@ describe("scheduled task batched edits", () => {
         schedule: { type: "interval", everyMs: 3_600_000 },
       }),
     });
+  });
+  it("[control:sync-fix-54163-mobile] suggests a whole local hour and keeps it when Once is selected again", () => {
+    vi.stubEnv("TZ", "Asia/Kolkata");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-03-10T04:40:00Z"));
+      act(() => button("Once").click());
+      const runAt = () =>
+        appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current?.draft.schedule.runAt;
+      expect(runAt()).toBe("2026-03-10T05:30:00.000Z");
+      act(() => button("Interval").click());
+      vi.setSystemTime(new Date("2026-03-10T07:40:00Z"));
+      act(() => button("Once").click());
+      expect(runAt()).toBe("2026-03-10T05:30:00.000Z");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
   it("keeps a fixed time on a DST spring-forward day in the phone's zone", () => {
     const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
