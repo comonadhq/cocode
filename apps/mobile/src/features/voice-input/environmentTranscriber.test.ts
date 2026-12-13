@@ -1,3 +1,4 @@
+import type { SpeechPcm16 } from "@cocode/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 
@@ -25,9 +26,9 @@ it("never uploads a recording whose grant changed while the phone decoded it", a
   expect(upload).not.toHaveBeenCalled();
 });
 
-it("uploads normalized mono samples only after the recording is finished", async () => {
-  const upload = vi.fn(async (bytes: Uint8Array) => {
-    expect(Array.from(new Float32Array(Uint8Array.from(bytes).buffer))).toEqual([-1, 0.5]);
+it("[control:sync-fix-52990-mobile] sends the original signed samples only after the recording is finished", async () => {
+  const upload = vi.fn(async (pcm: SpeechPcm16) => {
+    expect(pcm.s16le).toEqual(new Uint8Array([0, 128, 0, 64]));
     return "hello";
   });
   const ready = Promise.withResolvers<string>();
@@ -55,10 +56,10 @@ it("keeps the final sample when decoding a recording past five minutes", async (
     canSend: () => true,
     prepare: async () => "en",
     decode: async () => new Uint8Array(pcm.buffer),
-    upload: async (bytes) => {
-      expect(bytes.length).toBe(19_200_004);
-      expect(new DataView(bytes.buffer, bytes.byteOffset).getFloat32(bytes.length - 4, true)).toBe(
-        0.5,
+    upload: async ({ s16le }) => {
+      expect(s16le.byteLength).toBe(pcm.byteLength);
+      expect(new DataView(s16le.buffer, s16le.byteOffset).getInt16(s16le.length - 2, true)).toBe(
+        16384,
       );
       return "last word";
     },

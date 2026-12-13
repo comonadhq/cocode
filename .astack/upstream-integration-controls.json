@@ -609,7 +609,11 @@
     "apps/web/src/threadRoutes.test.ts",
     "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx",
     "apps/web/src/components/chat/useThreadFind.browser.test.tsx",
-    "packages/client-runtime/src/providerSkills.test.ts"
+    "packages/client-runtime/src/providerSkills.test.ts",
+    "packages/shared/src/speech.test.ts",
+    "packages/client-runtime/src/voice-input/environment.test.ts",
+    "apps/server/src/environment/ServerEnvironment.test.ts",
+    "apps/mobile/src/features/voice-input/environmentTranscriber.test.ts"
   ],
   "links": [
     {
@@ -4549,6 +4553,15 @@
     {
       "criterion": "SYNC-FIX-54145",
       "controls": ["sync-fix-54145"]
+    },
+    {
+      "criterion": "SYNC-FIX-52990",
+      "controls": [
+        "sync-fix-52990",
+        "sync-fix-52990-wire",
+        "sync-fix-52990-host",
+        "sync-fix-52990-mobile"
+      ]
     }
   ]
 }

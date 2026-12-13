@@ -1,4 +1,4 @@
-import { speechPcm16ToFloat32 } from "@cocode/shared/speech";
+import type { SpeechPcm16 } from "@cocode/shared/speech";
 import {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
@@ -9,7 +9,7 @@ export function createEnvironmentTranscriber(input: {
   readonly canSend: () => boolean;
   readonly prepare: (signal: AbortSignal) => Promise<string>;
   readonly decode: (uri: string) => Promise<Uint8Array>;
-  readonly upload: (pcm: Uint8Array, signal: AbortSignal) => Promise<string>;
+  readonly upload: (pcm: SpeechPcm16, signal: AbortSignal) => Promise<string>;
 }): VoiceTranscriber {
   function check(signal: AbortSignal) {
     throwIfVoiceTranscriptionAborted(signal);
@@ -49,8 +49,7 @@ export function createEnvironmentTranscriber(input: {
               message: "This recording couldn’t be read. Try recording again.",
             });
           }
-          const pcm = speechPcm16ToFloat32(decoded);
-          const text = await input.upload(new Uint8Array(pcm.buffer), signal);
+          const text = await input.upload({ s16le: decoded }, signal);
           check(signal);
           return text;
         },

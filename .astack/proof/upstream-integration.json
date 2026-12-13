@@ -8186,6 +8186,18 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestReactions.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.test.ts",
+      "obligation": "SYNC-FIX-52990"
+    },
+    {
+      "path": "packages/client-runtime/src/voice-input/environment.test.ts",
+      "obligation": "SYNC-FIX-52990"
+    },
+    {
+      "path": "packages/client-runtime/src/voice-input/environment.ts",
+      "obligation": "SYNC-FIX-52990"
     }
   ],
   "domain": {
@@ -9053,7 +9065,8 @@
         "SYNC-FIX-51783",
         "SYNC-FIX-51858",
         "SYNC-FIX-53053",
-        "SYNC-FIX-54145"
+        "SYNC-FIX-54145",
+        "SYNC-FIX-52990"
       ]
     }
   },

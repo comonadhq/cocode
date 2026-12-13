@@ -1,10 +1,20 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type EnvironmentSpeechModel } from "@cocode/contracts";
+import {
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  EnvironmentId,
+  type EnvironmentSpeechModel,
+} from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { BearerConnectionTarget, type PreparedConnection } from "../connection/model.ts";
-import { installEnvironmentSpeechModel } from "./environment.ts";
+import {
+  installEnvironmentSpeechModel,
+  transcribeCloudPcm,
+  transcribeEnvironmentPcm,
+} from "./environment.ts";
+import { layerRemoteHttpClient } from "../rpc/http.ts";
+import { decodeSpeechPcmRequest } from "@cocode/shared/speech";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PREPARED: PreparedConnection = {
@@ -70,3 +80,44 @@ describe("installEnvironmentSpeechModel", () => {
     }),
   );
 });
+
+it.effect.each([false, true])(
+  "[control:sync-fix-52990-wire] negotiates the sample width again after a host change (cloud=%s)",
+  (cloud) =>
+    Effect.gen(function* () {
+      const frames: Uint8Array[] = [];
+      const client = layerRemoteHttpClient(async (input, init) => {
+        frames.push(new Uint8Array(await new Request(input, init).arrayBuffer()));
+        return Response.json({ text: "hello" });
+      });
+      const s16le = new Uint8Array([0, 128, 0, 64]);
+      const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
+      for (const voicePcm16 of [true, false, undefined]) {
+        const prepared: PreparedConnection =
+          voicePcm16 === undefined
+            ? PREPARED
+            : {
+                ...PREPARED,
+                descriptor: {
+                  environmentId: PREPARED.environmentId,
+                  label: "Speech",
+                  platform: { os: "linux", arch: "x64" },
+                  serverVersion: "1.0.0",
+                  capabilities: { repositoryIdentity: true, voicePcm16 },
+                },
+              };
+        const send = cloud
+          ? transcribeCloudPcm(prepared, "openai", { s16le }, options, () => true)
+          : transcribeEnvironmentPcm(prepared, { s16le }, options, () => true);
+        expect(yield* send.pipe(Effect.provide(client))).toEqual({ text: "hello" });
+      }
+      const floats = new Uint8Array(new Float32Array([-1, 0.5]).buffer);
+      expect(
+        frames.map((frame) => {
+          const header = new DataView(frame.buffer, frame.byteOffset).getUint32(0, true);
+          expect(decodeSpeechPcmRequest(frame)).toEqual({ pcm: floats, options });
+          return frame.subarray(4 + (header & 0x7fff_ffff));
+        }),
+      ).toEqual([s16le, floats, floats]);
+    }),
+);
