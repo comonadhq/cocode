@@ -68,8 +68,7 @@ type LinkLaunch =
       readonly thread: Pick<ReturnType<typeof useThreadShells>[number], "environmentId" | "id">;
     }
   | { readonly kind: "draft"; readonly project: EnvironmentProject }
-  | { readonly kind: "scratch" }
-  | { readonly kind: "settled" };
+  | { readonly kind: "scratch" };
 
 const openedLinkKeys = new Set<string>();
 
@@ -143,6 +142,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       replace: true,
     }).catch(() => null);
     if (opened === null) {
+      openedLinkKeys.delete(locationKey);
       setState({ status: "failed", message: "CoCode could not open a new thread." });
       return;
     }
@@ -184,6 +184,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     const environmentId = scratchEnvironmentId(lastActiveEnvironmentId());
     const project = environmentId === null ? null : await openScratchProject(environmentId);
     if (project === null) {
+      openedLinkKeys.delete(locationKey);
       setState({
         status: "failed",
         message: "None of your machines can start a thread without a project right now.",
@@ -312,7 +313,6 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       setLaunch({ kind: "scratch" });
     } else if (project === undefined) {
       setState({ status: "missing-repository", repository });
-      setLaunch({ kind: "settled" });
     } else if (link.kind === "pull-request") {
       setState({ status: "pull-request-checkout", project });
     } else {
@@ -339,7 +339,8 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       case "draft":
         void openDraft(next.project);
         return;
-      case "settled":
+      default:
+        next satisfies never;
     }
   });
 

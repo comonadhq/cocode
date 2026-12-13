@@ -90,3 +90,13 @@ it("honors a connected primary machine", async () => {
     expect.objectContaining({ environmentId: "another" }),
   );
 });
+
+it("[control:sync-fix-52851] asks again when revisiting a clone choice without launching it", async () => {
+  setup();
+  await using screen = await render(<NewThreadLinkView link={link} />);
+  await expect.element(screen.getByRole("button", { name: /^Clone / })).toBeVisible();
+  await screen.rerender(<p>Other page</p>);
+  await screen.rerender(<NewThreadLinkView link={link} />);
+  expect(screen.container.textContent).toContain("Clone owner/project");
+  expect(state.clone).not.toHaveBeenCalled();
+});
