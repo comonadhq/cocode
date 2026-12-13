@@ -1753,3 +1753,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50772] Bound the backlog for slow VCS subscribers.
 
 [criterion:SYNC-FIX-51034] Detect viewport heights after CSS comments and slashes.
+
+[criterion:SYNC-FIX-51769] Reopen the icon cache when the browser closes it.
