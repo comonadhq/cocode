@@ -777,3 +777,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51462] Prefer system PowerShell for Windows device startup.
 
 [criterion:SYNC-FIX-52014] Resume slow runtime downloads without discarding received bytes.
+
+[criterion:SYNC-FIX-52714] Isolate terminal fixtures from host processes.
