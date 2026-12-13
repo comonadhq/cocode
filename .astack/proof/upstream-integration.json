@@ -6630,6 +6630,14 @@
     {
       "path": "apps/server/src/cli/update.test.ts",
       "obligation": "SYNC-FIX-52834"
+    },
+    {
+      "path": "apps/server/src/cli/install.test.ts",
+      "obligation": "SYNC-FIX-51324"
+    },
+    {
+      "path": "apps/server/src/cli/install.ts",
+      "obligation": "SYNC-FIX-51324"
     }
   ],
   "domain": {
@@ -7235,7 +7243,8 @@
         "SYNC-FIX-53401",
         "SYNC-FIX-54022",
         "SYNC-FIX-50718",
-        "SYNC-FIX-52834"
+        "SYNC-FIX-52834",
+        "SYNC-FIX-51324"
       ]
     }
   },

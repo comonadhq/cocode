@@ -470,7 +470,8 @@
     "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
     "packages/shared/src/proposedPlanText.test.ts",
     "apps/server/src/cloud/serviceLauncherClient.test.ts",
-    "apps/server/src/cli/update.test.ts"
+    "apps/server/src/cli/update.test.ts",
+    "apps/server/src/cli/install.test.ts"
   ],
   "links": [
     {
@@ -3263,6 +3264,10 @@
     {
       "criterion": "SYNC-FIX-52834",
       "controls": ["sync-fix-52834", "int-cli-update-preflight"]
+    },
+    {
+      "criterion": "SYNC-FIX-51324",
+      "controls": ["sync-fix-51324"]
     }
   ]
 }
