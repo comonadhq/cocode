@@ -2023,25 +2023,41 @@ describe("locating a device id across hosts", () => {
     ),
   );
 
-  it.effect("prefers a listed id to another host's emulator running that AVD", () =>
-    withHosts(
-      [
-        listingHost(thisMachine, [{ id: "Medium_Phone", name: "Medium_Phone" }]),
-        listingHost(macMini, [{ id: "emulator-5554", name: "Medium_Phone" }]),
-      ],
-      (service) =>
-        Effect.gen(function* () {
-          yield* service.list;
-          const deviceId = DeviceId.make("Medium_Phone");
-          expect(Option.getOrUndefined(yield* service.locateDevice({ deviceId }))).toMatchObject({
-            hostId: LOCAL_DEVICE_HOST_ID,
-            id: "Medium_Phone",
-          });
-          expect(
-            Option.getOrUndefined(yield* service.locateDevice({ deviceId, hostId: "mac-mini" })),
-          ).toMatchObject({ hostId: "mac-mini", id: "emulator-5554" });
-        }),
-    ),
+  it.effect(
+    "[control:sync-fix-51711-host] prefers an exact device ID within the requested host",
+    () =>
+      withHosts(
+        [
+          listingHost(thisMachine, [{ id: "Medium_Phone", name: "Medium_Phone" }]),
+          listingHost(macMini, [{ id: "emulator-5554", name: "Medium_Phone" }]),
+        ],
+        (service) =>
+          Effect.gen(function* () {
+            yield* service.list;
+            const deviceId = DeviceId.make("Medium_Phone");
+            expect(Option.getOrUndefined(yield* service.locateDevice({ deviceId }))).toMatchObject({
+              hostId: LOCAL_DEVICE_HOST_ID,
+              id: "Medium_Phone",
+            });
+            expect(
+              Option.getOrUndefined(yield* service.locateDevice({ deviceId, hostId: "mac-mini" })),
+            ).toMatchObject({ hostId: "mac-mini", id: "emulator-5554" });
+            const request = { deviceId, threadId, platform: "android" } satisfies Pick<
+              Parameters<typeof service.open>[0],
+              "deviceId" | "threadId" | "platform"
+            >;
+            const local = yield* service.open({ ...request, hostId: LOCAL_DEVICE_HOST_ID });
+            const remote = yield* service.open({ ...request, hostId: "mac-mini" });
+            expect(yield* service.locateSession({ threadId, deviceId })).toEqual(
+              Option.some(local),
+            );
+            expect(
+              yield* service.locateSession({ threadId, deviceId, hostId: "mac-mini" }),
+            ).toEqual(Option.some(remote));
+            yield* service.close({ threadId, deviceId, hostId: "mac-mini" });
+            expect((yield* service.state).sessions).toEqual([local]);
+          }),
+      ),
   );
 
   it.effect(

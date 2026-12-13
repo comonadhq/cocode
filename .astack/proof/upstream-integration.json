@@ -5914,6 +5914,22 @@
     {
       "path": "apps/server/src/orchestration-v2/RestartBackgroundNote.ts",
       "obligation": "SYNC-FIX-52267"
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.test.ts",
+      "obligation": "SYNC-FIX-51711"
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.ts",
+      "obligation": "SYNC-FIX-51711"
+    },
+    {
+      "path": "apps/server/src/device/SimlockDeviceHost.test.ts",
+      "obligation": "SYNC-FIX-51711"
+    },
+    {
+      "path": "packages/contracts/src/device.ts",
+      "obligation": "SYNC-FIX-51711"
     }
   ],
   "domain": {
@@ -6327,7 +6343,8 @@
         "SYNC-FIX-52916",
         "SYNC-FIX-52334",
         "SYNC-FIX-51607",
-        "SYNC-FIX-52267"
+        "SYNC-FIX-52267",
+        "SYNC-FIX-51711"
       ]
     }
   },

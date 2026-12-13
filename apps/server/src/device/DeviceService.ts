@@ -283,6 +283,22 @@ export class DeviceService extends Context.Service<
   }
 >()("cocode/device/DeviceService") {}
 
+const sessionsOpenedBy = (
+  sessions: ReadonlyArray<DeviceSession>,
+  deviceId: DeviceId,
+  hostId?: DeviceHostId,
+) => {
+  const exact = sessions.filter((session) => session.deviceId === deviceId);
+  if (exact.some((session) => hostId === undefined || session.hostId === hostId)) return exact;
+  const aliased = sessions.filter((session) => session.openedAs === deviceId);
+  const unique = aliased.filter((session) =>
+    aliased.every(
+      (other) => other.hostId !== session.hostId || other.deviceId === session.deviceId,
+    ),
+  );
+  return [...exact, ...unique];
+};
+
 interface ServiceState {
   readonly state: DeviceServiceState;
 }
@@ -1012,7 +1028,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         platform: device.platform,
         openedAt,
       };
-      yield* lifecycleLock.withPermit(
+      return yield* lifecycleLock.withPermit(
         Effect.gen(function* () {
           if (!(yield* readDeviceSettings).enabled)
             return yield* new DeviceHostUnavailableError({
@@ -1020,23 +1036,22 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               hostLabel: host.label,
               reason: "Device support was turned off while the device was opening.",
             });
+          const sameSession = (existing: DeviceSession) =>
+            existing.threadId === session.threadId &&
+            existing.hostId === session.hostId &&
+            existing.deviceId === session.deviceId;
+          const openedAs =
+            session.deviceId === input.deviceId
+              ? (yield* SynchronizedRef.get(stateRef)).state.sessions.find(sameSession)?.openedAs
+              : input.deviceId;
+          const opened = openedAs === undefined ? session : { ...session, openedAs };
           yield* publish((current) => ({
             ...current,
-            sessions: [
-              ...current.sessions.filter(
-                (existing) =>
-                  !(
-                    existing.threadId === session.threadId &&
-                    existing.hostId === session.hostId &&
-                    existing.deviceId === session.deviceId
-                  ),
-              ),
-              session,
-            ],
+            sessions: [...current.sessions.filter((existing) => !sameSession(existing)), opened],
           }));
+          return opened;
         }),
       );
-      return session;
     },
   );
 
@@ -1069,12 +1084,13 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       const closing = yield* lifecycleLock.withPermit(
         Effect.gen(function* () {
           const { state } = yield* SynchronizedRef.get(stateRef);
-          const closing = state.sessions.filter(
+          const inScope = state.sessions.filter(
             (session) =>
               session.threadId === input.threadId &&
-              (input.hostId === undefined || session.hostId === input.hostId) &&
-              (input.deviceId === undefined || session.deviceId === input.deviceId),
+              (input.hostId === undefined || session.hostId === input.hostId),
           );
+          const closing =
+            input.deviceId === undefined ? inScope : sessionsOpenedBy(inScope, input.deviceId);
           const ending = input.shutdown
             ? state.sessions.filter((session) =>
                 closing.some(
@@ -1286,8 +1302,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     return yield* locate(
       state,
       input,
-      state.sessions.filter(
-        (session) => session.threadId === input.threadId && session.deviceId === input.deviceId,
+      sessionsOpenedBy(
+        state.sessions.filter((session) => session.threadId === input.threadId),
+        input.deviceId,
+        input.hostId,
       ),
     );
   });

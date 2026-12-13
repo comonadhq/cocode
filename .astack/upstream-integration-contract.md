@@ -735,3 +735,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51607] Ignore retired project icons inside source comments.
 
 [criterion:SYNC-FIX-52267] Explain server interruptions on the next provider turn.
+
+[criterion:SYNC-FIX-51711] Find an opened device by its original name on the requested host.
