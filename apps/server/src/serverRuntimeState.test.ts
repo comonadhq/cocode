@@ -5,6 +5,9 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -19,6 +22,21 @@ import {
 import * as ProcessRunner from "./processRunner.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as ServerRuntimeState from "./serverRuntimeState.ts";
+
+const monitor = vi.hoisted(() => vi.fn<(path: string) => Promise<void>>());
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      stat: async (...args: Parameters<typeof fs.promises.stat>) => {
+        if (String(args[0]).endsWith("server-owner.sqlite")) await monitor(String(args[0]));
+        return fs.promises.stat(...args);
+      },
+    },
+  };
+});
 
 const startBesideBootService = Effect.fn("test.startBesideBootService")(function* (input: {
   readonly platform: "darwin" | "linux";
@@ -163,6 +181,36 @@ describe("server ownership", () => {
     config: { host: undefined, devUrl: undefined },
     port: 3773,
   });
+
+  it.effect(
+    "[control:sync-fix-50583] checks the lock asynchronously and reports a replaced state directory once",
+    () => {
+      const messages: string[] = [];
+      const logger = Logger.make(({ message }) => messages.push(String(message)));
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-stat-" });
+        yield* ServerOwnership.acquireServerOwnership(path.join(root, "server-runtime.json"));
+        monitor
+          .mockReset()
+          .mockRejectedValueOnce(Object.assign(new Error("Not a directory"), { code: "ENOTDIR" }));
+        yield* TestClock.adjust("10 seconds");
+        const lock = path.join(root, "server-owner.sqlite");
+        assert.deepEqual(monitor.mock.calls, [[lock]]);
+        assert.equal(
+          messages.filter((message) =>
+            message.includes(`Server ownership lock at ${lock} was deleted or replaced.`),
+          ).length,
+          1,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(layerOwnership, Logger.layer([logger], { mergeWithExisting: false })),
+        ),
+      );
+    },
+  );
 
   it.effect("lets only one of two racing starts own a state directory", () =>
     Effect.gen(function* () {

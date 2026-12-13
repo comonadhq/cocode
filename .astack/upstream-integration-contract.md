@@ -1349,3 +1349,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50037] Keep listening agent servers alive during idle session release.
 
 [criterion:SYNC-FIX-50088] Check each listener owner before combining shared ports.
+
+[criterion:SYNC-FIX-50583] Read the server ownership lock asynchronously.
