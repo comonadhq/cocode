@@ -21,10 +21,12 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
+import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
 import {
   inspectTailscaleServeRoute,
+  readTailscaleServeRootHolder,
   makeTailscaleServeOwnership,
   parseTailscaleServeRootHolders,
   parseTailscaleStatus,
@@ -541,6 +543,28 @@ describe("tailscale", () => {
       }
       return JSON.stringify({ Web: web });
     };
+
+    it.effect("distinguishes live and dead listeners behind a Serve route", () =>
+      Effect.gen(function* () {
+        let live = true;
+        const layer = Layer.mergeAll(
+          layerMockSpawner(() => ({
+            stdout: serveStatusFor([
+              { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:9000" },
+            ]),
+          })),
+          Layer.mock(NetService.NetService)({
+            hasListenerOnHost: (port) => Effect.succeed(port === 9000 && live),
+          }),
+        );
+        const holder = readTailscaleServeRootHolder(8443, { host: "127.0.0.1", port: 3773 }).pipe(
+          Effect.provide(layer),
+        );
+        assert.equal(yield* holder, "other");
+        live = false;
+        assert.equal(yield* holder, "dead");
+      }),
+    );
 
     it("matches live Serve routes by exact hostname, mount, port, and target", () => {
       const raw = serveStatusFor([

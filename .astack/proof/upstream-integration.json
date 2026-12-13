@@ -9006,6 +9006,10 @@
     {
       "path": "apps/web/src/components/CommandPaletteSettingsItems.tsx",
       "obligation": "SYNC-FIX-53311"
+    },
+    {
+      "path": "packages/tailscale/src/tailscale.test.ts",
+      "obligation": "SYNC-FIX-49995"
     }
   ],
   "domain": {
@@ -10017,7 +10021,8 @@
         "SYNC-FIX-53477",
         "SYNC-FIX-53497",
         "SYNC-FIX-53578",
-        "SYNC-FIX-53311"
+        "SYNC-FIX-53311",
+        "SYNC-FIX-49995"
       ]
     }
   },

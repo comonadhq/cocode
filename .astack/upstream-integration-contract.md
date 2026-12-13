@@ -1931,3 +1931,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53578] Prefer the local service in Settings with Local off.
 
 [criterion:SYNC-FIX-53311] Show only the section in settings results.
+
+[criterion:SYNC-FIX-49995] Relaunch Serve on a repeated enable.
