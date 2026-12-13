@@ -9246,6 +9246,10 @@
     {
       "path": "apps/web/src/components/settings/ProjectActionsSettings.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsFontPreviews.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
