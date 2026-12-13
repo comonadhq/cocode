@@ -143,6 +143,7 @@ export async function addProjectToMachine(
         createdAt: new Date().toISOString(),
         remoteUrl: input.remoteUrl,
         destinationPath: input.destinationPath,
+        ...(input.subdirectory ? { subdirectory: input.subdirectory } : {}),
       },
     },
     { label: "Add project to machine", reportFailure: false },
@@ -182,10 +183,11 @@ export async function addProjectToMachine(
         {
           environmentId: input.target.environmentId,
           input: {
-            cwd: started.value.cwd,
-            relativePath: input.subdirectory
-              ? `${input.subdirectory}/${read.relativePath}`
-              : read.relativePath,
+            cwd: clone.workspaceRoot ?? started.value.cwd,
+            relativePath:
+              !clone.workspaceRoot && input.subdirectory
+                ? `${input.subdirectory}/${read.relativePath}`
+                : read.relativePath,
             contents: read.contents,
           },
         },

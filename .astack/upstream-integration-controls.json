@@ -455,7 +455,10 @@
     "packages/provider-pi/src/server/mcpExtensionSource.test.ts",
     "apps/mobile/src/features/terminal/terminalMenu.test.ts",
     "apps/web/src/components/terminal/terminalInputWriter.test.ts",
-    "apps/web/src/terminal/ghostty/renderer.browser.test.ts"
+    "apps/web/src/terminal/ghostty/renderer.browser.test.ts",
+    "apps/web/src/lib/addProjectToMachine.test.ts",
+    "apps/server/src/project/ProjectService.test.ts",
+    "apps/mobile/src/features/threads/useHandoffProject.test.tsx"
   ],
   "links": [
     {
@@ -3022,6 +3025,17 @@
     {
       "criterion": "SYNC-FIX-52146",
       "controls": ["sync-fix-52146", "sync-fix-52146-clip"]
+    },
+    {
+      "criterion": "SYNC-FIX-52408",
+      "controls": [
+        "sync-fix-52408-copy",
+        "sync-fix-52408-retry",
+        "sync-fix-52408-order",
+        "sync-fix-52408",
+        "int-mcp-scratch-workspace",
+        "sync-fix-52408-mobile"
+      ]
     }
   ]
 }

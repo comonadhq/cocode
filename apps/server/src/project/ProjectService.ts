@@ -159,6 +159,11 @@ export class ProjectService extends Context.Service<
       ProjectServiceError
     >;
     readonly update: (input: ProjectUpdateInput) => Effect.Effect<Project, ProjectServiceError>;
+    readonly finishClone: (input: {
+      readonly projectId: ProjectId;
+      readonly workspaceRoot: string;
+      readonly subdirectory: string | null;
+    }) => Effect.Effect<Project, ProjectServiceError>;
     readonly delete: (input: ProjectDeleteInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly getById: (
       projectId: ProjectId,
@@ -764,6 +769,39 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const cloneWorkspaceRoot = Effect.fn("ProjectService.cloneWorkspaceRoot")(function* (
+    root: string,
+    subdirectory: string | null,
+  ) {
+    if (!subdirectory || path.isAbsolute(subdirectory)) return root;
+    const nested = path.resolve(root, subdirectory);
+    if (!isWithinRoot(path, nested, root)) return root;
+    const resolved = yield* Effect.all([
+      fileSystem.realPath(root),
+      fileSystem.realPath(nested),
+    ]).pipe(Effect.option);
+    if (Option.isNone(resolved)) return root;
+    const [checkout, candidate] = resolved.value;
+    if (!isWithinRoot(path, candidate, checkout)) return root;
+    const info = yield* fileSystem.stat(candidate).pipe(Effect.option);
+    return Option.isSome(info) && info.value.type === "Directory" ? candidate : root;
+  });
+
+  const finishClone: ProjectService["Service"]["finishClone"] = Effect.fn(
+    "ProjectService.finishClone",
+  )(function* (input) {
+    const workspaceRoot = yield* cloneWorkspaceRoot(input.workspaceRoot, input.subdirectory);
+    yield* projectEnrichment.refreshRepositoryIdentity(workspaceRoot);
+    const project = yield* update({
+      commandId: CommandId.make(`project-clone-done:${input.projectId}`),
+      projectId: input.projectId,
+      workspaceRoot,
+    });
+    yield* projectEnrichment.invalidate([workspaceRoot]);
+    yield* projectEnrichment.request(workspaceRoot);
+    return project;
+  });
+
   const bootstrap: ProjectService["Service"]["bootstrap"] = Effect.fn("ProjectService.bootstrap")(
     function* (input) {
       const existing = yield* getByWorkspaceRoot(input.workspaceRoot);
@@ -980,6 +1018,7 @@ export const make = Effect.gen(function* () {
     create,
     bootstrap,
     update,
+    finishClone,
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,

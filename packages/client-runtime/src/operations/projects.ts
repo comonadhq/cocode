@@ -224,6 +224,15 @@ export function getAddProjectInitialQuery(baseDirectory: string | null | undefin
   return ensureBrowseDirectoryPath(isAnchored ? trimmed : `~/${trimmed}`);
 }
 
+export function projectSubdirectory(repositoryRoot: string | undefined, workspaceRoot: string) {
+  if (!repositoryRoot) return "";
+  const prefix = repositoryRoot.replace(/[\\/]+$/, "");
+  const rest = workspaceRoot.slice(prefix.length);
+  return workspaceRoot.startsWith(prefix) && /^[\\/]/.test(rest)
+    ? rest.slice(1).replaceAll("\\", "/")
+    : "";
+}
+
 export function getCloneDirectoryName(repositoryOrRemoteUrl: string | null | undefined): string {
   const trimmed = (repositoryOrRemoteUrl ?? "").trim();
   // Local paths keep both delimiters. SCP paths keep a literal # in the repository name.

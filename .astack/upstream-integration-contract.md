@@ -1027,3 +1027,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51810] Cancel split terminal pastes on raw and Kitty interrupts.
 
 [criterion:SYNC-FIX-52146] Clip block cursor text and retain hovered link underlines.
+
+[criterion:SYNC-FIX-52408] Open nested clones at their project folder before copying files.

@@ -6478,6 +6478,42 @@
     {
       "path": "apps/web/src/terminal/ghostty/renderer.browser.test.ts",
       "obligation": "SYNC-FIX-52146"
+    },
+    {
+      "path": "apps/mobile/src/features/projects/AddProjectDestinationRoute.tsx",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useHandoffProject.test.tsx",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useHandoffProject.tsx",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.test.ts",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.ts",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/web/src/lib/addProjectToMachine.test.ts",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "apps/web/src/lib/addProjectToMachine.ts",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/projects.ts",
+      "obligation": "SYNC-FIX-52408"
+    },
+    {
+      "path": "packages/contracts/src/projectClone.ts",
+      "obligation": "SYNC-FIX-52408"
     }
   ],
   "domain": {
@@ -7037,7 +7073,8 @@
         "SYNC-FIX-50648",
         "SYNC-FIX-51771",
         "SYNC-FIX-51810",
-        "SYNC-FIX-52146"
+        "SYNC-FIX-52146",
+        "SYNC-FIX-52408"
       ]
     }
   },
