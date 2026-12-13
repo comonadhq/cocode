@@ -1345,3 +1345,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52326] Apply the selected font to semibold labels.
 
 [criterion:SYNC-FIX-49867] Serialize project folder scans across roots.
+
+[criterion:SYNC-FIX-50037] Keep listening agent servers alive during idle session release.
