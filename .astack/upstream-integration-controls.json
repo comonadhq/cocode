@@ -405,7 +405,9 @@
     "apps/server/src/provider/EventNdjsonLogger.test.ts",
     "apps/server/src/device/LocalDeviceHost.test.ts",
     "apps/server/src/cloud/pinnedRuntime.test.ts",
-    "apps/server/src/serverRuntimeState.test.ts"
+    "apps/server/src/serverRuntimeState.test.ts",
+    "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts"
   ],
   "links": [
     {
@@ -2468,6 +2470,15 @@
     {
       "criterion": "SYNC-FIX-54027",
       "controls": ["sync-fix-54027"]
+    },
+    {
+      "criterion": "SYNC-FIX-52597",
+      "controls": [
+        "sync-fix-52597-client",
+        "sync-fix-52597-session",
+        "sync-fix-52597-stop",
+        "sync-fix-52597"
+      ]
     }
   ]
 }

@@ -153,6 +153,20 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
     },
   );
 
+  it("[control:sync-fix-52597-client] keeps the thread's activity time when recovery ends leftover work", () => {
+    const item: OrchestrationV2TurnItem = { ...commandItem("item-stale"), status: "cancelled" };
+    const next = applyOrchestrationV2ProjectionEvent(emptyProjection, {
+      id: EventId.make("recovery-cleanup"),
+      type: "turn-item.updated",
+      threadId,
+      cleanup: true,
+      occurredAt: DateTime.makeUnsafe("2026-06-20T01:00:00.000Z"),
+      payload: item,
+    });
+    expect(next?.turnItems).toEqual([item]);
+    expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
+  });
+
   it("applies thread lifecycle payloads instead of leaving stale metadata", () => {
     const archivedAt = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
     const event = {

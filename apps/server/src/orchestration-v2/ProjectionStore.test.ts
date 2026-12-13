@@ -2895,10 +2895,40 @@ const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {
     payload: { ...reordered.thread, pinnedAt: null, pinOrderKey: null },
   });
   yield* readActivity;
+
+  const restartedAt = DateTime.add(createdAt, { days: 60 });
+  const session = {
+    id: ProviderSessionId.make("session:background-updates"),
+    driver,
+    providerInstanceId,
+    cwd: "/workspace",
+    model: modelSelection.model,
+    capabilities: CodexProviderCapabilitiesV2,
+    createdAt,
+    lastError: null,
+  };
+  yield* store.apply({
+    id: EventId.make("event:background-updates:attached"),
+    type: "provider-session.attached",
+    threadId,
+    occurredAt: createdAt,
+    payload: { ...session, status: "ready", updatedAt: createdAt },
+  });
+  yield* store.apply({
+    id: EventId.make("event:background-updates:stopped"),
+    type: "provider-session.updated",
+    threadId,
+    occurredAt: restartedAt,
+    payload: { ...session, status: "stopped", updatedAt: restartedAt },
+  });
+  const stopped = yield* readActivity;
+  assert.deepEqual(stopped.providerSessions[0]?.updatedAt, restartedAt);
+  assert.deepEqual(stopped.updatedAt, createdAt);
 });
 
-it.effect("SQL projection keeps background thread updates out of updatedAt", () =>
-  backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
+it.effect(
+  "[control:sync-fix-52597-session] SQL projection keeps background thread updates out of updatedAt",
+  () => backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
 );
 
 const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {

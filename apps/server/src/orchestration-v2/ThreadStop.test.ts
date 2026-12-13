@@ -193,7 +193,7 @@ it.effect.each([
   ["question", "thread.stop"],
   ["restart", "thread.stop"],
 ] as const)(
-  "Stop clears an orphaned follow-up when its child is finished; its own Stop does unless a run is bound (%s via %s)",
+  "[control:sync-fix-52597-stop] Stop clears an orphaned follow-up when its child is finished; its own Stop does unless a run is bound (%s via %s)",
   ([childState, type]) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -444,6 +444,8 @@ it.effect.each([
         commandId: CommandId.make(`stop-orphan:${childState}`),
         threadId: parentThreadId,
       };
+      const parentBeforeStop = yield* orchestrator.getThreadProjection(parentThreadId);
+      yield* TestClock.adjust("1 day");
       yield* orchestrator.dispatch(
         type === "run.interrupt"
           ? { ...stop, type, runId: parent.runs.at(-1)!.id, holdQueue: true }
@@ -452,6 +454,13 @@ it.effect.each([
             : { ...stop, type },
       );
       const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      if (type === "subagent.stop") {
+        assert.deepEqual(after.thread.updatedAt, parentBeforeStop.thread.updatedAt);
+        assert.deepEqual(
+          (yield* orchestrator.getThreadShell(parentThreadId))?.updatedAt,
+          parentBeforeStop.thread.updatedAt,
+        );
+      }
       // The Lineage stop of one subagent leaves the parent's watches alone.
       assert.lengthOf(
         (after.thread.pullRequests ?? []).filter((link) => link.watch !== undefined),
@@ -515,6 +524,40 @@ it.effect.each([
             ["cancelled"],
           );
         }
+      }
+      if (type === "subagent.stop" && childState === "idle") {
+        yield* orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("settle-orphan-child"),
+          threadId: childThreadId,
+        });
+        const settledChild = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.isNotNull(settledChild.thread.settledAt);
+        const eventStore = yield* EventStore.EventStoreV2;
+        const afterSequence = yield* eventStore.latestSequence({ threadId: childThreadId });
+        yield* TestClock.adjust("1 day");
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop-orphan-child"),
+          threadId: childThreadId,
+        });
+        const written = yield* eventStore
+          .read({ threadId: childThreadId, afterSequence })
+          .pipe(Stream.runCollect);
+        assert.deepEqual(
+          written.map(({ event }) => [
+            event.type,
+            event.type === "turn-item.updated" ? event.payload.type : null,
+          ]),
+          [["turn-item.updated", "run_interrupt_request"]],
+        );
+        const stoppedChild = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.deepEqual(stoppedChild.thread.settledAt, settledChild.thread.settledAt);
+        assert.deepEqual(stoppedChild.thread.updatedAt, settledChild.thread.updatedAt);
+        assert.deepEqual(
+          (yield* orchestrator.getThreadShell(childThreadId))?.updatedAt,
+          settledChild.thread.updatedAt,
+        );
       }
     }).pipe(Effect.provide(layerTest)),
 );

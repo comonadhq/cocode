@@ -6102,6 +6102,18 @@
     {
       "path": "apps/server/src/serverRuntimeState.test.ts",
       "obligation": "SYNC-FIX-54027"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
+      "obligation": "SYNC-FIX-52597"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts",
+      "obligation": "SYNC-FIX-52597"
+    },
+    {
+      "path": "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
+      "obligation": "SYNC-FIX-52597"
     }
   ],
   "domain": {
@@ -6539,7 +6551,8 @@
         "SYNC-FIX-52014",
         "SYNC-FIX-52714",
         "SYNC-FIX-53373",
-        "SYNC-FIX-54027"
+        "SYNC-FIX-54027",
+        "SYNC-FIX-52597"
       ]
     }
   },
