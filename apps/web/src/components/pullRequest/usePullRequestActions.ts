@@ -384,7 +384,7 @@ export function usePullRequestHandoffs({
     kind: string,
     task: PullRequestThreadTask | null,
     mode: "worktree" | "local" = "worktree",
-  ) => {
+  ): Promise<"failed" | undefined> => {
     if (!detail || handoff !== null) return;
     setHandoff(kind);
     let cancelled = false;
@@ -415,7 +415,7 @@ export function usePullRequestHandoffs({
         title: "Could not open a thread for the checkout",
         description: "Try again from the project, or open a thread first.",
       });
-      return;
+      return "failed";
     }
     const prepared = await prepareDraftCheckout(
       opened.draftId,
@@ -440,7 +440,7 @@ export function usePullRequestHandoffs({
           isAtomCommandInterrupted(prepared) ? undefined : squashAtomCommandFailure(prepared),
         ),
       });
-      return;
+      return "failed";
     }
     if (task === null) {
       toastManager.update(

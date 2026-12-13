@@ -303,7 +303,6 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       setLaunch({ kind: "settled" });
     } else if (link.kind === "pull-request") {
       setState({ status: "pull-request-checkout", project });
-      setLaunch({ kind: "settled" });
     } else {
       setLaunch({ kind: "draft", project });
     }
@@ -380,7 +379,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     }
     case "pull-request-checkout":
       return link.kind === "pull-request" ? (
-        <PullRequestLinkCheckout link={link} project={state.project} />
+        <PullRequestLinkCheckout link={link} project={state.project} locationKey={locationKey} />
       ) : null;
   }
 }
@@ -389,7 +388,9 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
 function PullRequestLinkCheckout({
   link,
   project,
+  locationKey,
 }: {
+  readonly locationKey: string;
   readonly link: Extract<NewThreadLink, { kind: "pull-request" }>;
   readonly project: EnvironmentProject;
 }) {
@@ -417,12 +418,14 @@ function PullRequestLinkCheckout({
       <Button
         size="sm"
         disabled={handoff !== null}
-        onClick={() =>
-          void startHandoff(
+        onClick={async () => {
+          openedLinkKeys.add(locationKey);
+          const result = await startHandoff(
             "prompt-link",
             link.prompt === null ? null : { prompt: link.prompt.text },
-          )
-        }
+          );
+          if (result === "failed") openedLinkKeys.delete(locationKey);
+        }}
       >
         {handoff !== null ? "Checking out..." : "Check out"}
       </Button>

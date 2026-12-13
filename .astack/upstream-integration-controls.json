@@ -416,7 +416,8 @@
     "apps/web/src/keybindings.test.ts",
     "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
     "packages/client-runtime/src/pullRequestQuery.test.ts",
-    "packages/client-runtime/src/state/pullRequests.test.ts"
+    "packages/client-runtime/src/state/pullRequests.test.ts",
+    "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx"
   ],
   "links": [
     {
@@ -2580,6 +2581,10 @@
     {
       "criterion": "SYNC-FIX-53046",
       "controls": ["sync-fix-53046", "sync-fix-53046-list", "int-pull-request-rejected-overlay"]
+    },
+    {
+      "criterion": "SYNC-FIX-52924",
+      "controls": ["sync-fix-52924"]
     }
   ]
 }

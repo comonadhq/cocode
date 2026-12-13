@@ -1,6 +1,7 @@
 import { scopedProjectKey } from "@cocode/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@cocode/contracts";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -172,10 +173,12 @@ function CheckOutButton({
   number = 1,
   label = "Check out",
   prompt,
+  onResult,
 }: {
   number?: number;
   label?: string;
   prompt?: string;
+  onResult?: (result: "failed" | undefined) => void;
 }) {
   const { handoff, startHandoff } = usePullRequestHandoffs({
     environmentId: EnvironmentId.make("environment"),
@@ -189,7 +192,9 @@ function CheckOutButton({
     <button
       type="button"
       disabled={handoff !== null}
-      onClick={() => void startHandoff("checkout", prompt === undefined ? null : { prompt })}
+      onClick={() =>
+        void startHandoff("checkout", prompt === undefined ? null : { prompt }).then(onResult)
+      }
     >
       {label}
     </button>
@@ -256,3 +261,31 @@ it("moves the draft the user typed into during a checkout onto the checkout", as
   });
   expect(readPendingWorkspaceDefault(opened)).toBeNull();
 });
+
+it.each(["thread creation", "checkout preparation"])(
+  "[control:sync-fix-52924] reports a failure during %s so the prompt link can offer checkout again",
+  async (phase) => {
+    setup();
+    if (phase === "thread creation") {
+      state.newThread.mockRejectedValueOnce(new Error("no thread"));
+    } else {
+      state.newThread.mockResolvedValueOnce({
+        draftId: DraftId.make("failed-checkout"),
+        threadId: ThreadId.make("failed-checkout"),
+      });
+      state.prepareThread.mockResolvedValueOnce({
+        _tag: "Failure",
+        cause: Cause.fail(new Error("no checkout")),
+      });
+    }
+    const onResult = vi.fn();
+    await using screen = await render(
+      <ToastProvider>
+        <CheckOutButton onResult={onResult} />
+      </ToastProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Check out" }));
+    await vi.waitFor(() => expect(onResult.mock.calls).toEqual([["failed"]]));
+  },
+);

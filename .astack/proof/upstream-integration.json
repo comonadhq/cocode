@@ -6186,6 +6186,18 @@
     {
       "path": "packages/client-runtime/src/pullRequestQuery.ts",
       "obligation": "SYNC-FIX-50769"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/NewThreadLinkView.tsx",
+      "obligation": "SYNC-FIX-52924"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx",
+      "obligation": "SYNC-FIX-52924"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestActions.ts",
+      "obligation": "SYNC-FIX-52924"
     }
   ],
   "domain": {
@@ -6647,7 +6659,8 @@
         "SYNC-FIX-50453",
         "SYNC-FIX-50623",
         "SYNC-FIX-50769",
-        "SYNC-FIX-53046"
+        "SYNC-FIX-53046",
+        "SYNC-FIX-52924"
       ]
     }
   },
