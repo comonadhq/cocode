@@ -1447,3 +1447,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-OVERLAY-49673] Start the native sidebar closed after rotation.
 
 [criterion:SYNC-FIX-50433] Keep whole graphemes in issue filters.
+
+[criterion:SYNC-FIX-50567] Refresh issue lists after posting a comment.

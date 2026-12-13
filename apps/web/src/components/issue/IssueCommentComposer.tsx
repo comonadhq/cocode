@@ -9,7 +9,7 @@ import {
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
 import { cn } from "~/lib/utils";
-import { issueEnvironment } from "~/state/issues";
+import { issueEnvironment, refreshIssueLists } from "~/state/issues";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { ComposerSurface } from "../chat/ComposerSurface";
@@ -76,6 +76,7 @@ export function IssueCommentComposer({
       });
       return;
     }
+    refreshIssueLists(environmentId);
     setBody("");
   };
   const submitAfterDictation = () => speech.submitAfterDictation((text) => void submit(text));
