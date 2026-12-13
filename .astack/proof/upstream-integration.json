@@ -9186,6 +9186,10 @@
     {
       "path": "apps/web/src/components/QuitHoldOverlay.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx",
+      "obligation": "SYNC-FIX-51336"
     }
   ],
   "domain": {
@@ -10242,7 +10246,8 @@
         "SYNC-FIX-52005",
         "SYNC-FIX-52920",
         "SYNC-FIX-53376-REVIEW",
-        "SYNC-FIX-53376-FETCH"
+        "SYNC-FIX-53376-FETCH",
+        "SYNC-FIX-51336"
       ]
     }
   },

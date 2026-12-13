@@ -720,7 +720,8 @@
     "apps/web/src/viteDevTransform.test.ts",
     "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
     "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
-    "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx"
+    "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx",
+    "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx"
   ],
   "links": [
     {
@@ -5507,6 +5508,10 @@
     {
       "criterion": "SYNC-FIX-53376-FETCH",
       "controls": ["sync-fix-53376-fetch"]
+    },
+    {
+      "criterion": "SYNC-FIX-51336",
+      "controls": ["sync-fix-51336"]
     }
   ]
 }

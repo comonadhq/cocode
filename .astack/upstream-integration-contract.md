@@ -2021,3 +2021,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53376-REVIEW] Use consistent Git settings for every review diff.
 
 [criterion:SYNC-FIX-53376-FETCH] Leave repository hooks off during background fetches.
+
+[criterion:SYNC-FIX-51336] Realign the browser surface when the sheet stops moving.

@@ -37,6 +37,24 @@ it("presents a webview in the right panel sheet above the sheet, and its overlay
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it("[control:sync-fix-51336] repositions a sheet browser after a slide with no resize", async () => {
+  await using screen = await render(
+    <div data-slot="sheet-viewport">
+      <div data-testid="slide">
+        <BrowserSurfaceSlot tabId="sliding" visible className="h-40 w-40" />
+      </div>
+    </div>,
+  );
+  const slide = screen.getByTestId("slide").element();
+  if (!(slide instanceof HTMLElement)) throw new Error("Missing sheet");
+  const position = () => useBrowserSurfaceStore.getState().byTabId["sliding"]?.rect?.x;
+  const initial = position();
+  if (initial === undefined) throw new Error("Missing surface");
+  slide.style.transform = "translateX(45px)";
+  expect(position()).toBe(initial);
+  slide.dispatchEvent(new Event("transitionend", { bubbles: true }));
+  expect(position()).toBe(initial + 45);
+});
 it("keeps overlays in place for an inline slot", async () => {
   await using _screen = await render(
     <div data-testid="panel">
