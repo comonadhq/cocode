@@ -1097,3 +1097,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53852] Close raw anchors at Markdown links and footnote references.
 
 [criterion:SYNC-FIX-52819] Follow heading links to unmounted Markdown rows.
+
+[criterion:SYNC-FIX-52927] Number repeated headings across virtual rows.

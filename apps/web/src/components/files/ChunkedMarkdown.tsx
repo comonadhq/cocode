@@ -4,7 +4,11 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { Nodes } from "hast";
 import { useRef, type MouseEvent as ReactMouseEvent } from "react";
 
-import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments";
+import {
+  githubHeadingSlug,
+  normalizeMarkdownFragmentId,
+} from "~/components/chat/markdownFragments";
+import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
 import { type MarkdownExtensions, wordsHast } from "~/markdown/wordsHast";
@@ -211,12 +215,29 @@ function createRowText(
   };
 }
 
-function collectFragmentIds(node: Nodes, ids = new Set<string>()): Set<string> {
-  if (node.type !== "element" && node.type !== "root") return ids;
-  const id = node.type === "element" ? node.properties.id : undefined;
-  if (typeof id === "string") ids.add(normalizeMarkdownFragmentId(id));
-  for (const child of node.children) collectFragmentIds(child, ids);
-  return ids;
+interface PieceFragment {
+  readonly id: string;
+  readonly slug: string | null;
+}
+
+const HEADING_TAG = /^h[1-6]$/;
+
+function collectFragments(node: Nodes, fragments: PieceFragment[] = []): PieceFragment[] {
+  if (node.type !== "element" && node.type !== "root") return fragments;
+  const rawId = node.type === "element" ? node.properties.id : undefined;
+  if (typeof rawId === "string") {
+    const id = normalizeMarkdownFragmentId(rawId);
+    const slug =
+      node.type === "element" && HEADING_TAG.test(node.tagName)
+        ? githubHeadingSlug(hastPlainTextDeep(node))
+        : "";
+    const derived =
+      slug !== "" &&
+      (id === slug || (id.startsWith(`${slug}-`) && /^\d+$/.test(id.slice(slug.length + 1))));
+    fragments.push({ id, slug: derived ? slug : null });
+  }
+  for (const child of node.children) collectFragments(child, fragments);
+  return fragments;
 }
 
 function createPieceFragments(
@@ -224,12 +245,12 @@ function createPieceFragments(
   footnotes: MarkdownFootnotes | undefined,
   math: boolean,
 ) {
-  const fragmentsByPiece = new Map<number, Set<string>>();
+  const fragmentsByPiece = new Map<number, readonly PieceFragment[]>();
   return (item: Extract<ChunkItem, { kind: "chunk" }>) => {
     const cached = fragmentsByPiece.get(item.index);
     if (cached) return cached;
     const { prepared, extensions } = prepareChunk(item, definitions, footnotes);
-    const fragments = collectFragmentIds(
+    const fragments = collectFragments(
       wordsHast(maskMarkdownFrontmatter(prepared.text), {
         math,
         breaks: false,
@@ -305,6 +326,35 @@ export function ChunkedMarkdown(props: {
 
   const pieceFragments = createPieceFragments(props.definitions, props.footnotes, math);
 
+  const findDocumentFragment = (normalizedId: string) => {
+    const taken = new Set<string>();
+    const nextSuffix = new Map<string, number>();
+    for (const item of items) {
+      if (item.kind !== "chunk" || item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS) {
+        continue;
+      }
+      const fragments = pieceFragments(item);
+      for (const fragment of fragments) {
+        if (fragment.slug === null) taken.add(fragment.id);
+      }
+      for (const fragment of fragments) {
+        let id = fragment.id;
+        if (fragment.slug !== null) {
+          let count = nextSuffix.get(fragment.slug) ?? 0;
+          id = fragment.slug;
+          while (taken.has(id)) {
+            count += 1;
+            id = `${fragment.slug}-${count}`;
+          }
+          nextSuffix.set(fragment.slug, count);
+          taken.add(id);
+        }
+        if (id === normalizedId) return { index: item.index, id: fragment.id };
+      }
+    }
+    return null;
+  };
+
   const handleFragmentClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (
       event.defaultPrevented ||
@@ -335,40 +385,50 @@ export function ChunkedMarkdown(props: {
     const local =
       (piece && findScopedFragmentTarget(piece, normalizedId)) ??
       findScopedFragmentTarget(container, normalizedId);
-    if (local) {
+    if (local && !HEADING_TAG.test(local.tagName.toLowerCase())) {
       event.preventDefault();
       event.stopPropagation();
       local.scrollIntoView({ block: "start" });
       return;
     }
 
-    let targetIndex: number | null = null;
+    let destination: { readonly index: number; readonly id: string } | null = null;
     if (isFootnoteTarget) {
-      targetIndex = footnotesItemIndex;
+      if (footnotesItemIndex !== null)
+        destination = { index: footnotesItemIndex, id: normalizedId };
     } else if (props.footnotes && refMatch) {
       const fnNumber = Number(refMatch[1]);
       const occurrence = refMatch[2] ? Number(refMatch[2]) : 1;
-      targetIndex = findFootnoteRefChunkIndex(props.footnotes, fnNumber, occurrence);
+      const index = findFootnoteRefChunkIndex(props.footnotes, fnNumber, occurrence);
+      if (index !== null) destination = { index, id: normalizedId };
     } else {
-      const index = items.findIndex((item) => {
-        if (item.kind !== "chunk" || item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)
-          return false;
-        return pieceFragments(item).has(normalizedId);
-      });
-      targetIndex = index === -1 ? null : index;
+      destination = findDocumentFragment(normalizedId);
     }
-    if (targetIndex === null || !listRef.current) return;
+    if (destination === null) {
+      if (!local) return;
+      event.preventDefault();
+      event.stopPropagation();
+      local.scrollIntoView({ block: "start" });
+      return;
+    }
 
     event.preventDefault();
     event.stopPropagation();
+    const { index, id } = destination;
+    const findMounted = () => {
+      const row = containerRef.current?.querySelector<HTMLElement>(
+        `[data-markdown-find-row="${index}"]`,
+      );
+      return row ? findScopedFragmentTarget(row, id) : null;
+    };
+    const mounted = findMounted();
+    if (mounted) {
+      mounted.scrollIntoView({ block: "start" });
+      return;
+    }
     void listRef.current
-      .scrollToIndex({ index: targetIndex, viewPosition: 0, animated: false })
-      .then(() => {
-        const mounted = containerRef.current
-          ? findScopedFragmentTarget(containerRef.current, normalizedId)
-          : null;
-        mounted?.scrollIntoView({ block: "start" });
-      });
+      ?.scrollToIndex({ index, viewPosition: 0, animated: false })
+      .then(() => findMounted()?.scrollIntoView({ block: "start" }));
   };
 
   // Rows re-render only when this changes; a new workspace revision re-mints their images.

@@ -982,16 +982,13 @@ describe("table preview select all", () => {
 });
 
 describe("rendered Markdown fragment links", () => {
+  const sections = Array.from(
+    { length: 40 },
+    (_, index) => `## Part ${index}\n\n${"Words. ".repeat(80)}`,
+  );
   it("[control:sync-fix-52819] scrolls to a heading in a piece the list has not mounted yet", async () => {
     using _settings = setup();
-    const style = document.createElement("style");
-    style.textContent = appCss;
-    document.head.append(style);
-    using _style = { [Symbol.dispose]: () => style.remove() };
-    const sections = Array.from(
-      { length: 40 },
-      (_, index) => `## Part ${index}\n\n${"Words. ".repeat(80)}`,
-    );
+    using _style = withAppCss();
     const contents = `[Jump](#bottom-section)\n\n${sections.join("\n\n")}\n\n## Bottom Section\n`;
     await using screen = await render(
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
@@ -1003,6 +1000,20 @@ describe("rendered Markdown fragment links", () => {
     expect(document.getElementById("user-content-bottom-section")).toBeNull();
     await userEvent.click(link);
     await expect.element(screen.getByRole("heading", { name: "Bottom Section" })).toBeInViewport();
+  });
+
+  it("[control:sync-fix-52927] resolves a repeated heading across distant pieces in both directions", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = `## Setup\n\n[Second](#setup-1)\n\n${sections.join("\n\n")}\n\n## Setup\n\n[First](#setup)\n`;
+    await using screen = await render(sized(markdownPreview(false, contents, "repeated.md")));
+    const second = screen.getByRole("link", { name: "Second" });
+    const first = screen.getByRole("link", { name: "First" });
+    await expect.element(second).toBeInViewport();
+    await userEvent.click(second);
+    await expect.element(first).toBeInViewport();
+    await userEvent.click(first);
+    await expect.element(second).toBeInViewport();
   });
 });
 
