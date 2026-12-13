@@ -542,6 +542,29 @@ describe("composerDraftStore context persistence", () => {
     }
   });
 
+  it("[control:sync-blocked-drafts] retains drafts in memory when access to local storage is denied", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("localStorage", undefined);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("Storage disabled");
+      },
+    });
+    vi.resetModules();
+    try {
+      const { useComposerDraftStore: drafts } = await import("./composerDraftStore");
+      const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("blocked"));
+      drafts.getState().setPrompt(ref, "unsent");
+      window.dispatchEvent(new Event("beforeunload"));
+      await drafts.persist.rehydrate();
+      expect(drafts.getState().getComposerDraft(ref)?.prompt).toBe("unsent");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("keeps a draft another tab saved after this tab loaded", async () => {
     const sharedStorage = createMemoryStorage();
     vi.stubGlobal("localStorage", sharedStorage);

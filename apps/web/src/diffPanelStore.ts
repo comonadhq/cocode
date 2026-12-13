@@ -14,7 +14,7 @@ import {
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { resolveStorage } from "./lib/storage";
+import { createBrowserStorage } from "./lib/storage";
 
 export interface ToolCallDiffTarget {
   readonly threadId: ThreadId;
@@ -222,9 +222,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
     {
       name: "cocode:diff-panel-state:v1",
       version: 2,
-      storage: createJSONStorage(() =>
-        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
-      ),
+      storage: createJSONStorage(createBrowserStorage),
       partialize: (state) => ({
         byThreadKey: state.byThreadKey,
         defaultScope: state.defaultScope,

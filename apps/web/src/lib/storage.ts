@@ -38,7 +38,19 @@ function isStateStorage(
   );
 }
 
-export function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
+export function browserStorage(): StateStorage {
+  try {
+    return globalThis.window?.localStorage ?? globalThis.localStorage ?? createMemoryStorage();
+  } catch {
+    return createMemoryStorage();
+  }
+}
+
+export function createBrowserStorage(): StateStorage {
+  return resolveStorage(browserStorage());
+}
+
+function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
   if (!isStateStorage(storage)) return createMemoryStorage();
   const pending = new Map<string, string | null>();
   return {

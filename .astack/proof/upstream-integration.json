@@ -5278,6 +5278,22 @@
     {
       "path": "apps/web/src/components/chat/MarkdownCodeBlock.tsx",
       "obligation": "SYNC-FIX-52890"
+    },
+    {
+      "path": "apps/web/src/closedViewStore.test.ts",
+      "obligation": "SYNC-BLOCKED-STORES"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestReviewStore.ts",
+      "obligation": "SYNC-BLOCKED-STORES"
+    },
+    {
+      "path": "apps/web/src/terminalUiStateStore.ts",
+      "obligation": "SYNC-BLOCKED-STORES"
+    },
+    {
+      "path": "apps/web/src/worktreeRepositoryChoiceStore.ts",
+      "obligation": "SYNC-BLOCKED-STORES"
     }
   ],
   "domain": {
@@ -5563,7 +5579,8 @@
         "SYNC-FIX-51972",
         "SYNC-FIX-48552",
         "SYNC-FIX-49818",
-        "SYNC-FIX-52890"
+        "SYNC-FIX-52890",
+        "SYNC-BLOCKED-STORES"
       ]
     }
   },

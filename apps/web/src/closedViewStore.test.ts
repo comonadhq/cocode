@@ -5,7 +5,7 @@ import {
   type PreviewSessionSnapshot,
   ThreadId,
 } from "@cocode/contracts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
 
@@ -28,6 +28,27 @@ const snapshot: PreviewSessionSnapshot = {
 };
 
 describe("closedViewStore", () => {
+  it("[control:sync-blocked-views] restores only public views when browser storage is inaccessible", async () => {
+    const blocked = new EventTarget();
+    Object.defineProperty(blocked, "localStorage", {
+      get() {
+        throw new Error("Storage disabled");
+      },
+    });
+    vi.stubGlobal("window", blocked);
+    vi.resetModules();
+    try {
+      const { useClosedViewStore: views } = await import("./closedViewStore");
+      const id = views.getState().remember(diff(refA));
+      views.getState().remember({ kind: "browser", threadRef: refA, snapshot });
+      await views.persist.rehydrate();
+      expect(views.getState().entries).toEqual([{ ...diff(refA), id }]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("keeps private tabs available in memory without saving their metadata", async () => {
     const store = useClosedViewStore.getState();
     const publicId = store.remember(diff(refA));
