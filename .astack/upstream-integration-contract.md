@@ -1963,3 +1963,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52281] Recognize Cursor commit links in new thread prompts.
 
 [criterion:SYNC-FIX-52348] Resolve relative Zig paths before entering the Ghostty checkout.
+
+[criterion:SYNC-FIX-52349] Reuse linked Ghostty checkouts for terminal builds.

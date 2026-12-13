@@ -70,3 +70,7 @@ esac
 it("[control:sync-fix-52348] runs a relative Zig executable from both build directories", () => {
   expect(rebuild({ linked: false, relative: true })).toEqual(["terminal\n", "helper\n"]);
 });
+
+it("[control:sync-fix-52349] reuses a linked Ghostty checkout without cloning", () => {
+  expect(rebuild({ linked: true, relative: false })).toEqual(["terminal\n", "helper\n"]);
+});
