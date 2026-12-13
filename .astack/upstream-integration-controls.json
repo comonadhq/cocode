@@ -778,7 +778,13 @@
     "apps/server/src/usage/UsageService.test.ts",
     "apps/mobile/src/widgets/useSubscriptionUsage.test.ts",
     "packages/client-runtime/src/state/runtime.test.ts",
-    "apps/web/src/observability/browserTraceExporter.test.ts"
+    "apps/web/src/observability/browserTraceExporter.test.ts",
+    "packages/source-control-tanstack-source/src/server/tanStackSourceMediaFetch.test.ts",
+    "packages/source-control-github/src/server/gitHubMediaFetch.test.ts",
+    "apps/server/src/httpCompression.test.ts",
+    "apps/server/src/peer/PeerThreadRelay.test.ts",
+    "apps/server/src/guest/http.test.ts",
+    "apps/server/src/guest/GuestShareService.test.ts"
   ],
   "links": [
     {
@@ -5918,6 +5924,24 @@
     {
       "criterion": "SYNC-FIX-50503",
       "controls": ["sync-fix-50503-client", "sync-fix-50503-cors", "sync-fix-50503"]
+    },
+    {
+      "criterion": "SYNC-FIX-48474",
+      "controls": [
+        "sync-fix-48474-23",
+        "sync-fix-48474-21",
+        "sync-fix-48474-cors",
+        "sync-fix-48474-preview",
+        "sync-fix-48474-compression",
+        "sync-fix-48474",
+        "sync-fix-48474-shell",
+        "sync-fix-48474-peer",
+        "sync-fix-48474-guest",
+        "quality-guest-document",
+        "sync-fix-48474-2",
+        "sync-fix-48474-media",
+        "sync-fix-48474-bytes"
+      ]
     }
   ]
 }

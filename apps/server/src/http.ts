@@ -1,3 +1,5 @@
+import type { CompressionAlgorithm } from "effect/http/HttpPlatform";
+import { conditionalBytes, matchesIfNoneMatch } from "./httpConditional.ts";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Mime from "effect/http/Mime";
 import {
@@ -11,6 +13,7 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  MCP_APP_MAX_HTML_BYTES,
 } from "@cocode/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
@@ -71,6 +74,7 @@ import {
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import {
   browserApiCorsAllowedHeaders,
+  browserApiCorsExposedHeaders,
   browserApiCorsAllowedMethods,
   DESKTOP_RENDERER_ORIGINS,
   isMcpHttpPath,
@@ -194,6 +198,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   rangeHeader?: string,
   ifRangeHeader?: string,
   method: "GET" | "HEAD" = "GET",
+  ifNoneMatch?: string,
 ) {
   const headers = assetResponseHeaders(asset.path, asset);
   if (asset.renderIntent === "file-preview") {
@@ -234,10 +239,12 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
       body.set(script, bytes.byteLength);
-      headers["Content-Length"] = String(body.byteLength);
-      return method === "HEAD"
-        ? HttpServerResponse.empty({ status: 200, headers })
-        : HttpServerResponse.uint8Array(body, { headers });
+      return yield* conditionalBytes(body, {
+        headers,
+        head: method === "HEAD",
+        ifNoneMatch,
+        prefix: "fp",
+      });
     }
   }
   if (
@@ -260,6 +267,43 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   if (isMedia) {
     // Without file identity, validators cannot guarantee byte equality; attachments must also expire with their URL.
     headers["Cache-Control"] = "private, no-store";
+  }
+  if (
+    asset.renderIntent === "file-preview" &&
+    !asset.file &&
+    !asset.download &&
+    !/^(?:audio|video)\//i.test(headers["Content-Type"] ?? "") &&
+    headers["Content-Type"] !== "text/html; charset=utf-8" &&
+    (!rangeHeader || ifNoneMatch !== undefined)
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(asset.path);
+    const bytes =
+      info.size > BigInt(MCP_APP_MAX_HTML_BYTES) ? null : yield* readMcpAppHtml(asset.path);
+    if (bytes !== null) {
+      const hashed = yield* conditionalBytes(bytes, {
+        headers: { ...headers, "accept-ranges": "bytes" },
+        prefix: "fp",
+        head: method === "HEAD",
+        ifNoneMatch,
+      });
+      if (hashed.status === 304 || !rangeHeader || method === "HEAD" || ifRangeHeader !== undefined)
+        return hashed;
+      const range = assetByteRange(rangeHeader, BigInt(bytes.byteLength));
+      if (range === null) return hashed;
+      if (range._tag === "Unsatisfiable")
+        return HttpServerResponse.empty({
+          status: 416,
+          headers: { ...headers, "content-range": `bytes */${bytes.byteLength}` },
+        });
+      return HttpServerResponse.uint8Array(
+        bytes.subarray(Number(range.offset), Number(range.offset + range.bytesToRead)),
+        {
+          status: 206,
+          headers: { ...headers, "content-range": range.contentRange, "accept-ranges": "bytes" },
+        },
+      );
+    }
   }
   let status = 200;
   let offset = 0n;
@@ -313,9 +357,34 @@ export const layerApiBodyLimit = HttpRouter.middleware(
   Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(API_MAX_BODY_BYTES)),
 ).layer;
 
-export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
-  global: true,
+const preferredEncodings: ReadonlyArray<CompressionAlgorithm> = ["br", "zstd", "gzip", "deflate"];
+const compressionOptions = { minSize: 512, levels: { zstd: 5, br: 5, gzip: 6 } };
+const defaultCompression = HttpMiddleware.compression({
+  ...compressionOptions,
+  algorithms: preferredEncodings,
 });
+function compressionFor(accept: string | undefined) {
+  if (!accept?.includes(";")) return defaultCompression;
+  const quality = new Map<string, number>();
+  for (const value of accept.toLowerCase().split(",")) {
+    const [name, weight] = value.split(";");
+    if (name === undefined) continue;
+    quality.set(name.trim(), weight === undefined ? 1 : Number(weight.trim().replace(/^q=/, "")));
+  }
+  const score = (name: string) => quality.get(name) ?? quality.get("*") ?? 0;
+  const minimum = quality.get("identity") ?? 0;
+  const algorithms = preferredEncodings
+    .filter((name) => score(name) >= minimum)
+    .sort((left, right) => score(right) - score(left));
+  return HttpMiddleware.compression({ ...compressionOptions, algorithms });
+}
+export const layerHttpCompression = HttpRouter.middleware(
+  (app) =>
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      compressionFor(request.headers["accept-encoding"])(app),
+    ),
+  { global: true },
+);
 
 function withVaryOrigin(
   response: HttpServerResponse.HttpServerResponse,
@@ -343,6 +412,7 @@ export const layerBrowserApiCors = Layer.unwrap(
     const wildcardCors = HttpMiddleware.cors({
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
+      exposedHeaders: browserApiCorsExposedHeaders,
       maxAge: 600,
     });
     const devCors = devOrigin
@@ -351,6 +421,7 @@ export const layerBrowserApiCors = Layer.unwrap(
           credentials: true,
           allowedMethods: browserApiCorsAllowedMethods,
           allowedHeaders: browserApiCorsAllowedHeaders,
+          exposedHeaders: browserApiCorsExposedHeaders,
           maxAge: 600,
         })
       : undefined;
@@ -553,9 +624,15 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
     if (asset.kind === "bytes") {
-      return HttpServerResponse.uint8Array(asset.bytes, {
-        contentType: asset.mimeType,
-        headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
+      return yield* conditionalBytes(asset.bytes, {
+        head: request.method === "HEAD",
+        ifNoneMatch: request.headers["if-none-match"],
+        prefix: "b",
+        headers: {
+          "content-type": asset.mimeType,
+          "cache-control": "private, no-cache",
+          "x-content-type-options": "nosniff",
+        },
       });
     }
     if (asset.kind === "source-control-media") {
@@ -581,6 +658,7 @@ export const layerAssetRoute = HttpRouter.add(
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",
+      request.headers["if-none-match"],
     ).pipe(
       Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
     );
@@ -824,13 +902,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const ifModifiedSince = request.headers["if-modified-since"];
     const unchanged =
       ifNoneMatch !== undefined
-        ? ifNoneMatch.split(",").some((value) => {
-            const candidate = value.trim();
-            return (
-              candidate === "*" ||
-              (etag !== undefined && candidate.replace(/^W\//i, "") === etag.slice(2))
-            );
-          })
+        ? matchesIfNoneMatch(ifNoneMatch, etag)
         : ifModifiedSince !== undefined &&
           lastModified !== undefined &&
           Date.parse(lastModified) <= Date.parse(ifModifiedSince);

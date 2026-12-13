@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { boundedSnapshotProjection } from "@cocode/shared/orchestrationV2BoundedSnapshot";
 import {
   CheckpointId,
@@ -1238,5 +1239,117 @@ it.effect(
       expect("resultOmitted" in (subagentDetail.item ?? {})).toBe(false);
       expect(checkpointDetail.item).toMatchObject({ files: checkpointFiles });
       expect("filesOmitted" in (checkpointDetail.item ?? {})).toBe(false);
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-48474] returns weak ETag and 304 Not Modified for unchanged bounded thread snapshots",
+  () =>
+    Effect.gen(function* () {
+      let allowed = true;
+      const { eventSink, handler } = yield* serveOrchestrationHttp(() => allowed);
+      yield* eventSink.write({
+        events: items.slice(0, 3).map((item) => ({
+          id: EventId.make(`bounded-create-${item.id}`),
+          type: "turn-item.updated" satisfies "turn-item.updated",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: item,
+        })),
+      });
+
+      const readBounded = (query: string, headers?: Record<string, string>) =>
+        Effect.promise(() =>
+          handler(
+            new Request(`http://localhost/api/orchestration/threads/${thread.id}/bounded${query}`, {
+              headers: {
+                [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+                ...headers,
+              },
+            }),
+          ),
+        );
+
+      const query = "?compactTurnItems=1&dedupeBodies=1&compactIds=1";
+      const initial = yield* readBounded(query);
+      expect(initial.status).toBe(200);
+      expect(initial.headers.get("content-type")).toBe("application/json");
+      expect(initial.headers.get("cache-control")).toBe("private, no-cache");
+      const etag = initial.headers.get("etag");
+      expect(etag).toMatch(/^W\/"tbs-[0-9a-f]{32}"$/);
+      if (!etag) throw new Error("Missing ETag");
+      const initialRaw = yield* Effect.promise(() => initial.json());
+      expect(initialRaw).toHaveProperty("ids");
+      const initialBody = yield* decodeBoundedSnapshot(initialRaw);
+      expect(initialBody.turnItemsOmitLocalVisible).toBe(true);
+      expect(initialBody.projection.visibleTurnItems).toHaveLength(3);
+
+      for (const ifNoneMatch of [etag, etag.replace(/^W\//, ""), `"other", ${etag}`, "*"]) {
+        const unchanged = yield* readBounded(query, { "if-none-match": ifNoneMatch });
+        expect(unchanged.status).toBe(304);
+        expect(unchanged.headers.get("etag")).toBe(etag);
+        expect(unchanged.headers.get("cache-control")).toBe("private, no-cache");
+        expect(unchanged.headers.get("vary")).toBe("Accept-Encoding");
+        expect(yield* Effect.promise(() => unchanged.text())).toBe("");
+      }
+
+      const differentFlags = yield* readBounded("?compactTurnItems=1", { "if-none-match": etag });
+      expect(differentFlags.status).toBe(200);
+      expect(differentFlags.headers.get("etag")).not.toBe(etag);
+
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("bounded-create-next"),
+            type: "turn-item.updated" satisfies "turn-item.updated",
+            threadId: thread.id,
+            occurredAt: now,
+            payload: requirePresent(items[3]),
+          },
+        ],
+      });
+      const updated = yield* readBounded(query, { "if-none-match": etag });
+      expect(updated.status).toBe(200);
+      expect(updated.headers.get("etag")).not.toBe(etag);
+      const updatedBody = yield* decodeBoundedSnapshot(yield* Effect.promise(() => updated.json()));
+      expect(updatedBody.snapshotSequence).toBeGreaterThan(initialBody.snapshotSequence);
+
+      allowed = false;
+      const forbidden = yield* readBounded(query, {
+        "if-none-match": updated.headers.get("etag") ?? etag,
+      });
+      expect(forbidden.status).toBe(403);
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-48474-shell] checks the shell scope before reusing bytes for an identical request",
+  () =>
+    Effect.gen(function* () {
+      let allowed = true;
+      const { handler } = yield* serveOrchestrationHttp(() => allowed);
+      const get = (etag?: string) =>
+        Effect.promise(() =>
+          handler(
+            new Request("https://local.test/api/orchestration/shell?compactShell=1&compactIds=1", {
+              headers: {
+                [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+                ...(etag ? { "if-none-match": etag } : {}),
+              },
+            }),
+          ),
+        );
+      const first = yield* get();
+      expect(first.status).toBe(200);
+      const body = yield* Effect.promise(() => first.text());
+      expect(body.length).toBeGreaterThan(0);
+      const etag = requirePresent(first.headers.get("etag"));
+      const cached = yield* get(etag);
+      expect(cached.status).toBe(304);
+      expect(cached.headers.get("cache-control")).toBe("private, no-cache");
+      expect(cached.headers.get("vary")).toBe("Accept-Encoding");
+      expect(yield* Effect.promise(() => cached.text())).toBe("");
+      allowed = false;
+      expect((yield* get(etag)).status).toBe(403);
     }),
 );

@@ -1,9 +1,15 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { conditionalBytes } from "../httpConditional.ts";
 import {
   AuthOrchestrationReadScope,
+  OrchestrationV2ShellHttpSnapshot,
+  OrchestrationV2ThreadBoundedSnapshot,
   EnvironmentHttpApi,
   type OrchestrationProjectShell,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
+import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -42,6 +48,12 @@ import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
 import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
 
+const encodeBounded = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
+);
+const encodeShell = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot)),
+);
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
 const isThreadTranscriptTooLargeError = Schema.is(
@@ -61,6 +73,22 @@ export const layer = HttpApiBuilder.group(
   "orchestration",
   Effect.fnUntraced(function* (handlers) {
     const sql = yield* SqlClient.SqlClient;
+    const digest = yield* Digest.Digest;
+    const snapshotResponse =
+      (prefix: string, ifNoneMatch: string | undefined) =>
+      (encoded: Effect.Effect<string, Schema.SchemaError>) =>
+        encoded.pipe(
+          Effect.flatMap((json) =>
+            conditionalBytes(new TextEncoder().encode(json), {
+              prefix,
+              ifNoneMatch,
+              headers: { "content-type": "application/json", "cache-control": "private, no-cache" },
+            }),
+          ),
+          Effect.provideService(Digest.Digest, digest),
+          Effect.catch((cause) => Effect.die(new HttpApiSchemaError({ kind: "Body", cause }))),
+        );
+
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
@@ -202,10 +230,14 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* answerShellSnapshot(args.query).pipe(
+          const snapshot = yield* answerShellSnapshot(args.query).pipe(
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
             ),
+          );
+          if ("resumable" in snapshot) return snapshot;
+          return yield* encodeShell(snapshot).pipe(
+            snapshotResponse("shell", args.request.headers["if-none-match"]),
           );
         }),
       )
@@ -275,7 +307,7 @@ export const layer = HttpApiBuilder.group(
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
           });
-          return {
+          return yield* encodeBounded({
             snapshotSequence: snapshot.snapshotSequence,
             ...boundedSnapshotResponseFields({
               bounded,
@@ -284,7 +316,7 @@ export const layer = HttpApiBuilder.group(
               compactIds: args.query.compactIds === "1",
               compactItemBodies: args.query.compactItemBodies === "1",
             }),
-          };
+          }).pipe(snapshotResponse("tbs", args.request.headers["if-none-match"]));
         }),
       )
       .handle(
@@ -333,4 +365,4 @@ export const layer = HttpApiBuilder.group(
         }),
       );
   }),
-);
+).pipe(Layer.provide(NodeCrypto.layerDigest));

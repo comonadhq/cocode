@@ -24,7 +24,8 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClientRequest, HttpClientResponse, HttpServerResponse } from "effect/http";
+import * as Clock from "effect/Clock";
+import { HttpRouter, HttpClientRequest, HttpClientResponse, HttpServerResponse } from "effect/http";
 import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./AssetSigner.ts";
@@ -35,7 +36,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { assetFileResponse } from "../http.ts";
+import { layerAssetRoute, assetFileResponse } from "../http.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
@@ -1530,73 +1531,105 @@ describe("AssetAccess", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("serves a host's credentialed media through that host's driver", () => {
-    const fetched: Array<{
-      url: string;
-      headers: Readonly<Record<string, string>>;
-      repository?: string;
-    }> = [];
-    const url = "https://github.com/owner/repo/blob/main/docs/shot.png";
-    const media = sourceControlDefinitions.mediaUrl(url)!;
-    const layerDrivers = Layer.succeed(
-      BuiltInDrivers.SourceControlDrivers,
-      BuiltInDrivers.fromInstances([
-        fakeSourceControlDriverInstance(media.definition.kind, {
-          pullRequests: null,
-          fetchMedia: (request) =>
-            Effect.sync(() => {
-              fetched.push(request);
-              return HttpClientResponse.fromWeb(
-                HttpClientRequest.get(request.url),
-                new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
-              );
-            }),
-        }),
-      ]),
-    );
-    const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-      resolve: () =>
-        Effect.succeed({
-          canonicalKey: "github.com/owner/repo",
-          locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
-          provider: media.definition.kind,
-          owner: "owner",
-          name: "repo",
-        }),
-    });
-    return Effect.gen(function* () {
-      // Every client and server release spells the resource this way on the wire.
-      const { resource } = yield* decodeAssetCreateUrlInput({
-        resource: { _tag: "github-media", cwd: "/repo", url },
+  it.effect(
+    "[control:sync-fix-48474-media] serves a host's credentialed media through that host's driver",
+    () => {
+      const fetched: Array<{
+        url: string;
+        headers: Readonly<Record<string, string>>;
+        repository?: string;
+      }> = [];
+      const url = "https://github.com/owner/repo/blob/main/docs/shot.png";
+      const media = requirePresent(sourceControlDefinitions.mediaUrl(url));
+      const layerDrivers = Layer.succeed(
+        BuiltInDrivers.SourceControlDrivers,
+        BuiltInDrivers.fromInstances([
+          fakeSourceControlDriverInstance(media.definition.kind, {
+            pullRequests: null,
+            fetchMedia: (request) =>
+              Effect.sync(() => {
+                fetched.push(request);
+                if (request.headers["if-none-match"] !== undefined)
+                  return HttpClientResponse.fromWeb(
+                    HttpClientRequest.get(request.url),
+                    new Response(null, {
+                      status: 304,
+                      headers: {
+                        etag: '"image"',
+                        "content-length": "5",
+                        "content-type": "image/png",
+                        "last-modified": "Tue, 10 Feb 2026 12:00:00 GMT",
+                      },
+                    }),
+                  );
+                return HttpClientResponse.fromWeb(
+                  HttpClientRequest.get(request.url),
+                  new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
+                );
+              }),
+          }),
+        ]),
+      );
+      const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+        resolve: () =>
+          Effect.succeed({
+            canonicalKey: "github.com/owner/repo",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
+            provider: media.definition.kind,
+            owner: "owner",
+            name: "repo",
+          }),
       });
-      const issued = yield* issueAssetUrl({ resource });
-      const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-      const separator = suffix.indexOf("/");
-      const asset = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
-      expect(asset).toEqual({
-        kind: "source-control-media",
-        url: media.fetchUrl,
-        cwd: "/repo",
-        expiresAt: issued.expiresAt,
-      });
-      if (asset?.kind !== "source-control-media") return;
+      return Effect.gen(function* () {
+        const { resource } = yield* decodeAssetCreateUrlInput({
+          resource: { _tag: "github-media", cwd: "/repo", url },
+        });
+        const issued = yield* issueAssetUrl({ resource });
+        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        const asset = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+        expect(asset).toEqual({
+          kind: "source-control-media",
+          url: media.fetchUrl,
+          cwd: "/repo",
+          expiresAt: issued.expiresAt,
+        });
+        if (asset?.kind !== "source-control-media") return;
 
-      const response = yield* sourceControlMediaResponse(asset, {
-        range: "bytes=0-4",
-        cookie: "session",
-      });
-      expect(fetched).toEqual([
-        { url: media.fetchUrl, headers: { range: "bytes=0-4" }, repository: "owner/repo" },
-      ]);
-      expect(response.status).toBe(206);
-      // The upstream sent no type, so it comes from the file name the host gave the media.
-      expect(response.headers["content-type"]).toBe("image/png");
-      expect(response.headers["content-length"]).toBe("5");
+        const response = yield* sourceControlMediaResponse(asset, {
+          range: "bytes=0-4",
+          cookie: "session",
+        });
+        expect(fetched).toEqual([
+          { url: media.fetchUrl, headers: { range: "bytes=0-4" }, repository: "owner/repo" },
+        ]);
+        expect(response.status).toBe(206);
+        expect(response.headers["content-type"]).toBe("image/png");
+        expect(response.headers["content-length"]).toBe("5");
 
-      yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {});
-      expect(fetched.at(-1)?.repository).toBe("enterprise/private");
-    }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
-  });
+        yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {});
+        expect(fetched.at(-1)?.repository).toBe("enterprise/private");
+        const validators = {
+          "if-none-match": 'W/"image"',
+          "if-modified-since": "Tue, 10 Feb 2026 12:00:00 GMT",
+        };
+        const unchanged = yield* sourceControlMediaResponse(asset, {
+          ...validators,
+          cookie: "fixture",
+        });
+        expect(fetched.at(-1)?.headers).toEqual(validators);
+        expect(unchanged.status).toBe(304);
+        expect(unchanged.headers.etag).toBe('"image"');
+        expect(unchanged.headers["cache-control"]).toBe("private, no-cache");
+        const stale = yield* sourceControlMediaResponse({ ...asset, expiresAt: 0 }, validators);
+        expect(stale.headers["cache-control"]).toBe("private, no-store");
+        expect(unchanged.headers["last-modified"]).toBe(validators["if-modified-since"]);
+        expect(unchanged.headers["content-length"]).toBeUndefined();
+        expect(unchanged.headers["content-type"]).toBeUndefined();
+        expect(unchanged.body._tag).toBe("Empty");
+      }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
+    },
+  );
 
   it.effect("refuses media no host keeps behind a credential, without echoing the URL", () =>
     Effect.gen(function* () {
@@ -1614,5 +1647,65 @@ describe("AssetAccess", () => {
         expect(encoded).not.toContain(url);
       }
     }).pipe(Effect.provide(layerTest)),
+  );
+  it.effect(
+    "[control:sync-fix-48474-bytes] serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(BuiltInDrivers.SourceControlDrivers, BuiltInDrivers.fromInstances([])),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const issued = yield* issueAssetUrl({
+            resource: {
+              _tag: "tool-output-image",
+              threadId: screenshotItem.threadId,
+              itemId: screenshotItem.id,
+              index: 0,
+            },
+          }).pipe(Effect.provide(shared));
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const url = `http://localhost${issued.relativeUrl}`;
+          const initial = yield* Effect.promise(() => handler(new Request(url)));
+          expect(initial.status).toBe(200);
+          expect(initial.headers.get("content-type")).toBe("image/png");
+          const etag = requirePresent(initial.headers.get("etag"));
+          expect(etag).toMatch(/^W\/"b-[0-9a-f]{32}"$/);
+          expect(new Uint8Array(yield* Effect.promise(() => initial.arrayBuffer()))).toEqual(
+            screenshotPng,
+          );
+
+          const head = yield* Effect.promise(() => handler(new Request(url, { method: "HEAD" })));
+          expect(head.status).toBe(200);
+          expect(head.headers.get("etag")).toBe(etag);
+          expect(head.headers.get("content-length")).toBe(String(screenshotPng.byteLength));
+          expect(yield* Effect.promise(() => head.text())).toBe("");
+
+          const unchanged = yield* Effect.promise(() =>
+            handler(new Request(url, { headers: { "if-none-match": etag } })),
+          );
+          expect(unchanged.status).toBe(304);
+          expect(unchanged.headers.get("etag")).toBe(etag);
+          expect(unchanged.headers.get("vary")).toBe("Accept-Encoding");
+          expect(yield* Effect.promise(() => unchanged.text())).toBe("");
+          yield* TestClock.adjust("8 days");
+          const expired = yield* Effect.promise(() =>
+            handler(new Request(url, { headers: { "if-none-match": etag } })),
+          );
+          expect(expired.status).toBe(404);
+        }),
+      ),
   );
 });

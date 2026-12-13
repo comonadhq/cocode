@@ -10,8 +10,11 @@ export const browserApiCorsAllowedHeaders = [
   "content-type",
   "content-encoding",
   "dpop",
+  "if-none-match",
+  "if-modified-since",
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
+export const browserApiCorsExposedHeaders = ["etag"];
 
 export const DESKTOP_RENDERER_ORIGINS = [
   `${BRAND_PROTOCOL}://app`,

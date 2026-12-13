@@ -137,7 +137,7 @@ describe("workspace page preview responses", () => {
 });
 
 describe("browser API CORS", () => {
-  it("[control:sync-fix-50503-cors] accepts compressed browser uploads", async () => {
+  it("[control:sync-fix-50503-cors] [control:sync-fix-48474-cors] accepts compressed uploads and conditional reads", async () => {
     const layerRoute = Layer.effectDiscard(
       Effect.gen(function* () {
         const router = yield* HttpRouter.HttpRouter;
@@ -161,6 +161,9 @@ describe("browser API CORS", () => {
               ORCHESTRATION_PROTOCOL_HEADER,
               "authorization",
               "dpop",
+              "content-encoding",
+              "if-none-match",
+              "if-modified-since",
             ].join(", "),
           },
         }),
@@ -177,6 +180,14 @@ describe("browser API CORS", () => {
       expect(allowedHeaders.has("authorization")).toBe(true);
       expect(allowedHeaders.has("content-encoding")).toBe(true);
       expect(allowedHeaders.has("dpop")).toBe(true);
+      expect(allowedHeaders.has("if-none-match")).toBe(true);
+      expect(allowedHeaders.has("if-modified-since")).toBe(true);
+      const get = await handler(
+        new Request("https://backend.example/api/environment", {
+          headers: { origin: "https://code.comonad.co.uk" },
+        }),
+      );
+      expect(get.headers.get("access-control-expose-headers")).toBe("etag");
     } finally {
       await dispose();
     }
@@ -298,7 +309,11 @@ describe("desktop readiness proof", () => {
   );
 });
 
-const layerFileResponse = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer);
+const layerFileResponse = Layer.mergeAll(
+  NodeHttpPlatform.layer,
+  NodeServices.layer,
+  NodeCrypto.layerDigest,
+);
 
 const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (staticDir: string) {
   const config = yield* ServerConfig.ServerConfig;
@@ -859,3 +874,44 @@ describe("browser trace export", () => {
       ),
   );
 });
+
+it.effect(
+  "[control:sync-fix-48474-preview] revalidates rendered HTML and styles across same-size edits",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const when = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T00:00:00Z"));
+      for (const file of ["index.html", "theme.css"]) {
+        const path = root + "/" + file;
+        const input = { path, renderIntent: "file-preview" } satisfies Parameters<
+          typeof assetFileResponse
+        >[0];
+        yield* fs.writeFileString(path, "before");
+        yield* fs.utimes(path, when, when);
+        const response = yield* assetFileResponse(input);
+        const etag = response.headers.etag;
+        expect(etag).toMatch(/^W\/"fp-[0-9a-f]{32}"$/);
+        if (!etag) throw new Error("Missing preview ETag");
+        const cached = yield* assetFileResponse(input, undefined, undefined, "GET", etag);
+        expect(cached.status).toBe(304);
+        expect(cached.headers["cache-control"]).toBe("private, no-cache");
+        expect(cached.headers.vary).toBe("Accept-Encoding");
+        expect(cached.body._tag).toBe("Empty");
+        const head = yield* assetFileResponse(input, undefined, undefined, "HEAD", etag);
+        expect(head.status).toBe(304);
+        yield* fs.writeFileString(path, "edited");
+        yield* fs.utimes(path, when, when);
+        const changed = yield* assetFileResponse(input, undefined, undefined, "GET", etag);
+        expect(changed.status).toBe(200);
+        expect(changed.headers.etag).not.toBe(etag);
+        const text = yield* Effect.promise(() => HttpServerResponse.toWeb(changed).text());
+        expect(text).toBe(file === "index.html" ? "edited" + FILE_PREVIEW_SCROLL_SCRIPT : "edited");
+        if (file === "theme.css") {
+          const part = yield* assetFileResponse(input, "bytes=2-4", undefined, "GET", etag);
+          expect(part.status).toBe(206);
+          expect(yield* Effect.promise(() => HttpServerResponse.toWeb(part).text())).toBe("ite");
+        }
+      }
+    }).pipe(Effect.provide(layerFileResponse)),
+);

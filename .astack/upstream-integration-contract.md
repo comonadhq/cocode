@@ -2151,3 +2151,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48490] Skip duplicate frames and report only dispatched terminal writes.
 
 [criterion:SYNC-FIX-50503] Compress browser traces for compatible servers.
+
+[criterion:SYNC-FIX-48474] Revalidate snapshots and media and reduce guest and peer stream bytes.

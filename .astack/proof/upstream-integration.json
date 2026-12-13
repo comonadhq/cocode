@@ -9858,6 +9858,70 @@
     {
       "path": "apps/web/src/state/browserTraceUpload.ts",
       "obligation": "SYNC-FIX-50503"
+    },
+    {
+      "path": "apps/server/src/guest/GuestShareService.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/guest/GuestShareService.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/guest/http.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/guest/http.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/httpCompression.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/httpConditional.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/peer/PeerThreadRelay.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/peer/PeerThreadRelay.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/peer/linkThreadHttp.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "apps/server/src/pullRequest/http.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/client-runtime/src/state/peerLinks.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/contracts/src/peerLink.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubMediaFetch.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubMediaFetch.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/source-control-tanstack-source/src/server/tanStackSourceMediaFetch.test.ts",
+      "obligation": "SYNC-FIX-48474"
+    },
+    {
+      "path": "packages/source-control-tanstack-source/src/server/tanStackSourceMediaFetch.ts",
+      "obligation": "SYNC-FIX-48474"
     }
   ],
   "domain": {
@@ -10979,7 +11043,8 @@
         "SYNC-FIX-53062-RENEW",
         "SYNC-FIX-53062-DESCRIPTOR",
         "SYNC-FIX-48490",
-        "SYNC-FIX-50503"
+        "SYNC-FIX-50503",
+        "SYNC-FIX-48474"
       ]
     }
   },
