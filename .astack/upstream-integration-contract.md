@@ -1481,3 +1481,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50640] Report a popup that loaded before adoption.
 
 [criterion:SYNC-FIX-50478] Keep a closing desktop tab mounted without restoring its panel.
+
+[criterion:SYNC-FIX-52434] Stop floating the browser already visible in the panel.

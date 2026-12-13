@@ -33,6 +33,17 @@ import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 
+function dockFloatingBrowser(threadRef: ScopedThreadRef): void {
+  const miniPlayer = usePreviewMiniPlayerStore.getState();
+  const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
+  if (source?.kind !== "browser") return;
+  const active = selectActiveRightPanelSurface(
+    useRightPanelStore.getState().byThreadKey,
+    threadRef,
+  );
+  if (active?.kind === "preview" && active.resourceId === source.tabId) miniPlayer.close(threadRef);
+}
+
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
  * over chat, or focusing an existing panel tab when the reveal is forced.
@@ -52,6 +63,7 @@ export function revealServerTabs(
     );
     if (surface && force) {
       useRightPanelStore.getState().revealSurface(threadRef, surface.id);
+      dockFloatingBrowser(threadRef);
     } else if (!surface || !panel?.isOpen) {
       usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
     }
@@ -119,10 +131,12 @@ export function followPreviewSessions(
   if (panelOpenerTabId) setActivePreviewTab(threadRef, panelOpenerTabId);
   const miniPlayer = usePreviewMiniPlayerStore.getState();
   const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
-  if (source?.kind !== "browser" || state.sessions[source.tabId]) return;
-  const openerTabId = openerTabIds.get(source.tabId);
-  if (openerTabId) miniPlayer.open(threadRef, browserMiniPlayerSource(openerTabId));
-  else miniPlayer.close(threadRef);
+  if (source?.kind === "browser" && !state.sessions[source.tabId]) {
+    const openerTabId = openerTabIds.get(source.tabId);
+    if (openerTabId) miniPlayer.open(threadRef, browserMiniPlayerSource(openerTabId));
+    else miniPlayer.close(threadRef);
+  }
+  dockFloatingBrowser(threadRef);
 }
 
 /**
