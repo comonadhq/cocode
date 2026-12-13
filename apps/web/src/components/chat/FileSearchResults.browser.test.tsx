@@ -57,4 +57,25 @@ describe("FileSearchResults", () => {
     );
     expect(marks(screen.container)).toEqual(["todo"]);
   });
+  it("[control:sync-fix-53242] highlights the way ripgrep reads Unicode in the pattern", async () => {
+    await using screen = await render(
+      <FileSearchResults
+        pattern={"[🚀✨]|\\p{Emoji_Presentation}"}
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 2, preview: 'label: "🚀 Launch"' },
+          { fileName: "src/b.ts", line: 5, preview: 'done: "🎉"' },
+        ]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["🚀", "🎉"]);
+    await screen.rerender(
+      <FileSearchResults
+        pattern={"\\-"}
+        workspaceRoot={undefined}
+        results={[{ fileName: "src/a.ts", line: 1, preview: "a-b" }]}
+      />,
+    );
+    expect(marks(screen.container)).toEqual(["-"]);
+  });
 });

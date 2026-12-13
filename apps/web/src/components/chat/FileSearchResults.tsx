@@ -28,6 +28,14 @@ function backtracksSafely(pattern: string) {
   );
 }
 
+function compilePattern(pattern: string, flags: string) {
+  try {
+    return new RegExp(pattern, `${flags}u`);
+  } catch {
+    return new RegExp(pattern, flags);
+  }
+}
+
 // Provider patterns are ripgrep regexes; JavaScript reads most of them the same way. Every
 // matched line is known to match, so when the case-sensitive form misses one the search
 // was case-insensitive. A pattern JavaScript can't parse just goes unhighlighted.
@@ -37,8 +45,8 @@ function patternMatcher(
 ) {
   if (!pattern?.trim() || !backtracksSafely(pattern)) return undefined;
   try {
-    const sensitive = new RegExp(pattern, "g");
-    const folded = new RegExp(pattern, "gi");
+    const sensitive = compilePattern(pattern, "g");
+    const folded = compilePattern(pattern, "gi");
     const ignoreCase = results.some((result) => {
       if (result.line === undefined) return false;
       const text = result.preview?.trim() ?? "";

@@ -1035,3 +1035,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52936] Apply one case rule to all matching file previews.
 
 [criterion:SYNC-FIX-52786] Preserve text selection with Shift+Home and Shift+End in the palette.
+
+[criterion:SYNC-FIX-53242] Keep Unicode characters whole in file result highlights.
