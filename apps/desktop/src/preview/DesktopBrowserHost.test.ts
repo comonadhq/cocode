@@ -473,6 +473,42 @@ describe("DesktopBrowserHost", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-51958] stops prodding for a command sent to a frame that detached unanswered",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        yield* watchReplies(host);
+        debuggee.emit("Target.attachedToTarget", {
+          sessionId: "FRAME-SESSION",
+          targetInfo: { targetId: "FRAME", type: "iframe" },
+        });
+
+        yield* host.handleCommandLine(
+          encodeJson({
+            type: "cdp",
+            ...key,
+            message: encodeJson({
+              id: 1,
+              method: "Runtime.runIfWaitingForDebugger",
+              params: { id: 1 },
+              sessionId: "FRAME-SESSION",
+            }),
+          }),
+        );
+        yield* settle;
+        expect(debuggee.sessionIds).toEqual(["FRAME-SESSION"]);
+        debuggee.emit("Target.detachedFromTarget", { sessionId: "FRAME-SESSION" });
+        yield* TestClock.adjust("10 seconds");
+        const afterDetach = debuggee.nativeCaptures();
+
+        yield* TestClock.adjust("1 hour");
+        expect(debuggee.nativeCaptures()).toBe(afterDetach);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("stops waiting on a screenshot the page navigated away from", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;

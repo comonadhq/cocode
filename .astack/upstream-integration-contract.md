@@ -1977,3 +1977,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51807] Split long terminal launches into ordered writes.
 
 [criterion:SYNC-FIX-51951] Refresh device sessions when a Simlock lease ends.
+
+[criterion:SYNC-FIX-51958] Release pending focus holds when a frame detaches.
