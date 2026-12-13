@@ -5310,6 +5310,18 @@
     {
       "path": "packages/client-runtime/src/modelSearch.ts",
       "obligation": "SYNC-FIX-50286"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "SYNC-FIX-50630"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-options.test.ts",
+      "obligation": "SYNC-FIX-50630"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-options.ts",
+      "obligation": "SYNC-FIX-50630"
     }
   ],
   "domain": {
@@ -5606,7 +5618,8 @@
         "SYNC-QUEUE-HOST",
         "SYNC-FIX-50276",
         "SYNC-FIX-49963",
-        "SYNC-FIX-50286"
+        "SYNC-FIX-50286",
+        "SYNC-FIX-50630"
       ]
     }
   },

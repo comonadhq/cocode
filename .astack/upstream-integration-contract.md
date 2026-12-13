@@ -501,3 +501,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49963] Check Git LFS pointers only in blobs smaller than 1 KiB.
 
 [criterion:SYNC-FIX-50286] Match equivalent accents in model searches and mentions.
+
+[criterion:SYNC-FIX-50630] Respect both models when changing the runtime mode before Save.
