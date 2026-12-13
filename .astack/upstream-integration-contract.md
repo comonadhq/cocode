@@ -1819,3 +1819,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52387] Read dotted form fields in webhooks.
 
 [criterion:SYNC-FIX-52482] Read repeated bracketed form fields by name.
+
+[criterion:SYNC-FIX-52930] Preserve large integers in webhook objects and arrays.

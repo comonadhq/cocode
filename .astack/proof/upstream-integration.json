@@ -8742,6 +8742,14 @@
     {
       "path": "apps/web/src/components/usage/UsagePriceOverrides.tsx",
       "obligation": "SYNC-FIX-50692"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookFilter.test.ts",
+      "obligation": "SYNC-FIX-52930"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookFilter.ts",
+      "obligation": "SYNC-FIX-52930"
     }
   ],
   "domain": {
@@ -9697,7 +9705,8 @@
         "SYNC-FIX-50685",
         "SYNC-FIX-50692",
         "SYNC-FIX-52387",
-        "SYNC-FIX-52482"
+        "SYNC-FIX-52482",
+        "SYNC-FIX-52930"
       ]
     }
   },

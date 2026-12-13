@@ -31,6 +31,22 @@ describe("renderWebhookPrompt", () => {
     assert.equal(render('{"id":9007199254740992,"n":1.5e300}'), "9007199254740992 1.5e+300");
   });
 
+  it("[control:sync-fix-52930] keeps exact integers numeric in repeated object and nested list placeholders", () => {
+    const item =
+      '{\n  "min": -9007199254740991,\n  "max": 9007199254740991,\n  "above": 9007199254740992,\n  "id": 9007199254740993,\n  "negative": -9007199254740993,\n  "text": "9007199254740993"\n}';
+    const bodyText = `{"item":${item},"rows":[{"ids":[9007199254740993,7]},{"ids":[-9007199254740993]}]}`;
+    const result = renderWebhookPrompt(
+      "{{body.item}} | {{body.item}} | {{body.rows[].ids[]}} | {{body.item.id}} | {{body.item.id.rawJSON}}{{body.item.id.rawJSON}}",
+      { ...githubPullRequest, bodyText },
+      "id",
+      true,
+    );
+    assert.deepEqual(result, {
+      prompt: `${item} | ${item} | [\n  9007199254740993,\n  7,\n  -9007199254740993\n] | 9007199254740993 | `,
+      missing: ["body.item.id.rawJSON"],
+    });
+  });
+
   it("sends only what the template names, framed as request data", () => {
     const rendered = renderWebhookPrompt(
       "Review this PR: {{body.pull_request.url}}",

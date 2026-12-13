@@ -55,12 +55,17 @@ const isFormBody = (request: WebhookRequest) =>
   (request.headers["content-type"] ?? "").split(";", 1)[0]?.trim().toLowerCase() ===
   "application/x-www-form-urlencoded";
 
-const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: string }) =>
+export const isWebhookRawNumber = (value: unknown): value is { readonly rawJSON: string } =>
+  "isRawJSON" in JSON && typeof JSON.isRawJSON === "function" && JSON.isRawJSON(value) === true;
+
+const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: string }): unknown =>
   typeof value === "number" &&
   !Number.isSafeInteger(value) &&
   context?.source !== undefined &&
   /^-?\d+$/.test(context.source)
-    ? context.source
+    ? "rawJSON" in JSON && typeof JSON.rawJSON === "function"
+      ? JSON.rawJSON(context.source)
+      : context.source
     : value;
 
 function parseBody(request: WebhookRequest): unknown {
@@ -84,7 +89,8 @@ const WILDCARD = /^(.*)\[\]$/;
 function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
   let current = root;
   for (const [index, segment] of segments.entries()) {
-    if (current === null || typeof current !== "object") return undefined;
+    if (current === null || typeof current !== "object" || isWebhookRawNumber(current))
+      return undefined;
     const wildcard = WILDCARD.exec(segment);
     const key = wildcard ? wildcard[1]! : segment;
     if (!Object.hasOwn(current, key)) return undefined;

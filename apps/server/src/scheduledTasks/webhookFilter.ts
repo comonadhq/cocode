@@ -1,6 +1,10 @@
 import type { ScheduledTaskWebhookFilter } from "@cocode/contracts";
 
-import { webhookExpressionResolver, type WebhookRequest } from "./webhookTemplate.ts";
+import {
+  isWebhookRawNumber,
+  webhookExpressionResolver,
+  type WebhookRequest,
+} from "./webhookTemplate.ts";
 
 export interface FailedWebhookFilter {
   readonly index: number;
@@ -9,6 +13,7 @@ export interface FailedWebhookFilter {
 
 function scalarText(value: unknown): string | undefined {
   if (typeof value === "string") return value;
+  if (isWebhookRawNumber(value)) return value.rawJSON;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return undefined;
 }
