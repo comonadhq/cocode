@@ -677,3 +677,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49863] Settle open tools when the agent cancels a turn.
 
 [criterion:SYNC-FIX-40426] Preserve the agent exit reason after a broken pipe.
+
+[criterion:SYNC-FIX-50575] Show the agent reason when sign-in fails.

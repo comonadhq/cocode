@@ -367,7 +367,8 @@
     "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
     "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
-    "packages/effect-acp/src/protocol.test.ts"
+    "packages/effect-acp/src/protocol.test.ts",
+    "packages/provider-acp-registry/src/server/auth.test.ts"
   ],
   "links": [
     {
@@ -2208,6 +2209,10 @@
     {
       "criterion": "SYNC-FIX-40426",
       "controls": ["sync-fix-40426"]
+    },
+    {
+      "criterion": "SYNC-FIX-50575",
+      "controls": ["sync-fix-50575"]
     }
   ]
 }

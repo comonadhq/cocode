@@ -5718,6 +5718,18 @@
     {
       "path": "packages/effect-acp/src/protocol.ts",
       "obligation": "SYNC-FIX-40426"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/auth.test.ts",
+      "obligation": "SYNC-FIX-50575"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/auth.ts",
+      "obligation": "SYNC-FIX-50575"
+    },
+    {
+      "path": "packages/provider-core/src/server/providerAuthFlow.ts",
+      "obligation": "SYNC-FIX-50575"
     }
   ],
   "domain": {
@@ -6102,7 +6114,8 @@
         "SYNC-FIX-49906",
         "SYNC-FIX-49923",
         "SYNC-FIX-49863",
-        "SYNC-FIX-40426"
+        "SYNC-FIX-40426",
+        "SYNC-FIX-50575"
       ]
     }
   },
