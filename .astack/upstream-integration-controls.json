@@ -2872,6 +2872,15 @@
     {
       "criterion": "SYNC-FIX-51384",
       "controls": ["sync-fix-51384", "sync-fix-51384-cache"]
+    },
+    {
+      "criterion": "SYNC-FIX-52124",
+      "controls": [
+        "sync-fix-52124",
+        "sync-fix-52124-stop",
+        "sync-fix-52124-resume",
+        "sync-fix-52124-outcome"
+      ]
     }
   ]
 }

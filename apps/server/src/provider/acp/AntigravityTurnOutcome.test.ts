@@ -531,4 +531,64 @@ describe("watchAntigravityPromptOutcome", () => {
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "[control:sync-fix-52124-outcome] completes a retired prompt only after a final reply without tools",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profileDirectory = yield* fs.makeTempDirectoryScoped();
+        const sessionId = "b8c4a0d2-3d17-42b0-9a14-0e7d6c5b4a32";
+        const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+        yield* fs.makeDirectory(conversations, { recursive: true });
+        const finalPlannerPayload = Buffer.from([0xa2, 0x01, 4, 0x0a, 2, 0x6f, 0x6b]);
+        const toolCallPlannerPayload = Buffer.from([0xa2, 0x01, 5, 0x3a, 3, 0x0a, 1, 0x78]);
+        let nextIndex = 0;
+        const runRetired = (steps: ReadonlyArray<readonly [number, number, number, Uint8Array]>) =>
+          Effect.gen(function* () {
+            const check = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId);
+            const database = new NodeSqlite.DatabaseSync(
+              path.join(conversations, `${sessionId}.db`),
+            );
+            try {
+              database.exec(
+                "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_format INTEGER, step_payload BLOB)",
+              );
+              const insert = database.prepare("INSERT INTO steps VALUES (?, ?, ?, ?, ?)");
+              for (const [type, status, format, payload] of steps) {
+                insert.run(nextIndex++, type, status, format, payload);
+              }
+            } finally {
+              database.close();
+            }
+            return yield* check({ stopReason: "end_turn" }, { retired: true });
+          });
+
+        assert.equal(
+          yield* runRetired([
+            [USER_INPUT, 3, 0, Buffer.from("Continue")],
+            [PLANNER_RESPONSE, 3, 0, finalPlannerPayload],
+          ]),
+          "completed",
+        );
+        assert.isUndefined(
+          yield* runRetired([
+            [USER_INPUT, 3, 0, Buffer.from("Run command")],
+            [PLANNER_RESPONSE, 3, 0, toolCallPlannerPayload],
+          ]),
+          "a DONE planner response that issued tool calls has not finished the turn",
+        );
+        assert.isUndefined(
+          yield* runRetired([
+            [USER_INPUT, 3, 0, Buffer.from("Still thinking")],
+            [PLANNER_RESPONSE, 2, 0, finalPlannerPayload],
+          ]),
+        );
+        assert.isUndefined(yield* runRetired([[PLANNER_RESPONSE, 3, 1, finalPlannerPayload]]));
+        assert.isUndefined(
+          yield* runRetired([[PLANNER_RESPONSE, 3, 0, finalPlannerPayload.subarray(0, 4)]]),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
