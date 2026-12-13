@@ -125,7 +125,7 @@ describe("DesktopTelemetryPublisher", () => {
 });
 
 describe("DesktopRendererHistory", () => {
-  it.effect("rotates retained incident history within three 256 kib files", () =>
+  it.effect("[control:sync-fix-53092] retains both ends of long tab IDs", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const directory = yield* fileSystem.makeTempDirectoryScoped({
@@ -178,7 +178,7 @@ describe("DesktopRendererHistory", () => {
         const history = yield* DesktopRendererHistory.DesktopRendererHistory;
         yield* history.register(renderer as unknown as Electron.WebContents, {
           surface: "preview",
-          tabId: "t".repeat(1_000),
+          tabId: `${"h".repeat(500)}${"t".repeat(500)}`,
         });
         yield* Deferred.await(written);
       }).pipe(Effect.provide(layer));
@@ -197,7 +197,8 @@ describe("DesktopRendererHistory", () => {
       assert.include(yield* fileSystem.readFileString(`${filePath}.1`), '"seed":"current"');
       assert.include(yield* fileSystem.readFileString(`${filePath}.2`), '"seed":"previous"');
       const current = yield* fileSystem.readFileString(filePath);
-      assert.include(current, `"tabId":"${"t".repeat(128)}"`);
+      assert.include(current, `"tabId":"${"h".repeat(127)}…${"t".repeat(128)}"`);
+      assert.notInclude(current, "h".repeat(128));
       assert.notInclude(current, "t".repeat(129));
     }).pipe(Effect.provide(NodeServices.layer)),
   );

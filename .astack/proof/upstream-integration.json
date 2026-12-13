@@ -5626,6 +5626,14 @@
     {
       "path": "apps/desktop/src/preview/Manager.test.ts",
       "obligation": "SYNC-FIX-50619"
+    },
+    {
+      "path": "apps/desktop/src/telemetry/DesktopRendererHistory.ts",
+      "obligation": "SYNC-FIX-53092"
+    },
+    {
+      "path": "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
+      "obligation": "SYNC-FIX-53092"
     }
   ],
   "domain": {
@@ -5991,7 +5999,8 @@
         "SYNC-FIX-51611",
         "SYNC-FIX-51665",
         "SYNC-FIX-50619",
-        "SYNC-FIX-53402"
+        "SYNC-FIX-53402",
+        "SYNC-FIX-53092"
       ]
     }
   },
