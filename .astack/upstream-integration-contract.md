@@ -1291,3 +1291,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52376] Reuse an existing watch link after a repository rename.
 
 [criterion:SYNC-FIX-53814] Match the requested base before opening or drafting a pull request.
+
+[criterion:SYNC-FIX-51894] Separate requested pull request credits from implementation metadata.

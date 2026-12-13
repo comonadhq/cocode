@@ -7034,6 +7034,10 @@
     {
       "path": "apps/server/src/pullRequest/PullRequestWatchService.ts",
       "obligation": "SYNC-FIX-52376"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationPrompts.test.ts",
+      "obligation": "SYNC-FIX-51894"
     }
   ],
   "domain": {
@@ -7725,7 +7729,8 @@
         "SYNC-FIX-51273",
         "SYNC-FIX-52308",
         "SYNC-FIX-52376",
-        "SYNC-FIX-53814"
+        "SYNC-FIX-53814",
+        "SYNC-FIX-51894"
       ]
     }
   },

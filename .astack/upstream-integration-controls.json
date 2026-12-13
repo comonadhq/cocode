@@ -516,7 +516,8 @@
     "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
     "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
     "packages/source-control-gitcafe/src/shared/definition.test.ts",
-    "apps/server/src/pullRequest/PullRequestWatchService.test.ts"
+    "apps/server/src/pullRequest/PullRequestWatchService.test.ts",
+    "packages/provider-core/src/server/textGenerationPrompts.test.ts"
   ],
   "links": [
     {
@@ -3675,6 +3676,10 @@
     {
       "criterion": "SYNC-FIX-53814",
       "controls": ["sync-fix-53814", "sync-fix-53814-private"]
+    },
+    {
+      "criterion": "SYNC-FIX-51894",
+      "controls": ["sync-fix-51894"]
     }
   ]
 }
