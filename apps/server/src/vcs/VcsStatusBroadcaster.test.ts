@@ -573,10 +573,7 @@ describe("VcsStatusBroadcaster", () => {
       state.currentLocalStatus = { ...baseLocalStatus, refName: "feature/next" };
       const update = yield* branches.pipe(Effect.forkScoped({ startImmediately: true }));
       yield* broadcaster.refreshBranchStatus({ cwd: "/repo" });
-      assert.deepEqual(
-        update.pollUnsafe(),
-        Exit.succeed([{ refName: "feature/next", isRepo: true }]),
-      );
+      assert.deepEqual(yield* Fiber.join(update), [{ refName: "feature/next", isRepo: true }]);
       state.beforeLocalStatus = Effect.void;
       yield* Deferred.succeed(resume, undefined);
       yield* Fiber.join(details);
@@ -1870,3 +1867,78 @@ it.effect("publishes overlapping branch reads in checkout order", () => {
     ]);
   }).pipe(Effect.provide(layerTestFor(state)));
 });
+
+it.effect(
+  "[control:sync-fix-50772] replaces missed changes with one consistent state when the snapshot reader stalls",
+  () => {
+    const state = newState();
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const seen = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const latest = 200;
+      const reader = yield* broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }).pipe(
+        Stream.tap((event) =>
+          event._tag === "snapshot"
+            ? Deferred.succeed(seen, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+            : Effect.void,
+        ),
+        Stream.takeUntil(
+          (event) => event._tag === "localUpdated" && event.local.workingTree.insertions === latest,
+        ),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(seen);
+      for (let insertions = 1; insertions <= latest; insertions++) {
+        state.currentLocalStatus = {
+          ...baseLocalStatus,
+          hasWorkingTreeChanges: true,
+          workingTree: { files: [], insertions, deletions: 0 },
+        };
+        yield* broadcaster.refreshLocalStatus("/repo");
+      }
+      yield* Deferred.succeed(resume, undefined);
+      const received = yield* Fiber.join(reader);
+      assert.equal(received.length, 3);
+      assert.deepStrictEqual(received, [
+        { _tag: "snapshot", local: baseLocalStatus, remote: null },
+        { _tag: "remoteUpdated", remote: null },
+        { _tag: "localUpdated", local: state.currentLocalStatus },
+      ]);
+    }).pipe(Effect.provide(layerTestFor(state)));
+  },
+);
+it.effect(
+  "[control:sync-fix-50772-branch] a blocked branch reader catches up to the last checkout",
+  () => {
+    const state = newState();
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const seen = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const reader = yield* broadcaster.streamBranchStatus({ cwd: "/repo" }).pipe(
+        Stream.tap((event) =>
+          event.refName === baseLocalStatus.refName
+            ? Deferred.succeed(seen, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+            : Effect.void,
+        ),
+        Stream.takeUntil((event) => event.refName === "new-200"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(seen);
+      for (let i = 1; i <= 200; i++) {
+        state.currentLocalStatus = { ...baseLocalStatus, refName: "new-" + i };
+        yield* broadcaster.refreshBranchStatus({ cwd: "/repo" });
+      }
+      yield* Deferred.succeed(resume, undefined);
+      const received = yield* Fiber.join(reader);
+      assert.equal(received.length, 2);
+      assert.deepStrictEqual(received, [
+        { refName: baseLocalStatus.refName, isRepo: true },
+        { refName: "new-200", isRepo: true },
+      ]);
+    }).pipe(Effect.provide(layerTestFor(state)));
+  },
+);

@@ -1749,3 +1749,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53398] Match exact worktree cleanup titles in search.
 
 [criterion:SYNC-FIX-53821] Count the server filter only when visible.
+
+[criterion:SYNC-FIX-50772] Bound the backlog for slow VCS subscribers.
