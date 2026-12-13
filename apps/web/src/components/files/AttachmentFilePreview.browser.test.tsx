@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import DocumentPages, { sanitizeDocumentHtml } from "./DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
@@ -606,13 +607,14 @@ it("reports a denied clipboard write when copying an attached file's contents", 
   expect(screen.getByRole("button", { name: "Copied" }).query()).toBeNull();
 });
 
-it("copies every indexed line rather than the mounted preview rows", async () => {
+it("[control:sync-fix-50301] keeps paging in the large text preview and copies all indexed lines", async () => {
   const text = Array.from({ length: 10_000 }, (_, i) => `line-${i}`).join("\n");
   const copyContents = { current: null as (() => Promise<string>) | null };
   await using screen = await render(
     <LargeTextViewer name="whole.txt" text={text} delimiter={null} copyContents={copyContents} />,
   );
   await vi.waitFor(() => expect(screen.container.textContent).toContain("line-0"));
+  expectPreviewPaging(screen.container.querySelector<HTMLElement>('[tabindex="0"]'));
   // Copy rejects until the worker finishes indexing, which a cold worker can delay past waitFor's default on CI.
   await vi.waitFor(async () => expect(await copyContents.current!()).toBe(text), {
     timeout: 10_000,

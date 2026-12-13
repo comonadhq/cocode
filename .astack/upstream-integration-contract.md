@@ -1313,3 +1313,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50091] Close the streamed select menu when the page scrolls.
 
 [criterion:SYNC-FIX-50219] Keep Alt+Enter for editing guest messages.
+
+[criterion:SYNC-FIX-50301] Let focused large files and tables keep both paging keys.
