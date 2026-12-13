@@ -5654,6 +5654,18 @@
     {
       "path": "packages/shared/src/logging.ts",
       "obligation": "SYNC-FIX-53213"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationPrompts.ts",
+      "obligation": "SYNC-FIX-52940"
+    },
+    {
+      "path": "packages/provider-core/src/server/threadTitleContext.test.ts",
+      "obligation": "SYNC-FIX-52940"
+    },
+    {
+      "path": "packages/provider-core/src/server/threadTitleContext.ts",
+      "obligation": "SYNC-FIX-52940"
     }
   ],
   "domain": {
@@ -6023,7 +6035,8 @@
         "SYNC-FIX-53092",
         "SYNC-FIX-52925",
         "SYNC-FIX-53152",
-        "SYNC-FIX-53213"
+        "SYNC-FIX-53213",
+        "SYNC-FIX-52940"
       ]
     }
   },

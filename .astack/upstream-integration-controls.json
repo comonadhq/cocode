@@ -359,7 +359,8 @@
     "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts",
     "packages/shared/src/markdownMath.test.ts",
     "packages/shared/src/logging.rotation.test.ts",
-    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts"
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+    "packages/provider-core/src/server/threadTitleContext.test.ts"
   ],
   "links": [
     {
@@ -2129,6 +2130,10 @@
     {
       "criterion": "SYNC-FIX-53213",
       "controls": ["sync-fix-53213", "s2-runtime-policy-guard"]
+    },
+    {
+      "criterion": "SYNC-FIX-52940",
+      "controls": ["sync-fix-52940"]
     }
   ]
 }
