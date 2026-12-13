@@ -1893,3 +1893,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-45690] Read container I/O pressure before host pressure.
 
 [criterion:SYNC-FIX-53733] Keep Windows drive discovery across sample deadlines.
+
+[criterion:SYNC-FIX-54142] Verify the published branch when local tracking is missing.

@@ -624,6 +624,7 @@ function preparePullRequestThread(
 }
 
 function makeManager(input?: {
+  git?: Partial<GitVcsDriver.GitVcsDriver["Service"]>;
   providerScenario?: FakeProviderScenario;
   pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   sourceControlProvider?: SourceControlProvider["Service"];
@@ -687,22 +688,24 @@ function makeManager(input?: {
         }),
       ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)))
     : Layer.empty;
-  const gitVcsDriver = input?.gitConfigReads
-    ? Layer.effect(
-        GitVcsDriver.GitVcsDriver,
-        GitVcsDriver.make.pipe(
-          Effect.map((service) =>
-            GitVcsDriver.GitVcsDriver.of({
-              ...service,
-              readConfigValue: (cwd, key) =>
-                Effect.sync(() => input.gitConfigReads?.push(key)).pipe(
-                  Effect.andThen(service.readConfigValue(cwd, key)),
-                ),
-            }),
+  const gitVcsDriver = input?.git
+    ? Layer.mock(GitVcsDriver.GitVcsDriver)(input.git)
+    : input?.gitConfigReads
+      ? Layer.effect(
+          GitVcsDriver.GitVcsDriver,
+          GitVcsDriver.make.pipe(
+            Effect.map((service) =>
+              GitVcsDriver.GitVcsDriver.of({
+                ...service,
+                readConfigValue: (cwd, key) =>
+                  Effect.sync(() => input.gitConfigReads?.push(key)).pipe(
+                    Effect.andThen(service.readConfigValue(cwd, key)),
+                  ),
+              }),
+            ),
           ),
-        ),
-      )
-    : GitVcsDriver.layer;
+        )
+      : GitVcsDriver.layer;
   const layerVcsDriver = (watchesGitSpawns ? Layer.fresh(gitVcsDriver) : gitVcsDriver).pipe(
     Layer.provide(layerGitDriverSpawner),
     Layer.provideMerge(VcsProcess.layer),
@@ -769,6 +772,110 @@ function makeManager(input?: {
 }
 
 const asThreadId = (threadId: string) => threadId as ThreadId;
+
+it.effect(
+  "[control:sync-fix-54142] opens only the exact published head without a tracking ref",
+  () =>
+    Effect.gen(function* () {
+      const branch = "feature/restricted";
+      const ref = `refs/heads/${branch}`;
+      const sha = "a".repeat(40);
+      const other = "b".repeat(40);
+      const suffix = `${sha}\trefs/heads/nested/${ref}\n`;
+      const open = {
+        number: 7,
+        title: "Feature",
+        url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+        baseRefName: "main",
+        headRefName: branch,
+      };
+      const exact = `${sha}\t${ref}\r\n`;
+      for (const [output, exitCode, truncated, error] of [
+        [`${suffix}${exact}`, 0, false, null],
+        [suffix, 0, false, "Current branch has not been pushed"],
+        [`${other}\t${ref}\n`, 0, false, "different commit"],
+        ["", 2, false, "Current branch has not been pushed"],
+        [exact, 0, true, "Could not verify the remote branch"],
+        [exact, 128, false, "Could not verify the remote branch"],
+      ] as const) {
+        const calls: string[] = [];
+        const { manager, providerCalls } = yield* makeManager({
+          providerScenario: { prListSequence: [[], [open], [open]] },
+          git: {
+            statusDetails: () =>
+              Effect.succeed({
+                branch,
+                hasUpstream: false,
+                upstreamRef: null,
+                isRepo: true,
+                hasOriginRemote: true,
+                isDefaultBranch: false,
+                hasWorkingTreeChanges: false,
+                workingTree: { files: [], insertions: 0, deletions: 0 },
+                aheadCount: 1,
+                behindCount: 0,
+                aheadOfDefaultCount: 1,
+              }),
+            readConfigValue: () => Effect.succeed(null),
+            readBranchBase: () => Effect.succeed(null),
+            resolvePushTarget: () =>
+              Effect.succeed({ remoteName: "origin", branchName: branch, viaPushRemote: false }),
+            pushCurrentBranch: () =>
+              Effect.sync(() => {
+                calls.push("push");
+                return {
+                  status: "pushed" as const,
+                  branch,
+                  upstreamBranch: `origin/${branch}`,
+                  setUpstream: true,
+                };
+              }),
+            resolveCommit: ({ revision }) =>
+              Effect.sync(() => {
+                calls.push(revision);
+                return { commitSha: sha };
+              }),
+            execute: ({ args }) =>
+              Effect.sync(() => {
+                if (args[0] === "ls-remote") calls.push(args.join(" "));
+                return {
+                  exitCode: ChildProcessSpawner.ExitCode(args[0] === "ls-remote" ? exitCode : 0),
+                  stdout: args[0] === "ls-remote" ? output : "",
+                  stderr: "",
+                  stdoutTruncated: args[0] === "ls-remote" && truncated,
+                  stderrTruncated: false,
+                };
+              }),
+          },
+        });
+        const request = {
+          cwd: "/workspace",
+          projectId: ProjectId.make("project-1"),
+          baseBranch: "main",
+          title: "Feature",
+          body: "Body",
+        };
+        if (error !== null) {
+          expect(yield* manager.createPullRequest(request).pipe(Effect.flip)).toMatchObject({
+            detail: expect.stringContaining(error),
+          });
+          expect(created(providerCalls)).toEqual([]);
+        } else {
+          expect(yield* manager.createPullRequest(request)).toMatchObject({
+            status: "created",
+            number: 7,
+          });
+          expect(yield* manager.createPullRequest(request)).toMatchObject({
+            status: "opened_existing",
+            number: 7,
+          });
+          expect(created(providerCalls)).toEqual([{ baseRefName: "main", headSelector: branch }]);
+        }
+        const verified = ["push", ref, `ls-remote --refs --exit-code -- origin ${ref}`];
+        expect(calls).toEqual(error === null ? [...verified, ...verified] : verified);
+      }
+    }).pipe(Effect.provide(NodeCrypto.layer)),
+);
 
 const layerGitManagerTest = layerGitFixtureTemplates.pipe(
   Layer.provideMerge(GitVcsDriver.layer),
