@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
+  CheckpointScopeId,
   CommandId,
   EventId,
   MessageId,
@@ -25,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -763,50 +765,91 @@ it.effect("a side chat waits for the parent's new worktree, also after its setup
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 
-it.effect("closing a side chat deletes it only while unused; a deleted parent takes no more", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const parentId = ThreadId.make("side-chat-close-parent");
-    const unused = ThreadId.make("side-chat-close-unused");
-    const used = ThreadId.make("side-chat-close-used");
-    yield* createParent(parentId);
-    yield* writeParentRun({
-      threadId: parentId,
-      runId: RunId.make("side-chat-close-parent-run"),
-      ordinal: 1,
-      status: "completed",
-      text: "Parent work",
-      stable: true,
-    });
-    yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
-    yield* forkSideChat("side-chat-close-fork-used", parentId, used);
-    yield* askSideChat(used, "side-chat-close-used-message");
-    const close = (threadId: ThreadId) =>
-      orchestrator.dispatch({
-        type: "thread.delete",
-        commandId: CommandId.make(`side-chat-close:${threadId}`),
-        threadId,
-        onlyIfUnused: true,
+it.effect(
+  "[control:sync-child-cancel] closing a side chat deletes it only while unused; a deleted parent takes no more",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentId = ThreadId.make("side-chat-close-parent");
+      const unused = ThreadId.make("side-chat-close-unused");
+      const used = ThreadId.make("side-chat-close-used");
+      yield* createParent(parentId);
+      yield* writeParentRun({
+        threadId: parentId,
+        runId: RunId.make("side-chat-close-parent-run"),
+        ordinal: 1,
+        status: "completed",
+        text: "Parent work",
+        stable: true,
       });
+      yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
+      yield* forkSideChat("side-chat-close-fork-used", parentId, used);
+      yield* askSideChat(used, "side-chat-close-used-message");
+      const close = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`side-chat-close:${threadId}`),
+          threadId,
+          onlyIfUnused: true,
+        });
 
-    yield* close(unused);
-    yield* close(used);
-    assert.isNotNull((yield* orchestrator.getThreadProjection(unused)).thread.deletedAt);
-    assert.isNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
+      yield* close(unused);
+      yield* close(used);
+      assert.isNotNull((yield* orchestrator.getThreadProjection(unused)).thread.deletedAt);
+      assert.isNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
 
-    yield* orchestrator.dispatch({
-      type: "thread.delete",
-      commandId: CommandId.make("side-chat-close-delete-parent"),
-      threadId: parentId,
-    });
-    assert.isNotNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
-    const orphan = yield* forkSideChat(
-      "side-chat-close-orphan",
-      parentId,
-      ThreadId.make("side-chat-close-orphan"),
-    ).pipe(Effect.flip);
-    assert.include(String(orphan.cause), "was deleted");
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const other = ThreadId.make("side-chat-other-parent");
+      yield* createParent(other);
+      const rollback = CommandId.make("side-chat-rollback");
+      yield* outbox.enqueue(
+        [parentId, used, other].map((threadId): EffectOutbox.PendingOrchestrationEffectV2 => ({
+          threadId,
+          id: `rollback:${threadId}`,
+          commandId: rollback,
+          request: {
+            type: "provider-thread.rollback",
+            providerThreadId: ProviderThreadId.make(`provider:${threadId}`),
+            checkpointId: CheckpointId.make(`checkpoint:${threadId}`),
+            scopeId: CheckpointScopeId.make(`scope:${threadId}`),
+          },
+        })),
+      );
+      const starts = () =>
+        outbox
+          .listByCommandId(CommandId.make("side-chat-close-used-message"))
+          .pipe(
+            Effect.map((rows) =>
+              rows
+                .filter((row) => row.request.type === "provider-turn.start")
+                .map((row) => row.status),
+            ),
+          );
+      assert.deepEqual(yield* starts(), ["pending"]);
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("side-chat-close-delete-parent"),
+        threadId: parentId,
+      });
+      assert.isNotNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
+      assert.deepEqual(yield* starts(), ["cancelled"]);
+      assert.deepEqual(
+        Object.fromEntries(
+          (yield* outbox.listByCommandId(rollback)).map((row) => [row.threadId, row.status]),
+        ),
+        {
+          [parentId]: "cancelled",
+          [used]: "cancelled",
+          [other]: "pending",
+        },
+      );
+      const orphan = yield* forkSideChat(
+        "side-chat-close-orphan",
+        parentId,
+        ThreadId.make("side-chat-close-orphan"),
+      ).pipe(Effect.flip);
+      assert.include(String(orphan.cause), "was deleted");
+    }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 
 it.effect(

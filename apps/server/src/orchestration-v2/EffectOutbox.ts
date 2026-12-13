@@ -201,6 +201,12 @@ export interface OrchestrationEffectV2 {
   readonly lastError: string | null;
 }
 
+export interface EffectCancellation {
+  readonly sideChatIds?: ReadonlyArray<ThreadId>;
+  readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+  readonly reason: string;
+}
+
 export interface PendingOrchestrationEffectV2 {
   readonly id: string;
   readonly commandId: CommandId;
@@ -248,11 +254,11 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId: MessageId,
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
-  readonly cancelUnsettled: (input: {
-    readonly threadId: ThreadId;
-    readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
-    readonly reason: string;
-  }) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
+  readonly cancelUnsettled: (
+    input: EffectCancellation & {
+      readonly threadId: ThreadId;
+    },
+  ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
   readonly signalCancellations: (effectIds: ReadonlyArray<string>) => Effect.Effect<void>;
   readonly awaitCancellation: (effectId: string) => Effect.Effect<void>;
   readonly clearCancellation: (effectId: string) => Effect.Effect<void>;
@@ -553,7 +559,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           ),
         ),
       cancelUnsettled: Effect.fn("EffectOutbox.cancelUnsettled")(
-        function* ({ threadId, effectTypes, reason }) {
+        function* ({ threadId, sideChatIds = [], effectTypes, reason }) {
           if (effectTypes.length === 0) return [];
           const now = DateTime.formatIso(yield* DateTime.now);
           const rows = yield* sql<{ readonly effect_id: string }>`
@@ -564,7 +570,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               completed_at = ${now},
               updated_at = ${now},
               last_error = ${reason}
-            WHERE thread_id = ${threadId}
+            WHERE thread_id IN ${sql.in([threadId, ...sideChatIds])}
               AND status IN ('pending', 'running')
               AND effect_type IN ${sql.in(effectTypes)}
             RETURNING effect_id

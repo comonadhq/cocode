@@ -453,3 +453,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-REMOTE-DELETE] Verify the remote branch before reporting that a push has no changes.
 
 [criterion:SYNC-REPLACE-EFFECT] Keep replacement work when cancelling earlier effects.
+
+[criterion:SYNC-CHILD-CANCEL] Cancel pending work when deleting a thread and its side chats.

@@ -308,7 +308,8 @@
     "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
     "apps/web/src/components/chat/optimisticUserMessages.test.ts",
     "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
-    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts"
+    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
+    "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts"
   ],
   "links": [
     {
@@ -1666,6 +1667,10 @@
         "int-event-receipt-outbox-atomic",
         "sync-replace-effect"
       ]
+    },
+    {
+      "criterion": "SYNC-CHILD-CANCEL",
+      "controls": ["sync-child-cancel"]
     }
   ]
 }

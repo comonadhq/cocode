@@ -5182,6 +5182,10 @@
     {
       "path": "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
       "obligation": "SYNC-REPLACE-EFFECT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+      "obligation": "SYNC-CHILD-CANCEL"
     }
   ],
   "domain": {
@@ -5454,7 +5458,8 @@
         "SYNC-FIX-52100",
         "SYNC-FIX-52713",
         "SYNC-REMOTE-DELETE",
-        "SYNC-REPLACE-EFFECT"
+        "SYNC-REPLACE-EFFECT",
+        "SYNC-CHILD-CANCEL"
       ]
     }
   },
