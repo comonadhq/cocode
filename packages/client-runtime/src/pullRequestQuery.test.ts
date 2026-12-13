@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parsePullRequestQuery, pullRequestMenuFilters } from "./pullRequestQuery.ts";
+import {
+  applyPullRequestFilterChange,
+  parsePullRequestQuery,
+  pullRequestMenuFilters,
+} from "./pullRequestQuery.ts";
 
 describe("reading qualifiers out of a typed query", () => {
   it("keeps quoted values whole and separates negation", () => {
@@ -71,6 +75,24 @@ describe("colon-namespaced labels typed as a search", () => {
 });
 
 describe("changing a menu filter after typing its qualifier", () => {
+  it("[control:sync-fix-50769] replaces conflicting authors without changing other search terms", () => {
+    const query = 'author:alice author:bob fix "unfinished';
+    expect(applyPullRequestFilterChange(query, {}, { author: "me" })).toEqual({
+      query: 'fix "unfinished',
+      filters: { author: "me" },
+    });
+    expect(applyPullRequestFilterChange(query, {}, { draft: "only" })).toEqual({
+      query,
+      filters: { draft: "only" },
+    });
+    expect(
+      applyPullRequestFilterChange("author:@me fix", { author: "bob" }, { author: "me" }),
+    ).toEqual({
+      query: "author:@me fix",
+      filters: { author: "bob" },
+    });
+  });
+
   it("shows typed qualifiers in place of the stored menu values", () => {
     expect(
       pullRequestMenuFilters(

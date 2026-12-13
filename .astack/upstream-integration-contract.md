@@ -827,3 +827,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50453] Accept GitCafe checkout commands in pull request links.
 
 [criterion:SYNC-FIX-50623] Ignore backtick fences with an invalid info string.
+
+[criterion:SYNC-FIX-50769] Replace multiple typed authors when the user selects an author.

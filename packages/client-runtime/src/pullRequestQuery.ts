@@ -147,7 +147,9 @@ export function parsePullRequestQuery(raw: string): {
 }
 
 /** The Filters menu's radio qualifiers: it shows a typed one in place of its own value. */
-const MENU_QUALIFIERS = ["draft", "review", "checks"] as const;
+const MENU_QUALIFIERS = ["author", "draft", "review", "checks"] satisfies ReadonlyArray<
+  keyof PullRequestListFilters
+>;
 type MenuQualifier = (typeof MENU_QUALIFIERS)[number];
 
 export function pullRequestMenuFilters(
@@ -156,6 +158,7 @@ export function pullRequestMenuFilters(
 ): PullRequestListFilters {
   return {
     ...menuFilters,
+    author: typed.author ?? menuFilters.author,
     draft: typed.draft ?? menuFilters.draft,
     review: typed.review ?? menuFilters.review,
     checks: typed.checks ?? menuFilters.checks,
@@ -172,29 +175,36 @@ export function applyPullRequestFilterChange(
   next: PullRequestListFilters,
 ) {
   const typed = parsePullRequestQuery(query).filters;
-  const changed = (key: MenuQualifier) => next[key] !== (typed[key] ?? menuFilters[key]);
-  const replaced = MENU_QUALIFIERS.filter((key) => typed[key] !== undefined && changed(key));
-  const removes = (token: string) => {
-    const filters = parsePullRequestQuery(token).filters;
-    return replaced.some((key) => filters[key] !== undefined);
+  const shown = pullRequestMenuFilters(typed, menuFilters);
+  const changed = (key: MenuQualifier) => {
+    if (key === "author" && next.author !== undefined && shown.author !== undefined) {
+      return authorKey(next.author) !== authorKey(shown.author);
+    }
+    return next[key] !== shown[key];
   };
+  const replaced = MENU_QUALIFIERS.filter(changed);
+  const cuts =
+    replaced.length === 0
+      ? []
+      : [...query.matchAll(QUERY_TOKEN)].filter(([token]) => {
+          const filters = parsePullRequestQuery(token).filters;
+          return replaced.some((key) => filters[key] !== undefined);
+        });
   return {
     // Cut by source span so text the tokenizer skips, like an unclosed quote, stays as typed.
     query:
-      replaced.length === 0
+      cuts.length === 0
         ? query
-        : [...query.matchAll(QUERY_TOKEN)]
+        : cuts
             .reduceRight(
               (rest, match) =>
-                removes(match[0])
-                  ? rest.slice(0, match.index) +
-                    rest.slice(match.index + match[0].length).trimStart()
-                  : rest,
+                rest.slice(0, match.index) + rest.slice(match.index + match[0].length).trimStart(),
               query,
             )
             .trim(),
     filters: {
       ...next,
+      author: changed("author") ? next.author : menuFilters.author,
       draft: changed("draft") ? next.draft : menuFilters.draft,
       review: changed("review") ? next.review : menuFilters.review,
       checks: changed("checks") ? next.checks : menuFilters.checks,

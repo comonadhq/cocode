@@ -6178,6 +6178,14 @@
     {
       "path": "packages/source-control-gitcafe/src/shared/definition.ts",
       "obligation": "SYNC-FIX-50453"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestQuery.test.ts",
+      "obligation": "SYNC-FIX-50769"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestQuery.ts",
+      "obligation": "SYNC-FIX-50769"
     }
   ],
   "domain": {
@@ -6637,7 +6645,8 @@
         "SYNC-FIX-49890",
         "SYNC-FIX-50011",
         "SYNC-FIX-50453",
-        "SYNC-FIX-50623"
+        "SYNC-FIX-50623",
+        "SYNC-FIX-50769"
       ]
     }
   },

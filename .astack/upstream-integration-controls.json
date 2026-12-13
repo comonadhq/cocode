@@ -414,7 +414,8 @@
     "apps/web/src/keyboardLayout.test.ts",
     "apps/web/src/terminal/ghostty/core.test.ts",
     "apps/web/src/keybindings.test.ts",
-    "apps/server/src/textGeneration/CodexTextGeneration.test.ts"
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
+    "packages/client-runtime/src/pullRequestQuery.test.ts"
   ],
   "links": [
     {
@@ -2570,6 +2571,10 @@
     {
       "criterion": "SYNC-FIX-50623",
       "controls": ["sync-fix-50623"]
+    },
+    {
+      "criterion": "SYNC-FIX-50769",
+      "controls": ["sync-fix-50769"]
     }
   ]
 }
