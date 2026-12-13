@@ -18,6 +18,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { cn } from "~/lib/utils";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import {
   FileSurfaceAction,
@@ -284,7 +285,22 @@ export default function PdfViewer(props: {
   const [match, setMatch] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const find = useRef<HTMLInputElement>(null);
-  const zoomAnchor = useRef<{ page: number; offset: number; width: number } | null>(null);
+  const zoomAnchor = useRef<{
+    page: number;
+    offset: number;
+    width: number;
+    zoom: number | null;
+    point: { clientX: number; clientY: number; time: number; x: number; y: number } | undefined;
+  } | null>(null);
+  const lastPinch = useRef<{
+    clientX: number;
+    clientY: number;
+    x: number;
+    y: number;
+    page: number;
+    width: number;
+    time: number;
+  } | null>(null);
   const initialPage = initialView.page;
   const ready = pdf !== null && error === null;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Focus the Find input once it mounts.
@@ -381,14 +397,6 @@ export default function PdfViewer(props: {
     setLoadAnyway(true);
     retry();
   };
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
-  useLayoutEffect(() => {
-    const node = scroll.current;
-    if (!node) return;
-    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
-    update();
-    return observeResize(node, update);
-  }, []);
   const { scale, width } = pdfPageWidth(viewport.width, pageWidth, zoom);
   const offsets = pdfPageOffsets(ratios, width);
   // A new page width moves every page, so the place in view has a new offset before the DOM scrolls.
@@ -440,14 +448,89 @@ export default function PdfViewer(props: {
   const showPage = (index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   };
-  const changeZoom = (value: number | null) => {
+  const pageLeft = (pageWidthPx: number) => Math.max(16, (viewport.width - pageWidthPx) / 2);
+  const changeZoom = (value: number | null, client?: { x: number; y: number; time: number }) => {
+    const node = scroll.current;
+    const rect = client && node?.getBoundingClientRect();
+    const top = (node?.scrollTop ?? 0) + (rect ? client.y - rect.top : 0);
+    const last = lastPinch.current;
+    const same =
+      client &&
+      last &&
+      last.clientX === client.x &&
+      last.clientY === client.y &&
+      client.time - last.time < 500;
+    const page = same ? last.page : rect ? currentPdfPage(offsets, ratios.length, top) : current;
     zoomAnchor.current = {
-      page: current,
-      offset: (scroll.current?.scrollTop ?? 0) - (offsets[current]! - 16),
+      page,
+      offset: top - ((offsets[page] ?? 16) - 16),
       width,
+      zoom: value,
+      point: rect && {
+        clientX: client.x,
+        clientY: client.y,
+        time: client.time,
+        x: same
+          ? (last.x * width) / last.width
+          : (node?.scrollLeft ?? 0) + client.x - rect.left - pageLeft(width),
+        y: same ? (last.y * width) / last.width : top - (offsets[page] ?? 16),
+      },
     };
     setZoom(value);
   };
+  const zoomBy = (factor: number, clientX: number, clientY: number, time: number) => {
+    const node = scroll.current;
+    if (!pdf || !node) return;
+    const pending = zoomAnchor.current;
+    const from = pending?.zoom ?? scale;
+    const next = Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, from * factor));
+    if (next === from) return;
+    if (pending) {
+      pending.zoom = next;
+      setZoom(next);
+      return;
+    }
+    changeZoom(next, { x: clientX, y: clientY, time });
+  };
+  const onWheel = useStableCallback((event: WheelEvent) => {
+    if (!event.ctrlKey || !pdf) return;
+    event.preventDefault();
+    const delta = Math.max(-25, Math.min(25, event.deltaY));
+    zoomBy(Math.exp(-delta / 100), event.clientX, event.clientY, event.timeStamp);
+  });
+  const gestureScale = useRef(1);
+  const onGesture = useStableCallback((event: Event) => {
+    if (!pdf) return;
+    event.preventDefault();
+    const next = "scale" in event ? event.scale : undefined;
+    if (typeof next !== "number" || !Number.isFinite(next) || next <= 0) return;
+    if (event.type === "gesturestart") {
+      gestureScale.current = next;
+      return;
+    }
+    const factor = next / gestureScale.current;
+    gestureScale.current = next;
+    const x = "clientX" in event && typeof event.clientX === "number" ? event.clientX : 0;
+    const y = "clientY" in event && typeof event.clientY === "number" ? event.clientY : 0;
+    zoomBy(factor, x, y, event.timeStamp);
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    if (!node) return;
+    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
+    update();
+    const stop = observeResize(node, update);
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("gesturestart", onGesture, { passive: false });
+    node.addEventListener("gesturechange", onGesture, { passive: false });
+    return () => {
+      stop();
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("gesturestart", onGesture);
+      node.removeEventListener("gesturechange", onGesture);
+    };
+  }, [scroll, onWheel, onGesture]);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Restore the DOM scroll anchor after a zoom or resize has committed the new page width.
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
@@ -455,9 +538,19 @@ export default function PdfViewer(props: {
     const node = scroll.current;
     if (!node || !pdf) return;
     if (anchor && anchor.width !== width) {
-      node.scrollTo({
-        top: offsets[anchor.page]! - 16 + (anchor.offset * width) / anchor.width,
-      });
+      const point = anchor.point;
+      const ratio = width / anchor.width;
+      lastPinch.current = point ? { ...point, page: anchor.page, width: anchor.width } : null;
+      const rect = node.getBoundingClientRect();
+      node.scrollTo(
+        point
+          ? {
+              top: (offsets[anchor.page] ?? 16) + point.y * ratio - (point.clientY - rect.top),
+              left: pageLeft(width) + point.x * ratio - (point.clientX - rect.left),
+            }
+          : { top: (offsets[anchor.page] ?? 16) - 16 + anchor.offset * ratio },
+      );
+      setScrolled({ top: node.scrollTop, width, pdf });
     } else if (resized) node.scrollTo({ top: scrollTop });
     saveView(node, anchor !== null);
   });
@@ -716,7 +809,7 @@ export default function PdfViewer(props: {
                   style={
                     {
                       top: offsets[index],
-                      left: Math.max(16, (viewport.width - width) / 2),
+                      left: pageLeft(width),
                       width,
                       height: width * ratio,
                       "--total-scale-factor": 1,
