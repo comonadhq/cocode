@@ -5266,6 +5266,18 @@
     {
       "path": "apps/web/src/components/chat/composerCommandKey.ts",
       "obligation": "SYNC-FIX-49818"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.browser.test.tsx",
+      "obligation": "SYNC-FIX-52890"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownCodeBlock.logic.ts",
+      "obligation": "SYNC-FIX-52890"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownCodeBlock.tsx",
+      "obligation": "SYNC-FIX-52890"
     }
   ],
   "domain": {
@@ -5550,7 +5562,8 @@
         "SYNC-FIX-53543",
         "SYNC-FIX-51972",
         "SYNC-FIX-48552",
-        "SYNC-FIX-49818"
+        "SYNC-FIX-49818",
+        "SYNC-FIX-52890"
       ]
     }
   },

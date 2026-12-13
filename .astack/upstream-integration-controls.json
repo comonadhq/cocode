@@ -319,7 +319,8 @@
     "apps/mobile/src/features/threads/composerSlashSkillSearch.test.ts",
     "apps/web/src/providerSkillSearch.test.ts",
     "packages/client-runtime/src/state/threadDetail.test.ts",
-    "apps/web/src/components/chat/composerCommandKey.test.ts"
+    "apps/web/src/components/chat/composerCommandKey.test.ts",
+    "apps/web/src/components/ChatMarkdown.browser.test.tsx"
   ],
   "links": [
     {
@@ -1729,6 +1730,10 @@
     {
       "criterion": "SYNC-FIX-49818",
       "controls": ["sync-fix-49818"]
+    },
+    {
+      "criterion": "SYNC-FIX-52890",
+      "controls": ["sync-fix-52890"]
     }
   ]
 }

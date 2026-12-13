@@ -477,3 +477,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48552] Keep the timeline stable when recording a thread visit.
 
 [criterion:SYNC-FIX-49818] Accept a prompt suggestion with the right arrow.
+
+[criterion:SYNC-FIX-52890] Keep the original language on a gitignore block.
