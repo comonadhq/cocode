@@ -1155,3 +1155,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50863] Return to the last chat when switching tabs on iPhone.
 
 [criterion:SYNC-FIX-51193] Hide stale offline pull requests after a live repository answer.
+
+[criterion:SYNC-FIX-51371] Read quoted attributes in Markdown fold titles.

@@ -6,6 +6,13 @@ import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkd
 type NativeNode = Awaited<ReturnType<typeof parseMarkdown>>;
 
 describe("splitMarkdownDetails", () => {
+  it("[control:sync-fix-51371] reads a summary whose tags hold a quoted `>`", () => {
+    expect(
+      splitMarkdownDetails(
+        `<details>\n<summary title="a > b"><b title='c > d'>Step &amp; check</b></summary>\n\nBody\n\n</details>`,
+      ),
+    ).toMatchObject([{ kind: "details", summary: "Step & check", body: "\n\nBody\n\n" }]);
+  });
   it("splits a top-level fold into its summary and hidden body", () => {
     const markdown =
       "Short answer.\n\n<details>\n<summary>Long details</summary>\n\nA long paragraph.\n\n</details>\n\nAfter.";

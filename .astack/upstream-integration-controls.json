@@ -474,7 +474,8 @@
     "apps/server/src/cli/install.test.ts",
     "apps/server/src/cloud/bootService.test.ts",
     "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
-    "apps/mobile/src/features/pull-requests/pullRequestList.test.ts"
+    "apps/mobile/src/features/pull-requests/pullRequestList.test.ts",
+    "apps/mobile/src/lib/markdownDetails.test.ts"
   ],
   "links": [
     {
@@ -3339,6 +3340,10 @@
     {
       "criterion": "SYNC-FIX-51193",
       "controls": ["sync-fix-51193"]
+    },
+    {
+      "criterion": "SYNC-FIX-51371",
+      "controls": ["sync-fix-51371"]
     }
   ]
 }

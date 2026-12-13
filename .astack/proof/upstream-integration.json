@@ -6686,6 +6686,14 @@
     {
       "path": "apps/mobile/src/features/pull-requests/usePullRequestList.ts",
       "obligation": "SYNC-FIX-51193"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownDetails.test.ts",
+      "obligation": "SYNC-FIX-51371"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownDetails.ts",
+      "obligation": "SYNC-FIX-51371"
     }
   ],
   "domain": {
@@ -7309,7 +7317,8 @@
         "SYNC-FIX-53834",
         "SYNC-FIX-50729",
         "SYNC-FIX-50863",
-        "SYNC-FIX-51193"
+        "SYNC-FIX-51193",
+        "SYNC-FIX-51371"
       ]
     }
   },
