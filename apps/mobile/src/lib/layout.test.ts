@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveLayout, deriveWorkspacePaneLayout, nativeInspectorColumnWidth } from "./layout";
+import {
+  workspaceOverlayVisible,
+  deriveLayout,
+  deriveWorkspacePaneLayout,
+  nativeInspectorColumnWidth,
+} from "./layout";
 
 describe("native workspace sizing", () => {
   it.each([
@@ -100,4 +105,22 @@ describe("deriveWorkspacePaneLayout", () => {
       }
     },
   );
+});
+
+it("[control:sync-overlay-49673] starts a native overlay closed and keeps a later tab switch open", () => {
+  const native = {
+    nativeWorkspace: true,
+    enteringOverlay: true,
+    pathname: "/",
+    openedByTab: false,
+  };
+  expect(workspaceOverlayVisible(native)).toBe(false);
+  expect(workspaceOverlayVisible({ ...native, pathname: "/settings", openedByTab: true })).toBe(
+    false,
+  );
+  expect(workspaceOverlayVisible({ ...native, nativeWorkspace: false })).toBe(true);
+  expect(workspaceOverlayVisible({ ...native, enteringOverlay: false })).toBe(true);
+  const detail = { ...native, enteringOverlay: false, pathname: "/thread/1" };
+  expect(workspaceOverlayVisible(detail)).toBe(false);
+  expect(workspaceOverlayVisible({ ...detail, openedByTab: true })).toBe(true);
 });

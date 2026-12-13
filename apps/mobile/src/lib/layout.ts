@@ -336,3 +336,13 @@ export function deriveCenteredContentHorizontalPadding(input: {
 
   return minimumPadding + Math.max(0, (viewportWidth - input.maxContentWidth) / 2);
 }
+
+export function workspaceOverlayVisible(input: {
+  readonly nativeWorkspace: boolean;
+  readonly enteringOverlay: boolean;
+  readonly pathname: string;
+  readonly openedByTab: boolean;
+}) {
+  if (input.nativeWorkspace && input.enteringOverlay) return false;
+  return isWorkspaceListPath(input.pathname) || input.openedByTab;
+}

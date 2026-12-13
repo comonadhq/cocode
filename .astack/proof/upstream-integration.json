@@ -7450,6 +7450,14 @@
     {
       "path": "apps/mobile/src/native/V5StackHeader.ios.tsx",
       "obligation": "SYNC-SIDEBAR-49673"
+    },
+    {
+      "path": "apps/mobile/src/lib/layout.test.ts",
+      "obligation": "SYNC-OVERLAY-49673"
+    },
+    {
+      "path": "apps/mobile/src/lib/layout.ts",
+      "obligation": "SYNC-OVERLAY-49673"
     }
   ],
   "domain": {
@@ -8217,7 +8225,8 @@
         "SYNC-FIX-51205",
         "SYNC-FIX-50780",
         "SYNC-FIX-51118",
-        "SYNC-SIDEBAR-49673"
+        "SYNC-SIDEBAR-49673",
+        "SYNC-OVERLAY-49673"
       ]
     }
   },

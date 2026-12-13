@@ -1443,3 +1443,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51118] End busy sessions when a queued user message starts fresh.
 
 [criterion:SYNC-SIDEBAR-49673] Keep the new chat action with the workspace list in split view.
+
+[criterion:SYNC-OVERLAY-49673] Start the native sidebar closed after rotation.

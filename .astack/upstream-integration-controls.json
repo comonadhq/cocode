@@ -556,7 +556,8 @@
     "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
     "packages/client-runtime/src/state/contextWindow.test.ts",
     "apps/server/src/orchestration-v2/EffectWorker.test.ts",
-    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts"
+    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+    "apps/mobile/src/lib/layout.test.ts"
   ],
   "links": [
     {
@@ -4040,6 +4041,10 @@
     {
       "criterion": "SYNC-SIDEBAR-49673",
       "controls": ["selected-composer-placement", "sync-sidebar-49673"]
+    },
+    {
+      "criterion": "SYNC-OVERLAY-49673",
+      "controls": ["sync-overlay-49673"]
     }
   ]
 }
