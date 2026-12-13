@@ -7150,6 +7150,18 @@
     {
       "path": "apps/web/src/components/chat/timelineViewport.browser.test.tsx",
       "obligation": "SYNC-FIX-50449"
+    },
+    {
+      "path": "apps/web/src/components/files/NotebookPreview.tsx",
+      "obligation": "SYNC-FIX-50526"
+    },
+    {
+      "path": "apps/web/src/components/files/PdfViewer.browser.test.tsx",
+      "obligation": "SYNC-FIX-50526"
+    },
+    {
+      "path": "apps/web/src/components/files/PdfViewer.tsx",
+      "obligation": "SYNC-FIX-50526"
     }
   ],
   "domain": {
@@ -7855,7 +7867,8 @@
         "SYNC-FIX-50219",
         "SYNC-FIX-50301",
         "SYNC-FIX-50397",
-        "SYNC-FIX-50449"
+        "SYNC-FIX-50449",
+        "SYNC-FIX-50526"
       ]
     }
   },

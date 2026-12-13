@@ -725,6 +725,7 @@ function SpreadsheetGrid(props: {
         ref={scroller}
         dir="ltr"
         tabIndex={0}
+        aria-keyshortcuts="Space Shift+Space"
         role="grid"
         aria-label={layout.info.sheetNames[layout.info.activeSheet]}
         aria-readonly="true"

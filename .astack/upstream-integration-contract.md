@@ -1319,3 +1319,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50397] Keep auto-settle edits open during text composition.
 
 [criterion:SYNC-FIX-50449] Release timeline follow on Shift+Space.
+
+[criterion:SYNC-FIX-50526] Let data and PDF previews keep keyboard paging.

@@ -1,3 +1,4 @@
+import { expectPreviewPaging } from "../../../test/previewKeys";
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -78,7 +79,7 @@ function testPdf(
   return new Blob([source], { type: "application/pdf" });
 }
 
-it("fits the width, then finds split and rotated text and jumps to its page", async () => {
+it("[control:sync-fix-50526] keeps PDF paging and finds split and rotated text after fitting the width", async () => {
   const url = URL.createObjectURL(testPdf());
   try {
     const container = document.createElement("div");
@@ -98,7 +99,7 @@ it("fits the width, then finds split and rotated text and jumps to its page", as
 
     const find = screen.getByRole("searchbox", { name: "Find in PDF" });
     await expect.element(find).not.toBeInTheDocument();
-    region.focus();
+    expectPreviewPaging(region);
     await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
     await expect.element(find).toHaveFocus();
     await find.fill("quarterly outlook");
