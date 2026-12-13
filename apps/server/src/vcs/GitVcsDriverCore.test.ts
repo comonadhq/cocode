@@ -6418,6 +6418,49 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect(
+      "[control:sync-fix-52154] keeps a worktree registered when the removal worker fails",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const path = yield* Path.Path;
+          const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "keep");
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const spawner = ChildProcessSpawner.make((command) =>
+            ChildProcess.isStandardCommand(command) &&
+            command.args.includes("__remove-worktree-contents")
+              ? Effect.succeed(makeFailedHandle("cannot move the checkout"))
+              : delegate.spawn(command),
+          );
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provide(layerServerConfig),
+          );
+          yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/keep",
+          });
+          yield* writeTextFile(worktreePath, "draft.txt", "keep me");
+          const result = yield* Effect.result(
+            driver.removeWorktree({ cwd, path: worktreePath, force: true }),
+          );
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isFailure(result))
+            assert.equal(result.failure.cause, "cannot move the checkout");
+          assert.equal(
+            NodeFS.readFileSync(path.join(worktreePath, "draft.txt"), "utf8"),
+            "keep me",
+          );
+          assert.include(
+            yield* git(cwd, ["worktree", "list", "--porcelain"]),
+            "refs/heads/feature/keep",
+          );
+        }),
+    );
+
     it.effect("keeps the junctions of a worktree that git refuses to remove", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

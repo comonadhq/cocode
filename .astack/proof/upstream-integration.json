@@ -6402,6 +6402,14 @@
     {
       "path": "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx",
       "obligation": "SYNC-FIX-52409"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeContentsWorker.ts",
+      "obligation": "SYNC-FIX-52154"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeRemoval.ts",
+      "obligation": "SYNC-FIX-52154"
     }
   ],
   "domain": {
@@ -6935,7 +6943,8 @@
         "SYNC-FIX-50546",
         "SYNC-FIX-50959",
         "SYNC-FIX-51889",
-        "SYNC-FIX-52409"
+        "SYNC-FIX-52409",
+        "SYNC-FIX-52154"
       ]
     }
   },

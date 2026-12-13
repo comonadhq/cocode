@@ -975,3 +975,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51889] Find a free branch name after 101 scheduled task runs.
 
 [criterion:SYNC-FIX-52409] Clear the workflow save status when the file changes or fails.
+
+[criterion:SYNC-FIX-52154] Remove linked worktrees in a separate process.
