@@ -8726,6 +8726,14 @@
     {
       "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.tsx",
       "obligation": "SYNC-FIX-51636"
+    },
+    {
+      "path": "apps/web/src/components/usage/usagePriceTable.test.ts",
+      "obligation": "SYNC-FIX-50685"
+    },
+    {
+      "path": "apps/web/src/components/usage/usagePriceTable.ts",
+      "obligation": "SYNC-FIX-50685"
     }
   ],
   "domain": {
@@ -9677,7 +9685,8 @@
         "SYNC-FIX-52335",
         "SYNC-FIX-52872",
         "SYNC-FIX-51962",
-        "SYNC-FIX-51636"
+        "SYNC-FIX-51636",
+        "SYNC-FIX-50685"
       ]
     }
   },

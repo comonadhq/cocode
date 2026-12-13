@@ -674,7 +674,8 @@
     "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx",
     "apps/web/src/components/CustomSnoozeForm.browser.test.tsx",
     "apps/web/src/threadNotifications.test.ts",
-    "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx"
+    "apps/web/src/components/settings/AddUsageLimitSourceDialog.browser.test.tsx",
+    "apps/web/src/components/usage/usagePriceTable.test.ts"
   ],
   "links": [
     {
@@ -4999,6 +5000,10 @@
     {
       "criterion": "SYNC-FIX-51636",
       "controls": ["sync-fix-51636"]
+    },
+    {
+      "criterion": "SYNC-FIX-50685",
+      "controls": ["sync-fix-50685"]
     }
   ]
 }

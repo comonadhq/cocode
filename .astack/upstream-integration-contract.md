@@ -1811,3 +1811,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51962] Allow notification settings without Web Audio.
 
 [criterion:SYNC-FIX-51636] Validate usage endpoints on older browsers.
+
+[criterion:SYNC-FIX-50685] Keep automatic pricing when a shared cache price clears.
