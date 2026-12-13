@@ -1067,3 +1067,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50153] Remove merged task folders with nested Git links.
 
 [criterion:SYNC-FIX-50792] Run approved teardown before removing nested checkouts.
+
+[criterion:SYNC-FIX-50789] Retain nested checkout records until their parent goes.
