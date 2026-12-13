@@ -633,7 +633,8 @@
     "apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx",
     "apps/desktop/scripts/electron-launcher.test.mjs",
     "apps/desktop/src/app/DesktopClerk.test.ts",
-    "apps/web/src/components/ThreadRouteView.browser.test.tsx"
+    "apps/web/src/components/ThreadRouteView.browser.test.tsx",
+    "apps/web/src/speech/pcmResampler.test.ts"
   ],
   "links": [
     {
@@ -4701,6 +4702,10 @@
     {
       "criterion": "SYNC-FIX-51628-VIEW",
       "controls": ["sync-fix-51628-view"]
+    },
+    {
+      "criterion": "SYNC-FIX-52677",
+      "controls": ["sync-fix-52677"]
     }
   ]
 }

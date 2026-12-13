@@ -1701,3 +1701,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49993-VIEW] Check both names in a delegated thread.
 
 [criterion:SYNC-FIX-51628-VIEW] Avoid rendering unchanged sidebar rows.
+
+[criterion:SYNC-FIX-52677] Interpolate low sample rates across microphone capture blocks.
