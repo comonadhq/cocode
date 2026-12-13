@@ -817,6 +817,12 @@ describe("ChatMarkdown copy", () => {
     await checkImageCopy('See ![Shot](<> "my caption") now.');
   });
 
+  it("[control:sync-fix-53346] keeps literal dollar signs in image descriptions with math enabled", async () => {
+    setup();
+    settingsOverrides.mathRenderingEnabled = true;
+    await checkImageCopy("See ![costs \\$a\\$ or \\$b\\$](missing.png) now.");
+  });
+
   it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
     setup();
     await using screen = await renderText(

@@ -1277,3 +1277,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52721] Keep literal brackets and line breaks in copied images.
 
 [criterion:SYNC-FIX-53258] Keep a title with an empty image source.
+
+[criterion:SYNC-FIX-53346] Keep dollar signs in copied image text.
