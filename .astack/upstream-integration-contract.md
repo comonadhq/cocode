@@ -1015,3 +1015,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53561] Set download timeouts for Homebrew provider updates.
 
 [criterion:SYNC-FIX-40919] Send the Anthropic speed field for Pi Fast mode.
+
+[criterion:SYNC-FIX-49836] List terminal sessions before project scripts.

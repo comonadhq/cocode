@@ -6446,6 +6446,18 @@
     {
       "path": "packages/provider-pi/src/server/status.test.ts",
       "obligation": "SYNC-FIX-40919"
+    },
+    {
+      "path": "apps/mobile/src/features/terminal/terminalMenu.test.ts",
+      "obligation": "SYNC-FIX-49836"
+    },
+    {
+      "path": "apps/mobile/src/features/terminal/terminalMenu.ts",
+      "obligation": "SYNC-FIX-49836"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadGitControls.tsx",
+      "obligation": "SYNC-FIX-49836"
     }
   ],
   "domain": {
@@ -6999,7 +7011,8 @@
         "SYNC-FIX-50674",
         "SYNC-FIX-52846",
         "SYNC-FIX-53561",
-        "SYNC-FIX-40919"
+        "SYNC-FIX-40919",
+        "SYNC-FIX-49836"
       ]
     }
   },
