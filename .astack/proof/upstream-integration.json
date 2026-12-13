@@ -6170,6 +6170,10 @@
     {
       "path": "apps/server/src/provider/Drivers/CodexManagedProvider.ts",
       "obligation": "SYNC-FIX-50937"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestMarkdownEditor.tsx",
+      "obligation": "SYNC-FIX-50011"
     }
   ],
   "domain": {
@@ -6626,7 +6630,8 @@
         "SYNC-FIX-52635",
         "SYNC-FIX-50554",
         "SYNC-FIX-50937",
-        "SYNC-FIX-49890"
+        "SYNC-FIX-49890",
+        "SYNC-FIX-50011"
       ]
     }
   },

@@ -527,6 +527,7 @@ it("answers a commit's diff link only once that commit's diff is shown", async (
 
 it.each([
   { control: "[control:sync-fix-49890]", button: "Reply", label: "Reply to this conversation" },
+  { control: "[control:sync-fix-50011]", button: "Edit comment", label: "Edit comment" },
 ])("$control keeps the $button draft across refreshes until Cancel", async ({ button, label }) => {
   setup({ paged: false });
   mocks.withTestFile = true;
@@ -553,6 +554,7 @@ it.each([
             body: "Please rename this.",
             createdAt: "2026-09-01T00:00:00Z",
             url: null,
+            canEdit: true,
           },
         ],
       },
@@ -560,6 +562,7 @@ it.each([
     capabilities: {
       ...detail.capabilities,
       review: { ...detail.capabilities.review, reply: true },
+      edit: { changeRequest: false, comment: true },
     },
     viewerPermissions: { ...detail.viewerPermissions, comment: true },
   };

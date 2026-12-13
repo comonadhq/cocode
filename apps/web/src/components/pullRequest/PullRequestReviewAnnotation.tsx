@@ -51,15 +51,16 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 interface ReviewDraft {
   readonly reply: string;
   readonly replying: boolean;
+  readonly edit: { readonly id: string; readonly text: string } | null;
 }
 
-const EMPTY_DRAFT: ReviewDraft = { reply: "", replying: false };
+const EMPTY_DRAFT: ReviewDraft = { reply: "", replying: false, edit: null };
 const useReviewDrafts = create<Readonly<Record<string, ReviewDraft>>>(() => ({}));
 
 function updateReviewDraft(key: string, change: Partial<ReviewDraft>) {
   useReviewDrafts.setState((drafts) => {
     const next = { ...(drafts[key] ?? EMPTY_DRAFT), ...change };
-    if (next.replying || next.reply) return { ...drafts, [key]: next };
+    if (next.replying || next.reply || next.edit) return { ...drafts, [key]: next };
     const { [key]: _removed, ...remaining } = drafts;
     return remaining;
   }, true);
@@ -243,10 +244,10 @@ export function ReviewThreadCard({
 }) {
   const [expanded, setExpanded] = useState(hidden !== undefined || !thread.isResolved);
   const draftKey = JSON.stringify([environmentId, pullRequestReviewKey(reference), thread.id]);
-  const { reply, replying } = useReviewDrafts((drafts) => drafts[draftKey] ?? EMPTY_DRAFT);
+  const { reply, replying, edit } = useReviewDrafts((drafts) => drafts[draftKey] ?? EMPTY_DRAFT);
   const setReply = (reply: string) => updateReviewDraft(draftKey, { reply });
   const setReplying = (replying: boolean) => updateReviewDraft(draftKey, { replying });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const setEdit = (edit: ReviewDraft["edit"]) => updateReviewDraft(draftKey, { edit });
   const [savingEdit, setSavingEdit] = useState(false);
   const sendingRef = useRef(false);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -274,7 +275,7 @@ export function ReviewThreadCard({
             }
           : previous,
       );
-      setEditingId(null);
+      if (useReviewDrafts.getState()[draftKey]?.edit === edit) setEdit(null);
     }
   };
 
@@ -397,17 +398,18 @@ export function ReviewThreadCard({
                     onRefresh={onReacted}
                   />
                 </div>
-                {editingId === comment.id ? (
+                {edit?.id === comment.id ? (
                   <PullRequestMarkdownEditor
                     className="mt-1"
-                    value={comment.body}
+                    value={edit.text}
+                    onDraftChange={(text) => setEdit({ id: comment.id, text })}
                     cwd={workspaceRoot}
                     environmentId={environmentId}
                     completionScope={completionScope}
                     label="Edit comment"
                     saving={savingEdit}
                     onSave={(body) => void saveEdit(comment.id, body)}
-                    onCancel={() => setEditingId(null)}
+                    onCancel={() => setEdit(null)}
                   />
                 ) : (
                   <div className="mt-1 flex items-start gap-1">
@@ -420,7 +422,7 @@ export function ReviewThreadCard({
                     {canEditComment(comment) ? (
                       <PullRequestEditButton
                         aria-label="Edit comment"
-                        onClick={() => setEditingId(comment.id)}
+                        onClick={() => setEdit({ id: comment.id, text: comment.body })}
                       />
                     ) : null}
                   </div>

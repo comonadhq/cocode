@@ -29,6 +29,7 @@ export function PullRequestMarkdownEditor({
   className,
   onSave,
   onCancel,
+  onDraftChange,
 }: {
   readonly value: string;
   readonly cwd: string;
@@ -42,14 +43,16 @@ export function PullRequestMarkdownEditor({
   readonly className?: string | undefined;
   readonly onSave: (next: string) => void;
   readonly onCancel: () => void;
+  readonly onDraftChange?: (next: string) => void;
 }) {
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const [draft, setDraft] = useState(value);
+  const [localDraft, setLocalDraft] = useState(value);
+  const draft = onDraftChange === undefined ? localDraft : value;
   const [preview, setPreview] = useState(false);
   const [seed, setSeed] = useState(value);
-  if (seed !== value) {
+  if (onDraftChange === undefined && seed !== value) {
     setSeed(value);
-    setDraft(value);
+    setLocalDraft(value);
   }
   const empty = draft.trim().length === 0;
   const saveDisabled = !canWriteSourceControl || saving || (empty && !allowEmpty);
@@ -116,7 +119,7 @@ export function PullRequestMarkdownEditor({
           rows={6}
           placeholder={placeholder}
           aria-label={label}
-          onValueChange={setDraft}
+          onValueChange={onDraftChange ?? setLocalDraft}
         />
       )}
       <div className="flex justify-end gap-2">
