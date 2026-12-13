@@ -2574,6 +2574,234 @@ describe("PiAdapterV2", () => {
   );
 
   it.effect(
+    "[control:sync-fix-51590] keeps a nested tool on its original turn until it finishes",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const takeToolEvents = Effect.fn("test.takeToolEvents")(function* (toolCallId: string) {
+          const node = yield* takeEvent(
+            (event) =>
+              event.type === "node.updated" && event.node.nativeItemRef?.nativeId === toolCallId,
+          );
+          const item = yield* takeEvent(
+            (event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.nativeItemRef?.nativeId === toolCallId,
+          );
+          if (node.type !== "node.updated" || item.type !== "turn_item.updated")
+            return yield* Effect.die("Expected tool node and item events");
+          return { node: node.node, item: item.turnItem };
+        });
+
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_code",
+          toolName: "codemode",
+          args: { code: 'background("audit", () => tools.subagent({ prompt: "check" }))' },
+        });
+        const caller = yield* takeToolEvents("call_code");
+
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_code/1",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          args: { prompt: "check" },
+        });
+        const started = yield* takeToolEvents("call_code/1");
+        assert.equal(started.item.status, "running");
+        assert.isFalse(yield* requirePresent(runtime.hasPendingBackgroundWork));
+
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_code",
+          toolName: "codemode",
+          isError: false,
+          result: { content: [{ type: "text", text: "Script completed" }] },
+        });
+        yield* takeToolEvents("call_code");
+
+        yield* fake.emit({ type: "agent_settled" });
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
+
+        const otherThread = {
+          ...providerThread,
+          id: ProviderThreadId.make("other-provider-thread"),
+        };
+        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
+        assert.isTrue(
+          yield* requirePresent(runtime.hasPendingBackgroundWorkForThread)(providerThread),
+        );
+        assert.isFalse(
+          yield* requirePresent(runtime.hasPendingBackgroundWorkForThread)(otherThread),
+        );
+
+        yield* fake.emit({
+          type: "tool_execution_update",
+          toolCallId: "call_code/1",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          partialResult: { content: [{ type: "text", text: "halfway" }] },
+        });
+        const updated = yield* takeToolEvents("call_code/1");
+        assert.equal(updated.item.status, "running");
+        assert.equal(updated.item.runId, started.item.runId);
+        assert.equal(updated.item.providerTurnId, started.item.providerTurnId);
+
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_code/1",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          isError: false,
+          result: { content: [{ type: "text", text: "all good" }] },
+        });
+        const finished = yield* takeToolEvents("call_code/1");
+        assert.equal(finished.node.status, "completed");
+        assert.equal(finished.item.status, "completed");
+        assert.equal(finished.item.id, started.item.id);
+        assert.equal(finished.item.runId, started.item.runId);
+        assert.equal(finished.item.providerTurnId, started.item.providerTurnId);
+        assert.equal(finished.item.parentItemId, caller.item.id);
+        assert.isFalse(yield* requirePresent(runtime.hasPendingBackgroundWork));
+        assert.isFalse(
+          yield* requirePresent(runtime.hasPendingBackgroundWorkForThread)(providerThread),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "[control:sync-fix-51590-wake] settles late tools during a buffered wake and the next turn",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const offers =
+          yield* Queue.unbounded<ProviderContinuationRequests.ProviderContinuationRequest>();
+        const { runtime, takeEvent } = yield* openRuntime(
+          fake,
+          "default",
+          THREAD_ID,
+          SESSION_ID,
+          undefined,
+          {
+            offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid),
+          },
+        );
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const takeToolItem = (toolCallId: string) =>
+          takeEvent(
+            (event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.nativeItemRef?.nativeId === toolCallId,
+          ).pipe(
+            Effect.flatMap((event) =>
+              event.type === "turn_item.updated"
+                ? Effect.succeed(event.turnItem)
+                : Effect.die("Expected turn_item.updated"),
+            ),
+          );
+
+        yield* startTurn(runtime, providerThread, "default", [], "first", undefined, 1);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_code",
+          toolName: "codemode",
+          args: { code: "background()" },
+        });
+        yield* takeToolItem("call_code");
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_code/1",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          args: { prompt: "one" },
+        });
+        const firstStarted = yield* takeToolItem("call_code/1");
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_code/2",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          args: { prompt: "two" },
+        });
+        const secondStarted = yield* takeToolItem("call_code/2");
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_code",
+          toolName: "codemode",
+          isError: false,
+          result: { content: [{ type: "text", text: "ok" }] },
+        });
+        yield* takeToolItem("call_code");
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
+
+        yield* fake.emit({ type: "agent_start" });
+        const offer = yield* Queue.take(offers);
+        assert.equal(offer.delivery, "adapter_buffered");
+
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_code/1",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          isError: false,
+          result: { content: [{ type: "text", text: "done 1" }] },
+        });
+        const firstFinished = yield* takeToolItem("call_code/1");
+        assert.equal(firstFinished.status, "completed");
+        assert.equal(firstFinished.runId, firstStarted.runId);
+        assert.equal(firstFinished.providerTurnId, firstStarted.providerTurnId);
+
+        yield* requirePresent(offer.dispatchIfCurrent)(Effect.void);
+        yield* startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          "wake",
+          undefined,
+          2,
+          THREAD_ID,
+          true,
+        );
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_code/2",
+          toolName: "subagent",
+          parentToolCallId: "call_code",
+          isError: false,
+          result: { content: [{ type: "text", text: "done 2" }] },
+        });
+        const secondFinished = yield* takeToolItem("call_code/2");
+        assert.equal(secondFinished.status, "completed");
+        assert.equal(secondFinished.runId, secondStarted.runId);
+        assert.equal(secondFinished.providerTurnId, secondStarted.providerTurnId);
+
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.isFalse(yield* requirePresent(runtime.hasPendingBackgroundWork));
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
     "keeps native and MCP images available to the shared asset reader with typed results",
     () =>
       Effect.gen(function* () {

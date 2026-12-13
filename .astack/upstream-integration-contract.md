@@ -763,3 +763,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54118] Cancel unfinished image downloads when previews close.
 
 [criterion:SYNC-FIX-39930] Resume Antigravity after a runtime restart.
+
+[criterion:SYNC-FIX-51590] Settle late tool results on their original Pi turn.
