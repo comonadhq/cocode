@@ -1135,7 +1135,7 @@ describe("MessagesTimeline agent messages", () => {
     expect(screen.buttons("Open thread")).toHaveLength(0);
   });
 
-  it("reveals a find match inside a folded agent message", async () => {
+  it("[control:sync-fix-50489] reveals a find match inside a folded agent message", async () => {
     setup();
     const text = `${"Checked the next file.\n\n".repeat(16)}The migration drops the index.`;
     await using screen = await renderTimeline(
@@ -1155,6 +1155,9 @@ describe("MessagesTimeline agent messages", () => {
     expect(range.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       body.getBoundingClientRect().bottom,
     );
+    expect(
+      range.startContainer.parentElement?.closest("[data-thread-find-highlights]"),
+    ).not.toBeNull();
   });
 });
 

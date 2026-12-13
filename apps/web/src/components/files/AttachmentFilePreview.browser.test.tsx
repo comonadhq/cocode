@@ -643,7 +643,7 @@ it.each([
   expect(status()).toContain(label);
 });
 
-it("[control:sync-find-51477-file] [control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
+it("[control:sync-fix-50489-file] [control:sync-find-51477-file] [control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
   const file = new Blob(
     ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
     { type: "text/markdown" },
@@ -678,9 +678,12 @@ it("[control:sync-find-51477-file] [control:sync-markdown-53815] returns focus t
   await expect.element(find).toHaveFocus();
   await userEvent.fill(find, "second  quartermaster");
   await vi.waitFor(() => expect(active()).toEqual(["second quartermaster"]));
+  const marked = () => screen.container.querySelector("[data-file-find-highlights]");
+  expect(marked()?.textContent).toContain("A second quartermaster waits.");
   await userEvent.keyboard("{Escape}");
   await expect.element(find).not.toBeInTheDocument();
   expect(active()).toEqual([]);
+  expect(marked()).toBeNull();
   await expect.element(header).toHaveFocus();
   expect(CSS.highlights.get("cocode-file-find")?.size).toBe(0);
 });

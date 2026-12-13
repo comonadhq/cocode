@@ -16,6 +16,7 @@ const CITATION_HIGHLIGHT_TOTAL_MS =
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
 const CITATION_HIGHLIGHT_PEAK = 0.45;
 const COMMENT_HIGHLIGHT_NAME = "cocode-assistant-citation-comment";
+const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
 
 export function observeAssistantCitationCommentSource({
   anchor,
@@ -44,6 +45,7 @@ export function observeAssistantCitationCommentSource({
     highlight.delete(range);
     if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
       registry.delete(COMMENT_HIGHLIGHT_NAME);
+      source.ownerDocument.documentElement.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
     }
   };
   const unavailable = () => {
@@ -78,7 +80,10 @@ export function observeAssistantCitationCommentSource({
     const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
     highlight = existing ?? new view.Highlight();
     highlight.add(range);
-    if (!existing) registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
+    if (!existing) {
+      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
+      source.ownerDocument.documentElement.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
+    }
   }
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
