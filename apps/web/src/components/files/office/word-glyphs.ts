@@ -22,7 +22,11 @@ export function withWholeMissingGlyphs(
       .reduce<DisplayPrimitive[]>((joined, primitive) => {
         const previous = joined.at(-1);
 
-        if (missing(previous) && missing(primitive) && continues(previous, primitive))
+        if (
+          missing(previous) &&
+          (missing(primitive) || joins(previous, primitive)) &&
+          continues(previous, primitive)
+        )
           joined[joined.length - 1] = {
             ...previous,
             text: previous.text + primitive.text,
@@ -66,12 +70,22 @@ function missing(primitive: DisplayPrimitive | undefined): primitive is GlyphRun
   );
 }
 
+function joins(previous: GlyphRunPrimitive, next: DisplayPrimitive): next is GlyphRunPrimitive {
+  return (
+    next.kind === "glyphRun" &&
+    !next.rtl &&
+    (/^(?:\u200D|[\uFE0E\uFE0F])+$/u.test(next.text) ||
+      (previous.text.endsWith("\u200D") &&
+        /^\p{Extended_Pictographic}[\uFE0E\uFE0F]?$/u.test(next.text)))
+  );
+}
+
 function continues(previous: GlyphRunPrimitive, next: GlyphRunPrimitive) {
   return (
     previous.docEnd !== undefined &&
     previous.docEnd === next.docStart &&
     previous.glyphs[0]?.y === next.glyphs[0]?.y &&
-    style(previous) === style(next)
+    (joins(previous, next) || style(previous) === style(next))
   );
 }
 

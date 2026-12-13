@@ -481,7 +481,8 @@
     "packages/client-runtime/src/state/unstartedThreadModel.test.ts",
     "apps/mobile/src/lib/modelOptions.test.ts",
     "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
-    "apps/web/src/components/files/imageDecode.browser.test.ts"
+    "apps/web/src/components/files/imageDecode.browser.test.ts",
+    "apps/web/src/components/files/office/word-glyphs.browser.test.ts"
   ],
   "links": [
     {
@@ -3399,6 +3400,10 @@
     {
       "criterion": "SYNC-FIX-52074",
       "controls": ["sync-fix-52074"]
+    },
+    {
+      "criterion": "SYNC-FIX-52101",
+      "controls": ["sync-fix-52101"]
     }
   ]
 }

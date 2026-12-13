@@ -6726,6 +6726,14 @@
     {
       "path": "apps/web/src/components/files/imageDecode.worker.ts",
       "obligation": "SYNC-FIX-52074"
+    },
+    {
+      "path": "apps/web/src/components/files/office/word-glyphs.browser.test.ts",
+      "obligation": "SYNC-FIX-52101"
+    },
+    {
+      "path": "apps/web/src/components/files/office/word-glyphs.ts",
+      "obligation": "SYNC-FIX-52101"
     }
   ],
   "domain": {
@@ -7361,7 +7369,8 @@
         "SYNC-FIX-51569",
         "SYNC-FIX-52241",
         "SYNC-FIX-50439",
-        "SYNC-FIX-52074"
+        "SYNC-FIX-52074",
+        "SYNC-FIX-52101"
       ]
     }
   },
