@@ -8787,7 +8787,8 @@
         "SYNC-FIX-51103",
         "SYNC-FIX-50871",
         "SYNC-FIX-50946",
-        "SYNC-FIX-53062-COMMIT"
+        "SYNC-FIX-53062-COMMIT",
+        "SYNC-FIX-53062-POST"
       ]
     }
   },

@@ -458,18 +458,12 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         const reply = Effect.callback<ReadonlyArray<any>, SqlError>((resume) => {
           const id = nextRequestId++;
           const received = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-          pending.set(id, {
-            endsTransaction,
-            received,
-            rows: [],
-            resume: (reply) =>
-              resume(
-                "rows" in reply
-                  ? Effect.succeed(reply.rows)
-                  : Effect.fail(failedWith(reply.error, reply.error.operation)),
-              ),
-          });
-          if (pending.size === 1) worker.ref();
+          const complete = (reply: WorkerReply) =>
+            resume(
+              "rows" in reply
+                ? Effect.succeed(reply.rows)
+                : Effect.fail(failedWith(reply.error, reply.error.operation)),
+            );
           const cached = input.cached && !hasLargeBinding(input.params);
           const message = {
             id,
@@ -481,6 +475,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
           };
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
           worker.postMessage(message);
+          pending.set(id, { endsTransaction, received, rows: [], resume: complete });
+          if (pending.size === 1) worker.ref();
           // An unsent savepoint must stay queued, or its rollback would target an older sibling's.
           pendingSavepoints.length = 0;
         });

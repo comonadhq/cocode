@@ -836,3 +836,26 @@ it.effect.each([false, true])(
       }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "[control:sync-fix-53062-post] releases the writer after a request cannot transfer to the worker",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const worker = requirePresent(
+          startedWorkers.findLast((entry) => !checkpointWorkers.includes(entry)),
+        );
+        using hold = vi.spyOn(worker, "ref");
+        using release = vi.spyOn(worker, "unref");
+        const failed = yield* sql.unsafe("SELECT ?", [() => 1]).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(failed));
+        const held = () => hold.mock.calls.length - release.mock.calls.length;
+        const afterFailure = held();
+        assert.deepEqual(yield* sql`SELECT value FROM counters`.values, [[0]]);
+        assert.deepEqual([afterFailure, held()], [0, 0]);
+        assert.equal(release.mock.calls.length, 1);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

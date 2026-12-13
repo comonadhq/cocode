@@ -1575,3 +1575,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50946] Keep selected text while another side chat opens.
 
 [criterion:SYNC-FIX-53062-COMMIT] Roll back a failed SQLite commit before the next write.
+
+[criterion:SYNC-FIX-53062-POST] Register SQLite requests after the worker accepts them.
