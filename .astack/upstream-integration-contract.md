@@ -969,3 +969,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50075] Prevent a cancelled workflow from starting.
 
 [criterion:SYNC-FIX-50546] Release finished workflow recovery IDs.
+
+[criterion:SYNC-FIX-50959] Disable a scheduled task after its thread moves.

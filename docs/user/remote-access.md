@@ -122,6 +122,8 @@ A thread that arrives over a limited link keeps that link's limits until someone
 
 The destination follows its project setting for Git submodules. Commit and push changes inside a submodule before moving. Enable submodules on the destination if the move changes a submodule commit in the parent repository.
 
+Scheduled tasks for the thread stay on the source machine. CoCode turns them off the next time they try to send to the moved thread. Create the tasks again on the destination machine.
+
 ## Manage or revoke access
 
 Manage pairing links and active client sessions in **Settings → Sharing & access** (or **Settings → Outside agents** for MCP clients and access tokens), or via `cocode auth --help`.
