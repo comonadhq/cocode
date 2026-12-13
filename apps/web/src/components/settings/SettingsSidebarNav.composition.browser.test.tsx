@@ -80,8 +80,8 @@ it("[control:sync-settings-search-52955] keeps the query and results after openi
   await expect.element(page.getByRole("option", { name: /Theme accent/ })).not.toBeInTheDocument();
 });
 
-it("Esc clears a search of spaces and a held Esc keeps Settings open", async () => {
-  await using _screen = await render(
+function renderSettingsModal() {
+  return render(
     <AppRouteModal label="Settings">
       <SidebarProvider defaultOpen>
         <SettingsSidebarNav pathname="/settings/general" />
@@ -89,6 +89,15 @@ it("Esc clears a search of spaces and a held Esc keeps Settings open", async () 
     </AppRouteModal>,
     { router: "/settings/general" },
   );
+}
+
+it("Esc clears a search of spaces and a held Esc keeps Settings open", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await using _screen = await renderSettingsModal();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const search = page.getByRole("combobox", { name: "Search settings" });
   await expect.element(settings).toHaveFocus();
@@ -207,4 +216,28 @@ it("[control:sync-fix-52707] navigates from a section label in the compact searc
   await page.getByRole("button", { name: "Search settings" }).click();
   await page.getByRole("heading", { name: "Agents" }).click();
   await expect.element(page.getByRole("button", { name: "Search settings" })).toBeVisible();
+});
+
+it("[control:sync-fix-52741] closes only the compact search on Escape and returns focus to its button", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(640, 800);
+  await using _screen = await renderSettingsModal();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const search = page.getByRole("combobox", { name: "Search settings" });
+  await expect.element(settings).toHaveFocus();
+
+  const button = page.getByRole("button", { name: "Search settings" });
+  await button.click();
+  await search.fill("theme");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button).toHaveFocus();
+  await expect.element(settings).toHaveAttribute("data-open");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(settings).not.toBeInTheDocument();
 });

@@ -987,3 +987,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52498] Preserve literal chip and quote punctuation in the minimap.
 
 [criterion:SYNC-FIX-52707] Navigate before closing the narrow settings search.
+
+[criterion:SYNC-FIX-52741] Close compact search before dismissing Settings.
