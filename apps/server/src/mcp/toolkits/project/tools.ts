@@ -17,6 +17,7 @@ import {
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpModelSelection,
   OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -91,6 +92,7 @@ const ProjectCreateTool = Tool.make("cocode_project_create", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
     workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
+    defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
@@ -102,6 +104,7 @@ const ProjectUpdateTool = Tool.make("cocode_project_update", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+    defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("cocode_project_delete", {
@@ -146,7 +149,7 @@ const ThreadLaunchTool = Tool.make("cocode_thread_launch", {
     ),
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
-    modelSelection: Schema.optional(ModelSelection),
+    modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(

@@ -8602,6 +8602,10 @@
     {
       "path": "apps/server/src/http.test.ts",
       "obligation": "SYNC-FIX-52390"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/projects.ndjson",
+      "obligation": "SYNC-FIX-52562"
     }
   ],
   "domain": {
@@ -9531,7 +9535,8 @@
         "SYNC-FIX-52157",
         "SYNC-FIX-52178",
         "SYNC-FIX-52266",
-        "SYNC-FIX-52390"
+        "SYNC-FIX-52390",
+        "SYNC-FIX-52562"
       ]
     }
   },

@@ -121,3 +121,38 @@ it("[control:sync-fix-52734] advertises the complete document requirement for bo
     });
   }
 });
+
+it("[control:sync-fix-52562] advertises instanceId as a required string wherever an agent picks a model", () => {
+  for (const [tool, key] of [
+    [ProjectToolkit.tools.cocode_thread_launch, "modelSelection"],
+    [ThreadToolkit.tools.cocode_thread_configure, "modelSelection"],
+    [ProjectToolkit.tools.cocode_project_create, "defaultModelSelection"],
+    [ProjectToolkit.tools.cocode_project_update, "defaultModelSelection"],
+  ] as const) {
+    const selection = advertisedOptions(tool, [key]);
+    const shape =
+      typeof selection === "object" &&
+      selection !== null &&
+      "anyOf" in selection &&
+      Array.isArray(selection.anyOf)
+        ? selection.anyOf.find(
+            (part: unknown) => typeof part === "object" && part !== null && "properties" in part,
+          )
+        : selection;
+    expect(shape, tool.name).toMatchObject({
+      properties: { instanceId: { type: "string" }, model: { type: "string" } },
+      required: ["instanceId", "model"],
+    });
+    expect(shape, tool.name).not.toHaveProperty("properties.provider");
+
+    const fields: Record<string, Schema.Codec<unknown, unknown>> = tool.parametersSchema.fields;
+    const field = fields[key];
+    if (!field) throw new Error("Missing model selection");
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(field));
+    expect(() => decode({ model: "test" })).toThrow();
+    expect(decode({ provider: "codex", model: "gpt-6-astra" }), tool.name).toEqual({
+      instanceId: "codex",
+      model: "gpt-6-astra",
+    });
+  }
+});

@@ -13,6 +13,7 @@ import {
   RuntimeRequestId,
   ProviderUserInputAnswers,
   IsoDateTime,
+  OrchestratorMcpModelSelection,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadHandoffInput,
   OrchestratorMcpThreadHandoffResult,
@@ -186,7 +187,7 @@ const ThreadConfigureTool = Tool.make("cocode_thread_configure", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
-    modelSelection: Schema.optional(ModelSelection),
+    modelSelection: Schema.optional(OrchestratorMcpModelSelection),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],

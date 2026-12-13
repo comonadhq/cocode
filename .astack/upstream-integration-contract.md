@@ -1767,3 +1767,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52266] Report the remaining snooze when a watch stops.
 
 [criterion:SYNC-FIX-52390] Keep browser traces after a remote collector failure.
+
+[criterion:SYNC-FIX-52562] Require the instance ID in advertised model overrides.
