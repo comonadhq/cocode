@@ -6174,6 +6174,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestMarkdownEditor.tsx",
       "obligation": "SYNC-FIX-50011"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/shared/definition.ts",
+      "obligation": "SYNC-FIX-50453"
     }
   ],
   "domain": {
@@ -6631,7 +6635,8 @@
         "SYNC-FIX-50554",
         "SYNC-FIX-50937",
         "SYNC-FIX-49890",
-        "SYNC-FIX-50011"
+        "SYNC-FIX-50011",
+        "SYNC-FIX-50453"
       ]
     }
   },

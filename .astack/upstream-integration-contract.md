@@ -823,3 +823,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49890] Keep review replies when a background refresh changes the diff.
 
 [criterion:SYNC-FIX-50011] Keep edits to review comments when the diff changes.
+
+[criterion:SYNC-FIX-50453] Accept GitCafe checkout commands in pull request links.
