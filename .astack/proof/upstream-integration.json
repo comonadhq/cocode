@@ -9138,6 +9138,14 @@
     {
       "path": "apps/web/src/components/chat/usePromptSuggestion.ts",
       "obligation": "SYNC-FIX-49796"
+    },
+    {
+      "path": "apps/web/src/components/chat/FileReadResult.browser.test.tsx",
+      "obligation": "SYNC-FIX-50424"
+    },
+    {
+      "path": "apps/web/src/components/chat/FileReadResult.tsx",
+      "obligation": "SYNC-FIX-50424"
     }
   ],
   "domain": {
@@ -10183,7 +10191,8 @@
         "SYNC-FIX-53719",
         "SYNC-FIX-53654",
         "SYNC-FIX-49987",
-        "SYNC-FIX-49796"
+        "SYNC-FIX-49796",
+        "SYNC-FIX-50424"
       ]
     }
   },

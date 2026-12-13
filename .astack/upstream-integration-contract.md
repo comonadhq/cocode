@@ -1999,3 +1999,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49987] Supply missing disposal symbols before app startup.
 
 [criterion:SYNC-FIX-49796] Offer enabled prompt suggestions on touch screens.
+
+[criterion:SYNC-FIX-50424] Show one line number for a single file read.
