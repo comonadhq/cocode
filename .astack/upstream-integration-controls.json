@@ -371,7 +371,8 @@
     "packages/provider-acp-registry/src/server/auth.test.ts",
     "packages/shared/src/grepOutput.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
-    "apps/server/src/provider/AcpRegistryProbe.test.ts"
+    "apps/server/src/provider/AcpRegistryProbe.test.ts",
+    "apps/web/src/components/chat/composerPromptHistory.test.ts"
   ],
   "links": [
     {
@@ -2232,6 +2233,10 @@
     {
       "criterion": "SYNC-FIX-50027",
       "controls": ["sync-fix-50027"]
+    },
+    {
+      "criterion": "SYNC-FIX-52566",
+      "controls": ["sync-fix-52566"]
     }
   ]
 }

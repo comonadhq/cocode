@@ -687,3 +687,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-40280] Recognize Devin skills in the picker and in prompts.
 
 [criterion:SYNC-FIX-50027] Keep the issue draft when Alt modifies the submit shortcut.
+
+[criterion:SYNC-FIX-52566] Keep indentation when recalling a sent prompt.

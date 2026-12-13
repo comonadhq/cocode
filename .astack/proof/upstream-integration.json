@@ -5766,6 +5766,14 @@
     {
       "path": "packages/provider-acp-registry/src/server/probe.ts",
       "obligation": "SYNC-FIX-40280"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.test.ts",
+      "obligation": "SYNC-FIX-52566"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.ts",
+      "obligation": "SYNC-FIX-52566"
     }
   ],
   "domain": {
@@ -6155,7 +6163,8 @@
         "SYNC-FIX-50755",
         "SYNC-FIX-47724",
         "SYNC-FIX-40280",
-        "SYNC-FIX-50027"
+        "SYNC-FIX-50027",
+        "SYNC-FIX-52566"
       ]
     }
   },
