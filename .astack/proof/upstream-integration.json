@@ -9166,6 +9166,14 @@
     {
       "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.ts",
       "obligation": "SYNC-FIX-51808"
+    },
+    {
+      "path": "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
+      "obligation": "SYNC-FIX-52150"
+    },
+    {
+      "path": "apps/web/src/components/chat/useWorktreeSetup.ts",
+      "obligation": "SYNC-FIX-52150"
     }
   ],
   "domain": {
@@ -10216,7 +10224,8 @@
         "SYNC-FIX-50758",
         "SYNC-FIX-51063",
         "SYNC-FIX-51808",
-        "SYNC-FIX-51976"
+        "SYNC-FIX-51976",
+        "SYNC-FIX-52150"
       ]
     }
   },

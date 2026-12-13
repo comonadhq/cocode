@@ -2009,3 +2009,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51808] Use the system clock for mobile client update times.
 
 [criterion:SYNC-FIX-51976] Isolate sidebar search history from result navigation.
+
+[criterion:SYNC-FIX-52150] Keep a cached worktree setup after a thread switch.

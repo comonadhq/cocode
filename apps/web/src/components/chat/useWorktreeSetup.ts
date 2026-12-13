@@ -81,7 +81,7 @@ export function useWorktreeSetup(input: {
     const routeChanged = heldFor.routeThreadRef !== routeThreadRef;
     setHeldFor({ routeThreadRef, latestSnapshot });
     if (routeChanged) {
-      setHeldSnapshot(null);
+      setHeldSnapshot(latestSnapshot ?? null);
     } else if (latestSnapshot) {
       setHeldSnapshot((current) =>
         current?.threadId === latestSnapshot.threadId && current.sequence > latestSnapshot.sequence
