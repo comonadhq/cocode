@@ -2141,3 +2141,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48507] Scope pull request refreshes and send changed usage and diagnostics.
 
 [criterion:SYNC-FIX-49750] Share live readers and stop polling after the last unmount.
+
+[criterion:SYNC-FIX-53062-HANDOFF] Release the previous connector when a replacement stops during launch.

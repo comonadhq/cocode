@@ -5897,6 +5897,10 @@
     {
       "criterion": "SYNC-FIX-49750",
       "controls": ["sync-fix-49750", "sync-fix-49750-config"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-HANDOFF",
+      "controls": ["sync-fix-53062-handoff"]
     }
   ]
 }

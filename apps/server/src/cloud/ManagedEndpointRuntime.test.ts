@@ -1180,6 +1180,71 @@ describe("CloudManagedEndpointRuntime", () => {
       }),
   );
 
+  it.effect(
+    "[control:sync-fix-53062-handoff] shutdown closes both connectors during a replacement launch",
+    () =>
+      Effect.gen(function* () {
+        const stopped: number[] = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const old = {
+              status: "available",
+              executablePath: "old",
+              source: "managed",
+              version: "2025.9.0",
+            } as const;
+            const pinned = {
+              ...old,
+              executablePath: "new",
+              version: RelayClient.CLOUDFLARED_VERSION,
+            };
+            const install = yield* Deferred.make<void>();
+            const starting = yield* Deferred.make<void>();
+            let installed = false;
+            const spawner = ChildProcessSpawner.make((command) =>
+              Effect.gen(function* () {
+                const pid =
+                  ChildProcess.isStandardCommand(command) && command.command === old.executablePath
+                    ? 1
+                    : 2;
+                const handle = makeHandle({ pid, onKill: () => stopped.push(pid) });
+                yield* Effect.addFinalizer(() => handle.kill().pipe(Effect.ignore));
+                if (pid === 2) {
+                  yield* Deferred.succeed(starting, undefined);
+                  return yield* Effect.never;
+                }
+                return handle;
+              }),
+            );
+            const runtime = yield* buildCloudManagedEndpointRuntime(
+              spawner,
+              Layer.succeed(RelayClient.RelayClient, {
+                resolve: Effect.sync(() => (installed ? pinned : old)),
+                install: Deferred.await(install).pipe(
+                  Effect.map(() => {
+                    installed = true;
+                    return pinned;
+                  }),
+                ),
+                installWithProgress: () => Effect.die("unused"),
+                pruneManagedVersions: Effect.void,
+              }),
+            );
+            expect(
+              yield* runtime.applyConfig({
+                providerKind: "cloudflare_tunnel",
+                connectorToken: "fixture",
+              }),
+            ).toMatchObject({ pid: 1, status: "running" });
+            yield* Deferred.succeed(install, undefined);
+            yield* Deferred.await(starting);
+            expect(stopped).toEqual([]);
+          }),
+        );
+        expect(stopped).toEqual([2, 1]);
+      }),
+  );
+
   it.effect("installs a missing relay client in the background and then starts it", () =>
     Effect.gen(function* () {
       const pinnedClient = {

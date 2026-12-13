@@ -359,7 +359,7 @@ export const make = Effect.gen(function* () {
   const stopActive = Effect.gen(function* () {
     const active = yield* Ref.getAndSet(activeRef, null);
     yield* stopConnector(active);
-  });
+  }).pipe(Effect.uninterruptible);
 
   // Lives until connector exit and starts replacements; avoid nested lifetime spans.
   const superviseConnector = Effect.fnUntraced(
@@ -444,8 +444,42 @@ export const make = Effect.gen(function* () {
   );
 
   // Keep the old connector until its replacement registers, preserving the relay connection.
-  const installPinnedRelayClient = Effect.gen(function* () {
-    if (yield* Ref.getAndSet(installInFlightRef, true)) return;
+  const replaceActiveConnector = (desiredConfig: RelayManagedEndpointRuntimeConfig) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const previous = yield* Ref.getAndSet(activeRef, null);
+        const status = yield* restore(reconcileConfig(desiredConfig)).pipe(
+          Effect.onExit((exit) => (Exit.isFailure(exit) ? stopConnector(previous) : Effect.void)),
+        );
+        const next = yield* Ref.get(activeRef);
+        if (!next) {
+          if (status.status === "failed" && status.failure === "managed-by-policy") {
+            yield* stopConnector(previous);
+            return;
+          }
+          yield* Effect.logWarning("Relay client did not start after the update", status);
+          // The supervisor skips exits while detached; request recovery explicitly.
+          const previousRunning = previous
+            ? yield* previous.child.isRunning.pipe(Effect.orElseSucceed(() => false))
+            : false;
+          if (previous && previousRunning) {
+            yield* Ref.set(activeRef, previous);
+          } else {
+            yield* stopConnector(previous);
+            yield* Queue.offer(recoveryRequests, desiredConfig);
+          }
+          return;
+        }
+        if (previous) {
+          yield* restore(Deferred.await(next.registered)).pipe(
+            Effect.ensuring(stopConnector(previous)),
+            Effect.forkIn(next.scope),
+          );
+        }
+      }),
+    );
+
+  const installAndActivate = Effect.gen(function* () {
     yield* Effect.logInfo("Installing the pinned relay client", {
       version: RelayClient.CLOUDFLARED_VERSION,
     });
@@ -480,33 +514,7 @@ export const make = Effect.gen(function* () {
               version: installed.version,
               previousVersion: active?.executable.version,
             });
-            const previous = yield* Ref.getAndSet(activeRef, null);
-            const status = yield* reconcileConfig(desiredConfig);
-            const next = yield* Ref.get(activeRef);
-            if (!next) {
-              if (status.status === "failed" && status.failure === "managed-by-policy") {
-                yield* stopConnector(previous);
-                return;
-              }
-              yield* Effect.logWarning("Relay client did not start after the update", status);
-              // The supervisor skips exits while detached; request recovery explicitly.
-              const previousRunning = previous
-                ? yield* previous.child.isRunning.pipe(Effect.orElseSucceed(() => false))
-                : false;
-              if (previous && previousRunning) {
-                yield* Ref.set(activeRef, previous);
-              } else {
-                yield* stopConnector(previous);
-                yield* Queue.offer(recoveryRequests, desiredConfig);
-              }
-              return;
-            }
-            if (previous) {
-              yield* Deferred.await(next.registered).pipe(
-                Effect.ensuring(stopConnector(previous)),
-                Effect.forkIn(next.scope),
-              );
-            }
+            yield* replaceActiveConnector(desiredConfig);
           }),
         ),
       ),
@@ -523,9 +531,14 @@ export const make = Effect.gen(function* () {
             ),
           ),
       }),
-      Effect.ensuring(Ref.set(installInFlightRef, false)),
     );
   });
+
+  const installPinnedRelayClient = Effect.acquireUseRelease(
+    Ref.getAndSet(installInFlightRef, true),
+    (alreadyInstalling) => (alreadyInstalling ? Effect.void : installAndActivate),
+    (alreadyInstalling) => (alreadyInstalling ? Effect.void : Ref.set(installInFlightRef, false)),
+  );
 
   const ensurePinnedRelayClient = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -695,7 +708,7 @@ export const make = Effect.gen(function* () {
       tunnelName: connector.config.tunnelName,
     });
     // Shutdown must not interrupt cleanup after active ownership is cleared.
-    yield* Effect.uninterruptible(stopActive);
+    yield* stopActive;
     const status = yield* reconcileConfig(desiredConfig);
     // A failed spawn has no supervisor to request recovery; policy denials never recover.
     if (
