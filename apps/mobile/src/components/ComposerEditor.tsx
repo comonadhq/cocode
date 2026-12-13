@@ -19,6 +19,7 @@ import {
   appendComposerDraftAttachments,
   composerContextImportsAtom,
   createComposerDraftContextHistory,
+  cutComposerDraftImageIds,
   getComposerDraftAfterSelection,
   getComposerDraftSnapshot,
   insertComposerDraftContext,
@@ -116,6 +117,7 @@ export function ComposerEditor({
         retained.context?.records.length ?? 0,
         environmentId,
         linkedEnvironments,
+        cutComposerDraftImageIds(retained, environmentId),
       );
       if (signal.aborted) return;
       if (!result) {

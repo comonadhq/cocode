@@ -213,6 +213,7 @@ import {
   retargetNewTaskDraft,
   setComposerDraftText,
   insertComposerDraftContext,
+  cutComposerDraftImageIds,
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
   waitForComposerDraftsLoaded,
@@ -823,6 +824,33 @@ describe("mobile composer drafts", () => {
       appAtomRegistry.get(composerDraftsAtom)[storedKey]?.attachments.map(({ id }) => id),
     ).toEqual(["red", "green", "legacy"]);
     await repeatCleanup.promise;
+  });
+
+  it("reuses a cut photo by local and uploaded identity only in its environment", () => {
+    const key = "environment-1:cut-photo";
+    const environmentId = EnvironmentId.make("environment-1");
+    const image = {
+      type: "image" as const,
+      id: "photo",
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+      fileUri: "file:///documents/cocode-composer-attachments/photo.png",
+      previewUri: "file:///documents/cocode-composer-attachments/photo.png",
+      uploadEnvironmentId: environmentId,
+      uploadedAttachmentId: "uploaded",
+    };
+    appendComposerDraftAttachments(key, [image], { appendReference: true });
+    expect(cutComposerDraftImageIds(getComposerDraftSnapshot(key), environmentId).size).toBe(0);
+    setComposerDraftText(key, "");
+    const cut = getComposerDraftSnapshot(key);
+    expect([...cutComposerDraftImageIds(cut, environmentId)]).toEqual([
+      ["photo", "photo"],
+      ["uploaded", "photo"],
+    ]);
+    expect([...cutComposerDraftImageIds(cut, EnvironmentId.make("other"))]).toEqual([
+      ["photo", "photo"],
+    ]);
   });
 
   it("keeps shared attachment files until every draft releases them", async () => {

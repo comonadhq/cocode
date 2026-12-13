@@ -5846,6 +5846,22 @@
     {
       "path": "apps/mobile/src/state/use-pending-new-tasks.ts",
       "obligation": "SYNC-FIX-50628"
+    },
+    {
+      "path": "apps/mobile/src/components/ComposerEditor.tsx",
+      "obligation": "SYNC-FIX-50809"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerContextClipboard.test.ts",
+      "obligation": "SYNC-FIX-50809"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerContextClipboard.ts",
+      "obligation": "SYNC-FIX-50809"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.ts",
+      "obligation": "SYNC-FIX-50809"
     }
   ],
   "domain": {
@@ -6245,7 +6261,8 @@
         "SYNC-FIX-53272",
         "SYNC-FIX-53288",
         "SYNC-FIX-50676",
-        "SYNC-FIX-50628"
+        "SYNC-FIX-50628",
+        "SYNC-FIX-50809"
       ]
     }
   },
