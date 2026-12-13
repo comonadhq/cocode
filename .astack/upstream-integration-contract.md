@@ -1301,3 +1301,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51155] Carry pushed Git LFS pointers and nested subagent work when moving a thread.
 
 [criterion:SYNC-FIX-49915] Round exact half steps up in compact line counts.
+
+[criterion:SYNC-FIX-49960] Use the selected decimal separator for compact diff counts.

@@ -7090,6 +7090,14 @@
     {
       "path": "apps/web/src/components/chat/DiffStatLabel.tsx",
       "obligation": "SYNC-FIX-49915"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.ts",
+      "obligation": "SYNC-FIX-49960"
+    },
+    {
+      "path": "apps/web/src/lib/formatFraction.ts",
+      "obligation": "SYNC-FIX-49960"
     }
   ],
   "domain": {
@@ -7786,7 +7794,8 @@
         "SYNC-FIX-47720",
         "SYNC-FIX-53574",
         "SYNC-FIX-51155",
-        "SYNC-FIX-49915"
+        "SYNC-FIX-49915",
+        "SYNC-FIX-49960"
       ]
     }
   },
