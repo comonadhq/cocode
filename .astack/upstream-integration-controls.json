@@ -687,7 +687,8 @@
     "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx",
     "apps/web/src/components/ui/middle-truncate.test.ts",
     "apps/server/integration/transferBudgetV2.integration.test.ts",
-    "apps/server/src/process/externalLauncher.test.ts"
+    "apps/server/src/process/externalLauncher.test.ts",
+    "packages/shared/src/mcpResponsePayloads.test.ts"
   ],
   "links": [
     {
@@ -5172,6 +5173,10 @@
     {
       "criterion": "SYNC-FIX-51914",
       "controls": ["sync-fix-51914"]
+    },
+    {
+      "criterion": "SYNC-FIX-51924",
+      "controls": ["int-mcp-response-reader", "sync-fix-51924", "nightly-mcp-chunk-reader"]
     }
   ]
 }

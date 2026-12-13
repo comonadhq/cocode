@@ -8874,6 +8874,14 @@
     {
       "path": "packages/shared/src/notebookOutput.ts",
       "obligation": "SYNC-FIX-51914"
+    },
+    {
+      "path": "packages/shared/src/mcpResponsePayloads.test.ts",
+      "obligation": "SYNC-FIX-51924"
+    },
+    {
+      "path": "packages/shared/src/mcpResponsePayloads.ts",
+      "obligation": "SYNC-FIX-51924"
     }
   ],
   "domain": {
@@ -9857,7 +9865,8 @@
         "SYNC-FIX-52752",
         "SYNC-WORK-HISTORY",
         "SYNC-EDITOR-ISOLATION",
-        "SYNC-FIX-51914"
+        "SYNC-FIX-51914",
+        "SYNC-FIX-51924"
       ]
     }
   },

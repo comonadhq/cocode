@@ -21,13 +21,15 @@ function sseDataLines(
   let cursor = 0;
   for (const separator of text.matchAll(SSE_EVENT_SEPARATOR)) {
     parts.push(text.slice(cursor, separator.index));
-    const data = parts
-      .join("")
-      .split(/\r\n|\r|\n/u)
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice("data:".length).trimStart())
-      .join("\n");
-    if (data.length > 0) messages.push(data);
+    const lines = parts.join("").split(/\r\n|\r|\n/u);
+    const eventType = lines.findLast((line) => line === "event" || line.startsWith("event:"));
+    if (eventType === undefined || /^event(?:: ?(?:message)?)?$/u.test(eventType)) {
+      const data = lines
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice("data:".length).trimStart())
+        .join("\n");
+      if (data.length > 0) messages.push(data);
+    }
     parts.length = 0;
     cursor = separator.index + separator[0].length;
   }
