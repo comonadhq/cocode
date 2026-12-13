@@ -8962,6 +8962,10 @@
     {
       "path": "apps/web/src/components/pullRequest/guide/GuideStop.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ConnectionStatusDot.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
