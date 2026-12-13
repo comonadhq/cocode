@@ -96,6 +96,7 @@ import {
   makeAcpAdapterV2,
   type AcpAdapterV2ExtensionContext,
   type AcpAdapterV2Flavor,
+  type AcpPromptBackgroundActivity,
   type AcpAdapterV2RuntimeInput,
 } from "@cocode/provider-acp/server/adapter";
 
@@ -670,6 +671,8 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
   readonly environment: (runtimeOrdinal: number) => Readonly<Record<string, string>>;
   readonly runtimeMode?: "full-access" | "approval-required";
   readonly watchPromptOutcome?: AcpAdapterV2Flavor["watchPromptOutcome"];
+  readonly readPromptBackgroundActivity?: AcpAdapterV2Flavor["readPromptBackgroundActivity"];
+  readonly unsettledReplyVerifyGrace?: Duration.Input;
   readonly wrapPrompt?: (
     prompt: AcpSessionRuntime.AcpSessionRuntime["Service"]["prompt"],
   ) => AcpSessionRuntime.AcpSessionRuntime["Service"]["prompt"];
@@ -679,6 +682,7 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
 }) {
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const natives: Array<AcpSessionRuntime.AcpSessionRuntime["Service"]> = [];
+  const inactivityChecks = yield* Queue.unbounded<"done" | "rearm" | "retired">();
   const instanceId = ProviderInstanceId.make("acp-prompt-inactivity");
   const adapter = yield* makeAcpAdapterV2({
     instanceId,
@@ -689,6 +693,15 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
       ...(input.watchPromptOutcome === undefined
         ? {}
         : { watchPromptOutcome: input.watchPromptOutcome }),
+      ...(input.readPromptBackgroundActivity === undefined
+        ? {}
+        : { readPromptBackgroundActivity: input.readPromptBackgroundActivity }),
+      ...(input.unsettledReplyVerifyGrace === undefined
+        ? {}
+        : {
+            replyEndsWithUsageUpdate: true,
+            unsettledReplyVerifyGrace: input.unsettledReplyVerifyGrace,
+          }),
       ...(input.followAgentWorkState === true ? { followAgentWorkState: true } : {}),
       makeRuntime: makeMockRuntime({
         childProcessSpawner,
@@ -711,6 +724,9 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
     ...(input.followAgentWorkState === true
       ? { continuationRequests: { offer: () => Effect.void } }
       : {}),
+    testHooks: {
+      onPromptInactivityCheck: (outcome) => Queue.offer(inactivityChecks, outcome),
+    },
   });
   const threadId = ThreadId.make("thread-acp-prompt-inactivity");
   const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -740,6 +756,7 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
   return {
     runtime,
     natives,
+    inactivityChecks,
     providerThread,
     startTurn,
     /** A turn still running makes the next start fail, without waiting on time. */
@@ -5875,6 +5892,178 @@ describe("AcpAdapterV2", () => {
       assert.equal(next?.status, "completed");
       assert.lengthOf(harness.natives, 2);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "[control:sync-fix-52163] retains active background work and retires a stalled prompt",
+    () =>
+      Effect.gen(function* () {
+        let activity: AcpPromptBackgroundActivity | undefined = {
+          holdsDeadline: false,
+          progressTokens: ["worker-1:10:0", "worker-2:5:0"],
+        };
+        const harness = yield* makePromptInactivityHarness({
+          environment: () => ({ COCODE_ACP_HANG_PROMPT_FOREVER: "1" }),
+          readPromptBackgroundActivity: () => Effect.sync(() => activity),
+        });
+        yield* harness.startTurn(1);
+
+        activity = { holdsDeadline: false, progressTokens: ["worker-1:40:1", "worker-2:5:0"] };
+        yield* TestClock.adjust("15 minutes");
+        assert.isTrue(yield* harness.nextTurnRejected(2));
+        assert.equal(yield* Queue.take(harness.inactivityChecks), "rearm");
+
+        activity = { holdsDeadline: true, progressTokens: ["worker-1:40:1", "worker-2:5:0"] };
+        yield* TestClock.adjust("15 minutes");
+        assert.isTrue(yield* harness.nextTurnRejected(2));
+        assert.equal(yield* Queue.take(harness.inactivityChecks), "rearm");
+
+        activity = { holdsDeadline: false, progressTokens: ["worker-2:5:0"] };
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(yield* Queue.take(harness.inactivityChecks), "retired");
+        const [silent] = yield* harness.terminals(1);
+        assert.equal(silent?.status, "failed");
+        assert.include(silent?.failure?.message, "15 minutes");
+
+        const defectHarness = yield* makePromptInactivityHarness({
+          environment: () => ({ COCODE_ACP_HANG_PROMPT_FOREVER: "1" }),
+          readPromptBackgroundActivity: () => Effect.die("background probe crashed"),
+        });
+        yield* defectHarness.startTurn(1);
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(yield* Queue.take(defectHarness.inactivityChecks), "retired");
+        const [defected] = yield* defectHarness.terminals(1);
+        assert.equal(defected?.status, "failed");
+        assert.include(defected?.failure?.message, "15 minutes");
+
+        const stalledHarness = yield* makePromptInactivityHarness({
+          environment: () => ({ COCODE_ACP_HANG_PROMPT_FOREVER: "1" }),
+          watchPromptOutcome: () => Effect.succeed(() => Effect.succeed("completed" as const)),
+          readPromptBackgroundActivity: () =>
+            Effect.succeed({ holdsDeadline: false, progressTokens: ["worker-1:40:1"] }),
+        });
+        yield* stalledHarness.startTurn(1);
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(yield* Queue.take(stalledHarness.inactivityChecks), "retired");
+        const [stalled] = yield* stalledHarness.terminals(1);
+        assert.equal(stalled?.status, "failed");
+        assert.include(stalled?.failure?.message, "15 minutes");
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect.each([
+    { label: "keeps a parked worker's running render alive", work: "render" },
+    { label: "keeps a working worker with no open tool alive", work: "worker" },
+    { label: "recycles a finished prompt with no native swarm work", work: "none" },
+  ] as const)("[control:sync-fix-52163-verify] a silent reply $label", ({ work }) =>
+    Effect.gen(function* () {
+      let activity: AcpPromptBackgroundActivity | undefined =
+        work === "render"
+          ? { holdsDeadline: true, progressTokens: [] }
+          : work === "worker"
+            ? { holdsDeadline: false, progressTokens: ["worker:10:0"] }
+            : undefined;
+      const harness = yield* makePromptInactivityHarness({
+        environment: () => ({ COCODE_ACP_HANG_PROMPT_FOREVER: "1" }),
+        unsettledReplyVerifyGrace: "10 seconds",
+        watchPromptOutcome: () => Effect.succeed(() => Effect.succeed("completed" as const)),
+        readPromptBackgroundActivity: () => Effect.sync(() => activity),
+      });
+      yield* harness.startTurn(1);
+      yield* harness.emitUpdate({
+        sessionId: "mock-session-1",
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } },
+      });
+      yield* harness.emitUpdate({
+        sessionId: "mock-session-1",
+        update: { sessionUpdate: "usage_update", used: 9000, size: 1048576 },
+      });
+      if (work === "worker") activity = { holdsDeadline: false, progressTokens: ["worker:40:1"] };
+      yield* TestClock.adjust("10 seconds");
+      if (work === "none") {
+        const [verified] = yield* harness.terminals(1);
+        assert.equal(verified?.status, "completed");
+        return;
+      }
+      assert.isTrue(yield* harness.nextTurnRejected(2), "the agent must stay alive");
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(yield* Queue.take(harness.inactivityChecks), "rearm");
+      if (work === "render") {
+        activity = undefined;
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(yield* Queue.take(harness.inactivityChecks), "retired");
+        const [finished] = yield* harness.terminals(1);
+        assert.equal(finished?.status, "completed");
+      } else {
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(yield* Queue.take(harness.inactivityChecks), "retired");
+        const [stalled] = yield* harness.terminals(1);
+        assert.equal(stalled?.status, "failed");
+      }
+      assert.lengthOf(harness.natives, 1);
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sync-fix-52163-stop] bounds a hung background activity read and never holds Stop behind it",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* Queue.unbounded<void>();
+        const hungRead = () => Queue.offer(reads, undefined).pipe(Effect.andThen(Effect.never));
+        const hung = yield* makePromptInactivityHarness({
+          environment: () => ({ COCODE_ACP_HANG_PROMPT_FOREVER: "1" }),
+          readPromptBackgroundActivity: hungRead,
+        });
+        const sending = yield* hung.startTurn(1).pipe(Effect.forkScoped);
+        assert.isTrue(
+          yield* Effect.raceFirst(
+            Queue.take(reads).pipe(Effect.as(true)),
+            Fiber.join(sending).pipe(Effect.as(false)),
+          ),
+        );
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(sending);
+        yield* TestClock.adjust("15 minutes");
+        yield* Queue.take(reads);
+        yield* TestClock.adjust("5 seconds");
+        assert.equal(yield* Queue.take(hung.inactivityChecks), "retired");
+        const [retired] = yield* hung.terminals(1);
+        assert.equal(retired?.status, "failed");
+        assert.include(retired?.failure?.message, "15 minutes");
+
+        let hangChecks = false;
+        const cancelled = yield* Deferred.make<void>();
+        const stoppable = yield* makePromptInactivityHarness({
+          environment: () => ({}),
+          cancelled,
+          wrapPrompt: () => (_payload, options) =>
+            (options?.dispatched === undefined
+              ? Effect.void
+              : Deferred.succeed(options.dispatched, undefined)
+            ).pipe(
+              Effect.andThen(Deferred.await(cancelled)),
+              Effect.as({ stopReason: "cancelled" as const }),
+            ),
+          readPromptBackgroundActivity: () => (hangChecks ? hungRead() : Effect.undefined),
+        });
+        yield* stoppable.startTurn(1);
+        const running = yield* stoppable.runtime.events.pipe(
+          Stream.filter((event) => event.type === "provider_turn.updated"),
+          Stream.runHead,
+        );
+        if (Option.isNone(running) || running.value.type !== "provider_turn.updated") {
+          throw new Error("Missing active turn");
+        }
+        hangChecks = true;
+        yield* TestClock.adjust("15 minutes");
+        yield* Queue.take(reads);
+        yield* stoppable.runtime.interruptTurn({
+          providerThread: stoppable.providerThread,
+          providerTurnId: running.value.providerTurn.id,
+        });
+        const [stopped] = yield* stoppable.terminals(1);
+        assert.equal(stopped?.status, "interrupted");
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
   // regression: #34160 a turn failed as silent right after the computer woke from sleep

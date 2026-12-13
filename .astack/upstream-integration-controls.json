@@ -3231,6 +3231,16 @@
         "sync-fix-52428-reply",
         "sync-fix-52428-nested"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52163",
+      "controls": [
+        "sync-fix-52163",
+        "sync-fix-52163-verify",
+        "sync-fix-52163-stop",
+        "sync-fix-52163-swarm",
+        "sync-fix-52163-activity"
+      ]
     }
   ]
 }
