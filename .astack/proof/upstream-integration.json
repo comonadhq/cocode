@@ -8694,6 +8694,18 @@
     {
       "path": "apps/web/src/components/settings/TextGeneratorsSettings.browser.test.tsx",
       "obligation": "SYNC-FIX-52921"
+    },
+    {
+      "path": "apps/web/src/components/settings/SnoozePresetsSettings.browser.test.tsx",
+      "obligation": "SYNC-FIX-52335"
+    },
+    {
+      "path": "apps/web/src/components/settings/SnoozePresetsSettings.logic.ts",
+      "obligation": "SYNC-FIX-52335"
+    },
+    {
+      "path": "apps/web/src/components/settings/SnoozePresetsSettings.tsx",
+      "obligation": "SYNC-FIX-52335"
     }
   ],
   "domain": {
@@ -9641,7 +9653,8 @@
         "SYNC-FIX-52870",
         "SYNC-FIX-52913",
         "SYNC-FIX-52919",
-        "SYNC-FIX-52921"
+        "SYNC-FIX-52921",
+        "SYNC-FIX-52335"
       ]
     }
   },
