@@ -191,12 +191,16 @@ function fillCellDecorations(
   top: number,
   width: number,
   metrics: GhosttyCellMetrics,
+  underlineColor?: GhosttyColor,
 ): void {
-  if (underline) context.fillRect(left, top + metrics.height - 2, width, 1);
   if (cell.strikethrough) {
     context.fillRect(left, top + Math.floor(metrics.height * 0.55), width, 1);
   }
   if (cell.overline) context.fillRect(left, top + 1, width, 1);
+  if (underline) {
+    if (underlineColor) context.fillStyle = cssColor(underlineColor);
+    context.fillRect(left, top + metrics.height - 2, width, 1);
+  }
 }
 
 function fontForCell(cell: GhosttyCell, fontSize: number, fontFamily: string): string {
@@ -411,6 +415,7 @@ export function renderGhosttySnapshot(options: {
         top,
         metrics.width,
         metrics,
+        cell.underlineColor,
       );
     }
   }

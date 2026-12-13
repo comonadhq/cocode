@@ -3008,6 +3008,10 @@
     {
       "criterion": "SYNC-FIX-50648",
       "controls": ["sync-fix-50648-controls", "sync-fix-50648", "sync-fix-50648-detach"]
+    },
+    {
+      "criterion": "SYNC-FIX-51771",
+      "controls": ["sync-fix-51771"]
     }
   ]
 }
