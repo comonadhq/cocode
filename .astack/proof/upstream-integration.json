@@ -6738,6 +6738,10 @@
     {
       "path": "apps/web/src/components/files/fullFileText.test.ts",
       "obligation": "SYNC-FIX-52236"
+    },
+    {
+      "path": "apps/web/src/components/files/BinaryViewer.tsx",
+      "obligation": "SYNC-FIX-52374"
     }
   ],
   "domain": {
@@ -7375,7 +7379,8 @@
         "SYNC-FIX-50439",
         "SYNC-FIX-52074",
         "SYNC-FIX-52101",
-        "SYNC-FIX-52236"
+        "SYNC-FIX-52236",
+        "SYNC-FIX-52374"
       ]
     }
   },

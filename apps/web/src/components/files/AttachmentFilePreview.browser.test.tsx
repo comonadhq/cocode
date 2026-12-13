@@ -216,8 +216,8 @@ describe("bounded binary previews", () => {
     }
   });
 
-  it("names archive folders whose paths have leading slashes, repeated slashes or ./", async () => {
-    const bytes = new Uint8Array(3584);
+  it("[control:sync-fix-52374] shows notebook and RTF text and names archive folders whose paths have leading slashes, repeated slashes or ./", async () => {
+    const bytes = new Uint8Array(4608);
     const write = (offset: number, value: string) =>
       bytes.set(new TextEncoder().encode(value), offset);
     const member = (offset: number, name: string, content: string, type = "0") => {
@@ -238,9 +238,10 @@ describe("bounded binary previews", () => {
     member(0, "/a//hello.txt", "nested hello");
     member(1024, "a/hello.txt", "plain hello");
     // `tar cf x.tar .` names every member from "./".
-    member(2048, "./a/dot.txt", "dot hello");
+    member(2048, "./a/dot.ipynb", "dot hello");
     // ...and starts with a directory member for the root itself, named ".".
     member(3072, ".", "", "5");
+    member(3584, "a/notes.rtf", "{\\rtf1 rtf hello}");
     const src = URL.createObjectURL(new Blob([bytes]));
     try {
       await using screen = await render(<BinaryViewer src={src} name="paths.tar" kind="archive" />);
@@ -251,19 +252,26 @@ describe("bounded binary previews", () => {
       const back = () =>
         screen.container.querySelector<HTMLButtonElement>('[aria-label="Back to archive"]')!;
       const preview = () => screen.container.querySelector("pre")?.textContent;
-      await vi.waitFor(() => expect(rows()).toEqual(["a"]), 10_000);
+      await vi.waitFor(() => expect(rows()).toEqual(["a"]));
       await act(() => buttons()[0]!.click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
       await act(() => buttons()[1]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("nested hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("nested hello"));
       await act(() => back().click());
       await act(() => buttons()[2]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("plain hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("plain hello"));
       await act(() => back().click());
       await act(() => buttons()[0]!.click());
-      await vi.waitFor(() => expect(preview()).toContain("dot hello"), 10_000);
+      await vi.waitFor(() => expect(preview()).toContain("dot hello"));
       await act(() => back().click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
+      await act(() => requirePresent(buttons()[3]).click());
+      await vi.waitFor(() => expect(preview()).toContain("rtf hello"));
+      await act(() => back().click());
       const parent = () =>
         screen.container.querySelector<HTMLButtonElement>('[aria-label="Parent folder"]')!;
       await act(() => parent().click());

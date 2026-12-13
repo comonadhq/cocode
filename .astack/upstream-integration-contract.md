@@ -1183,3 +1183,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52101] Keep emoji and Indic joiners together in Word previews.
 
 [criterion:SYNC-FIX-52236] Decode legacy text across full file downloads.
+
+[criterion:SYNC-FIX-52374] Show notebooks and RTF files inside archives.
