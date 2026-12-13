@@ -750,7 +750,8 @@
     "packages/client-runtime/src/state/commandPermissions.test.ts",
     "apps/server/src/mcpApps/McpSignIn.test.ts",
     "packages/shared/src/observability.test.ts",
-    "apps/mobile/src/persistence/mobile-database.test.ts"
+    "apps/mobile/src/persistence/mobile-database.test.ts",
+    "apps/server/src/cloud/CliTokenManager.test.ts"
   ],
   "links": [
     {
@@ -5731,6 +5732,10 @@
     {
       "criterion": "SYNC-FIX-53062-OVERLAP",
       "controls": ["sync-fix-53062-overlap"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-SIGNOUT",
+      "controls": ["sync-fix-53062-signout"]
     }
   ]
 }

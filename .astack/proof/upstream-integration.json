@@ -9506,6 +9506,14 @@
     {
       "path": "apps/mobile/src/persistence/mobile-database.ts",
       "obligation": "SYNC-FIX-51419"
+    },
+    {
+      "path": "apps/server/src/cloud/CliTokenManager.test.ts",
+      "obligation": "SYNC-FIX-53062-SIGNOUT"
+    },
+    {
+      "path": "apps/server/src/cloud/CliTokenManager.ts",
+      "obligation": "SYNC-FIX-53062-SIGNOUT"
     }
   ],
   "domain": {
@@ -10600,7 +10608,8 @@
         "SYNC-FIX-49935",
         "SYNC-FIX-51419",
         "SYNC-FIX-53062-CANCEL-BODY",
-        "SYNC-FIX-53062-OVERLAP"
+        "SYNC-FIX-53062-OVERLAP",
+        "SYNC-FIX-53062-SIGNOUT"
       ]
     }
   },
