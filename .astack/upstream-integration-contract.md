@@ -1263,3 +1263,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50787] Wait for the tasks of the requested run and its restarts.
 
 [criterion:SYNC-FIX-50973] Follow a queued message to the run that answers it.
+
+[criterion:SYNC-FIX-52745] Close every open follow-up after a shared wake.

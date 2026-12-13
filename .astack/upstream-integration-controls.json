@@ -3615,6 +3615,10 @@
     {
       "criterion": "SYNC-FIX-50973",
       "controls": ["sync-fix-50973-wait", "sync-fix-50973"]
+    },
+    {
+      "criterion": "SYNC-FIX-52745",
+      "controls": ["sync-fix-52745"]
     }
   ]
 }
