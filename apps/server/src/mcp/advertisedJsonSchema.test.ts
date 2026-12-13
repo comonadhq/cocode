@@ -4,6 +4,7 @@ import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { HtmlToolkit } from "./toolkits/html/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
@@ -104,5 +105,19 @@ it("advertises target.options and modelSelection.options as an object map, not a
     expect(options, tool.name).toMatchObject({ type: "object" });
     expect(options, tool.name).not.toHaveProperty("anyOf");
     expect(options, tool.name).not.toHaveProperty("items");
+  }
+});
+
+it("[control:sync-fix-52734] advertises the complete document requirement for both HTML file inputs", () => {
+  for (const tool of [HtmlToolkit.tools.html_preview, HtmlToolkit.tools.html_render]) {
+    expect(advertisedOptions(tool, ["path"])).toMatchObject({
+      type: "string",
+      description: expect.stringContaining("full HTML document"),
+    });
+    expect(advertisedOptions(tool, ["html"])).toMatchObject({
+      type: "string",
+      minLength: 1,
+      maxLength: 512_000,
+    });
   }
 });

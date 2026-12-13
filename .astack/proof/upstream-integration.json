@@ -7978,6 +7978,14 @@
     {
       "path": "packages/contracts/src/previewAutomation.ts",
       "obligation": "SYNC-FIX-52225"
+    },
+    {
+      "path": "apps/server/src/mcp/advertisedJsonSchema.test.ts",
+      "obligation": "SYNC-FIX-52734"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/html/tools.ts",
+      "obligation": "SYNC-FIX-52734"
     }
   ],
   "domain": {
@@ -8820,7 +8828,8 @@
         "SYNC-FIX-52265",
         "SYNC-FIX-52225",
         "SYNC-FIX-50155",
-        "SYNC-FIX-53865"
+        "SYNC-FIX-53865",
+        "SYNC-FIX-52734"
       ]
     }
   },

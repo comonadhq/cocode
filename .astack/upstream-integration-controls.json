@@ -599,7 +599,8 @@
     "packages/shared/src/nodeSqliteClient.test.ts",
     "apps/web/src/browserFaviconLogic.test.ts",
     "apps/server/src/preview/ServerBrowserContexts.test.ts",
-    "packages/contracts/src/previewAutomation.test.ts"
+    "packages/contracts/src/previewAutomation.test.ts",
+    "apps/server/src/mcp/advertisedJsonSchema.test.ts"
   ],
   "links": [
     {
@@ -4416,6 +4417,10 @@
     {
       "criterion": "SYNC-FIX-53865",
       "controls": ["sync-fix-53865"]
+    },
+    {
+      "criterion": "SYNC-FIX-52734",
+      "controls": ["int-tool-schema-null", "sync-fix-52734"]
     }
   ]
 }
