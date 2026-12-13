@@ -1397,3 +1397,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52775] Clear Select All with the first click in a source preview.
 
 [criterion:SYNC-FIX-52795] Keep the storage age field open during composition.
+
+[criterion:SYNC-FIX-53107] Return focus to the project action opener.

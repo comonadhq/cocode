@@ -1,7 +1,7 @@
 import "~/index.css";
 import { act, render, type Screen } from "../../test/render";
 import { EnvironmentId, type ProjectScript } from "@cocode/contracts";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { isMacPlatform } from "~/lib/utils";
@@ -41,6 +41,35 @@ function setup() {
   onClose.mockReset();
   onDelete.mockReset();
 }
+
+it("[control:sync-fix-53107] returns focus to the opener after editing a project action", async () => {
+  setup();
+  function Actions() {
+    const [request, setRequest] = useState<ProjectScriptEditorRequest | null>(null);
+    return (
+      <>
+        <button onClick={() => setRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT })}>
+          Add action
+        </button>
+        <ProjectScriptEditorDialog
+          environmentId={EnvironmentId.make("test")}
+          request={request}
+          scripts={[]}
+          onSubmit={onSubmit}
+          onDelete={onDelete}
+          onClose={() => setRequest(null)}
+        />
+      </>
+    );
+  }
+  await using screen = await render(<Actions />);
+  const opener = screen.getByRole("button", { name: "Add action" });
+  await opener.click();
+  await expect.element(page.getByLabelText("Name")).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(opener).toHaveFocus();
+});
 
 describe("project action editor keybinding capture", () => {
   it("[control:sync-fix-53345] captures modified shortcuts, clears on bare Backspace/Delete, ignores IME composition, and lets bare Escape close", async () => {
