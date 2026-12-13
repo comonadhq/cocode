@@ -47,6 +47,7 @@ import { quoteGitPatchPath } from "@cocode/shared/gitPatchPath";
 import {
   makeGitVcsDriverCore,
   PATCH_RENDER_PREFIX_ARGS,
+  WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
   splitNullSeparatedGitStdoutPaths,
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
@@ -608,13 +609,6 @@ function parseCheckpointReflogEntry(line: string) {
 function isLocalReflogCreation(entry: ReturnType<typeof parseCheckpointReflogEntry>) {
   return !entry.fetched && !REF_MOVE_REFLOG_SUBJECT.test(entry.subject);
 }
-
-const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.untrackedCache=false",
-] as const;
 
 const nowFreshness = Effect.fn("GitVcsDriver.nowFreshness")(function* () {
   const now = yield* DateTime.now;

@@ -115,10 +115,18 @@ const truncateReviewSubject = (subject: string) =>
   graphemePrefix(subject, REVIEW_BRANCH_SUBJECT_LIMIT);
 
 const REVIEW_BRANCH_COMMIT_MAX_OUTPUT_BYTES = 128 * 1024;
+export const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.untrackedCache=false",
+] as const;
+
 // Client patch parsers require a/ and b/ prefixes; override user diff prefix settings.
 export const PATCH_RENDER_PREFIX_ARGS = ["--src-prefix=a/", "--dst-prefix=b/"] as const;
 // Client patch parsers drop blank context lines under diff.suppressBlankEmpty and summaries under diff.submodule.
 const REVIEW_DIFF_ARGS = [
+  ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
   "-c",
   "diff.suppressBlankEmpty=false",
   "diff",
@@ -5186,6 +5194,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
               cwd,
               [
+                ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
                 "diff",
                 "--cached",
                 "--no-renames",

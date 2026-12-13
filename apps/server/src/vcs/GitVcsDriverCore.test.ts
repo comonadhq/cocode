@@ -829,7 +829,7 @@ it.effect.each(["an existing", "a new"] as const)(
 );
 
 it.effect.each(["on a branch", "detached", "unborn"] as const)(
-  "discovers only the root and needed branch for reviews when %s",
+  "[control:sync-fix-53376-review] reads review changes with standard Git settings when %s",
   (state) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -890,6 +890,12 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
         }
 
         const general = yield* driver.getReviewDiffPreview({ cwd });
+        const reads = spawnedArgs.filter((args) => args.includes("diff"));
+        assert.isNotEmpty(reads);
+        for (const args of reads) {
+          assert.include(args, "core.fsmonitor=false");
+          assert.include(args, "core.untrackedCache=false");
+        }
         assert.equal(discoveries(), 2);
         assert.equal(
           general.sources.find((source) => source.kind === "branch-range")?.headRef,
