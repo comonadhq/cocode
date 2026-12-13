@@ -5,6 +5,7 @@ import {
   CheckpointId,
   ChatAttachmentId,
   EnvironmentId,
+  MessageId,
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -6054,6 +6055,52 @@ describe("PiAdapterV2", () => {
       const settled = yield* takeEvent((event) => event.type === "steer.updated");
       assert.deepInclude(settled, { messageId, status });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "[control:sync-fix-51019] moves a steer after the reply Pi finished before reading it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        fake.setClearQueue({ steering: ["Add a table"], followUp: [] });
+        fake.setStreaming(false);
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        const running = yield* takeEvent(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+        );
+        if (running.type !== "provider_turn.updated") return assert.fail("Expected a running turn");
+        fake.setStreaming(true);
+        yield* fake.emit({ type: "agent_start" });
+
+        const messageId = MessageId.make("message:thread-pi-test:steer-while-thinking");
+        yield* runtime.steerTurn({
+          threadId: THREAD_ID,
+          runId: RunId.make("run:thread-pi-test:1"),
+          providerThread,
+          providerTurnId: running.providerTurn.id,
+          message: {
+            messageId,
+            text: "Add a table",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        });
+        const pending = yield* takeEvent((event) => event.type === "steer.updated");
+        assert.deepInclude(pending, { messageId, status: "pending" });
+
+        yield* fake.emit({ type: "message_start", message: { role: "user" } });
+        const read = yield* takeEvent((event) => event.type === "steer.updated");
+        assert.deepInclude(read, { messageId, status: "completed", atPromptStart: true });
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect.each([
