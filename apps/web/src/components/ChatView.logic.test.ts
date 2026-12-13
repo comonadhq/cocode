@@ -14,6 +14,7 @@ import {
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import {
   planComposerTurn,
+  hasThreadStartCheckpoint,
   deriveAvailableRevertTurnCounts,
   threadLinkOriginLabel,
   deriveThreadPendingBackgroundTasks,
@@ -29,6 +30,7 @@ import { ProviderDriverKind, type ServerProvider } from "@cocode/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import {
+  CheckpointRef,
   CheckpointId,
   CheckpointScopeId,
   ContextHandoffId,
@@ -1272,5 +1274,76 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("hasThreadStartCheckpoint", () => {
+  const base = makeThreadProjectionFixture();
+  const threadId = base.thread.id;
+  const nodeId = NodeId.make("node");
+  const id = TurnItemId.make("fork");
+  const projection = {
+    ...base,
+    checkpoints: [
+      {
+        id: CheckpointId.make("start"),
+        scopeId: CheckpointScopeId.make("root"),
+        threadId,
+        runId: null,
+        nodeId,
+        parentCheckpointId: null,
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+        status: "ready",
+        files: [],
+        ref: CheckpointRef.make("refs/cocode/start"),
+        capturedAt: base.thread.createdAt,
+      },
+    ],
+  } satisfies typeof base;
+  function marker(targetThreadId: ThreadId): OrchestrationV2ProjectedTurnItem {
+    return {
+      position: 0,
+      visibility: "synthetic",
+      sourceThreadId: ThreadId.make("parent"),
+      sourceItemId: id,
+      item: {
+        id,
+        threadId,
+        nodeId,
+        runId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: base.thread.updatedAt,
+        type: "fork",
+        targetThreadId,
+        source: { type: "node", nodeId },
+      },
+    };
+  }
+  it("[control:sync-fix-54176] recognizes a paged thread start only at its own synthetic fork marker", () => {
+    const fork = { ...projection, visibleTurnItems: [marker(threadId)] };
+    expect(hasThreadStartCheckpoint(projection, false)).toBe(true);
+    expect(hasThreadStartCheckpoint(projection, true)).toBe(false);
+    expect(
+      hasThreadStartCheckpoint(
+        { ...projection, visibleTurnItems: [marker(ThreadId.make("parent"))] },
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      hasThreadStartCheckpoint(
+        { ...projection, visibleTurnItems: [{ ...marker(threadId), visibility: "inherited" }] },
+        true,
+      ),
+    ).toBe(false);
+    expect(hasThreadStartCheckpoint({ ...fork, checkpoints: [] }, true)).toBe(false);
+    expect(hasThreadStartCheckpoint(fork, true)).toBe(true);
   });
 });

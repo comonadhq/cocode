@@ -1859,3 +1859,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53183] Retain Unicode changes when hiding whitespace.
 
 [criterion:SYNC-FIX-53845] Show mixed source control writer models.
+
+[criterion:SYNC-FIX-54176] Recognize the first local run in a paged fork.
