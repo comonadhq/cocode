@@ -1147,11 +1147,28 @@ const make = Effect.gen(function* () {
       .getThreadEventSequence(input.threadId)
       .pipe(Effect.mapError(loadError));
     const { runId } = input;
-    const readRuns = getProjectThreadRecords(
-      input,
-      ["runs"],
-      runId === undefined ? undefined : { runIds: [runId], includeRestartContinuations: true },
-    ).pipe(Effect.map(({ runs }) => runs));
+    const readRunsWith = (runIds: ReadonlyArray<RunId> | undefined) =>
+      getProjectThreadRecords(
+        input,
+        ["runs"],
+        runIds === undefined ? undefined : { runIds, includeRestartContinuations: true },
+      ).pipe(Effect.map(({ runs }) => runs));
+    let steeredIntoRunId: RunId | undefined;
+    const readRuns = Effect.gen(function* () {
+      if (steeredIntoRunId !== undefined && input.runId !== undefined) {
+        return yield* readRunsWith([input.runId, steeredIntoRunId]);
+      }
+      const runs = yield* readRunsWith(input.runId === undefined ? undefined : [input.runId]);
+      const requested = runs.find((candidate) => candidate.id === input.runId);
+      if (requested === undefined || !cancelledBeforeStart(requested)) return runs;
+      const { messages } = yield* getProjectThreadRecords(input, ["messages"], {
+        messageIds: [requested.userMessageId],
+      });
+      const movedTo = messages[0]?.runId;
+      if (movedTo == null || movedTo === requested.id) return runs;
+      steeredIntoRunId = movedTo;
+      return yield* readRunsWith([requested.id, movedTo]);
+    });
     const runs = yield* readRuns;
     const selectedRun =
       runId === undefined ? latestRun({ runs }) : runs.find((candidate) => candidate.id === runId);
@@ -1168,7 +1185,9 @@ const make = Effect.gen(function* () {
     // so a cut run is not the answer while its continuation is pending.
     // Runs per matching event and is already covered by the waitForThread span.
     const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<OrchestrationV2Run>) {
-      const current = runs.find((candidate) => candidate.id === selectedRun.id);
+      const current = runs.find(
+        (candidate) => candidate.id === (steeredIntoRunId ?? selectedRun.id),
+      );
       if (current === undefined) {
         return yield* new ThreadManagementRunNotFoundError({
           threadId: input.threadId,
@@ -1183,17 +1202,24 @@ const make = Effect.gen(function* () {
         run.status === "completed" &&
         run.outputSchema !== undefined &&
         run.output === undefined;
-      return { run, pending, settled: isTerminalRunStatus(run.status) && !pending && !owesOutput };
+      return {
+        anchorRun: current,
+        run,
+        pending,
+        settled: isTerminalRunStatus(run.status) && !pending && !owesOutput,
+      };
     });
     const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
-    const delegatedWorkResult = Effect.gen(function* () {
+    const delegatedWorkResult = Effect.fn("ThreadManagementService.delegatedWorkResult")(function* (
+      anchorRun: OrchestrationV2Run,
+    ) {
       const all = yield* getProjectThreadRecords(
         input,
         ["runs", "messages", "subagents", "providerThreads"],
         { messageRoles: ["user"], monitorNotificationsOnly: true },
       );
       const laterRuns = all.runs
-        .filter((run) => input.runId !== undefined && run.ordinal > selectedRun.ordinal)
+        .filter((run) => input.runId !== undefined && run.ordinal > anchorRun.ordinal)
         .toSorted((a, b) => a.ordinal - b.ordinal);
       const laterMessages =
         laterRuns.length === 0
@@ -1208,14 +1234,14 @@ const make = Effect.gen(function* () {
         const runsById = new Map(all.runs.map((run) => [run.id, run]));
         const continued = new Set<RunId>();
         for (
-          let ancestor = selectedRun.restartContinuationOfRunId;
+          let ancestor = anchorRun.restartContinuationOfRunId;
           ancestor !== undefined && !continued.has(ancestor);
           ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
         ) {
           continued.add(ancestor);
         }
         for (const run of all.runs) {
-          if (run.ordinal < selectedRun.ordinal && !continued.has(run.id)) dropped.add(run.id);
+          if (run.ordinal < anchorRun.ordinal && !continued.has(run.id)) dropped.add(run.id);
         }
       }
       for (const run of laterRuns) {
@@ -1278,7 +1304,7 @@ const make = Effect.gen(function* () {
       if (input.runId !== undefined && neverStarted(current.run)) {
         return { ...current, resultRun: current.run };
       }
-      const resultRun = yield* delegatedWorkResult;
+      const resultRun = yield* delegatedWorkResult(current.anchorRun);
       return { ...current, settled: resultRun !== undefined, resultRun };
     });
     const settledResult = (current: Effect.Success<ReturnType<typeof evaluate>>) => ({
@@ -1320,6 +1346,7 @@ const make = Effect.gen(function* () {
             untilDelegatedWorkSettled ||
             stored.event.type !== "run.updated" ||
             stored.event.payload.id === selectedRun.id ||
+            stored.event.payload.id === steeredIntoRunId ||
             stored.event.payload.restartContinuationOfRunId !== undefined,
         ),
       ),

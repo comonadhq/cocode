@@ -336,13 +336,13 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest));
 });
 
-it.effect("waitForThread follows a restart continuation instead of the cut run", () =>
+it.effect("[control:sync-fix-50973-wait] waits follow promoted messages and restarts", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:thread-management:wait-restart");
     const threadId = ThreadId.make("thread:thread-management:wait-restart");
     const runId = RunId.make("run:thread-management:wait-restart");
     const continuationId = RunId.make("run:thread-management:wait-restart:2");
-    const subscribed = yield* Deferred.make<void>();
+    let subscribed = yield* Deferred.make<void>();
     const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
     let runs: Array<{
       id: RunId;
@@ -350,6 +350,15 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
       restartContinuationOfRunId?: RunId;
     }> = [{ id: runId, status: "cancelled" }];
     let pending = true;
+    const queuedId = RunId.make("run:thread-management:promoted");
+    const messageId = MessageId.make("message:thread-management:promoted");
+    const queued = {
+      id: queuedId,
+      status: "cancelled" as const,
+      startedAt: null,
+      userMessageId: messageId,
+    };
+    let messageOwner = queuedId;
     const stored = (sequence: number, event: object) =>
       ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
@@ -366,12 +375,22 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
                   Stream.concat(Stream.fromQueue(events)),
                 )
               : Stream.never,
-          getThreadRecords: () =>
+          getThreadRecords: (_threadId, _kinds, filter) =>
             Effect.sync(
               () =>
                 ({
                   thread: { id: threadId, projectId, deletedAt: null },
-                  runs,
+                  runs: [...runs, queued].filter(
+                    (run) =>
+                      filter?.runIds === undefined ||
+                      filter.runIds.includes(run.id) ||
+                      ("restartContinuationOfRunId" in run &&
+                        run.restartContinuationOfRunId !== undefined &&
+                        filter.runIds.includes(run.restartContinuationOfRunId)),
+                  ),
+                  messages: filter?.messageIds?.includes(messageId)
+                    ? [{ id: messageId, runId: messageOwner }]
+                    : [],
                 }) as unknown as OrchestrationV2ThreadProjection,
             ),
         }),
@@ -403,6 +422,28 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
     expect(result).toMatchObject({
       timedOut: false,
       run: { id: continuationId, status: "completed" },
+    });
+    const promoted = { projectId, threadId, runId: queuedId, timeoutMs: 1000 };
+    expect((yield* service.waitForThread(promoted)).run?.id).toBe(queuedId);
+    messageOwner = runId;
+    expect(yield* service.waitForThread(promoted)).toMatchObject({
+      timedOut: false,
+      run: { id: continuationId, status: "completed" },
+    });
+    const activeId = RunId.make("run:thread-management:owner");
+    runs.push({ id: activeId, status: "running" });
+    messageOwner = activeId;
+    subscribed = yield* Deferred.make<void>();
+    const waiting = yield* service.waitForThread(promoted).pipe(Effect.forkChild);
+    yield* Effect.raceFirst(Deferred.await(subscribed), Fiber.await(waiting));
+    runs = runs.map((run) => (run.id === activeId ? { ...run, status: "completed" } : run));
+    yield* Queue.offer(
+      events,
+      stored(3, { type: "run.updated", payload: { id: activeId, status: "completed" } }),
+    );
+    expect(yield* Fiber.join(waiting)).toMatchObject({
+      timedOut: false,
+      run: { id: activeId, status: "completed" },
     });
   }),
 );
