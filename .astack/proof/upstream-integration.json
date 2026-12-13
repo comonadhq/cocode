@@ -9222,6 +9222,14 @@
     {
       "path": "apps/web/src/components/chat/ComposerCommandMenu.tsx",
       "obligation": "SYNC-FIX-52824"
+    },
+    {
+      "path": "apps/web/src/components/settings/themeInspector.browser.test.ts",
+      "obligation": "SYNC-FIX-52542"
+    },
+    {
+      "path": "apps/web/src/components/settings/themeInspector.ts",
+      "obligation": "SYNC-FIX-52542"
     }
   ],
   "domain": {
@@ -10292,7 +10300,8 @@
         "SYNC-FIX-52856",
         "SYNC-FIX-53725",
         "SYNC-FIX-54041",
-        "SYNC-FIX-53210"
+        "SYNC-FIX-53210",
+        "SYNC-FIX-52542"
       ]
     }
   },

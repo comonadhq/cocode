@@ -2049,3 +2049,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54041] Zoom PDF previews around the pointer during a pinch.
 
 [criterion:SYNC-FIX-53210] Show the configured shortcut on the add panel button.
+
+[criterion:SYNC-FIX-52542] Inspect active theme utilities and visible rings.

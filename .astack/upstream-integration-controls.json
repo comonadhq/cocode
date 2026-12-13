@@ -726,7 +726,8 @@
     "apps/web/src/components/chat/canvasStore.test.ts",
     "apps/web/src/components/chat/ThreadDetailsCard.browser.test.tsx",
     "apps/web/src/components/ui/wizard.browser.test.tsx",
-    "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx"
+    "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx",
+    "apps/web/src/components/settings/themeInspector.browser.test.ts"
   ],
   "links": [
     {
@@ -5569,6 +5570,10 @@
     {
       "criterion": "SYNC-FIX-53210",
       "controls": ["sync-fix-53210"]
+    },
+    {
+      "criterion": "SYNC-FIX-52542",
+      "controls": ["sync-fix-52542"]
     }
   ]
 }
