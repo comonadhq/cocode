@@ -314,6 +314,8 @@ describe("serializeRenderedMarkdownFragment", () => {
     [String.raw`C:\work\[id]\page.tsx`, "https://example.com"] as const,
     ["C:/work/a]b", "https://example.com"] as const,
     ["C:]", "https://example.com"] as const,
+    ["Setup", "#setup"] as const,
+    ["#setup", "#setup"] as const,
     ["array[index]", "https://example.com"] as const,
     ["C:\\repo\\file[1].ts", "https://example.com"] as const,
     ...[
@@ -324,18 +326,21 @@ describe("serializeRenderedMarkdownFragment", () => {
       "support@example.com-",
       "first_last@example.com",
     ].map((label) => [label, `mailto:${label}`] as const),
-  ])("[control:sync-fix-50458] keeps the link label and destination: %s", (label, href) => {
-    const anchor = new FakeElement("A", [], { href }).append(new FakeText(label));
-    const container = new FakeElement("DIV").append(anchor);
-    const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
-    expect(
-      paragraph.children.map((child) =>
-        child.type === "element"
-          ? [child.tagName, decodeURI(String(child.properties.href)), textOf(child)]
-          : [child.type, textOf(child)],
-      ),
-    ).toEqual([["a", href, label]]);
-  });
+  ])(
+    "[control:sync-fix-50458] [control:sync-fix-52926] keeps the link label and destination: %s",
+    (label, href) => {
+      const anchor = new FakeElement("A", [], { href }).append(new FakeText(label));
+      const container = new FakeElement("DIV").append(anchor);
+      const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
+      expect(
+        paragraph.children.map((child) =>
+          child.type === "element"
+            ? [child.tagName, decodeURI(String(child.properties.href)), textOf(child)]
+            : [child.type, textOf(child)],
+        ),
+      ).toEqual([["a", href, label]]);
+    },
+  );
 
   it("copies a command and the prose after it as shown, without code fences", () => {
     const container = new FakeElement("DIV").append(
