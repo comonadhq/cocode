@@ -622,7 +622,8 @@
     "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
     "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
     "apps/web/src/components/chat/tablePng.browser.test.ts",
-    "apps/web/src/components/files/office/slide-text.test.ts"
+    "apps/web/src/components/files/office/slide-text.test.ts",
+    "apps/server/integration/wireTransferBenchmark.integration.test.ts"
   ],
   "links": [
     {
@@ -4643,6 +4644,10 @@
     {
       "criterion": "SYNC-FIX-53799",
       "controls": ["sync-fix-53799"]
+    },
+    {
+      "criterion": "SYNC-FIX-51212-WIRE",
+      "controls": ["sync-fix-51212-wire"]
     }
   ]
 }

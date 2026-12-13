@@ -1453,6 +1453,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           scratchRoot: Effect.succeedNone,
+          settledScratchRoot: Effect.succeedNone,
           namedProjectsRoot: terminalCwd,
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
@@ -2758,52 +2759,54 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
   );
 });
 
-it.live("enforces bidirectional RX+TX wire transfer benchmarks across real server handlers", () =>
-  Effect.gen(function* () {
-    const remote = yield* runModeBenchmark("remote");
-    const uncompressed = yield* runModeBenchmark("uncompressed");
+it.live(
+  "[control:sync-fix-51212-wire] enforces bidirectional RX+TX wire transfer benchmarks across real server handlers",
+  () =>
+    Effect.gen(function* () {
+      const remote = yield* runModeBenchmark("remote");
+      const uncompressed = yield* runModeBenchmark("uncompressed");
 
-    const report = buildWireTransferBenchmarkReport({ remote, uncompressed });
-    const markdown = formatWireBenchmarkMarkdown(report);
-    const json = formatWireBenchmarkJson(report);
+      const report = buildWireTransferBenchmarkReport({ remote, uncompressed });
+      const markdown = formatWireBenchmarkMarkdown(report);
+      const json = formatWireBenchmarkJson(report);
 
-    assert.equal(report.modes.remote.buckets.length, WIRE_BENCHMARK_BUCKETS.length);
-    assert.equal(report.modes.uncompressed.buckets.length, WIRE_BENCHMARK_BUCKETS.length);
+      assert.equal(report.modes.remote.buckets.length, WIRE_BENCHMARK_BUCKETS.length);
+      assert.equal(report.modes.uncompressed.buckets.length, WIRE_BENCHMARK_BUCKETS.length);
 
-    for (const modeSummary of [report.modes.remote, report.modes.uncompressed]) {
-      assert.isAbove(modeSummary.composite.rxWireBytes, 0);
-      assert.isAbove(modeSummary.composite.txWireBytes, 0);
-      assert.equal(
-        modeSummary.composite.totalWireBytes,
-        modeSummary.composite.rxWireBytes + modeSummary.composite.txWireBytes,
-      );
-      for (const bucket of modeSummary.buckets) {
-        assert.isAbove(bucket.scenarios.length, 0);
-        for (const scenario of bucket.scenarios) {
-          assert.isAbove(scenario.rxWireBytes, 0, `${modeSummary.mode}:${scenario.id} rx`);
-          assert.isAbove(scenario.txWireBytes, 0, `${modeSummary.mode}:${scenario.id} tx`);
+      for (const modeSummary of [report.modes.remote, report.modes.uncompressed]) {
+        assert.isAbove(modeSummary.composite.rxWireBytes, 0);
+        assert.isAbove(modeSummary.composite.txWireBytes, 0);
+        assert.equal(
+          modeSummary.composite.totalWireBytes,
+          modeSummary.composite.rxWireBytes + modeSummary.composite.txWireBytes,
+        );
+        for (const bucket of modeSummary.buckets) {
+          assert.isAbove(bucket.scenarios.length, 0);
+          for (const scenario of bucket.scenarios) {
+            assert.isAbove(scenario.rxWireBytes, 0, `${modeSummary.mode}:${scenario.id} rx`);
+            assert.isAbove(scenario.txWireBytes, 0, `${modeSummary.mode}:${scenario.id} tx`);
+          }
         }
       }
-    }
 
-    assert.isBelow(
-      report.modes.remote.composite.totalWireBytes,
-      report.modes.uncompressed.composite.totalWireBytes,
-    );
+      assert.isBelow(
+        report.modes.remote.composite.totalWireBytes,
+        report.modes.uncompressed.composite.totalWireBytes,
+      );
 
-    const fs = yield* FileSystem.FileSystem;
-    const outputPaths = yield* Config.all({
-      report: Config.String("COCODE_WIRE_BENCHMARK_REPORT_PATH").pipe(Config.withDefault("")),
-      result: Config.String("COCODE_WIRE_BENCHMARK_RESULT_PATH").pipe(Config.withDefault("")),
-    });
-    if (outputPaths.report !== "") {
-      yield* fs.writeFileString(outputPaths.report, markdown);
-    }
-    if (outputPaths.result !== "") {
-      yield* fs.writeFileString(outputPaths.result, json);
-    }
+      const fs = yield* FileSystem.FileSystem;
+      const outputPaths = yield* Config.all({
+        report: Config.String("COCODE_WIRE_BENCHMARK_REPORT_PATH").pipe(Config.withDefault("")),
+        result: Config.String("COCODE_WIRE_BENCHMARK_RESULT_PATH").pipe(Config.withDefault("")),
+      });
+      if (outputPaths.report !== "") {
+        yield* fs.writeFileString(outputPaths.report, markdown);
+      }
+      if (outputPaths.result !== "") {
+        yield* fs.writeFileString(outputPaths.result, json);
+      }
 
-    yield* Effect.log(markdown);
-    assert.deepEqual(wireTransferBenchmarkViolations(report), []);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      yield* Effect.log(markdown);
+      assert.deepEqual(wireTransferBenchmarkViolations(report), []);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

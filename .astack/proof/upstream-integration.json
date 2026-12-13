@@ -9180,7 +9180,8 @@
         "SYNC-FIX-52810",
         "SYNC-FIX-53414",
         "SYNC-FIX-53506",
-        "SYNC-FIX-53799"
+        "SYNC-FIX-53799",
+        "SYNC-FIX-51212-WIRE"
       ]
     }
   },
