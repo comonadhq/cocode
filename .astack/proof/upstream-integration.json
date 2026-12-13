@@ -8242,6 +8242,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestLinkPreview.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
