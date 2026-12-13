@@ -439,3 +439,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53345] Record layout keys for project actions.
 
 [criterion:SYNC-FIX-53134] Show a separate keycap for each command key.
+
+[criterion:SYNC-FIX-54012] Use the direction of the issue title.

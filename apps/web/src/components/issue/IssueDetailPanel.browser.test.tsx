@@ -324,6 +324,17 @@ describe("IssueDetailPanel", () => {
       .toHaveAttribute("href", linkUrl);
   });
 
+  it("[control:sync-fix-54012] reads a right-to-left issue title in its own direction", async () => {
+    const title = "إصلاح تحميل الصور في صفحة الإعدادات (v2)";
+    setDetail({ ...defaultDetail, title });
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    await expect
+      .element(screen.getByRole("heading", { level: 2, name: title }))
+      .toHaveAttribute("dir", "rtl");
+  });
+
   it("Escape cancels the title edit without closing the right panel sheet", async () => {
     setComments([]);
     const onCloseSheet = vi.fn();

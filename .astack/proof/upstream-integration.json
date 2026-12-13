@@ -5150,6 +5150,10 @@
     {
       "path": "apps/web/src/components/CommandPalette.browser.test.tsx",
       "obligation": "SYNC-FIX-53134"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-54012"
     }
   ],
   "domain": {
@@ -5415,7 +5419,8 @@
         "SYNC-FIX-50289",
         "SYNC-FIX-52206",
         "SYNC-FIX-53345",
-        "SYNC-FIX-53134"
+        "SYNC-FIX-53134",
+        "SYNC-FIX-54012"
       ]
     }
   },

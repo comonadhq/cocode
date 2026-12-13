@@ -42,6 +42,7 @@ import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "r
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
+import { textDirection } from "~/textDirection";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
@@ -729,7 +730,10 @@ export function IssueDetailPanel({
             </form>
           ) : (
             <PullRequestDetailTitleRow className="group mt-1 gap-1">
-              <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">
+              <h2
+                className="min-w-0 flex-1 text-base font-semibold leading-snug"
+                dir={textDirection(detail.title)}
+              >
                 {detail.title}
               </h2>
               {canEdit ? (
