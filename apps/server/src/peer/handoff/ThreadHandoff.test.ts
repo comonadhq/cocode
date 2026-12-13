@@ -296,6 +296,7 @@ const makeLaptop = (
   lostImportReplies?: Ref.Ref<number | "denied">,
   pauseFirstPack?: Effect.Effect<void>,
   tracked?: { readonly path: string; readonly task?: TaskFolder },
+  afterSettleReadsTurns?: Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -368,6 +369,30 @@ const makeLaptop = (
               });
             }),
           ).pipe(Layer.provide(HandoffGit.layer));
+    const threadsHere =
+      afterSettleReadsTurns === undefined
+        ? Layer.empty
+        : Layer.effect(
+            ThreadManagement.ThreadManagementService,
+            Effect.gen(function* () {
+              const threads = yield* ThreadManagement.ThreadManagementService;
+              return ThreadManagement.ThreadManagementService.of({
+                ...threads,
+                getThreadRecords: (id, kinds, options) => {
+                  const read: ReadonlyArray<string> = kinds;
+                  return threads
+                    .getThreadRecords(id, kinds, options)
+                    .pipe(
+                      Effect.tap(() =>
+                        read.includes("runs") && read.includes("messages")
+                          ? afterSettleReadsTurns
+                          : Effect.void,
+                      ),
+                    );
+                },
+              });
+            }),
+          ).pipe(Layer.provide(Layer.succeedContext(core)));
     const layerHere = ThreadHandoff.layer.pipe(
       Layer.provideMerge(forwarding),
       Layer.provide(handoffGit),
@@ -392,6 +417,7 @@ const makeLaptop = (
         }),
       ),
       Layer.provide(Layer.succeedContext(linking)),
+      Layer.provide(threadsHere),
       Layer.provide(Layer.succeedContext(core)),
       Layer.provide(VcsProcess.layer),
       Layer.provide(NodeCrypto.layer),
@@ -416,13 +442,14 @@ const createThread = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   worktreePath: string | null,
   selection = modelSelection,
+  id = threadId,
 ) =>
   laptopEnv.orchestrator.dispatch({
     type: "thread.create",
     createdBy: "user",
     creationSource: "web",
-    commandId: CommandId.make("command:create:laptop-login"),
-    threadId,
+    commandId: CommandId.make(`command:create:${id}`),
+    threadId: id,
     projectId: ProjectId.make("project:laptop"),
     title: "Flaky login test",
     modelSelection: selection,
@@ -1349,6 +1376,100 @@ it.live.each([
         (projection) => projection.thread.handoff?.state === "departed",
       );
       expect(departed.thread.handoff?.state).toBe("departed");
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+const acceptDuringTurn = Effect.fn("test.acceptDuringTurn")(function* (
+  a: Effect.Success<ReturnType<typeof makeLaptop>>,
+  worktree: string,
+  id = threadId,
+) {
+  yield* createThread(a, worktree, modelSelection, id);
+  yield* a.orchestrator.dispatch({
+    type: "message.dispatch",
+    createdBy: "user",
+    creationSource: "web",
+    commandId: CommandId.make(`command:send:${id}`),
+    threadId: id,
+    messageId: MessageId.make(`message:${id}`),
+    text: "Move this thread after you finish.",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+  });
+  yield* until(a.orchestrator, id, (p) => p.runs.some((run) => run.status === "running"));
+  yield* a.handoff.propose(
+    {
+      environmentId: laptop.environmentId,
+      requestNamespace: id,
+      thread: {
+        threadId: id,
+        providerSessionId: id,
+        providerInstanceId: modelSelection.instanceId,
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+    },
+    { environmentId: box.environmentId },
+  );
+  const { turnItems } = yield* a.orchestrator.getThreadProjection(id);
+  const card = turnItems.find((item) => item.type === "handoff_request");
+  if (card === undefined) return yield* Effect.die("No move card");
+  const move = yield* a.handoff.start({
+    threadId: id,
+    environmentId: box.environmentId,
+    projectId: ProjectId.make("project:box"),
+    turnItemId: card.id,
+  });
+  expect(move.state).toBe("pending");
+  return card.id;
+});
+
+it.live("[control:sync-fix-50633] settles a move when the turn ends during the startup scan", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      yield* git(boxRepo, ["remote", "remove", "origin"]);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const turnEnds = yield* Deferred.make<void>();
+      const sweepSawTurn = yield* Deferred.make<void>();
+      const sweepResumes = yield* Deferred.make<void>();
+      const pauseSweep = yield* Ref.make(false);
+      const a = yield* makeLaptop(
+        laptopRepo,
+        turns,
+        Deferred.await(turnEnds),
+        undefined,
+        undefined,
+        undefined,
+        Ref.getAndSet(pauseSweep, false).pipe(
+          Effect.flatMap((pause) =>
+            pause
+              ? Deferred.succeed(sweepSawTurn, undefined).pipe(
+                  Effect.andThen(Deferred.await(sweepResumes)),
+                )
+              : Effect.void,
+          ),
+        ),
+      );
+      yield* linkTo(a.links, b, "full-access");
+      yield* acceptDuringTurn(a, laptopRepo);
+      yield* Ref.set(pauseSweep, true);
+      yield* a.handoff.start_();
+      yield* Deferred.await(sweepSawTurn);
+      yield* Deferred.succeed(turnEnds, undefined);
+      yield* until(a.orchestrator, threadId, (projection) =>
+        projection.runs.every((run) => run.checkpointId != null),
+      );
+      yield* Deferred.succeed(sweepResumes, undefined);
+      yield* until(
+        a.orchestrator,
+        threadId,
+        (projection) => projection.thread.handoff?.state === "departed",
+      );
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
