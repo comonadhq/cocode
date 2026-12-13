@@ -11,7 +11,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import {
@@ -32,6 +32,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
+import { environmentServerConfigsAtom } from "../../state/server";
 
 function dockFloatingBrowser(threadRef: ScopedThreadRef): void {
   const miniPlayer = usePreviewMiniPlayerStore.getState();
@@ -263,14 +264,6 @@ export function applyDeviceSnapshot(
   const deviceFor = (session: DeviceSession) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
 
-  const miniPlayer = usePreviewMiniPlayerStore.getState();
-  for (const [threadKey, entry] of Object.entries(miniPlayer.byThreadKey)) {
-    if (entry.source.kind !== "device") continue;
-    const ref = parseScopedThreadKey(threadKey);
-    if (ref?.environmentId === environmentId && !hasLiveSession(state, ref.threadId, entry.source))
-      miniPlayer.close(ref);
-  }
-
   const previous = deviceSessionBaselines.get(environmentId);
   deviceSessionBaselines.set(
     environmentId,
@@ -280,6 +273,15 @@ export function applyDeviceSnapshot(
         .map(sessionKey),
     ),
   );
+
+  const miniPlayer = usePreviewMiniPlayerStore.getState();
+  for (const [threadKey, entry] of Object.entries(miniPlayer.byThreadKey)) {
+    if (entry.source.kind !== "device") continue;
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref?.environmentId === environmentId && !hasLiveSession(state, ref.threadId, entry.source))
+      miniPlayer.close(ref);
+  }
+
   if (!previous || options.sheetLayout) return;
   for (const session of state.sessions) {
     if (previous.has(sessionKey(session))) continue;
@@ -364,6 +366,23 @@ export function resetDeviceSessionBaselinesForTests(): void {
   pendingDeviceOpens.clear();
 }
 
+interface DeviceSettings {
+  readonly settings: {
+    readonly enableDeviceSupport: boolean;
+    readonly enableAgentDeviceAccess: boolean;
+  };
+}
+export function shouldWatchEnvironmentDevices(
+  config: DeviceSettings | undefined,
+  hasFloatingDevice: boolean,
+): boolean {
+  return (
+    hasFloatingDevice ||
+    (config?.settings.enableDeviceSupport === true &&
+      config.settings.enableAgentDeviceAccess === true)
+  );
+}
+
 function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
   return appAtomRegistry.subscribe(
     deviceEnvironment.state({ environmentId, input: {} }),
@@ -379,11 +398,100 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
   );
 }
 
-/**
- * Follows every thread's browser previews and every connected environment's
- * device sessions for the life of the page, not just the open thread's: an
- * agent in a background thread can open either.
- */
+export function startEnvironmentDeviceWatches(deps: {
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
+  readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, DeviceSettings>>;
+  readonly watchEnvironment: (environmentId: EnvironmentId) => () => void;
+}): () => void {
+  const watchedEnvironments = new Map<EnvironmentId, () => void>();
+  let syncing = false;
+  let needsResync = false;
+  let disposed = false;
+
+  const syncWatchedEnvironments = () => {
+    if (disposed) return;
+    if (syncing) {
+      needsResync = true;
+      return;
+    }
+    syncing = true;
+    try {
+      do {
+        if (disposed) return;
+        needsResync = false;
+        const connectedIds = deps.registry.get(deps.connectedEnvironmentIdsAtom);
+        const serverConfigs = deps.registry.get(deps.serverConfigsAtom);
+        const floatingEnvironments = new Set<EnvironmentId>();
+        for (const [threadKey, entry] of Object.entries(
+          usePreviewMiniPlayerStore.getState().byThreadKey,
+        )) {
+          if (entry.source.kind !== "device") continue;
+          const ref = parseScopedThreadKey(threadKey);
+          if (ref !== null) floatingEnvironments.add(ref.environmentId);
+        }
+        const desired = new Set<EnvironmentId>();
+        for (const environmentId of connectedIds) {
+          if (
+            shouldWatchEnvironmentDevices(
+              serverConfigs.get(environmentId),
+              floatingEnvironments.has(environmentId),
+            )
+          ) {
+            desired.add(environmentId);
+          }
+        }
+        for (const [environmentId, stop] of watchedEnvironments) {
+          if (desired.has(environmentId)) continue;
+          watchedEnvironments.delete(environmentId);
+          stop();
+          if (disposed) return;
+          if (needsResync) break;
+        }
+        if (needsResync) continue;
+        for (const environmentId of deviceSessionBaselines.keys()) {
+          if (
+            !shouldWatchEnvironmentDevices(
+              serverConfigs.get(environmentId),
+              floatingEnvironments.has(environmentId),
+            )
+          ) {
+            deviceSessionBaselines.delete(environmentId);
+          }
+        }
+        for (const environmentId of desired) {
+          if (watchedEnvironments.has(environmentId)) continue;
+          const stop = deps.watchEnvironment(environmentId);
+          if (disposed) {
+            stop();
+            return;
+          }
+          watchedEnvironments.set(environmentId, stop);
+          if (needsResync) break;
+        }
+      } while (needsResync);
+    } finally {
+      syncing = false;
+      needsResync = false;
+    }
+  };
+  const stopEnvironments = deps.registry.subscribe(
+    deps.connectedEnvironmentIdsAtom,
+    syncWatchedEnvironments,
+  );
+  const stopConfigs = deps.registry.subscribe(deps.serverConfigsAtom, syncWatchedEnvironments);
+  const stopMiniPlayers = usePreviewMiniPlayerStore.subscribe(syncWatchedEnvironments);
+  syncWatchedEnvironments();
+  return () => {
+    disposed = true;
+    stopEnvironments();
+    stopConfigs();
+    stopMiniPlayers();
+    for (const stop of watchedEnvironments.values()) stop();
+    watchedEnvironments.clear();
+  };
+}
+
 export function startAgentOpenedPreviews(): () => void {
   const followed = new Map<string, () => void>();
   const followNewThreads = (refs: ReadonlyMap<string, ScopedThreadRef>) => {
@@ -394,28 +502,15 @@ export function startAgentOpenedPreviews(): () => void {
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
-  const watchedEnvironments = new Map<EnvironmentId, () => void>();
-  const watchConnectedEnvironments = (environmentIds: ReadonlyArray<EnvironmentId>) => {
-    for (const [environmentId, stop] of watchedEnvironments) {
-      if (environmentIds.includes(environmentId)) continue;
-      stop();
-      watchedEnvironments.delete(environmentId);
-    }
-    for (const environmentId of environmentIds) {
-      if (!watchedEnvironments.has(environmentId)) {
-        watchedEnvironments.set(environmentId, watchEnvironmentDevices(environmentId));
-      }
-    }
-  };
-  const stopEnvironments = appAtomRegistry.subscribe(
-    environmentSummaries.connectedEnvironmentIdsAtom,
-    watchConnectedEnvironments,
-    { immediate: true },
-  );
+  const stopDeviceWatches = startEnvironmentDeviceWatches({
+    registry: appAtomRegistry,
+    connectedEnvironmentIdsAtom: environmentSummaries.connectedEnvironmentIdsAtom,
+    serverConfigsAtom: environmentServerConfigsAtom,
+    watchEnvironment: watchEnvironmentDevices,
+  });
   return () => {
     stopIndex();
-    stopEnvironments();
+    stopDeviceWatches();
     for (const stop of followed.values()) stop();
-    for (const stop of watchedEnvironments.values()) stop();
   };
 }

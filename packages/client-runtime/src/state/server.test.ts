@@ -1,3 +1,6 @@
+import * as Context from "effect/Context";
+import { vi } from "vite-plus/test";
+import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 import {
   EnvironmentId,
   DEFAULT_SERVER_SETTINGS,
@@ -1224,3 +1227,128 @@ describe("launcher update resume", () => {
       }),
   );
 });
+
+const RpcTestClient = Context.Service<WsRpcProtocolClient>("ServerTests.Client");
+const serverReads = Effect.fn("ServerTests.serverReads")(function* () {
+  const calls = { lifecycle: 0, tools: 0, gateway: 0, icons: 0, resources: 0 };
+  const client = Object.assign(
+    yield* RpcTestClient.pipe(Effect.provide(Layer.mock(RpcTestClient)({}))),
+    {
+      [WS_METHODS.subscribeServerConfig]: () => Stream.never,
+      [WS_METHODS.subscribeServerLifecycle]: () => {
+        calls.lifecycle++;
+        return Stream.never;
+      },
+      [WS_METHODS.toolsList]: () =>
+        Effect.sync(() => {
+          calls.tools++;
+          return { tools: [], mcpServers: [] };
+        }),
+      [WS_METHODS.mcpGatewayServers]: () =>
+        Effect.sync(() => {
+          calls.gateway++;
+          return { enabled: true, servers: [] };
+        }),
+      [WS_METHODS.mcpServerIcons]: () =>
+        Effect.sync(() => {
+          calls.icons++;
+          return { icons: {} };
+        }),
+      [WS_METHODS.serverGetHostResources]: () =>
+        Effect.sync(() => ({
+          sampledAt: calls.resources++,
+          cpuUtilization: 0.25,
+          cpuCount: 8,
+          availableMemoryBytes: 8000,
+          totalMemoryBytes: 16000,
+        })),
+    },
+  );
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: TARGET,
+    state: yield* SubscriptionRef.make<typeof AVAILABLE_CONNECTION_STATE>({
+      ...AVAILABLE_CONNECTION_STATE,
+      phase: "connected",
+      desired: true,
+      network: "online",
+      generation: 1,
+    }),
+    session: yield* SubscriptionRef.make(Option.some(session(client))),
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  });
+  const runtime = Atom.runtime(
+    Layer.mergeAll(
+      Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+        entries: yield* SubscriptionRef.make<
+          EnvironmentRegistry.EnvironmentRegistry["Service"]["entries"]["value"]
+        >(new Map()),
+        networkStatus:
+          yield* SubscriptionRef.make<
+            EnvironmentRegistry.EnvironmentRegistry["Service"]["networkStatus"]["value"]
+          >("online"),
+
+        run: (_id, effect) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        followStream: (_id, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        runStream: (_id, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      }),
+      Layer.mock(Persistence.EnvironmentCacheStore)({ loadServerConfig: () => Effect.succeedNone }),
+      Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
+    ),
+  );
+  const config = { ...CONFIG, settings: DEFAULT_SERVER_SETTINGS };
+  const configAtom = Atom.make<ServerConfig | null>(config).pipe(Atom.keepAlive);
+  const atoms = createServerEnvironmentAtoms(runtime, { initialConfigValueAtom: () => configAtom });
+  const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (r) =>
+    Effect.sync(() => r.dispose()),
+  );
+  const target = { environmentId: TARGET.environmentId, input: {} };
+  return { atoms, calls, config, configAtom, registry, target };
+});
+it.effect(
+  "shares one lifecycle stream across application events and independent gateway reads",
+  () =>
+    Effect.gen(function* () {
+      const { atoms, calls, registry, target } = yield* serverReads();
+      const gateway = atoms.mcpGatewayServers(target);
+      const icons = atoms.mcpServerIcons(target);
+      const unmounts = [
+        registry.mount(atoms.welcome(target)),
+        registry.mount(atoms.updateOutcome(target)),
+        registry.mount(atoms.legacyThreadMigration(target)),
+        registry.mount(gateway),
+        registry.mount(icons),
+      ];
+      yield* Effect.addFinalizer(() => Effect.sync(() => unmounts.forEach((release) => release())));
+      yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+      yield* AtomRegistry.getResult(registry, icons, { suspendOnWaiting: true });
+      expect(calls).toEqual({ lifecycle: 1, tools: 0, gateway: 1, icons: 1, resources: 0 });
+      bumpMcpGatewayRevision(registry, target.environmentId);
+      yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+      yield* AtomRegistry.getResult(registry, icons, { suspendOnWaiting: true });
+      expect(calls).toEqual({ lifecycle: 1, tools: 0, gateway: 2, icons: 2, resources: 0 });
+    }),
+);
+it.effect("stops host resource reads after the last visible reader unmounts", () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+    const { atoms, calls, registry, target } = yield* serverReads();
+    const live = atoms.liveHostResources(target);
+    const remove = registry.mount(live);
+    const initial = yield* AtomRegistry.getResult(registry, live, { suspendOnWaiting: true });
+    expect(initial.sampledAt).toBe(0);
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(4999));
+    expect(calls.resources).toBe(1);
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
+    expect(calls.resources).toBe(2);
+    remove();
+    yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30000));
+    expect(calls.resources).toBe(2);
+  }),
+);

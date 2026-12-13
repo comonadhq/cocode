@@ -771,7 +771,8 @@
     "apps/server/src/auth/PairingGrantStore.test.ts",
     "apps/server/src/auth/McpOAuth.test.ts",
     "apps/server/src/mcp/McpHttpServer.test.ts",
-    "packages/provider-core/src/server/McpProviderSessions.test.ts"
+    "packages/provider-core/src/server/McpProviderSessions.test.ts",
+    "apps/mobile/src/state/preview.test.ts"
   ],
   "links": [
     {
@@ -5871,6 +5872,10 @@
     {
       "criterion": "SYNC-FIX-53062-SESSION",
       "controls": ["sync-fix-53062-session"]
+    },
+    {
+      "criterion": "SYNC-FIX-48443",
+      "controls": ["sync-fix-48443", "b01-preview-refresh-waiting"]
     }
   ]
 }

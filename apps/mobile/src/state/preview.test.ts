@@ -51,6 +51,30 @@ import { useThreadPreviewRefreshCount } from "./preview";
 const environmentId = EnvironmentId.make("env-1");
 
 describe("thread preview refresh count", () => {
+  it("[control:sync-fix-48443] keeps the initial list in flight and revalidates settled cache entries", async () => {
+    const waiting = ThreadId.make("waiting");
+    const settled = ThreadId.make("settled");
+    const list = (threadId: ThreadId, initial: AsyncResult.AsyncResult<unknown, unknown>) => {
+      const atom = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(initial);
+      mocks.listAtoms.set(threadId, atom);
+      return atom;
+    };
+    const cold = list(waiting, AsyncResult.initial(true));
+    const cached = list(
+      settled,
+      AsyncResult.success({ serverEpoch: "epoch-1", revision: 1, sessions: [] }),
+    );
+    using refresh = vi.spyOn(appAtomRegistry, "refresh");
+    expect(useThreadPreviewRefreshCount({ environmentId, threadId: waiting })).toBe(0);
+    expect(useThreadPreviewRefreshCount({ environmentId, threadId: settled })).toBe(0);
+    await Promise.resolve();
+    expect(
+      refresh.mock.calls.map(([atom]) =>
+        atom === cold ? "cold" : atom === cached ? "cached" : "other",
+      ),
+    ).toEqual(["cached"]);
+  });
+
   it("ignores waiting cached list snapshots and increments only when a fresh list settles [control:b01-preview-refresh-waiting]", () => {
     const threadId = ThreadId.make("thread-waiting-success");
     const cached = AsyncResult.success({

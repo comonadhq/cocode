@@ -22,6 +22,22 @@ vi.mock(import("./presentation"), async (original) => ({
     connectedEnvironmentIdsAtom: Atom.make([EnvironmentId.make("device-loading")]),
   },
 }));
+vi.mock("./server", async (original) => ({
+  ...(await original<typeof import("./server")>()),
+  environmentServerConfigsAtom: Atom.make(
+    new Map([
+      [
+        EnvironmentId.make("device-loading"),
+        {
+          settings: {
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: true,
+          },
+        },
+      ],
+    ]),
+  ),
+}));
 vi.mock(import("../hooks/useSettings"), () => ({
   getClientSettings: (() => ({ browserAutoShowFloatingPreview: true })) as never,
   useClientSettings: ((

@@ -49,7 +49,8 @@ export function createPreviewEnvironmentAtoms<R, E>(
     list: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:preview:list",
       tag: WS_METHODS.previewList,
-      staleTimeMs: 5_000,
+      idleTtlMs: 0,
+      staleTimeMs: 5 * 60_000,
     }),
     listProfiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:preview:list-profiles",

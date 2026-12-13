@@ -9694,6 +9694,42 @@
     {
       "path": "packages/provider-core/src/server/McpProviderSessions.ts",
       "obligation": "SYNC-FIX-53062-SESSION"
+    },
+    {
+      "path": "apps/mobile/src/state/preview.test.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/components/preview/usePreviewSession.test.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/components/preview/usePreviewSession.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/state/device.browser.test.tsx",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/state/device.test.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/state/device.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "apps/web/src/state/threads.test.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "packages/client-runtime/src/state/device.ts",
+      "obligation": "SYNC-FIX-48443"
+    },
+    {
+      "path": "packages/client-runtime/src/state/preview.ts",
+      "obligation": "SYNC-FIX-48443"
     }
   ],
   "domain": {
@@ -10807,7 +10843,8 @@
         "SYNC-FIX-53062-LINKS",
         "SYNC-FIX-53062-ASK",
         "SYNC-FIX-53062-BIND",
-        "SYNC-FIX-53062-SESSION"
+        "SYNC-FIX-53062-SESSION",
+        "SYNC-FIX-48443"
       ]
     }
   },

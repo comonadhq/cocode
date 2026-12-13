@@ -10,7 +10,6 @@ import {
   resetPreviewStateForTests,
   setActivePreviewTab,
 } from "../../previewStateStore";
-import { useDeviceState } from "../../state/device";
 import {
   selectActiveRightPanelSurface,
   selectActiveRightPanel,
@@ -34,8 +33,7 @@ function Panel({
     activeProject: null,
     activeRightPanelSurface: null,
     activePreviewState: readThreadPreviewState(ref),
-    deviceState: useDeviceState(null).state,
-    deviceStateLoaded: false,
+    serverSettings: null,
     pullRequestPanelTarget: null,
     threadPanelPresentation: "inline",
     isServerThread: true,
