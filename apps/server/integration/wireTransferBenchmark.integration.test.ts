@@ -1284,7 +1284,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
-        Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
+        Layer.succeed(BuiltInDrivers.SourceControlDrivers, BuiltInDrivers.fromInstances([])),
         Layer.mock(McpClients.McpClients)({}),
         Layer.mock(IssueMemoryService.IssueMemoryService)({}),
         Layer.mock(SharedContext.SharedContext)({}),

@@ -1,8 +1,10 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { SourceControlProviderError } from "@cocode/contracts";
 import { resolveThreadTitleLinks } from "./ThreadTitleLinks.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -25,18 +27,19 @@ it.effect(
         Effect.provide(
           layerRegistry({
             resolveLink: ({ url, cwd }) =>
-              url.host === "forge.test"
-                ? Effect.sync(() => {
-                    expect(cwd).toBe("/tmp/project");
-                    calls.push(url.href);
-                    // Change 1 puts an emoji across each limit; change 2 ends one inside it.
-                    const pad = url.pathname.endsWith("/1") ? 0 : 1;
-                    return {
-                      title: `${"t".repeat(299 - pad)}🚀${"t".repeat(100)}`,
-                      body: `${"b".repeat(1_199 - pad)}🚀${"b".repeat(800)}`,
-                    };
-                  })
-                : undefined,
+              Effect.succeed(
+                url.host === "forge.test"
+                  ? Effect.sync(() => {
+                      expect(cwd).toBe("/tmp/project");
+                      calls.push(url.href);
+                      const pad = url.pathname.endsWith("/1") ? 0 : 1;
+                      return {
+                        title: `${"t".repeat(299 - pad)}🚀${"t".repeat(100)}`,
+                        body: `${"b".repeat(1_199 - pad)}🚀${"b".repeat(800)}`,
+                      };
+                    })
+                  : undefined,
+              ),
           }),
         ),
       );
@@ -55,6 +58,15 @@ it.effect(
   () =>
     Effect.gen(function* () {
       expect(
+        yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "https://broken.test/change/1" }),
+      ).toBeUndefined();
+      const slow = yield* resolveThreadTitleLinks({
+        cwd: "/tmp",
+        message: "https://slow.test/change/1",
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* Fiber.join(slow)).toBeUndefined();
+      expect(
         yield* resolveThreadTitleLinks({ cwd: "/tmp", message: "Fix pairing" }),
       ).toBeUndefined();
       expect(
@@ -69,15 +81,21 @@ it.effect(
     }).pipe(
       Effect.provide(
         layerRegistry({
-          resolveLink: () =>
-            Effect.fail(
-              new SourceControlProviderError({
-                provider: SourceControlProviderKind.make("unknown"),
-                operation: "resolveLink",
-                cwd: "/tmp",
-                detail: "Unavailable",
-              }),
-            ),
+          resolveLink: ({ url }) =>
+            url.host === "broken.test"
+              ? Effect.die(new Error("driver failed to load"))
+              : url.host === "slow.test"
+                ? Effect.never
+                : Effect.succeed(
+                    Effect.fail(
+                      new SourceControlProviderError({
+                        provider: SourceControlProviderKind.make("unknown"),
+                        operation: "resolveLink",
+                        cwd: "/tmp",
+                        detail: "Unavailable",
+                      }),
+                    ),
+                  ),
         }),
       ),
     ),

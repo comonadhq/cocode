@@ -591,7 +591,9 @@
     "apps/web/src/cloud/cocodeConnectState.test.ts",
     "apps/web/src/lib/chunkReloadGuard.test.ts",
     "apps/web/src/lib/terminalFocus.browser.test.ts",
-    "apps/web/src/components/Sidebar.browser.test.tsx"
+    "apps/web/src/components/Sidebar.browser.test.tsx",
+    "apps/server/src/sourceControl/SourceControlProviderRegistry.test.ts",
+    "apps/server/src/sourceControl/builtInDrivers.test.ts"
   ],
   "links": [
     {
@@ -4321,6 +4323,10 @@
     {
       "criterion": "SYNC-FIX-51877",
       "controls": ["sync-fix-51877", "sync-fix-51877-settings", "sync-fix-51877-notice"]
+    },
+    {
+      "criterion": "SYNC-FIX-50226",
+      "controls": ["sync-fix-50226-claim", "sync-fix-50226"]
     }
   ]
 }

@@ -7886,6 +7886,50 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx",
       "obligation": "SYNC-FIX-51877"
+    },
+    {
+      "path": "apps/server/src/assets/sourceControlMediaResponse.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/issue/IssueTrackerConnections.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/issue/IssueTrackerRegistry.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestProviderRegistry.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/SourceControlProviderRegistry.test.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/SourceControlProviderRegistry.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/SourceControlRepositoryService.test.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/SourceControlSignIn.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/builtInDrivers.test.ts",
+      "obligation": "SYNC-FIX-50226"
+    },
+    {
+      "path": "apps/server/src/sourceControl/builtInDrivers.ts",
+      "obligation": "SYNC-FIX-50226"
     }
   ],
   "domain": {
@@ -8708,7 +8752,8 @@
         "SYNC-FIX-51203",
         "SYNC-FIX-48565",
         "SYNC-FIX-49477",
-        "SYNC-FIX-51877"
+        "SYNC-FIX-51877",
+        "SYNC-FIX-50226"
       ]
     }
   },
