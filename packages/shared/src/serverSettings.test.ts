@@ -8,6 +8,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   type ServerProvider,
+  type TextGeneratorConfig,
 } from "@cocode/contracts";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
@@ -465,6 +466,32 @@ describe("serverSettings helpers", () => {
 
     const removed = applyServerSettingsPatch(added, { secretProviders: { [personal]: null } });
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
+  });
+
+  it("[control:sync-fix-52334] applies a text generator update only while the generator exists", () => {
+    const id = ProviderInstanceId.make("openrouter");
+    const generator: TextGeneratorConfig = {
+      kind: "openaiCompatible",
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "",
+      enabled: true,
+    };
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      textGenerators: { [id]: generator },
+    });
+    const edited = applyServerSettingsPatch(saved, {
+      textGenerators: { [id]: { update: { ...generator, enabled: false } } },
+    });
+    expect(edited.textGenerators[id]).toEqual({ ...generator, enabled: false });
+
+    const removed = applyServerSettingsPatch(edited, { textGenerators: { [id]: null } });
+    const other = ProviderInstanceId.make("custom");
+    const patch = decodeServerSettingsPatch({
+      textGenerators: { [id]: { update: generator }, [other]: generator },
+    });
+    const lateEdit = applyServerSettingsPatch(removed, patch);
+    expect(lateEdit.textGenerators).toEqual({ [other]: generator });
+    expect(applyServerSettingsPatch(lateEdit, patch)).toEqual(lateEdit);
   });
 
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {

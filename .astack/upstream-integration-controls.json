@@ -384,7 +384,8 @@
     "apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts",
     "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
-    "apps/web/src/components/settings/McpServerDialog.browser.test.tsx"
+    "apps/web/src/components/settings/McpServerDialog.browser.test.tsx",
+    "packages/shared/src/serverSettings.test.ts"
   ],
   "links": [
     {
@@ -2329,6 +2330,10 @@
     {
       "criterion": "SYNC-FIX-52916",
       "controls": ["sync-fix-52916"]
+    },
+    {
+      "criterion": "SYNC-FIX-52334",
+      "controls": ["sync-fix-52334"]
     }
   ]
 }

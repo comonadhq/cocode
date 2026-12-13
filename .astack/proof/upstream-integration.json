@@ -5898,6 +5898,14 @@
     {
       "path": "apps/web/src/components/settings/DeviceSourcesSettings.tsx",
       "obligation": "SYNC-FIX-52417"
+    },
+    {
+      "path": "apps/web/src/components/settings/TextGeneratorsSettings.tsx",
+      "obligation": "SYNC-FIX-52334"
+    },
+    {
+      "path": "packages/shared/src/serverSettings.test.ts",
+      "obligation": "SYNC-FIX-52334"
     }
   ],
   "domain": {
@@ -6308,7 +6316,8 @@
         "SYNC-FIX-52292",
         "SYNC-FIX-52388",
         "SYNC-FIX-52417",
-        "SYNC-FIX-52916"
+        "SYNC-FIX-52916",
+        "SYNC-FIX-52334"
       ]
     }
   },
