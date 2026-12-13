@@ -3436,6 +3436,10 @@
       "obligation": "SYNC-MCP-SWITCH"
     },
     {
+      "path": "apps/server/src/orchestration-v2/SecretRequestRecord.test.ts",
+      "obligation": "SYNC-FIX-50837"
+    },
+    {
       "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
       "obligation": "SYNC-MCP-SWITCH"
     },
