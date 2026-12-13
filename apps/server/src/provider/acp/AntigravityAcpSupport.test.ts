@@ -20,6 +20,7 @@ import {
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
+  readAntigravityProfileMcpNames,
   waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
 
@@ -623,5 +624,45 @@ it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
         yield* Fiber.join(wait);
         expect(yield* Deferred.isDone(done)).toBe(true);
       }),
+  );
+});
+
+describe("readAntigravityProfileMcpNames", () => {
+  it.effect("[control:sync-fix-51783] waits only for servers of plugins agy loads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profile = yield* fs.makeTempDirectoryScoped();
+      const plugins = path.join(profile, "config", "plugins");
+      const mcpConfig = JSON.stringify({ mcpServers: { srv: { command: "x" } } });
+      const addPlugin = Effect.fn("addPlugin")(function* (
+        name: string,
+        manifest?: { readonly name: string; readonly disabled?: boolean },
+      ) {
+        const directory = path.join(plugins, name);
+        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.writeFileString(path.join(directory, "mcp_config.json"), mcpConfig);
+        if (manifest !== undefined) {
+          yield* fs.writeFileString(path.join(directory, "plugin.json"), JSON.stringify(manifest));
+        }
+      });
+      yield* addPlugin("on", { name: "on" });
+      yield* addPlugin("shipoff", { name: "shipoff", disabled: true });
+      yield* addPlugin("nomanifest");
+
+      yield* addPlugin("off", { name: "off" });
+      yield* addPlugin("forceOn", { name: "forceOn", disabled: true });
+      yield* addPlugin("broken", { name: "broken" });
+      yield* fs.makeDirectory(path.join(plugins, "broken", ".antigravity-plugin"));
+      yield* fs.writeFileString(
+        path.join(plugins, "broken", ".antigravity-plugin", "plugin.json"),
+        "{",
+      );
+      yield* fs.writeFileString(
+        path.join(profile, "config", "config.json"),
+        JSON.stringify({ plugins: { off: { enabled: false }, forceOn: { enabled: true } } }),
+      );
+      expect(yield* readAntigravityProfileMcpNames(profile)).toEqual(["forceOn_srv", "on_srv"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

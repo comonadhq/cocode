@@ -1635,3 +1635,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50785] Wait for profile MCP in the active Antigravity process.
 
 [criterion:SYNC-FIX-51392] Wait for configured plugin MCP servers before the first prompt.
+
+[criterion:SYNC-FIX-51783] Skip disabled or invalid Antigravity plugins during startup.

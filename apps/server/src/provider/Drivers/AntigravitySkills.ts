@@ -62,14 +62,14 @@ const decodeSkillsConfig = Schema.decodeUnknownOption(
   ),
 );
 // agy reads only the first manifest present, and skips the plugin when that one does not parse.
-const PLUGIN_MANIFEST_PATHS = [
+export const ANTIGRAVITY_PLUGIN_MANIFEST_PATHS = [
   [".antigravity-plugin", "plugin.json"],
   [".gemini-plugin", "plugin.json"],
   ["plugin.json"],
 ] as const;
 // agy ignores `skills` in an Agent Plugins manifest while its enable-agent-plugins-spec flag is on.
 const AGENT_PLUGINS_SCHEMA_PREFIX = "https://agent-plugins.org/schemas/";
-const decodePluginManifest = Schema.decodeUnknownOption(
+export const decodeAntigravityPluginManifest = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       $schema: Schema.optional(Schema.Unknown),
@@ -449,7 +449,7 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     AntigravitySkillsProbeError,
     FileSystem.FileSystem
   > {
-    for (const segments of PLUGIN_MANIFEST_PATHS) {
+    for (const segments of ANTIGRAVITY_PLUGIN_MANIFEST_PATHS) {
       const manifestPath = path.join(pluginDirectory, ...segments);
       const info = yield* readIfPresent(fileSystem.stat(manifestPath), manifestPath);
       if (info?.type !== "File") continue;
@@ -462,7 +462,7 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       const raw = yield* readIfPresent(fileSystem.readFileString(manifestPath), manifestPath);
       if (raw === undefined) return undefined;
       budget.remainingBytes -= Buffer.byteLength(raw, "utf8");
-      const manifest = decodePluginManifest(raw.replace(/^\uFEFF/, ""));
+      const manifest = decodeAntigravityPluginManifest(raw.replace(/^\uFEFF/, ""));
       if (manifest._tag === "None") return undefined;
       const { $schema, disabled, skills } = manifest.value;
       if (disabled === true && enabled !== true) return undefined;

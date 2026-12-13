@@ -37,6 +37,10 @@ import { imageMimeTypeFromBytes } from "@cocode/shared/image";
 import { COCODE_MCP_TOOL_NAMES } from "@cocode/shared/cocodeMcpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import {
+  ANTIGRAVITY_PLUGIN_MANIFEST_PATHS,
+  decodeAntigravityPluginManifest,
+} from "../Drivers/AntigravitySkills.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -583,6 +587,24 @@ const decodeAntigravityPluginPreferences = Schema.decodeEffect(
   ),
 );
 
+const isAntigravityPluginLoaded = Effect.fn("isAntigravityPluginLoaded")(function* (
+  pluginDirectory: string,
+  enabled: boolean | undefined,
+) {
+  if (enabled === false) return false;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const segments of ANTIGRAVITY_PLUGIN_MANIFEST_PATHS) {
+    const raw = yield* fs
+      .readFileString(path.join(pluginDirectory, ...segments))
+      .pipe(Effect.option);
+    if (Option.isNone(raw)) continue;
+    const manifest = decodeAntigravityPluginManifest(raw.value.replace(/^\uFEFF/, ""));
+    return Option.isSome(manifest) && (manifest.value.disabled !== true || enabled === true);
+  }
+  return false;
+});
+
 const readEnabledMcpNames = Effect.fn("readEnabledMcpNames")(function* (configFile: string) {
   const fs = yield* FileSystem.FileSystem;
   const config = yield* fs
@@ -611,10 +633,13 @@ export const readAntigravityProfileMcpNames = Effect.fn("readAntigravityProfileM
       .pipe(Effect.flatMap(decodeAntigravityPluginPreferences), Effect.option);
     const pluginPreferences = Option.isSome(preferences) ? preferences.value.plugins : undefined;
     for (const plugin of plugins.toSorted()) {
-      if (pluginPreferences?.[plugin]?.enabled === false) continue;
-      const pluginNames = yield* readEnabledMcpNames(
-        path.join(pluginsDirectory, plugin, "mcp_config.json"),
-      );
+      const pluginDirectory = path.join(pluginsDirectory, plugin);
+      if (
+        !(yield* isAntigravityPluginLoaded(pluginDirectory, pluginPreferences?.[plugin]?.enabled))
+      ) {
+        continue;
+      }
+      const pluginNames = yield* readEnabledMcpNames(path.join(pluginDirectory, "mcp_config.json"));
       names.push(...pluginNames.map((name) => `${plugin}_${name}`));
     }
     return names;
