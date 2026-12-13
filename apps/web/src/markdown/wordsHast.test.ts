@@ -179,6 +179,21 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
 ];
 
 describe("wordsHast", () => {
+  it("[control:sync-fix-50266] keeps backslashes and stars in thought preview globs", () => {
+    const preview = (text: string) =>
+      wordsHtml(text, { extensions: { preview: { fallback: "Thinking", maxLength: 2048 } } });
+    for (const text of ["Compare build\\** and dist\\** now.", "path\\\\*glob"]) {
+      expect(preview(text)).toBe(text);
+    }
+    expect(preview("Use `build\\**` in **scripts**.")).toBe("Use build\\** in scripts.");
+    const formula = wordsHtml("Try $x\\*y$ and path\\**.", {
+      math: true,
+      extensions: { preview: { fallback: "Thinking", maxLength: 2048 } },
+    });
+    expect(formula).toContain('aria-label="x\\*y"');
+    expect(formula).toContain("and path\\**.");
+  });
+
   it("flattens a subagent result to one line without losing literal text", () => {
     const preview = (markdown: string) =>
       wordsHtml(markdown, {

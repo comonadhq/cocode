@@ -4,6 +4,7 @@ import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@cocode/cont
 import * as DateTime from "effect/DateTime";
 
 import {
+  liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolItemForDisplay,
@@ -194,5 +195,13 @@ describe("summarizeToolGroup read counts", () => {
         read("b", "/repo/src/b.ts"),
       ]).summary,
     ).toBe("Read 2 files");
+  });
+});
+
+describe("liveThoughtLine", () => {
+  it("[control:sync-fix-50266-line] keeps Windows globs in the plain summary", () => {
+    expect(liveThoughtLine("Compare build\\** and dist\\** now.")).toBe(
+      "Compare build\\** and dist\\** now.",
+    );
   });
 });

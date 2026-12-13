@@ -14,6 +14,7 @@ import { expandGithubEmojiAliases } from "@cocode/client-runtime/pull-request-ma
 import { resolveChangeRequestMediaUrl } from "@cocode/client-runtime/pull-request-references";
 import { expandIndentedCodeTabs } from "@cocode/shared/markdownListIndentation";
 import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
+import { parseMarkdownWithMath } from "@cocode/shared/markdownMath";
 import { absoluteFilePathMatches } from "@cocode/shared/markdownLinks";
 import {
   rehypeNormalizeLocalFileLinks,
@@ -1344,6 +1345,36 @@ function applyFootnoteMode(hast: Root, mode: NonNullable<MarkdownExtensions["foo
   hast.children = kept;
 }
 
+function escapePreviewGlobs(text: string, options: RenderOptions): string {
+  if (!text.includes("\\*")) return text;
+  const escape = (part: string) =>
+    part.replace(
+      /(?<!\\)(\\+)(\*+)/g,
+      (_, slashes: string, stars: string) => slashes + slashes + "\\*".repeat(stars.length),
+    );
+  const ranges = options.math ? markdownMathRanges(text) : [];
+  if (text.includes("`") || text.includes("~~~")) {
+    const tree = parseMarkdownWithMath(text);
+    const visit = (node: typeof tree | (typeof tree.children)[number]) => {
+      if (node.type === "inlineCode" || node.type === "code") {
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (start !== undefined && end !== undefined) ranges.push({ start, end });
+      } else if ("children" in node) node.children.forEach(visit);
+    };
+    visit(tree);
+    ranges.sort((left, right) => left.start - right.start);
+  }
+  let from = 0;
+  let result = "";
+  for (const { start, end } of ranges) {
+    if (start >= from) result += escape(text.slice(from, start));
+    if (end > from) result += text.slice(Math.max(from, start), end);
+    from = Math.max(from, end);
+  }
+  return result + escape(text.slice(from));
+}
+
 /** ChatMarkdown's sanitized hast for `text`, rendered by Words. */
 export function wordsHast(text: string, options: WordsHastOptions): Root {
   const { extensions } = options;
@@ -1366,6 +1397,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
         ? { skipHtml: true }
         : { escapeHtml: options.escapeHtml }),
   };
+  if (extensions.preview) text = escapePreviewGlobs(text, renderOptions);
   const insights = options.insights ? insightSource(text, renderOptions) : null;
   const source = insights?.source ?? text;
   const tree = insights?.tree ?? parse(source, renderOptions);

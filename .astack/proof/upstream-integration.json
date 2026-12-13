@@ -6242,6 +6242,14 @@
     {
       "path": "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.ts",
       "obligation": "SYNC-FIX-51595"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/presentation.test.ts",
+      "obligation": "SYNC-FIX-50266"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/presentation.ts",
+      "obligation": "SYNC-FIX-50266"
     }
   ],
   "domain": {
@@ -6720,7 +6728,8 @@
         "SYNC-FIX-52438",
         "SYNC-FIX-53645",
         "SYNC-FIX-53926",
-        "SYNC-FIX-52551"
+        "SYNC-FIX-52551",
+        "SYNC-FIX-50266"
       ]
     }
   },
