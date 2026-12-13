@@ -585,3 +585,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50751] Ignore footnote markers inside TeX expressions in prose.
 
 [criterion:SYNC-FIX-50894] Keep references that follow multiline inline math.
+
+[criterion:SYNC-FIX-51449] Keep inline expressions with the preceding footnote paragraph.

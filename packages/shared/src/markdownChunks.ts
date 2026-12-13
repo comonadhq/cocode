@@ -351,7 +351,11 @@ function isSpanningBlockOpen(line: string, math: boolean): boolean {
   return spanningBlocks(math).some(([open]) => open.test(line));
 }
 
-function interruptsFootnoteDefinition(line: string, math: boolean): boolean {
+function interruptsFootnoteDefinition(
+  line: string,
+  math: boolean,
+  paragraphOpen: boolean,
+): boolean {
   return (
     (line.includes("[^") && FOOTNOTE_DEFINITION_START.test(line)) ||
     ATX_HEADING.test(line) ||
@@ -360,8 +364,12 @@ function interruptsFootnoteDefinition(line: string, math: boolean): boolean {
     FOOTNOTE_BLOCK_INTERRUPT.test(line) ||
     HTML_BLOCK_TAG.test(line) ||
     HTML_STANDALONE_TAG.test(line) ||
-    isSpanningBlockOpen(line, math)
+    (isSpanningBlockOpen(line, math) && !(paragraphOpen && INLINE_MATH_LINE.test(line)))
   );
+}
+function opensFootnoteParagraph(content: string, math: boolean): boolean {
+  const block = content.trimStart();
+  return block !== "" && !interruptsFootnoteDefinition(block, math, true);
 }
 
 const FOOTNOTE_INDENT_AFTER_QUOTE = /^[ \t]? {0,3}$/;
@@ -929,6 +937,7 @@ function splitMarkdownBlocks(
   let openWrappers = 0;
   let heldCut = 0;
   let inFootnoteDef = false;
+  let footnoteParagraphOpen = false;
   let activeFootnoteLabel: string | null = null;
   let activeFootnoteLines: string[] | null = null;
   let pendingFootnoteBlanks: string[] = [];
@@ -1065,12 +1074,17 @@ function splitMarkdownBlocks(
               activeFootnoteLines.push(...pendingFootnoteBlanks, line);
             }
             pendingFootnoteBlanks = [];
+            footnoteParagraphOpen = opensFootnoteParagraph(line, math);
             handledAsFootnote = true;
           } else {
             finishFootnoteDef();
             afterBlankLine = true;
           }
-        } else if (CODE_INDENT.test(line) || !interruptsFootnoteDefinition(line, math)) {
+        } else if (CODE_INDENT.test(line)) {
+          if (activeFootnoteLines !== null) activeFootnoteLines.push(line);
+          footnoteParagraphOpen = opensFootnoteParagraph(line, math);
+          handledAsFootnote = true;
+        } else if (!interruptsFootnoteDefinition(line, math, footnoteParagraphOpen)) {
           if (activeFootnoteLines !== null) activeFootnoteLines.push(line);
           handledAsFootnote = true;
         } else {
@@ -1118,6 +1132,10 @@ function splitMarkdownBlocks(
           const label = fnMatch[1]!;
           const key = label.toLowerCase();
           inFootnoteDef = true;
+          footnoteParagraphOpen = opensFootnoteParagraph(
+            fnMatch.input.slice(fnMatch[0].length),
+            math,
+          );
           if (!seenFootnoteKeys.has(key)) {
             seenFootnoteKeys.add(key);
             activeFootnoteLabel = label;
