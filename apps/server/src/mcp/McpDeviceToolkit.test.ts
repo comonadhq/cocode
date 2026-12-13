@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -573,6 +574,24 @@ describe("device targeting across hosts", () => {
         ]);
       }),
     ),
+  );
+
+  it.effect("[control:sync-fix-52852] writes a Windows launcher path as a PowerShell command", () =>
+    run(
+      [],
+      ({ call }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { platform: "android", hostId: "local" });
+          expect(result.structuredContent).toMatchObject({
+            quickStart: expect.stringContaining(
+              "  & 'C:\\Users\\O''Neil\\CoCode\\agent-device.cmd' snapshot -i  #",
+            ),
+          });
+        }),
+      {
+        agentLauncher: () => Effect.succeedSome("C:\\Users\\O'Neil\\CoCode\\agent-device.cmd"),
+      },
+    ).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 
   it.effect("binds the launcher to the id the device booted with", () => {

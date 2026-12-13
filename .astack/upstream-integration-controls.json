@@ -710,7 +710,8 @@
     "apps/web/src/components/chat/ComposerBannerStack.browser.test.tsx",
     "scripts/build-libghostty-wasm.test.mjs",
     "apps/server/src/mcp/McpToolAccess.test.ts",
-    "packages/client-runtime/src/state/terminal.test.ts"
+    "packages/client-runtime/src/state/terminal.test.ts",
+    "apps/server/src/mcp/McpDeviceToolkit.test.ts"
   ],
   "links": [
     {
@@ -5425,6 +5426,10 @@
     {
       "criterion": "SYNC-FIX-52833",
       "controls": ["sync-fix-52833"]
+    },
+    {
+      "criterion": "SYNC-FIX-52852",
+      "controls": ["int-device-complete-capture", "sync-fix-52852"]
     }
   ]
 }

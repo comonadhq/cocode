@@ -9110,6 +9110,14 @@
     {
       "path": "apps/server/src/device/DeviceHubOperations.ts",
       "obligation": "SYNC-FIX-52024"
+    },
+    {
+      "path": "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+      "obligation": "SYNC-FIX-52852"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/device/handlers.ts",
+      "obligation": "SYNC-FIX-52852"
     }
   ],
   "domain": {
@@ -10148,7 +10156,8 @@
         "SYNC-FIX-51958",
         "SYNC-FIX-52024",
         "SYNC-FIX-52830",
-        "SYNC-FIX-52833"
+        "SYNC-FIX-52833",
+        "SYNC-FIX-52852"
       ]
     }
   },

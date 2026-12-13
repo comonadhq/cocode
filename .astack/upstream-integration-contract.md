@@ -1985,3 +1985,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52830] Prefer a complete SDK over a partial configured path.
 
 [criterion:SYNC-FIX-52833] Keep older listings from replacing newly started devices.
+
+[criterion:SYNC-FIX-52852] Invoke quoted Windows device launchers in PowerShell.
