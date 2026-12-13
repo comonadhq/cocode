@@ -1466,3 +1466,41 @@ describe("usage summary revision deduplication", () => {
     );
   });
 });
+
+it.effect(
+  "[control:sync-fix-49750-config] ignores unrelated settings and follows gateway and skill changes separately",
+  () =>
+    Effect.gen(function* () {
+      const { atoms, calls, config, configAtom, registry, target } = yield* serverReads();
+      const tools = atoms.toolsList(target);
+      const gateway = atoms.mcpGatewayServers(target);
+      const removeTools = registry.mount(tools);
+      const removeGateway = registry.mount(gateway);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          removeTools();
+          removeGateway();
+        }),
+      );
+      const check = Effect.fn("ServerTests.check")(function* (
+        toolsReads: number,
+        gatewayReads: number,
+      ) {
+        yield* AtomRegistry.getResult(registry, tools, { suspendOnWaiting: true });
+        yield* AtomRegistry.getResult(registry, gateway, { suspendOnWaiting: true });
+        expect([calls.tools, calls.gateway]).toEqual([toolsReads, gatewayReads]);
+      });
+      yield* check(1, 1);
+      const next = { ...config.settings, defaultAutoPull: !config.settings.defaultAutoPull };
+      registry.set(configAtom, { ...config, settings: next });
+      yield* check(1, 1);
+      const withSkills = { ...next, disabledSkills: ["test-skill"] };
+      registry.set(configAtom, { ...config, settings: withSkills });
+      yield* check(2, 1);
+      registry.set(configAtom, {
+        ...config,
+        settings: { ...withSkills, mcpGatewayEnabled: !withSkills.mcpGatewayEnabled },
+      });
+      yield* check(2, 2);
+    }),
+);

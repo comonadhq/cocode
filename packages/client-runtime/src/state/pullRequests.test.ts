@@ -4,6 +4,7 @@ import { vi } from "vite-plus/test";
 import {
   EnvironmentId,
   AuthSourceControlWriteScope,
+  IssueTrackerKind,
   ProjectId,
   PullRequestOperationError,
   SourceControlProviderKind,
@@ -25,6 +26,8 @@ import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import { createIssueEnvironmentAtoms } from "./issues.ts";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -3538,6 +3541,136 @@ it.effect(
           [summaryAtom],
         );
         expect(originReads).toBe(2);
+      }),
+    ),
+);
+it.effect(
+  "shares one linked-thread refresh stream across pull request and issue atoms and skips identical emissions",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let refreshSubscriptions = 0;
+        const prReads = yield* Queue.unbounded<void>();
+        const issueReads = yield* Queue.unbounded<void>();
+        const linkSignals = yield* Queue.unbounded<number>();
+        const linkSignalsConsumed = yield* Queue.unbounded<number>();
+        const prSignals = yield* PubSub.unbounded<PullRequestRefreshSignal>();
+        const client = actionReplyClient({
+          [WS_METHODS.serverGetConfig]: () =>
+            Effect.succeed({
+              environment: { capabilities: { linkedThreadRefreshes: true } },
+            }),
+          [WS_METHODS.pullRequestsSubscribeRefreshes]: () => Stream.fromPubSub(prSignals),
+          [WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes]: () => {
+            refreshSubscriptions += 1;
+            return Stream.fromQueue(linkSignals).pipe(
+              Stream.rechunk(1),
+              Stream.tap((value) => Queue.offer(linkSignalsConsumed, value)),
+            );
+          },
+          [WS_METHODS.pullRequestsLinkedThreads]: () =>
+            Effect.sync(() => {
+              Queue.offerUnsafe(prReads, undefined);
+              return { threads: [] };
+            }),
+          [WS_METHODS.issuesLinkedThreads]: () =>
+            Effect.sync(() => {
+              Queue.offerUnsafe(issueReads, undefined);
+              return { threads: [] };
+            }),
+        });
+        const { runtime, registry, supervisor } = yield* makeTestRuntime(client);
+        registry.set(initialConfigs(TARGET.environmentId), {
+          environment: { capabilities: { linkedThreadRefreshes: true } },
+        });
+        const pullRequests = createPullRequestEnvironmentAtoms(runtime);
+        const issues = createIssueEnvironmentAtoms(runtime);
+        const prLinkedAtom = pullRequests.linkedThreads({
+          environmentId: TARGET.environmentId,
+          input: actionReference,
+        });
+        const issueLinkedAtom = issues.linkedThreads({
+          environmentId: TARGET.environmentId,
+          input: {
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: "acme/web",
+            key: "42",
+          },
+        });
+        const unsubPr = registry.mount(prLinkedAtom);
+        const unsubIssue = registry.mount(issueLinkedAtom);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            unsubPr();
+            unsubIssue();
+          }),
+        );
+
+        yield* Queue.take(prReads);
+        yield* Queue.take(issueReads);
+        expect(refreshSubscriptions).toBe(1);
+
+        yield* Queue.offer(linkSignals, 1);
+        expect(yield* Queue.take(linkSignalsConsumed)).toBe(1);
+        yield* Queue.take(prReads);
+        yield* Queue.take(issueReads);
+        expect(refreshSubscriptions).toBe(1);
+
+        registry.set(initialConfigs(TARGET.environmentId), {
+          environment: { capabilities: { linkedThreadRefreshes: true } },
+        });
+        yield* Queue.offer(linkSignals, 1);
+        expect(yield* Queue.take(linkSignalsConsumed)).toBe(1);
+        expect(yield* Queue.size(prReads)).toBe(0);
+        expect(yield* Queue.size(issueReads)).toBe(0);
+
+        yield* SubscriptionRef.set(supervisor.session, Option.some(session(client)));
+        yield* Queue.take(prReads);
+        yield* Queue.take(issueReads);
+        expect(refreshSubscriptions).toBe(2);
+
+        yield* Queue.offer(linkSignals, 1);
+        expect(yield* Queue.take(linkSignalsConsumed)).toBe(1);
+        yield* Queue.take(prReads);
+        yield* Queue.take(issueReads);
+        expect(yield* Queue.size(prReads)).toBe(0);
+        expect(yield* Queue.size(issueReads)).toBe(0);
+        expect(refreshSubscriptions).toBe(2);
+
+        const publishRefresh = makeRefreshStreamDriver(
+          prSignals,
+          registry,
+          pullRequests.refreshes({ environmentId: TARGET.environmentId, input: {} }),
+        );
+        const mounted = [prLinkedAtom, issueLinkedAtom];
+        yield* publishRefresh(
+          {
+            revision: 1,
+            scope: {
+              projectId: actionReference.projectId,
+              reference: { ...actionReference, number: 2 },
+            },
+            reason: "mutation",
+          },
+          1,
+          mounted,
+        );
+        expect(yield* Queue.size(prReads)).toBe(0);
+        expect(yield* Queue.size(issueReads)).toBe(0);
+
+        yield* publishRefresh(
+          {
+            revision: 2,
+            scope: { projectId: actionReference.projectId, reference: actionReference },
+            reason: "mutation",
+          },
+          2,
+          mounted,
+        );
+        yield* Queue.take(prReads);
+        expect(yield* Queue.size(prReads)).toBe(0);
+        expect(yield* Queue.size(issueReads)).toBe(0);
       }),
     ),
 );

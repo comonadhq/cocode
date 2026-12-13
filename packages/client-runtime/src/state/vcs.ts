@@ -1,5 +1,5 @@
 import {
-  type EnvironmentId,
+  EnvironmentId,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRefreshStatusResponse,
@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -319,6 +320,132 @@ export function createVcsEnvironmentAtoms<R, E>(
     ) => (Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry)),
   };
 
+  const readStatusKey = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Tuple([EnvironmentId, Schema.String, Schema.Boolean])),
+  );
+  const readPresenceKey = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Tuple([Schema.Literals(["full", "local"]), Schema.String])),
+  );
+  const statusKey = (environmentId: EnvironmentId, cwd: string, includeBranchChanges: boolean) =>
+    JSON.stringify([environmentId, cwd, includeBranchChanges]);
+  type StatusModeState = {
+    full: number;
+    local: number;
+    reconcileScheduled: boolean;
+    readonly wantFull: SubscriptionRef.SubscriptionRef<boolean>;
+  };
+  const statusModes = new WeakMap<AtomRegistry.AtomRegistry, Map<string, StatusModeState>>();
+  const statusModeFor = (registry: AtomRegistry.AtomRegistry, key: string): StatusModeState => {
+    let byKey = statusModes.get(registry);
+    if (byKey === undefined) {
+      byKey = new Map();
+      statusModes.set(registry, byKey);
+    }
+    let state = byKey.get(key);
+    if (state === undefined) {
+      state = {
+        full: 0,
+        local: 0,
+        reconcileScheduled: false,
+        wantFull: Effect.runSync(SubscriptionRef.make(false)),
+      };
+      byKey.set(key, state);
+    }
+    return state;
+  };
+  const reconcileStatusMode = (state: StatusModeState) => {
+    if (state.full > 0) {
+      Effect.runSync(SubscriptionRef.set(state.wantFull, true));
+    } else if (state.local > 0) {
+      Effect.runSync(SubscriptionRef.set(state.wantFull, false));
+    }
+  };
+  const adjustStatusReader = (
+    registry: AtomRegistry.AtomRegistry,
+    key: string,
+    kind: "full" | "local",
+    delta: 1 | -1,
+  ) => {
+    const state = statusModeFor(registry, key);
+    state[kind] = Math.max(0, state[kind] + delta);
+    if (delta === 1 && state.full > 0) {
+      Effect.runSync(SubscriptionRef.set(state.wantFull, true));
+      return;
+    }
+    if (state.reconcileScheduled) return;
+    state.reconcileScheduled = true;
+    registry.schedulerAsync.makeDispatcher().scheduleTask(() => {
+      state.reconcileScheduled = false;
+      reconcileStatusMode(state);
+    }, 0);
+  };
+  const statusStream = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "environment-data:vcs:status",
+    idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
+    subscribe: ({
+      cwd,
+      includeBranchChanges,
+    }: {
+      readonly cwd: string;
+      readonly includeBranchChanges: boolean;
+    }) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const registry = yield* AtomRegistry.AtomRegistry;
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const key = statusKey(supervisor.target.environmentId, cwd, includeBranchChanges);
+          const requestInput = includeBranchChanges
+            ? { cwd }
+            : { cwd, includeBranchChanges: false };
+          const state = statusModeFor(registry, key);
+          return SubscriptionRef.changes(state.wantFull).pipe(
+            Stream.changes,
+            Stream.switchMap((wantFull) =>
+              subscribe(
+                WS_METHODS.subscribeVcsStatus,
+                wantFull ? requestInput : { ...requestInput, includeRemote: false },
+              ),
+            ),
+            Stream.mapAccum(
+              (): VcsStatusResult | null => null,
+              (current, event) => {
+                const next = applyGitStatusStreamEvent(current, event);
+                return [next, [next]] satisfies [VcsStatusResult, [VcsStatusResult]];
+              },
+            ),
+            Stream.ensuring(
+              Effect.sync(() => {
+                if (state.full === 0 && state.local === 0) {
+                  statusModes.get(registry)?.delete(key);
+                }
+              }),
+            ),
+          );
+        }),
+      ),
+  });
+  const statusPresence = Atom.family((presenceKey: string) => {
+    const [kind, key] = readPresenceKey(presenceKey);
+    return Atom.make((get) => {
+      adjustStatusReader(get.registry, key, kind, 1);
+      get.addFinalizer(() => adjustStatusReader(get.registry, key, kind, -1));
+      return true;
+    }).pipe(Atom.withLabel(`environment-data:vcs:status-presence:${presenceKey}`));
+  });
+  const statusReader = Atom.family((presenceKey: string) => {
+    const [, key] = readPresenceKey(presenceKey);
+    const [environmentId, cwd, includeBranchChanges] = readStatusKey(key);
+    const stream = statusStream({ environmentId, input: { cwd, includeBranchChanges } });
+    return Atom.transform(
+      stream,
+      (get) => {
+        get(statusPresence(presenceKey));
+        return get(stream);
+      },
+      { initialValueTarget: stream },
+    ).pipe(Atom.withLabel(`environment-data:vcs:status:${presenceKey}`));
+  });
+
   return {
     listRefs,
     // An uncached read for decisions that must match the repository now, not
@@ -340,20 +467,18 @@ export function createVcsEnvironmentAtoms<R, E>(
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
     }),
-    status: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:vcs:status",
-      idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
-      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsStatus>) =>
-        subscribe(WS_METHODS.subscribeVcsStatus, input).pipe(
-          Stream.mapAccum(
-            () => null as VcsStatusResult | null,
-            (current, event) => {
-              const next = applyGitStatusStreamEvent(current, event);
-              return [next, [next]] as const;
-            },
-          ),
-        ),
-    }),
+    status: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsStatus>;
+    }) => {
+      const key = statusKey(
+        target.environmentId,
+        target.input.cwd,
+        target.input.includeBranchChanges !== false,
+      );
+      const kind = target.input.includeRemote === false ? "local" : "full";
+      return statusReader(JSON.stringify([kind, key]));
+    },
     pull: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:pull",
       tag: WS_METHODS.vcsPull,

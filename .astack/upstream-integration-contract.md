@@ -2139,3 +2139,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48443] Defer inactive device, preview and thread reads.
 
 [criterion:SYNC-FIX-48507] Scope pull request refreshes and send changed usage and diagnostics.
+
+[criterion:SYNC-FIX-49750] Share live readers and stop polling after the last unmount.

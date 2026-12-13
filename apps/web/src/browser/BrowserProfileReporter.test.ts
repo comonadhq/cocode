@@ -1,4 +1,6 @@
-import type { EnvironmentServerConfig } from "@cocode/client-runtime/connection";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
+import * as Cause from "effect/Cause";
 import * as ClientRuntime from "@cocode/client-runtime/state/runtime";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -12,6 +14,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
 
 import {
+  dispatchDueProfileReports,
   type ProfileReport,
   type ReportedProfiles,
   startBrowserProfileReporting,
@@ -20,35 +23,74 @@ import {
 
 const first = EnvironmentId.make("environment-1");
 const second = EnvironmentId.make("environment-2");
-const config = (label: string) => ({ label }) as unknown as EnvironmentServerConfig;
 const input = (recordingFrameRate: number) =>
   ({ profiles: [], defaultProfileId: "default", recordingFrameRate }) as unknown as ProfileReport;
 
 describe("takeDueProfileReports", () => {
-  it("reports each environment once per config and input", () => {
+  it("reports each environment once per session generation and input", () => {
     const reported: ReportedProfiles = new Map();
-    const configA = config("a");
-    const configB = config("b");
     const settings = input(10);
     const targets = new Map([
-      [first, configA],
-      [second, configB],
+      [first, 1],
+      [second, 1],
     ]);
 
-    expect(takeDueProfileReports(reported, targets, settings)).toEqual([first, second]);
+    expect(
+      takeDueProfileReports(reported, targets, settings).map((due) => due.environmentId),
+    ).toEqual([first, second]);
     expect(takeDueProfileReports(reported, new Map(targets), settings)).toEqual([]);
 
-    const restarted = config("a-restarted");
     expect(
       takeDueProfileReports(
         reported,
         new Map([
-          [first, restarted],
-          [second, configB],
+          [first, 2],
+          [second, 1],
         ]),
         settings,
-      ),
+      ).map((due) => due.environmentId),
     ).toEqual([first]);
+  });
+
+  it("retries after failure without letting a late older failure erase a newer success", async () => {
+    const reported: ReportedProfiles = new Map();
+    const targets = new Map([[first, 1]]);
+    const initial = input(10);
+    const updated = input(30);
+    const pending: Array<PromiseWithResolvers<AtomCommandResult<unknown, unknown>>> = [];
+    const sent: Array<{ readonly environmentId: EnvironmentId; readonly input: ProfileReport }> =
+      [];
+    const send = (environmentId: EnvironmentId, reportInput: ProfileReport) => {
+      sent.push({ environmentId, input: reportInput });
+      const deferred = Promise.withResolvers<AtomCommandResult<unknown, unknown>>();
+      pending.push(deferred);
+      return deferred.promise;
+    };
+
+    const firstRun = dispatchDueProfileReports(reported, targets, initial, send);
+    expect(dispatchDueProfileReports(reported, targets, initial, send)).toEqual([]);
+    expect(sent).toHaveLength(1);
+
+    requirePresent(pending[0]).resolve(AsyncResult.failure(Cause.fail(new Error("transient"))));
+    await Promise.all(firstRun);
+
+    const retryRun = dispatchDueProfileReports(reported, targets, initial, send);
+    expect(sent).toHaveLength(2);
+
+    const updatedRun = dispatchDueProfileReports(reported, targets, updated, send);
+    requirePresent(pending[2]).resolve(AsyncResult.success(undefined));
+    await Promise.all(updatedRun);
+
+    const revertedRun = dispatchDueProfileReports(reported, targets, initial, send);
+    requirePresent(pending[3]).resolve(AsyncResult.success(undefined));
+    await Promise.all(revertedRun);
+    expect(sent).toHaveLength(4);
+
+    requirePresent(pending[1]).resolve(AsyncResult.failure(Cause.fail(new Error("stale failure"))));
+    await Promise.all(retryRun);
+
+    expect(dispatchDueProfileReports(reported, targets, initial, send)).toEqual([]);
+    expect(sent).toHaveLength(4);
   });
 });
 
@@ -64,9 +106,7 @@ describe("startBrowserProfileReporting", () => {
       browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
       browserDefaultProfileId: "work",
     });
-    vi.spyOn(appAtomRegistry, "get").mockReturnValue(
-      new Map([[first, config("a")]]) as unknown as ReturnType<typeof appAtomRegistry.get>,
-    );
+    vi.spyOn(appAtomRegistry, "get").mockReturnValue(new Map([[first, 1]]));
     const runCommand = vi
       .spyOn(ClientRuntime, "runAtomCommand")
       .mockResolvedValue(AsyncResult.success(undefined));

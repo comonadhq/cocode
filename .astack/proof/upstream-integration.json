@@ -9802,6 +9802,42 @@
     {
       "path": "packages/contracts/src/usage.ts",
       "obligation": "SYNC-FIX-48507"
+    },
+    {
+      "path": "apps/mobile/src/state/device.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/server/src/environment/DirectEndpoints.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserProfileReporter.test.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/web/src/browser/BrowserProfileReporter.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/web/src/components/WorktreeBaseBranchPicker.tsx",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/web/src/state/sourceControlActions.test.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "apps/web/src/state/sourceControlActions.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "packages/client-runtime/src/state/runtime.test.ts",
+      "obligation": "SYNC-FIX-49750"
+    },
+    {
+      "path": "packages/client-runtime/src/state/runtime.ts",
+      "obligation": "SYNC-FIX-49750"
     }
   ],
   "domain": {
@@ -10917,7 +10953,8 @@
         "SYNC-FIX-53062-BIND",
         "SYNC-FIX-53062-SESSION",
         "SYNC-FIX-48443",
-        "SYNC-FIX-48507"
+        "SYNC-FIX-48507",
+        "SYNC-FIX-49750"
       ]
     }
   },
