@@ -169,3 +169,43 @@ describe("DesktopHomeOwner.reclaimHomeFromSshServer", () => {
       ),
   );
 });
+
+describe("DesktopHomeOwner.awaitHomeAvailable", () => {
+  it.live(
+    "[control:sync-fix-51815] reclaims a server launched over SSH that records itself while startup waits",
+    () =>
+      withTempHome((userdata) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const home = userdata.slice(0, -"/userdata".length);
+          const runtimePath = `${userdata}/server-runtime.json`;
+          const owner = yield* spawnSshLaunchedOwner(userdata);
+          yield* fs.makeDirectory(`${home}/ssh-launch/key`, { recursive: true });
+          yield* fs.writeFileString(`${home}/ssh-launch/key/managed`, "managed\n");
+          yield* fs.writeFileString(`${home}/ssh-launch/key/pid`, `${owner.pid}\n`);
+          const runtime = JSON.stringify({
+            version: 1,
+            pid: owner.pid,
+            port: 3999,
+            serverVersion: "0.0.0",
+          });
+
+          const available = yield* DesktopHomeOwner.awaitHomeAvailable().pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readFileString: (file, encoding) =>
+                fs
+                  .readFileString(file, encoding)
+                  .pipe(
+                    Effect.tapError(() =>
+                      file === runtimePath ? fs.writeFileString(runtimePath, runtime) : Effect.void,
+                    ),
+                  ),
+            }),
+          );
+          assert.isTrue(available);
+          assert.deepStrictEqual(yield* owner.exitStatus, { _tag: "Signaled", signal: "SIGTERM" });
+        }).pipe(Effect.scoped),
+      ),
+  );
+});
