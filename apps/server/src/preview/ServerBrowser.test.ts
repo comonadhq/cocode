@@ -921,7 +921,7 @@ it.live("navigate fails when the page never commits within its timeout", () =>
   ).pipe(Effect.provide(layer)),
 );
 
-it.effect("a tab the desktop does not draw is marked headless, so the desktop streams it", () =>
+it.effect("[control:sync-fix-50155] warns when desktop misses a tab", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { broker, tabId } = yield* ready;
@@ -938,6 +938,25 @@ it.effect("a tab the desktop does not draw is marked headless, so the desktop st
 
       expect(headlessOf(tabId)).toBe(true);
       expect(headlessOf(desktopTab.tabId)).toBeUndefined();
+      const headless = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(headless.profileWarning).toContain("desktop profile");
+      expect(desktopTab.profileWarning).toBeUndefined();
+      const events = yield* manager.subscribeEvents;
+      requirePresent(contexts[0]).page.emit("popup", makeContext().page);
+      let event = yield* PubSub.take(events);
+      while (event.type !== "opened") event = yield* PubSub.take(events);
+      const popup = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId: event.snapshot.tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(popup.profileWarning).toBe(headless.profileWarning);
     }),
   ).pipe(Effect.provide(layer)),
 );
@@ -945,10 +964,17 @@ it.effect("a tab the desktop does not draw is marked headless, so the desktop st
 it.effect("a server started without the desktop browser channel marks its tabs headless", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { tabId } = yield* ready;
+      const { broker, tabId } = yield* ready;
       const manager = yield* Manager.PreviewManager;
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
 
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(status.profileWarning).toBeUndefined();
       expect(sessions.find((session) => session.tabId === tabId)?.headless).toBe(true);
     }),
   ).pipe(
