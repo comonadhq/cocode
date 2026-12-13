@@ -146,7 +146,7 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
 
-  it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
+  it("[control:sync-fix-53134] numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     setup({ projects: [makeProject("server"), makeProject("lima")] });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
@@ -154,7 +154,11 @@ describe("CommandPalette open intents", () => {
     openCommandPalette({ open: "new-thread-in" });
     await userEvent.fill(page.getByPlaceholder("Search..."), "li");
     await expect.element(page.getByRole("option", { name: /server/ })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("option", { name: /lima/ })).toMatchTextContent("Ctrl+1");
+    const option = page.getByRole("option", { name: /lima/ });
+    await expect.element(option).toBeVisible();
+    expect(
+      Array.from(option.element().querySelectorAll('[data-slot="kbd"]'), (key) => key.textContent),
+    ).toEqual(["Ctrl", "1"]);
     await userEvent.keyboard("{Control>}1{/Control}");
 
     await vi.waitFor(() =>

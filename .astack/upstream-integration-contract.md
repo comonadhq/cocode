@@ -437,3 +437,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52206] Explain how to remove a project that has threads.
 
 [criterion:SYNC-FIX-53345] Record layout keys for project actions.
+
+[criterion:SYNC-FIX-53134] Show a separate keycap for each command key.

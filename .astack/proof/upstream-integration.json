@@ -5146,6 +5146,10 @@
     {
       "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
       "obligation": "SYNC-FIX-53566"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.browser.test.tsx",
+      "obligation": "SYNC-FIX-53134"
     }
   ],
   "domain": {
@@ -5410,7 +5414,8 @@
         "SYNC-FIX-49889",
         "SYNC-FIX-50289",
         "SYNC-FIX-52206",
-        "SYNC-FIX-53345"
+        "SYNC-FIX-53345",
+        "SYNC-FIX-53134"
       ]
     }
   },
