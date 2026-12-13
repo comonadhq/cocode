@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -20,6 +21,7 @@ import "~/index.css";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { act, render } from "../../../test/render";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
+import { Route } from "../../routes/_chat.settings";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 
 const environmentId = EnvironmentId.make("laptop");
@@ -60,7 +62,6 @@ const threadFamilyRead = {
 };
 
 const state = vi.hoisted(() => ({
-  connected: true,
   tasksLoaded: true,
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
@@ -83,7 +84,6 @@ function taskList(id: string) {
 }
 
 function setup() {
-  state.connected = true;
   state.tasksLoaded = true;
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.tasks = [task];
@@ -102,18 +102,36 @@ function secondaryEnvironment() {
   return { ...environment(), environmentId: secondaryId, label: "Secondary" };
 }
 
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Outlet: () => <ScheduledTasksSettings environmentId={environmentId} taskId={task.id} />,
+}));
+vi.mock("./useRenderedSettingsPathname", () => ({
+  useRenderedSettingsPathname: () => "/settings/scheduled-tasks",
+}));
+vi.mock("../AppRouteModal", () => ({
+  AppRouteModal: ({ children }: { children: React.ReactNode }) => children,
+  AppRouteModalClose: () => null,
+}));
+vi.mock("./SettingsBreadcrumb", () => ({ SettingsBreadcrumb: () => null }));
+vi.mock("./SettingsSidebarNav", () => ({ SettingsSidebarNav: () => null }));
+vi.mock("./SettingsPanels", () => ({ useSettingsRestore: () => ({}) }));
+
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
 }));
 
+const MachineConnection = createContext<boolean | null>(null);
+
 function environment() {
+  const connected = use(MachineConnection) ?? true;
   return {
     environmentId,
     label: "Laptop",
     entry: { target: { _tag: "PrimaryConnectionTarget" } },
-    connection: { phase: state.connected ? "connected" : "disconnected" },
-    serverConfig: state.connected
+    connection: { phase: connected ? "connected" : "disconnected" },
+    serverConfig: connected
       ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
       : null,
   };
@@ -122,10 +140,20 @@ function environment() {
 vi.mock(import("./SettingsScopeContext"), async (original) => {
   const scope = () => {
     const entry = environment();
+    const scoped = use(MachineConnection) !== null;
     return {
-      scope: { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
+      scope: scoped
+        ? {
+            kind: "environment",
+            label: entry.label,
+            environmentId,
+            members: [],
+            environmentIds: [environmentId],
+          }
+        : { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
+      search: scoped ? { machine: environmentId } : {},
       environments: state.secondary ? [entry, secondaryEnvironment()] : [entry],
-      connectedEnvironments: state.connected
+      connectedEnvironments: entry.serverConfig
         ? state.secondary
           ? [entry, secondaryEnvironment()]
           : [entry]
@@ -137,6 +165,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => {
   };
   return {
     ...(await original()),
+    SettingsScopeProvider: ({ children }) => <>{children}</>,
     useSettingsScope: scope as never,
   };
 });
@@ -250,6 +279,37 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
+  it("[control:sync-fix-51330] keeps an open machine task draft through disconnect and blocks offline saves", async () => {
+    setupEffortTask();
+    const Layout = Route.options.component;
+    if (!Layout) throw new Error("Missing settings layout");
+    using _search = vi.spyOn(Route, "useSearch").mockReturnValue({ machine: environmentId });
+    const layout = (connected: boolean) => (
+      <MachineConnection value={connected}>
+        <Layout />
+      </MachineConnection>
+    );
+    await using screen = await render(layout(true));
+    const name = page.getByRole("textbox", { name: "Name" });
+    const save = page.getByRole("button", { name: "Save task" });
+    await expect.element(name).toHaveValue(task.title);
+    await userEvent.fill(name, "Edited draft");
+    await screen.rerender(layout(false));
+    expect(name.query()).not.toBeNull();
+    await expect.element(name).toHaveValue("Edited draft");
+    expect(save.element()).toBeDisabled();
+    expect(state.upsert).not.toHaveBeenCalled();
+    await screen.rerender(layout(true));
+    await expect.element(name).toHaveValue("Edited draft");
+    await expect.element(save).toBeEnabled();
+    await userEvent.click(save);
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({ id: task.id, title: "Edited draft" }),
+      }),
+    );
+  });
   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
     setup();
     await using screen = await render(

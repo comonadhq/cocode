@@ -6358,6 +6358,10 @@
     {
       "path": "apps/web/src/routes/_chat.workflows.tsx",
       "obligation": "SYNC-FIX-50438"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.settings.tsx",
+      "obligation": "SYNC-FIX-51330"
     }
   ],
   "domain": {
@@ -6875,7 +6879,8 @@
         "SYNC-FIX-53916",
         "SYNC-FIX-49897",
         "SYNC-FIX-50438",
-        "SYNC-FIX-50773"
+        "SYNC-FIX-50773",
+        "SYNC-FIX-51330"
       ]
     }
   },
