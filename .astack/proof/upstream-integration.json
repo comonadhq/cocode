@@ -8462,6 +8462,10 @@
     {
       "path": "apps/web/src/components/sidebar/useUpdateEverything.ts",
       "obligation": "SYNC-FIX-53973"
+    },
+    {
+      "path": "apps/web/src/components/settings/BackgroundActivitySettings.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {

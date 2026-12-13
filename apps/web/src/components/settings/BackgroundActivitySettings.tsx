@@ -194,7 +194,9 @@ function BackgroundActivityAdvancedDialog({
                     )
                   }
                 />
-                <span className="text-xs text-muted-foreground">seconds</span>
+                <span className="text-xs text-muted-foreground">
+                  {automaticGitFetchIntervalSeconds === 1 ? "second" : "seconds"}
+                </span>
               </div>
             </div>
 
@@ -223,7 +225,9 @@ function BackgroundActivityAdvancedDialog({
                     )
                   }
                 />
-                <span className="text-xs text-muted-foreground">seconds</span>
+                <span className="text-xs text-muted-foreground">
+                  {providerHealthRefreshIntervalSeconds === 1 ? "second" : "seconds"}
+                </span>
               </div>
             </div>
 
@@ -251,7 +255,9 @@ function BackgroundActivityAdvancedDialog({
                     )
                   }
                 />
-                <span className="text-xs text-muted-foreground">seconds</span>
+                <span className="text-xs text-muted-foreground">
+                  {hostPowerMonitorActiveIntervalSeconds === 1 ? "second" : "seconds"}
+                </span>
               </div>
             </div>
 
@@ -279,7 +285,9 @@ function BackgroundActivityAdvancedDialog({
                     )
                   }
                 />
-                <span className="text-xs text-muted-foreground">seconds</span>
+                <span className="text-xs text-muted-foreground">
+                  {hostPowerMonitorIdleIntervalSeconds === 1 ? "second" : "seconds"}
+                </span>
               </div>
             </div>
 
