@@ -6714,6 +6714,10 @@
     {
       "path": "apps/mobile/src/lib/modelOptions.test.ts",
       "obligation": "SYNC-FIX-52113"
+    },
+    {
+      "path": "apps/mobile/src/features/archive/ArchivedThreadsRouteScreen.test.tsx",
+      "obligation": "SYNC-FIX-52144"
     }
   ],
   "domain": {
@@ -7341,7 +7345,8 @@
         "SYNC-FIX-51371",
         "SYNC-FIX-51386",
         "SYNC-FIX-51682",
-        "SYNC-FIX-52113"
+        "SYNC-FIX-52113",
+        "SYNC-FIX-52144"
       ]
     }
   },
