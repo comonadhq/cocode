@@ -18,7 +18,9 @@ Install the `cocode` CLI first ([Command line](./install.md#command-line)), then
 | Remove service, launcher, and downloads | `cocode uninstall` (keeps `~/.cocode/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `cocode pair` or `cocode up` on the host to connect a device.
-- `cocode update` asks before restarting (pass `--yes` in scripts). Pin a version with `cocode update 0.0.42`, or downgrade with `--allow-downgrade`.
+- `cocode update` asks before restarting (pass `--yes` in scripts). Pin a version with `cocode update <version>`.
+- Before you use `--allow-downgrade`, read the [host update precautions](./install.md#before-you-update-a-host).
+  Older services can start scheduled tasks without the gate check.
 
 ## Local network access
 

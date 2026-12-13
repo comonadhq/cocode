@@ -24,6 +24,9 @@ See [Install CoCode](./install.md#command-line) for installation.
 | `cocode update [version]`             | Update `cocode` and the service (`--allow-downgrade`, `--yes`).                                                                                     |
 | `cocode install` / `cocode uninstall` | Install or remove the `cocode` launcher and background service (keeps `~/.cocode/userdata`).                                                        |
 
+Before you use `--allow-downgrade`, read the [host update precautions](./install.md#before-you-update-a-host).
+Older hosts can start scheduled tasks without the gate check.
+
 ## Threads, projects, and workflows
 
 | Command           | Description                                                                                                                                                            |

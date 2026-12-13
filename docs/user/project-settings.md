@@ -66,6 +66,8 @@ The environment runs the command before each scheduled start. Exit code 0 permit
 An unavailable checkout, a policy restriction or a timeout after 60 seconds stops the run and reports an error.
 **Run now** and webhook deliveries bypass the check. Clear the field and save to remove the check.
 
+Older hosts ignore gate scripts. If you need to change the host version, read the [host update precautions](./install.md#before-you-update-a-host).
+
 ### Webhook automations
 
 Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). A public URL requires a [CoCode Connect](./remote-access.md) tunnel; click **Rotate** to invalidate and replace the URL.

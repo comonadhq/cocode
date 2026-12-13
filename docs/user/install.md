@@ -13,6 +13,15 @@ list, through the release feed at `https://code.comonad.co.uk/releases/`, which
 answers `401` to everyone else. The web app shows only a sign-in form until you
 sign in.
 
+## Before you update a host
+
+Back up your CoCode data before the update. Make sure you can restore the backup.
+Stop the previous host. Update the host before you update the CLI on other machines.
+
+**After you update to a host that supports gate scripts, do not run `v0.1.28` or earlier on the same data.**
+Older desktop and CLI hosts ignore gate scripts. They can start a scheduled task even when its gate denies the run.
+Use a newer host that supports gate scripts. If you restore a backup, you lose changes made after that backup.
+
 ## Command line
 
 Sign in at https://code.comonad.co.uk and copy the install command shown there.
@@ -95,9 +104,9 @@ inside WSL.
 
 The desktop app is macOS on Apple silicon. There is no Linux desktop app, so
 use the command line on Linux. The app updates itself from the release feed
-while you are signed in. There is one stable release. To downgrade, install
-an older release by hand from a signed-in session. GitHub Releases are private;
-the app does not download them directly.
+while you are signed in. There is one stable release. The app does not download
+private GitHub releases directly. If you need an older release, read the
+[host update precautions](#before-you-update-a-host) first.
 
 ### The `cocode` command
 

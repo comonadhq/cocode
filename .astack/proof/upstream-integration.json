@@ -336,6 +336,10 @@
       "obligation": "SYNC-TASK"
     },
     {
+      "path": "docs/user/background-service.md",
+      "obligation": "SYNC-TASK"
+    },
+    {
       "path": "docs/user/project-settings.md",
       "obligation": "SYNC-TASK"
     },
