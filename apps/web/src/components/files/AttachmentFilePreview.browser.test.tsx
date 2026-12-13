@@ -1,4 +1,5 @@
-import { sanitizeDocumentHtml } from "./DocumentPages";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import DocumentPages, { sanitizeDocumentHtml } from "./DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -1264,3 +1265,24 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html", "wrapped-jpeg-html", "u
     }
   },
 );
+
+it("[control:sync-fix-53178] grows a wide output by the horizontal scrollbar its frame paints", async () => {
+  const cells = "<td>wide column</td>".repeat(60);
+  await using screen = await render(
+    <div style={{ width: 900 }}>
+      <DocumentPages html={`<table><tr>${cells}</tr></table>`} name="Output" output />
+    </div>,
+  );
+  const frame = requirePresent(screen.container.querySelector("iframe"));
+  const body = () => requirePresent(frame.contentDocument).body;
+  const height = (scrollbar: number) =>
+    `${Math.ceil(body().getBoundingClientRect().height) + scrollbar}px`;
+  await vi.waitFor(() => expect(body().querySelector("table")).not.toBeNull());
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(0)));
+  const view = requirePresent(frame.contentWindow);
+  Object.defineProperty(requirePresent(frame.contentDocument).documentElement, "clientHeight", {
+    get: () => view.innerHeight - 10,
+  });
+  requirePresent(frame.parentElement).style.width = "1000px";
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(10)));
+});

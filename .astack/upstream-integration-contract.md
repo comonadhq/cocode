@@ -665,3 +665,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50660] Copy literal Windows paths and brackets in file link labels.
 
 [criterion:SYNC-FIX-52912] Remember subagent expansion separately for each fork.
+
+[criterion:SYNC-FIX-53178] Include the horizontal scrollbar in notebook output height.
