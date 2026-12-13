@@ -773,3 +773,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54069] Resolve provider updates behind an Omarchy account dispatcher.
 
 [criterion:SYNC-FIX-51606] Keep provider reads independent of batched log writes.
+
+[criterion:SYNC-FIX-51462] Prefer system PowerShell for Windows device startup.

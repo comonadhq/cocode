@@ -402,7 +402,8 @@
     "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts",
     "packages/provider-pi/src/server/maintenance.test.ts",
     "packages/provider-pi/src/server/driver.test.ts",
-    "apps/server/src/provider/EventNdjsonLogger.test.ts"
+    "apps/server/src/provider/EventNdjsonLogger.test.ts",
+    "apps/server/src/device/LocalDeviceHost.test.ts"
   ],
   "links": [
     {
@@ -2445,6 +2446,10 @@
     {
       "criterion": "SYNC-FIX-51606",
       "controls": ["sync-fix-51606", "sync-fix-51606-timer"]
+    },
+    {
+      "criterion": "SYNC-FIX-51462",
+      "controls": ["sync-fix-51462", "sync-fix-51462-path", "nightly-sdk-root"]
     }
   ]
 }

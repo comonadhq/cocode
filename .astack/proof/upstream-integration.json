@@ -6070,6 +6070,14 @@
     {
       "path": "apps/server/src/provider/EventNdjsonLogger.ts",
       "obligation": "SYNC-FIX-51606"
+    },
+    {
+      "path": "apps/server/src/device/LocalDeviceHost.test.ts",
+      "obligation": "SYNC-FIX-51462"
+    },
+    {
+      "path": "apps/server/src/device/LocalDeviceHost.ts",
+      "obligation": "SYNC-FIX-51462"
     }
   ],
   "domain": {
@@ -6502,7 +6510,8 @@
         "SYNC-FIX-53525",
         "SYNC-FIX-53846",
         "SYNC-FIX-54069",
-        "SYNC-FIX-51606"
+        "SYNC-FIX-51606",
+        "SYNC-FIX-51462"
       ]
     }
   },

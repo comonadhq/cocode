@@ -74,6 +74,7 @@ const AgentDeviceDaemonFile = Schema.Struct({
   httpPort: Schema.Int,
   token: Schema.String,
   pid: Schema.optional(Schema.Int),
+  processStartTime: Schema.optional(Schema.NullOr(Schema.String)),
   version: Schema.optional(Schema.String),
 });
 const decodeDaemonFile = Schema.decodeUnknownEffect(Schema.fromJsonString(AgentDeviceDaemonFile));
@@ -175,17 +176,22 @@ const deviceHostEnvironment = (
   hostPlatform: NodeJS.Platform,
   path: Path.Path,
 ): NodeJS.ProcessEnv => {
-  return sdkRoot
-    ? {
-        ...environment,
-        ANDROID_HOME: sdkRoot,
-        PATH: [
-          path.join(sdkRoot, "platform-tools"),
-          path.join(sdkRoot, "emulator"),
-          environment.PATH ?? environment.Path ?? "",
-        ].join(hostPlatform === "win32" ? ";" : ":"),
-      }
-    : environment;
+  const systemRoot =
+    hostPlatform === "win32"
+      ? Object.entries(environment).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1]
+      : undefined;
+  const prepend = [
+    ...(sdkRoot ? [path.join(sdkRoot, "platform-tools"), path.join(sdkRoot, "emulator")] : []),
+    ...(systemRoot ? [path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0")] : []),
+  ];
+  if (prepend.length === 0) return environment;
+  return {
+    ...environment,
+    ...(sdkRoot ? { ANDROID_HOME: sdkRoot } : {}),
+    PATH: [...prepend, environment.PATH ?? environment.Path ?? ""].join(
+      hostPlatform === "win32" ? ";" : ":",
+    ),
+  };
 };
 
 const hubEnvironment = Effect.fn("LocalDeviceHost.hubEnvironment")(function* (
@@ -661,6 +667,15 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       });
     }
     const result = runResult.success;
+    if (result.timedOut && started._tag === "Some" && !started.value.processStartTime?.trim()) {
+      return yield* new DeviceHost.AgentDeviceStartError({
+        hostId,
+        stateDir,
+        exitCode: null,
+        reason: "daemon_registration_unproven",
+        cause: result,
+      });
+    }
     if (result.timedOut) {
       return yield* new DeviceHost.DeviceHostTimeoutError({
         hostId,
