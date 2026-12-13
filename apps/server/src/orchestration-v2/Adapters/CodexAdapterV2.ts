@@ -3854,6 +3854,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             readonly reasoningEffort?: string | null | undefined;
             readonly ordinal: number;
             readonly emitInitialPrompt: boolean;
+            readonly resumed?: boolean;
           }) {
             const registeredSubagents = yield* Ref.get(subagentThreads);
             if (input.model && !subagentSelections.has(input.nativeThreadId)) {
@@ -3977,6 +3978,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               task,
             } satisfies CodexSubagentThreadContext;
 
+            if (input.resumed === true) {
+              const latest = yield* (
+                input.context.input.readLatestProviderTurnOrdinal?.({
+                  driver: CODEX_PROVIDER,
+                  threadId: childThreadId,
+                  providerThreadId: providerThread.id,
+                }) ?? Effect.succeed(0)
+              );
+              yield* Ref.update(nextProviderTurnOrdinals, (current) =>
+                new Map(current).set(
+                  String(providerThread.id),
+                  Math.max(current.get(String(providerThread.id)) ?? 0, latest),
+                ),
+              );
+            }
             yield* Ref.update(subagentThreads, (current) => {
               const updated = new Map(current);
               updated.set(input.nativeThreadId, subagent);
@@ -3986,6 +4002,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               type: "app_thread.created",
               driver: CODEX_PROVIDER,
               appThread: childThread,
+              ...(input.resumed === true ? { createOnly: true } : {}),
             });
             yield* emitProviderEvent({
               type: "node.updated",
@@ -4008,27 +4025,28 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 completedAt: null,
               },
             });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: {
-                id: childRootNodeId,
-                threadId: childThreadId,
-                runId: null,
-                parentNodeId: null,
-                rootNodeId: childRootNodeId,
-                kind: "root_turn",
-                status: "running",
-                countsForRun: false,
-                providerThreadId: providerThread.id,
-                providerTurnId: null,
-                nativeItemRef: codexNativeItemRef(input.nativeItemId),
-                runtimeRequestId: null,
-                checkpointScopeId: null,
-                startedAt: now,
-                completedAt: null,
-              },
-            });
+            if (input.resumed !== true)
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: {
+                  id: childRootNodeId,
+                  threadId: childThreadId,
+                  runId: null,
+                  parentNodeId: null,
+                  rootNodeId: childRootNodeId,
+                  kind: "root_turn",
+                  status: "running",
+                  countsForRun: false,
+                  providerThreadId: providerThread.id,
+                  providerTurnId: null,
+                  nativeItemRef: codexNativeItemRef(input.nativeItemId),
+                  runtimeRequestId: null,
+                  checkpointScopeId: null,
+                  startedAt: now,
+                  completedAt: null,
+                },
+              });
             yield* emitProviderEvent({
               type: "provider_thread.updated",
               driver: CODEX_PROVIDER,
@@ -4160,10 +4178,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             readonly context?: ActiveCodexTurnContext;
             readonly item: CodexSubAgentActivityItem;
           }) {
-            if (input.item.kind === "started") {
+            const registeredSubagents = yield* Ref.get(subagentThreads);
+            const resumed =
+              input.item.kind === "interacted" &&
+              !registeredSubagents.has(input.item.agentThreadId);
+            if (input.item.kind === "started" || resumed) {
               const context = input.context;
               if (context === undefined) return;
-              const registeredSubagents = yield* Ref.get(subagentThreads);
+              if (
+                resumed &&
+                context.input.providerThread.nativeThreadRef?.nativeId === input.item.agentThreadId
+              )
+                return;
               const ordinal =
                 Array.from(registeredSubagents.values()).filter(
                   (subagent) => subagent.parentContext.rootNodeId === context.rootNodeId,
@@ -4178,11 +4204,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 model: null,
                 ordinal,
                 emitInitialPrompt: false,
+                resumed,
               });
               return;
             }
 
-            const subagent = (yield* Ref.get(subagentThreads)).get(input.item.agentThreadId);
+            const subagent = registeredSubagents.get(input.item.agentThreadId);
             if (subagent === undefined) {
               return;
             }
@@ -6248,8 +6275,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(payload.turnId)
             )
               return;
-            // Child lifecycle notifications outlive the parent's turn context.
-            if (payload.item.type === "subAgentActivity" && payload.item.kind !== "started") {
+            if (
+              payload.item.type === "subAgentActivity" &&
+              payload.item.kind !== "started" &&
+              (payload.item.kind !== "interacted" ||
+                (yield* Ref.get(subagentThreads)).has(payload.item.agentThreadId))
+            ) {
               yield* registerSubagentActivity({ item: payload.item });
               return;
             }

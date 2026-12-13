@@ -612,6 +612,11 @@ export interface ProviderAdapterV2TurnInput {
     /** ISO time the note was last set, so a resent note reads as earlier state, not news. */
     readonly updatedAt?: string;
   }>;
+  readonly readLatestProviderTurnOrdinal?: (input: {
+    readonly driver: ProviderDriverKind;
+    readonly threadId: ThreadId;
+    readonly providerThreadId: ProviderThreadId;
+  }) => Effect.Effect<number, ProviderAdapterReadThreadSnapshotError>;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<

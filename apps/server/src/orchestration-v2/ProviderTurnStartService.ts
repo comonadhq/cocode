@@ -428,6 +428,28 @@ export const layer: Layer.Layer<
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
 
+    const readLatestProviderTurnOrdinal: NonNullable<
+      ProviderAdapter.ProviderAdapterV2TurnInput["readLatestProviderTurnOrdinal"]
+    > = (turn) =>
+      projectionStore
+        .getThreadRecords(turn.threadId, ["providerTurns"], {
+          providerTurnThreadIds: [turn.providerThreadId],
+        })
+        .pipe(
+          Effect.map(({ providerTurns }) =>
+            providerTurns.reduce((latest, stored) => Math.max(latest, stored.ordinal), 0),
+          ),
+          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(0) }),
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterReadThreadSnapshotError({
+                driver: turn.driver,
+                providerThreadId: turn.providerThreadId,
+                cause,
+              }),
+          ),
+        );
+
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
       readonly threadId: ThreadId;
@@ -460,6 +482,7 @@ export const layer: Layer.Layer<
               currentRunOrdinal: input.runOrdinal,
             })
             .pipe(Effect.catchCause(() => Effect.succeed(input.inheritedBackgroundTurnItems))),
+        readLatestProviderTurnOrdinal,
         shouldStartProviderTurn: () => isCurrentAttemptInStatus("running"),
         shouldFinalizeRun: () => isCurrentAttemptIn(["starting", "running"]),
         hasUnpairedRunInterruptRequest: () =>
@@ -3330,6 +3353,7 @@ export const layer: Layer.Layer<
           (legacyInputRunIds.size > 0 &&
             sameNativeThread &&
             !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+        readLatestProviderTurnOrdinal: runControls.readLatestProviderTurnOrdinal,
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
