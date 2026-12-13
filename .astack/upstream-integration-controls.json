@@ -2308,6 +2308,10 @@
     {
       "criterion": "SYNC-FIX-49862",
       "controls": ["sync-fix-49862", "reader-viewed-fold"]
+    },
+    {
+      "criterion": "SYNC-FIX-50418",
+      "controls": ["sync-fix-50418"]
     }
   ]
 }

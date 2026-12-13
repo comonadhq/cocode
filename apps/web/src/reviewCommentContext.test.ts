@@ -66,7 +66,7 @@ describe("review comment context parsing", () => {
     expect(comment.diff).toBe("-const retries = 1;\n+const retries = 3;");
     expect(buildReviewCommentRenderablePatch(comment)).toBe("");
   });
-  it("formats mixed diff-side selections with the mobile review-comment contract", () => {
+  it("[control:sync-fix-50418] labels unchanged lines and preserves the mobile range for mixed sides", () => {
     const [fileDiff] = parsePatchFiles(
       [
         "diff --git a/src/app.ts b/src/app.ts",
@@ -110,6 +110,23 @@ describe("review comment context parsing", () => {
         fenceLanguage: "diff",
       }),
     );
+
+    if (!fileDiff) throw new Error("Missing review patch");
+    for (const { end, label } of [
+      { end: 3, label: "app.ts L3" },
+      { end: 4, label: "app.ts L3 to L4" },
+    ]) {
+      const unchanged = buildDiffReviewComment({
+        id: "comment-unchanged",
+        sectionId: "turn:2",
+        sectionTitle: "Turn 2",
+        filePath: "src/app.ts",
+        fileDiff,
+        range: { start: 3, side: "additions", end, endSide: "additions" },
+        text: "Check this.",
+      });
+      expect(unchanged && reviewCommentContextLabel(unchanged)).toBe(label);
+    }
     const ids = (
       [
         { start: 2, end: 2, side: "deletions" },
