@@ -15,3 +15,14 @@ it("[control:sync-fix-52542] inspects the active paint and ignores a ring withou
   button.classList.add("ring-2");
   expect(inspect(button)?.role).toBe("focus");
 });
+it("[control:sync-fix-53375] inspects nested and negated switch states and defers conflicting paints", () => {
+  const button = document.createElement("button");
+  button.className = "dark bg-muted dark:data-checked:not-data-disabled:bg-primary";
+  expect(inspect(button)?.role).toBe("muted");
+  button.dataset.checked = "";
+  expect(inspect(button)?.role).toBe("messageAction");
+  button.dataset.disabled = "";
+  expect(inspect(button)?.role).toBe("muted");
+  button.className = "bg-muted data-checked:bg-primary data-disabled:bg-accent";
+  expect(inspect(button)).toBeNull();
+});
