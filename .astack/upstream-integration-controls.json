@@ -794,7 +794,8 @@
     "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
     "apps/desktop/scripts/main-process-bundle.test.mjs",
     "apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx",
-    "apps/server/src/speech/native.test.ts"
+    "apps/server/src/speech/native.test.ts",
+    "packages/client-runtime/src/state/threadRequests.test.ts"
   ],
   "links": [
     {
@@ -6036,6 +6037,10 @@
     {
       "criterion": "BROWSER-DRAFT-ISOLATION",
       "controls": ["browser-draft-isolation"]
+    },
+    {
+      "criterion": "LARGE-APPROVAL-TEXT",
+      "controls": ["large-approval-text"]
     }
   ]
 }

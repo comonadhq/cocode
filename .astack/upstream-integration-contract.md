@@ -2182,3 +2182,5 @@ Only a new operation can extend it. Keep existing installations readable.
 
 [criterion:BROWSER-DRAFT-ISOLATION] A routing or checkout fixture can save its draft without changing the first sidebar shortcut or drag target in another test file.
 The `isolatedComposerDrafts` fixture gives each participating file its own draft storage. Other browser tests retain their usual storage.
+
+[criterion:LARGE-APPROVAL-TEXT] Check all eight large approval inputs separately under the standard test timeout. Preserve each input, scan limit and expected count of parts and named runs.

@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "change": "sidebar-drag-press",
+  "base": "96c9d9561c94a91866a848fe403020a2d5213ce1",
+  "scope": [
+    {
+      "path": ".astack/proof/browser-draft-isolation.json",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": ".astack/proof/sidebar-drag-press.json",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": ".astack/models/SidebarDragPress.tla",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": ".astack/models/SidebarDragPress.cfg",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/test/sidebarClock.ts",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRequests.test.ts",
+      "obligation": "LARGE-APPROVAL-TEXT"
+    },
+    {
+      "path": ".astack/upstream-integration-contract.md",
+      "obligation": "LARGE-APPROVAL-TEXT"
+    },
+    {
+      "path": ".astack/upstream-integration-controls.json",
+      "obligation": "LARGE-APPROVAL-TEXT"
+    }
+  ],
+  "domain": {
+    "context": "Client surfaces",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
+      "symbol": "createSidebarShiftGuard"
+    },
+    "terms": ["Client surfaces", "Workspace and conversation"],
+    "invariants": [
+      {
+        "name": "Each visible row accepts its first drag press after the guard interval.",
+        "modelRef": "PressAccepted"
+      },
+      {
+        "name": "Cancel sends no move and confirmation sends exactly one.",
+        "modelRef": "OnlyConfirmedMove"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D33"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-integration-controls.json",
+      "criteria": ["SYNC-DROP", "LARGE-APPROVAL-TEXT"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "Each drag still sends a single pen gesture to Projects. Each large approval input keeps its scan limits and expected counts in a separate test."
+    },
+    "objects": [
+      {
+        "name": "Drag fixture with visibility checks",
+        "link": {
+          "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+          "symbol": "pointer"
+        }
+      },
+      {
+        "name": "Drag fixture with a press after the guard interval",
+        "link": {
+          "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+          "symbol": "drop"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "drop",
+        "from": "Drag fixture with visibility checks",
+        "to": "Drag fixture with a press after the guard interval",
+        "link": {
+          "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+          "symbol": "drop"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "The same row accepts one press per drag and opens the same selected destination.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "One fixture edit has no composition."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "One fixture edit has no composition."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change has no chain of edits."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The fixture defines no functor."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The fixture defines no functor."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The fixture defines no monad."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The fixture defines no monad."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The fixture defines no monad."
+      }
+    ],
+    "typedWitness": "apps/web/src/components/Sidebar.drag.browser.test.tsx"
+  },
+  "abstraction": {
+    "hides": "The test advances the browser performance clock after the hit checks and before the pen press.",
+    "callersKnow": ["Cancel the first drop.", "Confirm the second drop on the same project."],
+    "deletionTest": "When the shelf arrives first, the guard can reject the press on a visible new thread.",
+    "alternatives": [
+      {
+        "name": "Use visibility alone",
+        "rejectedBecause": "A newly placed row can pass the hit test while it still rejects presses."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "apps/web/test/sidebarClock.ts",
+          "symbol": "sidebarClock"
+        },
+        "modelAction": "Advance"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
+          "symbol": "createSidebarShiftGuard"
+        },
+        "modelAction": "Press"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/state/threadWorkspace.ts",
+          "symbol": "closeThreadWorkspaceDialog"
+        },
+        "modelAction": "Cancel"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/ThreadWorkspaceDialog.tsx",
+          "symbol": "submit"
+        },
+        "modelAction": "Confirm"
+      }
+    ],
+    "omitted": [
+      "Chromium checks the pointer path, destination, move payload and search title.",
+      "A separate browser case checks rejection just before the boundary and acceptance at the boundary."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/SidebarDragPress.tla",
+    "config": ".astack/models/SidebarDragPress.cfg",
+    "dependencies": [],
+    "bounds": [
+      "One row and two drops. At each layout the row age is zero, 499 or 500 milliseconds. A stable row behaves like the 500 millisecond case."
+    ],
+    "fairness": [],
+    "invariants": ["PressAccepted", "OnlyConfirmedMove"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/SidebarDragPress.tla",
+      "action": "Advance",
+      "original": "  /\\ age' = age + 500",
+      "replacement": "  /\\ age' = age + 499",
+      "defect": "A press can reach a newly placed row too early.",
+      "expect": {
+        "kind": "invariant",
+        "name": "PressAccepted"
+      }
+    },
+    {
+      "file": ".astack/models/SidebarDragPress.tla",
+      "action": "Cancel",
+      "original": "  /\\ moves' = moves",
+      "replacement": "  /\\ moves' = moves + 1",
+      "defect": "Cancellation sends a move.",
+      "expect": {
+        "kind": "invariant",
+        "name": "OnlyConfirmedMove"
+      }
+    }
+  ],
+  "limits": [
+    "The model assumes a permitted target and no new layout between the clock advance and press.",
+    "The model combines a successful press and the drag to the dialog. Chromium checks the intermediate events.",
+    "The browser reads the layout, advances the clock, dispatches the gesture and checks the dialog before the move.",
+    "The model covers only the sidebar. Vitest checks the eight approval scans independently. The tests make no guarantee about runner speed."
+  ]
+}

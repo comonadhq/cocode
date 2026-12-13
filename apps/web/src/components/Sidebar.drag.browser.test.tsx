@@ -23,6 +23,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
+import { FIRST_MOVED_ROW_PRESS_MS, sidebarClock } from "../../test/sidebarClock";
 import { makeThreadFixture } from "../test-fixtures";
 import { SidebarSearchResultRow } from "./sidebar/SidebarThreadRow";
 
@@ -73,6 +74,7 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
+  using clock = sidebarClock();
   await using _app = await render(<AppRoot router={router} />, {
     router: false,
   });
@@ -104,7 +106,9 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     const trigger = projects.element().getBoundingClientRect();
     const folder = page.getByText("Destination", { exact: true });
     await act(() => {
-      row.element().dispatchEvent(pointer("pointerdown", from.x + 10, from.y + 10));
+      clock.advance(FIRST_MOVED_ROW_PRESS_MS);
+      const press = pointer("pointerdown", from.x + 10, from.y + 10);
+      expect(row.element().dispatchEvent(press)).toBe(true);
       flushSync(() => {
         document.dispatchEvent(
           pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),

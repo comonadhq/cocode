@@ -603,7 +603,7 @@ it("shows the beginning and the end of approval text that passes its limit", () 
   }
 });
 
-it("splits a megabyte of approval text the same way as a short one", () => {
+describe("[control:large-approval-text] large approval text", () => {
   const size = 1 << 20;
   const fill = (unit: string) => unit.repeat(size / unit.length);
   const count = (text: string) => {
@@ -615,15 +615,24 @@ it("splits a megabyte of approval text the same way as a short one", () => {
     });
     return [parts.length, parts.filter((part) => part.named).length];
   };
-  // A long run of marks before one joiner, and a long run of joined emoji with one left open.
-  expect(count(`1${fill("\u094D")}\u200D`)).toEqual([2, 1]);
-  expect(count(fill("\u{1F469}\u200D"))).toEqual([2, 1]);
-  expect(count(fill("\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"))).toEqual([1, 0]);
-  // Nothing but joiners, selectors or carriage returns: one run.
-  expect(count(fill("\u200D"))).toEqual([1, 1]);
-  expect(count(fill("\uFE0F"))).toEqual([1, 1]);
-  expect(count(fill("\r"))).toEqual([1, 1]);
-  // Every other character named: one run each.
-  expect(count(fill("a\r"))).toEqual([size, size / 2]);
-  expect(count(fill("a"))).toEqual([1, 0]);
+
+  it("names the joiner after a long run of marks", () => {
+    expect(count(`1${fill("\u094D")}\u200D`)).toEqual([2, 1]);
+  });
+
+  it.each([
+    { name: "emoji with a trailing joiner", unit: "\u{1F469}\u200D", expected: [2, 1] },
+    {
+      name: "joined emoji with skin tone",
+      unit: "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}",
+      expected: [1, 0],
+    },
+    { name: "joiners", unit: "\u200D", expected: [1, 1] },
+    { name: "variation selectors", unit: "\uFE0F", expected: [1, 1] },
+    { name: "carriage returns", unit: "\r", expected: [1, 1] },
+    { name: "alternating letters and carriage returns", unit: "a\r", expected: [size, size / 2] },
+    { name: "plain letters", unit: "a", expected: [1, 0] },
+  ])("counts parts and named runs for $name", ({ unit, expected }) => {
+    expect(count(fill(unit))).toEqual(expected);
+  });
 });
