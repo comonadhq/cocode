@@ -5870,6 +5870,10 @@
     {
       "path": "packages/client-runtime/src/state/threadSearch.ts",
       "obligation": "SYNC-FIX-50683"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
+      "obligation": "SYNC-FIX-53889"
     }
   ],
   "domain": {
@@ -6273,7 +6277,8 @@
         "SYNC-FIX-50809",
         "SYNC-FIX-50977",
         "SYNC-FIX-50683",
-        "SYNC-FIX-50683-WEB"
+        "SYNC-FIX-50683-WEB",
+        "SYNC-FIX-53889"
       ]
     }
   },

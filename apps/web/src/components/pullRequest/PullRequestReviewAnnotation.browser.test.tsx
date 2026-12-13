@@ -24,7 +24,7 @@ const thread: PullRequestReviewThread = {
   ],
 };
 
-it("leaves IME keys in a review reply to the composition", async () => {
+it("[control:sync-fix-53889] respects IME composition and keeps indentation when the user submits the reply", async () => {
   const onReply = vi.fn(async () => true);
   await using screen = await render(
     <ReviewThreadCard
@@ -83,7 +83,8 @@ it("leaves IME keys in a review reply to the composition", async () => {
   expect(heard).toEqual([]);
 
   await screen.getByRole("button", { name: "Reply", exact: true }).click();
-  await reply().fill("Draft");
+  const code = "    const name = user.name;\n    return name;";
+  await reply().fill(`\n${code}\n\n`);
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
-  expect(onReply).toHaveBeenCalledExactlyOnceWith("Draft");
+  expect(onReply).toHaveBeenCalledExactlyOnceWith(code);
 });
