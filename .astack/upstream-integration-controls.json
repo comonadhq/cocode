@@ -353,7 +353,8 @@
     "apps/server/src/environment/DirectEndpoints.test.ts",
     "apps/desktop/src/backend/DesktopServerExposure.test.ts",
     "apps/server/src/startupAccess.test.ts",
-    "packages/provider-opencode/src/server/usage.test.ts"
+    "packages/provider-opencode/src/server/usage.test.ts",
+    "apps/server/src/vcs/GitVcsDriver.test.ts"
   ],
   "links": [
     {
@@ -2075,6 +2076,14 @@
     {
       "criterion": "SYNC-FIX-50667",
       "controls": ["sync-fix-50667"]
+    },
+    {
+      "criterion": "SYNC-FIX-50743",
+      "controls": [
+        "int-checkpoint-blob-evidence",
+        "sync-fix-50743",
+        "int-uncaptured-submodule-preserved"
+      ]
     }
   ]
 }

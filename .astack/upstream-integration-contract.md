@@ -625,3 +625,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53097] Distinguish thinking levels from a different model.
 
 [criterion:SYNC-FIX-50667] Retain parsed usage rows across WAL checkpoints.
+
+[criterion:SYNC-FIX-50743] Restore files after case-only renames on insensitive volumes.

@@ -5618,6 +5618,10 @@
     {
       "path": "packages/provider-opencode/src/server/usage.ts",
       "obligation": "SYNC-FIX-50667"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.ts",
+      "obligation": "SYNC-FIX-50743"
     }
   ],
   "domain": {
@@ -5976,7 +5980,8 @@
         "SYNC-THREAD-TITLE",
         "SYNC-FIX-51320",
         "SYNC-FIX-53097",
-        "SYNC-FIX-50667"
+        "SYNC-FIX-50667",
+        "SYNC-FIX-50743"
       ]
     }
   },
