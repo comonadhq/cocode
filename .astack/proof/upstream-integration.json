@@ -8298,6 +8298,14 @@
     {
       "path": "apps/web/src/components/RightPanelTabs.browser.test.tsx",
       "obligation": "SYNC-FIX-49834"
+    },
+    {
+      "path": "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx",
+      "obligation": "SYNC-FIX-52021"
+    },
+    {
+      "path": "apps/web/src/hooks/useRightPanelSheetLayout.ts",
+      "obligation": "SYNC-FIX-52021"
     }
   ],
   "domain": {
@@ -9186,7 +9194,8 @@
         "SYNC-FIX-53506",
         "SYNC-FIX-53799",
         "SYNC-FIX-51212-WIRE",
-        "SYNC-FIX-49834"
+        "SYNC-FIX-49834",
+        "SYNC-FIX-52021"
       ]
     }
   },

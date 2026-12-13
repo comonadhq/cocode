@@ -624,7 +624,8 @@
     "apps/web/src/components/chat/tablePng.browser.test.ts",
     "apps/web/src/components/files/office/slide-text.test.ts",
     "apps/server/integration/wireTransferBenchmark.integration.test.ts",
-    "apps/web/src/components/RightPanelTabs.browser.test.tsx"
+    "apps/web/src/components/RightPanelTabs.browser.test.tsx",
+    "apps/web/src/hooks/useRightPanelSheetLayout.browser.test.tsx"
   ],
   "links": [
     {
@@ -4660,6 +4661,10 @@
         "sync-fix-49834-move",
         "sync-fix-49834-menu"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52021",
+      "controls": ["sync-fix-52021"]
     }
   ]
 }
