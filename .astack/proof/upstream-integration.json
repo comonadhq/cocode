@@ -7306,6 +7306,14 @@
     {
       "path": "apps/web/src/components/settings/StorageSettings.tsx",
       "obligation": "SYNC-FIX-52795"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-attachment-actions.test.ts",
+      "obligation": "SYNC-FIX-53533"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
+      "obligation": "SYNC-FIX-53533"
     }
   ],
   "domain": {
@@ -8052,7 +8060,8 @@
         "SYNC-FIX-52775",
         "SYNC-FIX-52795",
         "SYNC-FIX-53107",
-        "SYNC-FIX-53405"
+        "SYNC-FIX-53405",
+        "SYNC-FIX-53533"
       ]
     }
   },

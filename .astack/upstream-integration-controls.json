@@ -545,7 +545,9 @@
     "packages/client-runtime/src/composerThreadItems.test.ts",
     "apps/web/src/components/composerAttachmentInsertion.test.ts",
     "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx",
-    "apps/web/src/components/settings/StorageSettings.browser.test.tsx"
+    "apps/web/src/components/settings/StorageSettings.browser.test.tsx",
+    "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
+    "apps/mobile/src/state/use-composer-attachment-actions.test.ts"
   ],
   "links": [
     {
@@ -3939,6 +3941,10 @@
     {
       "criterion": "SYNC-FIX-53405",
       "controls": ["sync-fix-53405"]
+    },
+    {
+      "criterion": "SYNC-FIX-53533",
+      "controls": ["sync-fix-53533", "sync-fix-53533-mobile"]
     }
   ]
 }

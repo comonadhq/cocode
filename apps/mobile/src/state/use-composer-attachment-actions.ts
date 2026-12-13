@@ -127,8 +127,10 @@ export function useComposerAttachmentActions(props: {
     if (maxBytes === undefined) return;
     const names = reservedNames.current.get(key) ?? new Set<string>();
     reservedNames.current.set(key, names);
-    for (const attachment of getComposerDraftSnapshot(key).attachments) names.add(attachment.name);
-    const name = nextPastedTextFileName([...names]);
+    const name = nextPastedTextFileName([
+      ...names,
+      ...getComposerDraftSnapshot(key).attachments.map((attachment) => attachment.name),
+    ]);
     names.add(name);
     await withDraftOperation(key, async (signal) => {
       try {
@@ -149,6 +151,9 @@ export function useComposerAttachmentActions(props: {
           error instanceof Error ? error.message : "Try again.",
         );
       }
+    }).finally(() => {
+      names.delete(name);
+      if (names.size === 0) reservedNames.current.delete(key);
     });
   };
   return { onPickDraftMedia, onPickDraftFiles, onNativePasteImages, onNativePasteText };

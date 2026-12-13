@@ -10,6 +10,7 @@ import {
 } from "@cocode/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@cocode/client-runtime/state/thread-requests";
+import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@cocode/client-runtime/text-paste";
 import { expect, it, vi } from "vite-plus/test";
 import { AsyncResult } from "effect/reactivity";
 
@@ -145,7 +146,7 @@ it.each(["available", "full", "duplicate"] as const)(
             isLiteralPendingAnswer: true,
             projectSelectionRequired: false,
             questionAttachmentTarget: question,
-            attachmentTargetKey: question,
+            attachmentDraftTarget: question,
             fileStagingLimit: null,
             promptRef: { current: "" },
             composerImagesRef: { current: [] },
@@ -240,7 +241,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
-    attachmentTargetKey: target,
+    attachmentDraftTarget: target,
     fileStagingLimit: null,
     promptRef: { current: "" },
     composerImagesRef,
@@ -324,7 +325,7 @@ it.each(["thread", "session"] as const)(
       isLiteralPendingAnswer: false,
       projectSelectionRequired: false,
       questionAttachmentTarget: null,
-      attachmentTargetKey: targetKey,
+      attachmentDraftTarget: target,
       fileStagingLimit: null,
       promptRef: { current: "half-written prompt" },
       composerImagesRef: { current: [] },
@@ -373,6 +374,70 @@ it.each(["thread", "session"] as const)(
   },
 );
 
+it("[control:sync-fix-53533] names folded pastes from the draft's current files", async () => {
+  const target = DraftId.make("intake-folded-paste-names");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  let rejectNext = false;
+  const added: string[] = [];
+  const input = {
+    activeThreadId: ThreadId.make("thread"),
+    activePendingProgress: null,
+    activePendingIsResponding: false,
+    pendingUserInputs: [],
+    supportsQuestionAttachments: false,
+    isLiteralPendingAnswer: false,
+    projectSelectionRequired: false,
+    questionAttachmentTarget: null,
+    attachmentDraftTarget: target,
+    fileStagingLimit: 1024 * 1024,
+    promptRef: { current: "" },
+    composerImagesRef: { current: [] },
+    composerFilesRef: { current: [] },
+    composerEditorRef: { current: null },
+    isRevertingCheckpointRef: { current: false },
+    setThreadError: () => {},
+    countReservedAttachments: () => 0,
+    addComposerImage: (image) => [image.id],
+    addComposerImagesToDraft: () => [],
+    addComposerFilesToDraft: (files) => {
+      added.push(...files.map((file) => file.name));
+      if (rejectNext) return [];
+      return store.addFiles(target, files);
+    },
+    removeComposerImageFromDraft: () => {},
+    insertAttachmentReferences: () => false,
+  } satisfies IntakeInput;
+  let intake: Intake | undefined;
+  await using _screen = await render(
+    <Harness
+      input={input}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+  const largeText = "x".repeat(PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES);
+  const fold = () => act(async () => void requirePresent(intake).foldPastedText(largeText, false));
+
+  await act(async () => {
+    requirePresent(intake).foldPastedText(largeText, false);
+    requirePresent(intake).foldPastedText(largeText, false);
+  });
+  await fold();
+  expect(added).toEqual(["pasted-text.txt", "pasted-text-2.txt", "pasted-text-3.txt"]);
+
+  store.clearComposerContent(target);
+  added.length = 0;
+  rejectNext = true;
+  await fold();
+  rejectNext = false;
+  await fold();
+  store.clearComposerContent(target);
+  await fold();
+  expect(added).toEqual(["pasted-text.txt", "pasted-text.txt", "pasted-text.txt"]);
+});
+
 function oversizedFile(name: string, sizeBytes: number, type = "application/x-7z-compressed") {
   const file = new File(["x"], name, { type });
   Object.defineProperty(file, "size", { value: sizeBytes });
@@ -410,7 +475,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
-    attachmentTargetKey: target,
+    attachmentDraftTarget: target,
     fileStagingLimit: limit,
     promptRef: { current: "" },
     composerImagesRef: { current: [] },

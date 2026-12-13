@@ -1401,3 +1401,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53107] Return focus to the project action opener.
 
 [criterion:SYNC-FIX-53405] Keep long tilde runs literal in the composer.
+
+[criterion:SYNC-FIX-53533] Reuse folded paste names after the draft releases them.

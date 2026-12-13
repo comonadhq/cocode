@@ -1,6 +1,7 @@
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, ThreadId } from "@cocode/contracts";
 import { renderToString } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
+import { DraftId } from "../../composerDraftStore";
 import { MAX_COMPRESSIBLE_SOURCE_BYTES } from "../../lib/imageCompression";
 import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
 
@@ -25,7 +26,7 @@ function intakeWithOneSlot(
         isLiteralPendingAnswer: false,
         projectSelectionRequired: false,
         questionAttachmentTarget: null,
-        attachmentTargetKey: "direct-upload",
+        attachmentDraftTarget: DraftId.make("direct-upload"),
         fileStagingLimit,
         promptRef: { current: "" },
         composerImagesRef: { current: [] },
