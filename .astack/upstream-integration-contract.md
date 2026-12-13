@@ -1437,3 +1437,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53025] Exclude discarded legacy input from the recovery budget.
 
 [criterion:SYNC-FIX-51205] Keep the provider session alive during baseline capture.
+
+[criterion:SYNC-FIX-50780] Preserve the selected message while checkpoint capture defers its start.
