@@ -1727,3 +1727,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52182] Keep a new worktree base across a change of machine.
 
 [criterion:SYNC-FIX-49824] Open the goal objective and usage from an active thread.
+
+[criterion:SYNC-FIX-50146] Show the Windows folder name on composer chips.

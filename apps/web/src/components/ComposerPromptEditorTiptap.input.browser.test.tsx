@@ -792,3 +792,12 @@ it.each([true, false])(
     await vi.waitFor(() => expect(editor.getText()).toBe("DrXaft"));
   },
 );
+
+it("[control:sync-fix-50146] shows the folder name and retains the original Windows mention path", async () => {
+  const path = "C:\\work\\Cafe\u0301";
+  const value = `Inspect @${path} please`;
+  await using screen = await mountEditor(value);
+  const chip = screen.getByRole("button", { name: `Preview ${path}` });
+  await vi.waitFor(() => expect(chip.element().textContent).toBe("Café"));
+  expect(serializeEditorDoc(screen.editor.state.doc).value).toBe(value);
+});
