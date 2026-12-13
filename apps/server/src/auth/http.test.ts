@@ -22,6 +22,7 @@ import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApi from "effect/http-api/HttpApi";
+import * as Logger from "effect/Logger";
 import * as Tracer from "effect/Tracer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -725,4 +726,29 @@ it.effect("[control:sync-fix-52157] records the session endpoint on the request 
         ?.attributes.get("environment.endpoint"),
     ).toBe("session");
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "[control:sync-fix-52178] logs request failures and leaves client disconnects quiet",
+  () =>
+    Effect.gen(function* () {
+      const messages: unknown[] = [];
+      const check = (exit: Effect.Effect<never, string>) =>
+        AuthHttp.annotateEnvironmentRequest("session").pipe(
+          Effect.andThen(exit),
+          Effect.scoped,
+          Effect.exit,
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(new Request("http://127.0.0.1/api/auth/session")),
+          ),
+          Effect.provide(Logger.layer([Logger.make(({ message }) => messages.push(message))])),
+        );
+      yield* check(Effect.interrupt);
+      expect(messages).toEqual([]);
+      yield* check(Effect.fail("failed"));
+      expect(messages).toEqual([
+        ["environment api request failed", expect.objectContaining({ endpoint: "session" })],
+      ]);
+    }),
 );

@@ -4883,6 +4883,10 @@
         "s2-auth-self-revoke-and-current",
         "sync-fix-52157"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52178",
+      "controls": ["sync-fix-52178"]
     }
   ]
 }

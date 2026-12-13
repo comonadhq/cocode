@@ -26,6 +26,7 @@ import {
 import type { AuthEnvironmentScope, DpopFailureReason } from "@cocode/contracts";
 import { parseOAuthScope } from "@cocode/shared/oauthScope";
 import { causeErrorTag } from "@cocode/shared/observability";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -82,7 +83,7 @@ export const annotateEnvironmentRequest =
     const traceId = yield* currentEnvironmentTraceId;
 
     yield* Effect.addFinalizer((exit) =>
-      exit._tag === "Failure"
+      exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)
         ? Effect.logWarning("environment api request failed", {
             endpoint,
             traceId,
