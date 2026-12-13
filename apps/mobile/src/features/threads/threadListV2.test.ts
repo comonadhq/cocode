@@ -37,7 +37,7 @@ import {
   ThreadId,
 } from "@cocode/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
@@ -1050,6 +1050,31 @@ describe("pending mobile thread moves", () => {
     expect(layout(saved, null)).toEqual(["A", "C", "B"]);
     const later = { ...member("D", 4), createdAt: "2026-06-02T01:00:00.000Z" };
     expect(layout([...saved, later], null)).toEqual(["A", "C", "B", "D"]);
+  });
+
+  it("[control:sync-fix-54093] keeps a newer thread above a thread moved to the top of Active", () => {
+    const modelSelection = makeRawThreadShell({}).modelSelection;
+    const thread = (id: string, createdAt: string) =>
+      makeThread({ id: ThreadId.make(id), title: id, modelSelection, createdAt });
+    const rows = [thread("A", "2026-06-01T09:00:00.000Z"), thread("B", "2026-06-01T10:00:00.000Z")];
+    const ordered = getThreadListV2OrderedSection({ threads: rows, section: "active", now: NOW });
+    const movedAt = "2026-06-01T11:00:00.000Z";
+    using _clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(movedAt));
+    const assignments = requirePresent(
+      createThreadMovePlanner({
+        ordered,
+        allThreads: rows,
+        section: "active",
+        reorderableEnvironmentIds: new Set([environmentId]),
+      })(`${environmentId}:A`, "up"),
+    );
+    const saved = rows.map((row) => {
+      const moved = assignments.find((a) => a.id === `${row.environmentId}:${row.id}`);
+      return moved ? { ...row, activeOrderKey: moved.orderKey, activeOrderAt: movedAt } : row;
+    });
+    expect(layout(saved, null)).toEqual(["A", "B"]);
+    const later = thread("C", "2026-06-01T11:05:00.000Z");
+    expect(layout([...saved, later], null)).toEqual(["C", "A", "B"]);
   });
 });
 

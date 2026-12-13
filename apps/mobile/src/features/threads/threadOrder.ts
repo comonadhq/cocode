@@ -1,5 +1,9 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import { activeSortKeys, planPinnedReorder } from "@cocode/client-runtime/state/thread-sort";
+import {
+  activeOrderKeyAt,
+  activeSortKeys,
+  planPinnedReorder,
+} from "@cocode/client-runtime/state/thread-sort";
 import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import { effectiveSnoozed } from "@cocode/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@cocode/contracts";
@@ -165,7 +169,12 @@ export function createThreadMovePlanner(input: {
     if (step === null) return null;
     const nextIds = threadOrderAfterMove(orderedIds, step.movedId, step.destination);
     if (nextIds === null) return null;
-    const assignments = planPinnedReorder({ orderedIds: nextIds, keysById, movedId: step.movedId });
+    const assignments = planPinnedReorder({
+      orderedIds: nextIds,
+      keysById,
+      movedId: step.movedId,
+      topKey: input.section === "active" ? activeOrderKeyAt(Date.now()) : null,
+    });
     return assignments === null ||
       assignments.length === 0 ||
       assignments.some((assignment) => !writableIds.has(assignment.id))
