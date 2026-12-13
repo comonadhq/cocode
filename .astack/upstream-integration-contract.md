@@ -1467,3 +1467,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49809] Open linked requests from the mobile Git menu.
 
 [criterion:SYNC-FIX-50688-SCROLL] Restore pull request folds and scroll after switching threads.
+
+[criterion:SYNC-FIX-50400] Bound style summaries and values in preview annotations.

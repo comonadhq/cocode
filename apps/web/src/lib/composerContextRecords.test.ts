@@ -207,6 +207,22 @@ describe("composerContextRecords", () => {
     expect(restored.elements[0]?.id).toBe("el_1");
   });
 
+  it("[control:sync-fix-50400] preserves an annotation with long style values during encoding", () => {
+    const previousValue = "8px ".repeat(2_100);
+    const value = `${"x".repeat(7_998)}😀tail`;
+    const record = previewAnnotationContextRecord({
+      ...annotation,
+      styleChanges: annotation.styleChanges.map((change) => ({ ...change, previousValue, value })),
+    });
+
+    expect(record.styleChanges).toEqual([`font-size: ${previousValue.slice(0, 2_036)}…`]);
+    expect(record.styleChangeDetails?.[0]).toMatchObject({
+      previousValue: `${previousValue.slice(0, 7_999)}…`,
+      value: `${value.slice(0, 7_998)}…`,
+    });
+    expect(decodeMessageContext({ version: 1, records: [record] }).records).toEqual([record]);
+  });
+
   it("clamps oversized review and terminal selections so the records still encode", () => {
     const filePath = "x".repeat(2_045) + ".ts";
     const sectionId = `pull-request-guide:${filePath}`;

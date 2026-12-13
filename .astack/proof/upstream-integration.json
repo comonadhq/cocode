@@ -7570,6 +7570,10 @@
     {
       "path": "apps/web/src/components/diffs/useCodeViewScrollRestore.ts",
       "obligation": "SYNC-FIX-50688-SCROLL"
+    },
+    {
+      "path": "apps/web/src/lib/elementContext.ts",
+      "obligation": "SYNC-FIX-50400"
     }
   ],
   "domain": {
@@ -8349,7 +8353,8 @@
         "SYNC-FIX-51899",
         "SYNC-FIX-50527",
         "SYNC-FIX-49809",
-        "SYNC-FIX-50688-SCROLL"
+        "SYNC-FIX-50688-SCROLL",
+        "SYNC-FIX-50400"
       ]
     }
   },
