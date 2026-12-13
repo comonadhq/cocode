@@ -8918,6 +8918,14 @@
     {
       "path": "apps/server/src/project/AgentSessionImporter.ts",
       "obligation": "SYNC-FIX-52873"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspacePaths.test.ts",
+      "obligation": "SYNC-FIX-53113"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspacePaths.ts",
+      "obligation": "SYNC-FIX-53113"
     }
   ],
   "domain": {
@@ -9906,7 +9914,8 @@
         "SYNC-FIX-52631",
         "SYNC-FIX-52729",
         "SYNC-FIX-52808",
-        "SYNC-FIX-52873"
+        "SYNC-FIX-52873",
+        "SYNC-FIX-53113"
       ]
     }
   },

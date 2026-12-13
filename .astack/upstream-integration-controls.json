@@ -691,7 +691,8 @@
     "packages/shared/src/mcpResponsePayloads.test.ts",
     "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
     "packages/contracts/src/project.test.ts",
-    "apps/server/src/project/AgentSessionImporter.test.ts"
+    "apps/server/src/project/AgentSessionImporter.test.ts",
+    "apps/server/src/workspace/WorkspacePaths.test.ts"
   ],
   "links": [
     {
@@ -5201,6 +5202,10 @@
         "int-transcript-budget",
         "policy-ceiling-import"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53113",
+      "controls": ["sync-fix-53113-contract", "sync-fix-53113"]
     }
   ]
 }

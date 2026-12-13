@@ -1885,3 +1885,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52808] Preserve spaces in project icon paths.
 
 [criterion:SYNC-FIX-52873] Recognize continued imports after local runs.
+
+[criterion:SYNC-FIX-53113] Preserve spaces in directory listings.

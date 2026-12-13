@@ -282,7 +282,7 @@ const normalizeWorkspaceRootForProjectCommand = Effect.fn(
       return yield* workspacePaths.normalizeWorkspaceRoot(path.resolve(workspaceRoot.trimEnd()));
     }
   }
-  return yield* workspacePaths.normalizeWorkspaceRoot(workspaceRoot);
+  return yield* workspacePaths.normalizeWorkspaceRoot(workspaceRoot.trim());
 });
 
 const resolveProjectTitle = Effect.fn("resolveProjectTitle")(function* (
