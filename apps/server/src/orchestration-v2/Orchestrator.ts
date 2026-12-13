@@ -203,6 +203,7 @@ import {
   applyToProjection,
   emptyProjection,
   isSnoozed,
+  threadDeletionFilter,
   threadShellFromProjection,
   ProjectionStoreV2,
   type ProjectionRecordField,
@@ -17580,7 +17581,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 "providerSessions",
                 "turnItems",
               ],
-              { turnItemTypes: ["user_input_request"] },
+              threadDeletionFilter,
             )
             .pipe(
               Effect.mapError(

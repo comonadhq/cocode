@@ -483,11 +483,18 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
   "firstUserMessageItemForMessageId",
 ] as const satisfies ReadonlyArray<keyof ProjectionRecordFilter>;
 
+export const threadDeletionFilter = {
+  deletionWorkOnly: true,
+  runtimeRequestStatuses: ["pending"],
+  turnItemTypes: ["user_input_request"],
+} satisfies ProjectionRecordFilter;
+
 export interface ProjectionRecordFilter {
   readonly providerThreadIds?: ReadonlyArray<ProviderThreadId>;
   readonly providerThreadsWithPendingBackgroundTasksOnly?: true;
   readonly providerTurnIds?: ReadonlyArray<ProviderTurnId>;
   readonly providerTurnAttemptIds?: ReadonlyArray<RunAttemptId>;
+  readonly deletionWorkOnly?: true;
   readonly attemptIds?: ReadonlyArray<RunAttemptId>;
   readonly checkpointIds?: ReadonlyArray<CheckpointId>;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
@@ -4010,6 +4017,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const turnItemPredicates = (threadId: ThreadId, filter: ProjectionRecordFilter | undefined) =>
       sql`
+        ${
+          filter?.deletionWorkOnly === true
+            ? sql`AND json_extract(payload_json, '$.requestId') IN (
+          SELECT runtime_request_id FROM orchestration_v2_projection_runtime_requests
+          WHERE thread_id = ${threadId} AND status = 'pending'
+        )`
+            : sql``
+        }
         ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
         ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
         ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
@@ -4182,6 +4197,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         if (!threadRow) {
           return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
+        const activeRunIds = sql`SELECT run_id FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${threadId} AND status IN ('queued','preparing','starting','running','waiting')`;
         const recentRuns =
           window === undefined && filter?.sinceLastCompaction !== undefined
             ? yield* runIdsSinceLastCompaction(threadId, filter.sinceLastCompaction)
@@ -4532,6 +4549,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json
             FROM orchestration_v2_projection_run_attempts
             WHERE ${threadColumn(filter?.attemptIds)} = ${threadId}
+              ${filter?.deletionWorkOnly === true ? sql`AND run_id IN (${activeRunIds}) AND status IN ('pending','running')` : sql``}
               ${filter?.attemptIds === undefined ? sql`` : sql`AND attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.attemptIds)}))`}
               ${inRecentRuns("run_id")}
             ORDER BY run_id ASC, attempt_ordinal ASC
@@ -4551,8 +4569,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json
             FROM orchestration_v2_projection_nodes AS node
             WHERE ${
-              filter?.omitSettledLeafNodes === true
+              filter?.deletionWorkOnly === true
                 ? sql`node.rowid IN (
+                SELECT rowid FROM orchestration_v2_projection_nodes
+                WHERE thread_id = ${threadId} AND run_id IN (${activeRunIds})
+                UNION ALL
+                SELECT rowid FROM orchestration_v2_projection_nodes
+                WHERE thread_id = ${threadId} AND node_id IN (
+                  SELECT node_id FROM orchestration_v2_projection_runtime_requests
+                  WHERE thread_id = ${threadId} AND status = 'pending'
+                )
+              ) AND node.status IN ('pending', 'running', 'waiting')`
+                : filter?.omitSettledLeafNodes === true
+                  ? sql`node.rowid IN (
                     SELECT rowid FROM orchestration_v2_projection_nodes
                       ${recentRunIndex("nodes_thread_run_idx")}
                     WHERE thread_id = ${threadId}
@@ -4583,7 +4612,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND kind IN ('tool_call', 'assistant_message', 'reasoning')
                       AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   )`
-                : sql`${threadColumn(filter?.nodeIds, "node.thread_id")} = ${threadId}
+                  : sql`${threadColumn(filter?.nodeIds, "node.thread_id")} = ${threadId}
                     ${inRecentRuns("node.run_id")}`
             }
               ${filter?.nodeIds === undefined ? sql`` : sql`AND node.node_id IN (SELECT value FROM json_each(${encodeIdList(filter.nodeIds)}))`}

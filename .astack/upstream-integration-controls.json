@@ -4562,6 +4562,10 @@
         "sync-fix-52990-host",
         "sync-fix-52990-mobile"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51612",
+      "controls": ["sync-fix-51612"]
     }
   ]
 }

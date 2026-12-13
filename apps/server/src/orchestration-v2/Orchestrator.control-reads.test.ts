@@ -3234,3 +3234,43 @@ it.effect(
       assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect(
+  "[control:sync-fix-51612] deletes a thread without finished history and cancels its pending questionnaire",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, requestId, pendingRequest, now } =
+        yield* prepareLiveQuestion();
+      const sql = yield* SqlClient.SqlClient;
+      yield* projections.apply({
+        id: EventId.make("event:pending-questionnaire"),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...pendingRequest, origin: "mcp_tool_call" },
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
+      (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+        provider_thread_id, status, payload_json)
+      VALUES ('obsolete-attempt', ${threadId}, 'old-run', 1, 'old-node', 'codex',
+        'old-provider-thread', 'completed', '{"obsolete":true}')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_nodes
+      (node_id, thread_id, run_id, root_node_id, kind, status, payload_json)
+      VALUES ('obsolete-tool-call', ${threadId}, 'old-run', 'old-node', 'tool_call', 'completed',
+        '{"obsolete":true}')`;
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete-long-history"),
+        threadId,
+      });
+      assert.isNotNull((yield* projections.getThread(threadId)).deletedAt);
+      const { request, node, item } = yield* projections.getRuntimeResponseContext(
+        threadId,
+        requestId,
+      );
+      assert.deepEqual(
+        [request?.status, node?.status, item?.status],
+        ["cancelled", "cancelled", "cancelled"],
+      );
+    }).pipe(Effect.provide(layerTest)),
+);

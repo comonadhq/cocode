@@ -1645,3 +1645,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54145] Preserve native Antigravity commands that share names with skills.
 
 [criterion:SYNC-FIX-52990] Send signed phone samples to compatible hosts without widening them.
+
+[criterion:SYNC-FIX-51612] Keep completed history out of thread deletion.
