@@ -22,6 +22,18 @@ const html = (source: string) => renderMarkdown(source);
 
 const punctuatedHeadings = ["Step 1: Install", "Done:", "apps/web", "Fix (web)", "What's next?"];
 
+const checkPrefixes = (text: string) => {
+  for (let end = 0; end <= text.length; end++) {
+    const source = text.slice(0, end);
+    const blocks = splitMarkdownBlocks(source) ?? [source];
+    expect(blocks.join("")).toBe(source);
+    expect(blocks.map(html).join("")).toBe(html(source));
+    expect(blocks.map((block) => renderMarkdown(block, true)).join("")).toBe(
+      renderMarkdown(source, true),
+    );
+  }
+};
+
 describe("splitMarkdownBlocks", () => {
   it.each([
     "# Title\n\nFirst paragraph with `code` and **bold**.\n\nSecond [link](https://example.com).",
@@ -52,17 +64,7 @@ describe("splitMarkdownBlocks", () => {
     "intro\n\n★ Insight ─────\nfirst\n\n```\n─────\n```\n\n- point\n─────\n\nafter\n\n`★ Insight ─────`\nsecond\n`─────`\n\nend",
   ])(
     "[control:int-streamed-heading-anchors] renders each block as the whole text renders it, at every streamed prefix: %j",
-    (text) => {
-      for (let end = 0; end <= text.length; end++) {
-        const source = text.slice(0, end);
-        const blocks = splitMarkdownBlocks(source) ?? [source];
-        expect(blocks.join("")).toBe(source);
-        expect(blocks.map(html).join("")).toBe(html(source));
-        expect(blocks.map((block) => renderMarkdown(block, true)).join("")).toBe(
-          renderMarkdown(source, true),
-        );
-      }
-    },
+    checkPrefixes,
   );
 
   it.each(punctuatedHeadings)("keeps splitting headings with prose punctuation: %s", (heading) => {
@@ -90,5 +92,14 @@ describe("splitMarkdownBlocks", () => {
     "a\r\n\r\nb",
   ])("keeps text with document-wide syntax whole: %j", (text) => {
     expect(splitMarkdownBlocks(text)).toBeNull();
+  });
+  it("[control:sync-fix-51675] keeps a mid-line HTML block together past blank lines while text streams", () => {
+    for (const text of [
+      "Note: <details><summary>More</summary>\n\nBody</details>",
+      "See <DIV\nclass=x>\n\ninside",
+      "Hi <center>x\n\nb</center> c",
+    ])
+      checkPrefixes(text);
+    expect(splitMarkdownBlocks("Use `<details>`\n\nb")).toEqual(["Use `<details>`\n\n", "b"]);
   });
 });

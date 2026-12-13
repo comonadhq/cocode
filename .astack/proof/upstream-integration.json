@@ -6582,6 +6582,14 @@
     {
       "path": "apps/web/src/components/CustomSnoozeForm.tsx",
       "obligation": "SYNC-FIX-49476"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
+      "obligation": "SYNC-FIX-51675"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownStreamBlocks.ts",
+      "obligation": "SYNC-FIX-51675"
     }
   ],
   "domain": {
@@ -7168,7 +7176,8 @@
         "SYNC-FIX-53840",
         "SYNC-FIX-48575",
         "SYNC-FIX-49476",
-        "SYNC-FIX-52901"
+        "SYNC-FIX-52901",
+        "SYNC-FIX-51675"
       ]
     }
   },
