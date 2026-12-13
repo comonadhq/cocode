@@ -8710,6 +8710,14 @@
     {
       "path": "apps/web/src/components/CustomSnoozeForm.browser.test.tsx",
       "obligation": "SYNC-FIX-52872"
+    },
+    {
+      "path": "apps/web/src/threadNotifications.test.ts",
+      "obligation": "SYNC-FIX-51962"
+    },
+    {
+      "path": "apps/web/src/threadNotifications.ts",
+      "obligation": "SYNC-FIX-51962"
     }
   ],
   "domain": {
@@ -9659,7 +9667,8 @@
         "SYNC-FIX-52919",
         "SYNC-FIX-52921",
         "SYNC-FIX-52335",
-        "SYNC-FIX-52872"
+        "SYNC-FIX-52872",
+        "SYNC-FIX-51962"
       ]
     }
   },

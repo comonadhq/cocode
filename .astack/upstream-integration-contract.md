@@ -1807,3 +1807,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52335] Keep snooze drafts on unchanged rows.
 
 [criterion:SYNC-FIX-52872] Reject invalid snooze durations on submit.
+
+[criterion:SYNC-FIX-51962] Allow notification settings without Web Audio.
