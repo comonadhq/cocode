@@ -8322,6 +8322,10 @@
     {
       "path": "apps/web/src/browser/hostedBrowserWebviewStyle.ts",
       "obligation": "SYNC-FIX-53270"
+    },
+    {
+      "path": "apps/web/src/components/media/MediaActions.test.tsx",
+      "obligation": "SYNC-FIX-50492"
     }
   ],
   "domain": {
@@ -9213,7 +9217,8 @@
         "SYNC-FIX-49834",
         "SYNC-FIX-52021",
         "SYNC-FIX-53191",
-        "SYNC-FIX-53270"
+        "SYNC-FIX-53270",
+        "SYNC-FIX-50492"
       ]
     }
   },

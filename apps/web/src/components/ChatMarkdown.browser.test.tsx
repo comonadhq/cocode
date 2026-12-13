@@ -190,7 +190,7 @@ function buttonsLabelled(container: HTMLElement, label: string) {
 
 const USER_MESSAGE = { userMessage: true };
 
-it("loads a host image through the page's own route when there is no environment", async () => {
+it("[control:sync-fix-50492-drag] loads a host image through the page's own route when there is no environment", async () => {
   setup();
   const pixel =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -201,6 +201,7 @@ it("loads a host image through the page's own route when there is no environment
     </HostImageUrlContext>,
   );
   await expect.element(screen.getByAltText("Shot")).toHaveAttribute("src", pixel);
+  await expect.element(screen.getByAltText("Shot")).toHaveProperty("draggable", true);
   expect(new Set(hostImageUrl.mock.calls.map(([path]) => path))).toEqual(
     new Set(["/work/my shot.png"]),
   );
