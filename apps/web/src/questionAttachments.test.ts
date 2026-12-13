@@ -23,6 +23,7 @@ import { formatInlineContextReference } from "./lib/composerContextReferences";
 import { threadContextReference } from "./lib/composerContextRecords";
 import {
   questionAttachmentDraftId,
+  reserveQuestionAttachmentDownload,
   setQuestionAttachmentsAside,
   restoreQuestionAttachments,
   changeQuestionAttachmentPreparation,
@@ -79,6 +80,26 @@ it("keeps question files separate from the normal draft and other questions", ()
   expect(release).toHaveBeenCalledWith([image]);
   expect(revoke).toHaveBeenCalledWith(image.previewUrl);
   revoke.mockRestore();
+});
+
+it("[control:sync-fix-49906] keeps a download set aside by an option out of the replacement answer", async () => {
+  const key = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
+  const thread = { environmentId, threadId };
+  const stale = reserveQuestionAttachmentDownload(key);
+  const replacement = Promise.withResolvers<ReturnType<typeof reserveQuestionAttachmentDownload>>();
+  stale.signal.addEventListener(
+    "abort",
+    () => replacement.resolve(reserveQuestionAttachmentDownload(key)),
+    { once: true },
+  );
+  expect(setQuestionAttachmentsAside(key, thread, thread)).toEqual([]);
+  expect(stale.signal.aborted).toBe(true);
+  const current = await replacement.promise;
+  stale.release();
+  expect(useQuestionAttachmentPreparation.getState().counts[key]).toBe(1);
+  expect(current.signal.aborted).toBe(false);
+  current.release();
+  expect(useQuestionAttachmentPreparation.getState().counts[key] ?? 0).toBe(0);
 });
 
 it("clears attachment drafts for requests the thread resolved, wherever they were answered", () => {

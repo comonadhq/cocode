@@ -131,13 +131,13 @@ export function reserveQuestionAttachmentDownload(key: DraftId) {
 function clearQuestionAttachmentPreparation(key: DraftId): void {
   const downloads = questionDownloads.get(key);
   questionDownloads.delete(key);
-  for (const download of downloads ?? []) download.abort();
   useQuestionAttachmentPreparation.setState((state) => {
     if (!(key in state.counts)) return state;
     const next = { ...state.counts };
     delete next[key];
     return { counts: next };
   });
+  for (const download of downloads ?? []) download.abort();
 }
 
 function countDraftAttachments(target: ComposerThreadTarget): number {
