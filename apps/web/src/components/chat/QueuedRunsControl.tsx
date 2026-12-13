@@ -127,13 +127,12 @@ export function QueuedRunsControl({
     queuedImageAttachmentResources,
   );
   const activeRun = workflow?.activeRun ?? null;
-  // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
-  const canSendRun = (freshContext: boolean, stopBlocksPromotion = false) =>
+  const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion: boolean) =>
     !props.workspaceMissing &&
     (workflow?.canSendNow === true ||
       (workflow?.canPromoteToSteer === true &&
         !stopBlocksPromotion &&
-        (!freshContext || workflow.promoteSkipsCompaction === true)));
+        (!startsOwnTurn || workflow.promoteSkipsCompaction === true)));
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -144,26 +143,28 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
-      key: run.id,
-      message,
-      runId: run.id,
-      messageId: run.userMessageId,
-      freshContext: run.freshContext === true,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+    ...queued.map((entry, serverIndex) => ({
+      key: entry.run.id,
+      message: entry.message,
+      runId: entry.run.id,
+      messageId: entry.run.userMessageId,
+      startsOwnTurn: entry.startsOwnTurn,
+      stopBlocksPromotion: entry.stopBlocksPromotion,
       serverIndex,
-      text,
+      text: entry.text,
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
-      attachments,
-      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-        const previewUrl = queuedImageUrlById.get(attachment.id);
-        return {
-          ...attachment,
-          type: "image",
-          ...(previewUrl ? { previewUrl } : {}),
-        };
-      }),
+      editable: entry.context?.guest === undefined,
+      attachments: entry.attachments,
+      thumbnails: entry.attachments
+        .filter(isImageAttachment)
+        .map<ChatImageAttachment>((attachment) => {
+          const previewUrl = queuedImageUrlById.get(attachment.id);
+          return {
+            ...attachment,
+            type: "image",
+            ...(previewUrl ? { previewUrl } : {}),
+          };
+        }),
       pending: false,
     })),
     ...optimisticQueued.map((message) => ({
@@ -171,7 +172,7 @@ export function QueuedRunsControl({
       message: undefined,
       runId: null,
       messageId: null,
-      freshContext: false,
+      startsOwnTurn: false,
       stopBlocksPromotion: false,
       serverIndex: null,
       text: message.text,
@@ -183,10 +184,13 @@ export function QueuedRunsControl({
   ];
 
   const sendQueuedMessage = async (queuedRunId: RunId) => {
-    const freshContext = queued.some(
-      ({ run }) => run.id === queuedRunId && run.freshContext === true,
-    );
-    if (!canSendRun(freshContext) || steerInFlightRef.current) return;
+    const entry = queued.find(({ run }) => run.id === queuedRunId);
+    if (
+      !entry ||
+      !canSendRun(entry.startsOwnTurn, entry.stopBlocksPromotion) ||
+      steerInFlightRef.current
+    )
+      return;
     steerInFlightRef.current = true;
     setBusyRunId(queuedRunId);
     const result = workflow?.canSendNow
@@ -218,7 +222,7 @@ export function QueuedRunsControl({
       if (!next) return optimisticQueued.length > 0;
       const isBlocked =
         next.run.id === props.editingRunId ||
-        !canSendRun(next.run.freshContext === true, next.stopBlocksPromotion);
+        !canSendRun(next.startsOwnTurn, next.stopBlocksPromotion);
       if (isBlocked) return true;
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
@@ -353,7 +357,7 @@ export function QueuedRunsControl({
                     ))}
                   </span>
                 ) : null}
-                {canSendRun(item.freshContext, item.stopBlocksPromotion) && !isEditing ? (
+                {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}

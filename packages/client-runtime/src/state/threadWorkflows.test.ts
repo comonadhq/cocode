@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunId, type OrchestrationV2ThreadProjection } from "@cocode/contracts";
+import { MessageId, RunId, type OrchestrationV2ThreadProjection } from "@cocode/contracts";
 
 import {
   canForkProjectedAssistantItem,
@@ -9,6 +9,8 @@ import {
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
+
+import { v2Now, v2Projection } from "./orchestrationV2TestFixtures.ts";
 
 const capabilities = (input?: {
   readonly queued?: boolean;
@@ -210,6 +212,48 @@ describe("thread workflows", () => {
     expect(
       state.queuedRuns.map(({ run, stopBlocksPromotion }) => [run.id, stopBlocksPromotion]),
     ).toEqual([["queued", blocked]]);
+  });
+
+  it("[control:sync-fix-50776] separates queued requests for a fresh session or an output schema", () => {
+    const queued = {
+      threadId: v2Projection.thread.id,
+      providerInstanceId: v2Projection.thread.providerInstanceId,
+      modelSelection: v2Projection.thread.modelSelection,
+      providerThreadId: null,
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "queued" as const,
+      requestedAt: v2Now,
+      startedAt: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    const state = deriveThreadQueueWorkflowState({
+      ...v2Projection,
+      runs: [
+        { ...queued, id: RunId.make("plain"), userMessageId: MessageId.make("a"), ordinal: 1 },
+        {
+          ...queued,
+          id: RunId.make("fresh"),
+          userMessageId: MessageId.make("b"),
+          ordinal: 2,
+          freshContext: true,
+        },
+        {
+          ...queued,
+          id: RunId.make("result"),
+          userMessageId: MessageId.make("c"),
+          ordinal: 3,
+          outputSchema: {},
+        },
+      ],
+    });
+    expect(state.queuedRuns.map(({ run, startsOwnTurn }) => [run.id, startsOwnTurn])).toEqual([
+      ["plain", false],
+      ["fresh", true],
+      ["result", true],
+    ]);
   });
 
   it.each(["completed"])(
