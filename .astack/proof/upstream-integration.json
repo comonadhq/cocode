@@ -8026,6 +8026,10 @@
     {
       "path": "apps/desktop/src/preview/DesktopBrowserHost.ts",
       "obligation": "SYNC-FIX-51570"
+    },
+    {
+      "path": "packages/shared/src/workflowRunLinks.ts",
+      "obligation": "SYNC-FIX-54101"
     }
   ],
   "domain": {
@@ -8878,7 +8882,8 @@
         "SYNC-FIX-50322",
         "SYNC-FIX-52333",
         "SYNC-FIX-53366",
-        "SYNC-FIX-53431"
+        "SYNC-FIX-53431",
+        "SYNC-FIX-54101"
       ]
     }
   },
