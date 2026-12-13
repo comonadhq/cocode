@@ -204,6 +204,27 @@ async function clickButton(label: string) {
 }
 
 describe("citation comment source disappearance", () => {
+  it("[control:sync-fix-52780] detaches a clipped quote and keeps its comment editable", async () => {
+    using source = setup();
+    const { sourceAnchor } = source;
+    const box = sourceAnchor.range.getBoundingClientRect();
+    using bounds = vi
+      .spyOn(sourceAnchor.viewport, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, box.top - 4, 500, 100));
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(sourceAnchor, onSave);
+    await typeComment("Keep typing");
+    expect(mocks.dispose).not.toHaveBeenCalled();
+    bounds.mockReturnValue(new DOMRect(0, box.bottom + 1, 500, 100));
+    await act(() => {
+      sourceAnchor.viewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(mocks.dispose).toHaveBeenCalledOnce();
+    const field = page.getByRole("textbox", { name: "Comment on selected text" });
+    await expect.element(field).toBeVisible();
+    await expect.element(field).toHaveValue("Keep typing");
+    expect(onSave).not.toHaveBeenCalled();
+  });
   it("keeps a draft open and unsaved when the cited row unmounts mid-typing", async () => {
     using source = setup();
     const onSave = vi.fn(() => true);
