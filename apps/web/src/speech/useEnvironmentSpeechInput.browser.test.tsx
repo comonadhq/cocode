@@ -683,6 +683,41 @@ it.each([
   expect(mocks.voice.setup.step).toBe(landedState === "installed" && !error ? 1 : 0);
 });
 
+it("[control:sync-fix-51764] reopens setup on a running download without abandoning it", async () => {
+  setup({ destination: "env-a" });
+  mocks.modelState = "missing-model";
+  mocks.statusModelId = "english";
+  const model = catalogModel("english", ["en"], true);
+  mocks.models = [model];
+  let finish = () => {};
+  mocks.download.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = () => {
+          mocks.models = [{ ...model, state: "installed", active: true }];
+          mocks.modelState = "ready";
+          resolve();
+        };
+      }),
+  );
+  await using _screen = await render(<Probe />);
+  await act(() => mocks.voice.start());
+  const download = mocks.voice.setup.download();
+  await vi.waitFor(() => expect(mocks.voice.setup.downloading).toBe(true));
+  await act(() => mocks.voice.setup.setOpen(false));
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.setup.open).toBe(true);
+  expect(mocks.voice.setup.downloading).toBe(true);
+  expect(mocks.voice.setup.model?.id).toBe("english");
+  await act(async () => {
+    finish();
+    await download;
+  });
+  await vi.waitFor(() => expect(mocks.voice.setup.step).toBe(1));
+  expect(mocks.download).toHaveBeenCalledOnce();
+  expect(mocks.voice.setup.downloading).toBe(false);
+});
+
 it("revokes across windows even before the storage event and survives stale preference writes", async () => {
   setup({ destination: "env-a" });
   await using _screen = await render(<Probe />);
