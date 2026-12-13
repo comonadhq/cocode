@@ -226,3 +226,16 @@ describe("preview file tab context menu", () => {
     expect(keptItems).not.toContainEqual(expect.objectContaining({ id: "keep-open" }));
   });
 });
+it("[control:sync-fix-53210] shows the add shortcut for an open panel and hides it while the menu is open", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await using screen = await render(
+    panel(DIFF_SURFACE, { open: true, keybindings: DEFAULT_RESOLVED_KEYBINDINGS }),
+  );
+  const add = screen.getByRole("button", { name: "Add panel surface" });
+  await add.hover();
+  const tooltip = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
+  await vi.waitFor(() => expect(tooltip()?.textContent).toBe("Add panel surface (Ctrl+T)"));
+  await add.click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await vi.waitFor(() => expect(tooltip()).toBeNull());
+});
