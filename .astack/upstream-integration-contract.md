@@ -967,3 +967,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49972] Recover a workflow interrupted before dispatch.
 
 [criterion:SYNC-FIX-50075] Prevent a cancelled workflow from starting.
+
+[criterion:SYNC-FIX-50546] Release finished workflow recovery IDs.

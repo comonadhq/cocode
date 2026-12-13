@@ -3918,14 +3918,22 @@ it.effect(
 );
 
 it.effect(
-  "[control:sync-fix-49972] an issue trigger's start cut off before the engine got it runs after a restart",
+  "[control:sync-fix-49972] [control:sync-fix-50546] an interrupted issue trigger runs once after restart and the sweep releases its ID",
   () =>
     Effect.gen(function* () {
       let cutOff = true;
+      let inspect = false;
+      const inspected: string[] = [];
       const store = Layer.effect(
         WorkflowStore.WorkflowStore,
         Effect.map(WorkflowStore.make, (real) => ({
           ...real,
+          run: (runId: string) =>
+            Effect.tap(real.run(runId), (row) =>
+              Effect.sync(() => {
+                if (inspect && row?.ended_at != null) inspected.push(runId);
+              }),
+            ),
           runStarted: (run: Parameters<typeof real.runStarted>[0]) =>
             Effect.tap(real.runStarted(run), () => {
               if (run.workflow !== "triage" || !cutOff) return Effect.void;
@@ -3978,7 +3986,19 @@ it.effect(
           );
           const done = yield* workflows.waitFor(run.runId, status("completed", "paused"));
           assert.equal(done.result, "#1");
+          yield* clock.close;
+          yield* TestClock.adjust(0);
+          inspect = true;
           yield* workflows.sweep;
+          assert.deepStrictEqual(
+            inspected,
+            [run.runId],
+            "the sweep did not confirm the end of the recovery",
+          );
+          yield* workflows.sweep;
+          assert.deepStrictEqual(inspected, [run.runId], "the sweep kept the finished recovery ID");
+          inspect = false;
+          yield* clock.open;
           assert.deepStrictEqual(forge.comments, ["1: Looking at Issue 1."]);
         }),
         [triage],

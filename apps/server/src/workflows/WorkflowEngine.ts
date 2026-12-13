@@ -955,12 +955,27 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         );
       }
     }
-    for (const row of yield* store.everyRun("running")) yield* reconcile(row);
-    for (const row of yield* store.everyRun("waiting")) yield* reconcile(row);
-    for (const row of yield* store.everyRun("paused")) {
-      const due = resumesAt(row);
-      if (due === undefined || DateTime.isLessThan(at, due)) continue;
-      yield* Effect.ignore(resumeRun(row.run_id, row));
+    const possiblyEnded = new Set(dispatched);
+    const statuses: ReadonlyArray<Parameters<typeof store.everyRun>[0]> = [
+      "running",
+      "waiting",
+      "paused",
+    ];
+    for (const status of statuses) {
+      for (const row of yield* store.everyRun(status)) {
+        possiblyEnded.delete(row.run_id);
+        if (status !== "paused") {
+          yield* reconcile(row);
+          continue;
+        }
+        const due = resumesAt(row);
+        if (due === undefined || DateTime.isLessThan(at, due)) continue;
+        yield* Effect.ignore(resumeRun(row.run_id, row));
+      }
+    }
+    for (const runId of possiblyEnded) {
+      const row = yield* store.run(runId);
+      if (row === undefined || row.ended_at !== null) dispatched.delete(runId);
     }
     yield* prune(at);
   }).pipe(Effect.withSpan("Workflows.sweep"));
