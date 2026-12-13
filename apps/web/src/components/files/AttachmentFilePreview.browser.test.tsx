@@ -690,6 +690,7 @@ it("[control:sync-markdown-54004] starts at the first visible result around hidd
       />
     </div>,
   );
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
   await vi.waitFor(() =>
     expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
   );
@@ -767,6 +768,7 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
       file={file}
     />,
   );
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
   await vi.waitFor(() =>
     expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
   );
@@ -781,6 +783,7 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
   await screen.getByRole("button", { name: "Show Mermaid source" }).click();
   await vi.waitFor(() => expect(screen.container.querySelector("pre")?.textContent).toBe(text));
   await screen.getByRole("button", { name: "Show rendered diagram" }).click();
+  await expect.element(screen.getByRole("button", { name: "Expand diagram" })).toBeVisible();
   await vi.waitFor(() =>
     expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
   );
