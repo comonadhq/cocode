@@ -445,3 +445,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50312] Open the latest Windows notice for a thread.
 
 [criterion:SYNC-FIX-51764] Show the active voice download when setup opens again.
+
+[criterion:SYNC-FIX-52100] Match preview URLs to the correct draft images.

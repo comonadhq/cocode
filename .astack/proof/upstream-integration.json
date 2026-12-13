@@ -5154,6 +5154,22 @@
     {
       "path": "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
       "obligation": "SYNC-FIX-54012"
+    },
+    {
+      "path": "apps/web/src/components/chat/optimisticUserMessages.test.ts",
+      "obligation": "SYNC-FIX-52100"
+    },
+    {
+      "path": "apps/web/src/components/chat/optimisticUserMessages.ts",
+      "obligation": "SYNC-FIX-52100"
+    },
+    {
+      "path": "apps/web/src/components/chat/useAttachmentPreviewHandoff.ts",
+      "obligation": "SYNC-FIX-52100"
+    },
+    {
+      "path": "apps/web/src/session-logic.ts",
+      "obligation": "SYNC-FIX-52100"
     }
   ],
   "domain": {
@@ -5422,7 +5438,8 @@
         "SYNC-FIX-53134",
         "SYNC-FIX-54012",
         "SYNC-FIX-50312",
-        "SYNC-FIX-51764"
+        "SYNC-FIX-51764",
+        "SYNC-FIX-52100"
       ]
     }
   },

@@ -305,7 +305,8 @@
     "apps/server/src/cli/project.test.ts",
     "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
     "apps/web/src/components/CommandPalette.browser.test.tsx",
-    "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx"
+    "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
+    "apps/web/src/components/chat/optimisticUserMessages.test.ts"
   ],
   "links": [
     {
@@ -1642,6 +1643,10 @@
     {
       "criterion": "SYNC-FIX-51764",
       "controls": ["sync-fix-51764"]
+    },
+    {
+      "criterion": "SYNC-FIX-52100",
+      "controls": ["sync-fix-52100"]
     }
   ]
 }
