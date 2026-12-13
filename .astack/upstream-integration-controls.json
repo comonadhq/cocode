@@ -665,7 +665,8 @@
     "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
     "scripts/smoke-desktop-app.test.ts",
     "apps/server/src/process/NonBlockingSpawner.test.ts",
-    "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts"
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+    "apps/server/src/cli/triage.test.ts"
   ],
   "links": [
     {
@@ -4938,6 +4939,10 @@
     {
       "criterion": "SYNC-FIX-53073",
       "controls": ["int-provider-fresh-retry", "sync-fix-53073"]
+    },
+    {
+      "criterion": "SYNC-FIX-49940",
+      "controls": ["sync-fix-49940"]
     }
   ]
 }

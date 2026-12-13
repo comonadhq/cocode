@@ -8654,6 +8654,14 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
       "obligation": "SYNC-FIX-53073"
+    },
+    {
+      "path": "apps/server/src/cli/triage.test.ts",
+      "obligation": "SYNC-FIX-49940"
+    },
+    {
+      "path": "apps/server/src/cli/triage.ts",
+      "obligation": "SYNC-FIX-49940"
     }
   ],
   "domain": {
@@ -9592,7 +9600,8 @@
         "SYNC-FIX-53400",
         "SYNC-FIX-52512",
         "SYNC-FIX-52399",
-        "SYNC-FIX-53073"
+        "SYNC-FIX-53073",
+        "SYNC-FIX-49940"
       ]
     }
   },

@@ -1785,3 +1785,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52399] Report missing script interpreters at spawn.
 
 [criterion:SYNC-FIX-53073] Spare macOS applications and helpers after Claude exits.
+
+[criterion:SYNC-FIX-49940] Stop the agent when the user cancels triage.
