@@ -2058,6 +2058,10 @@
     {
       "criterion": "SYNC-FIX-52838",
       "controls": ["policy-desktop-exposure", "sync-desktop-bridge", "sync-fix-52838"]
+    },
+    {
+      "criterion": "SYNC-THREAD-TITLE",
+      "controls": ["sync-thread-title"]
     }
   ]
 }

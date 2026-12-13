@@ -617,3 +617,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50174] Omit Kubernetes service and Calico tunnel addresses from pairing.
 
 [criterion:SYNC-FIX-52838] Prefer a physical LAN address and keep host bridges available.
+
+[criterion:SYNC-THREAD-TITLE] Keep joined characters together in child thread titles.

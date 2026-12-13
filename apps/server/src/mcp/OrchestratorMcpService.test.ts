@@ -2971,7 +2971,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     { name: "parent instance", parentEnabled: true, model: "gpt-5.4" },
     { name: "alternate instance", parentEnabled: false, model: "gpt-5.5" },
   ])(
-    "[control:mcp-atomic-first-run] commits the prompted run once on the $name",
+    "[control:mcp-atomic-first-run] [control:sync-thread-title] commits the prompted run once on the $name",
     ({ parentEnabled, model }) =>
       Effect.gen(function* () {
         const altInstanceId = ProviderInstanceId.make("codex-alt");
@@ -3143,6 +3143,18 @@ describe("OrchestratorMcpService provider resolution", () => {
             {
               prompt: `\n\n  ${"a".repeat(80)}  \nmore`,
               expected: "a".repeat(80),
+            },
+            {
+              prompt: `${"a".repeat(75)}🇲🇲 and more work.`,
+              expected: `${"a".repeat(75)}...`,
+            },
+            {
+              prompt: `${"a".repeat(74)}👩‍💻 and more work.`,
+              expected: `${"a".repeat(74)}...`,
+            },
+            {
+              prompt: `${"a".repeat(76)}ကာ and more work.`,
+              expected: `${"a".repeat(76)}...`,
             },
             {
               title: "Auth review",

@@ -5964,7 +5964,8 @@
         "SYNC-CLI-CLIENT",
         "SYNC-FIX-51269",
         "SYNC-FIX-50174",
-        "SYNC-FIX-52838"
+        "SYNC-FIX-52838",
+        "SYNC-THREAD-TITLE"
       ]
     }
   },

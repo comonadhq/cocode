@@ -74,6 +74,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@cocod
 import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
+import { graphemePrefix } from "@cocode/shared/String";
 import {
   formatThreadLink,
   parsePastedThreadLink,
@@ -927,13 +928,7 @@ function threadTitle(input: {
       ?.trim();
   if (!detail) return placeholderThreadTitle(input.parentTitle, input.index);
   if (detail.length <= 80) return detail;
-  let end = 77;
-  const previous = detail.charCodeAt(end - 1);
-  const next = detail.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  return `${detail.slice(0, end)}...`;
+  return `${graphemePrefix(detail, 77)}...`;
 }
 
 function threadSettlement(
