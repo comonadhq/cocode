@@ -489,7 +489,8 @@
     "apps/web/src/components/files/office/sheet-resize.browser.test.ts",
     "apps/web/src/components/files/office/sheet-cells.test.ts",
     "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
-    "packages/provider-muse/src/server/textGeneration.test.ts"
+    "packages/provider-muse/src/server/textGeneration.test.ts",
+    "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts"
   ],
   "links": [
     {
@@ -3451,6 +3452,10 @@
     {
       "criterion": "SYNC-FIX-50992",
       "controls": ["sync-fix-50992-muse", "sync-fix-50992-fallback", "sync-fix-50992"]
+    },
+    {
+      "criterion": "SYNC-FIX-52343",
+      "controls": ["sync-fix-52343"]
     }
   ]
 }
