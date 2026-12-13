@@ -1299,3 +1299,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53574] Keep the host awake while a pull request watch waits for checks.
 
 [criterion:SYNC-FIX-51155] Carry pushed Git LFS pointers and nested subagent work when moving a thread.
+
+[criterion:SYNC-FIX-49915] Round exact half steps up in compact line counts.

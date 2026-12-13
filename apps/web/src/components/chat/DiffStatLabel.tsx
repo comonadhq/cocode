@@ -3,16 +3,15 @@ import { cn } from "~/lib/utils";
 
 function formatCompactDiffCount(value: number): string {
   if (value < 1000) return String(value);
-  if (value < 999_500) {
-    const k = value / 1000;
-    return `${k < 10 ? k.toFixed(1).replace(/\.0$/, "") : Math.round(k)}k`;
-  }
-  if (value < 999_500_000) {
-    const m = value / 1_000_000;
-    return `${m < 10 ? m.toFixed(1).replace(/\.0$/, "") : Math.round(m)}m`;
-  }
-  const b = value / 1_000_000_000;
-  return `${b < 10 ? b.toFixed(1).replace(/\.0$/, "") : Math.round(b)}b`;
+  const [scale, suffix] =
+    value < 999_500
+      ? ([1_000, "k"] as const)
+      : value < 999_500_000
+        ? ([1_000_000, "m"] as const)
+        : ([1_000_000_000, "b"] as const);
+  const rounded =
+    value < 10 * scale ? Math.round(value / (scale / 10)) / 10 : Math.round(value / scale);
+  return `${rounded}${suffix}`;
 }
 
 export const DiffStatLabel = memo(function DiffStatLabel(props: {

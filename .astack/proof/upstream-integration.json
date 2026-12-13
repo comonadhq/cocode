@@ -7082,6 +7082,14 @@
     {
       "path": "apps/server/src/peer/handoff/HandoffImport.ts",
       "obligation": "SYNC-FIX-51155"
+    },
+    {
+      "path": "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx",
+      "obligation": "SYNC-FIX-49915"
+    },
+    {
+      "path": "apps/web/src/components/chat/DiffStatLabel.tsx",
+      "obligation": "SYNC-FIX-49915"
     }
   ],
   "domain": {
@@ -7777,7 +7785,8 @@
         "SYNC-FIX-51894",
         "SYNC-FIX-47720",
         "SYNC-FIX-53574",
-        "SYNC-FIX-51155"
+        "SYNC-FIX-51155",
+        "SYNC-FIX-49915"
       ]
     }
   },

@@ -521,7 +521,8 @@
     "packages/source-control-github/src/server/GitHubCredentials.test.ts",
     "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
     "packages/source-control-github/src/server/GitHubRest.test.ts",
-    "apps/server/src/background/KeepAwake.test.ts"
+    "apps/server/src/background/KeepAwake.test.ts",
+    "apps/web/src/components/chat/DiffStatLabel.browser.test.tsx"
   ],
   "links": [
     {
@@ -3706,6 +3707,10 @@
         "sync-fix-51155-lfs",
         "sync-fix-51155-branch"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49915",
+      "controls": ["sync-fix-49915"]
     }
   ]
 }
