@@ -78,7 +78,12 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
     (state) =>
       state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
   );
-  const waiting = waitFor((state) => state.phase === "waiting");
+  const waiting = waitFor((state) => state.phase === "waiting").pipe(
+    Effect.map(({ flowId, interaction }) => {
+      assert.isNotNull(flowId);
+      return { flowId, interaction };
+    }),
+  );
   return { fs, dir, controller, waiting, finished, changes: () => changes };
 });
 
@@ -95,7 +100,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
           url: PRINTED_URL,
           acceptsCallback: true,
         });
-        yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: " good-code " });
+        yield* controller.complete(owner, { flowId: prompt.flowId, callbackUrl: " good-code " });
         assert.strictEqual((yield* finished).phase, "succeeded");
         assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
         assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--console");
@@ -123,10 +128,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
       const prompt = yield* waiting;
       const malformed = yield* Effect.flip(
-        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret code-123" }),
+        controller.complete(owner, { flowId: prompt.flowId, callbackUrl: "secret code-123" }),
       );
       assert.notInclude(malformed.detail, "secret");
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret-code-123" });
+      yield* controller.complete(owner, { flowId: prompt.flowId, callbackUrl: "secret-code-123" });
       const done = yield* finished;
       assert.strictEqual(done.phase, "failed");
       assert.notInclude(JSON.stringify(done), "secret-code-123");
@@ -139,7 +144,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       const { controller, waiting, finished } = yield* makeHarness({ statusSaysSignedOut: true });
       yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
       const prompt = yield* waiting;
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      yield* controller.complete(owner, { flowId: prompt.flowId, callbackUrl: "good-code" });
       const done = yield* finished;
       assert.strictEqual(done.phase, "failed");
       assert.include(done.message, "did not report a signed-in account");
@@ -152,7 +157,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
       const prompt = yield* waiting;
       const pid = Number((yield* fs.readFileString(`${dir}/pid`)).trim());
-      assert.strictEqual((yield* controller.cancel(owner, prompt.flowId!)).phase, "cancelled");
+      assert.strictEqual((yield* controller.cancel(owner, prompt.flowId)).phase, "cancelled");
       assert.throws(() => process.kill(pid, 0));
       assert.strictEqual(changes(), 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
