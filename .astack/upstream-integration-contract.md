@@ -2165,3 +2165,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48522] Defer completed turns behind work anchors.
 
 [criterion:SYNC-FIX-48490-TERMINAL] Resume terminal output and pause hidden preview frames.
+
+[criterion:SYNC-FIX-49935-BUNDLE] Omit unused client imports at startup.

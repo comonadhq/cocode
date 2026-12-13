@@ -10002,6 +10002,14 @@
     {
       "path": "packages/contracts/src/terminal.ts",
       "obligation": "SYNC-FIX-48490-TERMINAL"
+    },
+    {
+      "path": "apps/desktop/scripts/main-process-bundle.test.mjs",
+      "obligation": "SYNC-FIX-49935-BUNDLE"
+    },
+    {
+      "path": "apps/desktop/vite.config.ts",
+      "obligation": "SYNC-FIX-49935-BUNDLE"
     }
   ],
   "domain": {
@@ -11130,7 +11138,8 @@
         "SYNC-FIX-49935-SIDEBAR",
         "SYNC-FIX-49935-LANE",
         "SYNC-FIX-48522",
-        "SYNC-FIX-48490-TERMINAL"
+        "SYNC-FIX-48490-TERMINAL",
+        "SYNC-FIX-49935-BUNDLE"
       ]
     }
   },

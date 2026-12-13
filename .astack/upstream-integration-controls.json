@@ -791,7 +791,8 @@
     "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
     "apps/web/src/components/chat/citationProcedure.test.ts",
     "packages/client-runtime/src/state/terminalSession.test.ts",
-    "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx"
+    "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
+    "apps/desktop/scripts/main-process-bundle.test.mjs"
   ],
   "links": [
     {
@@ -5999,6 +6000,10 @@
         "sync-fix-48490-legacy",
         "sync-fix-48490-viewer"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-BUNDLE",
+      "controls": ["sync-fix-49935-bundle"]
     }
   ]
 }
