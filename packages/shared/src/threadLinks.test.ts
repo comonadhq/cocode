@@ -359,4 +359,33 @@ describe("hosted thread links", () => {
     });
     expect(threadLinkLabelText(link.slice(1, link.indexOf("](")))).toBe(title);
   });
+  it("[control:sync-fix-53366] keeps thread URLs in longer destinations and inside tag attributes intact", () => {
+    const title = titlesIn({ there: { t1: "There" } });
+    expect(
+      relabelThreadLinks(
+        [
+          "https://code.comonad.co.uk/threads/local/mcp:launch:1234",
+          "https://code.comonad.co.uk/threads/there/t1+extra https://code.comonad.co.uk/threads/there/t1&a=1",
+          "https://code.comonad.co.uk/threads/there/t1;v=2 https://code.comonad.co.uk/threads/there/t1!v2",
+          "[https://code.comonad.co.uk/threads/there/t1] https://code.comonad.co.uk/threads/there/t1。",
+          'https://code.comonad.co.uk/threads/there/t1&amp; https://code.comonad.co.uk/threads/there/t1<a title="https://code.comonad.co.uk/threads/there/t1">x</a>',
+          "“https://code.comonad.co.uk/threads/there/t1” https://code.comonad.co.uk/threads/there/t1’s https://code.comonad.co.uk/threads/there/t1… https://code.comonad.co.uk/threads/there/t1🎉",
+        ].join("\n"),
+        local,
+        title,
+      ),
+    ).toBe(
+      [
+        "https://code.comonad.co.uk/threads/local/mcp:launch:1234",
+        "https://code.comonad.co.uk/threads/there/t1+extra https://code.comonad.co.uk/threads/there/t1&a=1",
+        "https://code.comonad.co.uk/threads/there/t1;v=2 https://code.comonad.co.uk/threads/there/t1!v2",
+        "[[There](cocode-thread://v2/there/t1)] [There](cocode-thread://v2/there/t1)。",
+        '[There](cocode-thread://v2/there/t1)&amp; [There](cocode-thread://v2/there/t1)<a title="https://code.comonad.co.uk/threads/there/t1">x</a>',
+        "“[There](cocode-thread://v2/there/t1)” [There](cocode-thread://v2/there/t1)’s [There](cocode-thread://v2/there/t1)… [There](cocode-thread://v2/there/t1)🎉",
+      ].join("\n"),
+    );
+    expect(
+      threadLinkRefs("|a|\n|-|\n|https://code.comonad.co.uk/threads/local/t1|", local),
+    ).toEqual([ref("local", "t1")]);
+  });
 });
