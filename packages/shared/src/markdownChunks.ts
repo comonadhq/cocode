@@ -57,7 +57,7 @@ const SETEXT_EQUALS = /^ {0,3}=+[ \t]*\r?$/;
 // A plain line in this position cannot be a table, link definition, or block opener.
 const PLAIN_PROSE = /^ {0,3}[\p{L}\p{N}][^|\r]*\r?$/u;
 // "inline-code" is a paragraph line that starts inside a code span opened on an earlier line.
-type FlowLineKind = "indented-code" | "paragraph" | "inline-code";
+type FlowLineKind = "indented-code" | "paragraph" | "inline-code" | "code-end";
 
 /** Classifies candidate lines in ascending, 1-based order, with one parse budget per document. */
 export function markdownFlowLineLookup(source: string) {
@@ -114,6 +114,13 @@ function classifyFlowLines(source: string) {
       for (let line = position.start.line; line <= position.end.line; line++) {
         kinds.set(line, "indented-code");
       }
+    } else if (node.type === "code" && position) {
+      const start = (position.start.offset ?? 0) + bomOffset;
+      const text = source.slice(start, (position.end.offset ?? 0) + bomOffset).trimEnd();
+      const last = position.start.line + text.split(/\r\n?|\n/u).length - 1;
+      const first = position.start.line + (source[start] === " " || source[start] === "\t" ? 0 : 1);
+      for (let at = first; at < last; at++) kinds.set(at, "indented-code");
+      kinds.set(last, "code-end");
     } else if ("children" in node) nodes.push(...node.children);
   }
   return kinds;

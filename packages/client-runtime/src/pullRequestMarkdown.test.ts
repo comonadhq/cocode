@@ -158,7 +158,7 @@ describe("pull request body segmentation", () => {
     ]);
   });
 
-  it("[control:sync-fix-52385] never lifts a link inside fenced code out of it", () => {
+  it("[control:sync-fix-52385] [control:sync-fix-53743] never lifts a link inside fenced code out of it", () => {
     const body = "```\nhttps://example.com/demo.mp4\n```";
     expect(split(body)).toEqual([
       { id: "markdown:0", kind: "markdown", text: body, sourceOffset: 0 },
@@ -166,6 +166,12 @@ describe("pull request body segmentation", () => {
     for (const code of [
       "  ```md\n\t```\nhttps://example.com/sample.mp4\n  ```",
       "- List\n\n  ```md\n  https://example.com/sample.mp4\n\t```",
+      "- List\n\n  ```md\n  https://example.com/sample.mp4\n    ```",
+      "- List\n\n  ```md\n\t\t```\n  https://example.com/sample.mp4\n  ```",
+      "- List\n\n  ```md\n  https://example.com/sample.mp4\n\t\t```",
+      "10. List\n\n    ```md\n\t\t```\n\t```",
+      "- List\n\n\t\t```md\n\t\thttps://example.com/sample.mp4\n\t\t```\n\t\tmore code",
+      "- ```md\n  x\n    ```\n  text\n  ```",
     ]) {
       expect(split(`${code}\n\nhttps://example.com/demo.mp4`)).toEqual([
         { id: "markdown:0", kind: "markdown", text: code, sourceOffset: 0 },

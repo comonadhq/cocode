@@ -38,6 +38,7 @@ type PullRequestBodyTableCell = {
 // `.` stops at the `\r` of a CRLF body, which is how GitHub stores one written in its web editor.
 // The marker is the whole run, so a line that is no fence is given up on in one pass.
 // A fence may open right after a list marker: `- ```ts` starts code inside the item.
+const INDENTED_FENCE_CLOSE_PATTERN = /^[ \t]{4,}(?:`{3,}|~{3,})[ \t]*\r?$/u;
 const FENCE_PATTERN = /^\s{0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})?(`{3,}(?!`)|~{3,}(?!~))(.*)\r?$/u;
 const LIST_ITEM_PATTERN = /^\s{0,3}(?:[-+*]|(\d{1,9})[.)]) /u;
 
@@ -460,6 +461,13 @@ function splitBodyAt(body: string, baseOffset: number): ReadonlyArray<PullReques
     ) {
       openFence = null;
     }
+    if (
+      openFence?.flushLeft === false &&
+      INDENTED_FENCE_CLOSE_PATTERN.test(line) &&
+      (flowLine ??= markdownFlowLineLookup(body))(index + 1) === "code-end"
+    ) {
+      openFence = null;
+    }
     const fenceMatch = FENCE_PATTERN.exec(line);
     if (openFence === null && fenceMatch !== null) {
       const ordered = LIST_ITEM_PATTERN.exec(line)?.[1];
@@ -467,11 +475,13 @@ function splitBodyAt(body: string, baseOffset: number): ReadonlyArray<PullReques
       const canBeIndentedCode = INDENTED_CODE_PATTERN.test(
         index === 0 ? line.replace(/^\uFEFF/u, "") : line,
       );
-      if (canBeProse || canBeIndentedCode) {
+      const canBeNested = fenceMatch[1] !== undefined && !line.startsWith(fenceMatch[1]);
+      if (canBeProse || canBeIndentedCode || canBeNested) {
         const kind = (flowLine ??= markdownFlowLineLookup(body))(index + 1);
         if (
           (canBeProse && (kind === "paragraph" || kind === "inline-code")) ||
-          (canBeIndentedCode && kind === "indented-code")
+          (canBeIndentedCode && kind === "indented-code") ||
+          kind === "code-end"
         ) {
           markdown.push(line);
           continue;
