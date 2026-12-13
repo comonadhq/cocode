@@ -1967,3 +1967,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52349] Reuse linked Ghostty checkouts for terminal builds.
 
 [criterion:SYNC-FIX-41013] Renew running phone activities before they expire.
+
+[criterion:SYNC-FIX-52831] Refresh project names without repeating waiting alerts.

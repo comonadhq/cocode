@@ -6,6 +6,7 @@ import {
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
+  type Project,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -307,7 +308,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     },
     { preconnect: () => {} },
   );
-  const project = {
+  const currentProject = yield* Ref.make<Project>({
     id: PROJECT_ID,
     title: "Project",
     workspaceRoot: "/workspace",
@@ -316,7 +317,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     createdAt: NOW,
     updatedAt: NOW,
     deletedAt: null,
-  };
+  });
   const relay = yield* AgentAwarenessRelay.make.pipe(
     Effect.provide(EnvironmentKeys.layer),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
@@ -333,11 +334,13 @@ const makeTestRelay = Effect.fnUntraced(function* (
       delete: unused,
       getByWorkspaceRoot: unused,
       workspaceScanDirectory: unused,
-      snapshot: Effect.succeed({ projects: [project], updatedAt: NOW }),
+      snapshot: Ref.get(currentProject).pipe(
+        Effect.map((project) => ({ projects: [project], updatedAt: NOW })),
+      ),
       listPage: unused,
       getShell: unused,
       listShells: unused,
-      getById: () => Effect.succeedSome(project),
+      getById: () => Ref.get(currentProject).pipe(Effect.asSome),
     }),
     Effect.provide(
       options.httpClient
@@ -347,7 +350,16 @@ const makeTestRelay = Effect.fnUntraced(function* (
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
   );
-  return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
+  return {
+    relay,
+    secrets,
+    secretReads,
+    currentShell,
+    currentProject,
+    shellReads,
+    publications,
+    catchUp,
+  };
 });
 
 describe("AgentAwarenessRelay", () => {
@@ -650,27 +662,41 @@ describe("AgentAwarenessRelay", () => {
       }),
   );
 
-  it.effect("does not heartbeat a thread that is waiting, so alerts do not repeat", () =>
-    Effect.gen(function* () {
-      const { relay, currentShell, publications } = yield* makeTestRelay();
-      yield* relay.start();
-      yield* Ref.set(
-        currentShell,
-        shell({
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("parent-request"),
-            kind: "command",
-            createdAt: DateTime.makeUnsafe(NOW),
-          },
-        }),
-      );
-      yield* relay.publishThread(THREAD_ID);
-      assert.equal(publications[0]?.state?.phase, "waiting_for_approval");
-      const before = publications.length;
-      yield* TestClock.adjust("12 minutes");
-      yield* relay.drain;
-      assert.equal(publications.length, before);
-    }),
+  it.effect(
+    "[control:sync-fix-52831] refreshes a renamed project without repeating its waiting alert",
+    () =>
+      Effect.gen(function* () {
+        const { relay, currentShell, currentProject, publications } = yield* makeTestRelay();
+        yield* relay.start();
+        yield* Ref.set(
+          currentShell,
+          shell({
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("parent-request"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe(NOW),
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications[0]?.state?.phase, "waiting_for_approval");
+        const before = publications.length;
+        yield* Ref.update(currentShell, (thread) =>
+          thread === null
+            ? null
+            : { ...thread, updatedAt: DateTime.makeUnsafe("2026-09-04T12:00:00.013Z") },
+        );
+        yield* TestClock.adjust("12 minutes");
+        yield* relay.drain;
+        assert.equal(publications.length, before);
+
+        yield* Ref.update(currentProject, (project) => ({ ...project, title: "Renamed project" }));
+        yield* TestClock.adjust("4 minutes");
+        yield* relay.drain;
+        assert.equal(publications.length, before + 1);
+        assert.equal(publications[before]?.state?.projectTitle, "Renamed project");
+        assert.equal(publications[before]?.state?.updatedAt, publications[0]?.state?.updatedAt);
+      }),
   );
 
   it.effect.each(["completed", "failed"] as const)(
