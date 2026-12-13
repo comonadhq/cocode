@@ -702,7 +702,8 @@
     "apps/web/src/components/settings/settingsScopeNavigation.test.ts",
     "apps/web/src/components/settings/SettingsScopeContext.browser.test.tsx",
     "apps/web/src/components/CommandPaletteSettingsItems.browser.test.tsx",
-    "packages/tailscale/src/tailscale.test.ts"
+    "packages/tailscale/src/tailscale.test.ts",
+    "packages/ssh/src/tunnel.test.ts"
   ],
   "links": [
     {
@@ -5317,6 +5318,10 @@
     {
       "criterion": "SYNC-FIX-51116",
       "controls": ["sync-fix-51116"]
+    },
+    {
+      "criterion": "SYNC-FIX-51648",
+      "controls": ["sync-fix-51648", "nightly-ssh-owner"]
     }
   ]
 }

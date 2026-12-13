@@ -186,6 +186,7 @@ export interface SshEnvironmentManagerShape {
   ) => Effect.Effect<void, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
   /** Closes every tunnel, as the manager's scope finalizer does. */
   readonly closeAllTunnels: Effect.Effect<void>;
+  readonly markTunnelsUnverified: Effect.Effect<void>;
 }
 
 const RemoteLaunchResult = Schema.Struct({
@@ -1905,6 +1906,11 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
 
   yield* Scope.addFinalizer(managerScope, closeAllTunnels);
 
+  const unverifiedTunnels = new WeakSet<SshTunnelEntry>();
+  const markTunnelsUnverified = Effect.sync(() => {
+    for (const entry of tunnels.values()) unverifiedTunnels.add(entry);
+  });
+
   const promptForPassword = Effect.fn("ssh/tunnel.promptForPassword")(function* (
     target: DesktopSshEnvironmentTarget,
     attempt: number,
@@ -2200,6 +2206,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       const keepSlowForward =
         Exit.isFailure(readinessExit) &&
         !answered &&
+        !unverifiedTunnels.has(entry) &&
         (yield* entry.process.isRunning.pipe(Effect.orElseSucceed(() => false))) &&
         (yield* (yield* NetService.NetService).hasListenerOnHost(entry.localPort, "127.0.0.1"));
       if (keepSlowForward) {
@@ -2212,6 +2219,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         return entry;
       }
       if (Exit.isSuccess(readinessExit)) {
+        unverifiedTunnels.delete(entry);
         yield* Effect.logDebug("ssh.environment.tunnel.reused", {
           ...sshTargetLogFields(resolvedTarget),
           key,
@@ -2382,6 +2390,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     finishTunnelClaim,
     disconnectEnvironment,
     closeAllTunnels,
+    markTunnelsUnverified,
   });
 });
 
