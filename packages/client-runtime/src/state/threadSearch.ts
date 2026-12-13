@@ -16,6 +16,7 @@ import {
   THREAD_OPEN_DEDUPE_MS,
   type ThreadSearchSubject,
 } from "@cocode/shared/paletteSearch";
+import { foldSearchText } from "@cocode/shared/path";
 import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -101,6 +102,10 @@ export function makeThreadSearchKey(
 
 function parseThreadSearchKey(key: string) {
   return decodeThreadSearchKey(key);
+}
+
+export function threadTitleMatchesQuery(title: string, query: string): boolean {
+  return foldSearchText(title).includes(foldSearchText(query.trim()));
 }
 
 export function threadSearchMatchKey(

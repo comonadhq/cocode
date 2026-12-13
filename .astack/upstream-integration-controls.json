@@ -379,7 +379,8 @@
     "apps/mobile/src/state/thread-outbox.test.ts",
     "apps/mobile/src/state/pending-new-tasks-model.test.ts",
     "apps/mobile/src/lib/composerContextClipboard.test.ts",
-    "apps/mobile/src/state/use-composer-drafts.test.ts"
+    "apps/mobile/src/state/use-composer-drafts.test.ts",
+    "packages/client-runtime/src/state/threadSearch.test.ts"
   ],
   "links": [
     {
@@ -2288,6 +2289,10 @@
     {
       "criterion": "SYNC-FIX-50977",
       "controls": ["sync-fix-50977"]
+    },
+    {
+      "criterion": "SYNC-FIX-50683",
+      "controls": ["sync-fix-50683"]
     }
   ]
 }
