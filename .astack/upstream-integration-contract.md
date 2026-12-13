@@ -995,3 +995,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53218] Clear hidden results when Settings narrows.
 
 [criterion:SYNC-FIX-53280] Handle Escape on the settings search Clear button.
+
+[criterion:SYNC-FIX-53314] Keep the text inside inline HTML together.

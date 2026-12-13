@@ -72,6 +72,15 @@ describe("resolveTimelineMinimapPreview", () => {
     expect(preview?.userText).toBe("Run the tests first.");
     expect(preview?.assistantText).toBe("Done. The cache is cold. [!TIP] Keep this.");
   });
+  it("[control:sync-fix-53314] runs the text inside inline HTML together, as the reply shows it", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText: "Press <kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd>, then <b>`vp test`.</b>",
+    });
+    expect(preview?.assistantText).toBe("Press Ctrl+C, then vp test.");
+  });
 });
 
 it("[control:sync-fix-51614] keeps the last nonblank reply within each user turn", () => {

@@ -83,6 +83,16 @@ const INLINE_PARENTS = new Set([
   "span",
   "sup",
   "sub",
+  "b",
+  "i",
+  "s",
+  "strike",
+  "ins",
+  "kbd",
+  "q",
+  "samp",
+  "tt",
+  "var",
 ]);
 
 function markdownNodeText(node: Nodes): string {
