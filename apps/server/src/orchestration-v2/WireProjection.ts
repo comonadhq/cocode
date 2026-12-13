@@ -37,6 +37,7 @@ const COMPACT_REASONING_THRESHOLD_CHARS = 240;
 const COMPACT_REASONING_PREVIEW_CHARS = 200;
 const COMPACT_SUBAGENT_PROMPT_PREVIEW_CHARS = 280;
 const COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS = 320;
+const MARKDOWN_LINK = /!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g;
 const TRUNCATION_MARKER = "\n… output truncated for transport";
 const TRUNCATION_MARKER_BYTES = Buffer.byteLength(TRUNCATION_MARKER, "utf8");
 
@@ -144,7 +145,10 @@ function compactSettledSubagentBodies<T extends CompactableSubagent>(value: T): 
     value.result !== null &&
     value.result.length > COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS
   ) {
-    nextResult = compactSingleLinePreview(value.result, COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS);
+    nextResult = compactSingleLinePreview(
+      value.result.replace(MARKDOWN_LINK, "$1"),
+      COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS,
+    );
     nextResultOmitted = true;
   }
 

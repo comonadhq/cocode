@@ -1825,3 +1825,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48506] Send previews of settled work and load full details on demand.
 
 [criterion:SYNC-FIX-50815] Keep whole characters at the end of a reasoning preview.
+
+[criterion:SYNC-FIX-50828] Keep the text after a long link in a subagent preview.

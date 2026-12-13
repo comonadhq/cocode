@@ -760,6 +760,17 @@ describe("compactItemBodies wire projection", () => {
     }
   });
 
+  it("[control:sync-fix-50828] keeps the text after a long Markdown link in a settled subagent result preview", () => {
+    const result = `See [the report](https://example.com/${"a".repeat(400)}) for the cache eviction fix.`;
+    const compacted = projectTurnItemForWire(makeSubagentItem({ result }), {
+      compactItemBodies: true,
+    });
+    expect(compacted).toMatchObject({
+      result: "See the report for the cache eviction fix.",
+      resultOmitted: true,
+    });
+  });
+
   it("[control:sync-fix-48506-failed] preserves failed subagent error results in full across records, items, history, and live streams", () => {
     const failedError = `Unhandled rejection in worker:\n${"at frame() src/worker.ts:42\n".repeat(30)}`;
     const failedItem = makeSubagentItem({ status: "failed", result: failedError });
