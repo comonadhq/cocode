@@ -1088,7 +1088,7 @@ describe("source file quotes", () => {
   });
 });
 
-it("[control:sync-fix-49907] drops a comment draft whose line a reload from disk removed, so lines can be commented again", async () => {
+it("[control:sync-fix-49907] [control:sync-fix-50102] keeps a draft on a CR line and lets the user comment again when its line is removed", async () => {
   using _settings = setup();
   await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
   const file = (contents: string) => {
@@ -1109,6 +1109,10 @@ it("[control:sync-fix-49907] drops a comment draft whose line a reload from disk
   await userEvent.click(requirePresent(lineNumber(3)));
   await screen.getByRole("textbox", { name: "Comment on lines L3" }).fill("Unsent note");
 
+  await screen.rerender(file("const a = 1;\rconst b = 2;\rconst c = 4;"));
+  await expect
+    .element(screen.getByRole("textbox", { name: "Comment on lines L3" }))
+    .toHaveValue("Unsent note");
   await screen.rerender(file("const a = 1;\n"));
   await vi.waitFor(() => expect(lineNumber(3)).toBeNull());
   await userEvent.click(requirePresent(lineNumber(1)));
