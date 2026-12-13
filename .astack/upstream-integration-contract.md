@@ -507,3 +507,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50949] Open the whole accented phrase from message search.
 
 [criterion:SYNC-MODEL-DRAFT] Keep a pending model edit with its original draft when a message returns or a queued edit ends.
+
+[criterion:SYNC-FIX-50390] Clear completed Claude subagent commands while the parent is idle.

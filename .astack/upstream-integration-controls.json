@@ -1794,6 +1794,10 @@
     {
       "criterion": "SYNC-MODEL-DRAFT",
       "controls": ["sync-model-draft"]
+    },
+    {
+      "criterion": "SYNC-FIX-50390",
+      "controls": ["sync-fix-50390"]
     }
   ]
 }
