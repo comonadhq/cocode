@@ -19,6 +19,12 @@ const github = (path: string) => ({
   url: `https://github.com/${path}`,
 });
 
+const forgejoMounted = {
+  host: "forgejo.example.com",
+  path: "a/b/src/branch/owner/repo",
+  url: "https://forgejo.example.com/a/b/src/branch/owner/repo",
+};
+
 const tanstack = {
   host: "source.tanstack.com",
   path: "@TanStack/router",
@@ -29,7 +35,7 @@ describe("parseNewThreadLink", () => {
   const parse = (params: Record<string, string>) =>
     parseNewThreadLink(new URLSearchParams(params).toString());
 
-  it("[control:sync-link-51652] [control:sync-fix-50999] reads a repository by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-link-51652] [control:sync-fix-50999] [control:sync-fix-52308-repo] reads a repository by GitHub short form or by any known host's URL", () => {
     expect(
       parseNewThreadLink(
         "?prompt=Rate+me&repo=https://github.com/octo/example.git&provider=Codex&model=gpt-5",
@@ -53,6 +59,11 @@ describe("parseNewThreadLink", () => {
       ["https://cursor.com/codebase/acme/app", cursor],
       ["https://cursor.com/codebase/acme/app/tree/main", cursor],
       ["https://cursor.com/codebase/acme/app/pull/42", cursor],
+      ["https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1", forgejoMounted],
+      [
+        "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
+        forgejoMounted,
+      ],
       ["octocat/Hello-World", github("octocat/Hello-World")],
       ["http://github.com/octocat/Hello-World", github("octocat/Hello-World")],
       ["https://www.github.com/octocat/Hello-World", github("octocat/Hello-World")],
@@ -115,7 +126,7 @@ describe("parseNewThreadLink", () => {
     }
   });
 
-  it("reads a pull request by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-fix-52308] reads a pull request by GitHub short form or by any known host's URL", () => {
     const cocode = { repository: github("octo/example"), number: 42 };
     for (const [pr, pullRequest] of [
       ["octo/example/42", cocode],
@@ -133,10 +144,18 @@ describe("parseNewThreadLink", () => {
         },
       ],
       ["https://source.tanstack.com/TanStack/router/pull/42", { repository: tanstack, number: 42 }],
+      [
+        "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
+        { repository: forgejoMounted, number: 1 },
+      ],
     ] as const) {
+      const route =
+        { "bitbucket.org": "pull-requests", "forgejo.example.com": "pulls" }[
+          pullRequest.repository.host
+        ] ?? "pull";
       const expected = {
         ...pullRequest,
-        url: `${pullRequest.repository.url}/${pullRequest.repository.host === "bitbucket.org" ? "pull-requests" : "pull"}/${pullRequest.number}`,
+        url: `${pullRequest.repository.url}/${route}/${pullRequest.number}`,
       };
       expect(parse({ pr })).toEqual({
         ok: true,
