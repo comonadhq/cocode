@@ -106,7 +106,7 @@ function measureSlack(head: HTMLElement) {
     if (widthTo(mid) <= width) fits = mid;
     else over = mid;
   }
-  if (/[\uD800-\uDBFF]/.test(text.data[fits - 1] ?? "")) fits -= 1;
+  fits = snapToGraphemeStart(text.data, fits);
   return Math.max(0, width - widthTo(fits)) / scale;
 }
 
@@ -160,15 +160,18 @@ export function splitForMiddleTruncate(
     }
     if (snapped > 0) cut = snapped;
   }
-  let boundary = chars.slice(0, cut).join("").length;
-  if (/[^\x20-\x7E]/.test(value)) {
-    graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-    const segments = graphemes.segment(value);
-    boundary = segments.containing(boundary)?.index ?? 0;
-    while (boundary > 0 && /^\p{M}/u.test(value.slice(boundary, boundary + 2))) {
-      boundary = segments.containing(boundary - 1)?.index ?? 0;
-    }
-    if (boundary === 0) return null;
-  }
+  const boundary = snapToGraphemeStart(value, chars.slice(0, cut).join("").length);
+  if (boundary === 0) return null;
   return { head: value.slice(0, boundary), tail: value.slice(boundary) };
+}
+
+function snapToGraphemeStart(text: string, index: number) {
+  if (index <= 0 || index >= text.length || !/[^\x20-\x7E]/.test(text)) return index;
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const segments = graphemes.segment(text);
+  let boundary = segments.containing(index)?.index ?? 0;
+  while (boundary > 0 && /^\p{M}/u.test(text.slice(boundary, boundary + 2))) {
+    boundary = segments.containing(boundary - 1)?.index ?? 0;
+  }
+  return boundary;
 }
