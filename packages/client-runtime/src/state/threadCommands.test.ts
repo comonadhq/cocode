@@ -612,4 +612,28 @@ describe("settle and snooze while the environment is offline", () => {
       yield* nothingPending(h);
     }),
   );
+
+  it.effect(
+    "[control:sync-fix-52325] a live tab sends an offline tab's settle once across storage events",
+    () =>
+      Effect.gen(function* () {
+        const { reader, writer, changed } = yield* sharedOutbox(true);
+        const [entry] = yield* queued(writer);
+        if (!entry) throw new Error("Expected a pending settle");
+        const sent = yield* Queue.poll(reader.requests);
+        expect(Option.isSome(sent)).toBe(true);
+        const request = Option.getOrThrow(sent);
+        expect(request.command).toMatchObject({
+          type: "thread.settle",
+          threadId: THREAD_ID,
+          commandId: entry.commandId,
+        });
+        yield* changed;
+        yield* Deferred.succeed(request.reply, { sequence: 2 });
+        yield* nothingPending(reader);
+        expect(yield* queued(reader)).toEqual([]);
+        yield* changed;
+        yield* expectNothingSent(reader);
+      }),
+  );
 });

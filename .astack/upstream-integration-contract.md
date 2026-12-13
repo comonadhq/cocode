@@ -1659,3 +1659,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53726] Accept a worktree base found in a selected repository.
 
 [criterion:SYNC-FIX-51768] Reflect changes to the offline thread queue across tabs.
+
+[criterion:SYNC-FIX-52325] Send settlements from offline tabs once when another tab is live.
