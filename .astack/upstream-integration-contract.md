@@ -1017,3 +1017,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-40919] Send the Anthropic speed field for Pi Fast mode.
 
 [criterion:SYNC-FIX-49836] List terminal sessions before project scripts.
+
+[criterion:SYNC-FIX-51096] Open terminals during a Git action in the same checkout.

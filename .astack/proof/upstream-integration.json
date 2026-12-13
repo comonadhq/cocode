@@ -6458,6 +6458,14 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadGitControls.tsx",
       "obligation": "SYNC-FIX-49836"
+    },
+    {
+      "path": "apps/server/src/git/GitWorkflowService.ts",
+      "obligation": "SYNC-FIX-51096"
+    },
+    {
+      "path": "apps/server/src/workspace/workspaceLease.ts",
+      "obligation": "SYNC-FIX-51096"
     }
   ],
   "domain": {
@@ -7012,7 +7020,8 @@
         "SYNC-FIX-52846",
         "SYNC-FIX-53561",
         "SYNC-FIX-40919",
-        "SYNC-FIX-49836"
+        "SYNC-FIX-49836",
+        "SYNC-FIX-51096"
       ]
     }
   },

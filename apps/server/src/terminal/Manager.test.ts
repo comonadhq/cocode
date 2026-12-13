@@ -26,6 +26,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as NodePtyAdapter from "./NodePtyAdapter.ts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -53,6 +54,10 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as TerminalManager from "./Manager.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { makePrepareTerminalLaunch } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
@@ -611,6 +616,59 @@ it.layer(
         assert.equal(creations, 1);
         assert.equal(ptyAdapter.spawnInputs.length, 1);
         assert.isTrue(yield* fs.exists(cwd));
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51096] starts opening a terminal during a Git action in the same checkout",
+    () =>
+      Effect.gen(function* () {
+        const { manager, baseDir } = yield* createManager();
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.realPath(baseDir);
+        const started = yield* Deferred.make<void>();
+        const driver = yield* GitVcsDriver.makeVcsDriver.pipe(
+          Effect.provide(Layer.mock(VcsProcess.VcsProcess)({})),
+        );
+        const observedAt = yield* DateTime.now;
+        const workflow = yield* GitWorkflowService.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+                resolve: () =>
+                  Effect.succeed({
+                    kind: "git",
+                    driver,
+                    repository: {
+                      kind: "git",
+                      rootPath: cwd,
+                      metadataPath: null,
+                      freshness: { source: "live-local", observedAt, expiresAt: Option.none() },
+                    },
+                  }),
+              }),
+              Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+              Layer.mock(GitManager.GitManager)({
+                runStackedAction: () =>
+                  Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+            ),
+          ),
+        );
+        const action = yield* workflow
+          .runStackedAction({ actionId: "action-1", cwd, action: "commit_push" })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        using stat = vi.spyOn(fs, "stat");
+        const terminal = yield* manager
+          .open(openInput({ cwd }))
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const checkedDuringGit = stat.mock.calls.some(([file]) => file === cwd);
+        yield* Fiber.interrupt(action);
+        const opened = yield* Fiber.join(terminal);
+
+        expect(opened.status).toBe("running");
+        expect(checkedDuringGit).toBe(true);
       }),
   );
 

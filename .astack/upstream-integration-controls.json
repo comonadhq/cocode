@@ -3000,6 +3000,10 @@
     {
       "criterion": "SYNC-FIX-49836",
       "controls": ["sync-fix-49836", "sync-fix-49836-empty"]
+    },
+    {
+      "criterion": "SYNC-FIX-51096",
+      "controls": ["sync-fix-51096"]
     }
   ]
 }
