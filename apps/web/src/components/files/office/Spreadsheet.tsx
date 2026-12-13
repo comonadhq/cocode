@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { observeResize } from "~/lib/observeResize";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -632,7 +633,7 @@ function SpreadsheetGrid(props: {
         .call("copy", { sheet, range: clipped }, { signal: controller.signal })
         .then((text) => {
           if (text === undefined) throw new Error("No cells");
-          return navigator.clipboard.writeText(text);
+          return writeTextToClipboard(text, "selected cells");
         })
         .catch(() => {
           if (!controller.signal.aborted) setNotice("The selected cells could not be copied.");

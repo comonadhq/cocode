@@ -5,7 +5,7 @@ import "~/index.css";
 import { act, render } from "../../../../test/render";
 import Spreadsheet from "./Spreadsheet";
 
-it("[control:sync-fix-53063] only a plain click inside the cells follows a hyperlink", async () => {
+async function sampleSheet() {
   const archive = new JSZip();
   archive.file(
     "xl/workbook.xml",
@@ -26,6 +26,10 @@ it("[control:sync-fix-53063] only a plain click inside the cells follows a hyper
   const bytes = await archive.generateAsync({ type: "arraybuffer" });
   const container = document.createElement("div");
   Object.assign(container.style, { display: "flex", width: "500px", height: "300px" });
+  return { bytes, container };
+}
+it("[control:sync-fix-53063] only a plain click inside the cells follows a hyperlink", async () => {
+  const { bytes, container } = await sampleSheet();
   await using screen = await render(
     createElement(Spreadsheet, {
       bytes,
@@ -64,4 +68,44 @@ it("[control:sync-fix-53063] only a plain click inside the cells follows a hyper
   await click(rect.left + root.clientWidth + 3, rect.top + 30);
   await click(rect.left + 76, rect.top + root.clientHeight + 3);
   expect(open).toHaveBeenCalledTimes(1);
+});
+it("[control:sync-fix-52431] copies selected spreadsheet cells with Ctrl+C without the async clipboard", async () => {
+  const { bytes, container } = await sampleSheet();
+  await using screen = await render(
+    createElement(Spreadsheet, {
+      bytes,
+      view: { digitWidth: 7, themeFonts: { major: "Calibri Light", minor: "Calibri" } },
+      onDetails: vi.fn(),
+      onError: vi.fn(),
+    }),
+    { container },
+  );
+  const summary = screen.getByRole("grid", { name: "Summary" });
+  await expect.element(summary).toBeVisible();
+  const root = summary.element();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  using _restore = {
+    [Symbol.dispose]() {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    },
+  };
+  const copied: string[] = [];
+  using _copy = vi.spyOn(document, "execCommand").mockImplementation((command) => {
+    const input = document.activeElement;
+    if (command !== "copy" || !(input instanceof HTMLTextAreaElement)) return false;
+    copied.push(input.value.slice(input.selectionStart, input.selectionEnd));
+    return true;
+  });
+
+  const key = new KeyboardEvent("keydown", {
+    ctrlKey: true,
+    key: "c",
+    bubbles: true,
+    cancelable: true,
+  });
+  root.dispatchEvent(key);
+  expect(key.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(copied).toEqual(["Example"]));
 });

@@ -2031,3 +2031,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52102] Keep thread details open through the first measurement.
 
 [criterion:SYNC-FIX-52314] Copy file tab paths without the async clipboard.
+
+[criterion:SYNC-FIX-52431] Copy selected spreadsheet cells without the async clipboard.
