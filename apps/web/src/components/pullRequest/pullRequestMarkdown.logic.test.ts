@@ -61,6 +61,13 @@ describe("pullRequestCommentPreview", () => {
   });
 
   it.each([
+    ['Linux<img src="linux.svg">Windows', "Linux Windows"],
+    ['Fixed.<img alt="Screenshot" src="a.png">Done', "Fixed. Screenshot Done"],
+  ])("[control:sync-fix-53926] keeps words separate around an image in %s", (body, expected) => {
+    expect(pullRequestCommentPreview(body, "github")).toBe(expected);
+  });
+
+  it.each([
     ["<!-- hidden -->\n> [!WARNING]\n**Guard** [this](https://example.com).", "Guard this."],
     [
       '<a href="https://example.com"><img src="badge.svg" /></a>\n<strong>Tasks keep the wrong computer</strong>',

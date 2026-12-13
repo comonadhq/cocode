@@ -174,7 +174,7 @@ function commentPreviewText(node: Nodes): string {
   )
     return "";
   if (node.type === "element" && node.tagName === "img") {
-    return typeof node.properties.alt === "string" ? node.properties.alt : "";
+    return typeof node.properties.alt === "string" ? " " + node.properties.alt + " " : " ";
   }
   if (!("children" in node)) return "";
   const text = node.children.map(commentPreviewText).join("");
