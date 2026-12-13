@@ -8866,6 +8866,10 @@
     {
       "path": "apps/server/src/orchestration-v2/boundedSnapshotTransport.test.ts",
       "obligation": "SYNC-WORK-HISTORY"
+    },
+    {
+      "path": "apps/server/src/process/externalLauncher.test.ts",
+      "obligation": "SYNC-EDITOR-ISOLATION"
     }
   ],
   "domain": {
@@ -9847,7 +9851,8 @@
         "SYNC-FIX-52689",
         "SYNC-FIX-52711",
         "SYNC-FIX-52752",
-        "SYNC-WORK-HISTORY"
+        "SYNC-WORK-HISTORY",
+        "SYNC-EDITOR-ISOLATION"
       ]
     }
   },

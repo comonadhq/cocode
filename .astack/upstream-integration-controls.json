@@ -686,7 +686,8 @@
     "apps/web/src/diffFileActions.test.ts",
     "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx",
     "apps/web/src/components/ui/middle-truncate.test.ts",
-    "apps/server/integration/transferBudgetV2.integration.test.ts"
+    "apps/server/integration/transferBudgetV2.integration.test.ts",
+    "apps/server/src/process/externalLauncher.test.ts"
   ],
   "links": [
     {
@@ -5163,6 +5164,10 @@
     {
       "criterion": "SYNC-WORK-HISTORY",
       "controls": ["sync-work-history"]
+    },
+    {
+      "criterion": "SYNC-EDITOR-ISOLATION",
+      "controls": ["sync-editor-isolation"]
     }
   ]
 }

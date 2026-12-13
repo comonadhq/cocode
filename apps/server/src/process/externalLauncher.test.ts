@@ -1184,7 +1184,7 @@ for (const { platform, installPath, onPath } of [
   { platform: "win32", installPath: "agy/bin/agy.cmd", onPath: true },
 ] as const) {
   it.effect.skipIf(windowsHost && platform !== "win32")(
-    `does not report the agy CLI as the Antigravity IDE on ${platform}`,
+    `[control:sync-editor-isolation] does not report the agy CLI as the Antigravity IDE on ${platform}`,
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -1201,6 +1201,7 @@ for (const { platform, installPath, onPath } of [
           Effect.provide(
             layerTest({
               platform,
+              path: withSystemBin(path, path.join(home, "system-bin")),
               env: {
                 HOME: home,
                 LOCALAPPDATA: home,

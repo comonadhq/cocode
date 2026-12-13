@@ -1871,3 +1871,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52752] Group punctuation with an isolated emphasized file chip.
 
 [criterion:SYNC-WORK-HISTORY] Measure the requested work history page.
+
+[criterion:SYNC-EDITOR-ISOLATION] Isolate editor discovery from installed applications.
