@@ -5706,6 +5706,10 @@
     {
       "path": "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
       "obligation": "SYNC-FIX-53237"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+      "obligation": "SYNC-FIX-49863"
     }
   ],
   "domain": {
@@ -6088,7 +6092,8 @@
         "SYNC-FIX-53178",
         "SYNC-FIX-53237",
         "SYNC-FIX-49906",
-        "SYNC-FIX-49923"
+        "SYNC-FIX-49923",
+        "SYNC-FIX-49863"
       ]
     }
   },

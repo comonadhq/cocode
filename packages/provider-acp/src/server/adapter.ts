@@ -3795,11 +3795,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 // settled (running tool, pending request, or open reply) has no prompt to fail it.
                 const held = yield* Ref.get(activeTurn);
                 const failHeldTurn =
-                  flavor.toolOutlivesPrompt !== undefined &&
                   held !== null &&
                   held.promptSettled &&
                   !held.finalized &&
-                  (hasDeferredBackgroundWork(held) || held.replyOpen);
+                  ((held.promptSettledStatus === "cancelled" && !held.interrupted) ||
+                    (flavor.toolOutlivesPrompt !== undefined &&
+                      (hasDeferredBackgroundWork(held) || held.replyOpen)));
                 if (failHeldTurn) {
                   // Releasing the request hold below would let a sleeping deferred finalize
                   // complete this turn before it is failed, so stale that timer first.
@@ -6141,7 +6142,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           /* Provider events include streaming deltas; avoid a span for each update. */
           Effect.fnUntraced(function* (context: ActiveAcpTurn) {
             if (!defersFinalizeForBackgroundWork) return;
-            if (!context.promptSettled || context.finalized) return;
+            if (
+              !context.promptSettled ||
+              context.finalized ||
+              context.promptSettledStatus === "cancelled"
+            )
+              return;
             if (hasDeferredBackgroundWork(context)) return;
             yield* scheduleDeferredFinalize(context);
           });
@@ -10730,7 +10736,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           if (settledStatus === "completed") {
             yield* terminalizeOpenForegroundTools(context);
-          } else if (settledStatus === "interrupted") {
+          } else if (settledStatus === "interrupted" || settledStatus === "cancelled") {
             yield* terminalizeOpenRunOwnedItems(context, {
               terminalizeSubagents: directStopQuarantine,
             });
@@ -10927,12 +10933,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         });
 
         scheduleDeferredFinalize = Effect.fn("scheduleDeferredFinalize")(function* (context) {
-          if (!defersFinalizeForBackgroundWork) return;
+          // An agent can reply `cancelled` just before it exits with a transport failure.
+          const cancelled = context.promptSettledStatus === "cancelled";
+          if (!defersFinalizeForBackgroundWork && !cancelled) return;
           if (!context.promptSettled || context.finalized || context.interrupted) return;
-          if (hasDeferredBackgroundWork(context)) return;
+          if (!cancelled && hasDeferredBackgroundWork(context)) return;
           context.backgroundFinalizeGeneration += 1;
           const generation = context.backgroundFinalizeGeneration;
-          const replyOpen = context.replyOpen;
+          const replyOpen = !cancelled && context.replyOpen;
           const debounce = replyOpen ? ACP_OPEN_REPLY_QUIET_LIMIT : ACP_DEFERRED_FINALIZE_DEBOUNCE;
           yield* Effect.gen(function* () {
             yield* Effect.sleep(debounce);
@@ -10940,10 +10948,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               !context.finalized &&
               !context.interrupted &&
               context.backgroundFinalizeGeneration === generation &&
-              !hasDeferredBackgroundWork(context);
+              (cancelled || !hasDeferredBackgroundWork(context));
             if (!stillCurrent()) return;
             const pendingReply =
-              !replyOpen && flavor.hasPendingReply !== undefined
+              !cancelled && !replyOpen && flavor.hasPendingReply !== undefined
                 ? yield* flavor.hasPendingReply(context.nativeThreadId)
                 : false;
             if (!stillCurrent()) return;
@@ -11528,6 +11536,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }
                   yield* reconcileOutlivingSubagents(context);
                   if (context.finalized) return;
+                  if (status === "cancelled") {
+                    context.promptSettled = true;
+                    context.promptSettledStatus = status;
+                    yield* scheduleDeferredFinalize(context);
+                    return;
+                  }
                   const deferredBackgroundWork =
                     defersFinalizeForBackgroundWork &&
                     !context.interrupted &&

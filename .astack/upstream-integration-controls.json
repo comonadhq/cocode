@@ -365,7 +365,8 @@
     "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
     "packages/shared/src/promptLinks.test.ts",
     "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
-    "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx"
+    "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts"
   ],
   "links": [
     {
@@ -2193,6 +2194,15 @@
     {
       "criterion": "SYNC-FIX-49923",
       "controls": ["sync-fix-49923"]
+    },
+    {
+      "criterion": "SYNC-FIX-49863",
+      "controls": [
+        "sc-acp-pretruncate",
+        "int-acp-stop-response",
+        "sync-fix-49863",
+        "int-grok-foreground-boundary"
+      ]
     }
   ]
 }
