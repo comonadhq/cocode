@@ -8290,6 +8290,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestListRow.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueLinkPreview.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
