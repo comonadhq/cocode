@@ -53,3 +53,26 @@ it("[control:sync-fix-52870] replaces a saved custom emoji with a preset and ref
   await saveIcon();
   expect(select).toHaveBeenCalledExactlyOnceWith({ kind: "emoji", emoji: "🤖" });
 });
+
+it("[control:sync-fix-52913] retains the newly selected icon after the user clears search", async () => {
+  const select = vi.fn();
+  await using _screen = await render(
+    <ProjectIconPickerDialog
+      open
+      projectName="Editor"
+      current={{ kind: "lucide", name: "rocket", color: "red" }}
+      onOpenChange={vi.fn()}
+      onSelect={select}
+    />,
+  );
+  const search = page.getByRole("searchbox", { name: "Search Lucide icons" });
+  await userEvent.fill(search, "anchor");
+  const chosen = page.getByRole("button", { name: "Anchor", exact: true });
+  await chosen.click();
+  await userEvent.clear(search);
+  await vi.waitFor(() =>
+    expect(chosen.elements().map((el) => el.getAttribute("aria-pressed"))).toEqual(["true"]),
+  );
+  await saveIcon();
+  expect(select).toHaveBeenCalledExactlyOnceWith({ kind: "lucide", name: "anchor", color: "red" });
+});
