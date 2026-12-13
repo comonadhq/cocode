@@ -9526,6 +9526,14 @@
     {
       "path": "packages/client-runtime/src/state/environmentStreams.ts",
       "obligation": "SYNC-FIX-53062-REMOVAL"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.test.ts",
+      "obligation": "SYNC-FIX-53062-LEARN"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.ts",
+      "obligation": "SYNC-FIX-53062-LEARN"
     }
   ],
   "domain": {
@@ -10623,7 +10631,8 @@
         "SYNC-FIX-53062-OVERLAP",
         "SYNC-FIX-53062-SIGNOUT",
         "SYNC-FIX-53062-HEADER",
-        "SYNC-FIX-53062-REMOVAL"
+        "SYNC-FIX-53062-REMOVAL",
+        "SYNC-FIX-53062-LEARN"
       ]
     }
   },

@@ -1016,6 +1016,7 @@ export const make = Effect.gen(function* () {
     readonly environmentId: EnvironmentId;
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
+    readonly publish: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
   }) {
     // Keep lock acquisition interruptible. Once locked, publish the result of a
     // catalog write even if the session closes while desktop IPC is pending.
@@ -1023,17 +1024,17 @@ export const make = Effect.gen(function* () {
       input.environmentId,
       Effect.gen(function* () {
         if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
-          return Option.none<ConnectionCatalogEntry>();
+          return false;
         }
         const entry = (yield* SubscriptionRef.get(entries)).get(input.environmentId);
-        if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
+        if (entry === undefined) return false;
         const routes = mergeLearnedRoutes({
           entry,
           activeRoute: input.activeRoute,
           reported: input.reported,
           allowInsecure: allowInsecureRoutes,
         });
-        if (routes === null) return Option.none<ConnectionCatalogEntry>();
+        if (routes === null) return false;
         const next = entryWithRoutes(entry, routes);
         const previousProfiles = new Map(
           connectionRoutes(entry).map((route) => [
@@ -1052,6 +1053,7 @@ export const make = Effect.gen(function* () {
           yield* profiles.put(profile);
         }
         yield* registrations.setRoutes(input.environmentId, persistedRoutes(next));
+        yield* input.publish(next);
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(input.environmentId);
         if (lease !== undefined) {
           yield* SubscriptionRef.update(serviceScopes, (current) =>
@@ -1061,7 +1063,7 @@ export const make = Effect.gen(function* () {
         yield* SubscriptionRef.update(entries, (current) =>
           new Map(current).set(input.environmentId, next),
         );
-        return Option.some(next);
+        return true;
       }).pipe(Effect.uninterruptible),
     ).pipe(
       Effect.tapError((error) =>

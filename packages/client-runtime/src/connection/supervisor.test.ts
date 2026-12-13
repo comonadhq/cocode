@@ -2120,7 +2120,7 @@ describe("EnvironmentSupervisor routes", () => {
         const current = yield* Ref.make(relayEntry);
         const supervisor = yield* EnvironmentSupervisor.make(relayEntry, {
           initiallyDesired: true,
-          learnRoutes: ({ activeRoute, reported }) =>
+          learnRoutes: ({ activeRoute, reported, publish }) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(discoveryStarted, undefined);
               const entry = yield* Ref.get(current);
@@ -2130,7 +2130,7 @@ describe("EnvironmentSupervisor routes", () => {
                 reported,
                 allowInsecure: true,
               });
-              if (routes === null) return Option.none();
+              if (routes === null) return false;
               if (retrying) {
                 const attempt = yield* Ref.updateAndGet(saveAttempts, (count) => count + 1);
                 if (attempt === 1 || (attempt === 2 && discovery === "retry")) {
@@ -2147,7 +2147,8 @@ describe("EnvironmentSupervisor routes", () => {
                 ...all,
                 ...routes.filter(isLearned).map((route) => connectionRouteId(route.target)),
               ]);
-              return Option.some(next);
+              yield* publish(next);
+              return true;
             }),
         }).pipe(Effect.provide(harness.dependencies));
 

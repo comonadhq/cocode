@@ -5745,6 +5745,10 @@
     {
       "criterion": "SYNC-FIX-53062-REMOVAL",
       "controls": ["sync-fix-53062-removal", "sync-fix-53062-shell", "sync-fix-53062-thread"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-LEARN",
+      "controls": ["sync-fix-53062-learn"]
     }
   ]
 }

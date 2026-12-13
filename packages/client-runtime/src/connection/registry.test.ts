@@ -2086,6 +2086,34 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-53062-learn] reconnect uses a learned route even when its subscriber stops during persistence",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness([RELAY_TARGET], [], [], {
+          directEndpoints: [{ kind: "lan", httpBaseUrl: LAN_PROFILE.httpBaseUrl }],
+          beforeSetRoutes: Effect.gen(function* () {
+            (yield* Effect.fiber).interruptUnsafe();
+          }),
+          checkRoute: (route) => (isLearned(route) ? "answered" : "unchecked"),
+        });
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const learned = yield* discoverLan;
+          const id = RELAY_TARGET.environmentId;
+          const supervisor = yield* registry.run(id, EnvironmentSupervisor.EnvironmentSupervisor);
+          yield* supervisor.disconnect;
+          yield* awaitConnectionState(registry, id, (state) => state.phase === "available");
+          yield* supervisor.connect;
+          yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+          expect(yield* Ref.get(harness.connectedRoutes)).toEqual([
+            connectionRouteId(RELAY_TARGET),
+            learned,
+          ]);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
   it.effect("saves the Tailscale mark when the server reports a learned address as tailnet", () =>
     Effect.gen(function* () {
       const httpBaseUrl = "http://100.101.102.103:3773/";
