@@ -4720,6 +4720,18 @@
     {
       "criterion": "SYNC-FIX-53155",
       "controls": ["sync-fix-53155"]
+    },
+    {
+      "criterion": "SYNC-FIX-52134",
+      "controls": [
+        "sync-fix-52134-question",
+        "sync-fix-52134-submit",
+        "sync-fix-52134-gone",
+        "sync-fix-52134-duplicate",
+        "sync-fix-52134-removed",
+        "sync-fix-52134",
+        "sync-fix-52134-hidden"
+      ]
     }
   ]
 }

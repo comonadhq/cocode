@@ -352,8 +352,7 @@ export class VoiceInputSession {
     if (
       this.disposed ||
       this.target?.ownerKey !== ownerKey ||
-      !voiceInputBlocksSubmission(this.controller.currentState) ||
-      this.pendingSubmission !== null
+      !voiceInputBlocksSubmission(this.controller.currentState)
     ) {
       return false;
     }
@@ -382,7 +381,8 @@ export class VoiceInputSession {
   }
 
   ownerChanged(ownerKey: string): void {
-    if (this.target?.ownerKey !== ownerKey || this.target.persistent) return;
+    if (this.target?.ownerKey !== ownerKey) return;
+    if (this.target.persistent && this.target.readDraft() !== null) return;
     this.pendingSubmission = null;
     this.controller.ownerChanged();
   }
@@ -414,6 +414,19 @@ export class VoiceInputSession {
 
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
+
+export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boolean): boolean {
+  for (const session of sessions.keys()) {
+    if (
+      session.ownerKey !== null &&
+      voiceInputBlocksSubmission(session.state) &&
+      predicate(session.ownerKey)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (

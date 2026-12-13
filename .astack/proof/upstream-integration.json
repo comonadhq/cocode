@@ -8394,6 +8394,10 @@
     {
       "path": "apps/web/src/components/chat/VoiceInputErrorPill.tsx",
       "obligation": "SYNC-FIX-53894"
+    },
+    {
+      "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
+      "obligation": "SYNC-FIX-52134"
     }
   ],
   "domain": {
@@ -9294,7 +9298,8 @@
         "SYNC-FIX-52677",
         "SYNC-FIX-53616",
         "SYNC-FIX-53894",
-        "SYNC-FIX-53155"
+        "SYNC-FIX-53155",
+        "SYNC-FIX-52134"
       ]
     }
   },

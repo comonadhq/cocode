@@ -804,9 +804,10 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   expect(mocks.cleanupCalls).toHaveLength(1);
 });
 
-it("delivers a queued submission for a persistent draft after switching owners", async () => {
+it("[control:sync-fix-52134-submit] delivers only the latest queued submission for a persistent draft after switching owners", async () => {
   setup({ destination: "env-a" });
   const submit = vi.fn();
+  const staleSubmit = vi.fn();
   let storedDraft = "";
   const persistentDraft = {
     readStoredText: () => storedDraft,
@@ -821,9 +822,31 @@ it("delivers a queued submission for a persistent draft after switching owners",
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("recording");
   await act(async () => {
+    mocks.voice.submitAfterDictation(staleSubmit);
     mocks.voice.submitAfterDictation(submit);
     await screen.rerender(<Probe ownerKey="thread-b" persistentDraft={persistentDraft} />);
   });
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
+  expect(staleSubmit).not.toHaveBeenCalled();
   expect(storedDraft).toBe("dictated");
+});
+
+it("[control:sync-fix-52134-gone] releases recording on owner switch when the stored draft has gone", async () => {
+  setup({ destination: "env-a" });
+  let storedDraft: string | null = "";
+  const persistentDraft = {
+    readStoredText: () => storedDraft,
+    commitStoredText: vi.fn(),
+    open: vi.fn(),
+  };
+  await using screen = await render(
+    <Probe ownerKey="thread-a" persistentDraft={persistentDraft} />,
+  );
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  storedDraft = null;
+  await screen.rerender(<Probe ownerKey="thread-b" persistentDraft={persistentDraft} />);
+  await vi.waitFor(() => expect(mocks.voice.busyElsewhere).toBe(false));
+  expect(mocks.transcribeCalls).toEqual([]);
+  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
 });

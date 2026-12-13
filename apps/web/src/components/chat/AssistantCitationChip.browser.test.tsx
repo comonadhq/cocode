@@ -1,5 +1,9 @@
 import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
-import { useState, type ReactNode } from "react";
+import {
+  serializeAssistantCitation,
+  withAssistantCitationComment,
+} from "@cocode/shared/assistantCitations";
+import { createRef, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
@@ -8,6 +12,14 @@ import * as Option from "effect/Option";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import {
+  ComposerPromptEditorTiptap,
+  type ComposerPromptEditorHandle,
+} from "../ComposerPromptEditorTiptap";
+import { ComposerContextActionsContext } from "../composerContextActions";
+import { chooseAudioDestination } from "../../speech/voiceConsent";
+import { HiddenThreadContext } from "./backgroundThread";
+import { GlobalVoiceInputIndicator } from "./GlobalVoiceInputIndicator";
 
 const mocks = vi.hoisted(() => ({
   observeSource: vi.fn(),
@@ -132,6 +144,7 @@ function setup(speechAvailable = false) {
   mocks.speechAvailable = speechAvailable;
   mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
   mocks.dispose.mockClear();
+  mocks.transcript = null;
   const source = document.createElement("p");
   source.textContent = "hello";
   document.body.append(source);
@@ -245,4 +258,240 @@ it("[control:sync-cite-51578-8af39c] confirms before discarding a citation and r
   await clickButton("Discard");
   await expect.element(field).not.toBeInTheDocument();
   expect(onSave).not.toHaveBeenCalled();
+});
+
+describe("citation comment voice persistence across thread switches", () => {
+  const composerActions = {
+    environmentId: EnvironmentId.make("environment"),
+    expandImage: () => {},
+    expandVideo: () => {},
+    openFile: () => {},
+    openMention: () => {},
+    openPullRequest: () => {},
+  };
+
+  function allowAudio() {
+    chooseAudioDestination({ kind: "environment", environmentId: citation.environmentId });
+    return { [Symbol.dispose]: () => chooseAudioDestination(null) };
+  }
+
+  function deferTranscript() {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    mocks.transcript = promise;
+    return async (text: string) => {
+      await act(async () => {
+        resolve(text);
+        await promise;
+      });
+    };
+  }
+
+  async function startDictation() {
+    const start = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Start voice input"]',
+    );
+    if (!start) throw new Error("Missing start button");
+    await act(async () => start.click());
+    await vi.waitFor(() =>
+      expect(document.querySelector('button[aria-label="Stop voice input"]')).not.toBeNull(),
+    );
+  }
+
+  async function stopDictation() {
+    const finish = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Stop voice input"]',
+    );
+    if (!finish) throw new Error("Missing finish button");
+    await act(async () => finish.click());
+  }
+
+  function CitationVoiceHarness({
+    activeThread,
+    hidden = false,
+    storedPrompts,
+    editorRef,
+  }: {
+    activeThread: string;
+    hidden?: boolean;
+    storedPrompts: Record<string, string>;
+    editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
+  }) {
+    const [prompts, setPrompts] = useState(storedPrompts);
+    const updatePrompt = (key: string, nextPrompt: string) => {
+      storedPrompts[key] = nextPrompt;
+      setPrompts((current) => ({ ...current, [key]: nextPrompt }));
+    };
+    return (
+      <>
+        <GlobalVoiceInputIndicator />
+        <div role="dialog">
+          <button type="button">Outside</button>
+        </div>
+        <HiddenThreadContext value={hidden}>
+          <ComposerContextActionsContext value={composerActions}>
+            <ComposerPromptEditorTiptap
+              draftKey={activeThread}
+              editorRef={editorRef}
+              value={prompts[activeThread] ?? ""}
+              cursor={0}
+              contextRecords={new Map()}
+              skills={[]}
+              disabled={false}
+              placeholder=""
+              onChange={(next) => updatePrompt(activeThread, next)}
+              onCitationDraftSave={(replacedValue, savedValue, savedDraftKey) => {
+                if (storedPrompts[savedDraftKey] === replacedValue) {
+                  updatePrompt(savedDraftKey, savedValue);
+                }
+              }}
+              citationVoiceDraft={{
+                label: "Thread A",
+                readPrompt: () => storedPrompts[activeThread] ?? null,
+                commitPrompt: (nextPrompt) => updatePrompt(activeThread, nextPrompt),
+                open: () => {},
+              }}
+              onPaste={() => {}}
+            />
+          </ComposerContextActionsContext>
+        </HiddenThreadContext>
+      </>
+    );
+  }
+
+  it("[control:sync-fix-52134] preserves an in-flight citation comment transcript on thread A after switching to thread B", async () => {
+    using source = setup();
+    using _audio = allowAudio();
+    const finishTranscript = deferTranscript();
+    const initialPrompt = `See ${serializeAssistantCitation(citation)} `;
+    const storedPrompts: Record<string, string> = {
+      "thread-a": initialPrompt,
+      "thread-b": "Thread B draft",
+    };
+    const editorRef = createRef<ComposerPromptEditorHandle>();
+
+    await using screen = await render(
+      <CitationVoiceHarness
+        activeThread="thread-a"
+        storedPrompts={storedPrompts}
+        editorRef={editorRef}
+      />,
+    );
+    await act(async () =>
+      editorRef.current?.requestCitationComment({
+        previousValue: "See ",
+        value: initialPrompt,
+        citationStart: "See ".length,
+        sourceAnchor: source.sourceAnchor,
+        insertedSpaces: { before: false, after: true },
+      }),
+    );
+    await typeComment("Prefix");
+    await startDictation();
+    await stopDictation();
+
+    await screen.rerender(
+      <CitationVoiceHarness
+        activeThread="thread-b"
+        storedPrompts={storedPrompts}
+        editorRef={editorRef}
+      />,
+    );
+    expect(textarea()).toBeNull();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Thread A"));
+
+    await finishTranscript("dictated comment");
+    await vi.waitFor(() =>
+      expect(storedPrompts["thread-a"]).toBe(
+        `See ${serializeAssistantCitation(withAssistantCitationComment(citation, "Prefix dictated comment"))} `,
+      ),
+    );
+    expect(storedPrompts["thread-b"]).toBe("Thread B draft");
+  });
+
+  it("[control:sync-fix-52134-hidden] saves typed text and keeps transcribing when a KeepAlive thread hides, while Cancel and Escape discard dictation", async () => {
+    using source = setup();
+    using _audio = allowAudio();
+    const finishFirst = deferTranscript();
+    const initialPrompt = `See ${serializeAssistantCitation(citation)} `;
+    const storedPrompts: Record<string, string> = {
+      "thread-keepalive": initialPrompt,
+    };
+    const editorRef = createRef<ComposerPromptEditorHandle>();
+    const expectedSaved = `See ${serializeAssistantCitation(withAssistantCitationComment(citation, "Prefix saved in background"))} `;
+
+    await using screen = await render(
+      <CitationVoiceHarness
+        activeThread="thread-keepalive"
+        hidden={false}
+        storedPrompts={storedPrompts}
+        editorRef={editorRef}
+      />,
+    );
+    await act(async () =>
+      editorRef.current?.requestCitationComment({
+        previousValue: "See ",
+        value: initialPrompt,
+        citationStart: "See ".length,
+        sourceAnchor: source.sourceAnchor,
+        insertedSpaces: { before: false, after: true },
+      }),
+    );
+    await typeComment("Prefix");
+    await startDictation();
+    await stopDictation();
+
+    await screen.rerender(
+      <CitationVoiceHarness
+        activeThread="thread-keepalive"
+        hidden
+        storedPrompts={storedPrompts}
+        editorRef={editorRef}
+      />,
+    );
+    expect(textarea()).toBeNull();
+    await finishFirst("saved in background");
+    await vi.waitFor(() => expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved));
+
+    const finishCancelled = deferTranscript();
+    await screen.rerender(
+      <CitationVoiceHarness
+        activeThread="thread-keepalive"
+        hidden={false}
+        storedPrompts={storedPrompts}
+        editorRef={editorRef}
+      />,
+    );
+    const editTrigger = document.querySelector<HTMLButtonElement>(
+      'button[data-citation-comment-trigger="true"]',
+    );
+    if (!editTrigger) throw new Error("Missing edit control");
+    await act(async () => editTrigger.click());
+    expect(textarea()?.value).toBe("Prefix saved in background");
+    await startDictation();
+    await stopDictation();
+    await clickButton("Cancel");
+    expect(textarea()).toBeNull();
+    await finishCancelled("must not be written");
+    expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved);
+
+    const finishEscaped = deferTranscript();
+    await act(async () => editTrigger.click());
+    await startDictation();
+    const outsideButton = [...document.querySelectorAll("button")].find(
+      (element) => element.textContent?.trim() === "Outside",
+    );
+    if (!outsideButton) throw new Error("Missing dismiss control");
+    await act(async () => {
+      outsideButton.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      outsideButton.focus();
+    });
+    await act(async () => {
+      outsideButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(textarea()).toBeNull();
+    await finishEscaped("must not be written after escape");
+    expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved);
+  });
 });

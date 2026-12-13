@@ -11,19 +11,28 @@ import {
   TextFieldSpeechControls,
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
+import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
 import { textDirection } from "~/textDirection";
 
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
 
 export type AssistantCitationCommentEditorHandle = {
+  cancelDictation: () => void;
   confirmDiscard: () => void;
   finish: (settle: (comment: string) => void) => boolean;
+};
+
+export type AssistantCitationSpeechTarget = {
+  readonly ownerKey: string;
+  readonly label?: string | null | undefined;
+  readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
 };
 
 export function AssistantCitationCommentEditor({
   citation,
   inputRef,
+  speechTarget,
   onSubmit,
   onSubmitAndSend,
   onCancel,
@@ -31,6 +40,7 @@ export function AssistantCitationCommentEditor({
   editorRef,
 }: {
   citation: AssistantCitation;
+  speechTarget?: AssistantCitationSpeechTarget | undefined;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   onSubmit: (comment: string) => boolean;
   onSubmitAndSend?: (comment: string) => boolean;
@@ -51,14 +61,18 @@ export function AssistantCitationCommentEditor({
   const speech = useTextFieldSpeech({
     environmentId: environmentId ?? citation.environmentId,
     projectId,
-    ownerKey: JSON.stringify([
-      "citation",
-      environmentId,
-      citation.threadId,
-      citation.messageId,
-      citation.start,
-      citation.end,
-    ]),
+    label: speechTarget?.label,
+    persistentDraft: speechTarget?.persistentDraft,
+    ownerKey:
+      speechTarget?.ownerKey ??
+      JSON.stringify([
+        "citation",
+        environmentId,
+        citation.threadId,
+        citation.messageId,
+        citation.start,
+        citation.end,
+      ]),
     text: comment,
     textareaRef,
     onTextChange: updateComment,
@@ -86,9 +100,12 @@ export function AssistantCitationCommentEditor({
   };
   useImperativeHandle(editorRef, () => ({
     confirmDiscard,
+    cancelDictation: speech.cancel,
     finish: (settle) => {
       if (!speech.blocksSubmission || speech.preparing) return false;
-      speech.submitAfterDictation(settle);
+      speech.submitAfterDictation((text) => {
+        if (textareaRef.current?.isConnected) settle(text);
+      });
       return true;
     },
   }));

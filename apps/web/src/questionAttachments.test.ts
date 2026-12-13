@@ -22,6 +22,9 @@ import { DraftId, queuedRunEditDraftId, useComposerDraftStore } from "./composer
 import { formatInlineContextReference } from "./lib/composerContextReferences";
 import { threadContextReference } from "./lib/composerContextRecords";
 import {
+  createPendingUserInputVoicePersistentDraft,
+  trackPendingUserInputRequest,
+  usePendingUserInputQuestionIndex,
   questionAttachmentDraftId,
   reserveQuestionAttachmentDownload,
   setQuestionAttachmentsAside,
@@ -263,3 +266,45 @@ it.each([
     expect(countPreparingComposerImages(key)).toBe(preparing);
   },
 );
+
+it("[control:sync-fix-52134-question] persists question voice drafts while pending and stops writing once resolved", () => {
+  const request = RuntimeRequestId.make("voice-question");
+  const requestKey = userInputDraftKey(environmentId, threadId, request);
+  const question = {
+    id: "q2",
+    options: [{ label: "Option A", value: "a" }],
+    initialAnswer: "seed",
+  };
+  const onOpen = vi.fn();
+  trackPendingUserInputRequest(environmentId, threadId, request);
+  const draft = createPendingUserInputVoicePersistentDraft({
+    environmentId,
+    threadId,
+    requestId: request,
+    question,
+    questionIndex: 1,
+    onOpen,
+  });
+
+  expect(draft.readStoredText()).toBe("seed");
+  usePendingUserInputAnswers.setState({
+    [requestKey]: { q2: { customAnswer: "", selectedOptionValues: ["a"] } },
+  });
+  expect(draft.readStoredText()).toBe("");
+  draft.commitStoredText("dictated answer");
+  expect(usePendingUserInputAnswers.getState()[requestKey]?.q2).toEqual({
+    customAnswer: "dictated answer",
+  });
+
+  draft.open();
+  expect(usePendingUserInputQuestionIndex.getState()[requestKey]).toBe(1);
+  expect(onOpen).toHaveBeenCalledOnce();
+
+  makeThreadRequestsResolvedAnnouncer(
+    environmentId,
+    threadId,
+  )([{ id: request, status: "resolved" }]);
+  expect(draft.readStoredText()).toBeNull();
+  draft.commitStoredText("ignored after resolved announcement");
+  expect(usePendingUserInputAnswers.getState()[requestKey]).toBeUndefined();
+});
