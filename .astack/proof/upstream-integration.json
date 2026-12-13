@@ -6254,6 +6254,14 @@
     {
       "path": "apps/web/src/components/chat/ThreadWorkspaceDialog.browser.test.tsx",
       "obligation": "SYNC-FIX-50363"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-project-selection.test.ts",
+      "obligation": "SYNC-FIX-51509"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-project-selection.ts",
+      "obligation": "SYNC-FIX-51509"
     }
   ],
   "domain": {
@@ -6738,7 +6746,8 @@
         "SYNC-FIX-50858",
         "SYNC-FIX-50363",
         "SYNC-FIX-50393",
-        "SYNC-FIX-51088"
+        "SYNC-FIX-51088",
+        "SYNC-FIX-51509"
       ]
     }
   },
