@@ -6046,6 +6046,22 @@
     {
       "path": "apps/server/src/provider/acp/AntigravityProtocol.ts",
       "obligation": "SYNC-FIX-53525"
+    },
+    {
+      "path": "packages/provider-pi/src/server/driver.test.ts",
+      "obligation": "SYNC-FIX-53846"
+    },
+    {
+      "path": "packages/provider-pi/src/server/driver.ts",
+      "obligation": "SYNC-FIX-53846"
+    },
+    {
+      "path": "packages/provider-pi/src/server/maintenance.test.ts",
+      "obligation": "SYNC-FIX-53846"
+    },
+    {
+      "path": "packages/provider-pi/src/server/maintenance.ts",
+      "obligation": "SYNC-FIX-53846"
     }
   ],
   "domain": {
@@ -6475,7 +6491,8 @@
         "SYNC-FIX-54118",
         "SYNC-FIX-39930",
         "SYNC-FIX-51590",
-        "SYNC-FIX-53525"
+        "SYNC-FIX-53525",
+        "SYNC-FIX-53846"
       ]
     }
   },

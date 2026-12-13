@@ -767,3 +767,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51590] Settle late tool results on their original Pi turn.
 
 [criterion:SYNC-FIX-53525] Keep steer replies visible across tool calls.
+
+[criterion:SYNC-FIX-53846] Offer self updates only to supported Pi installs.

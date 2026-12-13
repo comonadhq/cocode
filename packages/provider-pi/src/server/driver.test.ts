@@ -3,7 +3,9 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -12,6 +14,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLatestVersions";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
@@ -227,5 +230,47 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
           ],
         );
       }),
+  );
+});
+
+it.layer(layerTest)("PiDriver maintenance", (it) => {
+  it.effect(
+    "[control:sync-fix-53846] omits self update for a packaged Pi release behind a wrapper",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-pi-package-" });
+        const releaseDir = path.join(root, "usr", "lib", "pi-coding-agent");
+        const releaseBinary = path.join(releaseDir, "pi");
+        yield* fileSystem.makeDirectory(path.join(releaseDir, "export-html"), { recursive: true });
+        yield* fileSystem.writeFileString(releaseBinary, "#!/bin/sh\n");
+        yield* fileSystem.chmod(releaseBinary, 0o755);
+        const wrapper = path.join(
+          root,
+          "usr",
+          "bin",
+          (yield* HostProcess.Platform) === "win32" ? "pi.exe" : "pi",
+        );
+        yield* fileSystem.makeDirectory(path.dirname(wrapper), { recursive: true });
+        yield* fileSystem.writeFileString(
+          wrapper,
+          `#!/bin/sh\nexport PI_SKIP_VERSION_CHECK=1\nexec /usr/lib/pi-coding-agent/pi "$@"\n`,
+        );
+        yield* fileSystem.chmod(wrapper, 0o755);
+        const { spawner } = yield* makePiSpawner();
+        const instance = yield* create({ binaryPath: wrapper }).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fileSystem,
+            realPath: (file) =>
+              fileSystem.realPath(file === "/usr/lib/pi-coding-agent/pi" ? releaseBinary : file),
+          }),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+
+        const capabilities = yield* instance.snapshot.resolveMaintenance();
+
+        assert.isNull(capabilities.update);
+      }).pipe(Effect.scoped),
   );
 });
