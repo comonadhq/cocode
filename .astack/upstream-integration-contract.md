@@ -907,3 +907,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51023] End Claude startup when it requests a reply.
 
 [criterion:SYNC-FIX-50823] Keep a pending Claude completion across project folder changes.
+
+[criterion:SYNC-FIX-52609] Show Claude workflow activity between snapshots.
