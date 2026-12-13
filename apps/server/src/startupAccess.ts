@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   formatHostForUrl,
+  isDockerBridge,
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isWildcardHost,
@@ -49,7 +50,7 @@ export const isLoopbackHost = (host: string | undefined): boolean => {
  * it stays listed.
  */
 const VIRTUAL_INTERFACE =
-  /^(docker|br-|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|tunl|kube-ipvs|lxcbr|lxdbr|bridge[1-9]\d\d)/;
+  /^(docker|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|tunl|kube-ipvs|lxcbr|lxdbr|bridge[1-9]\d\d)/;
 
 // VirtualBox and VMware host-only adapters on Windows. Their names are mutable; Linux bridges can inherit these MACs.
 export const WINDOWS_HOST_ADAPTER_MAC = /^(0a:00:27|00:50:56:c0:00):/i;
@@ -120,7 +121,9 @@ const isIpv4Family = (family: string | number): boolean => family === "IPv4" || 
 const isIpv6Family = (family: string | number): boolean => family === "IPv6" || family === 6;
 
 export const isVirtualInterface = (name: string, platform: NodeJS.Platform): boolean =>
-  VIRTUAL_INTERFACE.test(name) || (platform === "linux" && /^(ve-|vb-|vz-)/.test(name));
+  isDockerBridge(name) ||
+  VIRTUAL_INTERFACE.test(name) ||
+  (platform === "linux" && /^(ve-|vb-|vz-)/.test(name));
 
 // A startup URL names the address the server bound; `localhost` can resolve to the other
 // address family, where this server is not listening.
@@ -145,7 +148,11 @@ const resolveHeadlessConnectionHost = (
     return normalizeHost(host);
   }
 
-  const interfaceEntries = Object.entries(interfaces).flatMap(([name, entries]) =>
+  const candidates = Object.entries(interfaces);
+  if (privateNetworkOnly) {
+    candidates.sort(([a], [b]) => Number(a.startsWith("br-")) - Number(b.startsWith("br-")));
+  }
+  const interfaceEntries = candidates.flatMap(([name, entries]) =>
     privateNetworkOnly && isVirtualInterface(name, platform) ? [] : (entries ?? []),
   );
   const externalIpv4Entries = interfaceEntries.filter(

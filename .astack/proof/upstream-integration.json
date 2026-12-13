@@ -5594,6 +5594,22 @@
     {
       "path": "apps/server/src/startupAccess.ts",
       "obligation": "SYNC-FIX-50174"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopServerExposure.test.ts",
+      "obligation": "SYNC-FIX-52838"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopServerExposure.ts",
+      "obligation": "SYNC-FIX-52838"
+    },
+    {
+      "path": "apps/server/src/startupAccess.test.ts",
+      "obligation": "SYNC-FIX-52838"
+    },
+    {
+      "path": "packages/shared/src/hostClassification.ts",
+      "obligation": "SYNC-FIX-52838"
     }
   ],
   "domain": {
@@ -5947,7 +5963,8 @@
         "SYNC-GENERATOR-CLIENT",
         "SYNC-CLI-CLIENT",
         "SYNC-FIX-51269",
-        "SYNC-FIX-50174"
+        "SYNC-FIX-50174",
+        "SYNC-FIX-52838"
       ]
     }
   },

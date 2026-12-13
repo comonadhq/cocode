@@ -350,7 +350,9 @@
     "apps/server/src/cli/up.connect.test.ts",
     "apps/server/src/cli/connect.test.ts",
     "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
-    "apps/server/src/environment/DirectEndpoints.test.ts"
+    "apps/server/src/environment/DirectEndpoints.test.ts",
+    "apps/desktop/src/backend/DesktopServerExposure.test.ts",
+    "apps/server/src/startupAccess.test.ts"
   ],
   "links": [
     {
@@ -2052,6 +2054,10 @@
     {
       "criterion": "SYNC-FIX-50174",
       "controls": ["sync-fix-50174"]
+    },
+    {
+      "criterion": "SYNC-FIX-52838",
+      "controls": ["policy-desktop-exposure", "sync-desktop-bridge", "sync-fix-52838"]
     }
   ]
 }

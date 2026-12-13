@@ -615,3 +615,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51269] Preserve labels beyond the first page when editing an issue.
 
 [criterion:SYNC-FIX-50174] Omit Kubernetes service and Calico tunnel addresses from pairing.
+
+[criterion:SYNC-FIX-52838] Prefer a physical LAN address and keep host bridges available.

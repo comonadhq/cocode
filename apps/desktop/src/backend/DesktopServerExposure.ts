@@ -9,6 +9,7 @@ import {
   type DesktopServerExposureMode,
   type DesktopServerExposureState,
 } from "@cocode/contracts";
+import { isDockerBridge } from "@cocode/shared/hostClassification";
 import { isTailscaleIpv4Address, readTailscaleStatus } from "@cocode/tailscale";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -74,7 +75,7 @@ const isUsableLanIpv4Address = (address: string): boolean =>
 
 // Private bridges and VM adapters are fallbacks; host bridges can carry the real LAN address.
 const HOST_ONLY_INTERFACE =
-  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-|veth|virbr|vmnet|vboxnet|VirtualBox|VMware)/;
+  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|veth|virbr|vmnet|vboxnet|VirtualBox|VMware)/;
 
 const isHttpsEndpointUrl = (value: string): boolean => {
   try {
@@ -102,7 +103,9 @@ const resolveLanAdvertisedHost = (
       .map((address) => ({ name, address: address.address })),
   );
   const preferred =
-    lanAddresses.find(({ name }) => !HOST_ONLY_INTERFACE.test(name)) ?? lanAddresses[0];
+    lanAddresses.find(({ name }) => !HOST_ONLY_INTERFACE.test(name) && !name.startsWith("br-")) ??
+    lanAddresses.find(({ name }) => name.startsWith("br-") && !isDockerBridge(name)) ??
+    lanAddresses[0];
   return preferred?.address ?? null;
 };
 
