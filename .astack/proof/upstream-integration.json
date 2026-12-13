@@ -5882,6 +5882,14 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
       "obligation": "SYNC-FIX-49862"
+    },
+    {
+      "path": "apps/web/src/components/settings/McpServerDialog.browser.test.tsx",
+      "obligation": "SYNC-FIX-52292"
+    },
+    {
+      "path": "apps/web/src/components/settings/McpServerDialog.tsx",
+      "obligation": "SYNC-FIX-52292"
     }
   ],
   "domain": {
@@ -6288,7 +6296,8 @@
         "SYNC-FIX-50683-WEB",
         "SYNC-FIX-53889",
         "SYNC-FIX-49862",
-        "SYNC-FIX-50418"
+        "SYNC-FIX-50418",
+        "SYNC-FIX-52292"
       ]
     }
   },

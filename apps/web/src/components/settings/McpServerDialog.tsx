@@ -120,6 +120,7 @@ function McpServerForm({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const taken = new Set([...names].filter((name) => mode.kind !== "edit" || name !== mode.name));
+  const removed = mode.kind === "edit" && !names.has(mode.name);
   const problem = attempted ? draftProblem(draft, taken) : undefined;
 
   const update = (patch: Partial<McpServerDraft>) =>
@@ -133,7 +134,7 @@ function McpServerForm({
 
   const submit = async () => {
     setAttempted(true);
-    if (draftProblem(draft, taken) !== undefined) return;
+    if (removed || draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
     const config = configOf(draft);
     setSaving(true);
@@ -414,6 +415,11 @@ function McpServerForm({
               })}
             </p>
           ) : null}
+          {removed ? (
+            <p role="alert" className="text-sm text-destructive-foreground">
+              <T>This MCP server no longer exists.</T>
+            </p>
+          ) : null}
           {failure !== null ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               {failure}
@@ -425,7 +431,7 @@ function McpServerForm({
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" form={formId} disabled={saving} aria-busy={saving}>
+        <Button type="submit" form={formId} disabled={saving || removed} aria-busy={saving}>
           {mode.kind === "edit" ? <T>Save</T> : <T>Add server</T>}
         </Button>
       </DialogFooter>

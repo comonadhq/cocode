@@ -721,3 +721,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49862] Show the latest GitHub commit first when timestamps match.
 
 [criterion:SYNC-FIX-50418] Label unchanged lines in review comment ranges.
+
+[criterion:SYNC-FIX-52292] Block stale edits of removed MCP servers.

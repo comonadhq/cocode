@@ -383,7 +383,8 @@
     "packages/client-runtime/src/state/threadSearch.test.ts",
     "apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts",
     "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
-    "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx"
+    "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+    "apps/web/src/components/settings/McpServerDialog.browser.test.tsx"
   ],
   "links": [
     {
@@ -2312,6 +2313,10 @@
     {
       "criterion": "SYNC-FIX-50418",
       "controls": ["sync-fix-50418"]
+    },
+    {
+      "criterion": "SYNC-FIX-52292",
+      "controls": ["sync-fix-52292"]
     }
   ]
 }
