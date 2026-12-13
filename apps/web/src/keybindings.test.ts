@@ -304,7 +304,7 @@ describe("thread navigation helpers", () => {
   });
 });
 
-describe("bracket shortcuts on a Japanese (JIS) Mac keyboard", () => {
+describe("bracket shortcuts on Japanese and Brazilian keyboards", () => {
   const options = { platform: "MacIntel", context: { isDesktop: true } };
 
   it("[control:sync-fix-53244] resolves Cmd+Shift+[ to thread.previous", () => {
@@ -313,6 +313,31 @@ describe("bracket shortcuts on a Japanese (JIS) Mac keyboard", () => {
       resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
       "thread.previous",
     );
+  });
+
+  it.each([
+    { platform: "Win32", key: "{", code: "BracketRight", command: "thread.previous" },
+    { platform: "Linux x86_64", key: "}", code: "Backslash", command: "thread.next" },
+  ])(
+    "[control:sync-fix-53429] resolves shifted $key on $platform to $command",
+    ({ platform, key, code, command }) => {
+      const input = event({ key, code, ctrlKey: true, shiftKey: true });
+      assert.strictEqual(
+        resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, { ...options, platform }),
+        command,
+      );
+    },
+  );
+
+  it.each([
+    { shiftKey: false, altKey: false },
+    { shiftKey: true, altKey: true },
+  ])("keeps literal braces without plain Shift ($shiftKey, $altKey)", ({ shiftKey, altKey }) => {
+    const input = event({ key: "{", code: "Backslash", ctrlKey: true, shiftKey, altKey });
+    const bindings = compile([
+      { shortcut: modShortcut("[", { shiftKey, altKey }), command: "thread.previous" },
+    ]);
+    assert.isNull(resolveShortcutCommand(input, bindings, { ...options, platform: "Win32" }));
   });
 
   it("resolves Cmd+[ to navigation.back", () => {

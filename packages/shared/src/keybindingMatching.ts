@@ -106,12 +106,19 @@ export function shortcutKeyFromEvent(
   return physicalKey ?? layoutKey;
 }
 
+export function shiftedBracketKey(event: Pick<ShortcutEventLike, "key" | "shiftKey" | "altKey">) {
+  if (!event.shiftKey || event.altKey) return undefined;
+  return event.key === "{" ? "[" : event.key === "}" ? "]" : undefined;
+}
+
 export function resolveEventKeys(
   event: ShortcutEventLike,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
 ): Set<string> {
   const layoutKey = normalizeEventKey(event.key);
   const keys = new Set([layoutKey]);
+  const bracket = shiftedBracketKey(event);
+  if (bracket) keys.add(bracket);
   const letterCode = typesCharacter(event.key) ? event.code?.match(/^Key([A-Z])$/)?.[1] : undefined;
   const shortcutKey = shortcutKeyFromEvent(event, keyboardLayoutMap);
   if (letterCode && !/^[a-z]$/.test(shortcutKey)) {

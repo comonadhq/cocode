@@ -2509,6 +2509,10 @@
     {
       "criterion": "SYNC-FIX-53244",
       "controls": ["sync-fix-53244", "post-140-send-next"]
+    },
+    {
+      "criterion": "SYNC-FIX-53429",
+      "controls": ["sync-fix-53429"]
     }
   ]
 }

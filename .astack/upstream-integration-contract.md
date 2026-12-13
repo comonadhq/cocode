@@ -797,3 +797,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51761] Use the current keyboard layout for each terminal key.
 
 [criterion:SYNC-FIX-53244] Prefer typed shortcut symbols on Japanese keyboards.
+
+[criterion:SYNC-FIX-53429] Resolve shifted brackets on Japanese and Brazilian keyboards.

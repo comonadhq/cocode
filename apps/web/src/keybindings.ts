@@ -16,6 +16,7 @@ import {
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
   resolveEventKeys,
+  shiftedBracketKey,
   type ShortcutEventLike as SharedShortcutEventLike,
   type ShortcutModifierStateLike,
   type ShortcutKeyboardLayoutMap,
@@ -208,7 +209,9 @@ export function resolveShortcutCommand(
   }
 
   const typedKey = normalizeEventKey(event.key);
-  const preferSymbol = shortcutSymbols.has(typedKey);
+  const bracket = shiftedBracketKey(event);
+  const preferSymbol = bracket !== undefined || shortcutSymbols.has(typedKey);
+  let bracketCommand: KeybindingCommand | null = null;
   let fallback: KeybindingCommand | null = null;
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index];
@@ -224,9 +227,10 @@ export function resolveShortcutCommand(
     )
       continue;
     if (!preferSymbol || binding.shortcut.key === typedKey) return binding.command;
-    fallback ??= binding.command;
+    if (binding.shortcut.key === bracket) bracketCommand ??= binding.command;
+    else fallback ??= binding.command;
   }
-  return fallback;
+  return bracketCommand ?? fallback;
 }
 
 export function resolveChatShortcutCommand(
