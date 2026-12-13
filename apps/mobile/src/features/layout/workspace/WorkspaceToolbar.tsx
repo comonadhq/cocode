@@ -1,4 +1,3 @@
-import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef } from "react";
@@ -31,20 +30,15 @@ const SEARCH_LABELS = {
   settings: "Search settings",
 } as const;
 
-export function WorkspaceToolbar(props: {
-  readonly onNewTask: () => void;
-  readonly sidebar?: boolean;
-}) {
+export function WorkspaceToolbar(props: { readonly sidebar?: boolean }) {
   const workspace = useWorkspaceTabs()!;
-  const activeNewTask = useActiveNewTask();
   const deviceType = useDeviceType();
   const sidebarTabs = useSidebarWorkspaceTabs();
   const floatingTabs = useFloatingWorkspaceTabs();
   const duoSearch = NATIVE_LIQUID_GLASS_SUPPORTED && isDuoDevice(deviceType);
   const bottomSearch = duoSearch && sidebarTabs !== "picker";
   const compose = useWorkspaceCompose();
-  const nativeToolbarCompose =
-    deviceType === "duo-folded" && compose !== null && activeNewTask === null;
+  const nativeToolbarCompose = deviceType === "duo-folded" && compose !== null;
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const focused = useIsFocused();
   const { layout, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
@@ -136,15 +130,21 @@ export function WorkspaceToolbar(props: {
     return () => cancelAnimationFrame(frame);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Moving the search bar to the bottom toolbar restores its focus and query.
   }, [restoreSearch, tabActive, bottomSearch]);
-  const composeButton = nativeToolbarCompose ? (
-    <Toolbar.Button
-      identifier="workspace-compose"
-      accessibilityLabel={compose?.label}
-      icon="square.and.pencil"
-      onPress={compose?.onPress}
-      separateBackground
-    />
-  ) : null;
+  const headerCompose =
+    !isDuoDevice(deviceType) &&
+    !(deviceType === "pad" && layout.usesSplitView) &&
+    sidebarTabs !== "picker" &&
+    !floatingTabs;
+  const composeButton =
+    compose && (nativeToolbarCompose || headerCompose) ? (
+      <Toolbar.Button
+        identifier="workspace-compose"
+        accessibilityLabel={compose.label}
+        icon="square.and.pencil"
+        onPress={compose.onPress}
+        separateBackground={nativeToolbarCompose}
+      />
+    ) : null;
   const searchButton = foldedSearch ? (
     <Toolbar.Button
       identifier="workspace-search"
@@ -208,37 +208,20 @@ export function WorkspaceToolbar(props: {
         }}
       />
       {/* UIKit lays trailing items out from the edge inward. */}
-      {workspace.settingsOpen ? (
-        <Toolbar placement="right">
-          {searchButton}
-          {createNativeHeaderMenu(settingsMenu)}
-        </Toolbar>
-      ) : (
-        <Toolbar placement="right">
-          {searchButton}
-          {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
-          {selectedTab === "threads" && history.menu ? createNativeHeaderMenu(history.menu) : null}
-          {composeButton}
-          {compose === null ||
-          isDuoDevice(deviceType) ||
-          (deviceType === "pad" && layout.usesSplitView) ||
-          sidebarTabs === "picker" ||
-          floatingTabs ? null : (
-            <Toolbar.Button
-              accessibilityLabel={compose.label}
-              icon="square.and.pencil"
-              onPress={compose.onPress}
-            />
-          )}
-          {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
-            <Toolbar.Button
-              accessibilityLabel={searchLabel}
-              icon="magnifyingglass"
-              onPress={focusSearch}
-            />
-          )}
-        </Toolbar>
-      )}
+      <Toolbar placement="right">
+        {searchButton}
+        {nativeToolbarCompose ? <Toolbar.Spacer width={8} /> : null}
+        {selectedTab === "threads" && history.menu ? createNativeHeaderMenu(history.menu) : null}
+        {composeButton}
+        {workspace.settingsOpen ? createNativeHeaderMenu(settingsMenu) : null}
+        {NATIVE_LIQUID_GLASS_SUPPORTED || workspace.settingsOpen ? null : (
+          <Toolbar.Button
+            accessibilityLabel={searchLabel}
+            icon="magnifyingglass"
+            onPress={focusSearch}
+          />
+        )}
+      </Toolbar>
       <Toolbar placement="bottom">
         {sidebarTabs === "toolbar" ? <WorkspaceTabToolbarButtons /> : null}
         {bottomSearch && searchVisible ? <Toolbar.SearchBarSlot /> : null}

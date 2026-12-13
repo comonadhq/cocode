@@ -1421,3 +1421,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53966] Prefer starred models when delegating to a new provider.
 
 [criterion:SYNC-FIX-53983] Return launch options for linked tasks.
+
+[criterion:SYNC-FIX-49806] Offer one new chat action across workspace tabs.

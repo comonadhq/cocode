@@ -7350,6 +7350,26 @@
     {
       "path": "apps/mobile/src/components/ui/segmentedControlLayout.ts",
       "obligation": "SYNC-FIX-52144"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceExtraTab.tsx",
+      "obligation": "SYNC-FIX-49806"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
+      "obligation": "SYNC-FIX-49806"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceSectionToolbar.tsx",
+      "obligation": "SYNC-FIX-49806"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.test.tsx",
+      "obligation": "SYNC-FIX-49806"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.ts",
+      "obligation": "SYNC-FIX-49806"
     }
   ],
   "domain": {
@@ -8106,7 +8126,8 @@
         "SYNC-FIX-37353",
         "SYNC-FIX-52350",
         "SYNC-FIX-53966",
-        "SYNC-FIX-53983"
+        "SYNC-FIX-53983",
+        "SYNC-FIX-49806"
       ]
     }
   },
