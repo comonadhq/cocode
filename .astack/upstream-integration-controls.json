@@ -333,7 +333,8 @@
     "apps/server/scripts/migrate-dev-db.test.ts",
     "apps/server/src/mcp/toolkits/project/handlers.test.ts",
     "apps/server/src/mcp/toolkits/thread/handlers.test.ts",
-    "apps/web/src/components/chat/MessagesTimeline.logic.test.ts"
+    "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
+    "apps/web/src/components/ui/combobox.test.tsx"
   ],
   "links": [
     {
@@ -1859,6 +1860,10 @@
     {
       "criterion": "SYNC-FIX-52489",
       "controls": ["sync-fix-52489"]
+    },
+    {
+      "criterion": "SYNC-FIX-50425",
+      "controls": ["sync-fix-50425"]
     }
   ]
 }
