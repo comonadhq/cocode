@@ -488,25 +488,15 @@ function splitBodyAt(body: string, baseOffset: number): ReadonlyArray<PullReques
         }
       }
     }
-    // ```` ```npm test``` ```` is a code span, not an opener that would flip every later fence.
-    // A span that runs past this line is left an opener, so its lines stay out of media.
-    const isInlineCode =
-      openFence === null &&
-      fenceMatch?.[1]![0] === "`" &&
-      (fenceMatch[2]!.match(/`+/gu) ?? []).some((run) => run.length === fenceMatch[1]!.length);
-    // A backtick fence's info string cannot hold a backtick; on a list marker that is item text.
-    const isListText =
-      openFence === null &&
-      fenceMatch?.[1]![0] === "`" &&
-      fenceMatch[2]!.includes("`") &&
-      LIST_ITEM_PATTERN.test(line);
-    if (fenceMatch !== null && !isInlineCode && !isListText) {
-      const fence = fenceMatch[1]!;
+    const fence = fenceMatch?.[1];
+    const info = fenceMatch?.[2] ?? "";
+    const invalidOpener = openFence === null && fence?.startsWith("`") && info.includes("`");
+    if (fence !== undefined && !invalidOpener) {
       const closes =
         openFence !== null &&
         fence[0] === openFence.marker[0] &&
         fence.length >= openFence.marker.length &&
-        fenceMatch[2]!.trim().length === 0 &&
+        info.trim().length === 0 &&
         !LIST_ITEM_PATTERN.test(line) &&
         !(
           INDENTED_CODE_PATTERN.test(line) &&

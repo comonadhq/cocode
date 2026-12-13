@@ -825,3 +825,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50011] Keep edits to review comments when the diff changes.
 
 [criterion:SYNC-FIX-50453] Accept GitCafe checkout commands in pull request links.
+
+[criterion:SYNC-FIX-50623] Ignore backtick fences with an invalid info string.
