@@ -6158,6 +6158,14 @@
     {
       "path": "apps/web/src/terminal/ghostty/keyCodes.ts",
       "obligation": "SYNC-FIX-51761"
+    },
+    {
+      "path": "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
+      "obligation": "SYNC-FIX-52635"
+    },
+    {
+      "path": "apps/server/src/textGeneration/CodexTextGeneration.ts",
+      "obligation": "SYNC-FIX-52635"
     }
   ],
   "domain": {
@@ -6610,7 +6618,8 @@
         "SYNC-FIX-53371",
         "SYNC-FIX-48039",
         "SYNC-FIX-50285",
-        "SYNC-FIX-53651"
+        "SYNC-FIX-53651",
+        "SYNC-FIX-52635"
       ]
     }
   },

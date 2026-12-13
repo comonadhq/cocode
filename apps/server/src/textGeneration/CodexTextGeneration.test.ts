@@ -60,6 +60,7 @@ interface FakeCodexInput {
   requiredCwd?: string;
   requireInstructions?: string;
   requireMcpServersOff?: ReadonlyArray<string>;
+  requireCanonicalOutputPath?: boolean;
   requireOriginator?: string;
 }
 
@@ -77,6 +78,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requiredCwd: input.requiredCwd ?? null,
     requireInstructions: input.requireInstructions ?? null,
     requireMcpServersOff: input.requireMcpServersOff ?? [],
+    requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireOriginator: input.requireOriginator ?? null,
     stderr: input.stderr ?? null,
     output: input.output,
@@ -165,6 +167,9 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("unexpected originator: " + process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE, 14);',
         "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
+        '  fail("output path is not canonical: " + outputPath, 16);',
+        "}",
         'if (check.requireInstructions !== null && !instructions.includes(check.requireInstructions)) fail("missing writer task", 11);',
         "if (check.requireArg !== null && !originalArgs.includes(` ${check.requireArg} `)) {",
         '  fail("missing arg: " + check.requireArg, 8);',
@@ -471,6 +476,39 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           expect(generated.branch).toBe("feat/background-generation");
         }),
     ),
+  );
+
+  it.effect(
+    "[control:sync-fix-52635] passes Codex a canonical output path when the temp directory is a symlink",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const realTemp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-codex-real-" });
+        const linkParent = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-codex-link-" });
+        const linkedTemp = path.join(linkParent, "tmp");
+        yield* fs.symlink(realTemp, linkedTemp);
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: "Canonical title" }),
+            requireCanonicalOutputPath: true,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const result = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Describe this change",
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              expect(result.title).toBe("Canonical title");
+            }),
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            makeTempFile: (options) => fs.makeTempFile({ ...options, directory: linkedTemp }),
+          }),
+        );
+      }),
   );
 
   it.effect("rejects a day dream reply with a key the schema does not name", () =>

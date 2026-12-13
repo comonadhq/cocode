@@ -137,10 +137,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         prefix: `cocode-${prefix}-${process.pid}-`,
       })
       .pipe(
-        Effect.tap((filePath) =>
-          fileSystem
-            .writeFileString(filePath, content)
-            .pipe(Effect.onError(() => removeTempFileDir(filePath))),
+        Effect.flatMap((filePath) =>
+          fileSystem.writeFileString(filePath, content).pipe(
+            Effect.andThen(fileSystem.realPath(filePath)),
+            Effect.onError(() => removeTempFileDir(filePath)),
+          ),
         ),
         Effect.mapError(
           (cause) =>

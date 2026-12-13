@@ -413,7 +413,8 @@
     "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts",
     "apps/web/src/keyboardLayout.test.ts",
     "apps/web/src/terminal/ghostty/core.test.ts",
-    "apps/web/src/keybindings.test.ts"
+    "apps/web/src/keybindings.test.ts",
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts"
   ],
   "links": [
     {
@@ -2541,6 +2542,10 @@
     {
       "criterion": "SYNC-FIX-53651",
       "controls": ["sync-fix-53651"]
+    },
+    {
+      "criterion": "SYNC-FIX-52635",
+      "controls": ["text-generation-client-id", "sync-fix-52635"]
     }
   ]
 }
