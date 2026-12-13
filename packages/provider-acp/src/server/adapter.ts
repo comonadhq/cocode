@@ -2019,7 +2019,7 @@ export interface AcpPromptSteerBoundary {
     readonly hasPendingSteers: boolean;
     readonly hasCompletedPreSteerReply: boolean;
     readonly isKnownToolCall: boolean;
-  }) => "mark_reply_complete" | "release_deferred" | "none";
+  }) => "mark_reply_complete" | "release_deferred" | "finalize_reply" | "none";
   /** Called for a root-session `session/request_permission` before emitting its question or approval item. */
   readonly onPermissionRequest?: (input: {
     readonly request: EffectAcpSchema.RequestPermissionRequest;
@@ -4533,14 +4533,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             hasCompletedPreSteerReply: context.completedPreSteerReply !== null,
             isKnownToolCall,
           });
-          if (action === "mark_reply_complete") {
-            const reply = lastAssistantReply(context);
-            if (reply !== null && reply.text.trim().length > 0) {
-              context.completedPreSteerReply = reply;
-            }
-          } else if (action === "release_deferred") {
-            yield* releaseDeferredPromptSteers(context);
-          }
+          if (action === "release_deferred") return yield* releaseDeferredPromptSteers(context);
+          if (action === "none") return;
+          const reply = lastAssistantReply(context);
+          if (reply === null || reply.text.trim().length === 0) return;
+          if (action === "mark_reply_complete") context.completedPreSteerReply = reply;
+          else yield* finalizePreSteerReply(context, reply);
         });
 
         const applySteerBoundaryPermissionRequest = Effect.fnUntraced(function* (

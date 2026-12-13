@@ -6042,6 +6042,10 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.ts",
       "obligation": "SYNC-FIX-39930"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityProtocol.ts",
+      "obligation": "SYNC-FIX-53525"
     }
   ],
   "domain": {
@@ -6470,7 +6474,8 @@
         "SYNC-FIX-54072",
         "SYNC-FIX-54118",
         "SYNC-FIX-39930",
-        "SYNC-FIX-51590"
+        "SYNC-FIX-51590",
+        "SYNC-FIX-53525"
       ]
     }
   },
