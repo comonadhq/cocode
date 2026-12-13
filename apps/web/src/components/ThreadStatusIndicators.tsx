@@ -375,6 +375,7 @@ export function ThreadLinkedIssueBadgeControl({
   environmentId,
   threadRef,
   issues,
+  capText,
   liveStatus = true,
   onOpenList,
   onActivate,
@@ -384,6 +385,7 @@ export function ThreadLinkedIssueBadgeControl({
   environmentId: EnvironmentId;
   threadRef: ScopedThreadRef;
   issues: ReadonlyArray<ThreadIssueLink>;
+  capText?: boolean | undefined;
   liveStatus?: boolean | undefined;
   onOpenList: () => void;
   onActivate?: (() => void) | undefined;
@@ -420,6 +422,7 @@ export function ThreadLinkedIssueBadgeControl({
       Icon={issueStatus?.Icon ?? IssueGlyph.issue}
       toneClassName={issueStatus?.toneClassName ?? "text-muted-foreground"}
       text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : issueCount}
+      capText={capText}
       side={side}
     >
       <ThreadDetailsIssueRows
@@ -444,6 +447,7 @@ export function ThreadLinkBadge({
   Icon,
   toneClassName,
   text,
+  capText = true,
   side = "top",
   children,
 }: {
@@ -451,6 +455,7 @@ export function ThreadLinkBadge({
   Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   toneClassName: string;
   text: string | number;
+  capText?: boolean | undefined;
   side?: ThreadLinkBadgeSide | undefined;
   children: ReactNode;
 }) {
@@ -472,7 +477,7 @@ export function ThreadLinkBadge({
     >
       <span className={cn("contents font-normal text-xs tabular-nums", toneClassName)}>
         <Icon aria-hidden className="size-3 shrink-0" />
-        <span className="max-w-16 truncate">{text}</span>
+        <span className={cn("truncate", capText && "max-w-16")}>{text}</span>
       </span>
     </SharedTooltipTrigger>
   );

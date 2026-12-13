@@ -1207,8 +1207,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
   const issueBadge = thread.issues?.length ? (
     <ThreadLinkedIssueBadgeControl
+      capText={false}
       render={
         <InlineButton
+          className="min-w-0 max-w-max shrink basis-[4.875rem] grow"
           onPointerEnter={preloadThreadPullRequestsPanel}
           onFocus={preloadThreadPullRequestsPanel}
         />
