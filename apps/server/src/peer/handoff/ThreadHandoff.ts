@@ -7,6 +7,7 @@ import {
   MessageId,
   type OrchestratorMcpFailure,
   ThreadHandoffError,
+  type ThreadHandoffCancelInput,
   MAX_HANDOFF_SUBAGENT_BRANCHES,
   type OrchestrationV2Subagent,
   type OrchestrationV2AppThread,
@@ -96,11 +97,7 @@ export class ThreadHandoff extends Context.Service<
       readonly projectId?: ProjectId | undefined;
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
-    /** Declines the request `turnItemId`, or cancels a move still waiting for its turn to end. */
-    readonly cancel: (input: {
-      readonly threadId: ThreadId;
-      readonly turnItemId?: TurnItemId | undefined;
-    }) => Effect.Effect<void, ThreadHandoffError>;
+    readonly cancel: (input: ThreadHandoffCancelInput) => Effect.Effect<void, ThreadHandoffError>;
     /**
      * Makes a thread that was moved here an ordinary thread of this environment, for a user
      * here: it arrived fenced when its link is below full access, since this environment
@@ -1301,6 +1298,15 @@ const make = Effect.gen(function* () {
         .getThreadRecords(input.threadId, [])
         .pipe(Effect.mapError(notFound));
       const handoff = thread.handoff;
+      if (input.handoffId !== undefined) {
+        if (handoff?.state !== "failed" || handoff.handoffId !== input.handoffId) {
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message: "This failed move is no longer current.",
+          });
+        }
+        return yield* setHandoff(input.threadId, handoff, null, "dismiss");
+      }
       if (handoff?.state !== "pending") {
         return yield* new ThreadHandoffError({
           reason: "refused",

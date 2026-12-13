@@ -9462,6 +9462,22 @@
     {
       "path": "apps/web/src/lib/copyThreadReference.ts",
       "obligation": "SYNC-FIX-52141"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadHandoffCard.tsx",
+      "obligation": "SYNC-FIX-51141-HANDOFF"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadHandoffBanner.tsx",
+      "obligation": "SYNC-FIX-51141-HANDOFF"
+    },
+    {
+      "path": "packages/contracts/src/rpc.test.ts",
+      "obligation": "SYNC-FIX-51141-HANDOFF"
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "SYNC-FIX-51141-HANDOFF"
     }
   ],
   "domain": {
@@ -10550,7 +10566,8 @@
         "SYNC-FIX-53972",
         "SYNC-FIX-51706",
         "SYNC-FIX-53110",
-        "SYNC-FIX-52141"
+        "SYNC-FIX-52141",
+        "SYNC-FIX-51141-HANDOFF"
       ]
     }
   },

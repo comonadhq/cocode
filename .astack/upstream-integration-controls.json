@@ -744,7 +744,8 @@
     "packages/client-runtime/src/linkRequest.test.ts",
     "apps/web/src/lib/pinchZoom.browser.test.ts",
     "apps/web/src/components/Sidebar.motion.browser.test.ts",
-    "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx"
+    "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
+    "packages/contracts/src/rpc.test.ts"
   ],
   "links": [
     {
@@ -5685,6 +5686,10 @@
         "sync-fix-52141-issue",
         "sync-fix-52141-desktop"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51141-HANDOFF",
+      "controls": ["sync-fix-51141-handoff-contract", "sync-fix-51141-handoff"]
     }
   ]
 }

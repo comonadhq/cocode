@@ -2085,3 +2085,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53110] Group related sidebar actions while preserving local commands.
 
 [criterion:SYNC-FIX-52141] Copy the active panel reference from shortcuts and the command palette.
+
+[criterion:SYNC-FIX-51141-HANDOFF] Dismiss only the failed move the user saw.

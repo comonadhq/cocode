@@ -12,6 +12,7 @@ import {
   OrchestratorMcpFailure,
   OrchestrationV2TurnItem,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadHandoff,
   type Project,
   type TaskFolder,
   ProjectId,
@@ -445,7 +446,7 @@ const threadId = ThreadId.make("thread:laptop-login");
 
 /** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
 const createThread = (
-  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  laptopEnv: Pick<Effect.Success<ReturnType<typeof makeLaptop>>, "orchestrator">,
   worktreePath: string | null,
   selection = modelSelection,
   id = threadId,
@@ -1726,6 +1727,92 @@ it.live(
         expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.effect("[control:sync-fix-51141-handoff] dismisses only the failed move that the user saw", () =>
+  Effect.gen(function* () {
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const core = yield* layerOrchestration("dismiss", "/workspace", turns).pipe(Layer.build);
+    const orchestrator = Context.get(core, Orchestrator.OrchestratorV2);
+    const handoff = yield* ThreadHandoff.ThreadHandoff.pipe(
+      Effect.provide(
+        ThreadHandoff.layer.pipe(
+          Layer.provide(Layer.succeedContext(core)),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.mock(PeerForwarding.PeerForwarding)({}),
+              Layer.mock(PeerLinks.PeerLinks)({}),
+              Layer.mock(HandoffGit.HandoffGit)({}),
+              Layer.mock(TaskFolders.TaskFolders)({}),
+              Layer.succeed(ServerEnvironment.ServerEnvironment, {
+                getEnvironmentId: Effect.succeed(laptop.environmentId),
+                getDescriptor: Effect.succeed(laptop),
+              }),
+              FetchHttpClient.layer,
+            ),
+          ),
+        ),
+      ),
+    );
+    yield* createThread({ orchestrator }, null);
+    const current = orchestrator
+      .getThreadProjection(threadId)
+      .pipe(Effect.map((p) => p.thread.handoff));
+    const move = { environmentId: box.environmentId, label: "Box" };
+    const failed: OrchestrationV2ThreadHandoff = {
+      ...move,
+      state: "failed",
+      handoffId: "failed-move",
+      lastError: "Checkout unavailable",
+    };
+    yield* orchestrator.dispatch({
+      type: "thread.handoff.update",
+      commandId: CommandId.make("command:failed"),
+      threadId,
+      expected: null,
+      handoff: failed,
+    });
+    const stale = { threadId, handoffId: "older-move" };
+    const dismiss = { threadId, handoffId: failed.handoffId };
+    expect((yield* Effect.flip(handoff.cancel(stale))).reason).toBe("refused");
+    expect((yield* Effect.flip(handoff.cancel({ threadId }))).reason).toBe("refused");
+    const visible = orchestrator
+      .getShellSnapshot()
+      .pipe(
+        Effect.map((snapshot) =>
+          snapshot.threads
+            .filter((thread) => thread.id === threadId)
+            .map((thread) => thread.handoff),
+        ),
+      );
+    expect(yield* current).toEqual(failed);
+    expect(yield* visible).toEqual([failed]);
+    yield* handoff.cancel(dismiss);
+    expect(yield* current).toBeUndefined();
+    expect(yield* visible).toEqual([undefined]);
+    const next: OrchestrationV2ThreadHandoff = {
+      ...move,
+      state: "pending",
+      handoffId: "newer-move",
+    };
+    yield* orchestrator.dispatch({
+      type: "thread.handoff.update",
+      commandId: CommandId.make("command:pending"),
+      threadId,
+      expected: null,
+      handoff: next,
+    });
+    expect((yield* Effect.flip(handoff.cancel(dismiss))).reason).toBe("refused");
+    expect(
+      (yield* Effect.flip(handoff.cancel({ threadId, handoffId: next.handoffId }))).reason,
+    ).toBe("refused");
+    expect(yield* current).toEqual(next);
+    yield* handoff.cancel({ threadId });
+    expect(yield* current).toBeUndefined();
+    expect(yield* Ref.get(turns)).toEqual([]);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 const encodeTurnItem = Schema.encodeUnknownEffect(OrchestrationV2TurnItem);

@@ -30,7 +30,16 @@ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
 export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread");
 export const openThreadHandoffDialog = threadHandoffDialog.open;
 
-/** Failed moves whose notice the user closed. The thread keeps the failure until it moves again. */
+export const canDismissThreadHandoffAtom = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.make(
+    (get) =>
+      environmentId !== null &&
+      get(environmentPresentations.serverConfigsAtom).get(environmentId)?.environment.capabilities
+        .threadHandoffDismiss === true &&
+      get(threadHandoffEnvironment.cancel.permissionAtom(environmentId)),
+  ),
+);
+
 export const dismissedThreadHandoffsAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
   Atom.keepAlive,
   Atom.withLabel("thread-handoff:dismissed"),

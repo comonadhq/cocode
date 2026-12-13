@@ -1086,9 +1086,17 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
 
+const ThreadHandoffCancelInput = Schema.Struct({
+  threadId: ThreadId,
+  turnItemId: Schema.optional(TurnItemId),
+  handoffId: Schema.optional(TrimmedNonEmptyString),
+}).check(
+  Schema.makeFilter((input) => input.turnItemId === undefined || input.handoffId === undefined),
+);
+export type ThreadHandoffCancelInput = typeof ThreadHandoffCancelInput.Type;
+
 const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
-  /** With `turnItemId` it declines that request; without, it cancels a move waiting on its turn. */
-  payload: Schema.Struct({ threadId: ThreadId, turnItemId: Schema.optional(TurnItemId) }),
+  payload: ThreadHandoffCancelInput,
   success: Schema.Struct({}),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
