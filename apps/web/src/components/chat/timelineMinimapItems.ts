@@ -103,6 +103,27 @@ const INLINE_PARENTS = new Set([
   "dfn",
   "font",
   "time",
+  "summary",
+  "dt",
+  "dd",
+]);
+
+const BLOCK_CHILDREN = new Set([
+  "p",
+  "div",
+  "pre",
+  "blockquote",
+  "ul",
+  "ol",
+  "dl",
+  "table",
+  "details",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
 ]);
 
 function markdownNodeText(node: Nodes): string {
@@ -129,8 +150,15 @@ function markdownNodeText(node: Nodes): string {
       opening.value = opening.value.slice(alert[0].length);
     }
   }
-  const separator = node.type === "element" && INLINE_PARENTS.has(node.tagName) ? "" : " ";
-  const text = node.children.map(markdownNodeText).join(separator);
+  const inline = node.type === "element" && INLINE_PARENTS.has(node.tagName);
+  const text = node.children
+    .map((child) => {
+      const content = markdownNodeText(child);
+      return inline && child.type === "element" && BLOCK_CHILDREN.has(child.tagName)
+        ? ` ${content} `
+        : content;
+    })
+    .join(inline ? "" : " ");
   // A thread autolink's only text is its URL.
   return node.type === "element" && node.tagName === "a" && parseThreadLinkHref(text) !== null
     ? "a thread"
