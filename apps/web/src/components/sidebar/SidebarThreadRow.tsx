@@ -82,7 +82,6 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
-import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import {
@@ -112,9 +111,7 @@ import {
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
-  LINKED_ITEMS_PREVIEW_LIMIT,
-  LinkedItemsOverflow,
-  ThreadLinkBadge,
+  ThreadLinkedIssueBadgeControl,
   ThreadPullRequestBadgeControl,
   ThreadPullRequestsMiniList,
   ThreadWorktreeIndicator,
@@ -152,8 +149,6 @@ import {
   type SidebarRowToken,
 } from "./sidebarRowLayout";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
-import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -1204,52 +1199,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         side="right"
       />
     ) : null;
-  const firstIssue = thread.issues?.[0];
-  const issueCount = thread.issues?.length ?? 0;
-  const issueState = useSidebarLinkedIssueState(
-    thread.environmentId,
-    leaseLiveStatus ? thread.issues : undefined,
-  );
-  const issueStatus = issueState === null ? null : issueStatePresentation(issueState);
-  const issueLabel =
-    issueCount === 1 && firstIssue
-      ? issueStatus
-        ? `Issue ${firstIssue.displayKey}: ${firstIssue.title}, ${issueStatus.label}`
-        : `Issue ${firstIssue.displayKey}: ${firstIssue.title}`
-      : issueCount === 1
-        ? "1 linked issue"
-        : `${issueCount} linked issues`;
-  const issueBadge = firstIssue ? (
-    <ThreadLinkBadge
-      control={
-        <InlineButton
-          aria-label={issueLabel}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            openLinkedItems();
-          }}
-        />
-      }
-      Icon={issueStatus?.Icon ?? IssueGlyph.issue}
-      toneClassName={issueStatus?.toneClassName ?? "text-muted-foreground"}
-      text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : issueCount}
+  const issueBadge = thread.issues?.length ? (
+    <ThreadLinkedIssueBadgeControl
+      render={<InlineButton />}
+      environmentId={thread.environmentId}
+      threadRef={threadRef}
+      issues={thread.issues}
+      liveStatus={leaseLiveStatus}
+      onOpenList={openLinkedItems}
       side="right"
-    >
-      <ThreadDetailsIssueRows
-        links={(thread.issues ?? []).slice(0, LINKED_ITEMS_PREVIEW_LIMIT)}
-        threadRef={threadRef}
-        compact={false}
-        mountScope="sidebar-tooltip"
-        onOpen={() => {
-          if (!props.isRouteThread) onThreadActivate(threadRef);
-        }}
-      />
-      <LinkedItemsOverflow
-        hidden={issueCount - LINKED_ITEMS_PREVIEW_LIMIT}
-        onShowAll={openLinkedItems}
-      />
-    </ThreadLinkBadge>
+      onActivate={() => {
+        if (!props.isRouteThread) onThreadActivate(threadRef);
+      }}
+    />
   ) : null;
   const terminalStatusIcon = (
     <ThreadTerminalStatusButton

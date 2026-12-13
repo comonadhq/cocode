@@ -13,6 +13,7 @@ import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
   type ScopedThreadRef,
+  type ThreadIssueLink,
   type ThreadLinkedPullRequest,
   type ThreadPullRequestLink,
   type VcsStatusResult,
@@ -65,6 +66,9 @@ import {
   type PullRequestGlyphIcon,
 } from "./pullRequest/pullRequestIcons";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
+import { ThreadDetailsIssueRows } from "./chat/ThreadDetailsIssueRows";
+import { IssueGlyph, issueStatePresentation } from "./issue/issuePresentation";
+import { useSidebarLinkedIssueState } from "../state/issues";
 
 export interface PrStatusIndicator {
   label: string;
@@ -357,6 +361,73 @@ function PullRequestBadge({
   );
 }
 
+export function ThreadLinkedIssueBadgeControl({
+  render,
+  environmentId,
+  threadRef,
+  issues,
+  liveStatus = true,
+  onOpenList,
+  onActivate,
+  side,
+}: {
+  render: ReactElement<{ render?: useRender.RenderProp }>;
+  environmentId: EnvironmentId;
+  threadRef: ScopedThreadRef;
+  issues: ReadonlyArray<ThreadIssueLink>;
+  liveStatus?: boolean | undefined;
+  onOpenList: () => void;
+  onActivate?: (() => void) | undefined;
+  side?: ThreadLinkBadgeSide | undefined;
+}) {
+  const firstIssue = issues[0];
+  const issueCount = issues.length;
+  const issueState = useSidebarLinkedIssueState(environmentId, liveStatus ? issues : undefined);
+  const issueStatus = issueState === null ? null : issueStatePresentation(issueState);
+  const issueLabel =
+    issueCount === 1 && firstIssue
+      ? issueStatus
+        ? `Issue ${firstIssue.displayKey}: ${firstIssue.title}, ${issueStatus.label}`
+        : `Issue ${firstIssue.displayKey}: ${firstIssue.title}`
+      : issueCount === 1
+        ? "1 linked issue"
+        : `${issueCount} linked issues`;
+  const control = useRender({
+    render,
+    props: {
+      "aria-label": issueLabel,
+      onPointerDown: (event: MouseEvent<HTMLElement>) => event.stopPropagation(),
+      onClick: (event: MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenList();
+      },
+    },
+  });
+  if (firstIssue === undefined) return null;
+  return (
+    <ThreadLinkBadge
+      control={control}
+      Icon={issueStatus?.Icon ?? IssueGlyph.issue}
+      toneClassName={issueStatus?.toneClassName ?? "text-muted-foreground"}
+      text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : issueCount}
+      side={side}
+    >
+      <ThreadDetailsIssueRows
+        links={issues.slice(0, LINKED_ITEMS_PREVIEW_LIMIT)}
+        threadRef={threadRef}
+        compact={false}
+        mountScope="sidebar-tooltip"
+        {...(onActivate ? { onOpen: onActivate } : {})}
+      />
+      <LinkedItemsOverflow
+        hidden={issueCount - LINKED_ITEMS_PREVIEW_LIMIT}
+        onShowAll={onOpenList}
+      />
+    </ThreadLinkBadge>
+  );
+}
+
 type ThreadLinkBadgeSide = "top" | "right";
 
 export function ThreadLinkBadge({
@@ -400,9 +471,9 @@ export function ThreadLinkBadge({
 
 // Hover previews stay short: rendering hundreds of rows froze the page and
 // filled the screen. The full list lives in the Linked items tab.
-export const LINKED_ITEMS_PREVIEW_LIMIT = 8;
+const LINKED_ITEMS_PREVIEW_LIMIT = 8;
 
-export function LinkedItemsOverflow({
+function LinkedItemsOverflow({
   hidden,
   onShowAll,
 }: {

@@ -7514,6 +7514,10 @@
     {
       "path": "apps/web/src/components/ThreadStatusIndicators.tsx",
       "obligation": "SYNC-FIX-52056"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbarBranchSelector.tsx",
+      "obligation": "SYNC-FIX-51899"
     }
   ],
   "domain": {
@@ -8289,7 +8293,8 @@
         "SYNC-FIX-52600",
         "SYNC-FIX-50581",
         "SYNC-FIX-49919",
-        "SYNC-FIX-52056"
+        "SYNC-FIX-52056",
+        "SYNC-FIX-51899"
       ]
     }
   },

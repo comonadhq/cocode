@@ -65,6 +65,7 @@ import {
   toBranchActionErrorMessage,
 } from "./BranchToolbar.logic";
 import {
+  ThreadLinkedIssueBadgeControl,
   ThreadPullRequestBadgeControl,
   resolveDisplayedThreadPr,
   useThreadDisplayedPullRequest,
@@ -893,6 +894,15 @@ export function BranchToolbarBranchSelector({
             onOpenPullRequest={(event, targetUrl = prUrl) => {
               if (targetUrl) openPrLink(event, targetUrl);
             }}
+          />
+        ) : null}
+        {displayMode !== "panel" && linkedIssues.length > 0 ? (
+          <ThreadLinkedIssueBadgeControl
+            render={<ComposerControl size="xs" className="min-w-0 max-w-28 shrink" />}
+            environmentId={environmentId}
+            threadRef={threadRef}
+            issues={linkedIssues}
+            onOpenList={() => useRightPanelStore.getState().open(threadRef, "pull-requests")}
           />
         ) : null}
         <span

@@ -177,7 +177,8 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { BranchToolbarBranchSelector } from "../BranchToolbarBranchSelector";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
@@ -417,4 +418,42 @@ it("[control:sync-fix-52595] lists a linked issue when the project root is not a
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("[control:sync-fix-51899] opens linked items from a repository branch toolbar issue badge", async () => {
+  using _fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: { currentBranch: "main", refs: [] },
+    issues: [
+      decodeIssueLink({
+        tracker: "jira",
+        host: "example.atlassian.net",
+        scope: "PROJ",
+        key: "PROJ-7",
+        projectId: "project",
+        url: "https://example.atlassian.net/browse/PROJ-7",
+        source: "agent",
+        linkedAt: "2026-12-10T00:00:00.000Z",
+        displayKey: "PROJ-7",
+        title: "Linked issue",
+      }),
+    ],
+  });
+  useRightPanelStore.setState({ byThreadKey: {} });
+  await using screen = await render(
+    <BranchToolbarBranchSelector
+      environmentId={threadRef.environmentId}
+      threadId={threadRef.threadId}
+      envLocked
+      startFromOrigin={false}
+      onStartFromOriginChange={() => {}}
+    />,
+  );
+  const badge = screen.getByRole("button", { name: "Issue PROJ-7: Linked issue" });
+  await expect.element(badge).toBeVisible();
+  await badge.click();
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id,
+  ).toBe("pull-requests");
 });

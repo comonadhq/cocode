@@ -1459,3 +1459,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49919] Group pull request watches in activity labels.
 
 [criterion:SYNC-FIX-52056] Hold a sidebar link preview in place.
+
+[criterion:SYNC-FIX-51899] Open linked issues from the branch toolbar.
