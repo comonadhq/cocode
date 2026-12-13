@@ -1764,6 +1764,71 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect(
+    "[control:sync-fix-51252] re-probes a signed-out provider before reporting it unable to run a child task",
+    () =>
+      Effect.gen(function* () {
+        const piInstanceId = ProviderInstanceId.make("pi");
+        const pi = providerSnapshot({
+          instanceId: piInstanceId,
+          driver: ProviderDriverKind.make("pi"),
+          model: "pi-model",
+        });
+        const codex = providerSnapshot({
+          instanceId: codexInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          model: "gpt-5.4",
+        });
+        const blockedId = ProviderInstanceId.make("project-disabled");
+        const blocked: ServerProvider = { ...pi, instanceId: blockedId, status: "error" };
+        let providers: ReadonlyArray<ServerProvider> = [
+          codex,
+          blocked,
+          { ...pi, status: "warning", auth: { status: "unauthenticated" } },
+        ];
+        const refreshedInstances: Array<ProviderInstanceId> = [];
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(parentProjection([])),
+          }),
+          ServerSettings.layerTest({
+            providerInstances: {
+              [piInstanceId]: { driver: ProviderDriverKind.make("pi"), enabled: true },
+              [blockedId]: { driver: ProviderDriverKind.make("pi"), enabled: true },
+            },
+            projectSettingsOverrides: {
+              [projectId]: { providerInstances: { [blockedId]: { enabled: false } } },
+            },
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.sync(() => providers),
+            refreshInstance: (instanceId) =>
+              Effect.sync(() => {
+                refreshedInstances.push(instanceId);
+                providers = [codex, blocked, pi];
+                return providers;
+              }),
+          }),
+          adapterRegistryLayer([codexInstanceId, blockedId, piInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const capabilities = yield* service.capabilities(scope);
+          const entry = capabilities.providers.find(
+            (provider) => provider.providerInstanceId === piInstanceId,
+          );
+          assert.equal(entry?.canRunChildTask, true);
+          assert.deepEqual(refreshedInstances, [piInstanceId]);
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
+  it.effect(
     "advertises orchestration capability from registered adapters rather than a driver allowlist",
     () =>
       Effect.gen(function* () {
