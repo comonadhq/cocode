@@ -6966,6 +6966,18 @@
     {
       "path": "apps/server/src/vcs/worktreeCheckoutCache.ts",
       "obligation": "SYNC-FIX-51904"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.autoPull.test.ts",
+      "obligation": "SYNC-FIX-52950"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+      "obligation": "SYNC-FIX-52950"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
+      "obligation": "SYNC-FIX-52950"
     }
   ],
   "domain": {
@@ -7638,7 +7650,8 @@
         "SYNC-FIX-50904",
         "SYNC-FIX-51212",
         "SYNC-FIX-51493",
-        "SYNC-FIX-51904"
+        "SYNC-FIX-51904",
+        "SYNC-FIX-52950"
       ]
     }
   },

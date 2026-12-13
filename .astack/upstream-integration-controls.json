@@ -506,7 +506,10 @@
     "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
     "apps/server/src/project/WorktreeSetupTracker.test.ts",
     "apps/server/src/project/ManagedProjectFolders.test.ts",
-    "apps/server/src/vcs/worktreeCheckoutCache.test.ts"
+    "apps/server/src/vcs/worktreeCheckoutCache.test.ts",
+    "apps/server/src/serverRuntimeStartup.autoPull.test.ts",
+    "apps/server/src/serverRuntimeStartup.test.ts",
+    "apps/server/src/vcs/VcsStatusBroadcaster.test.ts"
   ],
   "links": [
     {
@@ -3584,6 +3587,15 @@
     {
       "criterion": "SYNC-FIX-51904",
       "controls": ["sync-fix-51904", "sync-fix-51904-output"]
+    },
+    {
+      "criterion": "SYNC-FIX-52950",
+      "controls": [
+        "sync-fix-52950-activation",
+        "sync-fix-52950-startup",
+        "nightly-git-detail",
+        "sync-fix-52950"
+      ]
     }
   ]
 }

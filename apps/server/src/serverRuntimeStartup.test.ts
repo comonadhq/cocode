@@ -20,6 +20,13 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as GitManager from "./git/GitManager.ts";
+import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "./vcs/VcsProcess.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -198,6 +205,7 @@ it.effect.each([
         protocol: undefined,
         prepareTrial: () => Effect.undefined,
       }),
+      Layer.mock(GitWorkflowService.GitWorkflowService)({}),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
@@ -267,67 +275,119 @@ it.effect("queues commands until startup signals readiness", () =>
   }),
 );
 
-it.effect("automatic pull only updates enabled, behind, clean default-branch checkouts", () =>
-  Effect.gen(function* () {
-    const pulled: string[] = [];
-    const git = {
-      statusDetails: (cwd: string) =>
-        Effect.succeed({
-          isRepo: true,
-          isDefaultBranch: cwd !== "/feature",
-          hasUpstream: true,
-          hasWorkingTreeChanges: cwd === "/dirty",
-          aheadCount: cwd === "/ahead" ? 1 : 0,
-          behindCount: cwd === "/current" ? 0 : 1,
-        } as never),
-      pullCurrentBranch: (cwd: string) =>
-        Effect.sync(() => {
-          pulled.push(cwd);
-          return {
-            status: "pulled" as const,
-            refName: "main",
-            upstreamRef: "origin/main",
-          };
-        }),
-    } as unknown as GitVcsDriver.GitVcsDriver["Service"];
-    const project = (workspaceRoot: string) =>
-      ({ id: ProjectId.make(workspaceRoot), workspaceRoot }) as never;
-    const overrides = (entries: Record<string, boolean>) => ({
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: Object.fromEntries(
-        Object.entries(entries).map(([root, defaultAutoPull]) => [
-          ProjectId.make(root),
-          { defaultAutoPull },
+it.effect(
+  "[control:sync-fix-52950-startup] automatic pull only updates enabled, behind, clean default-branch checkouts",
+  () =>
+    Effect.gen(function* () {
+      const pulled: string[] = [];
+      const workingTreeReads: string[] = [];
+      const facts = (cwd: string) => ({
+        isRepo: true,
+        hasPrimaryRemote: true,
+        hasOriginRemote: true,
+        defaultBranch: "main",
+        branch: cwd === "/feature" ? "feature" : "main",
+        isDefaultBranch: cwd !== "/feature",
+        hasUpstream: true,
+        upstreamRef: "origin/main",
+        aheadCount: cwd === "/ahead" ? 1 : 0,
+        behindCount: cwd === "/current" ? 0 : 1,
+        aheadOfDefaultCount: 0,
+        hasWorkingTreeChanges: cwd === "/dirty",
+        workingTree: { files: [], insertions: 0, deletions: 0 },
+      });
+      const git = Layer.mock(GitVcsDriver.GitVcsDriver)({
+        statusDetails: (cwd) => Effect.succeed(facts(cwd)),
+        statusDetailsRemote: (cwd) =>
+          Effect.gen(function* () {
+            assert.isTrue(yield* GitVcsDriver.AwaitStatusFetch);
+            return facts(cwd);
+          }),
+        statusDetailsLocal: (cwd) =>
+          Effect.sync(() => {
+            workingTreeReads.push(cwd);
+            return {
+              ...facts(cwd),
+              ...(cwd === "/switched" ? { branch: "feature", isDefaultBranch: false } : {}),
+            };
+          }),
+        pullCurrentBranch: (cwd) =>
+          Effect.sync(() => {
+            pulled.push(cwd);
+            return { status: "pulled" as const, refName: "main", upstreamRef: "origin/main" };
+          }),
+      });
+      const driver = yield* GitVcsDriver.makeVcsDriver.pipe(
+        Effect.provide(Layer.mock(VcsProcess.VcsProcess)({})),
+        Effect.provide([FileSystem.layerNoop({}), Path.layer, NodeCrypto.layer]),
+      );
+      const workflow = GitWorkflowService.layer.pipe(
+        Layer.provide([
+          git,
+          Layer.mock(GitManager.GitManager)({}),
+          Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+            resolve: ({ cwd }) =>
+              Effect.succeed({
+                kind: "git" as const,
+                driver,
+                repository: {
+                  kind: "git" as const,
+                  rootPath: cwd,
+                  metadataPath: null,
+                  freshness: {
+                    source: "live-local" as const,
+                    observedAt: DateTime.makeUnsafe(0),
+                    expiresAt: Option.none(),
+                  },
+                },
+              }),
+          }),
+          FileSystem.layerNoop({ realPath: Effect.succeed }),
         ]),
-      ),
-    });
+      );
+      const project = (workspaceRoot: string) => ({
+        id: ProjectId.make(workspaceRoot),
+        workspaceRoot,
+      });
+      const overrides = (entries: Record<string, boolean>) => ({
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: Object.fromEntries(
+          Object.entries(entries).map(([root, defaultAutoPull]) => [
+            ProjectId.make(root),
+            { defaultAutoPull },
+          ]),
+        ),
+      });
 
-    yield* ServerRuntimeStartup.autoPullProjects(
-      [
-        project("/clean"),
-        project("/current"),
-        project("/dirty"),
-        project("/ahead"),
-        project("/feature"),
-        project("/disabled"),
-      ],
-      overrides({
-        "/clean": true,
-        "/current": true,
-        "/dirty": true,
-        "/ahead": true,
-        "/feature": true,
-        "/disabled": false,
-      }),
-    ).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
+      yield* ServerRuntimeStartup.autoPullProjects(
+        [
+          project("/clean"),
+          project("/current"),
+          project("/dirty"),
+          project("/ahead"),
+          project("/feature"),
+          project("/switched"),
+          project("/disabled"),
+        ],
+        overrides({
+          "/clean": true,
+          "/current": true,
+          "/dirty": true,
+          "/ahead": true,
+          "/feature": true,
+          "/switched": true,
+          "/disabled": false,
+        }),
+      ).pipe(Effect.provide([git, workflow]));
 
-    assert.deepStrictEqual(pulled, ["/clean"]);
+      assert.deepStrictEqual(pulled, ["/clean"]);
 
-    pulled.length = 0;
-    yield* ServerRuntimeStartup.autoPullProjects(
-      [project("/inherited"), project("/opted-out"), project("/dirty")],
-      { ...overrides({ "/opted-out": false }), defaultAutoPull: true },
-    ).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
-    assert.deepStrictEqual(pulled, ["/inherited"]);
-  }),
+      assert.deepStrictEqual(workingTreeReads, ["/clean", "/dirty", "/switched"]);
+      pulled.length = 0;
+      yield* ServerRuntimeStartup.autoPullProjects(
+        [project("/inherited"), project("/opted-out"), project("/dirty")],
+        { ...overrides({ "/opted-out": false }), defaultAutoPull: true },
+      ).pipe(Effect.provide([git, workflow]));
+      assert.deepStrictEqual(pulled, ["/inherited"]);
+    }),
 );
