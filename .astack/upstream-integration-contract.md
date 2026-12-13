@@ -1049,3 +1049,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52263] Prefer a prefix when Find cannot locate a whole word.
 
 [criterion:SYNC-FIX-52366] Keep message phrases inside one paragraph.
+
+[criterion:SYNC-FIX-53011] Choose the longest search word visible in the snippet.

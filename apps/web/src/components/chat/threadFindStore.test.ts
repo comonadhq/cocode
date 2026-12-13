@@ -127,4 +127,9 @@ describe("findForMessageMatch", () => {
       "alpha bravo",
     );
   });
+  it("[control:sync-fix-53011] opens on the longest word the snippet shows when it ends before the longest", () => {
+    const cut = "Please fix the sidebar…";
+    expect(findForMessageMatch({ snippet: cut }, "fix configuracion").query).toBe("fix");
+    expect(findForMessageMatch({ snippet: cut }, "fix sidebar").query).toBe("sidebar");
+  });
 });

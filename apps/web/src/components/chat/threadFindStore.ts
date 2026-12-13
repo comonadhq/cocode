@@ -210,9 +210,8 @@ export function findForMessageMatch(
   const { snippet, messageId, quality } = match;
   const together = quality === undefined || isMessagePhraseMatch(quality);
   const tokens = messageSearchTokens(query);
-  const word =
-    tokens.long.reduce((longest, token) => (token.length > longest.length ? token : longest), "") ||
-    query;
+  const long = tokens.long.toSorted((a, b) => b.length - a.length);
+  const word = long.find((token) => findSearchTokenRanges(snippet, token)[0]) ?? long[0] ?? query;
   const words = findSearchTokenRanges(snippet, word);
   const shown =
     (tokens.exact ? findSearchTokenRanges(snippet, query)[0] : undefined) ??
