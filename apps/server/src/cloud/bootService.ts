@@ -693,10 +693,15 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
               }),
           );
           const realVersionsDir = yield* canonicalPath(versionsDir);
+          const hostDirectory = path.dirname(host.execPath);
+          const hostHome = path.dirname(path.dirname(path.dirname(hostDirectory)));
+          const hostIsPinnedRuntime =
+            pinnedRuntimePaths(path, hostHome, path.basename(hostDirectory), platform).entryPath ===
+            path.resolve(host.execPath);
           const pathDirectories = yield* Effect.forEach(
             [
               ...xmlSafeInstallerDirectories,
-              path.dirname(host.execPath),
+              hostIsPinnedRuntime ? runtimePaths.versionDir : hostDirectory,
               "/opt/homebrew/bin",
               "/usr/local/bin",
               "/usr/bin",
