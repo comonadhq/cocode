@@ -538,7 +538,8 @@
     "packages/provider-muse/src/server/adapter.test.ts",
     "apps/server/src/preview/PortScanner.test.ts",
     "apps/server/src/workspace/WorkspaceFileSystem.test.ts",
-    "apps/web/src/components/workflows/WorkflowsPage.browser.test.tsx"
+    "apps/web/src/components/workflows/WorkflowsPage.browser.test.tsx",
+    "apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx"
   ],
   "links": [
     {
@@ -3872,6 +3873,10 @@
     {
       "criterion": "SYNC-FIX-52360",
       "controls": ["sync-fix-52360"]
+    },
+    {
+      "criterion": "SYNC-FIX-53545",
+      "controls": ["sync-fix-53545"]
     }
   ]
 }

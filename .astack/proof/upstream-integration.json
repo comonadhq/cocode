@@ -7246,6 +7246,14 @@
     {
       "path": "apps/web/src/components/workflows/WorkflowsPage.tsx",
       "obligation": "SYNC-FIX-51940"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx",
+      "obligation": "SYNC-FIX-53545"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/mainAppLocation.ts",
+      "obligation": "SYNC-FIX-53545"
     }
   ],
   "domain": {
@@ -7977,7 +7985,8 @@
         "SYNC-FIX-49903",
         "SYNC-FIX-50374",
         "SYNC-FIX-51940",
-        "SYNC-FIX-52360"
+        "SYNC-FIX-52360",
+        "SYNC-FIX-53545"
       ]
     }
   },

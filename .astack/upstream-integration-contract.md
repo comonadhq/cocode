@@ -1371,3 +1371,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51940] Open a workflow definition on its own host.
 
 [criterion:SYNC-FIX-52360] Copy workflow paths without the Clipboard API.
+
+[criterion:SYNC-FIX-53545] Keep Back available on workflow links with a trailing slash.
