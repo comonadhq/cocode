@@ -1,7 +1,7 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -10,7 +10,7 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
-it("[control:sync-fix-53237] names model search and keeps the touch keyboard down while choosing a provider", async () => {
+it("[control:sync-fix-53237] [control:sync-fix-52188] names model search and keeps the touch keyboard down while choosing a provider", async () => {
   const entries = deriveProviderInstanceEntries(
     ["Codex", "Claude"].map((name) => ({
       instanceId: ProviderInstanceId.make(name.toLowerCase()),
@@ -66,4 +66,11 @@ it("[control:sync-fix-53237] names model search and keeps the touch keyboard dow
   await page.getByRole("button", { name: /^Claude/ }).click();
   await expect.element(page.getByRole("option", { name: /Claude model/ })).toBeVisible();
   await expect.element(search).not.toHaveFocus();
+
+  const star = page.getByRole("button", { name: "Add to favorites" });
+  await expect.element(star).toBeInTheDocument();
+  star.element().focus();
+  await expect.element(star).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).not.toBeInTheDocument();
 });

@@ -1389,3 +1389,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51643] Match machine mentions across accents and apostrophes.
 
 [criterion:SYNC-FIX-52077] Place context chips after closing code fences.
+
+[criterion:SYNC-FIX-52188] Let Escape close the picker from a favorite star.
