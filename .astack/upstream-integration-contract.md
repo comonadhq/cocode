@@ -873,3 +873,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50858] Keep link labels when a destination contains parentheses.
 
 [criterion:SYNC-FIX-50363] Search move destinations and keep the dialog within the viewport.
+
+[criterion:SYNC-FIX-50393] Match equivalent Unicode text in project titles and folders.

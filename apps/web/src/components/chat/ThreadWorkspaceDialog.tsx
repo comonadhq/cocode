@@ -102,7 +102,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const current = useProject(shell ? scopeProjectRef(thread.environmentId, shell.projectId) : null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
-  const query = search.trim().toLowerCase();
+  const query = search.trim().normalize("NFC").toLowerCase();
   const projects = useProjects().filter(
     (project) =>
       project.environmentId === thread.environmentId &&
@@ -110,8 +110,8 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
       !project.isScratch &&
       (project.id !== shell?.projectId || shell.worktreePath !== null) &&
       (query === "" ||
-        project.title.toLowerCase().includes(query) ||
-        project.workspaceRoot.toLowerCase().includes(query)),
+        project.title.normalize("NFC").toLowerCase().includes(query) ||
+        project.workspaceRoot.normalize("NFC").toLowerCase().includes(query)),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const permitted = useAtomValue(canMoveThreadWorkspaceAtom(thread.environmentId));

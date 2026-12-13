@@ -89,3 +89,15 @@ it("[control:sync-fix-50363] filters eligible destinations without submitting a 
     ],
   ]);
 });
+
+it("[control:sync-fix-50393] matches composed and decomposed accents in project names and roots", async () => {
+  const query = setup();
+  await using _screen = await render(<ThreadWorkspaceDialogHost />);
+  const cafe = page.getByRole("radio", { name: /Café/ });
+  await expect.element(cafe).toBeChecked();
+  await userEvent.fill(query, "Cafe\u0301");
+  expect(cafe.query()).not.toBeNull();
+  await userEvent.fill(query, "RÉSUMÉ");
+  await expect.element(cafe).toBeChecked();
+  expect(page.getByRole("radio").elements()).toHaveLength(1);
+});
