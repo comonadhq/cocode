@@ -931,3 +931,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52384] Keep the query and fragment in Codex web citations.
 
 [criterion:SYNC-FIX-51146] Highlight CUDA sources and headers on both clients.
+
+[criterion:SYNC-FIX-50979] Preserve complete characters in provider badges.

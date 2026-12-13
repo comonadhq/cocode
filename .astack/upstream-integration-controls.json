@@ -437,7 +437,8 @@
     "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx",
     "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx",
     "packages/shared/src/codexFileCitations.test.ts",
-    "apps/web/src/lib/syntaxHighlighting.test.ts"
+    "apps/web/src/lib/syntaxHighlighting.test.ts",
+    "packages/client-runtime/src/state/providerInstanceDisplay.test.ts"
   ],
   "links": [
     {
@@ -2801,6 +2802,10 @@
     {
       "criterion": "SYNC-FIX-51146",
       "controls": ["sync-fix-51146"]
+    },
+    {
+      "criterion": "SYNC-FIX-50979",
+      "controls": ["sync-fix-50979"]
     }
   ]
 }
