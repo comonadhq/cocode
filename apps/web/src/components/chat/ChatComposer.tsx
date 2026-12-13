@@ -254,11 +254,7 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
-import {
-  CollapsedComposerStopAction,
-  ComposerFloatingNotice,
-  ComposerPrimaryActions,
-} from "./ComposerPrimaryActions";
+import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -2298,7 +2294,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelPickerOpen: isComposerModelPickerOpen,
     ...(backgroundThread || view !== window ? { targetRef: composerFormRef } : {}),
   });
-  const joinsSpeechControls = pendingPrimaryAction === null;
   const dictationCoversDraft =
     !speechInput.draftHadText &&
     (speechInput.state.phase === "recording" ||
@@ -2334,27 +2329,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ) : null;
   const speechControls =
     speechInput.available || speechInput.busyElsewhere ? (
-      <ComposerSpeechControls
-        joined={joinsSpeechControls}
-        floatingStatus
-        state={speechInput.state}
-        shortcutLabel={dictationShortcutLabel}
-        disabled={dictationDisabled || speechInput.busyElsewhere}
-        onStart={() => void speechInput.start()}
-        onStop={() => void speechInput.stop()}
-        onCancel={() => speechInput.cancel()}
-        onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-      />
+      <>
+        <ComposerSpeechNotice
+          state={speechInput.state}
+          disabled={dictationDisabled}
+          onStart={() => void speechInput.start()}
+          onCancel={() => speechInput.cancel()}
+          onSkipPostProcessing={() => speechInput.skipPostProcessing()}
+        />
+        <ComposerSpeechControls
+          floatingStatus
+          state={speechInput.state}
+          shortcutLabel={dictationShortcutLabel}
+          disabled={dictationDisabled || speechInput.busyElsewhere}
+          onStart={() => void speechInput.start()}
+          onStop={() => void speechInput.stop()}
+          onCancel={() => speechInput.cancel()}
+          onSkipPostProcessing={() => speechInput.skipPostProcessing()}
+        />
+      </>
     ) : null;
-  const speechNotice = (
-    <ComposerSpeechNotice
-      state={speechInput.state}
-      disabled={dictationDisabled}
-      onStart={() => void speechInput.start()}
-      onCancel={() => speechInput.cancel()}
-      onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-    />
-  );
 
   const resolveActiveComposerTrigger = (): {
     snapshot: { value: string; cursor: number; expandedCursor: number };
@@ -4673,7 +4667,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
                 >
                   <div
                     ref={attachExpandedComposerControls}
@@ -4727,15 +4721,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     hideCompactToggle={false}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-                    speechNotice={joinsSpeechControls ? speechNotice : null}
-                    speechAction={joinsSpeechControls ? speechControls : null}
                   >
-                    {joinsSpeechControls || !speechControls ? null : (
-                      <span className="relative flex shrink-0 items-center">
-                        <ComposerFloatingNotice>{speechNotice}</ComposerFloatingNotice>
-                        {speechControls}
-                      </span>
-                    )}
+                    {speechControls}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}
                       open={speechInput.setup.open}

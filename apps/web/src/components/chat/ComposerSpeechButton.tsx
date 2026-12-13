@@ -1,6 +1,6 @@
 import type { VoiceInputState } from "@cocode/client-runtime/voice-input";
 import { MicIcon, XIcon } from "lucide-react";
-import { createContext, use, type PointerEvent } from "react";
+import type { PointerEvent } from "react";
 
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
 import { VoiceLevelLine } from "./VoiceLevelLine";
@@ -35,7 +35,7 @@ export function speechStatus(state: VoiceInputState): string | null {
   }
 }
 
-function StopGlyph(props: { tone?: "destructive" | "current" }) {
+function StopGlyph() {
   return (
     <svg
       width="12"
@@ -43,7 +43,7 @@ function StopGlyph(props: { tone?: "destructive" | "current" }) {
       viewBox="0 0 12 12"
       fill="currentColor"
       aria-hidden="true"
-      className={props.tone === "current" ? "size-3" : "size-3 text-destructive"}
+      className="size-3 text-destructive"
     >
       <rect x="2" y="2" width="8" height="8" rx="1.5" />
     </svg>
@@ -55,19 +55,12 @@ type SpeechControlsProps = {
   shortcutLabel?: string | null | undefined;
   disabled?: boolean | undefined;
   size?: "default" | "compact" | undefined;
-  joined?: boolean | undefined;
   floatingStatus?: boolean | undefined;
   onStart(): void;
   onStop(): void;
 };
 
-export const ComposerFilledPillContext = createContext(false);
-
-const FILLED_PILL_SLOT_CLASS_NAME =
-  "flex size-9 shrink-0 items-center justify-center rounded-full text-current outline-none transition-colors duration-150 enabled:cursor-pointer enabled:hover:bg-white/16 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:hover:bg-transparent sm:size-8 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4";
-
 function ComposerSpeechButton(props: SpeechControlsProps) {
-  const inFilledPill = use(ComposerFilledPillContext);
   const { phase } = props.state;
   const recording = phase === "recording";
   const idle = phase === "idle" || phase === "error";
@@ -85,31 +78,18 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
   return (
     <SharedTooltipTrigger
       render={
-        inFilledPill ? (
-          <button
-            type="button"
-            aria-label={label}
-            aria-busy={!idle && !recording ? true : undefined}
-            aria-disabled={!idle && !recording ? true : undefined}
-            disabled={idle && props.disabled}
-            onPointerDown={keepFocus}
-            onClick={onClick}
-            className={FILLED_PILL_SLOT_CLASS_NAME}
-          />
-        ) : (
-          <Button
-            type="button"
-            size={props.joined ? "icon-sm-pill" : props.size === "compact" ? "icon-xs" : "icon-sm"}
-            variant="ghost"
-            aria-label={label}
-            aria-busy={!idle && !recording ? true : undefined}
-            aria-disabled={!idle && !recording ? true : undefined}
-            disabled={idle && props.disabled}
-            onPointerDown={keepFocus}
-            onClick={onClick}
-            className="shrink-0"
-          />
-        )
+        <Button
+          type="button"
+          size={props.size === "compact" ? "icon-xs" : "icon-sm"}
+          variant="ghost"
+          aria-label={label}
+          aria-busy={!idle && !recording ? true : undefined}
+          aria-disabled={!idle && !recording ? true : undefined}
+          disabled={idle && props.disabled}
+          onPointerDown={keepFocus}
+          onClick={onClick}
+          className="shrink-0"
+        />
       }
       label={
         <>
@@ -121,13 +101,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
         </>
       }
     >
-      {idle ? (
-        <MicIcon />
-      ) : recording ? (
-        <StopGlyph tone={inFilledPill ? "current" : "destructive"} />
-      ) : (
-        <Spinner aria-hidden size="sm" />
-      )}
+      {idle ? <MicIcon /> : recording ? <StopGlyph /> : <Spinner aria-hidden size="sm" />}
     </SharedTooltipTrigger>
   );
 }
@@ -221,7 +195,7 @@ export function ComposerDictationLevel(props: {
 
 export function ComposerDictationLevelPill(props: { ownerKey: string; live: boolean }) {
   return (
-    <div className="rounded-full bg-popover shadow-lg">
+    <div className="absolute end-0 bottom-full z-20 mb-2 w-max max-w-[min(22rem,100%)] rounded-full bg-popover shadow-lg">
       <VoiceInputPill>
         <span className="flex items-center px-3">
           <ComposerDictationLevel size="pill" ownerKey={props.ownerKey} live={props.live} />
