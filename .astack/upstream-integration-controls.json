@@ -336,7 +336,8 @@
     "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
     "apps/web/src/components/ui/combobox.test.tsx",
     "apps/web/src/markdown-clipboard.test.ts",
-    "packages/shared/src/markdownChunks.test.ts"
+    "packages/shared/src/markdownChunks.test.ts",
+    "packages/provider-core/src/server/IdAllocator.test.ts"
   ],
   "links": [
     {
@@ -1982,6 +1983,10 @@
     {
       "criterion": "SYNC-FIX-53426",
       "controls": ["sync-fix-53426"]
+    },
+    {
+      "criterion": "SYNC-FIX-52984",
+      "controls": ["sync-fix-52984"]
     }
   ]
 }

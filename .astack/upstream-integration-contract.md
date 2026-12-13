@@ -595,3 +595,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52975] Keep raw HTML together after quoted display math.
 
 [criterion:SYNC-FIX-53426] Keep display math out of web link destinations.
+
+[criterion:SYNC-FIX-52984] Reduce SQLite writes with compact IDs for new events.

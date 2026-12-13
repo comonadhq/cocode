@@ -5430,6 +5430,14 @@
     {
       "path": "apps/web/src/components/files/fullFileText.ts",
       "obligation": "SYNC-FIX-50955"
+    },
+    {
+      "path": "packages/provider-core/src/server/IdAllocator.test.ts",
+      "obligation": "SYNC-FIX-52984"
+    },
+    {
+      "path": "packages/provider-core/src/server/IdAllocator.ts",
+      "obligation": "SYNC-FIX-52984"
     }
   ],
   "domain": {
@@ -5773,7 +5781,8 @@
         "SYNC-FIX-51517",
         "SYNC-FIX-52642",
         "SYNC-FIX-52975",
-        "SYNC-FIX-53426"
+        "SYNC-FIX-53426",
+        "SYNC-FIX-52984"
       ]
     }
   },
