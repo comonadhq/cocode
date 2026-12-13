@@ -8870,6 +8870,10 @@
     {
       "path": "apps/server/src/process/externalLauncher.test.ts",
       "obligation": "SYNC-EDITOR-ISOLATION"
+    },
+    {
+      "path": "packages/shared/src/notebookOutput.ts",
+      "obligation": "SYNC-FIX-51914"
     }
   ],
   "domain": {
@@ -9852,7 +9856,8 @@
         "SYNC-FIX-52711",
         "SYNC-FIX-52752",
         "SYNC-WORK-HISTORY",
-        "SYNC-EDITOR-ISOLATION"
+        "SYNC-EDITOR-ISOLATION",
+        "SYNC-FIX-51914"
       ]
     }
   },

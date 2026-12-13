@@ -5168,6 +5168,10 @@
     {
       "criterion": "SYNC-EDITOR-ISOLATION",
       "controls": ["sync-editor-isolation"]
+    },
+    {
+      "criterion": "SYNC-FIX-51914",
+      "controls": ["sync-fix-51914"]
     }
   ]
 }

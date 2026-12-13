@@ -1873,3 +1873,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WORK-HISTORY] Measure the requested work history page.
 
 [criterion:SYNC-EDITOR-ISOLATION] Isolate editor discovery from installed applications.
+
+[criterion:SYNC-FIX-51914] Replay backspaces and horizontal cursor moves in notebook output.
