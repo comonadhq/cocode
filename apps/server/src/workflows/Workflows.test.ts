@@ -3985,3 +3985,61 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect(
+  "[control:sync-fix-50075] a run cancelled while its start is in flight never executes a step",
+  () =>
+    Effect.gen(function* () {
+      const executed = yield* Ref.make(0);
+      const written = yield* Deferred.make<string>();
+      const gate = yield* Deferred.make<void>();
+      let gated = false;
+      const store = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) =>
+          WorkflowStore.WorkflowStore.of({
+            ...real,
+            runStarted: (run) =>
+              Effect.tap(real.runStarted(run), () => {
+                if (gated) return Effect.void;
+                gated = true;
+                return Effect.andThen(Deferred.succeed(written, run.runId), Deferred.await(gate));
+              }),
+          }),
+        ),
+      );
+      const effects = workflow("effects", { version: 1, payload: Schema.Struct({}) }, () =>
+        step(
+          "act",
+          { returns: Schema.Void, ...once },
+          Ref.update(executed, (n) => n + 1),
+        ),
+      );
+      const { boot, database, clock } = yield* harness(store);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* clock.close;
+          yield* workflows.sweep;
+          const starting = yield* Effect.forkChild(
+            workflows.start("effects", {}, { idempotencyKey: "e1" }),
+          );
+          const runId = yield* Deferred.await(written);
+          yield* workflows.cancel(runId, "not wanted");
+          assert.equal((yield* workflows.get(runId)).run.status, "cancelled");
+          yield* Deferred.succeed(gate, undefined);
+          yield* Fiber.join(starting);
+          yield* clock.open;
+          const journal = yield* Effect.flatMap(
+            SqlClient.SqlClient,
+            (sql) => sql<{ readonly n: number | bigint }>`
+            SELECT COUNT(*) AS n FROM cluster_messages WHERE entity_id = ${runId}
+          `,
+          ).pipe(Effect.provide(database));
+          assert.equal(Number(journal[0]?.n ?? 0), 0, "the cancelled run was handed to the engine");
+          assert.equal(yield* Ref.get(executed), 0);
+        }),
+        [effects],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
