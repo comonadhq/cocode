@@ -4109,3 +4109,71 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect(
+  "[control:sync-fix-53062-overlap] an interrupted second resume leaves the first protected from a sweep",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let attempts = 0;
+      const reconciled: string[] = [];
+      const store = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) =>
+          WorkflowStore.WorkflowStore.of({
+            ...real,
+            placesPending: (id) =>
+              Effect.tap(real.placesPending(id), () => Effect.sync(() => reconciled.push(id))),
+            placesBack: (id) =>
+              Effect.gen(function* () {
+                attempts++;
+                if (attempts === 1) {
+                  yield* Deferred.succeed(held, undefined);
+                  yield* Deferred.await(release);
+                } else if (attempts === 2) {
+                  return yield* Effect.interrupt;
+                }
+                return yield* real.placesBack(id);
+              }),
+          }),
+        ),
+      );
+      const { boot, clock } = yield* harness(store);
+      let runs = 0;
+      const definition = workflow(
+        "overlap",
+        { version: 1, payload: Schema.Struct({}), resumeAfter: [] },
+        () =>
+          step(
+            "write",
+            { returns: Schema.Void, ...once },
+            Effect.suspend(() =>
+              ++runs === 1 ? Effect.fail("paused on first write") : Effect.void,
+            ),
+          ),
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const { runId } = yield* workflows.start("overlap", {}, { idempotencyKey: "start" });
+          yield* workflows.waitFor(runId, status("paused"));
+          yield* clock.close;
+          yield* workflows.sweep;
+          const first = yield* Effect.forkChild(workflows.resume(runId));
+          yield* Deferred.await(held);
+          assert.isTrue(Exit.hasInterrupts(yield* Effect.exit(workflows.resume(runId))));
+          reconciled.length = 0;
+          yield* workflows.sweep;
+          assert.deepStrictEqual(reconciled, []);
+          assert.equal((yield* workflows.get(runId)).run.status, "running");
+          yield* Deferred.succeed(release, undefined);
+          yield* clock.open;
+          yield* Fiber.join(first);
+          yield* workflows.waitFor(runId, status("completed"));
+          assert.equal(runs, 2);
+        }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(release, undefined), clock.open))),
+        [definition],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

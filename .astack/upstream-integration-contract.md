@@ -2095,3 +2095,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51419] Skip schema work when the database is current.
 
 [criterion:SYNC-FIX-53062-CANCEL-BODY] Stop cancelled runs before executing their bodies.
+
+[criterion:SYNC-FIX-53062-OVERLAP] Retain each active resume through a pool handoff.
