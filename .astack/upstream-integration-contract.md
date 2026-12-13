@@ -771,3 +771,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53846] Offer self updates only to supported Pi installs.
 
 [criterion:SYNC-FIX-54069] Resolve provider updates behind an Omarchy account dispatcher.
+
+[criterion:SYNC-FIX-51606] Keep provider reads independent of batched log writes.

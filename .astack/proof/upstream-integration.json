@@ -6062,6 +6062,14 @@
     {
       "path": "packages/provider-pi/src/server/maintenance.ts",
       "obligation": "SYNC-FIX-53846"
+    },
+    {
+      "path": "apps/server/src/provider/EventNdjsonLogger.test.ts",
+      "obligation": "SYNC-FIX-51606"
+    },
+    {
+      "path": "apps/server/src/provider/EventNdjsonLogger.ts",
+      "obligation": "SYNC-FIX-51606"
     }
   ],
   "domain": {
@@ -6493,7 +6501,8 @@
         "SYNC-FIX-51590",
         "SYNC-FIX-53525",
         "SYNC-FIX-53846",
-        "SYNC-FIX-54069"
+        "SYNC-FIX-54069",
+        "SYNC-FIX-51606"
       ]
     }
   },
