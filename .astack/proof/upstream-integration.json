@@ -8518,6 +8518,18 @@
     {
       "path": "apps/web/src/components/files/ProjectFilePicker.logic.ts",
       "obligation": "SYNC-FIX-50559"
+    },
+    {
+      "path": "apps/web/src/components/GitActionsControl.tsx",
+      "obligation": "SYNC-FIX-52094"
+    },
+    {
+      "path": "apps/web/src/editorPreferences.test.ts",
+      "obligation": "SYNC-FIX-52094"
+    },
+    {
+      "path": "apps/web/src/editorPreferences.ts",
+      "obligation": "SYNC-FIX-52094"
     }
   ],
   "domain": {
@@ -9430,7 +9442,8 @@
         "SYNC-FIX-49824",
         "SYNC-FIX-50146",
         "SYNC-FIX-50559",
-        "SYNC-FIX-51919"
+        "SYNC-FIX-51919",
+        "SYNC-FIX-52094"
       ]
     }
   },
