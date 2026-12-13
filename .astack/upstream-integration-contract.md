@@ -1405,3 +1405,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53533] Reuse folded paste names after the draft releases them.
 
 [criterion:SYNC-FIX-53781] Recover focus in the original chat.
+
+[criterion:SYNC-FIX-53962] Cite an active reply selection from a focused composer.

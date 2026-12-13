@@ -8,7 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import {
   compileResolvedKeybindingsConfig,
@@ -19,10 +19,11 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { isPreviewFocused } from "~/lib/previewFocus";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
+import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import { useChatShortcuts } from "./useChatShortcuts";
 
 const shortcutContext = {
@@ -134,6 +135,74 @@ function Chat(props: {
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it.each([
+  ["toolbar", "[control:sync-fix-53864]"],
+  ["composer", "[control:sync-fix-53962]"],
+])("%s focus lets the shortcut cite the selected reply exactly once %s", async (focus) => {
+  const onCite = vi.fn(() => true);
+  function Conversation() {
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+    return (
+      <>
+        <Chat composerKeys={[]} keybindings={[ctrl("y", "chat.citeSelection")]} />
+        <textarea aria-label="Composer" />
+        <div ref={setViewport} data-assistant-citation-viewport>
+          <span data-assistant-citation-source="reply">Selected reply</span>
+        </div>
+        <AssistantSelectionToolbar
+          viewport={viewport}
+          threadRef={{
+            environmentId: EnvironmentId.make("local"),
+            threadId: ThreadId.make("thread"),
+          }}
+          onCite={onCite}
+        />
+      </>
+    );
+  }
+  await using screen = await render(<Conversation />, options);
+  const composer = screen.getByRole("textbox", { name: "Composer" });
+  await act(() => composer.element().focus());
+  const selection = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(screen.getByText("Selected reply").element());
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  const cite = page.getByRole("button", { name: "Cite selection in composer" });
+  await expect.element(cite).toBeVisible();
+  if (focus === "toolbar") await act(() => cite.element().focus());
+  const target = focus === "toolbar" ? cite : composer;
+  await expect.element(target).toHaveFocus();
+  const shortcut = (options?: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "y",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      ...options,
+    });
+    target.element().dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await act(() => {
+    expect(shortcut({ isComposing: true })).toBe(false);
+    expect(shortcut({ keyCode: 229 })).toBe(false);
+    if (focus === "composer") {
+      selection?.removeAllRanges();
+      expect(shortcut()).toBe(false);
+      selection?.addRange(range);
+    }
+    expect(onCite).not.toHaveBeenCalled();
+    expect(shortcut()).toBe(true);
+  });
+  expect(onCite).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ messageId: "reply", text: "Selected reply" }),
+    expect.objectContaining({ source: screen.getByText("Selected reply").element() }),
+  );
+  expect(selection?.isCollapsed).toBe(true);
+});
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];

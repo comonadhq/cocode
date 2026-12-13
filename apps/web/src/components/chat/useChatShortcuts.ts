@@ -3,6 +3,7 @@ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@cocode/contr
 import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { resolveChatShortcutCommand, type ShortcutMatchContext } from "../../keybindings";
+import { hasCurrentCitationSelection } from "../../lib/assistantTextSelection";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
 import {
   preventRepeatedTerminalCloseShortcut,
@@ -104,16 +105,15 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     });
     if (
       command === "chat.citeSelection" &&
-      !readContext().editableFocus &&
       !readContext().terminalFocus &&
       !readContext().modelPickerOpen &&
       !event.isComposing &&
       event.keyCode !== 229
     ) {
-      const cite = (event.view?.document ?? document).querySelector<HTMLButtonElement>(
+      const cite = view.document.querySelector<HTMLButtonElement>(
         "button[data-assistant-cite-action]:enabled",
       );
-      if (cite) {
+      if (cite && (!readContext().editableFocus || hasCurrentCitationSelection(cite))) {
         event.preventDefault();
         event.stopPropagation();
         cite.click();

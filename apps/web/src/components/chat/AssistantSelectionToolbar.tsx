@@ -9,6 +9,7 @@ import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   captureAssistantTextSelection,
+  citationAnchorsByAction,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import {
@@ -196,7 +197,10 @@ export function AssistantSelectionToolbar({
   };
   return createPortal(
     <Button
-      ref={toolbarRef}
+      ref={(button) => {
+        toolbarRef.current = button;
+        if (button) citationAnchorsByAction.set(button, selection.sourceAnchor);
+      }}
       type="button"
       size="xs"
       variant="glass"

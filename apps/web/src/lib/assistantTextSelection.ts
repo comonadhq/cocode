@@ -20,6 +20,27 @@ export type AssistantCitationSourceAnchor = {
   viewport: HTMLElement;
 };
 
+export const citationAnchorsByAction = new WeakMap<
+  HTMLButtonElement,
+  AssistantCitationSourceAnchor
+>();
+
+export function hasCurrentCitationSelection(action: HTMLButtonElement): boolean {
+  const anchor = citationAnchorsByAction.get(action);
+  if (!anchor) return false;
+  const current = captureAssistantTextSelection(
+    anchor.viewport,
+    action.ownerDocument.getSelection(),
+  );
+  return (
+    current?.source === anchor.source &&
+    current.range.startContainer === anchor.range.startContainer &&
+    current.range.startOffset === anchor.range.startOffset &&
+    current.range.endContainer === anchor.range.endContainer &&
+    current.range.endOffset === anchor.range.endOffset
+  );
+}
+
 export function findAssistantCitationSourceAnchor(
   document: Document,
   citation: AssistantCitation,
