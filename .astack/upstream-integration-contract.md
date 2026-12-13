@@ -1221,3 +1221,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50618] Keep other runs safe when a queued cancellation loses its status read.
 
 [criterion:SYNC-FIX-50635] Attribute a link answer to the run that requested it.
+
+[criterion:SYNC-FIX-50798] Read the last answer from peers that support waits for a specific run.

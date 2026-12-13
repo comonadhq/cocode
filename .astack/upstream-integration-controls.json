@@ -3510,6 +3510,10 @@
     {
       "criterion": "SYNC-FIX-50635",
       "controls": ["sync-fix-50635", "nightly-link-card"]
+    },
+    {
+      "criterion": "SYNC-FIX-50798",
+      "controls": ["sync-fix-50798"]
     }
   ]
 }

@@ -940,7 +940,10 @@ const make = Effect.gen(function* () {
                 DateTime.isGreaterThan(other.completedAt, recordedAt)),
           );
         }),
-      ));
+      )) &&
+      !(yield* links
+        .resolve(remote.environmentId)
+        .pipe(Effect.map((peer) => peer.capabilities.runScopedThreadWait === true)));
     const resultRun =
       waited.resultRun !== undefined && !sharedThread
         ? waited.resultRun

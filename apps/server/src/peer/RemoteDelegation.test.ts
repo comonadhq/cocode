@@ -119,6 +119,7 @@ interface BoxThread {
   readonly laterError: Ref.Ref<string | null>;
   /** A later run's reply, after the task's own, as a follow-up message would leave. */
   readonly laterReply: Ref.Ref<string | null>;
+  readonly answerId: Ref.Ref<RunId>;
   readonly queuedReply: Ref.Ref<string | null>;
   readonly restart: Ref.Ref<{ readonly of: RunId; readonly reply: string } | null>;
   /** The model the provider there reported running the task's run. */
@@ -176,6 +177,7 @@ const makeBoxThread = Effect.gen(function* () {
     error: yield* Ref.make<string | null>(null),
     laterError: yield* Ref.make<string | null>(null),
     laterReply: yield* Ref.make<string | null>(null),
+    answerId: yield* Ref.make(boxQueuedRunId),
     queuedReply: yield* Ref.make<string | null>(null),
     restart: yield* Ref.make<{ readonly of: RunId; readonly reply: string } | null>(null),
     executedModel: yield* Ref.make<string | null>(null),
@@ -359,6 +361,14 @@ const boxToolkitLayer = (thread: BoxThread) => {
           const laterDone = yield* Deferred.await(thread.laterFinished).pipe(
             Effect.timeoutOption(input.timeoutMs),
           );
+          if (
+            Option.isSome(laterDone) &&
+            input.untilDelegatedWorkSettled === true &&
+            (yield* Ref.get(thread.nested))
+          ) {
+            yield* Deferred.succeed(thread.nestedWaiting, undefined);
+            yield* Deferred.await(thread.nestedSettled);
+          }
           const queued =
             Option.isSome(laterDone) &&
             input.untilDelegatedWorkSettled === true &&
@@ -375,7 +385,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
             ...(queued
               ? {
                   resultRun: {
-                    id: latest(boxQueuedRunId),
+                    id: latest(yield* Ref.get(thread.answerId)),
                     status: "completed",
                   } as OrchestrationV2Run,
                 }
@@ -474,7 +484,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
               : [
                   {
                     id: TurnItemId.make("item:queued-reply"),
-                    runId: boxQueuedRunId,
+                    runId: yield* Ref.get(thread.answerId),
                     text: queued,
                     type: "assistant_message",
                   },
@@ -2521,4 +2531,37 @@ it.effect(
         }),
       ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([true, false])(
+  "[control:sync-fix-50798] remote answers use the selected run when scoped waits are available: %s",
+  (scoped) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a, b, started, send } = yield* startFollowUp();
+        if (scoped)
+          yield* Ref.set(
+            b.descriptor,
+            descriptorOf("environment-box", "Box", { runScopedThreadWait: true }),
+          );
+        yield* Ref.set(thread.nested, true);
+        yield* Ref.set(thread.laterReply, "Launched a review.");
+        yield* Deferred.succeed(thread.laterFinished, undefined);
+        yield* Deferred.await(thread.nestedWaiting);
+        yield* send("Then the e2e suite.", "queue");
+        yield* Ref.set(
+          thread.answerId,
+          scoped ? RunId.make("run:box-wake") : continuationOf(boxQueuedRunId),
+        );
+        yield* Ref.set(
+          thread.queuedReply,
+          scoped ? "The review found nothing." : "Answer for the other run.",
+        );
+        yield* Deferred.succeed(thread.nestedSettled, undefined);
+        expect(yield* taskResult(a, started)).toMatchObject({
+          status: "completed",
+          result: scoped ? "The review found nothing." : "Launched a review.",
+        });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
