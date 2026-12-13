@@ -497,3 +497,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-QUEUE-HOST] Keep uploads from the same host when editing a queued message.
 
 [criterion:SYNC-FIX-50276] Keep handoff test hooks inside the temporary repositories.
+
+[criterion:SYNC-FIX-49963] Check Git LFS pointers only in blobs smaller than 1 KiB.

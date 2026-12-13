@@ -5588,7 +5588,8 @@
         "SYNC-REFILL-DUPLICATES",
         "SYNC-REFILL-LIMIT",
         "SYNC-QUEUE-HOST",
-        "SYNC-FIX-50276"
+        "SYNC-FIX-50276",
+        "SYNC-FIX-49963"
       ]
     }
   },

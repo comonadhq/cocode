@@ -1434,6 +1434,44 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
   );
 
   it.effect(
+    "[control:sync-fix-49963] finds an LFS pointer among many files, and passes larger files that quote one",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"c".repeat(64)}\nsize 42\n`;
+          yield* fileSystem.makeDirectory(path.join(laptop, "many"));
+          for (let index = 0; index < 300; index++) {
+            yield* fileSystem.writeFileString(
+              path.join(laptop, "many", `${index}.ts`),
+              `export const n = ${index};\n`,
+            );
+          }
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "lfs-notes.md"),
+            pointer.padEnd(1024, "x"),
+          );
+          yield* fileSystem.writeFileString(
+            path.join(laptop, "zz-pointer.bin"),
+            pointer.padEnd(1023, " "),
+          );
+
+          const refused = yield* Effect.flip(
+            handoff.pack({ cwd: laptop, handoffId: "lfs-batched", outDir }),
+          );
+          assert.match(refused.message, /Git LFS files/);
+
+          yield* fileSystem.remove(path.join(laptop, "zz-pointer.bin"));
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "lfs-quoted", outDir });
+          assert.isTrue(packed.bundleBytes > 0);
+        }),
+      ),
+  );
+
+  it.effect(
     "[control:sync-fix-50276] runs no repository hooks, and its undo keeps a branch someone moved since",
     () =>
       Effect.scoped(
