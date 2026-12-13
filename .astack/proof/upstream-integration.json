@@ -9030,6 +9030,10 @@
     {
       "path": "packages/ssh/src/launcherTestHarness.ts",
       "obligation": "SYNC-FIX-52455"
+    },
+    {
+      "path": "apps/web/src/components/chat/SecretRequestCard.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
