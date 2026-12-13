@@ -1,6 +1,12 @@
 import { threadKey } from "@cocode/client-runtime/state/entities";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@cocode/contracts";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
@@ -269,6 +275,42 @@ describe("buildThreadActionItems", () => {
   });
 });
 
+it("[control:sync-fix-53091-web] shows a linked issue from a thread shell with the matching key", () => {
+  const threadSearchItems = buildThreadActionItems({
+    threads: [
+      makeThread({
+        title: "Weekly notes",
+        issues: [
+          {
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: "pingdotgg/cocode",
+            key: "41",
+            projectId: PROJECT_ID,
+            url: "https://github.com/pingdotgg/cocode/issues/41",
+            source: "manual",
+            linkedAt: "2026-09-08T00:00:00Z",
+            displayKey: "#41",
+            title: "Crash on start",
+          },
+        ],
+      }),
+    ],
+    projectByKey: new Map(),
+    icon: null,
+    runThread: async () => undefined,
+  });
+  const groups = filterCommandPaletteGroups({
+    activeGroups: [],
+    query: "issue 41",
+    isInSubmenu: false,
+    projectSearchItems: [],
+    threadSearchItems,
+  });
+  expect(
+    groups.flatMap((group) => group.items.map((item) => [item.title, item.matchHint?.text])),
+  ).toEqual([["Weekly notes", "#41 Crash on start"]]);
+});
 it.each([
   "#10839",
   "10839",

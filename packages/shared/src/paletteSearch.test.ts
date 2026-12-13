@@ -515,6 +515,80 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).toBeNull();
     }
   });
+
+  it("[control:sync-fix-53091] ranks threads linked to the pull request or issue a query names first", () => {
+    const busy = { activityAt: NOW, pinned: true };
+    const url = "https://github.com/pingdotgg/cocode/pull/22889";
+    const issueUrl = "https://github.com/pingdotgg/cocode/issues/22889";
+    const pullRequest = (repository: string, number: number, link = "") => ({
+      number,
+      references: [
+        `${repository}#${number}`,
+        link || `https://github.com/${repository}/pull/${number}`,
+      ],
+    });
+    const issue = (displayKey: string, url: string) => ({
+      displayKey,
+      title: "Crash on start",
+      scope: "pingdotgg/cocode",
+      url,
+    });
+    const crash = thread("Crash report", { issues: [issue("#22889", `${issueUrl}#top`)] });
+    const linked = [
+      thread("Shipped it", {
+        pullRequests: [pullRequest("pingdotgg/cocode", 22889, `${url}/files`)],
+      }),
+      crash,
+    ];
+    const others = [
+      thread("Longer number", { ...busy, pullRequests: [pullRequest("pingdotgg/cocode", 228890)] }),
+      thread("Repo named issues", { pullRequests: [pullRequest("acme/issues", 7)] }),
+      thread("Linear work", {
+        issues: [issue("ENG-41", "https://linear.app/acme/issue/ENG-41/x")],
+      }),
+    ];
+    const rankWith = (query: string) => {
+      const opens = {
+        openedAt: NOW,
+        score: 12,
+        picks: [{ at: NOW, query: foldSearchQuery(query) }],
+      };
+      return rankTitles(query, [
+        thread(query, busy),
+        thread(`Notes ${query}`, { opens }),
+        ...others,
+        ...linked,
+      ]);
+    };
+    for (const query of ["22889", "#22889", "pingdotgg/cocode#22889"]) {
+      expect(rankWith(query).slice(0, 2), query).toEqual(["Shipped it", "Crash report"]);
+    }
+    for (const query of ["pr 22889", url, `${url}/files?w=1`]) {
+      expect(rankWith(query)[0], query).toBe("Shipped it");
+      expect(rankWith(query)[1], query).not.toBe("Crash report");
+    }
+    for (const query of ["issue 22889", issueUrl]) {
+      expect(rankWith(query)[0], query).toBe("Crash report");
+      expect(rankWith(query)[1], query).not.toBe("Shipped it");
+    }
+    expect(rankWith("eng-41")[0]).toBe("Linear work");
+
+    const unlinked = ["Shipped it", "Crash report", "Repo named issues"];
+    for (const query of [
+      `${url}abc`,
+      "pingdotgg/cocode#22889 notes",
+      "2288",
+      "https://github.com/acme/issues/pull/8",
+    ]) {
+      expect(unlinked, query).not.toContain(rankWith(query)[0]);
+    }
+    expect(scoreThreadSearch("#22889", crash, NOW)?.explain?.()).toEqual({
+      field: "issue",
+      label: "Issue",
+      text: "#22889 Crash on start",
+      ranges: [{ start: 0, end: 6 }],
+    });
+  });
 });
 
 describe("rankMessageMatches", () => {

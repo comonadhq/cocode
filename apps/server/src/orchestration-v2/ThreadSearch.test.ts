@@ -9,6 +9,8 @@ import {
   ScheduledTaskId,
   ThreadId,
   type OrchestrationV2DomainEvent,
+  IssueTrackerKind,
+  type ThreadIssueLink,
   type ThreadLinkedPullRequest,
 } from "@cocode/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -81,6 +83,7 @@ const thread = (
     readonly settledAt?: DateTime.Utc;
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
+    readonly issues?: ReadonlyArray<ThreadIssueLink>;
   } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`created:${threadId}`),
@@ -102,6 +105,7 @@ const thread = (
     worktreePath: null,
     linkedPullRequest: overrides.linkedPullRequest ?? null,
     branchPullRequest: overrides.branchPullRequest ?? null,
+    ...(overrides.issues === undefined ? {} : { issues: overrides.issues }),
     activeProviderThreadId: null,
     ...(overrides.delegatedFrom === undefined ? {} : { delegatedFrom: overrides.delegatedFrom }),
     ...(overrides.departed === true
@@ -722,7 +726,7 @@ it.layer(layerTest)("ThreadSearch across scripts and without the index", (it) =>
 });
 
 it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
-  it.effect("returns older settled title matches in scope, then older message hits", () =>
+  it.effect("[control:sync-fix-53091-server] ranks scoped links, titles and messages", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const search = yield* ThreadSearch.ThreadSearch;
@@ -780,6 +784,36 @@ it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
           messageThreadIds: [],
         }),
         id("note"),
+      );
+
+      yield* Effect.forEach(
+        [
+          thread(id("mentions-issue"), project, { title: "Kestrel 41 notes", settledAt: old }),
+          thread(id("linked-issue"), project, {
+            title: "Weekly notes",
+            settledAt: old,
+            issues: [
+              {
+                tracker: IssueTrackerKind.make("github"),
+                host: "github.com",
+                scope: "pingdotgg/cocode",
+                key: "41",
+                projectId: project,
+                url: "https://github.com/pingdotgg/cocode/issues/41",
+                source: "manual",
+                linkedAt: DateTime.formatIso(old),
+                displayKey: "#41",
+                title: "Crash on start",
+              },
+            ],
+          }),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      assert.deepEqual(
+        yield* search.searchOlderSettled({ query: "#41", before, messageThreadIds: [] }),
+        [id("linked-issue"), id("mentions-issue")],
       );
     }),
   );
