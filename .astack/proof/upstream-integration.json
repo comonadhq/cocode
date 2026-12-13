@@ -8090,6 +8090,10 @@
     {
       "path": "apps/web/src/components/ui/switch.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ui/sidebar.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
