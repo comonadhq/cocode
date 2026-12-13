@@ -352,7 +352,9 @@ function LinkedPullRequestRow({
   const body = (
     <>
       <PullRequestStateGlyph state={link.state} isDraft={link.isDraft} />
-      <span className="min-w-0 flex-1 truncate text-sm">{link.title}</span>
+      <span dir={textDirection(link.title)} className="min-w-0 flex-1 truncate text-sm">
+        {link.title}
+      </span>
       <PullRequestMetaLine className="shrink-0 text-xs text-muted-foreground">
         {link.closesIssue ? <span>Closes this issue</span> : null}
         <span className="tabular-nums">
