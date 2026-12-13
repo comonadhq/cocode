@@ -1011,3 +1011,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50674] Disable inherited Daybreak for Codex text generation.
 
 [criterion:SYNC-FIX-52846] Route review guides to an agent with checkout access.
+
+[criterion:SYNC-FIX-53561] Set download timeouts for Homebrew provider updates.
