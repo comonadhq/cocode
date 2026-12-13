@@ -7510,6 +7510,10 @@
     {
       "path": "packages/client-runtime/src/state/threadExecution.ts",
       "obligation": "SYNC-FIX-49919"
+    },
+    {
+      "path": "apps/web/src/components/ThreadStatusIndicators.tsx",
+      "obligation": "SYNC-FIX-52056"
     }
   ],
   "domain": {
@@ -8284,7 +8288,8 @@
         "SYNC-FIX-52595",
         "SYNC-FIX-52600",
         "SYNC-FIX-50581",
-        "SYNC-FIX-49919"
+        "SYNC-FIX-49919",
+        "SYNC-FIX-52056"
       ]
     }
   },

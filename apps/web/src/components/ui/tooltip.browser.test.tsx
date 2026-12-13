@@ -1,3 +1,5 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { ThreadLinkBadge } from "../ThreadStatusIndicators";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
@@ -150,4 +152,49 @@ it("[control:sync-fix-51930] shows a disabled-reason tooltip on a disabled trigg
 
   await userEvent.hover(screen.getByRole("button", { name: "Disabled item" }));
   await expect.element(page.getByText("Unavailable on another environment")).toBeVisible();
+});
+
+it("[control:sync-fix-52056] keeps a held side popup in place when its trigger moves as the pointer enters the popup", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <div className="group flex w-80 justify-end p-2">
+        <ThreadLinkBadge
+          control={<button type="button" className="group-hover:mr-24" />}
+          side="right"
+          Icon={() => null}
+          text="Badge"
+          toneClassName=""
+        >
+          Linked pull request
+        </ThreadLinkBadge>
+      </div>
+    </SharedTooltipProvider>,
+  );
+
+  const trigger = screen.getByRole("button", { name: "Badge" });
+  await userEvent.hover(trigger);
+  const label = page.getByText("Linked pull request");
+  await expect.element(label).toBeVisible();
+  const popup = requirePresent(label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]'));
+  const triggerLeft = trigger.element().getBoundingClientRect().left;
+  await vi.waitFor(() =>
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(
+      trigger.element().getBoundingClientRect().right,
+      0,
+    ),
+  );
+  const popupLeft = popup.getBoundingClientRect().left;
+
+  await userEvent.hover(popup);
+  await vi.waitFor(() =>
+    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+  );
+  await expect.element(label).toBeVisible();
+  await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
+  expect(popup.getBoundingClientRect().left).toBeCloseTo(popupLeft, 0);
 });

@@ -1457,3 +1457,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50581] Search tracker assignees by email.
 
 [criterion:SYNC-FIX-49919] Group pull request watches in activity labels.
+
+[criterion:SYNC-FIX-52056] Hold a sidebar link preview in place.
