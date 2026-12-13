@@ -1,3 +1,4 @@
+import { foldSearchText } from "@cocode/shared/path";
 import {
   cancelEnvironmentSpeechModelDownload,
   downloadEnvironmentSpeechModel,
@@ -991,10 +992,12 @@ function SpeechModelBrowser(props: {
   const defaultLanguage = preferred.find((code) => supportedLanguages.includes(code));
   const selectedLanguages = selection ?? (defaultLanguage ? [defaultLanguage] : []);
   const languages = orderSpeechLanguages(supportedLanguages, preferred);
-  const needle = languageSearch.trim().toLocaleLowerCase();
+  const needle = foldSearchText(languageSearch.trim());
   const visibleLanguages = languages.filter(
     (code) =>
-      !needle || code.includes(needle) || languageLabel(code).toLocaleLowerCase().includes(needle),
+      !needle ||
+      code.toLowerCase().includes(needle) ||
+      foldSearchText(languageLabel(code)).includes(needle),
   );
   const accuracyLanguage = selectedLanguages[0] ?? "en";
   const sortLabels: Record<SpeechModelSort, string> = {
