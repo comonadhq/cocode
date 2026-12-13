@@ -497,7 +497,8 @@
     "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx",
     "apps/server/src/peer/RemoteDelegation.test.ts",
     "apps/server/src/peer/PeerLinkRequests.test.ts",
-    "apps/server/src/peer/PeerLinks.test.ts"
+    "apps/server/src/peer/PeerLinks.test.ts",
+    "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx"
   ],
   "links": [
     {
@@ -3523,6 +3524,10 @@
     {
       "criterion": "SYNC-FIX-49988",
       "controls": ["sync-fix-49988", "sync-peer-policy", "int-verified-peer-address"]
+    },
+    {
+      "criterion": "SYNC-FIX-50687",
+      "controls": ["sync-fix-50687"]
     }
   ]
 }

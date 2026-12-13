@@ -10,11 +10,17 @@ import { Platform, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../state/environments";
 import { voiceSpeechBenchmarksAtom } from "../voice-input/voiceDestination";
 import { PullRequestSearchSheet } from "../pull-requests/PullRequestSearchSheet";
-import { deviceSpeechLanguage, useVoiceModels, VoiceModelRow } from "./VoiceModelSection";
+import {
+  deviceSpeechLanguage,
+  languageLabel,
+  useVoiceModels,
+  VoiceModelRow,
+} from "./VoiceModelSection";
 
 export function SettingsVoiceModelsRouteScreen({
   route,
@@ -32,6 +38,7 @@ export function SettingsVoiceModelsRouteScreen({
       )?.models ?? []
     ).map((model) => [model.id, model.benchmark]),
   );
+  const locale = useFormattingLocale();
   const language = deviceSpeechLanguage();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -40,10 +47,17 @@ export function SettingsVoiceModelsRouteScreen({
       const benchmark = benchmarks.get(model.id);
       return benchmark ? { ...model, benchmark } : model;
     })
-    .filter((model) =>
-      `${model.name} ${model.description} ${model.languages.join(" ")}`
-        .toLowerCase()
-        .includes(needle),
+    .filter(
+      (model) =>
+        !needle ||
+        [
+          model.name,
+          model.description,
+          ...model.languages.flatMap((code) => [code, languageLabel(code, locale)]),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle),
     );
   return (
     <PullRequestSearchSheet

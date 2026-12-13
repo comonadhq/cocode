@@ -115,11 +115,16 @@ export function useVoiceModels(environmentId: EnvironmentId, label: string) {
 
 export type VoiceModels = ReturnType<typeof useVoiceModels>;
 
-const languageNames =
-  typeof Intl.DisplayNames === "function"
-    ? new Intl.DisplayNames(undefined, { type: "language" })
-    : null;
-const languageLabel = (code: string) => languageNames?.of(code) ?? code.toUpperCase();
+const languageNames = new Map<string, Intl.DisplayNames>();
+export function languageLabel(code: string, locale: string) {
+  if (!code || typeof Intl.DisplayNames !== "function") return code.toUpperCase();
+  let names = languageNames.get(locale);
+  if (!names) {
+    names = new Intl.DisplayNames(locale, { type: "language" });
+    languageNames.set(locale, names);
+  }
+  return names.of(code) ?? code.toUpperCase();
+}
 
 function ModelStats(props: {
   readonly model: EnvironmentSpeechModel;
@@ -127,7 +132,8 @@ function ModelStats(props: {
   readonly tier: SpeechBenchmarkTier | undefined;
 }) {
   const { model, language } = props;
-  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
+  const locale = useFormattingLocale();
+  const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const data = model.benchmark;
   const speed = props.tier ? data?.secondsPer30s[props.tier] : undefined;
   const code = !data
@@ -142,7 +148,7 @@ function ModelStats(props: {
           [
             "score",
             <>
-              {languageLabel(code)}{" "}
+              {languageLabel(code, locale)}{" "}
               <Text className="font-cocode-medium text-foreground">{score.grade}</Text> (
               {decimal.format(score.errorPercent)}% error)
             </>,
@@ -178,7 +184,7 @@ function ModelStats(props: {
         ] as const)
       : score
         ? []
-        : ([["languages", languageLabel(model.languages[0] ?? "")]] as const)),
+        : ([["languages", languageLabel(model.languages[0] ?? "", locale)]] as const)),
     ["size", formatBytes(model.size)],
   ];
   return (
@@ -402,6 +408,7 @@ function RecommendedModelRow(props: {
   readonly language: string;
   readonly onChoose: () => void;
 }) {
+  const locale = useFormattingLocale();
   const catalog = AsyncResult.getOrElse(
     useAtomValue(voiceSpeechBenchmarksAtom(props.environmentId)),
     () => null,
@@ -428,7 +435,9 @@ function RecommendedModelRow(props: {
       icon="tray.and.arrow.down"
       label={`Download ${choice.model.name}`}
       description={
-        choice.language ? `Recommended for ${languageLabel(choice.language)} · ${size}` : size
+        choice.language
+          ? `Recommended for ${languageLabel(choice.language, locale)} · ${size}`
+          : size
       }
       disabled={props.voice.busy || props.voice.downloading}
       onPress={() => props.voice.download(choice.model)}

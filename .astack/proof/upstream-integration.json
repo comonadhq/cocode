@@ -6882,6 +6882,10 @@
     {
       "path": "apps/server/src/peer/PeerMcpClient.test.ts",
       "obligation": "SYNC-FIX-49988"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
+      "obligation": "SYNC-FIX-50687"
     }
   ],
   "domain": {
@@ -7541,7 +7545,8 @@
         "SYNC-FIX-50635",
         "SYNC-FIX-50798",
         "SYNC-FIX-52180",
-        "SYNC-FIX-49988"
+        "SYNC-FIX-49988",
+        "SYNC-FIX-50687"
       ]
     }
   },
