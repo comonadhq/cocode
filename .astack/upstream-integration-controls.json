@@ -490,7 +490,10 @@
     "apps/web/src/components/files/office/sheet-cells.test.ts",
     "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
     "packages/provider-muse/src/server/textGeneration.test.ts",
-    "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts"
+    "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts",
+    "packages/provider-acp/src/server/clientPolicy.test.ts",
+    "packages/provider-kiro/src/server/driver.test.ts",
+    "apps/server/src/provider/acp/AntigravityProtocol.test.ts"
   ],
   "links": [
     {
@@ -3468,6 +3471,22 @@
     {
       "criterion": "SYNC-FIX-53768",
       "controls": ["sync-fix-53768"]
+    },
+    {
+      "criterion": "SYNC-FIX-49833",
+      "controls": [
+        "sync-fix-49833",
+        "sync-fix-49833-names",
+        "sync-fix-49833-inherit",
+        "sync-fix-49833-kiro",
+        "sync-fix-49833-unknown",
+        "sync-fix-49833-command0",
+        "sync-fix-49833-command1",
+        "sync-fix-49833-command2",
+        "sync-fix-49833-command3",
+        "sync-fix-49833-subject",
+        "sync-fix-49833-agy"
+      ]
     }
   ]
 }

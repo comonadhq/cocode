@@ -6814,6 +6814,42 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/pi_late_extension_output/pi_transcript.ndjson",
       "obligation": "SYNC-FIX-53387"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingApprovalCard.tsx",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/kiro_permission_modes/output.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only_on_request/fx_output.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityProtocol.test.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "packages/provider-acp/src/server/clientPolicy.test.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "packages/provider-acp/src/server/clientPolicy.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/acpSupport.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/adapter.ts",
+      "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/driver.test.ts",
+      "obligation": "SYNC-FIX-49833"
     }
   ],
   "domain": {
@@ -7464,7 +7500,8 @@
         "SYNC-FIX-52343",
         "SYNC-FIX-53387",
         "SYNC-FIX-53485",
-        "SYNC-FIX-53768"
+        "SYNC-FIX-53768",
+        "SYNC-FIX-49833"
       ]
     }
   },

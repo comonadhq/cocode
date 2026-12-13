@@ -16,14 +16,14 @@ import {
 } from "./clientPolicy.ts";
 
 function permissionRequest(
-  kind: NonNullable<EffectAcpSchema.RequestPermissionRequest["toolCall"]["kind"]>,
+  kind: EffectAcpSchema.RequestPermissionRequest["toolCall"]["kind"],
   locations?: ReadonlyArray<EffectAcpSchema.ToolCallLocation>,
 ): EffectAcpSchema.RequestPermissionRequest {
   return {
     options: [],
     sessionId: "permission-session",
     toolCall: {
-      kind,
+      ...(kind === undefined ? {} : { kind }),
       ...(locations === undefined ? {} : { locations }),
       toolCallId: "permission-tool-call",
     },
@@ -78,7 +78,7 @@ describe("acpPermissionDisposition", () => {
     assert.equal(edit(NodePath.resolve(process.cwd(), "untracked-folder", "file.ts")), "deny");
   });
 
-  it("auto-accept-edits approves file changes inside the thread's folders and asks for the rest", () => {
+  it("[control:sync-fix-49833] auto-accept-edits approves file changes inside the thread's folders and asks for the rest", () => {
     const autoAcceptEdits: AcpRuntimePolicy = { runtimeMode: "auto-accept-edits", cwd };
     const outside = NodePath.resolve(process.cwd(), "outside-acp-permission-workspace", "file.ts");
     for (const kind of ["edit", "delete", "move"] as const) {
@@ -116,6 +116,41 @@ describe("acpPermissionDisposition", () => {
       assert.equal(acpPermissionDisposition(autoAcceptEdits, permissionRequest(kind)), "ask");
     }
     assert.equal(acpPermissionDisposition(autoAcceptEdits, permissionRequest("read")), "allow");
+    for (const kind of [undefined, "edit", "read"] as const) {
+      const commandSubjectRequest: EffectAcpSchema.RequestPermissionRequest = {
+        ...permissionRequest(kind, [{ path: "src/a.ts" }]),
+        subject: { type: "command", command: "git status --short", cwd },
+      };
+      assert.equal(acpPermissionDisposition(autoAcceptEdits, commandSubjectRequest), "ask");
+      assert.equal(
+        acpPermissionDisposition({ runtimeMode: "approval-required", cwd }, commandSubjectRequest),
+        "ask",
+      );
+      assert.equal(
+        acpPermissionDisposition(
+          {
+            runtimeMode: "full-access",
+            cwd,
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: false },
+          },
+          commandSubjectRequest,
+        ),
+        "deny",
+      );
+      assert.equal(
+        acpPermissionDisposition(
+          {
+            runtimeMode: "full-access",
+            cwd,
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "readOnly" },
+          },
+          commandSubjectRequest,
+        ),
+        "deny",
+      );
+    }
     assert.equal(
       acpPermissionDisposition(
         { ...autoAcceptEdits, approvalPolicy: "on-request" },

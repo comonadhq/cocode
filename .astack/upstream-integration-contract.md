@@ -1209,3 +1209,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53485] Release queued Antigravity turns while background commands run.
 
 [criterion:SYNC-FIX-53768] Mark a steer read after a step with only tools.
+
+[criterion:SYNC-FIX-49833] Show native paths and commands in ACP approval cards.
