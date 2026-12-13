@@ -1038,11 +1038,13 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
 
-it("readThread and sendToThread reach threads in other projects", async () => {
+it("[control:sync-fix-52350] reads provider subagents across projects and sends only to writable threads", async () => {
   let parentShell: OrchestrationV2ThreadShell | null = null;
   let parentRuns: ReadonlyArray<unknown> = [
     makeRun({ id: RunId.make("run-parent-live"), ordinal: 1, status: "running" }),
   ];
+  let subagentParent: ThreadId | undefined;
+  let creationSource: "mcp" | "provider" = "mcp";
   const foreignProjectId = ProjectId.make("project-mcp-orchestrator-foreign");
   const foreignThreadId = ThreadId.make("thread-mcp-orchestrator-foreign");
   const parentProjection = {
@@ -1073,6 +1075,16 @@ it("readThread and sendToThread reach threads in other projects", async () => {
           model: "gpt-5.4",
         }),
         projectId: foreignProjectId,
+        creationSource,
+        ...(subagentParent === undefined
+          ? {}
+          : {
+              lineage: {
+                parentThreadId: subagentParent,
+                relationshipToParent: "subagent",
+                rootThreadId: subagentParent,
+              },
+            }),
       },
       runs: [],
       visibleTurnItems: [
@@ -1186,6 +1198,31 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       message: "hi",
     });
     expect(sent.threadId).toBe(foreignThreadId);
+
+    subagentParent = parentThreadId;
+    const delegated = yield* service.readThread(makeScope(), { threadId: foreignThreadId });
+    expect(delegated.thread.readOnly).toBeUndefined();
+    const delegatedSend = yield* service.sendToThread(makeScope(), {
+      threadId: foreignThreadId,
+      message: "follow-up",
+    });
+    expect(delegatedSend.threadId).toBe(foreignThreadId);
+    creationSource = "provider";
+    const native = yield* service.readThread(makeScope(), { threadId: foreignThreadId });
+    expect(native.thread.readOnly).toBe(true);
+    const own = yield* service
+      .sendToThread(makeScope(), { threadId: foreignThreadId, message: "follow-up" })
+      .pipe(Effect.flip);
+    expect(own.code).toBe("thread_not_sendable");
+    expect(own.message).toContain("your own subagent");
+    subagentParent = ThreadId.make("other-parent");
+    const other = yield* service
+      .sendToThread(makeScope(), { threadId: foreignThreadId, message: "follow-up" })
+      .pipe(Effect.flip);
+    expect(other.code).toBe("thread_not_sendable");
+    expect(other.message).toContain("message its parent thread other-parent");
+    subagentParent = undefined;
+    creationSource = "mcp";
 
     parentRuns = [];
     yield* service.readThread(makeScope(), { threadId: foreignThreadId });

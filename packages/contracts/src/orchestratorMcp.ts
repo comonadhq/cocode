@@ -44,6 +44,7 @@ import {
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
+  isProviderNativeSubagentThread,
 } from "./orchestrationV2.ts";
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -218,6 +219,29 @@ export const orchestratorMcpQuestionBlocksSend = (
   requestIds: ReadonlyArray<string>,
 ): string =>
   `Nothing was sent. Thread ${threadId} is waiting on a question. Use cocode_pending_request with action read, threadId ${threadId}, and requestId ${requestIds.join(" or ")}. Use action respond only if the user's instructions give the answer. Otherwise ask the user. Never guess an answer.`;
+
+export const orchestratorMcpReadOnlySubagentSend = (input: {
+  readonly threadId: string;
+  readonly parentThreadId: string | null;
+  readonly callerIsParent: boolean;
+}): string => {
+  const next = input.callerIsParent
+    ? " This is your own subagent. Use your provider's subagent tool if it can still reach it."
+    : input.parentThreadId === null
+      ? ""
+      : ` To change its work, message its parent thread ${input.parentThreadId}.`;
+  return `Nothing was sent. The provider runs subagent ${input.threadId} in a read-only thread. Use cocode_thread_read to see its work.${next}`;
+};
+
+const OrchestratorMcpThreadReadOnly = Schema.optional(Schema.Literal(true)).annotate({
+  description:
+    "The provider runs this subagent. Use cocode_thread_read to see its work. To change its work, message its parent thread.",
+});
+
+export const orchestratorMcpThreadReadOnly = (
+  thread: Parameters<typeof isProviderNativeSubagentThread>[0],
+): { readonly readOnly?: true } =>
+  isProviderNativeSubagentThread(thread) ? { readOnly: true } : {};
 
 // Set only on results for still-running tasks whose completion will wake the parent.
 export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
@@ -440,6 +464,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   waitingForInput: Schema.optional(Schema.Boolean),
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
+  readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   itemCount: NonNegativeInt,
@@ -499,6 +524,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
+  readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   runCount: NonNegativeInt,

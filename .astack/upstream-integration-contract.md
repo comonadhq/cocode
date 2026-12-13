@@ -1415,3 +1415,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50222] Reserve visible answer digits before the composer handles them.
 
 [criterion:SYNC-FIX-37353] Select an option with a modifier while typing an answer.
+
+[criterion:SYNC-FIX-52350] Show provider subagents as read only before a send.

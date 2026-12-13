@@ -7330,6 +7330,14 @@
     {
       "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx",
       "obligation": "SYNC-FIX-50222"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
+      "obligation": "SYNC-FIX-52350"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/handlers.ts",
+      "obligation": "SYNC-FIX-52350"
     }
   ],
   "domain": {
@@ -8083,7 +8091,8 @@
         "SYNC-FIX-50333",
         "SYNC-FIX-52085",
         "SYNC-FIX-50222",
-        "SYNC-FIX-37353"
+        "SYNC-FIX-37353",
+        "SYNC-FIX-52350"
       ]
     }
   },
