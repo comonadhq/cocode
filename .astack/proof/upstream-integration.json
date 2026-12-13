@@ -7462,6 +7462,18 @@
     {
       "path": "patches/@react-native-menu__menu@2.0.0.patch",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/issue/issueListPreferences.ts",
+      "obligation": "SYNC-FIX-50433"
+    },
+    {
+      "path": "apps/web/src/components/issue/issuesSearch.logic.test.ts",
+      "obligation": "SYNC-FIX-50433"
+    },
+    {
+      "path": "apps/web/src/components/issue/issuesSearch.logic.ts",
+      "obligation": "SYNC-FIX-50433"
     }
   ],
   "domain": {
@@ -8230,7 +8242,8 @@
         "SYNC-FIX-50780",
         "SYNC-FIX-51118",
         "SYNC-SIDEBAR-49673",
-        "SYNC-OVERLAY-49673"
+        "SYNC-OVERLAY-49673",
+        "SYNC-FIX-50433"
       ]
     }
   },

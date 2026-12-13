@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
 
-import { issueListTargets } from "./issuesSearch.logic";
+import { issueListPreferences } from "./issueListPreferences";
+import { issuesSearchFromUrl, issueListTargets } from "./issuesSearch.logic";
+
+it.each(["🇬🇧", "👩‍💻", "é"])(
+  "[control:sync-fix-50433] keeps %s whole in URL and saved issue filters",
+  (grapheme) => {
+    const prefix = "a".repeat(201 - grapheme.length);
+    const text = prefix + grapheme;
+    const full = text.slice(1);
+    const filters = {
+      who: "all",
+      status: "open",
+      host: text,
+      q: text,
+      label: [text, full],
+      assignee: full,
+    } as const;
+    const expected = { ...filters, host: prefix, q: prefix, label: [prefix, full] };
+    expect(issuesSearchFromUrl(filters)).toMatchObject(expected);
+    expect(issueListPreferences(filters)).toEqual(expected);
+  },
+);
 
 describe("issueListTargets", () => {
   it("leaves hidden projects out and skips an environment with every project hidden", () => {
