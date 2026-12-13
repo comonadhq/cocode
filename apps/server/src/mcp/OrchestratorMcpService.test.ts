@@ -3243,10 +3243,11 @@ describe("OrchestratorMcpService provider resolution", () => {
       budgetMs: 500,
     },
   ])(
-    "[control:nightly-bounded-delegation] $placement preserves the child after $outcome",
+    "[control:sync-fix-53983] [control:nightly-bounded-delegation] $placement preserves the child after $outcome",
     ({ placement, timeoutMs, budgetMs }) =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");
+        const options = [{ id: "reasoningEffort", value: "medium" }];
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           {
             instanceId: codexInstanceId,
@@ -3362,7 +3363,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             threadId: parentThreadId,
             projectId,
             title: "MCP parent",
-            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4", options },
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -3415,6 +3416,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               workState: "working",
               waitTimedOut: true,
             });
+            assert.deepEqual(result.options, options);
             if (placement === "remote") {
               assert.deepEqual(result.remoteChild, {
                 ...remoteChild,
