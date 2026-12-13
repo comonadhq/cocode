@@ -1013,3 +1013,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52846] Route review guides to an agent with checkout access.
 
 [criterion:SYNC-FIX-53561] Set download timeouts for Homebrew provider updates.
+
+[criterion:SYNC-FIX-40919] Send the Anthropic speed field for Pi Fast mode.

@@ -4,6 +4,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@cocode/provider-core/server/
 import { SKILL_TRAILING_PUNCTUATION, SKILL_AMOUNT } from "@cocode/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@cocode/shared/markdownLinks";
 import { LEGACY_PI_MCP_HIDDEN_PREFIX } from "@cocode/shared/legacyNames";
+import { PI_ANTHROPIC_FAST_MODE_MODELS } from "./modelCapabilities.ts";
 
 export const PI_MCP_PUBLIC_PREFIX = "mcp__cocode__";
 export const PI_MCP_HIDDEN_PREFIX = LEGACY_PI_MCP_HIDDEN_PREFIX;
@@ -37,6 +38,7 @@ const EXTENSION_PATH_ENV = ${JSON.stringify(COCODE_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(COCODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_COCODE_SERVICE_TIER_COMMAND)};
+const ANTHROPIC_FAST_MODE_MODELS = new Set(${JSON.stringify(PI_ANTHROPIC_FAST_MODE_MODELS)});
 const PI_SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=(?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
 const PI_SKILL_TRAILING_PUNCTUATION = new Set(${JSON.stringify([...SKILL_TRAILING_PUNCTUATION])});
 const PI_CURRENCY_NAME_PATTERN = new RegExp(${JSON.stringify(`^${SKILL_AMOUNT}(?:-${SKILL_AMOUNT})?$`)});
@@ -320,7 +322,6 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
   });
 
   // Pi has no service tier setting, so CoCode sets one through this command before each turn.
-  // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
     description: "Set the service tier CoCode sends with provider requests",
@@ -475,11 +476,16 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
       }
     }
     const tiers = (ctx.model as { serviceTiers?: unknown } | undefined)?.serviceTiers;
-    if (
+    const advertised =
       serviceTier !== undefined &&
       Array.isArray(tiers) &&
-      tiers.some((tier) => tier?.id === serviceTier)
-    ) {
+      tiers.some((tier) => tier?.id === serviceTier);
+    if (serviceTier === "fast" && ctx.model?.api === "anthropic-messages") {
+      if (advertised || (tiers == null && ANTHROPIC_FAST_MODE_MODELS.has(ctx.model.id))) {
+        replacement.speed = "fast";
+        changed = true;
+      }
+    } else if (advertised) {
       replacement.service_tier = serviceTier;
       changed = true;
     }

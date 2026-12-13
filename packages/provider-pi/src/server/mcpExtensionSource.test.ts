@@ -21,7 +21,14 @@ import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
   event: { payload: unknown },
-  ctx: { model: { provider: string; serviceTiers?: ReadonlyArray<{ id: string }> } },
+  ctx: {
+    model: {
+      provider: string;
+      id?: string;
+      api?: string;
+      serviceTiers?: ReadonlyArray<{ id: string }>;
+    };
+  },
 ) => Record<string, unknown> | undefined;
 
 type CommandHandler = (args: string) => Promise<void>;
@@ -533,7 +540,7 @@ async function loadRequestHook() {
 }
 
 describe("Pi service tier", () => {
-  it("sends only a tier the active model advertises, until Standard clears it", async () => {
+  it("[control:sync-fix-40919] sets speed for Anthropic Fast and clears it on Standard", async () => {
     const hook = await loadRequestHook();
     const sol = {
       provider: "columbia-codex",
@@ -551,8 +558,29 @@ describe("Pi service tier", () => {
     assert.isUndefined(hook({ payload }, { model: fastOnly }));
     assert.isUndefined(hook({ payload }, { model: { provider: "anthropic" } }));
 
+    const opus = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages" };
+    const request = { payload: { model: opus.id, messages: [] } };
+    await hook.setServiceTier("priority");
+    assert.deepEqual(hook(request, { model: { ...opus, serviceTiers: [{ id: "priority" }] } }), {
+      ...request.payload,
+      service_tier: "priority",
+    });
+    await hook.setServiceTier("fast");
+    assert.deepEqual(hook(request, { model: opus }), { ...request.payload, speed: "fast" });
+    assert.isUndefined(hook(request, { model: { ...opus, serviceTiers: [] } }));
+    assert.isUndefined(hook(request, { model: { ...opus, serviceTiers: [{ id: "priority" }] } }));
+    const sonnet = { provider: "anthropic", id: "claude-sonnet-4", api: "anthropic-messages" };
+    const sonnetRequest = { payload: { model: sonnet.id, messages: [] } };
+    assert.isUndefined(hook(sonnetRequest, { model: sonnet }));
+    const advertisedFast = { ...sonnet, serviceTiers: [{ id: "fast" }] };
+    assert.deepEqual(hook(sonnetRequest, { model: advertisedFast }), {
+      ...sonnetRequest.payload,
+      speed: "fast",
+    });
+
     await hook.setServiceTier("");
     assert.isUndefined(hook({ payload }, { model: sol }));
+    assert.isUndefined(hook(request, { model: opus }));
   });
 });
 

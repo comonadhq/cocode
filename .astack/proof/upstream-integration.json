@@ -6434,6 +6434,18 @@
     {
       "path": "packages/provider-core/src/server/driver.ts",
       "obligation": "SYNC-FIX-52846"
+    },
+    {
+      "path": "docs/user/providers-pi.md",
+      "obligation": "SYNC-FIX-40919"
+    },
+    {
+      "path": "packages/provider-pi/src/server/modelCapabilities.ts",
+      "obligation": "SYNC-FIX-40919"
+    },
+    {
+      "path": "packages/provider-pi/src/server/status.test.ts",
+      "obligation": "SYNC-FIX-40919"
     }
   ],
   "domain": {
@@ -6986,7 +6998,8 @@
         "SYNC-FIX-52537",
         "SYNC-FIX-50674",
         "SYNC-FIX-52846",
-        "SYNC-FIX-53561"
+        "SYNC-FIX-53561",
+        "SYNC-FIX-40919"
       ]
     }
   },
