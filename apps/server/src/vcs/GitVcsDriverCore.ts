@@ -1618,20 +1618,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   );
 
   const worktreeCreationLocks = yield* KeyedLock.make<string>();
-  const sharedConfigLocks = new Map<string, Semaphore.Semaphore>();
-  const withSharedConfigLock = <A, E>(cwd: string, effect: Effect.Effect<A, E>) =>
-    resolveRepositoryPaths(cwd).pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.flatMap((repositoryPaths) => {
-        if (repositoryPaths === null) return effect;
-        let lock = sharedConfigLocks.get(repositoryPaths.gitCommonDir);
-        if (lock === undefined) {
-          lock = Semaphore.makeUnsafe(1);
-          sharedConfigLocks.set(repositoryPaths.gitCommonDir, lock);
-        }
-        return lock.withPermit(effect);
-      }),
-    );
+  const repositoryLock = Effect.gen(function* () {
+    const locks = yield* KeyedLock.make<string>();
+    return <A, E>(cwd: string, effect: Effect.Effect<A, E>) =>
+      resolveRepositoryPaths(cwd).pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.flatMap((paths) =>
+          paths === null ? effect : locks.withLock(paths.gitCommonDir, effect),
+        ),
+      );
+  });
+  const withSharedConfigLock = yield* repositoryLock;
+  const withPullLock = yield* repositoryLock;
 
   const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
     executeRaw(input).pipe(
@@ -8316,7 +8314,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return yield* withListRefsInvalidation(cwd, pushCurrentBranch(cwd, fallbackBranch, options));
     }),
     pullCurrentBranch: Effect.fnUntraced(function* (cwd) {
-      return yield* withListRefsInvalidation(cwd, pullCurrentBranch(cwd));
+      return yield* withListRefsInvalidation(cwd, withPullLock(cwd, pullCurrentBranch(cwd)));
     }),
     readRangeContext,
     getReviewBranchCommits,

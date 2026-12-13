@@ -201,6 +201,53 @@ it.effect("runs background Git in its own lane so user commands never queue behi
   ),
 );
 
+it.effect("[control:sync-fix-52948] serializes pulls for subfolders of the same checkout", () =>
+  Effect.gen(function* () {
+    const released = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    let head = "before";
+    let pulls = 0;
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        if (!ChildProcess.isStandardCommand(command)) throw new Error("Unexpected pipeline");
+        const args = new Set(command.args.map(String));
+        if (args.has("--git-common-dir")) return makeSuccessfulHandle("/repo/.git\n/repo\n");
+        if (args.has("symbolic-ref")) return makeSuccessfulHandle("refs/heads/main");
+        if (args.has("@{upstream}")) return makeSuccessfulHandle("refs/remotes/origin/main");
+        if (args.has("pull")) {
+          pulls++;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(released);
+          head = "after";
+          return makeSuccessfulHandle("");
+        }
+        return makeSuccessfulHandle(args.has("HEAD") ? head : "");
+      }),
+    );
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provide(layerServerConfig),
+    );
+    const running = yield* Effect.forEach(["/repo/a", "/repo/b"], driver.pullCurrentBranch, {
+      concurrency: 2,
+    }).pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("0 millis");
+    const beforeRelease = pulls;
+    yield* Deferred.succeed(released, undefined);
+    const results = yield* Fiber.join(running);
+    assert.strictEqual(beforeRelease, 1);
+    assert.strictEqual(pulls, 2);
+    assert.deepStrictEqual(results.map((result) => result.status).toSorted(), [
+      "pulled",
+      "skipped_up_to_date",
+    ]);
+  }).pipe(
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Effect.provideService(HostProcess.Platform, "linux"),
+  ),
+);
+
 describe("Git output collection", () => {
   // Git writes in arbitrary chunk sizes; one byte per chunk splits every
   // multibyte character across reads.

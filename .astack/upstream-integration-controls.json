@@ -5430,6 +5430,10 @@
     {
       "criterion": "SYNC-FIX-52852",
       "controls": ["int-device-complete-capture", "sync-fix-52852"]
+    },
+    {
+      "criterion": "SYNC-FIX-52948",
+      "controls": ["sync-fix-52948"]
     }
   ]
 }

@@ -1987,3 +1987,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52833] Keep older listings from replacing newly started devices.
 
 [criterion:SYNC-FIX-52852] Invoke quoted Windows device launchers in PowerShell.
+
+[criterion:SYNC-FIX-52948] Serialize pulls by repository.
