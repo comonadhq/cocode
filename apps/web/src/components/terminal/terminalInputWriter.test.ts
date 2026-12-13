@@ -108,6 +108,58 @@ describe("createTerminalInputWriter", () => {
     await after;
   });
 
+  it("[control:sync-fix-51810] cancels a split write and queued Enter on raw and Kitty interrupts", async () => {
+    for (const { control, bracketed } of [
+      { control: "\x1b[99;5u", bracketed: false },
+      { control: "\x1b[100:68;197:1;100u", bracketed: true },
+      { control: "\x03", bracketed: false },
+      { control: "\x04", bracketed: true },
+    ]) {
+      const write = createTerminalInputWriter();
+      const { sent, chunks, sends, send } = heldSend();
+      const text = "p".repeat(140_000);
+      const large = bracketed ? `\x1b[200~${text}\x1b[201~` : text;
+      const pasted = write(large, send);
+      const enter = write("\r", send);
+      const interrupt = write(control, send);
+      const next = write("next", send);
+      expect(chunks()).toEqual([large.slice(0, 65_536), control]);
+      requirePresent(sent[1]).settle(true);
+      await interrupt;
+      requirePresent(sent[0]).settle(true);
+      await sends(3);
+      expect(sent[2]).toMatchObject(
+        bracketed
+          ? { chunk: "\x1b[201~", framing: { bracketedPaste: "abort" } }
+          : { chunk: "", framing: { plainWrite: "abort" } },
+      );
+      requirePresent(sent[2]).settle(true);
+      await Promise.all([pasted, enter]);
+      await sends(4);
+      expect(chunks().slice(3)).toEqual(["next"]);
+      requirePresent(sent[3]).settle(true);
+      await next;
+    }
+  });
+
+  it("[control:sync-fix-51810-keys] queues Kitty repeats, releases and other modifiers after the paste", async () => {
+    const write = createTerminalInputWriter();
+    const { sent, chunks, sends, send } = heldSend();
+    const large = "p".repeat(70_000);
+    const pasted = write(large, send);
+    const keys = "\x1b[99;5:2u\x1b[100;5:3u\x1b[99;6u";
+    const keypress = write(keys, send);
+    expect(chunks()).toEqual([large.slice(0, 65536)]);
+    requirePresent(sent[0]).settle(true);
+    await sends(2);
+    requirePresent(sent[1]).settle(true);
+    await pasted;
+    await sends(3);
+    expect(chunks()).toEqual([large.slice(0, 65536), large.slice(65536), keys]);
+    requirePresent(sent[2]).settle(true);
+    await keypress;
+  });
+
   it("closes an interrupted bracketed paste before later input", async () => {
     const write = createTerminalInputWriter();
     const { sent, chunks, sends, send } = heldSend();

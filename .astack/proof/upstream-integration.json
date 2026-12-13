@@ -6466,6 +6466,14 @@
     {
       "path": "apps/server/src/workspace/workspaceLease.ts",
       "obligation": "SYNC-FIX-51096"
+    },
+    {
+      "path": "apps/web/src/components/terminal/terminalInputWriter.test.ts",
+      "obligation": "SYNC-FIX-51810"
+    },
+    {
+      "path": "apps/web/src/components/terminal/terminalInputWriter.ts",
+      "obligation": "SYNC-FIX-51810"
     }
   ],
   "domain": {
@@ -7023,7 +7031,8 @@
         "SYNC-FIX-49836",
         "SYNC-FIX-51096",
         "SYNC-FIX-50648",
-        "SYNC-FIX-51771"
+        "SYNC-FIX-51771",
+        "SYNC-FIX-51810"
       ]
     }
   },

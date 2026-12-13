@@ -453,7 +453,8 @@
     "apps/server/src/provider/CodexProvider.test.ts",
     "packages/provider-pi/src/server/status.test.ts",
     "packages/provider-pi/src/server/mcpExtensionSource.test.ts",
-    "apps/mobile/src/features/terminal/terminalMenu.test.ts"
+    "apps/mobile/src/features/terminal/terminalMenu.test.ts",
+    "apps/web/src/components/terminal/terminalInputWriter.test.ts"
   ],
   "links": [
     {
@@ -3012,6 +3013,10 @@
     {
       "criterion": "SYNC-FIX-51771",
       "controls": ["sync-fix-51771"]
+    },
+    {
+      "criterion": "SYNC-FIX-51810",
+      "controls": ["sync-fix-51810", "sync-fix-51810-keys"]
     }
   ]
 }

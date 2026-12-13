@@ -13,6 +13,7 @@ type SendTerminalChunk = (
 export function createTerminalInputWriter(onIdle = () => {}) {
   let pending: Promise<void> | null = null;
   const immediate = new Set<Promise<void>>();
+  let interrupts = 0;
 
   let closeInterruptedPaste: (() => Promise<boolean>) | null = null;
   const closePaste = async () => {
@@ -28,6 +29,7 @@ export function createTerminalInputWriter(onIdle = () => {}) {
     send: SendTerminalChunk,
     recover: (bracketed: boolean) => Promise<boolean>,
     interrupted: () => void,
+    generation: number,
   ) => {
     if (closeInterruptedPaste !== null && !(await closePaste())) {
       interrupted();
@@ -38,6 +40,7 @@ export function createTerminalInputWriter(onIdle = () => {}) {
     let opened = false;
     try {
       for (const [index, chunk] of chunks.entries()) {
+        if (generation !== interrupts) return;
         const phase = terminalWritePhase(index, chunks.length);
         const result = await send(
           chunk,
@@ -45,7 +48,7 @@ export function createTerminalInputWriter(onIdle = () => {}) {
         );
         if (result !== true) {
           if (result !== "not-dispatched") opened = split;
-          if (split) interrupted();
+          if (split && generation === interrupts) interrupted();
           return;
         }
         opened = split;
@@ -76,8 +79,11 @@ export function createTerminalInputWriter(onIdle = () => {}) {
       if (pending === null && immediate.size === 0 && closeInterruptedPaste === null) onIdle();
     };
     const chunks = chunkTerminalWrite(data);
-    const run = () => sendChunks(data, chunks, send, recover, interrupted);
-    if (pending === null && closeInterruptedPaste === null && chunks.length === 1) {
+    const interrupt = chunks.length === 1 && isInterrupt(data);
+    if (interrupt) interrupts += 1;
+    const generation = interrupts;
+    const run = () => sendChunks(data, chunks, send, recover, interrupted, generation);
+    if ((pending === null || interrupt) && closeInterruptedPaste === null && chunks.length === 1) {
       const current = run();
       immediate.add(current);
       void current.then(
@@ -102,6 +108,18 @@ export function createTerminalInputWriter(onIdle = () => {}) {
     void current.then(reset, reset);
     return current;
   };
+}
+
+const KITTY_INTERRUPT = /\[(?:99|100)(?::[\d:]*)?;(\d+)(?::1)?(?:;[\d:]*)?u/g;
+
+function isInterrupt(data: string) {
+  if (data.includes("\x03") || data.includes("\x04")) return true;
+  if (!data.includes("\x1b[")) return false;
+  for (const match of data.matchAll(KITTY_INTERRUPT)) {
+    if (data[match.index - 1] === "\x1b" && ((Number(match[1]) - 1) & ~(64 | 128)) === 4)
+      return true;
+  }
+  return false;
 }
 
 const writers = new Map<string, ReturnType<typeof createTerminalInputWriter>>();
