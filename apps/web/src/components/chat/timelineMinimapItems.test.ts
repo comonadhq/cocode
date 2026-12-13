@@ -97,6 +97,16 @@ describe("resolveTimelineMinimapPreview", () => {
       "See app.ts and run vp test. Hello World (Document template)",
     );
   });
+
+  it("[control:sync-fix-53641] runs the text inside u, mark and small together, as the reply shows it", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText: "<mark>**Note**: run</mark> <u>`vp test`.</u> <small>See *docs*.</small>",
+    });
+    expect(preview?.assistantText).toBe("Note: run vp test. See docs.");
+  });
 });
 
 it("[control:sync-fix-51614] keeps the last nonblank reply within each user turn", () => {

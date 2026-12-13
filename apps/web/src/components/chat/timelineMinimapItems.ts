@@ -94,6 +94,15 @@ const INLINE_PARENTS = new Set([
   "samp",
   "tt",
   "var",
+  "u",
+  "mark",
+  "small",
+  "big",
+  "abbr",
+  "cite",
+  "dfn",
+  "font",
+  "time",
 ]);
 
 function markdownNodeText(node: Nodes): string {
