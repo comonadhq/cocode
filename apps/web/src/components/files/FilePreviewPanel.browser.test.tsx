@@ -994,7 +994,7 @@ describe("source file quotes", () => {
         const shadow = requirePresent(
           screen.container.querySelector("diffs-container")?.shadowRoot,
         );
-        expect(shadow.querySelector("[data-content]")).not.toBeNull();
+        expect(shadow.querySelector('[data-content][contenteditable="true"]')).not.toBeNull();
         return shadow;
       });
       await userEvent.click(requirePresent(root.querySelector<HTMLElement>('[data-line="1"]')));
@@ -1003,6 +1003,7 @@ describe("source file quotes", () => {
         expect(root.querySelector("[data-caret]")).not.toBeNull();
       });
       await userEvent.keyboard(keys);
+      await vi.waitFor(() => expect(root.querySelector("[data-selection-range]")).not.toBeNull());
       return vi.waitFor(() =>
         requirePresent(document.querySelector("[data-file-selection-toolbar]")),
       );
