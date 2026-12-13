@@ -7226,6 +7226,10 @@
     {
       "path": "apps/server/src/preview/PortScanner.ts",
       "obligation": "SYNC-FIX-50037"
+    },
+    {
+      "path": "apps/server/src/process/agentScope.ts",
+      "obligation": "SYNC-FIX-50726"
     }
   ],
   "domain": {
@@ -7947,7 +7951,8 @@
         "SYNC-FIX-49867",
         "SYNC-FIX-50037",
         "SYNC-FIX-50088",
-        "SYNC-FIX-50583"
+        "SYNC-FIX-50583",
+        "SYNC-FIX-50726"
       ]
     }
   },

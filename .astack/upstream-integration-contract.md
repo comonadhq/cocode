@@ -1351,3 +1351,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50088] Check each listener owner before combining shared ports.
 
 [criterion:SYNC-FIX-50583] Read the server ownership lock asynchronously.
+
+[criterion:SYNC-FIX-50726] Explain why agent scopes are unavailable.
