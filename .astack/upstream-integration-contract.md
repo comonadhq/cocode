@@ -471,3 +471,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53483] Use the text direction of the thread title in hover cards.
 
 [criterion:SYNC-FIX-53543] Record Mac shortcuts with dead keys.
+
+[criterion:SYNC-FIX-51972] Match skill names across Unicode forms.

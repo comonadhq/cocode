@@ -5230,6 +5230,30 @@
     {
       "path": "packages/shared/src/keybindingMatching.ts",
       "obligation": "SYNC-FIX-53543"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/composerSlashSkillSearch.test.ts",
+      "obligation": "SYNC-FIX-51972"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/composerSlashSkillSearch.ts",
+      "obligation": "SYNC-FIX-51972"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.ts",
+      "obligation": "SYNC-FIX-51972"
+    },
+    {
+      "path": "apps/web/src/providerSkillSearch.test.ts",
+      "obligation": "SYNC-FIX-51972"
+    },
+    {
+      "path": "apps/web/src/providerSkillSearch.ts",
+      "obligation": "SYNC-FIX-51972"
+    },
+    {
+      "path": "packages/client-runtime/src/providerSkills.ts",
+      "obligation": "SYNC-FIX-51972"
     }
   ],
   "domain": {
@@ -5511,7 +5535,8 @@
         "SYNC-FIX-51646",
         "SYNC-FIX-52623",
         "SYNC-FIX-53483",
-        "SYNC-FIX-53543"
+        "SYNC-FIX-53543",
+        "SYNC-FIX-51972"
       ]
     }
   },
