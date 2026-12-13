@@ -81,6 +81,21 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput("192.168.1.5:3000")).toBe("https://192.168.1.5:3000/");
   });
 
+  it("[control:sync-fix-53865] opens local paths with spaces on the default port", () => {
+    expect(resolveAddressBarInput("app.localhost/hello world")).toBe(
+      "http://app.localhost/hello%20world",
+    );
+    expect(resolveAddressBarInput("localhost?q=a b")).toBe("http://localhost/?q=a%20b");
+    for (const text of [
+      "10.0.0.0/8 vs 172.16.0.0/12",
+      "16:9/4:3 ratio",
+      "example.com/path words",
+    ]) {
+      expect(resolveAddressBarInput(text)).toBe(
+        `https://duckduckgo.com/?q=${encodeURIComponent(text)}`,
+      );
+    }
+  });
   it("[control:sync-fix-53223] searches for text that is not an address", () => {
     expect(resolveAddressBarInput("weather")).toBe("https://duckduckgo.com/?q=weather");
     expect(resolveAddressBarInput("how to center a div")).toBe(

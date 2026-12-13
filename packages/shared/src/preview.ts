@@ -78,8 +78,12 @@ function previewUrlProtocol(rawUrl: string): string | undefined {
   return /^([A-Za-z][A-Za-z\d+.-]*):/.exec(rawUrl)?.[1]?.toLowerCase().concat(":");
 }
 
-const ADDRESS_HOST_PATTERN =
-  /^(?:(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*localhost\.?|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/i;
+const LOCALHOST_NAME = String.raw`(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*localhost\.?`;
+const LOCALHOST_NAME_PATTERN = new RegExp(`^${LOCALHOST_NAME}$`, "i");
+const ADDRESS_HOST_PATTERN = new RegExp(
+  String.raw`^(?:${LOCALHOST_NAME}|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$`,
+  "i",
+);
 const BARE_HOST_PORT_PATTERN = /^[^/?#:@]+:\d+(?:[/?#]|$)/;
 const URL_SCHEME_WITH_AUTHORITY_PATTERN = /^[a-z][a-z\d+.-]*:\/\//i;
 const KNOWN_NON_WEB_SCHEMES: ReadonlySet<string> = new Set([
@@ -156,8 +160,9 @@ export function resolveAddressBarInput(
   if (URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed) || trimmed.length === 0)
     return normalizePreviewUrl(trimmed);
   if (/\s/.test(trimmed)) {
-    const [, host] = /^([^/?#:@]+|\[[^/?#@]+\]):\d+[/?#]/.exec(trimmed) ?? [];
-    if (host === undefined || !ADDRESS_HOST_PATTERN.test(host))
+    const [, host, port] = /^([^/?#:@]+|\[[^/?#@]+\])(:\d+)?[/?#]/.exec(trimmed) ?? [];
+    const hostPattern = port === undefined ? LOCALHOST_NAME_PATTERN : ADDRESS_HOST_PATTERN;
+    if (host === undefined || !hostPattern.test(host))
       return fillSearchUrlTemplate(searchUrlTemplate, trimmed);
   } else {
     // Reject explicit schemes before URL normalization can misread mailto as bare-host credentials.
