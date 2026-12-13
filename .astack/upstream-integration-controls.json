@@ -579,7 +579,8 @@
     "apps/mobile/src/features/prompt-links/prompt-link-model.test.ts",
     "apps/web/src/components/promptLinks/linkedPrompt.test.ts",
     "apps/web/src/components/contextChipParts.browser.test.tsx",
-    "apps/web/src/lib/imageCompression.test.ts"
+    "apps/web/src/lib/imageCompression.test.ts",
+    "apps/web/src/components/chat/useComposerContextImport.browser.test.tsx"
   ],
   "links": [
     {
@@ -4208,6 +4209,10 @@
     {
       "criterion": "SYNC-FIX-53677",
       "controls": ["sync-fix-53677", "sync-fix-53677-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52456",
+      "controls": ["sync-fix-52456"]
     }
   ]
 }
