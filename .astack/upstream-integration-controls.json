@@ -392,7 +392,8 @@
     "apps/server/src/environment/RemoteOpenTargets.test.ts",
     "packages/client-runtime/src/state/assets.test.ts",
     "apps/server/src/assets/AssetAccess.test.ts",
-    "packages/shared/src/composerContextLegacy.test.ts"
+    "packages/shared/src/composerContextLegacy.test.ts",
+    "apps/web/src/components/device/DevicePanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -2379,6 +2380,10 @@
     {
       "criterion": "SYNC-FIX-50273",
       "controls": ["sync-fix-50273"]
+    },
+    {
+      "criterion": "SYNC-FIX-51774",
+      "controls": ["sync-fix-51774"]
     }
   ]
 }

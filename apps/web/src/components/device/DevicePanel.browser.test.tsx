@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   EnvironmentId,
   ThreadId,
@@ -7,7 +8,15 @@ import {
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { RightPanelSurface } from "~/rightPanelStore";
+import {
+  selectThreadRightPanelState,
+  useRightPanelStore,
+  type RightPanelSurface,
+} from "~/rightPanelStore";
+import {
+  applyDeviceSnapshot,
+  resetDeviceSessionBaselinesForTests,
+} from "../preview/agentOpenedPreviews";
 
 import { act, render } from "../../../test/render";
 
@@ -15,15 +24,13 @@ import { DevicePanel } from "./DevicePanel";
 import "~/index.css";
 
 type CommandResult =
-  | { _tag: "Success"; value: { hostId: string; deviceId: string } }
+  | { _tag: "Success"; value: Pick<DeviceServiceState["sessions"][number], "hostId" | "deviceId"> }
   | { _tag: "Failure"; cause: unknown };
 const mocks = vi.hoisted(() => ({
   open: vi.fn<(request: unknown) => Promise<CommandResult>>(),
   close: vi.fn<(request: unknown) => Promise<CommandResult>>(),
   list: vi.fn<(request: unknown) => Promise<CommandResult>>(),
   shutdown: vi.fn<(request: unknown) => Promise<CommandResult>>(),
-  openDevice: vi.fn(),
-  closeSurface: vi.fn(),
 }));
 const phone = {
   hostId: "local",
@@ -89,16 +96,6 @@ vi.mock("~/state/use-atom-command", () => ({
             : () => Promise.resolve({ _tag: "Success", value: {} }),
 }));
 vi.mock("~/state/query", () => ({ formatEnvironmentQueryError: () => "Device failed" }));
-vi.mock("~/rightPanelStore", () => ({
-  useRightPanelStore: {
-    getState: () => ({
-      byThreadKey: {},
-      openDevice: mocks.openDevice,
-      closeSurface: mocks.closeSurface,
-    }),
-  },
-  selectThreadRightPanelState: () => ({ isOpen: false, activeSurfaceId: null, surfaces: [] }),
-}));
 vi.mock("~/components/device/DeviceHostUpdates", () => ({ DeviceHostUpdates: () => null }));
 vi.mock("~/components/device/DeviceWorkspace", () => ({
   DeviceWorkspace: ({ onPowerOff }: { onPowerOff: () => void }) => (
@@ -126,7 +123,7 @@ const switches = [
 const threadB = switches[0][1];
 const picker: Extract<RightPanelSurface, { kind: "device" }> = { id: "device", kind: "device" };
 const phoneTarget = { hostId: "local", deviceId: "phone", platform: "ios", name: "Phone" };
-const opened = { _tag: "Success", value: { hostId: "local", deviceId: "phone" } } as const;
+const opened = { _tag: "Success", value: requirePresent(deviceState.sessions[0]) } as const;
 const failed = { _tag: "Failure", cause: new Error("boom") } as const;
 
 const deferred = () => {
@@ -156,6 +153,10 @@ const errors = () => container.querySelectorAll('[role="alert"]');
 
 function setup() {
   vi.resetAllMocks();
+  resetDeviceSessionBaselinesForTests();
+  useRightPanelStore.setState({ byThreadKey: {} });
+  useRightPanelStore.getState().open(threadA, "device");
+  useRightPanelStore.getState().open(threadB, "device");
   mocks.list.mockResolvedValue({ _tag: "Success", value: { hostId: "local", deviceId: "" } });
   currentState = deviceState;
   container = document.createElement("div");
@@ -163,7 +164,70 @@ function setup() {
   container.style.height = "800px";
 }
 
+const surfaces = (ref: ScopedThreadRef) =>
+  selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces;
+const startedPhone = { id: "device:local:phone", kind: "device", target: phoneTarget };
+
 describe("DevicePanel thread switches", () => {
+  it.each(["before", "after"])(
+    "[control:sync-fix-51774] keeps a closed picker closed when the session appears %s the reply",
+    async (order) => {
+      setup();
+      const options = { sheetLayout: false, autoShowFloatingPreview: false };
+      const snapshot = (state: DeviceServiceState) =>
+        applyDeviceSnapshot(threadA.environmentId, state, options);
+      currentState = { ...deviceState, sessions: [] };
+      snapshot(currentState);
+      const pending = deferred();
+      mocks.open.mockReturnValueOnce(pending.promise);
+      await using screen = await render(devicePanel(threadA), { container });
+      await click(startButton());
+      expect(mocks.open).toHaveBeenCalledOnce();
+      useRightPanelStore.getState().closeSurface(threadA, picker.id);
+      await screen.unmount();
+      const session = { ...opened.value, deviceId: "booted-phone" };
+      const booted = {
+        ...deviceState,
+        devices: [{ ...phone, id: session.deviceId, booted: true }],
+        sessions: [session],
+      };
+      if (order === "before") snapshot(booted);
+      expect(surfaces(threadA)).toEqual([]);
+      useRightPanelStore.getState().open(threadA, "device");
+      await act(async () => pending.settle({ ...opened, value: session }));
+      snapshot({ ...booted, devices: [] });
+      snapshot(booted);
+      expect(surfaces(threadA)).toEqual([picker]);
+      snapshot(currentState);
+      snapshot(deviceState);
+      expect(surfaces(threadA)).toEqual([startedPhone]);
+    },
+  );
+
+  it("reveals only the live agent session after a picker fails on the same host", async () => {
+    setup();
+    const snapshot = (state: DeviceServiceState) =>
+      applyDeviceSnapshot(threadA.environmentId, state, {
+        sheetLayout: false,
+        autoShowFloatingPreview: false,
+      });
+    currentState = { ...deviceState, sessions: [] };
+    snapshot(currentState);
+    const pending = deferred();
+    mocks.open.mockReturnValueOnce(pending.promise);
+    await using _screen = await render(devicePanel(threadA), { container });
+    await click(startButton());
+    const other = { ...opened.value, deviceId: "tablet" };
+    snapshot({
+      ...deviceState,
+      devices: [phone, { ...phone, id: other.deviceId }],
+      sessions: [other, opened.value],
+    });
+    snapshot(deviceState);
+    await act(async () => pending.settle(failed));
+    expect(surfaces(threadA)).toEqual([startedPhone]);
+  });
+
   it("keeps the latest pick pending across switches away and back", async () => {
     setup();
     const first = deferred();
@@ -184,21 +248,19 @@ describe("DevicePanel thread switches", () => {
 
     expect(startButton()).toBeNull();
     expect(errors()).toHaveLength(0);
-    expect(mocks.openDevice).not.toHaveBeenCalled();
+    expect([surfaces(threadA), surfaces(threadB)]).toEqual([[picker], [picker]]);
 
-    await act(async () => second.settle(opened));
+    const otherSession = { ...opened.value, threadId: threadB.threadId };
+    await act(async () => second.settle({ ...opened, value: otherSession }));
 
     expect(startButton()).toBeNull();
-    expect(mocks.openDevice.mock.calls).toEqual([[threadB, phoneTarget]]);
+    expect([surfaces(threadA), surfaces(threadB)]).toEqual([[picker], [startedPhone]]);
 
     await act(async () => latest.settle(opened));
 
     expect(startButton()?.disabled).toBe(false);
     expect(errors()).toHaveLength(0);
-    expect(mocks.openDevice.mock.calls).toEqual([
-      [threadB, phoneTarget],
-      [threadA, phoneTarget],
-    ]);
+    expect([surfaces(threadA), surfaces(threadB)]).toEqual([[startedPhone], [startedPhone]]);
   });
 });
 

@@ -5970,6 +5970,14 @@
     {
       "path": "packages/shared/src/composerContextLegacy.test.ts",
       "obligation": "SYNC-FIX-49822"
+    },
+    {
+      "path": "apps/web/src/components/device/DevicePanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-51774"
+    },
+    {
+      "path": "apps/web/src/components/device/DevicePanel.tsx",
+      "obligation": "SYNC-FIX-51774"
     }
   ],
   "domain": {
@@ -6388,7 +6396,8 @@
         "SYNC-FIX-52837",
         "SYNC-FIX-52403",
         "SYNC-FIX-49822",
-        "SYNC-FIX-50273"
+        "SYNC-FIX-50273",
+        "SYNC-FIX-51774"
       ]
     }
   },

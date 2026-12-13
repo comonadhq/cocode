@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/environment";
 import type {
   DeviceServiceState,
+  DeviceSession,
   EnvironmentId,
   PreviewSessionSnapshot,
   ScopedThreadRef,
@@ -119,8 +120,8 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
 
 // `openedAt` tells a session apart from one that ended and reopened on the same device while
 // this client was disconnected.
-const sessionKey = (session: DeviceServiceState["sessions"][number]) =>
-  `${session.threadId}:${session.hostId}:${session.deviceId}:${session.openedAt}`;
+const sessionKey = (session: DeviceSession) =>
+  JSON.stringify([session.threadId, session.hostId, session.deviceId, session.openedAt]);
 
 /**
  * Per environment: the device sessions seen in the last snapshot. The first
@@ -128,7 +129,40 @@ const sessionKey = (session: DeviceServiceState["sessions"][number]) =>
  * sessions never resurrect tabs the user closed. Baselines outlive a
  * disconnect, so a device an agent opened during the gap still shows.
  */
-const deviceSessionBaselines = new Map<EnvironmentId, ReadonlySet<string>>();
+const deviceSessionBaselines = new Map<EnvironmentId, Set<string>>();
+const pendingDeviceOpens = new Map<string, { count: number; reveals: Map<string, () => void> }>();
+
+function deviceOpenScope(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  device: Pick<DeviceSession, "hostId" | "platform">,
+) {
+  return JSON.stringify([environmentId, threadId, device.hostId, device.platform]);
+}
+
+export function trackUserDeviceOpen(
+  ref: ScopedThreadRef,
+  device: Pick<DeviceSession, "hostId" | "platform">,
+) {
+  const key = deviceOpenScope(ref.environmentId, ref.threadId, device);
+  const pending = pendingDeviceOpens.get(key) ?? {
+    count: 0,
+    reveals: new Map<string, () => void>(),
+  };
+  pending.count++;
+  pendingDeviceOpens.set(key, pending);
+  return (session: DeviceSession | undefined) => {
+    const live = deviceSessionBaselines.get(ref.environmentId);
+    if (session) {
+      const id = sessionKey(session);
+      pending.reveals.delete(id);
+      live?.add(id);
+    }
+    if (--pending.count > 0) return;
+    pendingDeviceOpens.delete(key);
+    for (const [id, reveal] of pending.reveals) if (live?.has(id)) reveal();
+  };
+}
 
 function hasLiveSession(
   state: DeviceServiceState,
@@ -154,7 +188,7 @@ export function applyDeviceSnapshot(
   state: DeviceServiceState,
   options: { readonly sheetLayout: boolean; readonly autoShowFloatingPreview: boolean },
 ): void {
-  const deviceFor = (session: DeviceServiceState["sessions"][number]) =>
+  const deviceFor = (session: DeviceSession) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
 
   const miniPlayer = usePreviewMiniPlayerStore.getState();
@@ -168,34 +202,45 @@ export function applyDeviceSnapshot(
   const previous = deviceSessionBaselines.get(environmentId);
   deviceSessionBaselines.set(
     environmentId,
-    new Set(state.sessions.filter((session) => deviceFor(session) !== undefined).map(sessionKey)),
+    new Set(
+      state.sessions
+        .filter((session) => previous?.has(sessionKey(session)) || deviceFor(session) !== undefined)
+        .map(sessionKey),
+    ),
   );
   if (!previous || options.sheetLayout) return;
   for (const session of state.sessions) {
     if (previous.has(sessionKey(session))) continue;
     const device = deviceFor(session);
     if (!device) continue;
-    const threadRef = scopeThreadRef(environmentId, session.threadId);
-    const target = {
-      hostId: session.hostId,
-      deviceId: session.deviceId,
-      platform: device.platform,
-      name: device.name,
+    const reveal = () => {
+      const threadRef = scopeThreadRef(environmentId, session.threadId);
+      const target = {
+        hostId: session.hostId,
+        deviceId: session.deviceId,
+        platform: device.platform,
+        name: device.name,
+      };
+      if (options.autoShowFloatingPreview) {
+        usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
+        return;
+      }
+      const existing = useRightPanelStore
+        .getState()
+        .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.some(
+          (surface) =>
+            surface.kind === "device" &&
+            surface.target?.hostId === session.hostId &&
+            surface.target.deviceId === session.deviceId,
+        );
+      if (existing) return;
+      useRightPanelStore.getState().openDevice(threadRef, target, true);
     };
-    if (options.autoShowFloatingPreview) {
-      usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
-      continue;
-    }
-    const existing = useRightPanelStore
-      .getState()
-      .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.some(
-        (surface) =>
-          surface.kind === "device" &&
-          surface.target?.hostId === session.hostId &&
-          surface.target.deviceId === session.deviceId,
-      );
-    if (existing) continue;
-    useRightPanelStore.getState().openDevice(threadRef, target, true);
+    const pending = pendingDeviceOpens.get(
+      deviceOpenScope(environmentId, session.threadId, session),
+    );
+    if (pending) pending.reveals.set(sessionKey(session), reveal);
+    else reveal();
   }
 }
 
@@ -244,6 +289,7 @@ export function floatPanelSurfaceOnClose(
 
 export function resetDeviceSessionBaselinesForTests(): void {
   deviceSessionBaselines.clear();
+  pendingDeviceOpens.clear();
 }
 
 function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {

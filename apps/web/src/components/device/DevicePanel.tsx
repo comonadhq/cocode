@@ -2,6 +2,7 @@ import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import type {
   DevicePlatform,
   DeviceServiceState,
+  DeviceSession,
   DeviceSummary,
   ScopedThreadRef,
 } from "@cocode/contracts";
@@ -11,6 +12,7 @@ import { type ReactNode, useState } from "react";
 
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
+  rightPanelHostRef,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -40,6 +42,7 @@ import {
   isAndroidDiscoveryUncertain,
 } from "./DeviceSetup";
 import { DeviceWorkspace } from "./DeviceWorkspace";
+import { trackUserDeviceOpen } from "../preview/agentOpenedPreviews";
 import { PreviewPanelShell, type PreviewPanelMode } from "../preview/PreviewPanelShell";
 
 const platformLabel = (platform: DevicePlatform) =>
@@ -128,25 +131,39 @@ export function DevicePanel(props: {
     const device = state.devices.find((candidate) => deviceKey(candidate) === value);
     if (!device) return;
     const settleOperation = startOperation(device);
-    const result = await open({
-      environmentId,
-      input: {
-        threadId,
-        hostId: device.hostId,
-        deviceId: device.id,
-        platform: device.platform,
-      },
+    const finish = trackUserDeviceOpen(props.threadRef, device);
+    const hostRef = rightPanelHostRef(props.threadRef);
+    let pickerClosed = false;
+    const unsubscribe = useRightPanelStore.subscribe(({ byThreadKey }) => {
+      const panel = selectThreadRightPanelState(byThreadKey, hostRef);
+      if (!panel.surfaces.some((surface) => surface.id === props.surface.id)) pickerClosed = true;
     });
-    if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
-    else {
-      // The server opened the device for the starting thread, so its tab opens there.
-      useRightPanelStore.getState().openDevice(props.threadRef, {
-        hostId: result.value.hostId,
-        deviceId: result.value.deviceId,
-        platform: device.platform,
-        name: device.name,
+    let session: DeviceSession | undefined;
+    try {
+      const result = await open({
+        environmentId,
+        input: {
+          threadId,
+          hostId: device.hostId,
+          deviceId: device.id,
+          platform: device.platform,
+        },
       });
+      if (result._tag === "Failure")
+        return settleOperation(formatEnvironmentQueryError(result.cause));
+      session = result.value;
+      if (!pickerClosed) {
+        useRightPanelStore.getState().openDevice(props.threadRef, {
+          hostId: session.hostId,
+          deviceId: session.deviceId,
+          platform: device.platform,
+          name: device.name,
+        });
+      }
       settleOperation(null);
+    } finally {
+      unsubscribe();
+      finish(session);
     }
   };
 
