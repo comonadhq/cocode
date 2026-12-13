@@ -691,3 +691,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52566] Keep indentation when recalling a sent prompt.
 
 [criterion:SYNC-FIX-52175] Expand sidebar touch targets without covering adjacent actions.
+
+[criterion:SYNC-FIX-50593] Match branch names with composed or decomposed accents.

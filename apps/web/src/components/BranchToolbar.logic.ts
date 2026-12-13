@@ -8,7 +8,7 @@ import {
 } from "@cocode/contracts";
 import type { ThreadStructureRuntime } from "@cocode/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
-import { sanitizeNewRefName } from "@cocode/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@cocode/shared/git";
 import { workspaceRelativeFilePath } from "@cocode/shared/path";
 import { toSortableTimestamp } from "@cocode/client-runtime/state/thread-sort";
 import { deriveCanInterruptRunningThread } from "../session-logic";
@@ -388,8 +388,7 @@ export function shouldIncludeBranchPickerItem(input: {
     return true;
   }
 
-  const lowerItemValue = itemValue.toLowerCase();
-  if (lowerItemValue.includes(normalizedQuery)) {
+  if (refSearchMatches(itemValue, normalizedQuery)) {
     return true;
   }
 
@@ -397,6 +396,6 @@ export function shouldIncludeBranchPickerItem(input: {
   return (
     sanitizedQuery.length > 0 &&
     sanitizedQuery !== normalizedQuery &&
-    lowerItemValue.includes(sanitizedQuery)
+    refSearchMatches(itemValue, sanitizedQuery)
   );
 }

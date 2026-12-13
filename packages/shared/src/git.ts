@@ -351,6 +351,19 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
   return originUrl ?? firstRemoteUrl;
 }
 
+function foldRefSearchText(value: string): string {
+  return value.toLowerCase().replace(/ς/g, "σ");
+}
+
+export function refSearchMatches(name: string, query: string): boolean {
+  const foldedName = foldRefSearchText(name);
+  const foldedQuery = foldRefSearchText(query);
+  return (
+    foldedName.includes(foldedQuery) ||
+    foldedName.normalize("NFD").includes(foldedQuery.normalize("NFD"))
+  );
+}
+
 // Replace only Git-rejected whitespace; nonbreaking spaces are valid ref characters.
 export function sanitizeNewRefName(rawName: string): string {
   return rawName.trim().replace(/[ \t\n\r\f\v]+/g, "-");

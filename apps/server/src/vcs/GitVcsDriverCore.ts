@@ -40,7 +40,7 @@ import {
 } from "@cocode/contracts";
 import { createLegacyTextEncodingDetector } from "@cocode/shared/filePreview";
 import { graphemePrefix } from "@cocode/shared/String";
-import { dedupeRemoteBranchesWithLocalMatches } from "@cocode/shared/git";
+import { dedupeRemoteBranchesWithLocalMatches, refSearchMatches } from "@cocode/shared/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import { compactTraceAttributes } from "@cocode/shared/observability";
@@ -328,8 +328,7 @@ function filterBranchesForListQuery(
     return refs;
   }
 
-  const normalizedQuery = query.toLowerCase();
-  return refs.filter((refName) => refName.name.toLowerCase().includes(normalizedQuery));
+  return refs.filter((refName) => refSearchMatches(refName.name, query));
 }
 
 function paginateBranches(input: {

@@ -5782,6 +5782,26 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
       "obligation": "SYNC-FIX-52175"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ScheduledTaskPickerScreens.tsx",
+      "obligation": "SYNC-FIX-50593"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-context-presentation.ts",
+      "obligation": "SYNC-FIX-50593"
+    },
+    {
+      "path": "apps/web/src/lib/baseRefChoices.ts",
+      "obligation": "SYNC-FIX-50593"
+    },
+    {
+      "path": "packages/shared/src/git.test.ts",
+      "obligation": "SYNC-FIX-50593"
+    },
+    {
+      "path": "packages/shared/src/git.ts",
+      "obligation": "SYNC-FIX-50593"
     }
   ],
   "domain": {
@@ -6173,7 +6193,8 @@
         "SYNC-FIX-40280",
         "SYNC-FIX-50027",
         "SYNC-FIX-52566",
-        "SYNC-FIX-52175"
+        "SYNC-FIX-52175",
+        "SYNC-FIX-50593"
       ]
     }
   },
