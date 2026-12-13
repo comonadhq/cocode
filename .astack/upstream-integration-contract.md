@@ -1339,3 +1339,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PERF-52080] Skip unused script bindings and preserve primary app shortcuts.
 
 [criterion:SYNC-FIX-53370] Keep primary thread actions visible and group related commands.
+
+[criterion:SYNC-FIX-54174] Distinguish multiple choice questions and omit repeated headings.

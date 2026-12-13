@@ -7198,6 +7198,14 @@
     {
       "path": "apps/web/src/projectScripts.ts",
       "obligation": "SYNC-PERF-52080"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingUserInputCard.test.tsx",
+      "obligation": "SYNC-FIX-54174"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
+      "obligation": "SYNC-FIX-54174"
     }
   ],
   "domain": {
@@ -7913,7 +7921,8 @@
         "SYNC-PERF-50074",
         "SYNC-PERF-50077",
         "SYNC-PERF-52080",
-        "SYNC-FIX-53370"
+        "SYNC-FIX-53370",
+        "SYNC-FIX-54174"
       ]
     }
   },
