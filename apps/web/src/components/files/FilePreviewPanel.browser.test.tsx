@@ -997,7 +997,11 @@ describe("source file quotes", () => {
         expect(shadow.querySelector('[data-content][contenteditable="true"]')).not.toBeNull();
         return shadow;
       });
+      const anchored = new Promise<Event>((resolve) => {
+        document.addEventListener("selectionchange", resolve, { once: true });
+      });
       await userEvent.click(requirePresent(root.querySelector<HTMLElement>('[data-line="1"]')));
+      await anchored;
       await vi.waitFor(() => {
         expect(deepActiveElement()?.matches("[data-content]")).toBe(true);
         expect(root.querySelector("[data-caret]")).not.toBeNull();
@@ -1067,7 +1071,7 @@ describe("source file quotes", () => {
     });
   });
 
-  it("dismisses the selection on Escape and on file reload without changing the draft", async () => {
+  it("[control:sync-quote-dismissal] dismisses the selection on Escape and on file reload without changing the draft", async () => {
     await using file = await openSelection();
     const keys = "{Shift>}{ArrowDown}{ArrowRight}{/Shift}";
     await file.select(keys);

@@ -653,3 +653,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49927] Preserve indentation through new task creation and delivery.
 
 [criterion:SYNC-FIX-50019] Preserve code indentation in shared prompt links.
+
+[criterion:SYNC-QUOTE-EDITOR] Wait for the file selection anchor before extending a quote.

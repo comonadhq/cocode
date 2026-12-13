@@ -2152,6 +2152,10 @@
     {
       "criterion": "SYNC-FIX-50019",
       "controls": ["sync-linked-indentation", "sync-fix-50019"]
+    },
+    {
+      "criterion": "SYNC-QUOTE-EDITOR",
+      "controls": ["sync-quote-dismissal"]
     }
   ]
 }
