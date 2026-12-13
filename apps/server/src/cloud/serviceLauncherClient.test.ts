@@ -6,12 +6,17 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as ProcessRunner from "../processRunner.ts";
+import { SERVICE_LOG_MAX_BYTES } from "../serviceLauncher.ts";
+import { BOOT_SERVICE_LOG_FILE, BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import { posixLauncherScript } from "./pinnedRuntime.ts";
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
+  SERVICE_UNIT_ENV,
   type ServiceLauncherChildMessage,
   type ServiceLauncherParentMessage,
 } from "./serviceProtocol.ts";
@@ -53,7 +58,7 @@ const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
   ServiceLauncherClient.make({ currentVersion }).pipe(
     Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
     Effect.provideService(HostProcess.Environment, host.env),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   );
 
 it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
@@ -308,5 +313,55 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       assert.equal(yield* fs.readFileString(installed), "user-owned file");
       assert.equal(yield* fs.readLink(onPath), foreign);
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+});
+
+it.layer(NodeServices.layer)("legacy launcher log", (it) => {
+  it.effect(
+    "[control:sync-fix-52096] caps the log a launchd unit appends to, and only for a server the unit started",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-legacy-log-" });
+        const log = path.join(root, "logs", BOOT_SERVICE_LOG_FILE);
+        const plist = path.join(root, "Library/LaunchAgents", BOOT_SERVICE_PLIST_FILE);
+        yield* fs.makeDirectory(path.dirname(log), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(plist), { recursive: true });
+        const setOutput = (file: string) =>
+          fs.writeFileString(
+            plist,
+            `<plist><dict>\n<key>StandardOutPath</key>\n<string>${file}</string>\n</dict></plist>\n`,
+          );
+        yield* setOutput(log);
+        const oversized = "x".repeat(SERVICE_LOG_MAX_BYTES + 1);
+        yield* fs.writeFileString(log, oversized);
+        const cap = (environment: Record<string, string>) =>
+          ServiceLauncherClient.capLegacyLauncherLog().pipe(
+            Effect.provideService(HostProcess.Environment, environment),
+            Effect.provideService(HostProcess.HomeDirectory, root),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provide(ProcessRunner.layer),
+          );
+
+        yield* cap({});
+        assert.equal((yield* fs.stat(log)).size, BigInt(oversized.length));
+
+        const custom = path.join(root, "custom-output.txt");
+        yield* fs.rename(log, custom);
+        yield* setOutput(custom);
+        const service = { [SERVICE_UNIT_ENV]: BOOT_SERVICE_PLIST_FILE };
+        yield* cap(service);
+        assert.equal((yield* fs.stat(custom)).size, BigInt(oversized.length));
+        yield* fs.symlink(custom, log);
+        yield* setOutput(log);
+        yield* cap(service);
+        assert.equal((yield* fs.stat(custom)).size, BigInt(oversized.length));
+        yield* fs.remove(log);
+        yield* fs.rename(custom, log);
+        yield* cap(service);
+        assert.equal((yield* fs.stat(log)).size, 0n);
+        assert.equal(yield* fs.readFileString(`${log}.1`), oversized);
+      }),
   );
 });

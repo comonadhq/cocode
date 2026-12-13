@@ -2,6 +2,7 @@ import type { ServerSelfUpdateOutcome } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,6 +13,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
+import { BOOT_SERVICE_LOG_FILE, bootServiceUnitPath } from "./bootService.ts";
 import {
   ownsVersionExecutable,
   pinnedRuntimePaths,
@@ -23,6 +26,8 @@ import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
   SERVICE_LAUNCHER_CONTEXT_ENV,
+  SERVICE_UNIT_ENV,
+  serviceUnitLogPathOf,
   type ServiceLauncherChildMessage,
   type ServiceLauncherParentMessage,
   type SupportedLauncherProtocol,
@@ -226,6 +231,33 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
   },
 );
 
+export const capLegacyLauncherLog = Effect.fn(
+  "cloud.service_launcher_client.cap_legacy_launcher_log",
+)(function* () {
+  const unitName = (yield* HostProcess.Environment)[SERVICE_UNIT_ENV]?.trim();
+  if (!unitName) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const defaultUnitPath = yield* bootServiceUnitPath();
+  if (defaultUnitPath === undefined) return;
+  const unitPath = path.join(path.dirname(defaultUnitPath), path.basename(unitName));
+  const contents = yield* fs.readFileString(unitPath).pipe(Effect.option);
+  const logPath = Option.isSome(contents) ? serviceUnitLogPathOf(contents.value) : undefined;
+  if (
+    logPath === undefined ||
+    !path.isAbsolute(logPath) ||
+    path.basename(logPath) !== BOOT_SERVICE_LOG_FILE
+  )
+    return;
+  const cap = Effect.promise(() => boundServiceLog(logPath));
+  yield* cap;
+  yield* cap.pipe(
+    Effect.delay(Duration.millis(SERVICE_LOG_CHECK_INTERVAL_MS)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+});
+
 export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
   readonly currentVersion?: string;
 }) {
@@ -235,6 +267,7 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  if (context?.protocol === 3) yield* Effect.forkScoped(capLegacyLauncherLog());
   // The launcher that commits a remote update is the old one; its reload after commit
   // keeps oomd's watch only if the policy is mirrored before it.
   const keepOomdWatch =
