@@ -15,6 +15,7 @@ import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
+  threadLinkOriginLabel,
   deriveThreadPendingBackgroundTasks,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
@@ -117,6 +118,12 @@ const readySession = {
   updatedAt: "2026-03-29T00:00:10.000Z",
 };
 
+it("[control:sync-fix-49993] follows a renamed delegation source only for linked threads", () => {
+  expect(threadLinkOriginLabel("Old workstation", "Studio")).toBe("Studio");
+  expect(threadLinkOriginLabel("Old workstation", undefined)).toBe("Old workstation");
+  expect(threadLinkOriginLabel(undefined, "Studio")).toBeNull();
+  expect(threadLinkOriginLabel(null, "Studio")).toBeNull();
+});
 describe("hasServerAcknowledgedLocalDispatch", () => {
   it("acknowledges a settled newer background turn", () => {
     const localDispatch = createLocalDispatchSnapshot(

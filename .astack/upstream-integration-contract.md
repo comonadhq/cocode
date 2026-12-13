@@ -1539,3 +1539,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51568] Save automatic HTTP/2 fallback after registration and recover failed starts.
 
 [criterion:SYNC-FIX-51572] Recognize repeated QUIC outages and handshake timeouts.
+
+[criterion:SYNC-FIX-49993] Use the current delegation source label on linked threads.
