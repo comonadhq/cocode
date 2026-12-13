@@ -62,4 +62,15 @@ describe("device host changes across environments", () => {
     expect(deviceHostRemoved([[local], []], shared)).toBe(true);
     expect(deviceHostRemoved([], shared)).toBe(false);
   });
+
+  it("[control:sync-fix-52916] protects a replacement host at the same destination", () => {
+    const replacement = { ...shared, id: "new", label: "Replacement" };
+    const edited = { ...shared, port: 2222 };
+    expect(deviceHostRemoved([[replacement]], shared)).toBe(true);
+    expect(() => updateDeviceHosts([replacement], edited, false, shared)).toThrow(
+      "This device host no longer exists.",
+    );
+    const peer = { ...shared, id: "peer" };
+    expect(updateDeviceHosts([peer], edited, false, shared)).toEqual([{ ...edited, id: peer.id }]);
+  });
 });

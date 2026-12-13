@@ -219,7 +219,7 @@ export function DeviceSourcesSettings(props: {
   const saveSsh = async (
     host: SshDeviceHostConfig,
     remove: boolean,
-    original = host,
+    original?: SshDeviceHostConfig,
     only?: ReadonlySet<EnvironmentId>,
   ) => {
     try {
@@ -445,7 +445,7 @@ export function DeviceSourcesSettings(props: {
       actions: rowActions(
         () =>
           setEditing({ kind: "ssh", host, original: host, ...(grouped ? {} : { only: holders }) }),
-        () => void saveSsh(host, true, host, holders),
+        () => void saveSsh(host, true, undefined, holders),
         <MenuItem onClick={() => void testSsh(group)}>Test connection</MenuItem>,
       ),
     });
@@ -599,7 +599,7 @@ export function DeviceSourcesSettings(props: {
           }
           targets={targets}
           busy={busy}
-          onSave={(host) => void saveSsh(host, false, editing.original ?? host, editing.only)}
+          onSave={(host) => void saveSsh(host, false, editing.original ?? undefined, editing.only)}
           onClose={() => setEditing(null)}
         />
       ) : editing?.kind === "eas" ? (
