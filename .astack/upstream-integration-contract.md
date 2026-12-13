@@ -1827,3 +1827,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50815] Keep whole characters at the end of a reasoning preview.
 
 [criterion:SYNC-FIX-50828] Keep the text after a long link in a subagent preview.
+
+[criterion:SYNC-FIX-53238] Report when a provider reads a steer.

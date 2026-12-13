@@ -8790,6 +8790,10 @@
     {
       "path": "packages/shared/src/orchestrationV2DedupedBodies.ts",
       "obligation": "SYNC-FIX-48506"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/threads-vs-tasks.ndjson",
+      "obligation": "SYNC-FIX-53238"
     }
   ],
   "domain": {
@@ -9749,7 +9753,8 @@
         "SYNC-FIX-52930",
         "SYNC-FIX-48506",
         "SYNC-FIX-50815",
-        "SYNC-FIX-50828"
+        "SYNC-FIX-50828",
+        "SYNC-FIX-53238"
       ]
     }
   },
