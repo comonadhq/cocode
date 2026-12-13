@@ -10797,7 +10797,8 @@
         "SYNC-FIX-53062-EMPTY",
         "SYNC-FIX-53062-RESOURCE",
         "SYNC-FIX-53062-LINKS",
-        "SYNC-FIX-53062-ASK"
+        "SYNC-FIX-53062-ASK",
+        "SYNC-FIX-53062-BIND"
       ]
     }
   },

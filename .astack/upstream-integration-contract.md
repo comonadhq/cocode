@@ -2131,3 +2131,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-LINKS] Check current linking settings throughout peer approval.
 
 [criterion:SYNC-FIX-53062-ASK] Retire the previous request when a question changes.
+
+[criterion:SYNC-FIX-53062-BIND] Publish a replacement route before ending the old binding.

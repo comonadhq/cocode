@@ -5862,6 +5862,10 @@
         "sco-s3-mcp-exposure-auth",
         "b02-issue-draft-mcp-http"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-BIND",
+      "controls": ["sync-fix-53062-bind"]
     }
   ]
 }

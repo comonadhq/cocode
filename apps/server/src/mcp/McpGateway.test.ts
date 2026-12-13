@@ -22,6 +22,7 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Scheduler from "effect/Scheduler";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -478,6 +479,55 @@ const openHeldStream = Effect.fn("openHeldStream")(function* (
   const first = yield* Effect.promise(() => reader.read());
   return { reader, first: new TextDecoder().decode(first.value) };
 });
+
+it.effect(
+  "[control:sync-fix-53062-bind] publishes the replacement before ending the old binding",
+  () =>
+    Effect.gen(function* () {
+      const gateway = yield* McpGateway.McpGateway;
+      const route = (credentialId: string) =>
+        gateway.route({
+          enabled: true,
+          providerInstanceId: claude,
+          threadId: threadA,
+          credentialId,
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "fixture",
+          tools: agentTools(
+            [
+              {
+                name: "logs",
+                transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+              },
+            ],
+            [],
+            [],
+          ),
+        });
+      yield* route("first");
+      const prior = yield* gateway.upstream(scopeOf(threadA, "first"), "logs");
+      assert.isDefined(prior);
+      const onChange = yield* prior.ended.pipe(
+        Effect.andThen(gateway.upstream(scopeOf(threadA, "second"), "logs")),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* route("second").pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1));
+      const current = yield* Fiber.join(onChange);
+      assert.isDefined(current);
+      assert.isFalse(yield* prior.active);
+      assert.isTrue(yield* current.active);
+      yield* route("second");
+      assert.isTrue(yield* current.active);
+    }).pipe(
+      Effect.provide(
+        McpGateway.layer.pipe(
+          Layer.provide(
+            Layer.mock(McpClientOAuth.McpClientOAuth)({ holdsToken: () => Effect.succeed(true) }),
+          ),
+        ),
+      ),
+    ),
+);
 
 it.live("points every agent at the gateway while Labs is on", () =>
   Effect.gen(function* () {
