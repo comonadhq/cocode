@@ -1233,3 +1233,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50694] Retry failed transcription model requests.
 
 [criterion:SYNC-FIX-51161] Show cached threads while connections confirm their state.
+
+[criterion:SYNC-FIX-50577] Cancel attachment sharing as a sheet closes.

@@ -6910,6 +6910,22 @@
     {
       "path": "packages/client-runtime/src/state/steadyShells.ts",
       "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "apps/mobile/src/components/ComposerContextAttachment.test.tsx",
+      "obligation": "SYNC-FIX-50577"
+    },
+    {
+      "path": "apps/mobile/src/components/ComposerContextAttachment.tsx",
+      "obligation": "SYNC-FIX-50577"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Sheet.tsx",
+      "obligation": "SYNC-FIX-50577"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SheetOpenContext.ts",
+      "obligation": "SYNC-FIX-50577"
     }
   ],
   "domain": {
@@ -7572,7 +7588,8 @@
         "SYNC-FIX-49988",
         "SYNC-FIX-50687",
         "SYNC-FIX-50694",
-        "SYNC-FIX-51161"
+        "SYNC-FIX-51161",
+        "SYNC-FIX-50577"
       ]
     }
   },

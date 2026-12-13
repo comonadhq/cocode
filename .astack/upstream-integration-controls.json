@@ -500,7 +500,8 @@
     "apps/server/src/peer/PeerLinks.test.ts",
     "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
     "packages/client-runtime/src/state/steadyShells.test.ts",
-    "apps/mobile/src/features/home/home-empty-state.test.ts"
+    "apps/mobile/src/features/home/home-empty-state.test.ts",
+    "apps/mobile/src/components/ComposerContextAttachment.test.tsx"
   ],
   "links": [
     {
@@ -3538,6 +3539,10 @@
     {
       "criterion": "SYNC-FIX-51161",
       "controls": ["sync-fix-51161-shells", "sync-fix-51161", "s5-ios-home-empty-state"]
+    },
+    {
+      "criterion": "SYNC-FIX-50577",
+      "controls": ["sync-fix-50577"]
     }
   ]
 }
