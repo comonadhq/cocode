@@ -713,7 +713,8 @@
     "packages/client-runtime/src/state/terminal.test.ts",
     "apps/server/src/mcp/McpDeviceToolkit.test.ts",
     "apps/desktop/src/ipc/methods/window.test.ts",
-    "apps/web/src/bootstrap.test.ts"
+    "apps/web/src/bootstrap.test.ts",
+    "apps/web/src/components/ChatView.promptSuggestion.browser.test.tsx"
   ],
   "links": [
     {
@@ -5452,6 +5453,10 @@
     {
       "criterion": "SYNC-FIX-49987",
       "controls": ["sync-fix-49987"]
+    },
+    {
+      "criterion": "SYNC-FIX-49796",
+      "controls": ["sync-fix-49796"]
     }
   ]
 }

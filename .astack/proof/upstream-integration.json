@@ -9130,6 +9130,14 @@
     {
       "path": "apps/web/src/bootstrap.ts",
       "obligation": "SYNC-FIX-49987"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.promptSuggestion.browser.test.tsx",
+      "obligation": "SYNC-FIX-49796"
+    },
+    {
+      "path": "apps/web/src/components/chat/usePromptSuggestion.ts",
+      "obligation": "SYNC-FIX-49796"
     }
   ],
   "domain": {
@@ -10174,7 +10182,8 @@
         "SYNC-FIX-51984",
         "SYNC-FIX-53719",
         "SYNC-FIX-53654",
-        "SYNC-FIX-49987"
+        "SYNC-FIX-49987",
+        "SYNC-FIX-49796"
       ]
     }
   },
