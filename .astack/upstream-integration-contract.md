@@ -1429,3 +1429,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49762] Edit the first handoff prompt after a failed run without restoring files.
 
 [criterion:SYNC-FIX-49964] Retire plans and tasks from discarded runs.
+
+[criterion:SYNC-FIX-50794] Exclude discarded provider turns from context usage after rollback.

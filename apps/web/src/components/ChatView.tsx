@@ -404,6 +404,7 @@ import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
+  keptProviderTurns,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
 } from "@cocode/client-runtime/state/context-window";
@@ -632,7 +633,7 @@ export default function ChatView(props: ChatViewProps) {
     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
   );
   const activeThreadLiveTokenUsage = latestProviderTurnTokenUsage(
-    serverProjection?.providerTurns ?? [],
+    serverProjection ? keptProviderTurns(serverProjection) : [],
     serverProjection,
     activeProviderThread,
   );

@@ -553,7 +553,8 @@
     "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
     "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.test.tsx",
     "apps/mobile/src/components/ui/segmentedControlLayout.test.ts",
-    "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts"
+    "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
+    "packages/client-runtime/src/state/contextWindow.test.ts"
   ],
   "links": [
     {
@@ -4009,6 +4010,10 @@
     {
       "criterion": "SYNC-FIX-49964",
       "controls": ["sync-fix-49964"]
+    },
+    {
+      "criterion": "SYNC-FIX-50794",
+      "controls": ["sync-fix-50794-compact", "sync-fix-50794"]
     }
   ]
 }

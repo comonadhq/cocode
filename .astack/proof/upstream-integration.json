@@ -7394,6 +7394,18 @@
     {
       "path": "packages/client-runtime/src/state/threadRepositories.ts",
       "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "packages/client-runtime/src/state/contextWindow.test.ts",
+      "obligation": "SYNC-FIX-50794"
+    },
+    {
+      "path": "packages/client-runtime/src/state/contextWindow.ts",
+      "obligation": "SYNC-FIX-50794"
+    },
+    {
+      "path": "packages/provider-core/src/server/handoffBudget.ts",
+      "obligation": "SYNC-FIX-50794"
     }
   ],
   "domain": {
@@ -8154,7 +8166,8 @@
         "SYNC-FIX-49806",
         "SYNC-SEGMENTS-52144",
         "SYNC-FIX-49762",
-        "SYNC-FIX-49964"
+        "SYNC-FIX-49964",
+        "SYNC-FIX-50794"
       ]
     }
   },
