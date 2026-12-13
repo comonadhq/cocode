@@ -167,8 +167,19 @@ export function resolveChatCanvasModel({
       findBar,
     });
   const layout = resolveLayout(detailsCardInlineOpen ? detailsCard : null);
+  const openCard =
+    detailsCard ??
+    (threadRef !== null &&
+    preferredDetailsCard &&
+    detailsCardMeasured?.width !== preferredDetailsCard.width
+      ? {
+          left: preferredDetailsCard.x,
+          right: preferredDetailsCard.x + preferredDetailsCard.width,
+          bottom: preferredDetailsCard.y + preferredDetailsCard.height,
+        }
+      : null);
   const openLayout =
-    detailsCardInlineOpen || !detailsCard || !preview ? layout : resolveLayout(detailsCard);
+    detailsCardInlineOpen || !openCard || !preview ? layout : resolveLayout(openCard);
   const detailsCardPlacement = resolveThreadDetailsCardLayout({
     container,
     narrowestWidth: measurements.narrowestWidth ?? measurements.width,

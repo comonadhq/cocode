@@ -9206,6 +9206,10 @@
     {
       "path": "apps/web/src/components/chat/canvasStore.ts",
       "obligation": "SYNC-FIX-51635"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsCard.browser.test.tsx",
+      "obligation": "SYNC-FIX-52102"
     }
   ],
   "domain": {
@@ -10265,7 +10269,8 @@
         "SYNC-FIX-53376-FETCH",
         "SYNC-FIX-51336",
         "SYNC-FIX-51342",
-        "SYNC-FIX-51635"
+        "SYNC-FIX-51635",
+        "SYNC-FIX-52102"
       ]
     }
   },

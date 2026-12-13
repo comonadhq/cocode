@@ -102,6 +102,19 @@ function Card({
   );
 }
 
+it("[control:sync-fix-52102-move] keeps open details visible when a measured card fits inline", async () => {
+  using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", false);
+  await using screen = await render(<Card threadRef={threadB} inline={false} fixture={fixture} />);
+  await act(() => useRightPanelStore.getState().setThreadPanelOpen(threadB, "popover", true));
+  await expect.element(page.getByText("Details for thread-b")).toBeVisible();
+  await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} />);
+  expect(
+    screen.container.querySelector('[data-thread-details-panel="inline"]')?.textContent ?? "",
+  ).toContain("Details for thread-b");
+  await screen.rerender(<Card threadRef={threadB} inline={false} fixture={fixture} />);
+  await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
+});
 it("reopens after a normal close", async () => {
   using fixture = setup();
   await using _screen = await render(<Card threadRef={threadB} inline={false} fixture={fixture} />);

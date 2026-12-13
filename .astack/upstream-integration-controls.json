@@ -723,7 +723,8 @@
     "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx",
     "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx",
     "apps/web/src/browser/useBrowserViewportResize.browser.test.tsx",
-    "apps/web/src/components/chat/canvasStore.test.ts"
+    "apps/web/src/components/chat/canvasStore.test.ts",
+    "apps/web/src/components/chat/ThreadDetailsCard.browser.test.tsx"
   ],
   "links": [
     {
@@ -5522,6 +5523,10 @@
     {
       "criterion": "SYNC-FIX-51635",
       "controls": ["sync-fix-51635"]
+    },
+    {
+      "criterion": "SYNC-FIX-52102",
+      "controls": ["sync-fix-52102", "sync-fix-52102-move"]
     }
   ]
 }

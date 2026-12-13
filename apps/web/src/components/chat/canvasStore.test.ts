@@ -72,6 +72,17 @@ describe("chat canvas model", () => {
     expect(closed.detailsCardMode).toBe("popover");
     expect(closed.layout).toEqual(resolve(0).layout);
   });
+  it("[control:sync-fix-52102] predicts a popover before the closed card has measured", () => {
+    const model = resolveChatCanvasModel({
+      measurements: measurements(1100, 300),
+      detailsCardMeasurement: null,
+      threadRef,
+      preview: { ...preview, position: { x: 760, y: 150 }, lastInteraction: "drag" },
+      detailsCardInlineOpen: false,
+    });
+    expect(model.layout.overlapsDetailsCard).toBe(false);
+    expect(model.detailsCardMode).toBe("popover");
+  });
   it("ignores a details card measured for another thread", () => {
     const model = resolveChatCanvasModel({
       measurements: measurements(1100, 300),
