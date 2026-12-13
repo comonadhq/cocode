@@ -74,6 +74,7 @@ import {
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
   resolveLiveComposerDraftTarget,
+  queuedRunEditDraftId,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   type ComposerFileAttachment,
@@ -321,6 +322,23 @@ describe("composerDraftStore file attachments", () => {
   beforeEach(() => {
     resetComposerDraftStore();
   });
+
+  it.each([TEST_ENVIRONMENT_ID, OTHER_TEST_ENVIRONMENT_ID])(
+    "[control:sync-queue-host] keeps uploads only for a queued edit on the owning host %s",
+    (environmentId) => {
+      const store = useComposerDraftStore.getState();
+      const file = { ...makeFile("report"), file: null };
+      store.addFiles(threadRef, [file]);
+      store.setFileUpload(threadRef, file.id, TEST_ENVIRONMENT_ID, "uploaded");
+      const destination = queuedRunEditDraftId(scopeThreadRef(environmentId, threadId), "run:1");
+      store.moveComposerContent(threadRef, destination);
+      expect(store.getComposerDraft(destination)?.files).toEqual([
+        environmentId === TEST_ENVIRONMENT_ID
+          ? { ...file, uploadedAttachmentId: "uploaded", uploadEnvironmentId: environmentId }
+          : file,
+      ]);
+    },
+  );
 
   it("persists uploaded file references without including file contents", () => {
     const store = useComposerDraftStore.getState();

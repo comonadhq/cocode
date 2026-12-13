@@ -1763,6 +1763,10 @@
     {
       "criterion": "SYNC-REFILL-LIMIT",
       "controls": ["sync-refill-limit"]
+    },
+    {
+      "criterion": "SYNC-QUEUE-HOST",
+      "controls": ["sync-queue-host"]
     }
   ]
 }
