@@ -1,3 +1,4 @@
+import { expandGithubEmojiAliases } from "@cocode/client-runtime/pull-request-markdown";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -749,15 +750,19 @@ export type PullRequestLinkSubject =
 
 const LINK_EXCERPT_LENGTH = 280;
 
-function markdownExcerpt(body: string): string | null {
+function markdownExcerpt(body: string, githubEmoji: boolean): string | null {
   const words: string[] = [];
-  const pending: Array<Nodes | string> = [markdownTree(body)];
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (typeof node === "string") {
-      words.push(node);
+  const pending: Array<{ node: Nodes; inCode: boolean } | " "> = [
+    { node: markdownTree(body), inCode: false },
+  ];
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    if (entry === " ") {
+      words.push(entry);
       continue;
     }
-    if (node.type === "text") words.push(node.value);
+    const { node, inCode } = entry;
+    if (node.type === "text")
+      words.push(githubEmoji && !inCode ? expandGithubEmojiAliases(node.value) : node.value);
     const block = node.type === "element" && PREVIEW_BLOCK_TAGS.has(node.tagName);
     if (block || (node.type === "element" && node.tagName === "img")) words.push(" ");
     if (
@@ -781,7 +786,11 @@ function markdownExcerpt(body: string): string | null {
     if ("children" in node) {
       for (let index = node.children.length - 1; index >= 0; index -= 1) {
         const child = node.children[index];
-        if (child) pending.push(child);
+        if (child)
+          pending.push({
+            node: child,
+            inCode: inCode || (node.type === "element" && node.tagName === "code"),
+          });
       }
     }
   }
@@ -823,7 +832,10 @@ export function pullRequestLinkSubject(
     author: found.author,
     createdAt: found.createdAt,
     reviewState: comment?.reviewState ?? null,
-    excerpt: markdownExcerpt(found.body),
+    excerpt: markdownExcerpt(
+      found.body,
+      sourceControlClients.parseChangeRequestUrl(url)?.definition.kind === "github",
+    ),
   };
 }
 

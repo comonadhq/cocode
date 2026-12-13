@@ -863,3 +863,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53645] Keep words separate across HTML breaks in comment links.
 
 [criterion:SYNC-FIX-53926] Separate image descriptions from adjacent words in collapsed comments.
+
+[criterion:SYNC-FIX-52551] Expand GitHub emoji in linked comments outside code.

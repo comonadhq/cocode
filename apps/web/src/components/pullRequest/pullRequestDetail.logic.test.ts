@@ -172,6 +172,34 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
+  it("[control:sync-fix-52551] expands GitHub emoji outside code in linked comments", () => {
+    for (const [url, emoji] of [
+      ["https://github.com/acme/app/pull/7#issuecomment-5", "🎉"],
+      ["https://gitlab.com/acme/app/-/merge_requests/7#note_5", ":tada:"],
+    ] as const) {
+      const subject = pullRequestLinkSubject(url, {
+        comments: [
+          {
+            id: "c5",
+            kind: "issue-comment",
+            author: null,
+            body: "Looks good :tada: but keep `:tada:` in code.",
+            createdAt: "2026-12-01T00:00:00Z",
+            url,
+            path: null,
+            reviewState: null,
+          },
+        ],
+        reviewThreads: [],
+        commits: [],
+      });
+      expect(subject, url).toMatchObject({
+        kind: "comment",
+        excerpt: "Looks good " + emoji + " but keep :tada: in code.",
+      });
+    }
+  });
+
   it("[control:sync-fix-53645] names the comment or commit a link points at for its hover card", () => {
     const pr = "https://github.com/o/r/pull/1";
     const sha = "a".repeat(40);
