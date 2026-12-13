@@ -1573,3 +1573,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50871] Start an unsent side chat from a stable selection toolbar.
 
 [criterion:SYNC-FIX-50946] Keep selected text while another side chat opens.
+
+[criterion:SYNC-FIX-53062-COMMIT] Roll back a failed SQLite commit before the next write.

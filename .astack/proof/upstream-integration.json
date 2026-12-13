@@ -7946,6 +7946,14 @@
     {
       "path": "apps/web/src/components/chat/useSideChat.ts",
       "obligation": "SYNC-FIX-50871"
+    },
+    {
+      "path": "packages/shared/src/nodeSqliteClient.test.ts",
+      "obligation": "SYNC-FIX-53062-COMMIT"
+    },
+    {
+      "path": "packages/shared/src/nodeSqliteClient.ts",
+      "obligation": "SYNC-FIX-53062-COMMIT"
     }
   ],
   "domain": {
@@ -8778,7 +8786,8 @@
         "SYNC-FIX-53157",
         "SYNC-FIX-51103",
         "SYNC-FIX-50871",
-        "SYNC-FIX-50946"
+        "SYNC-FIX-50946",
+        "SYNC-FIX-53062-COMMIT"
       ]
     }
   },

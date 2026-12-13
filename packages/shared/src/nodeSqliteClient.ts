@@ -1101,6 +1101,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     }),
   );
 
+  const isNoTransactionError = (error: SqlError) => {
+    const cause = error.reason.cause;
+    return cause instanceof Error && cause.message === "cannot rollback - no transaction is active";
+  };
+
   const client = yield* Client.make({
     driver: "node:sqlite",
     acquirer: transactionAcquirer,
@@ -1109,6 +1114,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     transactionAcquirer,
     // BEGIN IMMEDIATE avoids read-then-write SQLITE_BUSY_SNAPSHOT, which busy_timeout cannot resolve.
     beginTransaction: options.readonly === true ? "BEGIN" : "BEGIN IMMEDIATE",
+    onCommitFailure: (connection) =>
+      connection.executeUnprepared("ROLLBACK", [], undefined).pipe(
+        Effect.catchIf(isNoTransactionError, () => Effect.void),
+        Effect.asVoid,
+      ),
     spanAttributes: [
       ...(options.spanAttributes ? Object.entries(options.spanAttributes) : []),
       [ATTR_DB_SYSTEM_NAME, "sqlite"],

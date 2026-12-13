@@ -168,7 +168,7 @@ it.effect("coalesces savepoints with queries and preserves nested rollback", () 
     const { filename } = yield* makeTempDatabase;
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const worker = startedWorkers.filter((entry) => !checkpointWorkers.includes(entry)).at(-1)!;
+      const worker = startedWorkers.findLast((entry) => !checkpointWorkers.includes(entry))!;
       using messages = vi.spyOn(worker, "postMessage");
       yield* sql.withTransaction(
         Effect.forEach(Array.from({ length: 53 }), () => sql.withTransaction(Effect.void)),
@@ -805,4 +805,34 @@ it.effect("keeps writes moving while an outside reader pins the WAL, then trims 
       assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([false, true])(
+  "[control:sync-fix-53062-commit] rolls back a failed deferred constraint before reusing the writer (worker=%s)",
+  (writerWorker) =>
+    Effect.gen(function* () {
+      const { filename, other } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* sql`CREATE TABLE children(
+          parent_id INTEGER REFERENCES counters(id) DEFERRABLE INITIALLY DEFERRED
+        )`;
+        const failed = yield* sql
+          .withTransaction(sql`INSERT INTO children VALUES (99)`)
+          .pipe(Effect.flip);
+        assert.include(String(failed.reason.cause), "FOREIGN KEY constraint failed");
+        assert.deepEqual(yield* sql`SELECT parent_id FROM children`.values, []);
+        const ended = yield* sql.withTransaction(sql`ROLLBACK`).pipe(Effect.flip);
+        assert.include(String(ended.reason.cause), "cannot commit - no transaction is active");
+        yield* sql.withTransaction(sql`INSERT INTO children VALUES (1)`);
+        assert.deepEqual(
+          other
+            .prepare("SELECT parent_id FROM children")
+            .all()
+            .map((row) => row.parent_id),
+          [1],
+        );
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

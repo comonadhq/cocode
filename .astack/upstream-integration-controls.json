@@ -595,7 +595,8 @@
     "apps/server/src/sourceControl/SourceControlProviderRegistry.test.ts",
     "apps/server/src/sourceControl/builtInDrivers.test.ts",
     "apps/web/src/components/DiffWorkerPoolProvider.browser.test.tsx",
-    "apps/web/src/components/chat/useSideChat.browser.test.tsx"
+    "apps/web/src/components/chat/useSideChat.browser.test.tsx",
+    "packages/shared/src/nodeSqliteClient.test.ts"
   ],
   "links": [
     {
@@ -4372,6 +4373,10 @@
     {
       "criterion": "SYNC-FIX-50946",
       "controls": ["sync-fix-50946-pending", "sync-fix-50946"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-COMMIT",
+      "controls": ["sync-fix-53062-commit"]
     }
   ]
 }
