@@ -1605,3 +1605,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52379] Copy page selections over plain HTTP.
 
 [criterion:SYNC-FIX-52413] Copy file paths over plain HTTP.
+
+[criterion:SYNC-FIX-50322] Preserve Markdown code and autolinks inside link brackets.

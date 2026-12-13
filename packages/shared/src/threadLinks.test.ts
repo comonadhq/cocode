@@ -324,4 +324,19 @@ describe("hosted thread links", () => {
       );
     }
   });
+  it("[control:sync-fix-50322] leaves brackets inside code and autolinks to the Markdown parser", () => {
+    for (const literal of [
+      "See [label `](cocode-thread://v2/local/t1)`",
+      "[see <https://example.com/a](cocode-thread://v2/local/t1)>",
+    ]) {
+      expect(relabelThreadLinks(literal, local, () => "New")).toBe(literal);
+    }
+    expect(
+      relabelThreadLinks(
+        "Note [x `a](b)` see <cocode-thread://v2/local/t1> in `src/app.ts`",
+        local,
+        () => "New",
+      ),
+    ).toBe("Note [x `a](b)` see [New](cocode-thread://v2/local/t1) in `src/app.ts`");
+  });
 });
