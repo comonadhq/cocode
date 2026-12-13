@@ -684,7 +684,8 @@
     "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
     "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
     "apps/web/src/diffFileActions.test.ts",
-    "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx"
+    "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx",
+    "apps/web/src/components/ui/middle-truncate.test.ts"
   ],
   "links": [
     {
@@ -5145,6 +5146,10 @@
     {
       "criterion": "SYNC-FIX-52663",
       "controls": ["sync-fix-52663"]
+    },
+    {
+      "criterion": "SYNC-FIX-52689",
+      "controls": ["sync-fix-52689"]
     }
   ]
 }
