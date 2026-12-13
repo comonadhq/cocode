@@ -729,6 +729,34 @@ describe("scoped settings writes", () => {
 });
 
 describe("scoped settings mixed values", () => {
+  it("[control:sync-fix-52147] shows earlier queued checkout edits until their save fails", () => {
+    const queued = (patch: ServerSettingsPatch) => {
+      const plan = (targets: Parameters<typeof planScopedSettingsPatch>[1]) =>
+        planScopedSettingsPatch(checkout, targets, patch);
+      return { ...requirePresent(plan([server]).serverWrites[0]), save: {}, plan };
+    };
+    const first = queued({ defaultAutoPull: true });
+    const second = queued({ removeAgentCreditsOnMerge: true });
+    const third = queued({ enableAgentBrowserAccess: true });
+    const writes = [first, second, third];
+    const shown = (pending: readonly PendingScopedWrite[]) =>
+      applyPendingScopedWrites([server], pending)[0]?.serverConfig?.settings
+        .projectSettingsOverrides[projectId];
+    expect(shown(writes)).toEqual({
+      defaultAutoPull: true,
+      removeAgentCreditsOnMerge: true,
+      enableAgentBrowserAccess: true,
+    });
+    const remaining = settlePendingScopedWrites(writes, first, () => server.serverConfig?.settings);
+    expect(shown(remaining)).toEqual({
+      removeAgentCreditsOnMerge: true,
+      enableAgentBrowserAccess: true,
+    });
+    expect(
+      shown(settlePendingScopedWrites(remaining, second, () => server.serverConfig?.settings)),
+    ).toEqual({ enableAgentBrowserAccess: true });
+  });
+
   it("agrees while a save is in flight and follows the environment once it reports back", () => {
     const patch = { defaultRuntimeMode: "auto" as const };
     const saved = environment("Laptop", { settings: patch });
