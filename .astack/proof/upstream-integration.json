@@ -7022,6 +7022,10 @@
     {
       "path": "packages/source-control-gitcafe/src/shared/definition.test.ts",
       "obligation": "SYNC-FIX-50405"
+    },
+    {
+      "path": "apps/web/src/components/contextChipParts.tsx",
+      "obligation": "SYNC-FIX-51273"
     }
   ],
   "domain": {
@@ -7709,7 +7713,8 @@
         "SYNC-FIX-53258",
         "SYNC-FIX-53346",
         "SYNC-FIX-50115",
-        "SYNC-FIX-50405"
+        "SYNC-FIX-50405",
+        "SYNC-FIX-51273"
       ]
     }
   },

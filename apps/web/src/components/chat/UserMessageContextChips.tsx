@@ -10,6 +10,7 @@ import { useRenderedAppearance } from "../../hooks/useTheme";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { readThreadShell } from "~/state/entities";
 import { COMPOSER_CONTEXT_KINDS } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { Suspense, use, type ReactNode } from "react";
@@ -202,13 +203,14 @@ function UserMessagePullRequestContextChip(props: {
   copyMarkdown: string;
   kind: ContextChipKind;
 }) {
-  const { activeThreadEnvironmentId, openPullRequest } = use(TimelineRowCtx);
+  const { activeThreadEnvironmentId, openPullRequest, threadRef } = use(TimelineRowCtx);
   const metadata = props.record.pullRequest;
   if (metadata === undefined) return null;
   return (
     <PullRequestChip
       metadata={metadata}
       environmentId={activeThreadEnvironmentId}
+      projectId={threadRef ? readThreadShell(threadRef)?.projectId : undefined}
       label={reviewCommentContextLabel(props.record)}
       kindLabel={pullRequestContextKindLabel(props.record)}
       kind={props.kind}

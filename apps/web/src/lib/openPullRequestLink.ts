@@ -1,5 +1,5 @@
 import { parsePullRequestAnchor } from "@cocode/shared/pullRequestAnchor";
-import type { EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { type MouseEvent } from "react";
@@ -29,7 +29,11 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { reviewEnvironment } from "../state/review";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
-export function usePullRequestPreviewTarget(environmentId: EnvironmentId | null, url: string) {
+export function usePullRequestPreviewTarget(
+  environmentId: EnvironmentId | null,
+  url: string,
+  projectId: ProjectId | undefined,
+) {
   const projects = useProjects();
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   return resolvePullRequestPreviewTarget({
@@ -37,6 +41,7 @@ export function usePullRequestPreviewTarget(environmentId: EnvironmentId | null,
     projects,
     pullRequestsEnabled: serverConfig !== null,
     url,
+    projectId,
   });
 }
 

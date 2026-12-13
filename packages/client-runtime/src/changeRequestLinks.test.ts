@@ -203,6 +203,42 @@ describe("resolvePullRequestPreviewTarget", () => {
     });
     expect(target("https://github.com/acme/other/pull/7")).toBeNull();
   });
+
+  it("[control:sync-fix-51273] previews a pull request under the link's own multi-repo folder project, which has no remote", () => {
+    const folder = { id: ProjectId.make("folder"), environmentId, repositoryIdentity: null };
+    const target = (projectId: ProjectId | undefined) =>
+      resolvePullRequestPreviewTarget({
+        environmentId,
+        projects: [folder],
+        pullRequestsEnabled: true,
+        url: "https://github.com/acme/other/pull/7",
+        projectId,
+      });
+    expect(target(folder.id)).toEqual({
+      environmentId,
+      input: { projectId: folder.id, host: "github.com", repository: "acme/other", number: 7 },
+    });
+    expect(target(undefined)).toBeNull();
+    expect(target(project.id)).toBeNull();
+    const input = {
+      environmentId,
+      pullRequestsEnabled: true,
+      projectId: folder.id,
+      url: "https://github.com/acme/web/pull/7",
+    };
+    expect(
+      resolvePullRequestPreviewTarget({ ...input, projects: [folder, project] })?.input.projectId,
+    ).toBe(project.id);
+    expect(
+      resolvePullRequestPreviewTarget({
+        ...input,
+        projects: [{ ...folder, environmentId: EnvironmentId.make("other") }],
+      }),
+    ).toBeNull();
+    expect(
+      resolvePullRequestPreviewTarget({ ...input, projects: [folder], pullRequestsEnabled: false }),
+    ).toBeNull();
+  });
 });
 
 describe("projectChangeRequestUrl", () => {
