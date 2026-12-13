@@ -12812,6 +12812,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       } else if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
+        if (delivery === "provider_callback" && approvalTurnItem?.type === "user_input_request") {
+          const questionIds = new Set(approvalTurnItem.questions.map((question) => question.id));
+          const unknownKey = Object.keys(decoded).find((key) => !questionIds.has(key));
+          if (unknownKey !== undefined) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `No question has the id "${unknownKey}". Key each answer by a question id.`,
+            });
+          }
+        }
         answers = Object.fromEntries(
           Object.entries(decoded).map(([questionId, answer]) => [
             questionId,

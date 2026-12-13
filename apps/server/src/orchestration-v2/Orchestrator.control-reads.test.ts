@@ -788,7 +788,12 @@ it.effect(
             updatedAt: now,
             type: "user_input_request",
             requestId,
-            questions: [],
+            questions: ["text", "list", "codex", "invalid"].map((id) => ({
+              id,
+              header: id,
+              question: id,
+              options: [],
+            })),
           },
         });
         const answers = { text: "Blue", list: ["Red"], codex: { answers: ["Green"] } };
@@ -3198,5 +3203,34 @@ it.effect.each([true, false])(
             candidate.createdBy === "user",
         ),
       );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:sync-fix-50333] refuses an unknown live question key before accepting any part of the answer",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, requestId } = yield* prepareLiveQuestion();
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const commandId = CommandId.make("unknown-question");
+      const pending = yield* projections.getRuntimeResponseContext(threadId, requestId);
+      const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const refused = yield* orchestrator
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId,
+          threadId,
+          requestId,
+          answers: { colour: "Green", '"colour"': "Red" },
+        })
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "OrchestratorDispatchError");
+      assert.equal(
+        refused.cause,
+        'No question has the id ""colour"". Key each answer by a question id.',
+      );
+      assert.deepEqual(yield* projections.getRuntimeResponseContext(threadId, requestId), pending);
+      assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+      assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
     }).pipe(Effect.provide(layerTest)),
 );

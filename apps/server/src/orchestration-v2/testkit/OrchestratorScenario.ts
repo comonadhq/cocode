@@ -325,7 +325,7 @@ export function runOrchestratorV2Scenario(
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
-        OrchestrationV2RuntimeRequest,
+        { request: OrchestrationV2RuntimeRequest; projection: OrchestrationV2ThreadProjection },
         Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
@@ -333,7 +333,7 @@ export function runOrchestratorV2Scenario(
           const projection = yield* orchestrator.getThreadProjection(threadId);
           const request = findPendingRuntimeRequest(projection);
           if (request !== undefined) {
-            return request;
+            return { request, projection };
           }
           if (scenarioWaitExhausted(attemptsRemaining, deadlineAt)) {
             const runState = projection.runs.map((run) => `${run.id}:${run.status}`).join(",");
@@ -733,7 +733,18 @@ export function runOrchestratorV2Scenario(
             capturedShellSnapshots.set(step.key, yield* orchestrator.getShellSnapshot());
             break;
           case "respond_to_next_runtime_request": {
-            const request = yield* waitForPendingRuntimeRequest(step.threadId);
+            const { request, projection } = yield* waitForPendingRuntimeRequest(step.threadId);
+            const item = projection.turnItems.find(
+              (item) => item.type === "user_input_request" && item.requestId === request.id,
+            );
+            const answers =
+              step.answers === undefined || item?.type !== "user_input_request"
+                ? step.answers
+                : Object.fromEntries(
+                    Object.entries(step.answers).filter(([id]) =>
+                      item.questions.some((question) => question.id === id),
+                    ),
+                  );
             if (step.shellSnapshotKeyWhilePending !== undefined) {
               capturedShellSnapshots.set(
                 step.shellSnapshotKeyWhilePending,
@@ -746,7 +757,7 @@ export function runOrchestratorV2Scenario(
               threadId: step.threadId,
               requestId: request.id,
               ...(step.decision === undefined ? {} : { decision: step.decision }),
-              ...(step.answers === undefined ? {} : { answers: step.answers }),
+              ...(answers === undefined ? {} : { answers }),
             });
             storedEventGroups.push(result.storedEvents);
             break;

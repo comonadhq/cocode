@@ -1407,3 +1407,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53781] Recover focus in the original chat.
 
 [criterion:SYNC-FIX-53962] Cite an active reply selection from a focused composer.
+
+[criterion:SYNC-FIX-50333] Refuse live answers with an unknown question id.
