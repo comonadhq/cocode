@@ -1837,3 +1837,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54111] Skip queued steering on a nested turn without a projection.
 
 [criterion:SYNC-FIX-47946] Keep delegated usage limit recovery through automatic settlement.
+
+[criterion:SYNC-FIX-53385] Apply current worktree permissions to repository hooks.

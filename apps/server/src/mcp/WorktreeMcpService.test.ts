@@ -31,6 +31,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -57,6 +58,7 @@ const makeScope = (
 });
 
 interface ThreadFixture {
+  readonly runtimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
   readonly archivedAt?: string | null;
@@ -188,6 +190,12 @@ const makeHarness = (options: HarnessOptions = {}) => {
             : Option.none(),
         ),
   );
+  const hooks: Array<[string, GitVcsDriver.RepositoryHooksPolicy["_tag"]]> = [];
+  const record = (action: string) =>
+    Effect.gen(function* () {
+      const policy = yield* GitVcsDriver.RepositoryHooks;
+      hooks.push([action, policy._tag]);
+    });
   const removeWorktree = vi.fn((_: unknown) =>
     options.removeWorktreeFails
       ? (Effect.fail("simulated worktree removal failure") as never)
@@ -305,10 +313,14 @@ const makeHarness = (options: HarnessOptions = {}) => {
           listRefs,
           listLocalBranchNames,
           localStatus,
-          fetchWorktreeBaseCommit,
-          createWorktree,
-          removeWorktree,
-          deleteLocalBranch,
+          fetchWorktreeBaseCommit: (input) =>
+            record("fetchWorktreeBaseCommit").pipe(Effect.andThen(fetchWorktreeBaseCommit(input))),
+          createWorktree: (input) =>
+            record("createWorktree").pipe(Effect.andThen(createWorktree(input))),
+          removeWorktree: (input) =>
+            record("removeWorktree").pipe(Effect.andThen(removeWorktree(input))),
+          deleteLocalBranch: (input) =>
+            record("deleteLocalBranch").pipe(Effect.andThen(deleteLocalBranch(input))),
           ...options.git,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
@@ -347,6 +359,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     listRefs,
     dispatch,
     refreshAfterCheckout,
+    hooks,
     fetchWorktreeBaseCommit,
     createWorktree,
     removeWorktree,
@@ -467,18 +480,37 @@ describe("cocode_worktree_handoff", () => {
     });
   });
 
-  it.effect("removes the created worktree when the thread update dies with a defect", () => {
-    const harness = makeHarness({ dispatchDies: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/dispatch-defect" }));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
-      expect(harness.removeWorktree).toHaveBeenCalledWith({
-        cwd: workspaceRoot,
-        path: "/worktrees/project/feature/dispatch-defect",
-        force: true,
+  it.effect.each([
+    { runtimeMode: "full-access", hook: "all" },
+    { runtimeMode: "approval-required", hook: "none" },
+  ] satisfies Array<{
+    runtimeMode: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
+    hook: string;
+  }>)(
+    "[control:sync-fix-53385] respects $runtimeMode when creation ends in a dispatch defect",
+    ({ runtimeMode, hook }) => {
+      const harness = makeHarness({
+        dispatchDies: true,
+        projectNewWorktreesStartFromOrigin: true,
+        thread: { runtimeMode },
       });
-    });
-  });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/dispatch-defect" }));
+        expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
+        expect(harness.removeWorktree).toHaveBeenCalledWith({
+          cwd: workspaceRoot,
+          path: "/worktrees/project/feature/dispatch-defect",
+          force: true,
+        });
+        expect(harness.hooks).toEqual([
+          ["fetchWorktreeBaseCommit", hook],
+          ["createWorktree", hook],
+          ["removeWorktree", hook],
+          ["deleteLocalBranch", hook],
+        ]);
+      });
+    },
+  );
 
   it.effect("runs the setup script even when interrupted during the binding dispatch", () =>
     Effect.gen(function* () {
