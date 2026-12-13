@@ -32,6 +32,7 @@ import { chromium, type Browser, type CDPSession, type Page } from "playwright-c
 import { DOM_CENSUS, Census, ProbeReading, RENDER_PROBE, rendersOf } from "./probes.ts";
 import {
   CASES,
+  isCompleteScroll,
   ClientMetrics,
   compareClientMetrics,
   isSwitchCase,
@@ -769,6 +770,11 @@ const expectVisible = (h: Harness, what: string, selector: string, timeout = 5_0
 
 const TYPED = "check the helpers";
 const KEY_SETTLE_MS = 120;
+const SCROLL_WHEEL_TICKS = 25;
+const SCROLL_WHEEL_PX = 240;
+const SCROLL_DISTANCE_PX = SCROLL_WHEEL_TICKS * SCROLL_WHEEL_PX;
+const SCROLL_HEADROOM_PX = 3_000;
+const SCROLL_PRELOAD_PAGES = 40;
 
 type Driver = (h: Harness, mode: Mode, steps: Step[]) => Effect.Effect<void, MetricsError>;
 
@@ -800,14 +806,45 @@ const INTERACTIONS: Record<InteractionCase, { readonly thread: ThreadName; reado
         steps: Step[],
       ) {
         const scroller = h.page.locator(".messages-timeline-scroll").first();
-        const toBottom = () =>
-          scroller.evaluate((element) => {
+        const measure = () =>
+          scroller.evaluate((element) => ({
+            scrollable: element.scrollHeight - element.clientHeight,
+            fromBottom: element.scrollHeight - element.clientHeight - element.scrollTop,
+          }));
+        const loadEarlier = scroller.getByRole("button", { name: "Load earlier turns" });
+        const scrollable = yield* browserPromise("load history to scroll through", async () => {
+          let loaded = (await measure()).scrollable;
+          for (
+            let page = 0;
+            page < SCROLL_PRELOAD_PAGES && loaded < SCROLL_DISTANCE_PX + SCROLL_HEADROOM_PX;
+            page++
+          ) {
+            await scroller.evaluate((element) => {
+              element.scrollTop = 0;
+            });
+            if ((await loadEarlier.count()) === 0) break;
+            if (await loadEarlier.isEnabled()) await loadEarlier.click();
+            await h.page.waitForFunction((before) => {
+              const element = document.querySelector(".messages-timeline-scroll");
+              return element !== null && element.scrollHeight - element.clientHeight > before;
+            }, loaded);
+            loaded = (await measure()).scrollable;
+          }
+          return loaded;
+        });
+        if (scrollable < SCROLL_DISTANCE_PX) {
+          return yield* new MetricsError({
+            message: `the long thread scrolls ${Math.round(scrollable)} px, less than the ${SCROLL_DISTANCE_PX} px requested. Raise --long-turns.`,
+          });
+        }
+        const toBottom = async (settleMs: number) => {
+          await scroller.evaluate((element) => {
             element.scrollTop = element.scrollHeight;
           });
-        yield* browserPromise("scroll to the bottom", async () => {
-          await toBottom();
-          await h.page.waitForTimeout(600);
-        });
+          await h.page.waitForTimeout(settleMs);
+        };
+        yield* browserPromise("scroll to the bottom", () => toBottom(600));
+        const start = yield* browserPromise("measure the bottom", measure);
         const box = yield* browserPromise("timeline box", () => scroller.boundingBox());
         if (box === null) return yield* new MetricsError({ message: "the timeline is hidden" });
         yield* browserPromise("pointer over the timeline", () =>
@@ -818,19 +855,24 @@ const INTERACTIONS: Record<InteractionCase, { readonly thread: ThreadName; reado
           mode,
           steps,
           "scroll-long",
-          "wheel-up",
+          `wheel-up-${SCROLL_DISTANCE_PX}px`,
           async () => {
-            for (let tick = 0; tick < 25; tick++) {
-              await h.page.mouse.wheel(0, -240);
+            for (let tick = 0; tick < SCROLL_WHEEL_TICKS; tick++) {
+              await h.page.mouse.wheel(0, -SCROLL_WHEEL_PX);
               await h.page.waitForTimeout(16);
             }
           },
           400,
         );
-        yield* browserPromise("back to the bottom", async () => {
-          await toBottom();
-          await h.page.waitForTimeout(400);
-        });
+
+        const end = yield* browserPromise("measure the scroll", measure);
+        const travelled = end.fromBottom - start.fromBottom;
+        yield* browserPromise("back to the bottom", () => toBottom(400));
+        if (!isCompleteScroll(travelled, SCROLL_DISTANCE_PX)) {
+          return yield* new MetricsError({
+            message: `the wheel moved the long thread ${Math.round(travelled)} px, not ${SCROLL_DISTANCE_PX} px`,
+          });
+        }
       }),
     },
     palette: {
@@ -1903,7 +1945,8 @@ Thread switches (each its own thread, switched to from a small hub thread by a s
 
 Interactions (each a few measured steps inside one thread):
   type-short, type-long   Keys typed into the composer, each key to its next paint.
-  scroll-long             Wheel up a fixed distance through the long timeline: missed frames, LoAF.
+  scroll-long             Wheel up a fixed distance through the long timeline, its history loaded
+                          first: missed frames, LoAF. Fails when the thread is shorter.
   palette                 Open the command palette, type a query.
   pr-tabs                 Pull request panel: Timeline, Code, then Summary.
   surfaces                Switch between two right-panel surfaces (pull request and diff).

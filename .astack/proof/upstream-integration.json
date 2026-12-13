@@ -9374,6 +9374,18 @@
     {
       "path": "packages/contracts/src/auth.test.ts",
       "obligation": "SYNC-FIX-49759"
+    },
+    {
+      "path": "scripts/metrics/web/client-metrics.test.ts",
+      "obligation": "SYNC-FIX-50489-SCROLL"
+    },
+    {
+      "path": "scripts/metrics/web/client-metrics.ts",
+      "obligation": "SYNC-FIX-50489-SCROLL"
+    },
+    {
+      "path": "scripts/metrics/web/report.ts",
+      "obligation": "SYNC-FIX-50489-SCROLL"
     }
   ],
   "domain": {
@@ -10452,7 +10464,8 @@
         "SYNC-FIX-53642",
         "SYNC-FIX-51876",
         "SYNC-FIX-49759",
-        "SYNC-FIX-50489"
+        "SYNC-FIX-50489",
+        "SYNC-FIX-50489-SCROLL"
       ]
     }
   },

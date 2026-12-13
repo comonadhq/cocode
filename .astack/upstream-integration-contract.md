@@ -2065,3 +2065,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49759] Explain access failures without repeating a refused request.
 
 [criterion:SYNC-FIX-50489] Limit search and citation highlights to active areas.
+
+[criterion:SYNC-FIX-50489-SCROLL] Reject incomplete scrolls in long chat measurements.
