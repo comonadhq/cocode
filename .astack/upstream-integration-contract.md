@@ -747,3 +747,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50273] Keep indentation in typed review comments.
 
 [criterion:SYNC-FIX-51774] Keep a closed device picker closed while the device starts.
+
+[criterion:SYNC-FIX-51821] Deliver a pending SnapShot to its promoted thread.

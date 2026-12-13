@@ -393,7 +393,8 @@
     "packages/client-runtime/src/state/assets.test.ts",
     "apps/server/src/assets/AssetAccess.test.ts",
     "packages/shared/src/composerContextLegacy.test.ts",
-    "apps/web/src/components/device/DevicePanel.browser.test.tsx"
+    "apps/web/src/components/device/DevicePanel.browser.test.tsx",
+    "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts"
   ],
   "links": [
     {
@@ -2384,6 +2385,10 @@
     {
       "criterion": "SYNC-FIX-51774",
       "controls": ["sync-fix-51774"]
+    },
+    {
+      "criterion": "SYNC-FIX-51821",
+      "controls": ["sync-fix-51821"]
     }
   ]
 }

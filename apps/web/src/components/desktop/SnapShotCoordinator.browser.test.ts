@@ -1,8 +1,27 @@
-import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { type DesktopBridge, EnvironmentId, ThreadId } from "@cocode/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
+import {
+  type DesktopBridge,
+  type DesktopSnapShotEvent,
+  DesktopSnapShotId,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@cocode/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { hydrateImagesFromPersisted, useComposerDraftStore } from "../../composerDraftStore";
+import { act, render, stubGlobal } from "../../../test/render";
+import {
+  DraftId,
+  hydrateImagesFromPersisted,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
+import { useHandleNewThread } from "../../hooks/useHandleNewThread";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../../hooks/useSettings";
 import {
   questionAttachmentDraftId,
   trackOpenQuestionAttachmentDraft,
@@ -11,6 +30,7 @@ import {
   deliverSnapShot,
   resolveSnapShotAttachmentTarget,
   resolveSnapShotDeliveryTarget,
+  SnapShotCoordinator,
 } from "./SnapShotCoordinator";
 import {
   beginSnapShotAnimation,
@@ -49,6 +69,7 @@ function setup(): Disposable {
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
+    promotedDraftRedirects: {},
     logicalProjectDraftThreadKeyByLogicalProjectKey: {},
     stickyModelSelectionByProvider: {},
     stickyActiveProvider: null,
@@ -194,4 +215,90 @@ describe("snapshot destination ownership", () => {
       next,
     );
   });
+
+  it.each(["before", "during"])(
+    "[control:sync-fix-51821] keeps the capture with its conversation when sent %s the image read",
+    async (promotion) => {
+      using _env = setup();
+      using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        snapShotEnabled: true,
+        snapShotAnimations: false,
+        snapShotPlaySound: false,
+      });
+      const projectRef = scopeProjectRef(environmentId, ProjectId.make("snapshot-project"));
+      const draftId = DraftId.make("snapshot-draft");
+      const threadId = ThreadId.make("snapshot-thread");
+      const threadRef = scopeThreadRef(environmentId, threadId);
+      const store = useComposerDraftStore.getState();
+      store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+      const capture = {
+        id: DesktopSnapShotId.make("12345678-1234-1234-1234-123456789abc"),
+        name: "window.png",
+        dataUrl:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+XQAAAAASUVORK5CYII=",
+        mimeType: "image/png" as const,
+        sizeBytes: 68,
+        source: { kind: "snap-shot" as const, capturedAt: "2026-09-01T00:00:00.000Z" },
+      };
+      let routeIsDraft = true;
+      vi.mocked(useHandleNewThread).mockImplementation(() => ({
+        activeDraftThread: routeIsDraft ? store.getDraftSession(draftId) : null,
+        activeThread: null,
+        defaultProjectRef: projectRef,
+        defaultProjectFallbackReady: true,
+        handleNewThread: async () => null,
+        routeDraftId: routeIsDraft ? draftId : null,
+        routeThreadRef: routeIsDraft ? null : threadRef,
+      }));
+      let pending = false;
+      const reading = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let receive: ((event: DesktopSnapShotEvent) => void) | undefined;
+      using _bridge = stubGlobal("desktopBridge", {
+        onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => {
+          receive = listener;
+          return () => {
+            receive = undefined;
+          };
+        },
+        listPendingSnapShots: async () => (pending ? [capture] : []),
+        readSnapShot: async () => {
+          reading.resolve();
+          await release.promise;
+          return capture;
+        },
+        acknowledgeSnapShot: async () => {
+          pending = false;
+        },
+      });
+      await using screen = await render(createElement(SnapShotCoordinator));
+      await act(async () => receive?.({ type: "requested", id: capture.id }));
+
+      const ready = async () => {
+        await act(async () => {
+          pending = true;
+          receive?.({ type: "ready", id: capture.id });
+        });
+      };
+      if (promotion === "during") {
+        await ready();
+        await reading.promise;
+      }
+      store.clearComposerContent(draftId);
+      store.markDraftThreadPromoting(draftId, threadRef);
+      store.finalizePromotedDraftThread(draftId);
+      routeIsDraft = false;
+      await screen.rerender(createElement(SnapShotCoordinator));
+      if (promotion === "before") await ready();
+      release.resolve();
+
+      await vi.waitFor(() =>
+        expect(store.getComposerDraft(threadRef)?.images.map(({ name }) => name) ?? []).toEqual([
+          "window.png",
+        ]),
+      );
+    },
+  );
 });

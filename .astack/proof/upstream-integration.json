@@ -5978,6 +5978,14 @@
     {
       "path": "apps/web/src/components/device/DevicePanel.tsx",
       "obligation": "SYNC-FIX-51774"
+    },
+    {
+      "path": "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts",
+      "obligation": "SYNC-FIX-51821"
+    },
+    {
+      "path": "apps/web/src/components/desktop/SnapShotCoordinator.tsx",
+      "obligation": "SYNC-FIX-51821"
     }
   ],
   "domain": {
@@ -6397,7 +6405,8 @@
         "SYNC-FIX-52403",
         "SYNC-FIX-49822",
         "SYNC-FIX-50273",
-        "SYNC-FIX-51774"
+        "SYNC-FIX-51774",
+        "SYNC-FIX-51821"
       ]
     }
   },
