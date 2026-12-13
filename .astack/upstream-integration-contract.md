@@ -575,3 +575,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51969] Ignore footnote markers inside link titles and destinations.
 
 [criterion:SYNC-FIX-53743] Respect list indentation around code fences in pull requests.
+
+[criterion:SYNC-FIX-50867] Keep links after headings and code in block quotes.
