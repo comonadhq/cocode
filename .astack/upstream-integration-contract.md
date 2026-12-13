@@ -927,3 +927,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51562] Leave a checked out branch with its current worktree.
 
 [criterion:SYNC-FIX-53822] Show one minute until the usage limit resets.
+
+[criterion:SYNC-FIX-52384] Keep the query and fragment in Codex web citations.

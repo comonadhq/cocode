@@ -6318,6 +6318,10 @@
     {
       "path": "apps/web/src/components/settings/CloudVoiceConfiguration.tsx",
       "obligation": "SYNC-FIX-52671"
+    },
+    {
+      "path": "packages/shared/src/codexFileCitations.ts",
+      "obligation": "SYNC-FIX-52384"
     }
   ],
   "domain": {
@@ -6827,7 +6831,8 @@
         "SYNC-FIX-50647",
         "SYNC-FIX-50611",
         "SYNC-FIX-51562",
-        "SYNC-FIX-53822"
+        "SYNC-FIX-53822",
+        "SYNC-FIX-52384"
       ]
     }
   },
