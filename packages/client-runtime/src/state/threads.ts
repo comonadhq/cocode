@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ThreadTextDelta,
+  type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   type ThreadId as ThreadIdType,
 } from "@cocode/contracts";
@@ -57,9 +58,11 @@ import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
   applyHistoryPageMeta,
   clearActiveHistoryLoading,
+  deferredWorkRequiresDeferredTurnPage,
   EMPTY_THREAD_HISTORY_META,
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
+  mergeOlderMessagesIntoProjection,
   mergeOlderSubagentsIntoProjection,
   mergeRestoredHistoryMessagesIntoProjection,
   type ThreadHistoryMeta,
@@ -463,6 +466,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ),
     );
 
+  let snapshotGeneration = 0;
+  const deferTurnsDisabled = yield* Ref.make(false);
+
   const setThread = Effect.fn("EnvironmentThreadState.setThread")(function* (
     thread: OrchestrationV2ThreadProjection,
     options?: {
@@ -470,15 +476,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       readonly history?: ThreadHistoryMeta;
     },
   ) {
+    const replacesHistory = options?.history !== undefined || options?.resetHistory === true;
     const waiting = yield* Ref.get(awaitingCompletion);
     const sequence = yield* SubscriptionRef.get(lastSequence);
     // Atomic with concurrent history meta updates: never get-then-set the whole
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
     const next = yield* SubscriptionRef.updateAndGet(state, (previous) => {
+      if (replacesHistory) snapshotGeneration += 1;
       const history =
         options?.history !== undefined
-          ? options.history
+          ? options.history.loading
+            ? { ...options.history, loading: false }
+            : options.history
           : options?.resetHistory === true
             ? EMPTY_THREAD_HISTORY_META
             : previous.history;
@@ -519,12 +529,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.set(state, {
-      data: Option.none(),
-      status: "deleted",
-      error: Option.none(),
-      history: EMPTY_THREAD_HISTORY_META,
-      sequence: yield* SubscriptionRef.get(lastSequence),
+    const sequence = yield* SubscriptionRef.get(lastSequence);
+    yield* SubscriptionRef.update(state, () => {
+      snapshotGeneration += 1;
+      return {
+        data: Option.none(),
+        status: "deleted" as const,
+        error: Option.none(),
+        history: EMPTY_THREAD_HISTORY_META,
+        sequence,
+      };
     });
     yield* remember;
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
@@ -919,39 +933,80 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
-  const loadEarlier = Effect.fn("EnvironmentThreadState.loadEarlier")(function* (
-    throughEntryId?: string,
-    workAnchorId?: string,
-  ): Effect.fn.Return<ThreadHistoryController.ThreadHistoryLoadEarlierResult> {
+  const WORK_HISTORY_CHANGED_ERROR = "Work history changed. Retry loading it.";
+  const loadEarlier: ThreadHistoryController.ThreadHistoryHandler["loadEarlier"] = Effect.fn(
+    "EnvironmentThreadState.loadEarlier",
+  )(function* (throughEntryId, workAnchorId, targetRunId = null) {
+    const workDeferredOf = (latest: EnvironmentThreadState, anchorId: string) =>
+      Option.getOrNull(latest.data)?.visibleTurnItems.find((row) => row.sourceItemId === anchorId)
+        ?.item.deferredWork;
+    const workCursorOf = (latest: EnvironmentThreadState, anchorId: string) =>
+      workDeferredOf(latest, anchorId)?.cursor ?? null;
     const workCursor = (latest: EnvironmentThreadState) =>
-      Option.getOrNull(latest.data)?.visibleTurnItems.find(
-        (row) => row.sourceItemId === workAnchorId,
-      )?.item.deferredWork?.cursor ?? null;
-    const current = yield* SubscriptionRef.get(state);
+      workAnchorId === undefined ? null : workCursorOf(latest, workAnchorId);
+    const [current, startGeneration] = yield* Effect.sync(
+      () => [SubscriptionRef.getUnsafe(state), snapshotGeneration] as const,
+    );
+    const initialDeferredWork =
+      workAnchorId === undefined ? undefined : workDeferredOf(current, workAnchorId);
+    const expectsDeferredTurn =
+      initialDeferredWork !== undefined &&
+      deferredWorkRequiresDeferredTurnPage(initialDeferredWork);
     const initialCursor =
       workAnchorId === undefined ? current.history.historyCursor : workCursor(current);
-    if (
-      current.status === "deleted" ||
-      Option.isNone(current.data) ||
-      initialCursor === null ||
-      (workAnchorId === undefined && !current.history.hasMoreHistory)
-    )
-      return { _tag: "noop" };
+    const jumping = workAnchorId === undefined && throughEntryId !== undefined;
+    const reachesTarget = (item: OrchestrationV2TurnItem) =>
+      item.id === throughEntryId || ("messageId" in item && item.messageId === throughEntryId);
+    if (current.status === "deleted" || Option.isNone(current.data)) return { _tag: "noop" };
+    const alreadyLoaded =
+      jumping && current.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item));
+
+    const MAX_UNTARGETED_DEFERRED_TURN_EXPANDS = 2;
+    const deferredTurnAnchors: string[] = [];
+    let hasRemainingUntargetedDeferredTurns = false;
+    if (jumping && !alreadyLoaded) {
+      const rows = current.data.value.visibleTurnItems;
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const row = rows[index];
+        if (
+          row?.item.deferredWork?.deferredTurn !== true ||
+          (targetRunId !== null && row.item.runId !== targetRunId)
+        )
+          continue;
+        if (
+          targetRunId === null &&
+          deferredTurnAnchors.length === MAX_UNTARGETED_DEFERRED_TURN_EXPANDS
+        ) {
+          hasRemainingUntargetedDeferredTurns = true;
+          break;
+        }
+        deferredTurnAnchors.push(row.sourceItemId);
+      }
+    }
+    const hasOlderHistory =
+      initialCursor !== null && (workAnchorId !== undefined || current.history.hasMoreHistory);
+    if (!hasOlderHistory && deferredTurnAnchors.length === 0) return { _tag: "noop" };
     if (workAnchorId === undefined && current.history.loading) return { _tag: "busy" };
-    let requestCursor = initialCursor;
+    let requestCursor: string | null = initialCursor;
+    const holdsPosition = (history: ThreadHistoryMeta, cursor: string | null) =>
+      snapshotGeneration === startGeneration &&
+      (cursor === null
+        ? history.historyCursor === null
+        : isActiveHistoryRequestCursor(cursor, history));
     const isCurrent = (latest: EnvironmentThreadState) =>
-      workAnchorId === undefined
-        ? isActiveHistoryRequestCursor(requestCursor, latest.history)
-        : workCursor(latest) === requestCursor;
+      snapshotGeneration === startGeneration &&
+      (workAnchorId === undefined
+        ? holdsPosition(latest.history, requestCursor)
+        : requestCursor !== null && workCursor(latest) === requestCursor);
     const staleResult = (
       latest: EnvironmentThreadState,
     ): ThreadHistoryController.ThreadHistoryLoadEarlierResult =>
       workAnchorId !== undefined && workCursor(latest) !== null
-        ? { _tag: "error", message: "Work history changed. Retry loading it." }
+        ? { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR }
         : { _tag: "noop" };
     if (workAnchorId === undefined)
       yield* patchHistoryMeta((history) =>
-        isActiveHistoryRequestCursor(requestCursor, history)
+        holdsPosition(history, requestCursor)
           ? { ...history, loading: true, error: null }
           : history,
       );
@@ -977,12 +1032,71 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               ]
             : [staleResult(latest), latest],
       );
+    const clearLoadingIfCurrent = () =>
+      patchHistoryMeta((history) =>
+        holdsPosition(history, requestCursor) && history.loading
+          ? { ...history, loading: false }
+          : history,
+      );
 
     const runLoad = Effect.gen(function* () {
+      if (deferredTurnAnchors.length > 0) {
+        let expandedAnyDeferredTurn = false;
+        for (const anchorId of deferredTurnAnchors) {
+          let latest = yield* SubscriptionRef.get(state);
+          if (!isCurrent(latest)) return staleResult(latest);
+          if (latest.status === "deleted" || Option.isNone(latest.data)) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "noop" } as const;
+          }
+          if (latest.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item))) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "loaded" } as const;
+          }
+          if (workCursorOf(latest, anchorId) === null) continue;
+          const expanded = yield* loadEarlier(undefined, anchorId);
+          if (expanded._tag === "error") return yield* failLoad(expanded.message);
+          if (expanded._tag === "loaded") expandedAnyDeferredTurn = true;
+          latest = yield* SubscriptionRef.get(state);
+          if (!isCurrent(latest)) {
+            return expanded._tag === "loaded" ? ({ _tag: "loaded" } as const) : staleResult(latest);
+          }
+          if (
+            latest.status !== "deleted" &&
+            Option.isSome(latest.data) &&
+            latest.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item))
+          ) {
+            yield* clearLoadingIfCurrent();
+            return { _tag: "loaded" } as const;
+          }
+        }
+        const afterDeferred = yield* SubscriptionRef.get(state);
+        if (
+          !isCurrent(afterDeferred) ||
+          afterDeferred.status === "deleted" ||
+          Option.isNone(afterDeferred.data)
+        ) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "noop" } as const;
+        }
+        if (hasRemainingUntargetedDeferredTurns && expandedAnyDeferredTurn) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "loaded" } as const;
+        }
+        if (requestCursor === null || !afterDeferred.history.hasMoreHistory) {
+          yield* clearLoadingIfCurrent();
+          return { _tag: "noop" } as const;
+        }
+      }
+      if (requestCursor === null) {
+        yield* clearLoadingIfCurrent();
+        return { _tag: "noop" } as const;
+      }
       while (true) {
         const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
         if (Option.isNone(preparedOption) || Option.isNone(httpClient))
           return yield* failLoad("Environment is not connected.");
+        const deferTurns = !(yield* Ref.get(deferTurnsDisabled));
         const views =
           workAnchorId !== undefined
             ? ["work" as const]
@@ -994,6 +1108,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           const pageResult = yield* fetchEnvironmentThreadHistoryPage({
             prepared: preparedOption.value,
             threadId,
+            deferTurns,
             cursor: requestCursor,
             throughEntryId: workAnchorId ?? throughEntryId,
             view,
@@ -1002,7 +1117,74 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient.value), Effect.result);
           if (Result.isFailure(pageResult))
             return yield* failLoad(formatHistoryError(pageResult.failure));
-          const page = pageResult.success;
+          const page: OrchestrationV2ThreadHistoryPage = pageResult.success;
+          if (workAnchorId !== undefined && expectsDeferredTurn && page.deferredTurn !== true) {
+            const latest = yield* SubscriptionRef.get(state);
+            if (!isCurrent(latest)) return staleResult(latest);
+            yield* Ref.set(deferTurnsDisabled, true);
+            const reloadResult = yield* snapshotLoader.load(preparedOption.value, threadId, {
+              deferTurns: false,
+            });
+            if (reloadResult._tag === "present") {
+              const applied = yield* applyLock.withPermits(1)(
+                Effect.gen(function* () {
+                  const latest = yield* SubscriptionRef.get(state);
+                  if (!isCurrent(latest)) return staleResult(latest);
+                  if (latest.status === "deleted") return { _tag: "noop" } as const;
+                  attempt = undefined;
+                  catchUp = [];
+                  yield* Ref.set(awaitingCompletion, true);
+                  yield* SubscriptionRef.set(lastSequence, reloadResult.snapshot.snapshotSequence);
+                  const history: ThreadHistoryMeta =
+                    reloadResult.history !== undefined
+                      ? historyMetaFromCachedSnapshot({
+                          ...reloadResult.snapshot,
+                          ...reloadResult.history,
+                        })
+                      : EMPTY_THREAD_HISTORY_META;
+                  yield* setThread(reloadResult.snapshot.projection, { history });
+                  yield* remember;
+                  yield* Queue.offer(resubscribes, undefined);
+                  return { _tag: "loaded" } as const;
+                }),
+              );
+              if (applied._tag !== "loaded") return applied;
+              const holdsAnchor = (latest: EnvironmentThreadState) =>
+                Option.getOrNull(latest.data)?.visibleTurnItems.some(
+                  (row) => row.sourceItemId === workAnchorId,
+                ) === true;
+              let reloaded = yield* SubscriptionRef.get(state);
+              if (!holdsAnchor(reloaded) && reloaded.history.hasMoreHistory) {
+                const throughAnchor = yield* loadEarlier(workAnchorId);
+                if (throughAnchor._tag !== "loaded") return throughAnchor;
+                reloaded = yield* SubscriptionRef.get(state);
+              }
+              if (!holdsAnchor(reloaded)) {
+                return { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR } as const;
+              }
+              const reloadedDeferred = workDeferredOf(reloaded, workAnchorId);
+              if (reloadedDeferred !== undefined) {
+                if (!deferredWorkRequiresDeferredTurnPage(reloadedDeferred)) {
+                  return yield* loadEarlier(undefined, workAnchorId);
+                }
+                return { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR } as const;
+              }
+              return applied;
+            }
+            if (reloadResult._tag === "missing") {
+              return yield* applyLock.withPermits(1)(
+                Effect.gen(function* () {
+                  const latest = yield* SubscriptionRef.get(state);
+                  if (!isCurrent(latest)) return staleResult(latest);
+                  yield* setDeleted();
+                  return { _tag: "noop" } as const;
+                }),
+              );
+            }
+            yield* Ref.set(forceSnapshot, true);
+            yield* Queue.offer(resubscribes, undefined);
+            return yield* failLoad(WORK_HISTORY_CHANGED_ERROR);
+          }
           const complete = view !== "conversation";
           const keepPaging =
             complete &&
@@ -1037,15 +1219,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                       ...latest,
                       data: Option.some(
                         mergeRestoredHistoryMessagesIntoProjection(
-                          mergeOlderSubagentsIntoProjection(
-                            mergeOlderHistoryIntoProjection(
-                              latest.data.value,
-                              page.items,
-                              workAnchorId === undefined
-                                ? undefined
-                                : { anchorId: workAnchorId, nextCursor: page.nextCursor },
+                          mergeOlderMessagesIntoProjection(
+                            mergeOlderSubagentsIntoProjection(
+                              mergeOlderHistoryIntoProjection(
+                                latest.data.value,
+                                page.items,
+                                workAnchorId === undefined
+                                  ? undefined
+                                  : {
+                                      anchorId: workAnchorId,
+                                      nextCursor: page.nextCursor,
+                                      deferredTurn: page.deferredTurn,
+                                    },
+                              ),
+                              page.subagents,
                             ),
-                            page.subagents,
+                            page.messages,
                           ),
                           page.items,
                         ),
@@ -1077,7 +1266,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       Effect.onInterrupt(() =>
         SubscriptionRef.update(state, (latest) => ({
           ...latest,
-          history: clearActiveHistoryLoading(requestCursor, latest.history),
+          history:
+            workAnchorId !== undefined || snapshotGeneration !== startGeneration
+              ? latest.history
+              : requestCursor !== null
+                ? clearActiveHistoryLoading(requestCursor, latest.history)
+                : latest.history.historyCursor === null && latest.history.loading
+                  ? { ...latest.history, loading: false }
+                  : latest.history,
         })),
       ),
     );
@@ -1149,8 +1345,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   if (Option.isSome(historyController)) {
     const scope = yield* Scope.Scope;
     const registration = yield* historyController.value.register(environmentId, threadId, {
-      loadEarlier: (throughEntryId, workAnchorId) =>
-        loadEarlier(throughEntryId, workAnchorId).pipe(
+      loadEarlier: (throughEntryId, workAnchorId, runId) =>
+        loadEarlier(throughEntryId, workAnchorId, runId).pipe(
           Effect.forkIn(scope),
           Effect.flatMap(Fiber.join),
         ),
@@ -1245,7 +1441,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* setStreamError(THREAD_SYNC_ERROR);
           yield* Effect.sleep(deltaRetryDelay);
         }
-        let current = yield* SubscriptionRef.get(state);
+        const current = yield* SubscriptionRef.get(state);
         // A delete event already cleared this thread. Park without opening the socket.
         if (current.status === "deleted" && httpMisses === 0 && !recheckDeletion) {
           return yield* Effect.never;
@@ -1281,8 +1477,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               }),
             ),
           );
+          const allowDeferredTurns = !(yield* Ref.get(deferTurnsDisabled));
           const httpResult: ThreadSnapshotLoader.ThreadSnapshotLoadResult =
-            yield* snapshotLoader.load(prepared, threadId);
+            yield* snapshotLoader.load(
+              prepared,
+              threadId,
+              allowDeferredTurns ? undefined : { deferTurns: false },
+            );
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
@@ -1311,7 +1512,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   yield* remember;
                 }),
               );
-              current = yield* SubscriptionRef.get(state);
               break;
             }
             case "missing": {
@@ -1338,31 +1538,38 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }
         }
 
-        const sequence = yield* SubscriptionRef.get(lastSequence);
-        const canResume = Option.isSome(current.data) && !(yield* Ref.get(forceSnapshot));
-        yield* Ref.set(resuming, canResume);
-        const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
-        const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
+        return yield* applyLock.withPermits(1)(
+          Effect.gen(function* () {
+            const latest = yield* SubscriptionRef.get(state);
+            const sequence = yield* SubscriptionRef.get(lastSequence);
+            const canResume = Option.isSome(latest.data) && !(yield* Ref.get(forceSnapshot));
+            yield* Ref.set(resuming, canResume);
+            const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
+            const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
+            const acceptDeferredTurns = !(yield* Ref.get(deferTurnsDisabled));
 
-        const input = {
-          threadId,
-          ...(canResume ? { afterSequence: sequence } : {}),
-          requestCompletionMarker: true as const,
-          ...(acceptBoundedSnapshot
-            ? {
-                acceptBoundedSnapshot: true as const,
-                acceptDeferredWork: true as const,
-                acceptCompactTurnItems: true as const,
-                acceptCompactIds: true as const,
-                acceptPrunedOffWindowMessages: true as const,
-              }
-            : {}),
-          acceptDedupedBodies: true as const,
-          ...(acceptTextDeltas ? { acceptTextDeltas: true as const } : {}),
-          acceptCompactItemBodies: true as const,
-        };
-        attempt = input;
-        return input;
+            const input = {
+              threadId,
+              ...(canResume ? { afterSequence: sequence } : {}),
+              requestCompletionMarker: true as const,
+              ...(acceptBoundedSnapshot
+                ? {
+                    acceptBoundedSnapshot: true as const,
+                    acceptDeferredWork: true as const,
+                    ...(acceptDeferredTurns ? { acceptDeferredTurns: true as const } : {}),
+                    acceptCompactTurnItems: true as const,
+                    acceptCompactIds: true as const,
+                    acceptPrunedOffWindowMessages: true as const,
+                  }
+                : {}),
+              acceptDedupedBodies: true as const,
+              ...(acceptTextDeltas ? { acceptTextDeltas: true as const } : {}),
+              acceptCompactItemBodies: true as const,
+            };
+            attempt = input;
+            return input;
+          }),
+        );
       }),
       {
         // A socket-only open that fails retries over HTTP, which tells a

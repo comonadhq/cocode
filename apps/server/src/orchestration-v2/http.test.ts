@@ -1,4 +1,6 @@
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { restoreHistoryPageBodies } from "@cocode/shared/orchestrationV2DedupedBodies";
+import { encodeThreadHistoryCursor } from "./threadHistoryPaging.ts";
 import { boundedSnapshotProjection } from "@cocode/shared/orchestrationV2BoundedSnapshot";
 import {
   CheckpointId,
@@ -1351,5 +1353,330 @@ it.effect(
       expect(yield* Effect.promise(() => cached.text())).toBe("");
       allowed = false;
       expect((yield* get(etag)).status).toBe(403);
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-48522-http] gates turn deferral behind additive deferWork=1&deferTurns=1 for old/new client compatibility",
+  () =>
+    Effect.gen(function* () {
+      const { eventSink, handler } = yield* serveOrchestrationHttp(() => true);
+      const driver = ProviderDriverKind.make("codex");
+      const runId = RunId.make("run:compat-turn");
+      const nodeId = NodeId.make("node:compat-turn");
+      const promptMsgId = MessageId.make("msg:compat-prompt");
+      const midMsgId = MessageId.make("msg:compat-mid");
+      const finalMsgId = MessageId.make("msg:compat-final");
+      const events: Parameters<typeof eventSink.write>[0]["events"] = [
+        {
+          id: EventId.make("compat-run"),
+          type: "run.created",
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId: thread.id,
+            ordinal: 1,
+            providerInstanceId: thread.providerInstanceId,
+            modelSelection: thread.modelSelection,
+            providerThreadId: null,
+            userMessageId: promptMsgId,
+            rootNodeId: nodeId,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+        {
+          id: EventId.make("compat-prompt"),
+          type: "turn-item.updated",
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("item:compat:u"),
+            type: "user_message",
+            threadId: thread.id,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: null,
+            createdBy: "user",
+            creationSource: "web",
+            messageId: promptMsgId,
+            inputIntent: "turn_start",
+            text: "Do work",
+            attachments: [],
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+        ...Array.from({ length: 80 }, (_, index) => ({
+          id: EventId.make(`compat-work-a-${index}`),
+          type: "turn-item.updated" as const,
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:compat:wa:${index}`),
+            type: "command_execution" as const,
+            threadId: thread.id,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2 + index,
+            status: "completed" as const,
+            title: `step ${index}`,
+            input: `echo ${index}`,
+            output: "ok",
+            exitCode: 0,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        })),
+        {
+          id: EventId.make("compat-mid-msg"),
+          type: "message.updated",
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: midMsgId,
+            threadId: thread.id,
+            runId,
+            nodeId,
+            role: "assistant",
+            text: "Mid-turn progress update",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: "agent",
+            creationSource: "web",
+          },
+        },
+        {
+          id: EventId.make("compat-mid"),
+          type: "turn-item.updated",
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("item:compat:mid"),
+            type: "assistant_message",
+            threadId: thread.id,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 82,
+            status: "completed",
+            title: null,
+            messageId: midMsgId,
+            text: "Mid-turn progress update",
+            streaming: false,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+        ...Array.from({ length: 80 }, (_, index) => ({
+          id: EventId.make(`compat-work-b-${index}`),
+          type: "turn-item.updated" as const,
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:compat:wb:${index}`),
+            type: "command_execution" as const,
+            threadId: thread.id,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 83 + index,
+            status: "completed" as const,
+            title: `step b ${index}`,
+            input: `echo b ${index}`,
+            output: "ok",
+            exitCode: 0,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        })),
+        {
+          id: EventId.make("compat-final"),
+          type: "turn-item.updated",
+          threadId: thread.id,
+          runId,
+          nodeId,
+          driver,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("item:compat:final"),
+            type: "assistant_message",
+            threadId: thread.id,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 163,
+            status: "completed",
+            title: null,
+            messageId: finalMsgId,
+            text: "All done.",
+            streaming: false,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+      ];
+      yield* eventSink.write({ events });
+
+      const get = (query: string) =>
+        Effect.promise(async () => {
+          const response = await handler(
+            new Request(`http://localhost/api/orchestration/threads/${thread.id}/${query}`, {
+              headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            }),
+          );
+          expect(response.status).toBe(200);
+          return response.text();
+        }).pipe(Effect.flatMap(decodeRecord));
+      const bounded = (query: string) =>
+        get("bounded" + query).pipe(Effect.flatMap(decodeBoundedSnapshot));
+      const workOnly = yield* bounded("?deferWork=1");
+      expect(
+        workOnly.projection.visibleTurnItems.some((r) => r.sourceItemId === "item:compat:mid"),
+      ).toBe(true);
+      const workOnlyAnchor = workOnly.projection.visibleTurnItems.find(
+        (r) => r.item.deferredWork !== undefined,
+      );
+      expect(workOnlyAnchor?.item.deferredWork).toBeDefined();
+      expect(workOnlyAnchor?.item.deferredWork?.deferredTurn).toBeUndefined();
+
+      const turnDefer = yield* bounded("?deferWork=1&deferTurns=1");
+      expect(
+        turnDefer.projection.visibleTurnItems.some((r) => r.sourceItemId === "item:compat:mid"),
+      ).toBe(false);
+      const turnAnchor = turnDefer.projection.visibleTurnItems.find(
+        (r) => r.item.deferredWork !== undefined,
+      );
+      expect(turnAnchor?.item.deferredWork?.deferredTurn).toBe(true);
+      if (turnAnchor?.item.deferredWork === undefined) throw new Error("Missing turn anchor");
+      const fetchWorkPage = Effect.fn("Test.fetchWorkPage")(function* (extraQuery: string) {
+        const restored = new Set<string>();
+        const counts: number[] = [];
+        let current: string | null = turnAnchor.item.deferredWork?.cursor ?? null;
+        let found: OrchestrationV2ThreadHistoryPage | undefined;
+        while (current !== null) {
+          const page: OrchestrationV2ThreadHistoryPage = yield* decodeHistoryPage(
+            yield* get(
+              `history?cursor=${encodeURIComponent(current)}&view=work&throughEntryId=${encodeURIComponent(turnAnchor.sourceItemId)}${extraQuery}`,
+            ),
+          );
+          expect(page.deferredTurn).toBe(true);
+          counts.push(page.items.length);
+          if (page.items.some((row) => row.sourceItemId === "item:compat:mid")) found = page;
+          for (const row of page.items) {
+            expect(restored.has(row.sourceItemId)).toBe(false);
+            restored.add(row.sourceItemId);
+          }
+          current = page.nextCursor;
+        }
+        expect(counts).toEqual([75, 75, 11]);
+        expect(restored.size).toBe(161);
+        if (found === undefined) throw new Error("Missing intermediate reply");
+        return found;
+      });
+      const dedupedWork = yield* fetchWorkPage("&dedupeBodies=1");
+      expect(dedupedWork.deferredTurn).toBe(true);
+      const dedupedMid = dedupedWork.items.find((r) => r.sourceItemId === "item:compat:mid")?.item;
+      expect(dedupedMid?.type === "assistant_message" && dedupedMid.text).toBe("");
+      expect(dedupedMid?.type === "assistant_message" && dedupedMid.textOmitted).toBe(true);
+      expect(dedupedWork.messages?.find((m) => m.id === midMsgId)?.text).toBe(
+        "Mid-turn progress update",
+      );
+      const restoredMid = restoreHistoryPageBodies(dedupedWork).items.find(
+        (r) => r.sourceItemId === "item:compat:mid",
+      )?.item;
+      expect(restoredMid?.type === "assistant_message" && restoredMid.text).toBe(
+        "Mid-turn progress update",
+      );
+      expect(restoredMid?.type === "assistant_message" && restoredMid.textOmitted).toBeUndefined();
+      const legacyWork = yield* fetchWorkPage("");
+      expect(legacyWork.deferredTurn).toBe(true);
+      const legacyMid = legacyWork.items.find((r) => r.sourceItemId === "item:compat:mid")?.item;
+      expect(legacyMid?.type === "assistant_message" && legacyMid.text).toBe(
+        "Mid-turn progress update",
+      );
+      expect(legacyMid?.type === "assistant_message" && legacyMid.textOmitted).toBeUndefined();
+
+      const turnsAlone = yield* bounded("?deferTurns=1");
+      expect(
+        turnsAlone.projection.visibleTurnItems.some((r) => r.item.deferredWork !== undefined),
+      ).toBe(false);
+
+      const historyCursor = encodeThreadHistoryCursor({
+        snapshotSequence: 0,
+        sourceThreadId: thread.id,
+        sourceItemId: "item:compat:final",
+        position: 162,
+        ordinal: 163,
+      });
+      const historyPage = (query: string) =>
+        get(`history?cursor=${encodeURIComponent(historyCursor)}${query}`).pipe(
+          Effect.flatMap(decodeHistoryPage),
+        );
+      const conversation = yield* historyPage(`&view=conversation&deferWork=1&deferTurns=1`);
+      expect(conversation.items.some((r) => r.sourceItemId === "item:compat:mid")).toBe(true);
+      expect(conversation.items.some((r) => r.item.deferredWork !== undefined)).toBe(false);
+
+      const activity = yield* historyPage(`&deferWork=1&deferTurns=1`);
+      expect(activity.items.some((r) => r.sourceItemId === "item:compat:mid")).toBe(false);
+      const activityAnchor = activity.items.find((r) => r.item.deferredWork !== undefined);
+      expect(activityAnchor?.item.deferredWork?.deferredTurn).toBe(true);
     }),
 );

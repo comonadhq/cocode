@@ -110,8 +110,8 @@ const LONG_TURN_RUNNING_BUDGET = {
 };
 
 const LONG_TURN_FINISHED_BUDGET = {
-  decodedBytes: 420_000,
-  rows: 151,
+  decodedBytes: 100_000,
+  rows: 35,
 };
 
 const LONG_TURN_WORK_PAGE_BUDGET = {

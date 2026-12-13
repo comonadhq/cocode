@@ -1,3 +1,9 @@
+import {
+  selectRetainedTurnFoldAssistantIds,
+  selectTurnFoldSteerAnswerIds,
+  turnItemFoldReplyEntry,
+  type TurnFoldReplyEntry,
+} from "@cocode/shared/turnFoldReplies";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -1417,7 +1423,13 @@ function deriveThreadFeedRunFolds(
       groupsByRunId.set(runId, group);
     }
     group.entries.push(entry);
-    if (entry.type === "message") {
+    if (
+      entry.type === "message" &&
+      !(
+        entry.message.projectedItem?.item.type === "assistant_message" &&
+        entry.message.projectedItem.item.delivery === "async"
+      )
+    ) {
       terminalAssistantMessageIdByRun.set(runId, entry.id);
     }
     if (entry.type !== "activity-group") continue;
@@ -1438,6 +1450,34 @@ function deriveThreadFeedRunFolds(
     ) {
       continue;
     }
+    const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const replies: TurnFoldReplyEntry[] = [];
+    for (const [index, entry] of group.entries.entries()) {
+      if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (entry.type === "message" && entry.message.role === "assistant") {
+        const item = entry.message.projectedItem?.item;
+        const assistant = item?.type === "assistant_message" ? item : undefined;
+        replies.push({
+          kind: "assistant",
+          id: entry.id,
+          text: entry.message.text,
+          phase: assistant?.phase,
+          delivery: assistant?.delivery,
+        });
+      } else if (entry.type === "activity-group") {
+        for (const activity of entry.activities) {
+          replies.push(
+            activity.workEntry.questionAnswer !== undefined
+              ? { kind: "question-answer" }
+              : turnItemFoldReplyEntry(activity.projectedItem.item),
+          );
+        }
+      } else {
+        replies.push(turnItemFoldReplyEntry(undefined));
+      }
+    }
+    const retained = selectRetainedTurnFoldAssistantIds(replies);
+    const steerAnswers = selectTurnFoldSteerAnswerIds(replies, { includeConfirmingReply: true });
     const terminalAssistantId = terminalAssistantMessageIdByRun.get(runId);
     const visibleCompactionId = group.entries.findLast(
       (entry) => entry.type === "activity-group" && isContextCompactionActivityGroup(entry),
@@ -1459,6 +1499,8 @@ function deriveThreadFeedRunFolds(
                       workEntryIsFoldableTrailingActivity(activity.workEntry),
                   )))) &&
             entry.id !== terminalAssistantId &&
+            !retained.has(entry.id) &&
+            !steerAnswers.has(entry.id) &&
             !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
             entry.id !== visibleCompactionId &&
             (!staysOutOfFold(entry) || wakeEntryIds.has(entry.id)),
@@ -1757,7 +1799,8 @@ function activityGroupForVisibility(
   const activities = entry.activities.filter((activity) =>
     visibility === "zen"
       ? zenKeepsActivity(activity)
-      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility),
+      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
+        activity.projectedItem.item.deferredWork?.deferredTurn === true,
   );
   const group =
     activities.length === 0
@@ -1815,10 +1858,15 @@ function zenAnswerMessageIds(
       awaitingReply = isSteerMessage(entry.message);
     } else if (reply !== null) {
       replies.push({ message: reply, index });
-      lastReplyByResponse.set(reply.runId ?? `runless:${userMessages}`, reply.id);
-      if (awaitingReply) {
-        candidate = reply.id;
-        awaitingReply = false;
+      const isAsync =
+        reply.projectedItem?.item.type === "assistant_message" &&
+        reply.projectedItem.item.delivery === "async";
+      if (!isAsync) {
+        lastReplyByResponse.set(reply.runId ?? `runless:${userMessages}`, reply.id);
+        if (awaitingReply) {
+          candidate = reply.id;
+          awaitingReply = false;
+        }
       }
     }
   }
@@ -1954,6 +2002,11 @@ export function deriveThreadFeedPresentation(
   const streaming = new Set<RunId>();
   for (const [index, entry] of retainedFeed.entries()) {
     if (entry.type !== "message" || entry.message.role !== "assistant" || !entry.message.runId)
+      continue;
+    if (
+      entry.message.projectedItem?.item.type === "assistant_message" &&
+      entry.message.projectedItem.item.delivery === "async"
+    )
       continue;
     terminalByRun.set(entry.message.runId, index);
     if (entry.message.streaming) streaming.add(entry.message.runId);
@@ -2099,9 +2152,23 @@ export function deriveThreadFeedPresentation(
       continue;
     }
     if (!collapsedEntryIds.has(entry.id)) {
+      let visibleEntry: typeof entry = entry;
+      if (
+        visibleEntry.type === "activity-group" &&
+        toolCallVisibility !== "showAll" &&
+        toolCallVisibility !== "zen"
+      ) {
+        const activities = visibleEntry.activities.filter(
+          (activity) =>
+            !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
+        );
+        if (activities.length === 0) continue;
+        if (activities.length !== visibleEntry.activities.length)
+          visibleEntry = { ...visibleEntry, activities };
+      }
       appendPresentedFeedEntry(
         result,
-        entry,
+        visibleEntry,
         expandedWorkGroupIds,
         activeRunId,
         isWorking,

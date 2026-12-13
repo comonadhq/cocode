@@ -1064,7 +1064,10 @@ function ThreadDetailBody(
   useEffect(() => {
     if (jumpMessageId === null || jumpMessageLoaded || contentPresentationKind !== "ready") return;
     if (historyForJump?.loading) return;
-    if (!historyForJump?.hasMoreHistory || historyForJump.error !== null) {
+    if (
+      (!historyForJump?.hasMoreHistory && !historyForJump?.hasDeferredTurnWork) ||
+      historyForJump?.error !== null
+    ) {
       finishThreadMessageJump(selectedThreadKey);
       return;
     }
@@ -1072,6 +1075,7 @@ function ThreadDetailBody(
   }, [
     contentPresentationKind,
     historyForJump?.error,
+    historyForJump?.hasDeferredTurnWork,
     historyForJump?.hasMoreHistory,
     historyForJump?.loading,
     jumpMessageId,

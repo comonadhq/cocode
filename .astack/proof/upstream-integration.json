@@ -9938,6 +9938,54 @@
     {
       "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
       "obligation": "SYNC-FIX-49935-SIDEBAR"
+    },
+    {
+      "path": "apps/mobile/src/connection/environment-cache-store.test.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "apps/web/src/components/chat/citationProcedure.test.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "apps/web/src/components/chat/citationProcedure.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/linkedThread.test.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/linkedThread.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/orchestrationCache.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryController.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSnapshotHttp.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/client-runtime/src/turnFoldReplies.test.ts",
+      "obligation": "SYNC-FIX-48522"
+    },
+    {
+      "path": "packages/shared/src/turnFoldReplies.ts",
+      "obligation": "SYNC-FIX-48522"
     }
   ],
   "domain": {
@@ -11064,7 +11112,8 @@
         "SYNC-FIX-48483-WAKE",
         "SYNC-FIX-49935-SOCKET",
         "SYNC-FIX-49935-SIDEBAR",
-        "SYNC-FIX-49935-LANE"
+        "SYNC-FIX-49935-LANE",
+        "SYNC-FIX-48522"
       ]
     }
   },

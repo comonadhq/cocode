@@ -412,6 +412,7 @@ export interface ThreadFeedHistoryControls {
   readonly onLoadEarlier: () => void;
   /** Loads earlier history down to the entry, in one request. */
   readonly onLoadThrough: (entryId: string) => void;
+  readonly hasDeferredTurnWork: boolean;
 }
 
 export interface ThreadFeedProps {

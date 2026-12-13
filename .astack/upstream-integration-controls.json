@@ -786,7 +786,10 @@
     "apps/server/src/guest/http.test.ts",
     "apps/server/src/guest/GuestShareService.test.ts",
     "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
-    "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts"
+    "apps/web/src/components/Sidebar.shiftGuard.browser.test.ts",
+    "packages/client-runtime/src/linkedThread.test.ts",
+    "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+    "apps/web/src/components/chat/citationProcedure.test.ts"
   ],
   "links": [
     {
@@ -5960,6 +5963,21 @@
     {
       "criterion": "SYNC-FIX-49935-LANE",
       "controls": ["sync-fix-49935-lane"]
+    },
+    {
+      "criterion": "SYNC-FIX-48522",
+      "controls": [
+        "sync-fix-48522-linked",
+        "post-140-cache-encoding",
+        "sync-fix-48522-cache",
+        "sync-fix-48522-jump",
+        "sync-fix-48522-web",
+        "sync-fix-48522-citation",
+        "sync-fix-48522-fork",
+        "sync-fix-48522",
+        "sync-fix-48522-http",
+        "sync-fix-48522-mobile"
+      ]
     }
   ]
 }

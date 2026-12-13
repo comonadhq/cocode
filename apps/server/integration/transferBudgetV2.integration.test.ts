@@ -102,11 +102,14 @@ const CLIENT_BOUNDED_OPT_INS = {
   pruneOffWindowMessages: "1",
   compactItemBodies: "1",
   deferWork: "1",
+  deferTurns: "1",
 } satisfies Required<typeof EnvironmentOrchestrationThreadBoundedSnapshotQuery.Type>;
 const CLIENT_HISTORY_OPT_INS = {
+  dedupeBodies: "1",
   compactItemBodies: "1",
   compactIds: "1",
   deferWork: "1",
+  deferTurns: "1",
 } satisfies Required<
   Omit<typeof EnvironmentOrchestrationThreadHistoryQuery.Type, "cursor" | "throughEntryId" | "view">
 >;
@@ -120,6 +123,7 @@ const CLIENT_THREAD_SUBSCRIPTION = {
   requestCompletionMarker: true,
   acceptBoundedSnapshot: true,
   acceptDeferredWork: true,
+  acceptDeferredTurns: true,
   acceptCompactTurnItems: true,
   acceptCompactIds: true,
   acceptDedupedBodies: true,
@@ -541,7 +545,7 @@ it.live("[control:sync-work-history] reports V2 thread HTTP and WebSocket transf
             return yield* Effect.die("Expected the finished long turn to defer its work");
           const longTurnWorkPage = yield* readHistoryPage(
             workAnchor.item.deferredWork.cursor,
-            `view=work&throughEntryId=${encodeURIComponent(workAnchor.sourceItemId)}&compactIds=1&compactItemBodies=1`,
+            `view=work&throughEntryId=${encodeURIComponent(workAnchor.sourceItemId)}&dedupeBodies=1&compactIds=1&compactItemBodies=1`,
           );
           assert.equal(longTurnWorkPage.rows, THREAD_HISTORY_PAGE_POLICY.maxItems);
           const socketOpen = yield* open({ thread: LONG_TURN_THREAD_ID });

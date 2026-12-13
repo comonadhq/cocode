@@ -304,8 +304,14 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     threadState,
     loadWork: (anchorId: string) =>
       historyController.loadEarlier(TARGET.environmentId, THREAD_ID, undefined, anchorId),
-    loadEarlier: (throughEntryId?: string) =>
-      historyController.loadEarlier(TARGET.environmentId, THREAD_ID, throughEntryId),
+    loadEarlier: (throughEntryId?: string, runId?: RunId) =>
+      historyController.loadEarlier(
+        TARGET.environmentId,
+        THREAD_ID,
+        throughEntryId,
+        undefined,
+        runId,
+      ),
     reconcilePendingWork: historyController.reconcilePendingWork(TARGET.environmentId, THREAD_ID),
     inputs,
     observed,
@@ -1023,6 +1029,115 @@ describe("EnvironmentThreads", () => {
       }),
     );
 
+    it.effect.each(["turn", "legacy"] as const)(
+      "[control:sync-fix-48522-jump] loads a reply through a known run on a %s server",
+      (mode) =>
+        Effect.gen(function* () {
+          const runId = RunId.make("target");
+          const anchor = {
+            ...command("target-work", "completed", 0, 1),
+            runId,
+            deferredWork: {
+              deferredTurn: true as const,
+              cursor: "target-cursor",
+              itemCount: 2,
+              lastOrdinal: 2,
+            },
+          };
+          const sibling = {
+            ...command("other-work", "completed", 0, 3),
+            runId: RunId.make("other"),
+            deferredWork: {
+              deferredTurn: true as const,
+              cursor: "other-cursor",
+              itemCount: 2,
+              lastOrdinal: 4,
+            },
+          };
+          const expanded = { ...command("target-work", "completed", 0, 1), runId };
+          const mid = {
+            ...command("target-reply", "completed", 0, 2),
+            runId,
+            type: "assistant_message" as const,
+            messageId: MessageId.make("target-message"),
+            text: "Working",
+            streaming: false,
+          };
+          const message = {
+            id: mid.messageId,
+            threadId: THREAD_ID,
+            runId,
+            nodeId: null,
+            role: "assistant" as const,
+            text: mid.text,
+            attachments: [],
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+            createdBy: "agent" as const,
+            creationSource: "provider" as const,
+          };
+          const recovered = {
+            ...BASE_PROJECTION,
+            messages: [message],
+            turnItems: [expanded, mid],
+            visibleTurnItems: [expanded, mid].map(localRow),
+          };
+          const calls: Array<string | null> = [];
+          const harness = yield* makeHarness({
+            cached: {
+              ...BASE_PROJECTION,
+              turnItems: [anchor, sibling],
+              visibleTurnItems: [anchor, sibling].map(localRow),
+            },
+            cachedHistory: { historyCursor: null, hasMoreHistory: false },
+            httpSnapshot: {
+              _tag: "present",
+              snapshot: { snapshotSequence: CACHED_SNAPSHOT_SEQUENCE, projection: recovered },
+              history: { historyCursor: null, hasMoreHistory: false, latestLocalTurnOrdinal: 2 },
+            },
+            historyHttpClient: HttpClient.make((request, url) => {
+              calls.push(url.searchParams.get("cursor"));
+              expect(url.searchParams.get("view")).toBe("work");
+              expect(url.searchParams.get("dedupeBodies")).toBe("1");
+              const items =
+                mode === "turn"
+                  ? [expanded, { ...mid, text: "", textOmitted: true as const }]
+                  : [expanded];
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+                    items: items.map(localRow),
+                    nextCursor: null,
+                    hasMoreHistory: false,
+                    ...(mode === "turn" ? { deferredTurn: true, messages: [message] } : {}),
+                  }),
+                ),
+              );
+            }),
+          });
+          expect(yield* harness.loadEarlier(mid.messageId, runId)).toEqual({ _tag: "loaded" });
+          const result = yield* SubscriptionRef.get(harness.threadState);
+          const projection = Option.getOrThrow(result.data);
+          expect(result.history.loading).toBe(false);
+          expect(
+            projection.visibleTurnItems.find((row) => row.sourceItemId === mid.id)?.item,
+          ).toMatchObject({ text: mid.text });
+          expect(projection.messages.find((entry) => entry.id === mid.messageId)).toMatchObject({
+            text: mid.text,
+            createdBy: "agent",
+            creationSource: "provider",
+          });
+          expect(
+            projection.visibleTurnItems.find((row) => row.sourceItemId === anchor.id)?.item
+              .deferredWork,
+          ).toBeUndefined();
+          expect(calls).toEqual(["target-cursor"]);
+          expect(yield* Ref.get(harness.loaderCalls)).toBe(mode === "turn" ? 0 : 1);
+        }),
+    );
     it.effect("loads targeted messages without fetching unrelated deferred work", () =>
       Effect.gen(function* () {
         const anchor = {
@@ -1205,6 +1320,106 @@ describe("EnvironmentThreads", () => {
         expect(Option.getOrThrow(after.data).thread.title).toBe("Renamed");
         expect(statuses(after)).toEqual(settledStatuses);
       }),
+    );
+
+    it.effect(
+      "keeps an in-flight earlier-history load valid during reconcilePendingWork while replacement snapshots abort it",
+      () =>
+        Effect.gen(function* () {
+          const firstStarted = yield* Deferred.make<void>();
+          const releaseFirst = yield* Deferred.make<void>();
+          const secondStarted = yield* Deferred.make<void>();
+          const releaseSecond = yield* Deferred.make<void>();
+          const page1Prompt = {
+            ...command("page-1-prompt", "completed", 0, 0),
+            type: "user_message" as const,
+            messageId: MessageId.make("page-1-prompt"),
+            inputIntent: "turn_start" as const,
+            createdBy: "user" as const,
+            creationSource: "web" as const,
+            text: "Complete the review",
+            attachments: [],
+          };
+          const page2Command = command("page-2-command", "completed", 0, 0);
+          const harness = yield* makeHarness({
+            cached,
+            cachedHistory,
+            historyHttpClient: HttpClient.make((request, url) => {
+              const cursor = url.searchParams.get("cursor");
+              if (cursor === "older") {
+                return Deferred.succeed(firstStarted, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseFirst)),
+                  Effect.as(historyPage(request, [localRow(page1Prompt, 0)], "oldest")),
+                );
+              }
+              return Deferred.succeed(secondStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseSecond)),
+                Effect.as(historyPage(request, [localRow(page2Command, 0)], null)),
+              );
+            }),
+            ...serverItems({ "cached-command": command("cached-command", "completed", 0) }),
+          });
+
+          const firstLoad = yield* harness.loadEarlier().pipe(Effect.forkChild);
+          yield* Deferred.await(firstStarted);
+          expect((yield* SubscriptionRef.get(harness.threadState)).history.loading).toBe(true);
+
+          yield* harness.reconcilePendingWork;
+          const midFetch = yield* SubscriptionRef.get(harness.threadState);
+          expect(statuses(midFetch)).toEqual(settledStatuses);
+          expect(midFetch.history.loading).toBe(true);
+
+          yield* Deferred.succeed(releaseFirst, undefined);
+          expect(yield* Fiber.join(firstLoad)).toEqual({ _tag: "loaded" });
+
+          const afterFirst = yield* SubscriptionRef.get(harness.threadState);
+          expect(afterFirst.history).toMatchObject({
+            historyCursor: "oldest",
+            hasMoreHistory: true,
+            loading: false,
+            error: null,
+          });
+          expect(
+            Option.getOrThrow(afterFirst.data).visibleTurnItems.some(
+              (row) => row.sourceItemId === page1Prompt.id,
+            ),
+          ).toBe(true);
+          expect(
+            Option.getOrThrow(afterFirst.data).turnItems.find(
+              (item) => item.id === TurnItemId.make("cached-command"),
+            )?.status,
+          ).toBe("completed");
+
+          const secondLoad = yield* harness.loadEarlier().pipe(Effect.forkChild);
+          yield* Deferred.await(secondStarted);
+          expect((yield* SubscriptionRef.get(harness.threadState)).history.loading).toBe(true);
+
+          const replacement: OrchestrationV2ThreadProjection = {
+            ...BASE_PROJECTION,
+            thread: { ...BASE_PROJECTION.thread, title: "Replacement" },
+          };
+          yield* Queue.offer(harness.inputs, {
+            ...snapshot(replacement, CACHED_SNAPSHOT_SEQUENCE + 10),
+            historyCursor: "oldest",
+            hasMoreHistory: true,
+          });
+          yield* awaitThreadState(
+            harness.observed,
+            (value) => Option.getOrNull(value.data)?.thread.title === "Replacement",
+          );
+          expect((yield* SubscriptionRef.get(harness.threadState)).history.loading).toBe(false);
+
+          yield* Deferred.succeed(releaseSecond, undefined);
+          expect(yield* Fiber.join(secondLoad)).toEqual({ _tag: "noop" });
+          const afterReplace = yield* SubscriptionRef.get(harness.threadState);
+          expect(afterReplace.history).toMatchObject({
+            historyCursor: "oldest",
+            hasMoreHistory: true,
+            loading: false,
+            error: null,
+          });
+          expect(Option.getOrThrow(afterReplace.data).visibleTurnItems).toEqual([]);
+        }),
     );
   });
 

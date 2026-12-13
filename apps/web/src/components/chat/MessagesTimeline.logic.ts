@@ -1,3 +1,9 @@
+import {
+  selectRetainedTurnFoldAssistantIds,
+  selectTurnFoldSteerAnswerIds,
+  turnItemFoldReplyEntry,
+  type TurnFoldReplyEntry,
+} from "@cocode/shared/turnFoldReplies";
 import * as DateTime from "effect/DateTime";
 import { worktreeSetupAgentStarted } from "@cocode/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@cocode/client-runtime/user-message";
@@ -800,7 +806,11 @@ function deriveTerminalAssistantMessageIds(timelineEntries: ReadonlyArray<Timeli
       nullTurnResponseIndex += 1;
       continue;
     }
-    if (message.role !== "assistant") {
+    if (
+      message.role !== "assistant" ||
+      (timelineEntry.projectedItem?.item.type === "assistant_message" &&
+        timelineEntry.projectedItem.item.delivery === "async")
+    ) {
       continue;
     }
 
@@ -841,7 +851,8 @@ function retainedAssistantReplyEntryIds(
     if (
       entry.kind === "message" &&
       entry.projectedItem?.item.type === "assistant_message" &&
-      entry.projectedItem.item.phase === "final_answer"
+      (entry.projectedItem.item.phase === "final_answer" ||
+        entry.projectedItem.item.delivery === "async")
     )
       replyEntryIds.add(entry.id);
 
@@ -1242,6 +1253,34 @@ function deriveTurnFolds(input: {
       continue;
     }
     const hiddenEntryIds = new Set<string>();
+    const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const replies: TurnFoldReplyEntry[] = [];
+    for (const [index, entry] of group.entries.entries()) {
+      if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (entry.kind === "message" && entry.message.role === "assistant") {
+        const item = entry.projectedItem?.item;
+        const assistant = item?.type === "assistant_message" ? item : undefined;
+        replies.push({
+          kind: "assistant",
+          id: entry.id,
+          text: entry.message.text,
+          phase: assistant?.phase,
+          delivery: assistant?.delivery,
+        });
+      } else if (entry.kind === "work") {
+        replies.push(
+          entry.entry.questionAnswer !== undefined
+            ? { kind: "question-answer" }
+            : turnItemFoldReplyEntry(entry.entry.projectedItem?.item),
+        );
+      } else {
+        replies.push(
+          turnItemFoldReplyEntry(entry.kind === "event" ? entry.projectedItem.item : undefined),
+        );
+      }
+    }
+    const retained = selectRetainedTurnFoldAssistantIds(replies);
+    const steerAnswers = selectTurnFoldSteerAnswerIds(replies, { includeConfirmingReply: true });
     const terminalEntryIndex = group.terminalEntry
       ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
       : group.entries.length;
@@ -1261,6 +1300,8 @@ function deriveTurnFolds(input: {
         entry.id === visibleCompactionId ||
         timelineEntryIsPersistentResourceCard(entry) ||
         input.liveSubagentEntryIds.has(entry.id) ||
+        retained.has(entry.id) ||
+        steerAnswers.has(entry.id) ||
         input.retainedAssistantReplyEntryIds.has(entry.id)
       ) {
         continue;
@@ -1639,7 +1680,9 @@ function timelineRowEntries(
   } else if (visibility !== "showAll") {
     shown = entries.filter(
       (entry) =>
-        entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
+        entry.kind !== "work" ||
+        !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
+        entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
     );
   }
   return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
@@ -1795,6 +1838,12 @@ export function deriveMessagesTimelineRows(input: {
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
 
+  const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
+    input.toolCallVisibility !== undefined &&
+    input.toolCallVisibility !== "showAll" &&
+    input.toolCallVisibility !== "zen" &&
+    workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
+
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (input.isWorking && (unsettledRunId !== null || runlessWorkActive)) {
     let tailAttemptId: string | null | undefined;
@@ -1802,6 +1851,7 @@ export function deriveMessagesTimelineRows(input: {
       const entry = timelineEntries[index]!;
       if (
         entry.kind !== "work" ||
+        isHiddenDeferredTurnAnchor(entry.entry) ||
         entry.entry.tone === "error" ||
         entry.entry.sourceActivityKind === "runtime.error" ||
         entry.entry.itemType === "system_notice" ||
@@ -2039,6 +2089,10 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "work" && isHiddenDeferredTurnAnchor(timelineEntry.entry)) {
+      continue;
+    }
+
     const supersededFold = supersededFoldsByAnchorEntryId.get(timelineEntry.id);
     if (supersededFold) {
       nextRows.push({
@@ -2135,6 +2189,7 @@ export function deriveMessagesTimelineRows(input: {
           !nextEntry ||
           nextEntry.kind !== "work" ||
           standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
+          isHiddenDeferredTurnAnchor(nextEntry.entry) ||
           nextEntry.entry.sourceActivityKind === "context-compaction" ||
           (nextEntry.entry.itemType === "error" &&
             nextEntry.entry.toolLifecycleStatus === "failed") ||
