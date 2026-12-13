@@ -28,10 +28,25 @@ export function resolvePendingHandoff(
   projection: Pick<ThreadStructure, "runs" | "visibleTurnItems"> | null | undefined,
   selection: ModelSelection | null | undefined,
   providers: ReadonlyArray<ServerProvider>,
+  freshSession = false,
 ): HandoffEndpoints | null {
   // A thread with an empty timeline has nothing to hand off. Any loaded row
   // counts: paging can leave a window of only tool rows.
-  if (!projection?.visibleTurnItems.length) return null;
+  if (freshSession || !projection?.visibleTurnItems.length) return null;
+  const latest = projection.runs.findLast((run) => run.status !== "rolled_back");
+  if (
+    latest?.freshContext === true &&
+    latest.startedAt === null &&
+    (latest.status === "preparing" || latest.status === "queued" || latest.status === "starting") &&
+    !projection.visibleTurnItems.some(
+      ({ item }) =>
+        item.type === "user_message" &&
+        item.runId === latest.id &&
+        item.scheduledTaskId !== undefined,
+    )
+  ) {
+    return null;
+  }
   // The handoff row is committed before the provider starts. Use its destination
   // during startup so the footer does not duplicate the committed handoff.
   const from = projection.runs.findLast(

@@ -1,5 +1,6 @@
 import {
   ProviderInstanceId,
+  ScheduledTaskId,
   RunId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -10,6 +11,8 @@ import {
   resolvePendingHandoff,
   type HandoffTimelineRun,
 } from "./handoff.ts";
+
+import { v2Now, v2MessageRow } from "./state/orchestrationV2TestFixtures.ts";
 
 const from = ProviderInstanceId.make("codex_personal");
 const to = ProviderInstanceId.make("claudeAgent");
@@ -48,6 +51,59 @@ describe("pending context handoff", () => {
     ).toBe("second");
     expect(resolvePendingHandoff(projection, { instanceId: from, model: "source" }, [])).toBeNull();
     expect(resolvePendingHandoff(projection, { instanceId: from, model: "other" }, [])).toBeNull();
+  });
+
+  it("[control:sync-fix-51434] suppresses handoff from clear until the fresh run starts", () => {
+    const selection = { instanceId: to, model: "first" };
+    const [source] = projection.runs;
+    if (!source) throw new Error("Expected a completed source run");
+    const previous = { instanceId: from, model: "source" };
+    expect(resolvePendingHandoff(projection, selection, [], true)).toBeNull();
+    const fresh = {
+      ...source,
+      ...run("fresh", 2, to, "first"),
+      contextHandoffId: null,
+      startedAt: null,
+      freshContext: true,
+    };
+    const withRun = (status: typeof source.status) => ({
+      ...projection,
+      runs: [source, { ...fresh, status }],
+    });
+    for (const status of ["preparing", "queued", "starting"] as const) {
+      expect(resolvePendingHandoff(withRun(status), selection, [])).toBeNull();
+    }
+    for (const status of ["cancelled", "rolled_back"] as const) {
+      expect(resolvePendingHandoff(withRun(status), selection, [])?.from).toEqual([previous]);
+    }
+    const row = v2MessageRow("scheduled", 2);
+    if (row.item.type !== "user_message") throw new Error("Expected a user message");
+    expect(
+      resolvePendingHandoff(
+        {
+          ...withRun("starting"),
+          visibleTurnItems: [
+            ...projection.visibleTurnItems,
+            {
+              ...row,
+              item: { ...row.item, runId: fresh.id, scheduledTaskId: ScheduledTaskId.make("task") },
+            },
+          ],
+        },
+        selection,
+        [],
+      )?.from,
+    ).toEqual([previous]);
+    expect(
+      resolvePendingHandoff(
+        {
+          ...projection,
+          runs: [source, { ...fresh, status: "running", startedAt: v2Now }],
+        },
+        previous,
+        [],
+      )?.from,
+    ).toEqual([selection]);
   });
 });
 

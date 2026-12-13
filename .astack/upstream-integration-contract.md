@@ -1663,3 +1663,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52325] Send settlements from offline tabs once when another tab is live.
 
 [criterion:SYNC-FIX-50776] Keep structured results in their own turn.
+
+[criterion:SYNC-FIX-51434] Hide handoff when a fresh session has no conversation to transfer.
