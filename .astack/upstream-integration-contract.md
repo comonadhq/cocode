@@ -911,3 +911,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52609] Show Claude workflow activity between snapshots.
 
 [criterion:SYNC-FIX-53529] Keep the provider error on failed Claude web searches.
+
+[criterion:SYNC-FIX-49968] Fetch missing history from a renamed Git remote.

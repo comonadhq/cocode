@@ -1549,7 +1549,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const fork = path.join(root, "fork.git");
         yield* sh(root, ["init", "--quiet", "--bare", fork]);
         yield* sh(laptop, ["remote", "add", "fork", fork]);
-        yield* sh(laptop, ["push", "--quiet", "fork", "fix/login"]);
+        yield* sh(laptop, ["push", "--quiet", "-u", "fork", "fix/login"]);
         yield* sh(laptop, ["fetch", "--quiet", "fork"]);
 
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h6", outDir });
@@ -1704,6 +1704,42 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         });
         assert.deepEqual(yield* status(worktree), [" D only.ts"]);
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, "only.ts")));
+      }),
+    ),
+  );
+
+  it.effect("[control:sync-fix-49968] fetches omitted history from a renamed remote", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* sh(laptop, ["remote", "rename", "origin", "gitlab"]);
+        yield* sh(box, ["remote", "rename", "origin", "gitlab"]);
+        yield* sh(laptop, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(path.join(laptop, "pushed.ts"), "export const p = 1;\n");
+        yield* sh(laptop, ["add", "."]);
+        yield* sh(laptop, ["commit", "--quiet", "-m", "pushed"]);
+        yield* sh(laptop, ["push", "--quiet", "-u", "gitlab", "fix/login"]);
+        const published = yield* sh(laptop, ["rev-parse", "HEAD"]);
+
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "gitlab", outDir });
+        const header =
+          (yield* fileSystem.readFileString(packed.bundlePath, "latin1")).split("\n\n")[0] ?? "";
+        assert.isTrue(header.split("\n").some((line) => line.startsWith(`-${published}`)));
+
+        const applied = yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: path.join(root, "box-worktree"),
+          handoffId: "gitlab",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+        assert.equal(applied.branch, "fix/login");
+        assert.isTrue(yield* fileSystem.exists(path.join(root, "box-worktree", "pushed.ts")));
       }),
     ),
   );

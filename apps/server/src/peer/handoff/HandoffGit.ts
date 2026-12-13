@@ -980,19 +980,21 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    const baseRemote = yield* readFirstRemote(topLevel, [
+      "origin",
+      yield* readConfiguredRemote(topLevel, branch),
+    ]);
     const snapshotRef = handoffRef(input.handoffId, "snapshot");
     yield* git(topLevel, [...NO_HOOKS_ARGS, "update-ref", snapshotRef, snapshot], {
       env: packNoHooksEnv,
     });
     const bundlePath = path.join(input.outDir, `${input.handoffId}.bundle`);
-    // Only what `origin` lacks: that is the one remote the peer fetches the rest from.
     yield* git(topLevel, [
       "bundle",
       "create",
       bundlePath,
       snapshotRef,
-      "--not",
-      "--remotes=origin",
+      ...(baseRemote === null ? [] : ["--not", `--remotes=${baseRemote.name}`]),
     ]).pipe(
       Effect.ensuring(
         git(topLevel, [...NO_HOOKS_ARGS, "update-ref", "-d", snapshotRef], {
@@ -1025,30 +1027,31 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const readBaseRemoteUrl = Effect.fn("HandoffGit.readBaseRemoteUrl")(function* (
+  const readConfiguredRemote = Effect.fn("HandoffGit.readConfiguredRemote")(function* (
     repoRoot: string,
     branch: string | null,
   ) {
-    if (branch !== null) {
-      const configuredRemote = yield* git(
-        repoRoot,
-        ["config", "--get", `branch.${branch}.remote`],
-        { allowNonZeroExit: true },
-      );
-      const remoteName = configuredRemote.exitCode === 0 ? configuredRemote.stdout.trim() : "";
-      if (remoteName !== "") {
-        const remoteUrl = yield* git(repoRoot, ["remote", "get-url", remoteName], {
-          allowNonZeroExit: true,
-        });
-        if (remoteUrl.exitCode === 0 && remoteUrl.stdout.trim() !== "") {
-          return remoteUrl.stdout.trim();
-        }
-      }
-    }
-    const origin = yield* git(repoRoot, ["remote", "get-url", "origin"], {
+    if (branch === null) return null;
+    const configured = yield* git(repoRoot, ["config", "--get", `branch.${branch}.remote`], {
       allowNonZeroExit: true,
     });
-    return origin.exitCode === 0 && origin.stdout.trim() !== "" ? origin.stdout.trim() : null;
+    const name = configured.exitCode === 0 ? configured.stdout.trim() : "";
+    return name === "" ? null : name;
+  });
+
+  const readFirstRemote = Effect.fn("HandoffGit.readFirstRemote")(function* (
+    repoRoot: string,
+    names: ReadonlyArray<string | null>,
+  ) {
+    for (const name of names) {
+      if (name === null) continue;
+      const remote = yield* git(repoRoot, ["remote", "get-url", "--", name], {
+        allowNonZeroExit: true,
+      });
+      const url = remote.stdout.trim();
+      if (remote.exitCode === 0 && url !== "") return { name, url };
+    }
+    return null;
   });
 
   const resolveDestinationSubmoduleMode = Effect.fn("HandoffGit.resolveDestinationSubmoduleMode")(
@@ -1440,12 +1443,24 @@ const make = Effect.gen(function* () {
       );
       // The bundle builds on commits the remote has; fetch them if missing.
       if (!(yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]))) {
-        yield* git(
-          repoRoot,
-          [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", "origin"],
-          { allowNonZeroExit: true, env: noHooksEnv },
-        );
-        if (!(yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]))) {
+        const remotes = (yield* out(repoRoot, ["remote"]))
+          .split(/\r?\n/)
+          .filter((name) => name !== "");
+        const preferred = [yield* readConfiguredRemote(repoRoot, input.branch), "origin"];
+        const candidates = [
+          ...new Set([...preferred.filter((name) => name !== null), ...remotes]),
+        ].filter((name) => remotes.includes(name));
+        let verified = false;
+        for (const name of candidates) {
+          yield* git(
+            repoRoot,
+            [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", "--", name],
+            { allowNonZeroExit: true, env: noHooksEnv },
+          );
+          verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
+          if (verified) break;
+        }
+        if (!verified) {
           return yield* new HandoffMissingBaseError();
         }
       }
@@ -1501,7 +1516,11 @@ const make = Effect.gen(function* () {
         const trustedHeadGitlinks = fenced
           ? yield* listTreeGitlinks(repoRoot, "HEAD")
           : new Map<string, string>();
-        const baseRemoteUrl = yield* readBaseRemoteUrl(repoRoot, input.branch);
+        const submoduleRemote = yield* readFirstRemote(repoRoot, [
+          yield* readConfiguredRemote(repoRoot, input.branch),
+          "origin",
+        ]);
+        const baseRemoteUrl = submoduleRemote?.url ?? null;
         const skippedUncommittedChanges: Array<string> = [];
 
         for (const [subPath, snapshotSha] of snapshotGitlinks) {
