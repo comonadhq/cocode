@@ -43,6 +43,17 @@ describe("rankComposerModelMentions", () => {
     expect(rank("gpt").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
   });
 
+  it("[control:sync-fix-50286-mentions] matches accents by meaning, not encoding, and keeps marks inside words", () => {
+    const accented = [
+      { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "pi", providerDisplayName: "Pi" },
+      { id: "xyz", name: "X\u0308yz", driverKind: "pi", providerDisplayName: "Pi" },
+    ];
+    const rankAccented = (query: string) =>
+      rankComposerModelMentions(accented, query, (model) => model).map((model) => model.id);
+    expect(rankAccented("cafe\u0301")).toEqual(["cafe"]);
+    expect(rankAccented("yz")).toEqual([]);
+  });
+
   it("splits words a mention joins with :, / or -", () => {
     expect(rank("opencode:traex")).toEqual(["opencode:traex-gpt"]);
     expect(rank("opencode/gpt")).toEqual(["opencode:traex-gpt"]);

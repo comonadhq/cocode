@@ -5294,6 +5294,22 @@
     {
       "path": "apps/web/src/worktreeRepositoryChoiceStore.ts",
       "obligation": "SYNC-BLOCKED-STORES"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts",
+      "obligation": "SYNC-FIX-50286"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.ts",
+      "obligation": "SYNC-FIX-50286"
+    },
+    {
+      "path": "packages/client-runtime/src/modelSearch.test.ts",
+      "obligation": "SYNC-FIX-50286"
+    },
+    {
+      "path": "packages/client-runtime/src/modelSearch.ts",
+      "obligation": "SYNC-FIX-50286"
     }
   ],
   "domain": {
@@ -5589,7 +5605,8 @@
         "SYNC-REFILL-LIMIT",
         "SYNC-QUEUE-HOST",
         "SYNC-FIX-50276",
-        "SYNC-FIX-49963"
+        "SYNC-FIX-49963",
+        "SYNC-FIX-50286"
       ]
     }
   },

@@ -321,7 +321,9 @@
     "packages/client-runtime/src/state/threadDetail.test.ts",
     "apps/web/src/components/chat/composerCommandKey.test.ts",
     "apps/web/src/components/ChatMarkdown.browser.test.tsx",
-    "apps/web/src/closedViewStore.test.ts"
+    "apps/web/src/closedViewStore.test.ts",
+    "packages/client-runtime/src/modelSearch.test.ts",
+    "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts"
   ],
   "links": [
     {
@@ -1775,6 +1777,10 @@
     {
       "criterion": "SYNC-FIX-49963",
       "controls": ["sync-fix-49963"]
+    },
+    {
+      "criterion": "SYNC-FIX-50286",
+      "controls": ["sync-fix-50286-mentions", "sync-fix-50286", "sync-fix-50286-ios"]
     }
   ]
 }

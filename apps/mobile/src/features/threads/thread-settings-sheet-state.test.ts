@@ -11,7 +11,11 @@ import {
   rememberModelOptions,
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
-import { canCommitPendingModel, pendingModelAfterPress } from "./thread-settings-sheet-state";
+import {
+  modelMatchesCatalogQuery,
+  canCommitPendingModel,
+  pendingModelAfterPress,
+} from "./thread-settings-sheet-state";
 
 function modelOption(
   model: string,
@@ -69,6 +73,14 @@ afterEach(() => {
 });
 
 describe("thread settings sheet state", () => {
+  it("[control:sync-fix-50286-ios] finds an accented model with a decomposed keyboard query", () => {
+    const model = { ...modelOption("cafe-pro"), label: "Café Pro" };
+    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe\u0301 Pro" })).toBe(
+      true,
+    );
+    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe Pro" })).toBe(false);
+  });
+
   it("previews remembered options before Save when switching models", () => {
     const remembered = [
       { id: "effort", value: "high" },
