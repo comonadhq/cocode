@@ -1841,3 +1841,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53385] Apply current worktree permissions to repository hooks.
 
 [criterion:SYNC-FIX-51233] Describe additions and deletions for screen readers.
+
+[criterion:SYNC-FIX-51331] Cancel pending diff jumps on manual input.

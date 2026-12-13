@@ -29,12 +29,15 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 type ResultAtom<A> = Atom.Atom<AsyncResult.AsyncResult<A, Error>>;
 
+type FileReveal = ReturnType<typeof import("./diffs/useCodeViewFileReveal").useCodeViewFileReveal>;
 const state = vi.hoisted(() => {
+  const reveal: { current: FileReveal | null } = { current: null };
   const project: { workspaceRoot: string; repositoryIdentity: { rootPath: string } | null } = {
     workspaceRoot: "/project",
     repositoryIdentity: null,
   };
   return {
+    reveal,
     thread: null as ReturnType<typeof makeThreadFixture> | null,
     threadRef: null as ScopedThreadRef | null,
     previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
@@ -49,6 +52,18 @@ const state = vi.hoisted(() => {
     commits: null as unknown as ResultAtom<ReviewBranchCommitsResult>,
     checkpoints: [] as unknown[],
     checkpointDiff: null as Partial<OrchestrationGetTurnDiffResult> | null,
+  };
+});
+
+vi.mock(import("./diffs/useCodeViewFileReveal"), async (load) => {
+  const original = await load();
+  return {
+    ...original,
+    useCodeViewFileReveal: () => {
+      const reveal = original.useCodeViewFileReveal();
+      state.reveal.current = reveal;
+      return reveal;
+    },
   };
 });
 
@@ -154,6 +169,7 @@ function setup(failedBaseRef: string | null) {
     useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
   };
   reset();
+  state.reveal.current = null;
   state.diffFilesCollapsed = false;
   state.project = { workspaceRoot: "/project", repositoryIdentity: null };
   state.toolCallItem = null;
@@ -286,6 +302,44 @@ it("[control:selected-diff-path] opens the literal nested POSIX filename", async
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
   ).toMatchObject({ activeSurfaceId: "file:back\\slash.txt" });
+});
+
+it("[control:sync-fix-51331] cancels the pending jump on manual input", async () => {
+  using context = setup("origin/orphan");
+  const path = "current.ts";
+  const metadata = preview();
+  const source = {
+    ...requirePresent(metadata.sources[0]),
+    files: [{ path, previousPath: null, additions: 1, deletions: 0 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  const surface = requirePresent(screen.container.querySelector(".diff-render-surface"));
+  const reveal = requirePresent(state.reveal.current);
+  const scrollTo = vi.fn();
+  const instance = {};
+  let collapsed = true;
+  reveal.attach({ getInstance: () => instance, getItem: () => ({ collapsed }), scrollTo });
+  for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    collapsed = true;
+    reveal.request("offscreen");
+    await act(() => surface.dispatchEvent(new Event(event, { bubbles: true })));
+    collapsed = false;
+    reveal.flush();
+  }
+  reveal.request("visible");
+  expect(scrollTo.mock.calls).toEqual([[{ type: "item", id: "visible", align: "start" }]]);
 });
 
 it.each([false, true])(
