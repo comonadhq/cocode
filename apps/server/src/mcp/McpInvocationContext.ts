@@ -79,6 +79,8 @@ export const LINK_EXPIRES_AT_HEADER = "cocode-link-expires-at";
  */
 export const SENDER_THREAD_HEADER = "cocode-sender-thread";
 
+export const LINK_LABEL_HEADER = "cocode-link-label";
+
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;

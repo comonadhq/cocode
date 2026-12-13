@@ -6874,6 +6874,14 @@
     {
       "path": "apps/server/src/peer/PeerLinkRequests.test.ts",
       "obligation": "SYNC-FIX-50635"
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinks.test.ts",
+      "obligation": "SYNC-FIX-49988"
+    },
+    {
+      "path": "apps/server/src/peer/PeerMcpClient.test.ts",
+      "obligation": "SYNC-FIX-49988"
     }
   ],
   "domain": {
@@ -7532,7 +7540,8 @@
         "SYNC-FIX-50618",
         "SYNC-FIX-50635",
         "SYNC-FIX-50798",
-        "SYNC-FIX-52180"
+        "SYNC-FIX-52180",
+        "SYNC-FIX-49988"
       ]
     }
   },

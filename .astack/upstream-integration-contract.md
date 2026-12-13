@@ -1225,3 +1225,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50798] Read the last answer from peers that support waits for a specific run.
 
 [criterion:SYNC-FIX-52180] Cancel only the queued follow-up beyond the recent runs page.
+
+[criterion:SYNC-FIX-49988] Show the current name of the linked caller after a rename.
