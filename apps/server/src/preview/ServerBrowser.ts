@@ -3799,6 +3799,7 @@ const make = Effect.gen(function* () {
       });
       return screencastParams;
     };
+    let lastFrame: Uint8Array | null = null;
     const viewer: ViewerState = {
       id: NodeCrypto.randomUUID(),
       canOperate: input.canOperate,
@@ -3807,8 +3808,20 @@ const make = Effect.gen(function* () {
       selectPress: null,
       selectMenu: null,
       push: (next) => {
-        // Dropped frames must still release Chromium.
-        if (Queue.offerUnsafe(output, next)) return;
+        if (
+          next._tag === "frame" &&
+          next.data.byteLength > 0 &&
+          lastFrame !== null &&
+          Buffer.compare(lastFrame, next.data) === 0
+        ) {
+          runFork(next.ack);
+          return;
+        }
+        if (Queue.offerUnsafe(output, next)) {
+          if (next._tag === "frame" && next.data.byteLength > 0) lastFrame = next.data;
+          if (next._tag === "viewport") lastFrame = null;
+          return;
+        }
         if (next._tag === "frame") runFork(next.ack);
         // State a stalled viewer cannot miss compacts its backlog. It runs
         // synchronously so an older compaction can never land after a newer one.
@@ -3825,6 +3838,7 @@ const make = Effect.gen(function* () {
         ) {
           const dropped = runSyncExit(Queue.clear(output));
           if (dropped._tag === "Failure") return;
+          lastFrame = null;
           const items = [...dropped.value, next];
           // Without its latest size and control the viewer cannot map input at all.
           const state = (["control", "viewport"] as const).flatMap(
@@ -3949,6 +3963,7 @@ const make = Effect.gen(function* () {
           if (!tab.viewers.has(viewer) || (w === maxWidth && h === maxHeight)) return;
           maxWidth = w;
           maxHeight = h;
+          lastFrame = null;
           const before = liveFrames;
           await startScreencast(screencastScale);
           if (tab.viewers.has(viewer) && before === liveFrames && maxWidth === w && maxHeight === h)

@@ -5909,6 +5909,10 @@
     {
       "criterion": "SYNC-FIX-53062-DESCRIPTOR",
       "controls": ["sync-fix-53062-descriptor"]
+    },
+    {
+      "criterion": "SYNC-FIX-48490",
+      "controls": ["sync-fix-48490-write", "sync-fix-48490"]
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { TerminalWriteInput } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createTerminalInputWriter } from "./terminalInputWriter";
 
@@ -200,5 +200,30 @@ describe("createTerminalInputWriter", () => {
       { plainWrite: "abort" },
       undefined,
     ]);
+  });
+  it("[control:sync-fix-48490-write] reports an interrupted split write once a chunk was dispatched", async () => {
+    const write = createTerminalInputWriter();
+    const { sent, send } = heldSend();
+    const interrupted = vi.fn();
+    const recover = vi.fn(async () => true);
+
+    void write("first", send);
+    const unstarted = write("p".repeat(70_000), async () => "not-dispatched", recover, interrupted);
+    requirePresent(sent[0]).settle(true);
+    await unstarted;
+    expect(interrupted).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+
+    let chunkIndex = 0;
+    const partial = write(
+      "q".repeat(70_000),
+      async () => (chunkIndex++ === 0 ? true : "not-dispatched"),
+      recover,
+      interrupted,
+    );
+    await partial;
+    expect(interrupted).toHaveBeenCalledTimes(1);
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(recover).toHaveBeenCalledWith(false);
   });
 });

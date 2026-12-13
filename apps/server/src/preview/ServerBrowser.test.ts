@@ -3930,3 +3930,51 @@ it.effect("[control:sync-fix-51570-stream] clears a dialog after the desktop ans
     }),
   ).pipe(Effect.provide(layer)),
 );
+
+it.effect("[control:sync-fix-48490] sends changed frames and acknowledges duplicates", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, false));
+      const session = requirePresent(requirePresent(contexts[0]).sessions.at(-1));
+      yield* Stream.fromQueue(viewer.output).pipe(
+        Stream.filter((item) => item._tag === "frame"),
+        Stream.runHead,
+      );
+      yield* Queue.clear(viewer.output);
+      session.send.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+
+      const frameA = Buffer.from("frame-A").toString("base64");
+      const frameB = Buffer.from("frame-B").toString("base64");
+      session.emit("Page.screencastFrame", { data: frameA, sessionId: 1, metadata: {} });
+      session.emit("Page.screencastFrame", { data: frameA, sessionId: 2, metadata: {} });
+      session.emit("Page.screencastFrame", { data: frameB, sessionId: 3, metadata: {} });
+
+      session.emit("Page.screencastFrame", { data: frameA, sessionId: 4, metadata: {} });
+      const delivered = (yield* Queue.takeAll(viewer.output)).filter(
+        (item) => item._tag === "frame",
+      );
+      expect(delivered.map((item) => item.data.toString())).toEqual([
+        "frame-A",
+        "frame-B",
+        "frame-A",
+      ]);
+      for (const item of delivered) yield* Effect.forkScoped(item.ack);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(100));
+      const acknowledgements = session.send.mock.calls
+        .filter(([method]) => method === "Page.screencastFrameAck")
+        .map(([, payload]) => payload);
+      expect(acknowledgements).toHaveLength(4);
+      expect(acknowledgements).toEqual(
+        expect.arrayContaining([
+          { sessionId: 1 },
+          { sessionId: 2 },
+          { sessionId: 3 },
+          { sessionId: 4 },
+        ]),
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
