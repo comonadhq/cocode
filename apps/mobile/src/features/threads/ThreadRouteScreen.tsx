@@ -23,6 +23,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Atom } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+import { SYNCING_SHOW_DELAY_MS } from "@cocode/client-runtime/state/shell";
 import * as Option from "effect/Option";
 import {
   AuthOrchestrationOperateScope,
@@ -98,7 +101,7 @@ import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@cocode/client-runtime/state/thread-relationships";
 import { resolveLatestMergeBackRun } from "@cocode/client-runtime/state/thread-workflows";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@cocode/client-runtime/state/threads";
 import { useProjects } from "../../state/entities";
 import {
@@ -147,6 +150,7 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 const EMPTY_THREAD_KEYBOARD_COMMANDS: ReadonlyArray<never> = [];
 const AGENTS_THREAD_KEYBOARD_COMMANDS = ["agents"] as const;
 const InspectorHeaderShownContext = createContext(false);
+const NO_ENVIRONMENT_ATOM = Atom.make(false);
 const RECONNECT_ERROR_DELAY_MS = 5_000;
 
 function ThreadRouteFallbackLayout(props: { readonly children: ReactNode }) {
@@ -1097,19 +1101,32 @@ function ThreadRouteContent(
     environmentLabel,
     retryError: retryConnectionError,
   });
-  const threadStatusLabel = useDelayedStatus(
-    selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
-    selectedThread === null || creationState !== null
-      ? null
-      : retryConnectionError !== null
-        ? connectionLabel
-        : (threadSyncStatusLabel({
-            status: selectedThreadDetailState.status,
-            presentation: contentPresentation.kind,
-            connectionState: routeConnectionState,
-            detailError,
-          }) ?? connectionLabel),
+  const environmentUnconfirmed = useAtomValue(
+    environmentId === null ? NO_ENVIRONMENT_ATOM : unconfirmedEnvironmentAtom(environmentId),
   );
+  const showStatus = selectedThread !== null && creationState === null;
+  const threadSyncLabel =
+    showStatus && connectionLabel === null
+      ? threadSyncStatusLabel({
+          status:
+            environmentUnconfirmed && selectedThreadDetailState.status === "live"
+              ? "synchronizing"
+              : selectedThreadDetailState.status,
+          presentation: contentPresentation.kind,
+          connectionState: routeConnectionState,
+          detailError,
+        })
+      : null;
+  const statusKey =
+    selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
+  const delayedConnectionLabel = useDelayedStatus(statusKey, showStatus ? connectionLabel : null);
+  const delayedSyncLabel = useDelayedStatus(statusKey, threadSyncLabel, SYNCING_SHOW_DELAY_MS);
+  const threadStatusLabel = delayedConnectionLabel ?? delayedSyncLabel;
+  const syncingMessages =
+    delayedConnectionLabel === null &&
+    delayedSyncLabel !== null &&
+    contentPresentation.kind === "ready" &&
+    detailError === null;
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? "Thread"}
@@ -1151,6 +1168,7 @@ function ThreadRouteContent(
             <ThreadHeader
               title={selectedThread.title}
               subtitle={threadStatusLabel ?? headerSubtitle}
+              subtitleAccent={syncingMessages}
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
               inspectorMode={inspectorMode}
@@ -1166,6 +1184,7 @@ function ThreadRouteContent(
         selectedThreadDetailRef={selectedThreadDetailRef}
         onOpenAgentsInspector={props.inspectorPresentation ? undefined : handleOpenAgentsInspector}
         contentPresentation={contentPresentation}
+        syncing={syncingMessages}
         screenTone={connectionTone(
           routeConnectionState,
           routeEnvironmentRuntime?.connectionAwaitingApproval === true,

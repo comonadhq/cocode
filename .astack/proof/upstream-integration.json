@@ -6886,6 +6886,30 @@
     {
       "path": "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.test.tsx",
       "obligation": "SYNC-FIX-50687"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.types.ts",
+      "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "apps/mobile/src/features/home/WorkspaceConnectionTitle.tsx",
+      "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "apps/mobile/src/features/home/workspace-connection-status.ts",
+      "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "apps/mobile/src/native/StackHeader.tsx",
+      "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "packages/client-runtime/src/state/steadyShells.test.ts",
+      "obligation": "SYNC-FIX-51161"
+    },
+    {
+      "path": "packages/client-runtime/src/state/steadyShells.ts",
+      "obligation": "SYNC-FIX-51161"
     }
   ],
   "domain": {
@@ -7547,7 +7571,8 @@
         "SYNC-FIX-52180",
         "SYNC-FIX-49988",
         "SYNC-FIX-50687",
-        "SYNC-FIX-50694"
+        "SYNC-FIX-50694",
+        "SYNC-FIX-51161"
       ]
     }
   },

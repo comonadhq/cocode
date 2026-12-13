@@ -4,6 +4,7 @@ import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
+import { workspaceConnectionStatusPresentation } from "./workspace-connection-status";
 import { deriveHomeEmptyState, homeEmptyContentContainerStyle } from "./home-empty-state";
 
 function connectingEnvironment(
@@ -43,6 +44,36 @@ function workspaceState(overrides: Partial<WorkspaceState> = {}): WorkspaceState
 
 const RETAINED_FAILURE = "Environment did not respond before the connection timeout.";
 const reconnecting = connectingEnvironment("reconnecting", RETAINED_FAILURE);
+
+it("[control:sync-fix-51161] shows pending cache refresh without hiding offline and reconnect states", () => {
+  expect(workspaceConnectionStatusPresentation(workspaceState())).toBeNull();
+  expect(workspaceConnectionStatusPresentation(workspaceState(), true)).toEqual({
+    label: "Syncing threads...",
+    showsProgress: false,
+    syncing: true,
+  });
+  expect(
+    workspaceConnectionStatusPresentation(workspaceState({ networkStatus: "offline" }), true),
+  ).toEqual({
+    label: "You are offline",
+    showsProgress: false,
+    syncing: false,
+  });
+  expect(
+    workspaceConnectionStatusPresentation(
+      workspaceState({
+        hasReadyEnvironment: false,
+        hasConnectingEnvironment: true,
+        connectingEnvironments: [reconnecting],
+      }),
+      true,
+    ),
+  ).toEqual({
+    label: "Reconnecting to corex",
+    showsProgress: true,
+    syncing: false,
+  });
+});
 
 describe("home empty state", () => {
   it.each([

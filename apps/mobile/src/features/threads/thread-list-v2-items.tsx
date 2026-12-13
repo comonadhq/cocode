@@ -17,7 +17,7 @@ import { ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { threadEnvironment } from "../../state/threads";
+import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -192,6 +192,7 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> =
     iconTintClassName: "accent-warning-foreground",
   },
 };
+const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
 const DONE_STATUS_LABEL: StatusLabel = {
   label: "Done",
   icon: "checkmark.circle",
@@ -1021,9 +1022,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const status = resolveThreadListV2RowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && props.wokeAt !== null;
+  const syncing = useAtomValue(staleThreadRowEnvironmentIdsAtom, (ids) =>
+    ids.has(thread.environmentId),
+  );
   const statusEntry = threadRowStatusLabel(status, {
     goalActive: thread.goal?.status === "active",
-    unread: isUnread,
+    unread: isUnread && !syncing,
   });
   const statusLabel = statusEntry;
   const recede = shouldRecedeThreadRow({ status, selected });
@@ -1031,6 +1035,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
   );
+  const syncDimmed = syncing && status === "ready" && !pendingSync && !props.hasQueuedMessages;
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const timeLabel = pendingSync
     ? "Waiting to sync"
@@ -1639,6 +1644,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     />
   );
 
+  const visibleCard = recede ? (
+    <View style={{ opacity: 0.55 }}>{cardContent}</View>
+  ) : syncDimmed ? (
+    <View style={SYNC_DIMMED_STYLE}>{cardContent}</View>
+  ) : (
+    cardContent
+  );
   const fadedCardContent = props.outline ? (
     <View>
       {props.outline.heading ? (
@@ -1655,7 +1667,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         </Text>
       ) : null}
       <View className="ml-1 border-l border-border-subtle pl-3">
-        {recede ? <View style={{ opacity: 0.55 }}>{cardContent}</View> : cardContent}
+        {visibleCard}
         {snoozedRow && props.snoozeWakeLabelText ? (
           <Text className={cn("text-xs", rowItemContent.tone.text)}>
             {props.snoozeWakeLabelText}
@@ -1663,10 +1675,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ) : null}
       </View>
     </View>
-  ) : recede ? (
-    <View style={{ opacity: 0.55 }}>{cardContent}</View>
   ) : (
-    cardContent
+    visibleCard
   );
 
   const handleRowAccessibilityAction = ({ nativeEvent }: AccessibilityActionEvent) => {
@@ -1760,6 +1770,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         style={rowAppearance.style}
       >
         <View
+          style={syncDimmed ? SYNC_DIMMED_STYLE : undefined}
           pointerEvents={selectionMode ? "none" : "auto"}
           className={cn(
             "min-h-11 flex-row items-center gap-2",

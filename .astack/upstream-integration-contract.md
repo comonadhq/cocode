@@ -1231,3 +1231,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50687] Find transcription models by their displayed language names.
 
 [criterion:SYNC-FIX-50694] Retry failed transcription model requests.
+
+[criterion:SYNC-FIX-51161] Show cached threads while connections confirm their state.

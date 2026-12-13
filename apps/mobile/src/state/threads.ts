@@ -85,6 +85,9 @@ const steadyShells = createSteadyShellAtoms({
   onScreenAtom: Atom.make((get) => get(threadListOnScreen.flag) && !get(liveThreadRowView.flag)),
 });
 export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
+export const staleThreadRowEnvironmentIdsAtom = steadyShells.staleRowEnvironmentIdsAtom;
+export const syncingThreadsEnvironmentIdsAtom = steadyShells.syncingEnvironmentIdsAtom;
+export const unconfirmedEnvironmentAtom = steadyShells.unconfirmedAtom;
 
 /** Shows every environment's latest rows now, for an action that plans from the list. */
 export function showLatestThreadRows() {
