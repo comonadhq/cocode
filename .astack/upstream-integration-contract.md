@@ -603,3 +603,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-AWARENESS-CLIENT] Use the configured relay client for agent activity.
 
 [criterion:SYNC-ICON-CLIENT] Use the configured HTTP client for MCP icons.
+
+[criterion:SYNC-MCP-OAUTH-CLIENT] Use the configured HTTP client for MCP sign-in.

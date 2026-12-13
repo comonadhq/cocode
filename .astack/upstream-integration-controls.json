@@ -339,7 +339,9 @@
     "packages/shared/src/markdownChunks.test.ts",
     "packages/provider-core/src/server/IdAllocator.test.ts",
     "apps/server/src/cloud/CloudLink.test.ts",
-    "apps/server/src/mcp/McpServerIcons.test.ts"
+    "apps/server/src/mcp/McpServerIcons.test.ts",
+    "apps/server/src/mcp/McpClientOAuth.test.ts",
+    "apps/server/src/mcp/McpGateway.test.ts"
   ],
   "links": [
     {
@@ -2007,6 +2009,10 @@
     {
       "criterion": "SYNC-ICON-CLIENT",
       "controls": ["sync-icon-client"]
+    },
+    {
+      "criterion": "SYNC-MCP-OAUTH-CLIENT",
+      "controls": ["sync-mcp-oauth-client", "sync-mcp-gateway"]
     }
   ]
 }

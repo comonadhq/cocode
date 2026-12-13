@@ -5466,6 +5466,14 @@
     {
       "path": "apps/server/src/mcp/McpServerIcons.ts",
       "obligation": "SYNC-ICON-CLIENT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpClientOAuth.test.ts",
+      "obligation": "SYNC-MCP-OAUTH-CLIENT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpClientOAuth.ts",
+      "obligation": "SYNC-MCP-OAUTH-CLIENT"
     }
   ],
   "domain": {
@@ -5813,7 +5821,8 @@
         "SYNC-FIX-52984",
         "SYNC-CLOUD-CLIENT",
         "SYNC-AWARENESS-CLIENT",
-        "SYNC-ICON-CLIENT"
+        "SYNC-ICON-CLIENT",
+        "SYNC-MCP-OAUTH-CLIENT"
       ]
     }
   },

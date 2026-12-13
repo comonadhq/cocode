@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId, type ResolvedMcpServer } from "@cocode/contracts";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -155,10 +156,35 @@ const approve = (authorizationUrl: string) => {
   return callback;
 };
 
-const layer = McpClientOAuth.layer.pipe(
+const oauthLayer = McpClientOAuth.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const layer = oauthLayer.pipe(Layer.provide(FetchHttpClient.layer));
+
+it.effect("[control:sync-mcp-oauth-client] registers a server through the configured client", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const registrations: string[] = [];
+    const http = HttpClient.mapRequest(yield* HttpClient.HttpClient, (request) => {
+      if (request.method === "POST") registrations.push(request.url);
+      return request;
+    });
+    const oauth = yield* McpClientOAuth.McpClientOAuth.pipe(
+      Effect.provide(oauthLayer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)))),
+    );
+    const started = yield* oauth.start({
+      name: "logs",
+      transport: { type: "http", url: mock.url, headers: [] },
+    });
+    assert.strictEqual(
+      new URL(started.authorizationUrl).searchParams.get("client_id"),
+      "registered",
+    );
+    assert.deepStrictEqual(registrations, [mock.base + "/register"]);
+  }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
 );
 
 it.effect("signs a server in, hands sessions its token and refreshes it before it expires", () =>
@@ -495,7 +521,9 @@ it.effect("migrates pre-PR account-scoped OAuth grants on read when the cloud li
         }),
       ),
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-legacy-" })),
-      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Layer.provideMerge(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
+      ),
     );
     yield* Effect.gen(function* () {
       const store = yield* ServerSecretStore.ServerSecretStore;
