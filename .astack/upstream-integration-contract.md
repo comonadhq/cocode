@@ -1979,3 +1979,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51951] Refresh device sessions when a Simlock lease ends.
 
 [criterion:SYNC-FIX-51958] Release pending focus holds when a frame detaches.
+
+[criterion:SYNC-FIX-52024] Stop a failed emulator launch after its serial registers.

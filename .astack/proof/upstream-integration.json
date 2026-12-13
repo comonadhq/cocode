@@ -9106,6 +9106,10 @@
     {
       "path": "apps/server/src/device/SimlockDeviceHost.ts",
       "obligation": "SYNC-FIX-51951"
+    },
+    {
+      "path": "apps/server/src/device/DeviceHubOperations.ts",
+      "obligation": "SYNC-FIX-52024"
     }
   ],
   "domain": {
@@ -10141,7 +10145,8 @@
         "SYNC-FIX-50907",
         "SYNC-FIX-51807",
         "SYNC-FIX-51951",
-        "SYNC-FIX-51958"
+        "SYNC-FIX-51958",
+        "SYNC-FIX-52024"
       ]
     }
   },

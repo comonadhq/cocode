@@ -237,7 +237,9 @@ it.effect.each([
 
 const fixture = Effect.fn("fixture")(function* (
   onBoot: Effect.Effect<void> = Effect.void,
-  bootError?: string | { error?: string; errors?: Array<{ message: string; error?: string }> },
+  bootError?:
+    | string
+    | { error?: string; serial?: string; errors?: Array<{ message: string; error?: string }> },
   failListAfterShutdown = false,
   runtimeFailure?:
     | NodeRuntimeUnavailableError
@@ -998,6 +1000,26 @@ it.effect.each([
       expect(roundTrip.message.isWellFormed()).toBe(true);
       expect((yield* service.state).bootingDevices).toEqual([]);
     }),
+);
+
+it.effect("[control:sync-fix-52024] stops the emulator its failed boot left running", () =>
+  Effect.gen(function* () {
+    const { service, requests } = yield* fixture(Effect.void, {
+      error: "Failed while waiting for Pixel_API_35 to come online",
+      serial: "emulator-5554",
+      errors: [{ message: "[android-utils] Failed to run `avdmanager list avd`:" }],
+    });
+    yield* service.configure({ enabled: true });
+    const error = yield* service
+      .open({
+        threadId: ThreadId.make("boot-left-running"),
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      })
+      .pipe(Effect.flip);
+    expect(error._tag).toBe("DeviceBootError");
+    expect(requests.some((url) => url.endsWith("/shutdown"))).toBe(true);
+  }),
 );
 
 it.effect.each(["shutdown", "close"] as const)(
@@ -2329,3 +2351,35 @@ describe("locating a device id across hosts", () => {
     ),
   );
 });
+
+it.effect(
+  "[control:sync-fix-52024-registration] stops a failed boot only after the serial registers",
+  () =>
+    Effect.gen(function* () {
+      const { service, requests, connection } = yield* fixture(Effect.void, {
+        error: "Failed while waiting for Pixel_API_35 to come online",
+        serial: "emulator-5554",
+      });
+      yield* service.configure({ enabled: true });
+      connection.adbDevices = { code: 0, stdout: "List of devices attached\n", stderr: "" };
+      const boot = yield* service
+        .open({
+          threadId: ThreadId.make("boot-registering"),
+          deviceId: "Pixel_API_35",
+          platform: "android",
+        })
+        .pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("1500 millis");
+      const stops = () => requests.filter((url) => url.endsWith("/shutdown"));
+      expect(stops()).toEqual([]);
+      connection.adbDevices = {
+        code: 0,
+        stdout: "List of devices attached\nemulator-5554\toffline\n",
+        stderr: "",
+      };
+      yield* TestClock.adjust("1500 millis");
+      const error = yield* Fiber.join(boot);
+      expect(error._tag).toBe("DeviceBootError");
+      expect(stops()).toEqual(["http://device.test/api/devices/shutdown"]);
+    }),
+);
