@@ -22,6 +22,8 @@ import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApi from "effect/http-api/HttpApi";
+import * as Tracer from "effect/Tracer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerConfig from "../config.ts";
@@ -695,4 +697,32 @@ it.live(
         expect(yield* environmentAuth.listConnectDevices()).toEqual([]);
       }),
     ),
+);
+
+it.effect("[control:sync-fix-52157] records the session endpoint on the request span", () =>
+  Effect.gen(function* () {
+    const spans: Tracer.Span[] = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    const route = yield* HttpRouter.toHttpEffect(layerRoutes);
+    const response = yield* route.pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(new Request("http://127.0.0.1/api/auth/session")),
+      ),
+      Effect.provide(yield* makeRequestContext),
+      Effect.withTracer(tracer),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      spans
+        .find((span) => span.name === "environment.auth.session")
+        ?.attributes.get("environment.endpoint"),
+    ).toBe("session");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

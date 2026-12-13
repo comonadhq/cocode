@@ -657,7 +657,8 @@
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/components/pullRequest/PullRequestListFilters.browser.test.tsx",
     "apps/web/src/assets/projectFaviconCache.browser.test.ts",
-    "apps/server/src/mcpApps/McpAppModelContext.test.ts"
+    "apps/server/src/mcpApps/McpAppModelContext.test.ts",
+    "apps/server/src/auth/http.test.ts"
   ],
   "links": [
     {
@@ -4871,6 +4872,17 @@
     {
       "criterion": "SYNC-FIX-51898",
       "controls": ["sync-fix-51898", "sync-fix-51898-routine"]
+    },
+    {
+      "criterion": "SYNC-FIX-52157",
+      "controls": [
+        "auth-connect-pending-exchange",
+        "auth-connect-approve-scope",
+        "int-dpop-exchange",
+        "s2-auth-policy-approve-403",
+        "s2-auth-self-revoke-and-current",
+        "sync-fix-52157"
+      ]
     }
   ]
 }

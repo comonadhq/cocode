@@ -8578,6 +8578,10 @@
     {
       "path": "apps/server/src/mcpApps/McpAppModelContext.ts",
       "obligation": "SYNC-FIX-51830"
+    },
+    {
+      "path": "apps/server/src/pullRequest/http.ts",
+      "obligation": "SYNC-FIX-52157"
     }
   ],
   "domain": {
@@ -9503,7 +9507,8 @@
         "SYNC-FIX-51034",
         "SYNC-FIX-51769",
         "SYNC-FIX-51830",
-        "SYNC-FIX-51898"
+        "SYNC-FIX-51898",
+        "SYNC-FIX-52157"
       ]
     }
   },

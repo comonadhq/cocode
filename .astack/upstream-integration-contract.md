@@ -1759,3 +1759,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51830] Read MCP app notes on SQLite 3.51.
 
 [criterion:SYNC-FIX-51898] Sample idle VCS polls and restore the interval on changes.
+
+[criterion:SYNC-FIX-52157] Name the endpoint in environment request traces.
