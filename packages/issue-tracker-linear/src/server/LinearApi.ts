@@ -301,6 +301,7 @@ export const make = Effect.gen(function* () {
   const listIssues: LinearApi["Service"]["listIssues"] = (input) =>
     call("listIssues", (linear) =>
       linear.CoCodeIssues({
+        labelCount: 50,
         first: input.first,
         after: input.after ?? null,
         filter: input.filter,
@@ -314,7 +315,9 @@ export const make = Effect.gen(function* () {
     );
 
   const getIssue: LinearApi["Service"]["getIssue"] = (identifier, comments) =>
-    call("getIssue", (linear) => linear.CoCodeIssue({ id: identifier, comments })).pipe(
+    call("getIssue", (linear) =>
+      linear.CoCodeIssue({ id: identifier, comments, labelCount: 250 }),
+    ).pipe(
       Effect.map((data) => data.issue),
       // Linear answers an unknown identifier with an error and no data, not with null.
       Effect.catchIf(

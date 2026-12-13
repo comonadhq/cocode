@@ -119,6 +119,15 @@ export const LinearComment = Schema.Struct({
 })
 export interface LinearComment extends Schema.Struct.Type<typeof LinearComment.fields> {}
 
+/** `fragment LinearPageInfo on PageInfo` */
+export const LinearPageInfo = Schema.Struct({
+  /** Indicates if there are more results when paginating forward. */
+  hasNextPage: Schema.Boolean,
+  /** Cursor representing the last result in the paginated results. */
+  endCursor: Schema.NullOr(Schema.String)
+})
+export interface LinearPageInfo extends Schema.Struct.Type<typeof LinearPageInfo.fields> {}
+
 /** A team is the primary organizational unit in Linear. Issues belong to teams, and each team has its own workflow states, cycles, labels, and settings. Teams can be public (visible to all workspace members), private (visible only to team members), or restricted (visible only within an enclosing private-team boundary). Teams can also have sub-teams that inherit settings from their parent. */
 export const LinearIssueTeamTeam = Schema.Struct({
   /** The team's unique key, used as a prefix in issue identifiers (e.g., 'ENG' in 'ENG-123') and in URLs. */
@@ -127,6 +136,7 @@ export const LinearIssueTeamTeam = Schema.Struct({
 export interface LinearIssueTeamTeam extends Schema.Struct.Type<typeof LinearIssueTeamTeam.fields> {}
 
 export const LinearIssueLabelsIssueLabelConnection = Schema.Struct({
+  pageInfo: LinearPageInfo,
   nodes: Schema.Array(LinearLabel)
 })
 export interface LinearIssueLabelsIssueLabelConnection extends Schema.Struct.Type<typeof LinearIssueLabelsIssueLabelConnection.fields> {}
@@ -172,15 +182,6 @@ export const LinearIssue = Schema.Struct({
   labels: LinearIssueLabelsIssueLabelConnection
 })
 export interface LinearIssue extends Schema.Struct.Type<typeof LinearIssue.fields> {}
-
-/** `fragment LinearPageInfo on PageInfo` */
-export const LinearPageInfo = Schema.Struct({
-  /** Indicates if there are more results when paginating forward. */
-  hasNextPage: Schema.Boolean,
-  /** Cursor representing the last result in the paginated results. */
-  endCursor: Schema.NullOr(Schema.String)
-})
-export interface LinearPageInfo extends Schema.Struct.Type<typeof LinearPageInfo.fields> {}
 
 /** A workspace (referred to as Organization in the API). Workspaces are the root-level container for all teams, users, projects, issues, and settings. Every user belongs to at least one workspace, and all data is scoped within a workspace boundary. */
 export const Organization = Schema.Struct({
@@ -242,16 +243,17 @@ export interface IssueConnection extends Schema.Struct.Type<typeof IssueConnecti
 export const CoCodeIssues = GraphQL.query("CoCodeIssues", {
   document: {
     variables: [
+      { name: "labelCount", body: "Int!" },
       { name: "first", body: "Int!" },
       { name: "after", body: "String" },
       { name: "filter", body: "IssueFilter!" },
       { name: "orderBy", body: "PaginationOrderBy!" }
     ],
     selections: [
-      { name: "issues", body: ["(first:$", "first", " after:$", "after", " filter:$", "filter", " orderBy:$", "orderBy", "){nodes{...LinearIssue}pageInfo{...LinearPageInfo}}"] }
+      { name: "issues", body: ["(first:$", "first", " after:$", "after", " filter:$", "filter", " orderBy:$", "orderBy", "){nodes{...", "LinearIssue", "}pageInfo{...LinearPageInfo}}"] }
     ],
     fragments: [
-      { name: "LinearIssue", body: ["on Issue{id identifier number title url createdAt updatedAt completedAt canceledAt state{...LinearWorkflowState}team{key}creator{...LinearUser}botActor{...LinearBot}assignee{...LinearUser}labels{nodes{...LinearLabel}}}"] },
+      { name: "LinearIssue", body: ["on Issue{id identifier number title url createdAt updatedAt completedAt canceledAt state{...LinearWorkflowState}team{key}creator{...LinearUser}botActor{...LinearBot}assignee{...LinearUser}labels(first:$", "labelCount", "){pageInfo{...LinearPageInfo}nodes{...LinearLabel}}}"] },
       { name: "LinearPageInfo", body: ["on PageInfo{hasNextPage endCursor}"] },
       { name: "LinearWorkflowState", body: ["on WorkflowState{id name type position}"] },
       { name: "LinearUser", body: ["on User{id name displayName email avatarUrl}"] },
@@ -260,6 +262,7 @@ export const CoCodeIssues = GraphQL.query("CoCodeIssues", {
     ]
   },
   variables: {
+    labelCount: Shared.Int,
     first: Shared.Int,
     after: Schema.optional(Schema.NullOr(Schema.String)),
     filter: Shared.IssueFilter,
@@ -400,13 +403,14 @@ export const CoCodeIssue = GraphQL.query("CoCodeIssue", {
   document: {
     variables: [
       { name: "id", body: "String!" },
-      { name: "comments", body: "Int!" }
+      { name: "comments", body: "Int!" },
+      { name: "labelCount", body: "Int!" }
     ],
     selections: [
-      { name: "issue", body: ["(id:$", "id", "){...LinearIssue description team{states(first:100){nodes{...LinearWorkflowState}}}comments(first:$", "comments", " orderBy:createdAt){nodes{...LinearComment}pageInfo{...LinearPageInfo}}reactions{...LinearReaction}attachments(first:50){nodes{url title sourceType metadata}}history(first:100 orderBy:createdAt){nodes{id createdAt actor{...LinearUser}botActor{...LinearBot}fromState{...LinearWorkflowState}toState{...LinearWorkflowState}fromAssignee{...LinearUser}toAssignee{...LinearUser}addedLabels{...LinearLabel}removedLabels{...LinearLabel}fromTitle toTitle}}}"] }
+      { name: "issue", body: ["(id:$", "id", "){...", "LinearIssue", " description team{states(first:100){nodes{...LinearWorkflowState}}}comments(first:$", "comments", " orderBy:createdAt){nodes{...LinearComment}pageInfo{...LinearPageInfo}}reactions{...LinearReaction}attachments(first:50){nodes{url title sourceType metadata}}history(first:100 orderBy:createdAt){nodes{id createdAt actor{...LinearUser}botActor{...LinearBot}fromState{...LinearWorkflowState}toState{...LinearWorkflowState}fromAssignee{...LinearUser}toAssignee{...LinearUser}addedLabels{...LinearLabel}removedLabels{...LinearLabel}fromTitle toTitle}}}"] }
     ],
     fragments: [
-      { name: "LinearIssue", body: ["on Issue{id identifier number title url createdAt updatedAt completedAt canceledAt state{...LinearWorkflowState}team{key}creator{...LinearUser}botActor{...LinearBot}assignee{...LinearUser}labels{nodes{...LinearLabel}}}"] },
+      { name: "LinearIssue", body: ["on Issue{id identifier number title url createdAt updatedAt completedAt canceledAt state{...LinearWorkflowState}team{key}creator{...LinearUser}botActor{...LinearBot}assignee{...LinearUser}labels(first:$", "labelCount", "){pageInfo{...LinearPageInfo}nodes{...LinearLabel}}}"] },
       { name: "LinearWorkflowState", body: ["on WorkflowState{id name type position}"] },
       { name: "LinearComment", body: ["on Comment{id body createdAt url user{...LinearUser}botActor{...LinearBot}reactions{...LinearReaction}}"] },
       { name: "LinearPageInfo", body: ["on PageInfo{hasNextPage endCursor}"] },
@@ -418,7 +422,8 @@ export const CoCodeIssue = GraphQL.query("CoCodeIssue", {
   },
   variables: {
     id: Schema.String,
-    comments: Shared.Int
+    comments: Shared.Int,
+    labelCount: Shared.Int
   },
   result: Schema.Struct({
     /** One specific issue, looked up by its unique identifier. */

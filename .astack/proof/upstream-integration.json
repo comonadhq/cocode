@@ -5566,6 +5566,26 @@
     {
       "path": "apps/server/src/cli/update.ts",
       "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/LinearApi.ts",
+      "obligation": "SYNC-FIX-51269"
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
+      "obligation": "SYNC-FIX-51269"
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/LinearIssueTracker.ts",
+      "obligation": "SYNC-FIX-51269"
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/generated/LinearApi.graphql",
+      "obligation": "SYNC-FIX-51269"
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/generated/LinearApi.graphql.ts",
+      "obligation": "SYNC-FIX-51269"
     }
   ],
   "domain": {
@@ -5917,7 +5937,8 @@
         "SYNC-MCP-OAUTH-CLIENT",
         "SYNC-HANDOFF-CLIENT",
         "SYNC-GENERATOR-CLIENT",
-        "SYNC-CLI-CLIENT"
+        "SYNC-CLI-CLIENT",
+        "SYNC-FIX-51269"
       ]
     }
   },

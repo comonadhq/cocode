@@ -611,3 +611,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-GENERATOR-CLIENT] Use the configured HTTP client for text generation.
 
 [criterion:SYNC-CLI-CLIENT] Provide the HTTP client at CLI startup.
+
+[criterion:SYNC-FIX-51269] Preserve labels beyond the first page when editing an issue.

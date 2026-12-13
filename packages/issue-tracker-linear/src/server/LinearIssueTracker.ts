@@ -547,7 +547,13 @@ export const make: Effect.Effect<
     }),
 
     update: Effect.fn("LinearIssueTracker.update")(function* (input) {
-      const { identifier } = yield* requireTeamIssue("update", input);
+      const { identifier, labels } = yield* requireTeamIssue("update", input);
+      if (input.labels !== undefined && labels.pageInfo.hasNextPage) {
+        return yield* failed(
+          "update",
+          "Linear did not return all labels. Edit this issue’s labels in Linear.",
+        );
+      }
       const scope =
         input.labels !== undefined || input.assignees !== undefined
           ? yield* requireTeam("update", input.scope)

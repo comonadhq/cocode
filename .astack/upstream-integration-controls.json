@@ -348,7 +348,8 @@
     "apps/server/src/cli/policy.test.ts",
     "apps/server/src/cli/uninstall.test.ts",
     "apps/server/src/cli/up.connect.test.ts",
-    "apps/server/src/cli/connect.test.ts"
+    "apps/server/src/cli/connect.test.ts",
+    "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts"
   ],
   "links": [
     {
@@ -2042,6 +2043,10 @@
         "nightly-cli-home",
         "policy-cli-connect-link"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51269",
+      "controls": ["sync-fix-51269"]
     }
   ]
 }
