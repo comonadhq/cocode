@@ -139,32 +139,33 @@ export function DevicePanel(props: {
       if (!panel.surfaces.some((surface) => surface.id === props.surface.id)) pickerClosed = true;
     });
     let session: DeviceSession | undefined;
-    try {
-      const result = await open({
-        environmentId,
-        input: {
-          threadId,
-          hostId: device.hostId,
-          deviceId: device.id,
-          platform: device.platform,
-        },
+    await open({
+      environmentId,
+      input: {
+        threadId,
+        hostId: device.hostId,
+        deviceId: device.id,
+        platform: device.platform,
+      },
+    })
+      .then((result) => {
+        if (result._tag === "Failure")
+          return settleOperation(formatEnvironmentQueryError(result.cause));
+        session = result.value;
+        if (!pickerClosed) {
+          useRightPanelStore.getState().openDevice(props.threadRef, {
+            hostId: session.hostId,
+            deviceId: session.deviceId,
+            platform: device.platform,
+            name: device.name,
+          });
+        }
+        settleOperation(null);
+      })
+      .finally(() => {
+        unsubscribe();
+        finish(session);
       });
-      if (result._tag === "Failure")
-        return settleOperation(formatEnvironmentQueryError(result.cause));
-      session = result.value;
-      if (!pickerClosed) {
-        useRightPanelStore.getState().openDevice(props.threadRef, {
-          hostId: session.hostId,
-          deviceId: session.deviceId,
-          platform: device.platform,
-          name: device.name,
-        });
-      }
-      settleOperation(null);
-    } finally {
-      unsubscribe();
-      finish(session);
-    }
   };
 
   const stopDevices = async (devices: readonly DeviceSummary[]) => {
