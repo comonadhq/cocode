@@ -7502,6 +7502,14 @@
     {
       "path": "packages/contracts/src/issue.ts",
       "obligation": "SYNC-FIX-50581"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx",
+      "obligation": "SYNC-FIX-49919"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadExecution.ts",
+      "obligation": "SYNC-FIX-49919"
     }
   ],
   "domain": {
@@ -8275,7 +8283,8 @@
         "SYNC-FIX-50567",
         "SYNC-FIX-52595",
         "SYNC-FIX-52600",
-        "SYNC-FIX-50581"
+        "SYNC-FIX-50581",
+        "SYNC-FIX-49919"
       ]
     }
   },

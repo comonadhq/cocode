@@ -31,6 +31,7 @@ import {
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
+  isPullRequestWatchTask,
 } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
@@ -750,6 +751,37 @@ export interface PendingBackgroundWorkPresentation {
 function joinWithAnd(parts: ReadonlyArray<string>): string {
   if (parts.length <= 1) return parts.join("");
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+export function compactBackgroundWorkLabels<Label>(
+  items: ReadonlyArray<{
+    readonly taskId: string;
+    readonly kind: BackgroundWorkKind;
+    readonly label: Label;
+  }>,
+) {
+  if (items.length < 2) return items;
+
+  const watches = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== "monitor" || !isPullRequestWatchTask(item)) continue;
+    const reference = /#\d+$/u.exec(item.taskId)?.[0];
+    if (reference !== undefined) watches.set(item.taskId, reference);
+  }
+  if (watches.size < 2) return items;
+
+  const numbers = [...watches.values()];
+  const references =
+    new Set(numbers).size === numbers.length
+      ? numbers
+      : [...watches.keys()].map((taskId) => taskId.slice(taskId.indexOf(":") + 1));
+  const list = joinWithAnd(references);
+  const label = `Watching pull requests ${list}`;
+  const first = watches.keys().next().value;
+  return items.flatMap<{ readonly taskId: string; readonly label: Label | string }>((item) => {
+    if (item.taskId === first) return [{ taskId: item.taskId, label }];
+    return watches.has(item.taskId) ? [] : [item];
+  });
 }
 
 export const BACKGROUND_WORK_STOP_RETRY_AFTER_MS = 10_000;

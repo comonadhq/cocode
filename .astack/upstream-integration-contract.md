@@ -1455,3 +1455,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52600] Put the caret after a pull request handoff.
 
 [criterion:SYNC-FIX-50581] Search tracker assignees by email.
+
+[criterion:SYNC-FIX-49919] Group pull request watches in activity labels.

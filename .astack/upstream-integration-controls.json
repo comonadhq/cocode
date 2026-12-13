@@ -562,7 +562,8 @@
     "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
     "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
     "packages/client-runtime/src/state/issues.test.ts",
-    "apps/web/src/components/issue/IssuesPage.browser.test.tsx"
+    "apps/web/src/components/issue/IssuesPage.browser.test.tsx",
+    "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx"
   ],
   "links": [
     {
@@ -4075,6 +4076,10 @@
         "b02-issue-draft-singleflight",
         "sync-fix-50581"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49919",
+      "controls": ["sync-fix-49919"]
     }
   ]
 }
