@@ -7314,6 +7314,10 @@
     {
       "path": "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
       "obligation": "SYNC-FIX-53533"
+    },
+    {
+      "path": "apps/web/src/lib/workspaceFocus.browser.test.ts",
+      "obligation": "SYNC-FIX-53781"
     }
   ],
   "domain": {
@@ -8061,7 +8065,8 @@
         "SYNC-FIX-52795",
         "SYNC-FIX-53107",
         "SYNC-FIX-53405",
-        "SYNC-FIX-53533"
+        "SYNC-FIX-53533",
+        "SYNC-FIX-53781"
       ]
     }
   },

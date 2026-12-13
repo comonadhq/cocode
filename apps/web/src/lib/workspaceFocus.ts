@@ -280,7 +280,10 @@ export function createWorkspaceFocusController(doc: Document) {
   const recover = (event: FocusEvent) => {
     const lost = event.target;
     if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
-    const areaName = workspaceArea(lost)?.dataset.workspaceArea;
+    const area = workspaceArea(lost);
+    const areaName = area?.dataset.workspaceArea;
+    const pane = lost.closest("[data-side-chat-pane]");
+    const inSameChat = (element: Element) => element.closest("[data-side-chat-pane]") === pane;
     const recoveryArea = areaName === "conversation" ? "composer" : areaName;
     const label = lost.getAttribute("aria-label");
     requestAnimationFrame(() => {
@@ -294,14 +297,27 @@ export function createWorkspaceFocusController(doc: Document) {
         return;
       const remounted = Array.from(doc.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
         (element) =>
+          inSameChat(element) &&
           element.tagName === lost.tagName &&
           ((lost.id && element.id === lost.id) ||
             (label && element.getAttribute("aria-label") === label)) &&
           isWorkspaceElementVisible(element) &&
           !element.matches(":disabled"),
       );
-      if (remounted) remounted.focus({ preventScroll: true });
-      else if (!recoveryArea || !focus(recoveryArea)) focus("content");
+      if (remounted) {
+        remounted.focus({ preventScroll: true });
+        return;
+      }
+      const localArea = Array.from((pane ?? doc).querySelectorAll<HTMLElement>(AREA_SELECTOR)).find(
+        (element) =>
+          element.dataset.workspaceArea === recoveryArea &&
+          inSameChat(element) &&
+          isWorkspaceElementVisible(element),
+      );
+      const target =
+        localArea ??
+        (area && pane?.contains(area) && isWorkspaceElementVisible(area) ? area : undefined);
+      if (target ? !focusArea(target) : !recoveryArea || !focus(recoveryArea)) focus("content");
     });
   };
   doc.addEventListener("focusout", recover);

@@ -547,7 +547,8 @@
     "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx",
     "apps/web/src/components/settings/StorageSettings.browser.test.tsx",
     "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
-    "apps/mobile/src/state/use-composer-attachment-actions.test.ts"
+    "apps/mobile/src/state/use-composer-attachment-actions.test.ts",
+    "apps/web/src/lib/workspaceFocus.browser.test.ts"
   ],
   "links": [
     {
@@ -3945,6 +3946,10 @@
     {
       "criterion": "SYNC-FIX-53533",
       "controls": ["sync-fix-53533", "sync-fix-53533-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-53781",
+      "controls": ["sync-fix-53781"]
     }
   ]
 }
