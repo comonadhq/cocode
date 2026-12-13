@@ -837,3 +837,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51340] Keep an open review comment on its original quote after a refresh.
 
 [criterion:SYNC-FIX-51484] Move queued review comments and their composer labels with the quoted lines.
+
+[criterion:SYNC-FIX-52406] Use the current recording when inline audio replays a replaced workspace file.

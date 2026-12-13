@@ -1,3 +1,6 @@
+import { WorkspaceMutationIdContext } from "../chat/ChatMarkdownMedia";
+import { InlineAudioPreview } from "./InlineAudioPreview";
+import recording from "~/assets/notification-input.mp3?url";
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@cocode/contracts";
@@ -594,6 +597,50 @@ describe("source file scroll", () => {
       expect(copied).toContain(`line ${expectedIncludedLine} markdown content`);
     },
   );
+});
+
+it("[control:sync-fix-52406] keeps inline audio across URL renewals and reloads replaced recordings at the same URL", async () => {
+  using _settings = setup();
+  const preview = (mutation: string) => (
+    <WorkspaceMutationIdContext value={mutation}>
+      <InlineAudioPreview
+        name="sound.mp3"
+        environmentId={environmentId}
+        resource={{
+          _tag: "media-file",
+          threadId: threadRef.threadId,
+          path: "/repo/sound.mp3",
+        }}
+      />
+    </WorkspaceMutationIdContext>
+  );
+  const grants = new Map<string | null | undefined, typeof state.assetUrl>();
+  state.assetUrlForRevision = (revision) => {
+    const grant = grants.get(revision) ?? state.assetUrl;
+    grants.set(revision, grant);
+    return grant;
+  };
+  const mint = (id: number, fileRevision: string) => {
+    state.assetUrl = {
+      _tag: "Success",
+      url: `${recording}?mint=${id}`,
+      expiresAt: 0,
+      fileRevision,
+    };
+  };
+  mint(1, "original");
+  await using screen = await render(preview("first"));
+  await expect.element(screen.getByRole("button", { name: "Play sound.mp3" })).toBeEnabled();
+  const original = requirePresent(screen.container.querySelector("audio"));
+  mint(2, "original");
+  await screen.rerender(preview("second"));
+  expect(screen.container.querySelector("audio")).toBe(original);
+  expect(new URL(original.src).searchParams.get("mint")).toBe("1");
+  mint(1, "replacement");
+  await screen.rerender(preview("third"));
+  const reloaded = requirePresent(screen.container.querySelector("audio"));
+  expect(reloaded).not.toBe(original);
+  expect(new URL(reloaded.src).searchParams.get("file-revision")).toBe("replacement");
 });
 
 describe("rendered Markdown task saves", () => {

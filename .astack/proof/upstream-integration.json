@@ -6206,6 +6206,18 @@
     {
       "path": "packages/shared/src/diffExcerpt.ts",
       "obligation": "SYNC-FIX-51484"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx",
+      "obligation": "SYNC-FIX-52406"
+    },
+    {
+      "path": "apps/mobile/src/state/assets.ts",
+      "obligation": "SYNC-FIX-52406"
+    },
+    {
+      "path": "apps/web/src/components/files/InlineAudioPreview.tsx",
+      "obligation": "SYNC-FIX-52406"
     }
   ],
   "domain": {
@@ -6670,7 +6682,8 @@
         "SYNC-FIX-53046",
         "SYNC-FIX-52924",
         "SYNC-FIX-51340",
-        "SYNC-FIX-51484"
+        "SYNC-FIX-51484",
+        "SYNC-FIX-52406"
       ]
     }
   },

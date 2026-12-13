@@ -48,6 +48,7 @@ const audio = vi.hoisted(() => ({
     seekTo: vi.fn(async () => {}),
   },
   refresh: vi.fn<() => Promise<string | null>>(),
+  revision: vi.fn<() => string | undefined>(),
   setAudioMode: vi.fn(async (_mode: unknown) => {}),
   setActive: vi.fn(async (_active: boolean) => {}),
   setSessionOwner: vi.fn((_owned: boolean) => {}),
@@ -178,6 +179,10 @@ vi.mock("./videoAudioSession", () => ({
 }));
 vi.mock("../state/assets", () => ({
   useRefreshAssetUrl: () => audio.refresh,
+  useRefreshAssetUrlSuccess: () => async () => {
+    const url = await audio.refresh();
+    return url === null ? null : { url, fileRevision: audio.revision() };
+  },
   useAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
   assetEnvironment: {},
 }));
@@ -454,6 +459,7 @@ describe("ThreadInlineFilePreview playback", () => {
     root = undefined;
     vi.clearAllMocks();
     audio.refresh.mockReset();
+    audio.revision.mockReset();
     audio.setAudioMode.mockReset();
     audio.setActive.mockReset();
     audio.video.status = "readyToPlay";
@@ -1325,6 +1331,55 @@ describe("ThreadInlineFilePreview playback", () => {
     },
   );
 
+  it.each(["original", "replacement"])(
+    "[control:sync-fix-52406-mobile] replays the %s workspace recording",
+    async (revision) => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const container = document.createElement("div");
+      const playerRoot = createRoot(container);
+      root = playerRoot;
+      const initial = "https://example.com/sound.mp3?mint=1";
+      const renewed = "https://example.com/sound.mp3?mint=2";
+      audio.refresh.mockResolvedValueOnce(initial).mockResolvedValueOnce(renewed);
+      audio.revision.mockReturnValueOnce("original").mockReturnValueOnce(revision);
+      const preview = () =>
+        createElement(ThreadInlineFilePreview, {
+          source: {
+            kind: "document",
+            name: "sound.mp3",
+            environmentId: EnvironmentId.make("environment-1"),
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-1"),
+              path: "/repo/sound.mp3",
+            },
+          },
+          onOpen() {},
+        });
+      await act(async () => playerRoot.render(preview()));
+      const play = () =>
+        act(async () =>
+          requirePresent(
+            container.querySelector<HTMLButtonElement>('button[aria-label="Play audio"]'),
+          ).click(),
+        );
+      await play();
+      expect(audio.player.replace).toHaveBeenCalledExactlyOnceWith({ uri: initial });
+      audio.player.replace.mockClear();
+      audio.status = { ...audio.status, isLoaded: true, didJustFinish: true, currentTime: 10 };
+      await act(async () => playerRoot.render(preview()));
+      await play();
+      if (revision === "replacement") {
+        expect(audio.player.replace).toHaveBeenCalledExactlyOnceWith({ uri: renewed });
+        expect(audio.player.seekTo).not.toHaveBeenCalled();
+      } else {
+        expect(audio.player.replace).not.toHaveBeenCalled();
+        expect(audio.player.seekTo).toHaveBeenCalledExactlyOnceWith(0);
+      }
+      expect(audio.played).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each([false, true])(
     "cancels a second tap while buffering with isLoaded=%s",
     async (isLoaded) => {
@@ -1376,6 +1431,7 @@ describe("ThreadInlineFilePreview playback", () => {
         root!.render(createElement(ThreadInlineFilePreview, { ...preview.props })),
       );
       expect(button.getAttribute("aria-label")).toBe("Play audio");
+      audio.refresh.mockResolvedValue("https://example.com/sound.mp3");
       await act(async () => button.click());
       expect(audio.player.seekTo).toHaveBeenCalledWith(0);
       expect(audio.player.play).toHaveBeenCalledTimes(isLoaded ? 3 : 2);

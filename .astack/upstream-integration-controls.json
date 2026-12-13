@@ -419,7 +419,8 @@
     "packages/client-runtime/src/state/pullRequests.test.ts",
     "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx",
     "apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx",
-    "apps/mobile/src/features/review/nativeReviewDiffAdapter.test.ts"
+    "apps/mobile/src/features/review/nativeReviewDiffAdapter.test.ts",
+    "apps/mobile/src/lib/filePreview.test.ts"
   ],
   "links": [
     {
@@ -2595,6 +2596,10 @@
     {
       "criterion": "SYNC-FIX-51484",
       "controls": ["sync-fix-51484", "sync-fix-51484-web", "sync-fix-51484-mobile"]
+    },
+    {
+      "criterion": "SYNC-FIX-52406",
+      "controls": ["sync-fix-52406", "sync-fix-52406-mobile", "native-feed-geometry"]
     }
   ]
 }
