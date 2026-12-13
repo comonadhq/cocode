@@ -5313,6 +5313,10 @@
         "s2-serve-verification",
         "sync-fix-49995"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51116",
+      "controls": ["sync-fix-51116"]
     }
   ]
 }

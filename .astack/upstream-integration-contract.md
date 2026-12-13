@@ -1933,3 +1933,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53311] Show only the section in settings results.
 
 [criterion:SYNC-FIX-49995] Relaunch Serve on a repeated enable.
+
+[criterion:SYNC-FIX-51116] Recover Serve on an empty port after a failed startup check.

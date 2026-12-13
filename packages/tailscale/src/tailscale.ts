@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -257,6 +258,7 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
   subcommand: "status" | "serve" | "debug",
   args: readonly string[],
 ) {
+  const timeout = subcommand === "serve" ? TAILSCALE_SERVE_TIMEOUT : TAILSCALE_STATUS_TIMEOUT;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
   const executable = tailscaleCommandForPlatform(hostPlatform);
@@ -302,13 +304,13 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
     return stdout;
   }).pipe(
     Effect.scoped,
-    Effect.timeout(TAILSCALE_STATUS_TIMEOUT),
+    Effect.timeout(timeout),
     Effect.catchTags({
       TimeoutError: (cause) =>
         Effect.fail(
           new TailscaleCommandTimeoutError({
             ...commandContext,
-            timeoutMs: Duration.toMillis(TAILSCALE_STATUS_TIMEOUT),
+            timeoutMs: Duration.toMillis(timeout),
             cause,
           }),
         ),
@@ -1316,3 +1318,85 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
 
 export const layerTailscaleServeOwnership = (stateDir: string) =>
   Layer.effect(TailscaleServeOwnership, makeTailscaleServeOwnership(stateDir));
+
+export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(function* (input: {
+  readonly localPort: number;
+  readonly localHost: string;
+  readonly servePort: number;
+}) {
+  const ownership = yield* TailscaleServeOwnership;
+  const leaseRef = yield* Ref.make<TailscaleServeLease | null>(null);
+  const { localPort, localHost, servePort } = input;
+  const readHolder = readTailscaleServeRootHolder(servePort, {
+    host: localHost.replace(/^\[|\]$/gu, ""),
+    port: localPort,
+  });
+  const publish = ownership
+    .publish({ ...input, mount: "/" })
+    .pipe(Effect.tap((lease) => Ref.set(leaseRef, lease)));
+  const watch = yield* Effect.acquireRelease(
+    Effect.gen(function* () {
+      const holder = yield* readHolder.pipe(Effect.orElseSucceed(() => "unreadable" as const));
+      if (holder === "other" || holder === "unreadable") {
+        yield* Effect.logWarning(
+          holder === "other"
+            ? "Tailscale Serve left off; its port already serves another server or app"
+            : "Tailscale Serve left off; its current routes could not be read",
+          { localPort, servePort },
+        );
+        return true;
+      }
+      return yield* publish.pipe(
+        Effect.tap((lease) =>
+          Effect.logInfo("Tailscale Serve configured", {
+            localPort,
+            servePort,
+            leaseKind: lease.kind,
+          }),
+        ),
+        Effect.as(true),
+        Effect.catch((cause) => {
+          const permanent =
+            cause._tag === "TailscaleCommandExitError" &&
+            cause.stderrDiagnostic === "unsupported-target";
+          return Effect.logWarning(
+            permanent
+              ? `Tailscale Serve left off; this Tailscale install can only proxy to localhost, not ${localHost}. Bind --host 127.0.0.1 or 0.0.0.0 instead`
+              : "Failed to configure Tailscale Serve",
+            { cause, localPort, servePort },
+          ).pipe(Effect.as(!permanent));
+        }),
+      );
+    }),
+    () =>
+      Ref.getAndSet(leaseRef, null).pipe(
+        Effect.flatMap((lease) =>
+          lease === null
+            ? Effect.void
+            : ownership
+                .release(lease)
+                .pipe(
+                  Effect.tap((closure) =>
+                    closure === "closed"
+                      ? Effect.logInfo("Tailscale Serve disabled", { servePort })
+                      : Effect.void,
+                  ),
+                ),
+        ),
+      ),
+  );
+  if (!watch) return;
+  yield* Effect.sleep("30 seconds").pipe(
+    Effect.andThen(readHolder),
+    Effect.flatMap((holder) =>
+      holder === "none" || holder === "dead"
+        ? publish.pipe(
+            Effect.andThen(Effect.logInfo("Tailscale Serve repaired", { localPort, servePort })),
+          )
+        : Effect.void,
+    ),
+    Effect.ignore,
+    Effect.forever,
+    Effect.forkScoped,
+  );
+});
