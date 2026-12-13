@@ -703,6 +703,38 @@ describe("ChatMarkdown copy", () => {
     expect(pasted.container.querySelector("p")?.textContent).toBe(paragraph.textContent);
   });
 
+  function copyParagraph(container: HTMLElement) {
+    const paragraph = requirePresent(container.querySelector("p"));
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = requirePresent(window.getSelection());
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return requirePresent(chatMarkdownClipboardPayload(selection)?.text);
+  }
+
+  async function checkImageCopy(source: string, copy: string = source) {
+    await using screen = await renderText(source);
+    const copied = copyParagraph(screen.container);
+    expect(copied).toBe(copy);
+    await using pasted = await renderText(copied);
+    expect(pasted.container.querySelector("p")?.textContent).toBe(
+      requirePresent(screen.container.querySelector("p")).textContent,
+    );
+    expect(copyParagraph(pasted.container)).toBe(copy);
+  }
+
+  it("[control:sync-fix-52639] keeps literal emphasis and code in copied image text", async () => {
+    setup();
+    for (const source of [
+      "See ![a\\*b\\*c](missing.png) now.",
+      "See ![the \\`config\\` file](missing.png) now.",
+      "See ![x \\~\\~old\\~\\~ y](missing.png) now.",
+      "See ![\\_draft\\_ shot](missing.png) now.",
+    ])
+      await checkImageCopy(source);
+  });
+
   it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
     setup();
     await using screen = await renderText(

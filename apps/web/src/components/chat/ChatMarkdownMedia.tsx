@@ -42,6 +42,7 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
     .replaceAll("\\", "\\\\")
     .replaceAll("[", "\\[")
     .replaceAll("]", "\\]")
+    .replace(/[*_`~]/g, "\\$&")
     .replace(CHARACTER_REFERENCE, "\\&")
     .replace(DRIVE_COLON, "$1$2\\:");
   const titleSuffix =

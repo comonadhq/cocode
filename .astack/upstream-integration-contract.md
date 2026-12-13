@@ -1269,3 +1269,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50967] Keep image paths in HTML text and labels.
 
 [criterion:SYNC-FIX-51756] Preview JFIF photos as JPEG images.
+
+[criterion:SYNC-FIX-52639] Keep literal emphasis and code marks in image text.
