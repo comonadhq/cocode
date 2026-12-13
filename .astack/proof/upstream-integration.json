@@ -8530,6 +8530,10 @@
     {
       "path": "apps/web/src/editorPreferences.ts",
       "obligation": "SYNC-FIX-52094"
+    },
+    {
+      "path": "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-53812"
     }
   ],
   "domain": {
@@ -9443,7 +9447,8 @@
         "SYNC-FIX-50146",
         "SYNC-FIX-50559",
         "SYNC-FIX-51919",
-        "SYNC-FIX-52094"
+        "SYNC-FIX-52094",
+        "SYNC-FIX-53812"
       ]
     }
   },
