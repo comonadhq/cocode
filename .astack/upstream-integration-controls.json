@@ -598,7 +598,8 @@
     "apps/web/src/components/chat/useSideChat.browser.test.tsx",
     "packages/shared/src/nodeSqliteClient.test.ts",
     "apps/web/src/browserFaviconLogic.test.ts",
-    "apps/server/src/preview/ServerBrowserContexts.test.ts"
+    "apps/server/src/preview/ServerBrowserContexts.test.ts",
+    "packages/contracts/src/previewAutomation.test.ts"
   ],
   "links": [
     {
@@ -4403,6 +4404,10 @@
     {
       "criterion": "SYNC-FIX-52265",
       "controls": ["sync-fix-52265", "b04-server-contexts", "preview-worker-identity"]
+    },
+    {
+      "criterion": "SYNC-FIX-52225",
+      "controls": ["sync-fix-52225", "sync-fix-52225-bound"]
     }
   ]
 }

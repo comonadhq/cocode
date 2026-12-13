@@ -7970,6 +7970,14 @@
     {
       "path": "apps/server/src/preview/ServerBrowserContexts.ts",
       "obligation": "SYNC-FIX-52265"
+    },
+    {
+      "path": "packages/contracts/src/previewAutomation.test.ts",
+      "obligation": "SYNC-FIX-52225"
+    },
+    {
+      "path": "packages/contracts/src/previewAutomation.ts",
+      "obligation": "SYNC-FIX-52225"
     }
   ],
   "domain": {
@@ -8809,7 +8817,8 @@
         "SYNC-FIX-45709",
         "SYNC-FIX-53403",
         "SYNC-FIX-51752",
-        "SYNC-FIX-52265"
+        "SYNC-FIX-52265",
+        "SYNC-FIX-52225"
       ]
     }
   },

@@ -1587,3 +1587,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51752] Share local wildcard history and icons with localhost.
 
 [criterion:SYNC-FIX-52265] Stop queued browser launches when the profile closes.
+
+[criterion:SYNC-FIX-52225] Trim preview expressions before checking their length.
