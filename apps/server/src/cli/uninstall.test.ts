@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
@@ -21,6 +22,8 @@ import { findOwnedLauncher, findRecordedLaunchers, uninstallCommand } from "./un
 vi.mock("node:child_process", { spy: true });
 
 afterEach(() => vi.restoreAllMocks());
+
+const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
 
 it.live(
   "[control:int-uninstall-spawn] runs the Windows cleanup from System32 and reports failure when its shell cannot start",
@@ -96,10 +99,10 @@ it.live(
           COCODE_UNINSTALL_RUNTIME: runtimeDir,
         },
       });
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer))),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("cocode uninstall command", (it) => {
+it.layer(layerTest)("cocode uninstall command", (it) => {
   it.effect.each([
     {
       label: "names another home's service it leaves installed",

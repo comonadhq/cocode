@@ -5494,6 +5494,78 @@
     {
       "path": "apps/server/src/textGeneration/TextGenerators.ts",
       "obligation": "SYNC-GENERATOR-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/app.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/connect.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/connect.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/deferredImports.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/environment.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/environment.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/pair.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/pair.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/policy.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/runningServer.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/service.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/service.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/theme.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/up.connect.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/up.test.ts",
+      "obligation": "SYNC-CLI-CLIENT"
+    },
+    {
+      "path": "apps/server/src/cli/update.ts",
+      "obligation": "SYNC-CLI-CLIENT"
     }
   ],
   "domain": {
@@ -5844,7 +5916,8 @@
         "SYNC-ICON-CLIENT",
         "SYNC-MCP-OAUTH-CLIENT",
         "SYNC-HANDOFF-CLIENT",
-        "SYNC-GENERATOR-CLIENT"
+        "SYNC-GENERATOR-CLIENT",
+        "SYNC-CLI-CLIENT"
       ]
     }
   },

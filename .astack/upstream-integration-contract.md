@@ -609,3 +609,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-HANDOFF-CLIENT] Use the configured HTTP client during Codex account handoff.
 
 [criterion:SYNC-GENERATOR-CLIENT] Use the configured HTTP client for text generation.
+
+[criterion:SYNC-CLI-CLIENT] Provide the HTTP client at CLI startup.

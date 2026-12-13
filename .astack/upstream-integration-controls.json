@@ -343,7 +343,12 @@
     "apps/server/src/mcp/McpClientOAuth.test.ts",
     "apps/server/src/mcp/McpGateway.test.ts",
     "apps/server/src/provider/CodexChatGptAuth.test.ts",
-    "apps/server/src/textGeneration/TextGenerators.test.ts"
+    "apps/server/src/textGeneration/TextGenerators.test.ts",
+    "apps/server/src/cli/pair.test.ts",
+    "apps/server/src/cli/policy.test.ts",
+    "apps/server/src/cli/uninstall.test.ts",
+    "apps/server/src/cli/up.connect.test.ts",
+    "apps/server/src/cli/connect.test.ts"
   ],
   "links": [
     {
@@ -2023,6 +2028,20 @@
     {
       "criterion": "SYNC-GENERATOR-CLIENT",
       "controls": ["sync-generator-client", "int-text-generator-destination"]
+    },
+    {
+      "criterion": "SYNC-CLI-CLIENT",
+      "controls": [
+        "s2-serve-cli-ownership",
+        "auth-connect-cli-approve",
+        "s2-auth-cli-policy-and-session-revoke",
+        "policy-cli",
+        "int-uninstall-spawn",
+        "post-140-host-request-disconnect",
+        "sync-cli-client",
+        "nightly-cli-home",
+        "policy-cli-connect-link"
+      ]
     }
   ]
 }

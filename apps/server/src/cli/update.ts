@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -257,10 +257,7 @@ export const updateCommand = Command.make("update", {
               Layer.provide(ServerSecretStore.layer),
               Layer.provide(ExternalLauncher.layer),
             ),
-          ).pipe(
-            Layer.provideMerge(FetchHttpClient.layer),
-            Layer.provideMerge(ServerConfig.layer(config)),
-          ),
+          ).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
     }),

@@ -25,10 +25,10 @@ import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import { Command } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { cli } from "../binCli.ts";
+import { cli, layerCliRuntime } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -48,7 +48,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 const runCli = (args: ReadonlyArray<string>) =>
   Command.runWith(cli, { version: "0.0.0" })(args).pipe(Effect.provide(layerCliRuntime));
 
@@ -291,6 +290,57 @@ it.effect("does not send a token to whatever took over a dead server's port", ()
     assert.equal(requests, 0);
     assert.equal((yield* readProjects(baseDir)).projects[0]?.workspaceRoot, workspaceRoot);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-cli-client] reads and changes live projects through the configured CLI client",
+  () =>
+    Effect.gen(function* () {
+      const { baseDir, project } = yield* makeProjectLookupFixture();
+      const snapshot = yield* readProjects(baseDir);
+      yield* persistServerRuntimeState({
+        path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const requests: string[] = [];
+      const client = HttpClient.make((request) => {
+        requests.push(request.method + " " + new URL(request.url).pathname);
+        const response =
+          request.method === "GET"
+            ? Response.json(snapshot)
+            : Response.json(
+                {
+                  _tag: "EnvironmentRequestInvalidError",
+                  code: "invalid_request",
+                  reason: "project_not_empty",
+                  traceId: "test",
+                },
+                { status: 400 },
+              );
+        return Effect.succeed(HttpClientResponse.fromWeb(request, response));
+      });
+      const error = yield* Command.runWith(cli, { version: "0.0.0" })([
+        "project",
+        "remove",
+        project.id,
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          async () => new Response(null, { status: 503 }),
+        ),
+        Effect.provide(NetService.layer),
+        Effect.flip,
+      );
+      assert.deepEqual(requests, ["GET /api/projects", "POST /api/projects/mutate"]);
+      assert.include(error.message, "--force");
+      assert.deepEqual((yield* readProjects(baseDir)).projects, snapshot.projects);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(
