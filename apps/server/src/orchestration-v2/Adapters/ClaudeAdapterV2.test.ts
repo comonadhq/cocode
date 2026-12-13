@@ -15913,6 +15913,49 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  it.effect.each([false, true])(
+    "[control:sync-fix-51023] clears startup when Claude requests a reply, resume %s",
+    (resume) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("claude-first-request"),
+            text: "Continue.",
+            attachments: [],
+            nativeThreadHasTurns: resume,
+          }),
+        );
+        const opening = harness.runtime.providerSession.startupPhase;
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "status",
+            status: "requesting",
+            uuid: "00000000-0000-4000-8000-000000051023",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+        assert.deepEqual(
+          [opening, harness.runtime.providerSession.startupPhase],
+          [resume ? "resume" : "launch", undefined],
+        );
+        assert.isEmpty(harness.terminalEvents());
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect.each([
     { case: "after the prompt starts", requesting: false, backgroundProgress: false },
     { case: "after a request goes out", requesting: true, backgroundProgress: false },
