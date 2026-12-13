@@ -375,7 +375,8 @@
     "apps/web/src/components/chat/composerPromptHistory.test.ts",
     "apps/web/src/components/Sidebar.search.browser.test.tsx",
     "packages/shared/src/git.test.ts",
-    "apps/server/src/checkpointing/CheckpointStore.test.ts"
+    "apps/server/src/checkpointing/CheckpointStore.test.ts",
+    "apps/mobile/src/state/thread-outbox.test.ts"
   ],
   "links": [
     {
@@ -2268,6 +2269,10 @@
     {
       "criterion": "SYNC-FIX-53288",
       "controls": ["sync-fix-53288"]
+    },
+    {
+      "criterion": "SYNC-FIX-50676",
+      "controls": ["sync-fix-50676"]
     }
   ]
 }

@@ -5822,6 +5822,14 @@
     {
       "path": "apps/server/src/vcs/binaryFormatDiff.ts",
       "obligation": "SYNC-FIX-53190"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-outbox-model.ts",
+      "obligation": "SYNC-FIX-50676"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-outbox.test.ts",
+      "obligation": "SYNC-FIX-50676"
     }
   ],
   "domain": {
@@ -6219,7 +6227,8 @@
         "SYNC-FIX-51270",
         "SYNC-FIX-53190",
         "SYNC-FIX-53272",
-        "SYNC-FIX-53288"
+        "SYNC-FIX-53288",
+        "SYNC-FIX-50676"
       ]
     }
   },

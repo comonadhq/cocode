@@ -129,13 +129,7 @@ function logThreadOutboxDeliveryFailure(input: {
     interrupted: input.interrupted,
   });
   const details = { ...input.context, stage: input.stage, action };
-  const ordinaryTransportRetry =
-    action === "retry" &&
-    !isRpcClientDecodeDefect(input.error) &&
-    (input.interrupted ||
-      input.stage !== "settings-sync" ||
-      shouldRetryThreadOutboxDelivery(input.error));
-  if (ordinaryTransportRetry) {
+  if (action === "retry" && !isRpcClientDecodeDefect(input.error)) {
     threadOutboxDebug.log("queued message delivery failed", details);
   } else {
     console.warn("[thread-outbox] queued message delivery failed", details);
@@ -867,8 +861,11 @@ export function createThreadOutboxDelivery(): {
         },
       });
       if (AsyncResult.isFailure(runtimeResult)) {
-        reportCommandFailure(queuedMessage, runtimeResult, "settings-sync");
-        return false;
+        if (!hasAccess()) return true;
+        const failure = reportCommandFailure(queuedMessage, runtimeResult, "settings-sync");
+        return failure?.action === "restore"
+          ? restoreQueuedMessage(queuedMessage, failure.message)
+          : false;
       }
     }
 
@@ -884,8 +881,11 @@ export function createThreadOutboxDelivery(): {
         },
       });
       if (AsyncResult.isFailure(interactionResult)) {
-        reportCommandFailure(queuedMessage, interactionResult, "settings-sync");
-        return false;
+        if (!hasAccess()) return true;
+        const failure = reportCommandFailure(queuedMessage, interactionResult, "settings-sync");
+        return failure?.action === "restore"
+          ? restoreQueuedMessage(queuedMessage, failure.message)
+          : false;
       }
     }
 

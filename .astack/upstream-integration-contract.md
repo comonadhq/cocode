@@ -703,3 +703,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53272] Preserve indentation in typed commit messages.
 
 [criterion:SYNC-FIX-53288] Omit binary content from commit and pull request context.
+
+[criterion:SYNC-FIX-50676] Return a rejected mode change to the draft.
