@@ -134,3 +134,20 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
   await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
   await expect.element(page.getByText("Settle thread")).not.toBeInTheDocument();
 });
+
+it("[control:sync-fix-51930] shows a disabled-reason tooltip on a disabled trigger that opts in", async () => {
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <SharedTooltipTrigger
+        label="Unavailable on another environment"
+        disabled={false}
+        render={<button type="button" disabled />}
+      >
+        Disabled item
+      </SharedTooltipTrigger>
+    </SharedTooltipProvider>,
+  );
+
+  await userEvent.hover(screen.getByRole("button", { name: "Disabled item" }));
+  await expect.element(page.getByText("Unavailable on another environment")).toBeVisible();
+});

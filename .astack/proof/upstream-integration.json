@@ -5986,6 +5986,22 @@
     {
       "path": "apps/web/src/components/desktop/SnapShotCoordinator.tsx",
       "obligation": "SYNC-FIX-51821"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelListRow.tsx",
+      "obligation": "SYNC-FIX-51930"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCompactFilterMenu.tsx",
+      "obligation": "SYNC-FIX-51930"
+    },
+    {
+      "path": "apps/web/src/components/ui/shared-tooltip.tsx",
+      "obligation": "SYNC-FIX-51930"
+    },
+    {
+      "path": "apps/web/src/components/ui/tooltip.browser.test.tsx",
+      "obligation": "SYNC-FIX-51930"
     }
   ],
   "domain": {
@@ -6406,7 +6422,8 @@
         "SYNC-FIX-49822",
         "SYNC-FIX-50273",
         "SYNC-FIX-51774",
-        "SYNC-FIX-51821"
+        "SYNC-FIX-51821",
+        "SYNC-FIX-51930"
       ]
     }
   },
