@@ -1208,13 +1208,18 @@ it.effect("identity-only sign-in requests consent on an explicit retry, then rec
   ),
 );
 
-it.effect("primary completes OAuth and destination imports and owns the refresh session", () =>
+it.effect("[control:sync-handoff-client] the destination owns the refresh session", () =>
   provision(
     Effect.gen(function* () {
       const h = yield* makeHarness;
       const destination = yield* h.destination;
       const before = h.bytes.size;
       const waiting = yield* Deferred.make<{ authorizationUrl: string | null }>();
+      const exchanges: string[] = [];
+      const client = HttpClient.mapRequest(yield* HttpClient.HttpClient, (request) => {
+        if (request.method === "POST") exchanges.push(new URL(request.url).pathname);
+        return request;
+      });
       const transferred = yield* h.handoff(null).pipe(
         Stream.tap((state) =>
           state.phase === "auth" && state.state.phase === "waiting"
@@ -1223,11 +1228,13 @@ it.effect("primary completes OAuth and destination imports and owns the refresh 
         ),
         Stream.filter((state) => state.phase === "finished"),
         Stream.runHead,
+        Effect.provideService(HttpClient.HttpClient, client),
         Effect.map(Option.getOrThrow),
         Effect.forkChild,
       );
       yield* h.finishCallback(yield* Deferred.await(waiting));
       const result = yield* Fiber.join(transferred);
+      assert.deepStrictEqual(exchanges, ["/token"]);
       assert.strictEqual(result.phase, "finished");
       if (result.phase !== "finished") return;
       assert.strictEqual(h.bytes.size, before);

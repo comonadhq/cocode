@@ -341,7 +341,8 @@
     "apps/server/src/cloud/CloudLink.test.ts",
     "apps/server/src/mcp/McpServerIcons.test.ts",
     "apps/server/src/mcp/McpClientOAuth.test.ts",
-    "apps/server/src/mcp/McpGateway.test.ts"
+    "apps/server/src/mcp/McpGateway.test.ts",
+    "apps/server/src/provider/CodexChatGptAuth.test.ts"
   ],
   "links": [
     {
@@ -2013,6 +2014,10 @@
     {
       "criterion": "SYNC-MCP-OAUTH-CLIENT",
       "controls": ["sync-mcp-oauth-client", "sync-mcp-gateway"]
+    },
+    {
+      "criterion": "SYNC-HANDOFF-CLIENT",
+      "controls": ["sync-handoff-client"]
     }
   ]
 }

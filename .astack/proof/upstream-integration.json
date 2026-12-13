@@ -5474,6 +5474,14 @@
     {
       "path": "apps/server/src/mcp/McpClientOAuth.ts",
       "obligation": "SYNC-MCP-OAUTH-CLIENT"
+    },
+    {
+      "path": "apps/server/src/provider/CodexChatGptAuth.test.ts",
+      "obligation": "SYNC-HANDOFF-CLIENT"
+    },
+    {
+      "path": "apps/server/src/provider/CodexChatGptHandoff.ts",
+      "obligation": "SYNC-HANDOFF-CLIENT"
     }
   ],
   "domain": {
@@ -5822,7 +5830,8 @@
         "SYNC-CLOUD-CLIENT",
         "SYNC-AWARENESS-CLIENT",
         "SYNC-ICON-CLIENT",
-        "SYNC-MCP-OAUTH-CLIENT"
+        "SYNC-MCP-OAUTH-CLIENT",
+        "SYNC-HANDOFF-CLIENT"
       ]
     }
   },
