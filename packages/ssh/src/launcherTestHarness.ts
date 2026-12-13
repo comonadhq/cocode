@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Executes the generated remote launcher in an isolated shell with fake commands and clock.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeChildProcess from "node:child_process";
@@ -92,7 +93,7 @@ export function runLauncher(
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
-  const home = NodeFS.mkdtempSync(NodePath.join(root, "packages/ssh/.ssh-launcher-test-"));
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-ssh-launcher-"));
   try {
     const bin = NodePath.join(home, "bin");
     const runtime = NodePath.join(home, ".cocode/runtime");
@@ -249,9 +250,9 @@ PATH=/usr/bin:/bin exec ps "$@"`,
       NodeFS.writeFileSync(
         NodePath.join(home, "helper.ts"),
         `
-import * as Effect from "effect/Effect";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Command } from "effect/cli";
+import * as Effect from ${JSON.stringify(import.meta.resolve("effect/Effect"))};
+import * as NodeServices from ${JSON.stringify(import.meta.resolve("@effect/platform-node/NodeServices"))};
+import { Command } from ${JSON.stringify(import.meta.resolve("effect/cli"))};
 import { sshHelperCommand } from ${JSON.stringify(NodePath.join(root, "apps/server/src/cli/sshHelper.ts"))};
 await Effect.runPromise(Command.runWith(sshHelperCommand, { version: "1.2.3" })(process.argv.slice(2)).pipe(Effect.provide(NodeServices.layer)));
 `,
