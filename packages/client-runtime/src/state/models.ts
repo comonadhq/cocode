@@ -133,19 +133,24 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
   return runtime !== null && runtime !== undefined && threadRunStatusIsActive(runtime.status);
 }
 
+export function threadFollowsConnection(
+  thread: Pick<EnvironmentThreadShell, "runtime"> & {
+    readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+  },
+): boolean {
+  return (
+    threadRuntimeIsActive(thread.runtime) ||
+    (thread.runtime?.status === "idle" &&
+      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []))
+  );
+}
+
 export function resolveThreadConnectionStatus(
   thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
 ): "connecting" | "reconnecting" | "offline" | null {
-  if (
-    !threadRuntimeIsActive(thread.runtime) &&
-    !(
-      thread.runtime?.status === "idle" &&
-      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
-    )
-  )
-    return null;
+  if (!threadFollowsConnection(thread)) return null;
   switch (thread.connectionPhase) {
     case "connecting":
       return "connecting";

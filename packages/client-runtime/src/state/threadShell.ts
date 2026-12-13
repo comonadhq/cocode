@@ -12,7 +12,7 @@ import { backgroundWorkNeedsUserAction } from "@cocode/shared/orchestrationV2Pen
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-import { presentThreadShell, threadRuntimeIsActive } from "./models.ts";
+import { presentThreadShell, threadFollowsConnection, threadRuntimeIsActive } from "./models.ts";
 import { sameData } from "./sameData.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
@@ -327,13 +327,20 @@ export function createEnvironmentThreadShellAtoms(input: {
       scopedThreads.set(thread, byEnvironment);
     }
     const request = subagentRequests.get(thread.id) ?? null;
-    const key = `${environmentId}:${request ?? ""}:${connectionPhase ?? ""}`;
+    const key = `${environmentId}:${request ?? ""}`;
     let value = byEnvironment.get(key);
     if (value === undefined) {
-      value = { ...presentThreadShell(environmentId, thread, request), connectionPhase };
+      value = presentThreadShell(environmentId, thread, request);
       byEnvironment.set(key, value);
     }
-    return value;
+    if (connectionPhase === undefined || !threadFollowsConnection(value)) return value;
+    const phasedKey = `${key}:${connectionPhase}`;
+    let phased = byEnvironment.get(phasedKey);
+    if (phased === undefined) {
+      phased = { ...value, connectionPhase };
+      byEnvironment.set(phasedKey, phased);
+    }
+    return phased;
   };
 
   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();

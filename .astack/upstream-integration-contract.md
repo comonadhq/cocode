@@ -1527,3 +1527,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52392] Match accented machine names in environment search.
 
 [criterion:SYNC-FIX-50719] Refresh unchanged relay registrations on foreground checks.
+
+[criterion:SYNC-FIX-51628] Preserve idle thread rows through reconnects.

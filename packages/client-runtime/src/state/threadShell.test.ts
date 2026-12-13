@@ -92,7 +92,7 @@ describe("v2 thread shell lists", () => {
     expect(groups()).toEqual([group, group]);
   });
 
-  it("updates cached point and list reads on connection loss and recovery without changing runtime", () => {
+  it("[control:sync-fix-51628] preserves idle rows and updates active reads through reconnect", () => {
     const { registry, threads, snapshotAtom, connectionPhaseAtom } = makeHarness([
       environmentId,
       remoteEnvironmentId,
@@ -104,7 +104,8 @@ describe("v2 thread shell lists", () => {
       latestRunId: RunId.make("run-disconnected"),
       pinnedAt: v2Now,
     };
-    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [raw] });
+    const idle = { ...v2ThreadShell, id: ThreadId.make("idle") };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [raw, idle] });
     const ref = { environmentId, threadId: raw.id };
     const reads = Atom.make((get) =>
       [
@@ -116,10 +117,15 @@ describe("v2 thread shell lists", () => {
         ...get(
           threads.threadShellsForProjectRefsAtom([{ environmentId, projectId: raw.projectId }]),
         ),
-      ].filter((thread) => thread?.environmentId === environmentId),
+      ].filter((thread) => thread?.environmentId === environmentId && thread.id === raw.id),
     );
     const dispose = registry.mount(reads);
     const before = registry.get(threads.threadShellAtom(ref));
+    const idleRow = () =>
+      registry.get(threads.quietThreadShellsAtom).find((thread) => thread.id === idle.id);
+    const idleBefore = idleRow();
+    expect(idleBefore?.id).toBe(idle.id);
+    expect(idleBefore?.connectionPhase).toBeUndefined();
     const other = registry.get(
       threads.threadShellAtom({ ...ref, environmentId: remoteEnvironmentId }),
     );
@@ -137,6 +143,7 @@ describe("v2 thread shell lists", () => {
       expect(
         registry.get(threads.threadShellAtom({ ...ref, environmentId: remoteEnvironmentId })),
       ).toBe(other);
+      expect(idleRow()).toBe(idleBefore);
     }
     dispose();
     registry.dispose();
