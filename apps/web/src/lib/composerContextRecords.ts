@@ -529,9 +529,20 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
   };
 }
 
+const PREVIEW_ANNOTATION_SHAPES_MAX = 500;
+
 export function previewAnnotationFromRecord(
   record: PreviewAnnotationContextRecord,
 ): PreviewAnnotationPayload {
+  const summaryCount = (pattern: RegExp) => Number(pattern.exec(record.targetSummary)?.[1] ?? 0);
+  const regions = Math.min(
+    record.regionCount ?? summaryCount(/(?:^|, )(\d+) marked regions?\b/),
+    PREVIEW_ANNOTATION_SHAPES_MAX,
+  );
+  const strokes = Math.min(
+    record.strokeCount ?? summaryCount(/(?:^|, )(\d+) drawings?\b/),
+    PREVIEW_ANNOTATION_SHAPES_MAX,
+  );
   return {
     id:
       record.annotationId ||
@@ -544,11 +555,11 @@ export function previewAnnotationFromRecord(
       rect: { x: 0, y: 0, width: 0, height: 0 },
       element: { ...element, stack: [], pickedAt: new Date().toISOString() },
     })),
-    regions: Array.from({ length: record.regionCount ?? 0 }, (_unused, index) => ({
+    regions: Array.from({ length: regions }, (_unused, index) => ({
       id: `${record.contextId}-region-${index + 1}`,
       rect: { x: 0, y: 0, width: 0, height: 0 },
     })),
-    strokes: Array.from({ length: record.strokeCount ?? 0 }, (_unused, index) => ({
+    strokes: Array.from({ length: strokes }, (_unused, index) => ({
       id: `${record.contextId}-stroke-${index + 1}`,
       color: "",
       width: 0,

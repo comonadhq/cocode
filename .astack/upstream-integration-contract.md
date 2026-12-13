@@ -2043,3 +2043,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52824] Remeasure clipped command descriptions after resize.
 
 [criterion:SYNC-FIX-52856] Respect the focused editor when showing command descriptions.
+
+[criterion:SYNC-FIX-53725] Preserve bounded shape counts on pasted preview annotations.

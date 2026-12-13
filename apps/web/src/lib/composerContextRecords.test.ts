@@ -189,6 +189,24 @@ describe("composerContextRecords", () => {
     expect(record.label).toBe("a".repeat(63));
   });
 
+  it("[control:sync-fix-53725] restores legacy shape counts and bounds placeholders from pasted annotations", () => {
+    const older = {
+      ...previewAnnotationContextRecord(annotation),
+      targetSummary: "1 selected element, 2 marked regions, 3 drawings.",
+    };
+    const restored = previewAnnotationFromRecord(older);
+    expect(restored.elements[0]?.id).toBe("el_1");
+    expect(restored.regions).toHaveLength(2);
+    expect(restored.strokes).toHaveLength(3);
+    const bounded = previewAnnotationFromRecord({
+      ...older,
+      targetSummary: `${"9".repeat(400)} marked regions`,
+      strokeCount: 501,
+    });
+    expect(bounded.regions).toHaveLength(500);
+    expect(bounded.strokes).toHaveLength(500);
+    expect(previewAnnotationFromRecord({ ...older, regionCount: 0 }).regions).toEqual([]);
+  });
   it("restores multiple edits on one target without parsing display strings", () => {
     const styleChanges = [
       ...annotation.styleChanges,
