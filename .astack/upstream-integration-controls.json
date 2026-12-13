@@ -4332,6 +4332,17 @@
     {
       "criterion": "SYNC-FIX-53262-WARM",
       "controls": ["sync-fix-53262-warm"]
+    },
+    {
+      "criterion": "SYNC-FIX-49837",
+      "controls": [
+        "sync-fix-49837-render",
+        "sync-fix-49837",
+        "sync-fix-49837-tail",
+        "sync-fix-49837-mobile",
+        "sync-fix-49837-mobiletail",
+        "sync-fix-49837-reasoning"
+      ]
     }
   ]
 }
