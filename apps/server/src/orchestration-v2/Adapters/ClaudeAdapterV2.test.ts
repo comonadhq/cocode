@@ -11376,7 +11376,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("shows automatic compaction before its boundary and completes the same item", () =>
+  it.effect("[control:sync-fix-50129] steers through automatic compaction", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const observeCompactions = Effect.fnUntraced(function* (uuid: string) {
@@ -11425,6 +11425,24 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const running = beforeBoundary[0]!;
       assert.equal(running.status, "running");
       assert.isNull(running.completedAt);
+      assert.isTrue(
+        harness.runtime.providerSession.capabilities.turns.activeSteeringDuringCompaction,
+      );
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: requirePresent(running.runId),
+        providerThread: harness.providerThread,
+        providerTurnId: requirePresent(running.providerTurnId),
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make("steer-automatic-compaction"),
+          text: "Also check the integration.",
+          attachments: [],
+        },
+      });
+      assert.lengthOf(harness.offeredMessages, 2);
+      assert.isEmpty(harness.terminalEvents());
       assert.isNotNull(running.startedAt);
 
       yield* TestClock.adjust(1_000);
