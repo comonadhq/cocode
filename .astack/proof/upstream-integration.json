@@ -8986,6 +8986,14 @@
     {
       "path": "apps/web/src/components/settings/AppearanceSettingsPanel.tsx",
       "obligation": "SYNC-FIX-52702"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsScopeNavigation.test.ts",
+      "obligation": "SYNC-FIX-53477"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsScopeNavigation.ts",
+      "obligation": "SYNC-FIX-53477"
     }
   ],
   "domain": {
@@ -9993,7 +10001,8 @@
         "SYNC-FIX-52128",
         "SYNC-FIX-52433",
         "SYNC-FIX-52702",
-        "SYNC-FIX-53332"
+        "SYNC-FIX-53332",
+        "SYNC-FIX-53477"
       ]
     }
   },

@@ -1923,3 +1923,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52702] Open the environment identification row when available.
 
 [criterion:SYNC-FIX-53332] Find settings by section heading.
+
+[criterion:SYNC-FIX-53477] Resolve settings paths with trailing slashes.

@@ -698,7 +698,8 @@
     "apps/web/src/components/BranchToolbar.logic.test.ts",
     "apps/web/src/components/ProjectCloneToastCoordinator.browser.test.tsx",
     "apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx",
-    "apps/web/src/components/settings/toolsSettings.logic.test.ts"
+    "apps/web/src/components/settings/toolsSettings.logic.test.ts",
+    "apps/web/src/components/settings/settingsScopeNavigation.test.ts"
   ],
   "links": [
     {
@@ -5284,6 +5285,10 @@
     {
       "criterion": "SYNC-FIX-53332",
       "controls": ["sync-fix-53332"]
+    },
+    {
+      "criterion": "SYNC-FIX-53477",
+      "controls": ["sync-fix-53477"]
     }
   ]
 }
