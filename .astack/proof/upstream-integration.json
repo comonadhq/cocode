@@ -6638,6 +6638,10 @@
     {
       "path": "apps/server/src/cli/install.ts",
       "obligation": "SYNC-FIX-51324"
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.ts",
+      "obligation": "SYNC-FIX-51325"
     }
   ],
   "domain": {
@@ -7244,7 +7248,8 @@
         "SYNC-FIX-54022",
         "SYNC-FIX-50718",
         "SYNC-FIX-52834",
-        "SYNC-FIX-51324"
+        "SYNC-FIX-51324",
+        "SYNC-FIX-51325"
       ]
     }
   },

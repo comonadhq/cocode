@@ -1121,3 +1121,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52834] Repoint legacy links through the same CoCode home.
 
 [criterion:SYNC-FIX-51324] Refresh existing scripts across linked CoCode homes.
+
+[criterion:SYNC-FIX-51325] Remove older commands that lack launcher records.
