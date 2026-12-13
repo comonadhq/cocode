@@ -728,7 +728,8 @@
     "apps/web/src/components/ui/wizard.browser.test.tsx",
     "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx",
     "apps/web/src/components/settings/themeInspector.browser.test.ts",
-    "apps/server/src/observability/BrowserTraceCollector.test.ts"
+    "apps/server/src/observability/BrowserTraceCollector.test.ts",
+    "packages/provider-core/src/server/orchestrationInstructions.test.ts"
   ],
   "links": [
     {
@@ -5583,6 +5584,15 @@
     {
       "criterion": "SYNC-FIX-50339",
       "controls": ["sync-fix-50339", "sync-fix-50339-probes"]
+    },
+    {
+      "criterion": "SYNC-FIX-31540",
+      "controls": [
+        "sync-fix-31540",
+        "sync-fix-31540-cursor",
+        "sync-fix-31540-pi",
+        "sync-fix-31540-claude"
+      ]
     }
   ]
 }

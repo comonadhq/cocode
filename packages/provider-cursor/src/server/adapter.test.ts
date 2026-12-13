@@ -953,10 +953,12 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.effect("restores CoCode instructions after a Cursor conversation is rewound", () =>
+  it.effect("[control:sync-fix-31540-cursor] restores guidance on rewind", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-device-" });
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cursor-v2-device-",
+      });
       const sentMessages: Array<string> = [];
       const rewoundAfter: Array<string> = [];
       let failRewind = false;
@@ -978,7 +980,7 @@ describe("CursorAdapterV2", () => {
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer synthetic-cursor-token",
           browserToolsAvailable: true,
-          capabilities: new Set(device ? ["device"] : []),
+          capabilities: new Set(device ? ["device", "preview"] : []),
         });
       const modelSelection = { instanceId, model: "composer-2.5" };
       const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -1158,12 +1160,14 @@ describe("CursorAdapterV2", () => {
         return {
           orchestration: sent.includes("## CoCode orchestration"),
           devices: sent.includes("## CoCode devices"),
+          browser: sent.includes("## CoCode browser"),
           runtime: sent.includes("<runtime_info>"),
         };
       });
       const told = (orchestration: boolean, devices: boolean, runtime: boolean) => ({
         orchestration,
         devices,
+        browser: devices,
         runtime,
       });
 

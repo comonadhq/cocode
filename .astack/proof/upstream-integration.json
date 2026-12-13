@@ -9278,6 +9278,26 @@
     {
       "path": "packages/shared/src/routineSpan.ts",
       "obligation": "SYNC-FIX-50339"
+    },
+    {
+      "path": "packages/provider-core/src/server/orchestrationInstructions.test.ts",
+      "obligation": "SYNC-FIX-31540"
+    },
+    {
+      "path": "packages/provider-core/src/server/orchestrationInstructions.ts",
+      "obligation": "SYNC-FIX-31540"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpBridge.testkit.ts",
+      "obligation": "SYNC-FIX-31540"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpInjection.test.ts",
+      "obligation": "SYNC-FIX-31540"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpInjection.ts",
+      "obligation": "SYNC-FIX-31540"
     }
   ],
   "domain": {
@@ -10351,7 +10371,8 @@
         "SYNC-FIX-53210",
         "SYNC-FIX-52542",
         "SYNC-FIX-53375",
-        "SYNC-FIX-50339"
+        "SYNC-FIX-50339",
+        "SYNC-FIX-31540"
       ]
     }
   },

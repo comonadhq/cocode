@@ -1,5 +1,8 @@
 // No CoCode imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { COCODE_ORCHESTRATION_INSTRUCTIONS } from "@cocode/provider-core/server/orchestrationInstructions";
+import {
+  COCODE_BROWSER_TOOL_INSTRUCTIONS,
+  COCODE_ORCHESTRATION_INSTRUCTIONS,
+} from "@cocode/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@cocode/provider-core/server/runtimeInstructions";
 import { SKILL_TRAILING_PUNCTUATION, SKILL_AMOUNT } from "@cocode/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@cocode/shared/markdownLinks";
@@ -10,6 +13,8 @@ export const PI_MCP_PUBLIC_PREFIX = "mcp__cocode__";
 export const PI_MCP_HIDDEN_PREFIX = LEGACY_PI_MCP_HIDDEN_PREFIX;
 
 export const PI_COCODE_MCP_EXTENSION_FILENAME = "pi-cocode-mcp-extension.ts";
+
+export const COCODE_MCP_BROWSER_TOOLS_ENV = "COCODE_MCP_BROWSER_TOOLS";
 
 export const COCODE_MCP_URL_ENV = "COCODE_MCP_URL";
 export const COCODE_MCP_BEARER_ENV = "COCODE_MCP_BEARER_TOKEN";
@@ -35,6 +40,8 @@ const URL_ENV = ${JSON.stringify(COCODE_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(COCODE_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(COCODE_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(COCODE_PI_MCP_EXTENSION_PATH_ENV)};
+const BROWSER_TOOLS_ENV = ${JSON.stringify(COCODE_MCP_BROWSER_TOOLS_ENV)};
+const BROWSER_INSTRUCTIONS = ${JSON.stringify(COCODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(COCODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_COCODE_SERVICE_TIER_COMMAND)};
@@ -709,7 +716,7 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

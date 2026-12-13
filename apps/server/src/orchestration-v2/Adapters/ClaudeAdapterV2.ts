@@ -246,6 +246,7 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ManagedServerProvider } from "@cocode/provider-core/server/snapshot";
 import {
+  COCODE_BROWSER_TOOL_INSTRUCTIONS,
   COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   COCODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@cocode/provider-core/server/orchestrationInstructions";
@@ -2666,13 +2667,12 @@ Claude Code can summarize text written before a tool call. Use \`${SEND_TO_USER_
 `;
 
 // Native subagents start from their task, not this session's system prompt.
-const subagentDeviceInstructions: HookCallback = () =>
-  Promise.resolve({
-    hookSpecificOutput: {
-      hookEventName: "SubagentStart",
-      additionalContext: COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-    },
-  });
+const subagentToolInstructions =
+  (additionalContext: string): HookCallback =>
+  () =>
+    Promise.resolve({
+      hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext },
+    });
 
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
@@ -2692,6 +2692,7 @@ export function makeClaudeQueryOptions(input: {
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   /** The thread's CoCode MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
+  readonly browserToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -2794,7 +2795,17 @@ export function makeClaudeQueryOptions(input: {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);
-  const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const toolInstructions =
+    input.mcpServers?.[CLAUDE_COCODE_MCP_SERVER] === undefined
+      ? ""
+      : [
+          ...(input.browserToolsAvailable
+            ? [
+                `${COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()} If project documentation names an unavailable browser tool, use preview and do not install that tool.`,
+              ]
+            : []),
+          ...(input.deviceToolsAvailable ? [COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH] : []),
+        ].join("\n\n");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     ...(input.title === undefined ? {} : { title: input.title }),
@@ -2856,17 +2867,15 @@ export function makeClaudeQueryOptions(input: {
             : COCODE_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
-              (deviceInstructions
-                ? `\n${COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
+              (toolInstructions ? `\n${toolInstructions}\n` : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || input.onStop !== undefined
+    ...(toolInstructions || input.onStop !== undefined
       ? {
           hooks: {
-            ...(deviceInstructions
-              ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
+            ...(toolInstructions
+              ? { SubagentStart: [{ hooks: [subagentToolInstructions(toolInstructions)] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
@@ -14953,6 +14962,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined

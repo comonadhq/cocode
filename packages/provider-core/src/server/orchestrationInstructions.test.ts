@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  COCODE_BROWSER_TOOL_INSTRUCTIONS,
   COCODE_DEVICE_TOOL_INSTRUCTIONS,
   COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   COCODE_ORCHESTRATION_INSTRUCTIONS,
@@ -24,35 +25,52 @@ describe("CoCode device instructions", () => {
     );
   });
 
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
-    assert.include(cocodeOrchestrationSystemPrompt(true, true), COCODE_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(cocodeOrchestrationSystemPrompt(true, false), "## CoCode devices");
-    assert.isUndefined(cocodeOrchestrationSystemPrompt(false, true));
-
-    const firstRun = (hasDeviceTools: boolean) =>
+  it.each([
+    ["device", "## CoCode devices"],
+    ["browser", "## CoCode browser"],
+  ])("reach OpenCode and Cursor only when the session holds %s access", (tool, heading) => {
+    const prompt = (input: {
+      readonly granted: boolean;
+      readonly orchestrationDelivered: boolean;
+      readonly delivered: boolean;
+    }) =>
       cocodeOrchestrationPrompt({
         prompt: "Check the login screen.",
         hasCoCodeMcp: true,
-        hasDeviceTools,
-        orchestrationDelivered: false,
-        deviceInstructionsDelivered: false,
+        hasDeviceTools: tool === "device" && input.granted,
+        hasBrowserTools: tool === "browser" && input.granted,
+        orchestrationDelivered: input.orchestrationDelivered,
+        deviceInstructionsDelivered: tool === "device" && input.delivered,
+        browserInstructionsDelivered: tool === "browser" && input.delivered,
       });
-    assert.include(firstRun(true), COCODE_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(firstRun(false), "## CoCode devices");
+    const block =
+      tool === "device" ? COCODE_DEVICE_TOOL_INSTRUCTIONS : COCODE_BROWSER_TOOL_INSTRUCTIONS.trim();
+    assert.include(
+      cocodeOrchestrationSystemPrompt(true, tool === "device", tool === "browser"),
+      block,
+    );
+    assert.notInclude(cocodeOrchestrationSystemPrompt(true, false, false), heading);
+    assert.isUndefined(cocodeOrchestrationSystemPrompt(false, true, true));
 
-    const laterRun = (deviceInstructionsDelivered: boolean) =>
-      cocodeOrchestrationPrompt({
-        prompt: "Check the login screen.",
-        hasCoCodeMcp: true,
-        hasDeviceTools: true,
-        orchestrationDelivered: true,
-        deviceInstructionsDelivered,
-      });
-    assert.include(laterRun(false), COCODE_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(laterRun(false), COCODE_ORCHESTRATION_INSTRUCTIONS.trim());
-    assert.equal(laterRun(true), "Check the login screen.");
+    assert.include(
+      prompt({ granted: true, orchestrationDelivered: false, delivered: false }),
+      block,
+    );
+    assert.notInclude(
+      prompt({ granted: false, orchestrationDelivered: false, delivered: false }),
+      heading,
+    );
 
-    // A provider's own guidance reaches a conversation that already had the rest.
+    const late = prompt({ granted: true, orchestrationDelivered: true, delivered: false });
+    assert.include(late, block);
+    assert.notInclude(late, COCODE_ORCHESTRATION_INSTRUCTIONS.trim());
+    assert.equal(
+      prompt({ granted: true, orchestrationDelivered: true, delivered: true }),
+      "Check the login screen.",
+    );
+  });
+
+  it("send a provider's own guidance to a conversation that already had the rest", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
       cocodeOrchestrationPrompt({
         prompt: "Check the login screen.",
@@ -60,6 +78,8 @@ describe("CoCode device instructions", () => {
         hasDeviceTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
+        hasBrowserTools: false,
         providerInstructions: "Mark awaited shells.",
         providerInstructionsDelivered,
       });
@@ -68,17 +88,39 @@ describe("CoCode device instructions", () => {
     assert.equal(providerRun(true), "Check the login screen.");
   });
 
-  it("reach ACP agents again when device access changes mid-thread", () => {
+  it("[control:sync-fix-31540] changes ACP guidance with browser and device access", () => {
     const state = {
       interactionMode: "default",
       hasCoCodeMcp: true,
       hasDeviceTools: false,
+      hasBrowserTools: false,
     } as const;
     const withDevices = cocodeAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },
       previousState: state,
     });
+    for (const hasBrowserTools of [false, true]) {
+      const next = { ...state, hasBrowserTools };
+      const text = cocodeAcpPromptWithInstructions({
+        prompt: "Hi.",
+        state: next,
+        previousState: state,
+      });
+      assert.equal(text.includes("## CoCode browser"), hasBrowserTools);
+      assert.equal(
+        cocodeAcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
+        "Again.",
+      );
+      assert.notInclude(
+        cocodeAcpPromptWithInstructions({
+          prompt: "No browser.",
+          state,
+          previousState: { ...state, hasBrowserTools: true },
+        }),
+        "## CoCode browser",
+      );
+    }
     assert.include(withDevices, COCODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.equal(
       cocodeAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),

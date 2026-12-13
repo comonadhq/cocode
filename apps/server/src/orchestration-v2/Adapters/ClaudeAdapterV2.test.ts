@@ -85,7 +85,10 @@ import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
-import { COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@cocode/provider-core/server/orchestrationInstructions";
+import {
+  COCODE_BROWSER_TOOL_INSTRUCTIONS,
+  COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+} from "@cocode/provider-core/server/orchestrationInstructions";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
@@ -765,7 +768,12 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
 });
 
 describe("ClaudeAdapterV2 device instructions", () => {
-  const options = (input: { readonly mcp: boolean; readonly deviceToolsAvailable: boolean }) =>
+  type Access = {
+    readonly mcp: boolean;
+    readonly deviceToolsAvailable: boolean;
+    readonly browserToolsAvailable?: boolean;
+  };
+  const options = (input: Access) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -777,10 +785,11 @@ describe("ClaudeAdapterV2 device instructions", () => {
       ...(input.mcp
         ? { mcpServers: { cocode: { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
         : {}),
+      browserToolsAvailable: input.browserToolsAvailable === true,
       deviceToolsAvailable: input.deviceToolsAvailable,
       environment: {},
     });
-  const append = (input: { readonly mcp: boolean; readonly deviceToolsAvailable: boolean }) =>
+  const append = (input: Access) =>
     (options(input).systemPrompt as { readonly append?: string }).append ?? "";
 
   it("gives a session with device access the device block and the ToolSearch line to load it", () => {
@@ -789,12 +798,9 @@ describe("ClaudeAdapterV2 device instructions", () => {
     assert.include(text, "Use `delegate_task`");
   });
 
-  it("gives native subagents the device block only in a session with device access", async () => {
+  it("[control:sync-fix-31540-claude] gives sessions and subagents only the tool instructions their grants allow", async () => {
     // Subagents start from their task prompt, not the parent's system prompt.
-    const subagentContext = (input: {
-      readonly mcp: boolean;
-      readonly deviceToolsAvailable: boolean;
-    }) =>
+    const subagentContext = (input: Access) =>
       Promise.all(
         (options(input).hooks?.SubagentStart ?? []).flatMap((matcher) =>
           matcher.hooks.map((hook) =>
@@ -823,6 +829,18 @@ describe("ClaudeAdapterV2 device instructions", () => {
     ]);
     assert.deepEqual(await subagentContext({ mcp: true, deviceToolsAvailable: false }), []);
     assert.deepEqual(await subagentContext({ mcp: false, deviceToolsAvailable: true }), []);
+    for (const deviceToolsAvailable of [false, true]) {
+      const granted = { mcp: true, deviceToolsAvailable, browserToolsAvailable: true };
+      const main = append(granted);
+      const child = JSON.stringify(await subagentContext(granted));
+      assert.include(main, COCODE_BROWSER_TOOL_INSTRUCTIONS.trim());
+      assert.include(child, "## CoCode browser");
+      assert.include(child, "do not install");
+      assert.equal(child.includes("## CoCode devices"), deviceToolsAvailable);
+      assert.notInclude(append({ ...granted, browserToolsAvailable: false }), "## CoCode browser");
+      assert.notInclude(append({ ...granted, mcp: false }), "## CoCode browser");
+      assert.deepEqual(await subagentContext({ ...granted, mcp: false }), []);
+    }
   });
 });
 

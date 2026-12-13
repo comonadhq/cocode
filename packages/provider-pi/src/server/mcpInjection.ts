@@ -7,6 +7,7 @@ import {
   PI_COCODE_MCP_EXTENSION_FILENAME,
   PI_COCODE_MCP_EXTENSION_SOURCE,
   COCODE_MCP_BEARER_ENV,
+  COCODE_MCP_BROWSER_TOOLS_ENV,
   COCODE_MCP_URL_ENV,
   COCODE_PI_RUNTIME_MODE_ENV,
   COCODE_PI_MCP_EXTENSION_PATH_ENV,
@@ -307,6 +308,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this CoCode session; discard inherited server/parent credentials.
   delete environment[COCODE_MCP_URL_ENV];
   delete environment[COCODE_MCP_BEARER_ENV];
+  delete environment[COCODE_MCP_BROWSER_TOOLS_ENV];
   delete environment[COCODE_PI_MCP_EXTENSION_PATH_ENV];
 
   return {
@@ -325,6 +327,8 @@ export function buildPiRpcLaunch(input: {
       ...(hasCoCodeMcp && input.mcpSession !== undefined
         ? {
             [COCODE_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [COCODE_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [COCODE_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

@@ -1608,6 +1608,7 @@ describe("AcpRegistryAdapterV2", () => {
                       interactionMode: "default",
                       hasCoCodeMcp: false,
                       hasDeviceTools: false,
+                      hasBrowserTools: false,
                     },
                   })
                 : "test prompt",

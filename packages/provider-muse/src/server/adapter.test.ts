@@ -399,7 +399,8 @@ describe("MuseAdapterV2", () => {
     "[control:sync-fix-50037-muse] passes the thread ID and MCP credential on native start and resume",
     () =>
       Effect.gen(function* () {
-        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const config = {
           environmentId: EnvironmentId.make("test-environment"),
           threadId: THREAD_ID,
           providerSessionId: "test-session",
@@ -407,11 +408,13 @@ describe("MuseAdapterV2", () => {
           endpoint: "http://127.0.0.1:43210/mcp",
           authorizationHeader: "Bearer thread-scoped-test-token",
           browserToolsAvailable: true,
-        });
+        };
         for (const nativeId of [undefined, "saved-native-session"]) {
+          const browser = nativeId === undefined;
+          yield* sessions.set({ ...config, capabilities: new Set(browser ? ["preview"] : []) });
           const fake = yield* makeFakeMuse();
           fake.host.initializeResult.grantedCapabilities.push("sessionMcp");
-          yield* makeHarness(fake, INSTANCE_ID, nativeId);
+          const harness = yield* makeHarness(fake, INSTANCE_ID, nativeId);
           const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
           assert.equal(fake.launchEnvironment()?.COCODE_THREAD_ID, THREAD_ID);
           assert.deepStrictEqual(call.params.config, {
@@ -424,6 +427,9 @@ describe("MuseAdapterV2", () => {
               },
             },
           });
+          yield* harness.runtime.startTurn(yield* turnInput(harness.providerThread));
+          const turn = yield* fake.takeCall("turn/start");
+          assert.equal(JSON.stringify(turn.params.input).includes("## CoCode browser"), browser);
         }
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );

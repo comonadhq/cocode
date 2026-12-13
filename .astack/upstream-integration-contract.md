@@ -2055,3 +2055,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53375] Resolve combined switch states and defer ambiguous theme roles.
 
 [criterion:SYNC-FIX-50339] Sample fast successful routine spans only in local trace files.
+
+[criterion:SYNC-FIX-31540] Send browser guidance only to sessions with preview tools.

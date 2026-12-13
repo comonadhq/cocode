@@ -101,6 +101,19 @@ describe("Pi orchestration prompt section", () => {
     }
   });
 
+  it("[control:sync-fix-31540-pi] gates browser instructions in both Pi prompt formats", async () => {
+    for (const browserToolsAvailable of [false, true]) {
+      const bridge = await loadMcpBridge({ browserToolsAvailable });
+      const hook = bridge.handlers.get("before_agent_start");
+      if (!hook) throw new Error("Missing prompt hook");
+      const context = { ui: { notify: assert.fail } };
+      const appended = await hook({ systemPrompt: "base" }, context);
+      assert.equal(appended?.systemPrompt.includes("## CoCode browser"), browserToolsAvailable);
+      const sections: Record<string, string> = {};
+      await hook({ systemPrompt: "base", systemPromptOptions: { sections } }, context);
+      assert.equal(JSON.stringify(sections).includes("## CoCode browser"), browserToolsAvailable);
+    }
+  });
   it("sets the guidance section on Pi builds with prompt sections", async () => {
     const bridge = await loadMcpBridge();
     const sections: Record<string, string> = {};
