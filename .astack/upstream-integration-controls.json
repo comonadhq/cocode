@@ -683,7 +683,8 @@
     "apps/server/src/peer/PeerForwarding.test.ts",
     "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
     "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
-    "apps/web/src/diffFileActions.test.ts"
+    "apps/web/src/diffFileActions.test.ts",
+    "apps/web/src/components/settings/SourceControlWritingSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -5132,6 +5133,10 @@
     {
       "criterion": "SYNC-FIX-53183",
       "controls": ["sync-fix-53183"]
+    },
+    {
+      "criterion": "SYNC-FIX-53845",
+      "controls": ["sync-fix-53845"]
     }
   ]
 }
