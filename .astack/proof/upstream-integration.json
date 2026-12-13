@@ -8142,6 +8142,10 @@
     {
       "path": "apps/web/src/components/chat/ImageAnnotationOverlay.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ui/color-picker.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
