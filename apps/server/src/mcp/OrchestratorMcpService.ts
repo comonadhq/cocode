@@ -3919,7 +3919,7 @@ const make = Effect.gen(function* () {
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread);
+      yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
       const mode = input.mode ?? "auto";
@@ -4039,7 +4039,7 @@ const make = Effect.gen(function* () {
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread);
+      yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       const key = yield* requestKey(input.clientRequestId);
       // A peer from before `stop` drops it when decoding, so it interrupts
       // the run instead, as this call did then.
@@ -4131,7 +4131,7 @@ const make = Effect.gen(function* () {
         return yield* failure("capability_denied", "Force stop requires an external MCP client.");
       }
       const { limits, target } = yield* loadScopedThread(scope, input.threadId, []);
-      yield* assertTargetWithinLimits(limits, target.thread);
+      yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
       return yield* threadManagement
         .forceStopThread({ threadId: input.threadId, runId: input.runId })
@@ -4141,7 +4141,11 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const refusal = yield* Ref.get(refused);
               if (refusal !== undefined) {
-                yield* assertTargetWithinLimits(limits, { ...refusal, id: refusal.threadId });
+                yield* assertTargetWithinLimits(
+                  limits,
+                  { ...refusal, id: refusal.threadId },
+                  scope.client,
+                );
               }
               return yield* failure(
                 error.reason === "superseded" ? "thread_not_interruptible" : "orchestration_error",

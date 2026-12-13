@@ -529,3 +529,43 @@ it.effect.each(["reads_as_caller", "acts_as_caller"] as const)(
       Effect.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
     ),
 );
+
+it.effect(
+  "[control:sync-fix-50907] a refused thread write names the link's access when it, not the caller, set the limit",
+  () =>
+    Effect.gen(function* () {
+      const autoLink = clientCaller("auto");
+      if (autoLink.client === undefined) throw new Error("Missing caller");
+      const scope: McpInvocationContext.McpInvocationScope = {
+        ...autoLink,
+        client: {
+          ...autoLink.client,
+          linked: true,
+          narrowedTo: { runtimeMode: "full-access", interactionMode: "default" },
+        },
+      };
+      const { content } = yield* McpServer.McpServer.pipe(
+        Effect.flatMap((server) =>
+          server.callTool({
+            name: "writes_threads",
+            arguments: { threadId: fullAccessThreadId },
+          }),
+        ),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+      );
+      const text = content.map((part) => (part.type === "text" ? part.text : "")).join("");
+
+      expect(text).toContain("runtime_mode_escalation_denied");
+      expect(text).not.toContain("this caller's auto/default limit");
+      expect(text).toMatch(/link[^.]*\bauto\b/i);
+    }).pipe(
+      Effect.provide(
+        probeServer(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+          }),
+        ),
+      ),
+    ),
+);

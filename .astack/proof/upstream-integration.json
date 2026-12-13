@@ -9078,6 +9078,14 @@
     {
       "path": "scripts/build-libghostty-wasm.test.mjs",
       "obligation": "SYNC-FIX-52348"
+    },
+    {
+      "path": "apps/server/src/mcp/McpToolAccess.test.ts",
+      "obligation": "SYNC-FIX-50907"
+    },
+    {
+      "path": "apps/server/src/mcp/McpToolAccess.ts",
+      "obligation": "SYNC-FIX-50907"
     }
   ],
   "domain": {
@@ -10109,7 +10117,8 @@
         "SYNC-FIX-52349",
         "SYNC-FIX-41013",
         "SYNC-FIX-52831",
-        "SYNC-FIX-30055"
+        "SYNC-FIX-30055",
+        "SYNC-FIX-50907"
       ]
     }
   },
