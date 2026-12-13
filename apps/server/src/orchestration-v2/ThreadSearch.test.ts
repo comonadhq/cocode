@@ -304,6 +304,24 @@ it.layer(layerTest)("ThreadSearch", (it) => {
     }),
   );
 
+  it.effect("[control:sync-fix-50340] finds final sigma in a short word", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:search-50340");
+      const id = ThreadId.make("thread:search-50340");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [thread(id, project), message(id, "search-50340", "user", "Kestrel ος")],
+        projections.apply,
+        { discard: true },
+      );
+      assert.deepEqual(
+        (yield* search.search({ query: "kestrel οσ" })).matches.map((hit) => hit.threadId),
+        [id],
+      );
+    }),
+  );
   it.effect("matches inside identifiers and skips hidden threads and short tokens", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
