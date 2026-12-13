@@ -869,3 +869,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50266] Keep Windows file patterns in thought previews.
 
 [criterion:SYNC-FIX-50788] Keep underscores inside italic identifiers in thought previews.
+
+[criterion:SYNC-FIX-50858] Keep link labels when a destination contains parentheses.

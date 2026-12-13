@@ -212,4 +212,11 @@ describe("liveThoughtLine", () => {
   ])("[control:sync-fix-50788] reads italic identifiers in %s", (input, expected) =>
     expect(liveThoughtLine(input)).toBe(expected),
   );
+  it.each([
+    ["See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.", "See Foo now."],
+    ["See [Foo](https://example.com/a\\)b) now.", "See Foo now."],
+    ["See ![diagram](img_(1).png) and [docs](https://x.dev).", "See diagram and docs."],
+  ])("[control:sync-fix-50858] shows the link label for %s", (input, expected) =>
+    expect(liveThoughtLine(input)).toBe(expected),
+  );
 });
