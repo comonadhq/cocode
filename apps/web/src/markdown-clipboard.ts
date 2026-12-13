@@ -117,6 +117,7 @@ function tableSeparatorFor(
 ): string {
   const markers = headerCells.map((cell) => {
     const align = cell?.style?.textAlign || cell?.getAttribute("align");
+    if (align === "left") return ":---";
     if (align === "center") return ":---:";
     if (align === "right") return "---:";
     return "---";

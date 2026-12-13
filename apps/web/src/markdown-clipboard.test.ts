@@ -455,6 +455,23 @@ describe("copying table cells", () => {
     );
   });
 
+  it("[control:sync-fix-53316] keeps each column's left, centre and right alignment in copied Markdown", () => {
+    const th = (value: string, textAlign: string) =>
+      Object.assign(new FakeElement("TH").append(new FakeText(value)), { style: { textAlign } });
+    const table = new FakeElement("TABLE").append(
+      new FakeElement("THEAD").append(
+        row(th("الاسم", "left"), th("الوسط", "center"), th("المجموع", "right"), th("ملاحظة", "")),
+      ),
+      new FakeElement("TBODY").append(row(td(new FakeText("أحمد")), td(new FakeText("نعم")))),
+    );
+
+    expect(
+      serializeRenderedMarkdownFragment(asNode(new FakeElement("DIV").append(table))).split(
+        "\n",
+      )[1],
+    ).toBe("| :--- | :---: | ---: | --- |");
+  });
+
   it("separates line breaks and block edges, and leaves out hidden elements", () => {
     const table = new FakeElement("TABLE").append(
       new FakeElement("THEAD").append(
