@@ -2039,3 +2039,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52731] Avoid focus holds for idle worker and target setup.
 
 [criterion:SYNC-FIX-52780] Keep citation comments visible when the quote scrolls away.
+
+[criterion:SYNC-FIX-52824] Remeasure clipped command descriptions after resize.

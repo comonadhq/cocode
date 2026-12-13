@@ -9214,6 +9214,14 @@
     {
       "path": "apps/web/src/components/ui/wizard.browser.test.tsx",
       "obligation": "SYNC-FIX-52638"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerCommandMenu.browser.test.tsx",
+      "obligation": "SYNC-FIX-52824"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerCommandMenu.tsx",
+      "obligation": "SYNC-FIX-52824"
     }
   ],
   "domain": {
@@ -10279,7 +10287,8 @@
         "SYNC-FIX-52431",
         "SYNC-FIX-52638",
         "SYNC-FIX-52731",
-        "SYNC-FIX-52780"
+        "SYNC-FIX-52780",
+        "SYNC-FIX-52824"
       ]
     }
   },
