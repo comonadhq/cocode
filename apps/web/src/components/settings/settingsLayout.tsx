@@ -318,6 +318,103 @@ function projectOverrides(
   );
 }
 
+export function useSettingsControlLock({
+  serverScoped = false,
+  devicePreference = false,
+  settingKeys = EMPTY_SETTING_KEYS,
+  managedPaths = EMPTY_MANAGED_PATHS,
+  managed,
+}: {
+  serverScoped?: boolean;
+  devicePreference?: boolean;
+  settingKeys?: readonly (keyof ServerSettings)[];
+  managedPaths?: readonly string[];
+  managed?: string | undefined;
+}) {
+  const primarySettingsAvailable = usePrimarySettingsAvailable();
+  const context = useOptionalSettingsScope();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const primaryEnvironment = usePrimaryEnvironment();
+  const primaryCanWrite = useEnvironmentScope(primaryEnvironmentId, AuthSettingsWriteScope);
+  const writableIds = useEnvironmentsWithScope(
+    context?.connectedEnvironments ?? [],
+    AuthSettingsWriteScope,
+  );
+  const canWriteSettings = context
+    ? context.connectedEnvironments.length > 0 &&
+      context.connectedEnvironments.every((target) => writableIds.has(target.environmentId))
+    : primaryCanWrite;
+  const serverConfigs = useServerConfigs();
+  const lockedReason =
+    managed ??
+    managedSettingReason(
+      (context
+        ? context.connectedEnvironments.map((environment) => environment.serverConfig)
+        : [primaryEnvironmentId === null ? undefined : serverConfigs.get(primaryEnvironmentId)]
+      ).map((config) => config?.managedPolicy),
+      [...settingKeys, ...managedPaths],
+    );
+  const isProjectScope =
+    context !== null && (context.scope.kind === "project" || context.scope.kind === "checkout");
+  const scopedKeys = settingKeys.filter(isProjectScopedSettingKey);
+  const environmentWide = isProjectScope && serverScoped && scopedKeys.length === 0;
+  const deviceReadOnly = isProjectScope && devicePreference;
+  const unavailable =
+    serverScoped &&
+    (!canWriteSettings ||
+      !(context ? context.connectedEnvironments.length > 0 : primarySettingsAvailable));
+  const reason =
+    lockedReason ??
+    (unavailable
+      ? !canWriteSettings
+        ? `This connection lacks permission to change settings on ${
+            context
+              ? context.connectedEnvironments
+                  .filter((target) => !writableIds.has(target.environmentId))
+                  .map((target) => target.label)
+                  .join(", ") || "the selected environment"
+              : (primaryEnvironment?.label ?? "the primary environment")
+          }.`
+        : context
+          ? "Reconnect the selected environment to change this setting."
+          : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE
+      : environmentWide
+        ? "Environment-wide setting. Select an environment to change it."
+        : deviceReadOnly
+          ? "Device preference. Select a device to change it."
+          : undefined);
+  return { reason, unavailable, context, canWriteSettings, isProjectScope, scopedKeys };
+}
+
+export function SettingsInertControl({
+  reason,
+  className,
+  children,
+}: {
+  reason: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          tabIndex={0}
+          className={cn(
+            "flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            className,
+          )}
+        />
+      }
+      label={reason}
+    >
+      <div inert className={cn("flex items-center gap-2 opacity-50", className)}>
+        {children}
+      </div>
+    </SharedTooltipTrigger>
+  );
+}
+
 export function SettingsRow({
   title,
   description,
@@ -354,36 +451,10 @@ export function SettingsRow({
   children?: ReactNode;
 }) {
   const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
-  const primarySettingsAvailable = usePrimarySettingsAvailable();
-  const context = useOptionalSettingsScope();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const primaryEnvironment = usePrimaryEnvironment();
-  const primaryCanWrite = useEnvironmentScope(primaryEnvironmentId, AuthSettingsWriteScope);
-  const writableIds = useEnvironmentsWithScope(
-    context?.connectedEnvironments ?? [],
-    AuthSettingsWriteScope,
-  );
-  const canWriteSettings = context
-    ? context.connectedEnvironments.length > 0 &&
-      context.connectedEnvironments.every((target) => writableIds.has(target.environmentId))
-    : primaryCanWrite;
-  const serverConfigs = useServerConfigs();
-  const lockedReason =
-    managed ??
-    managedSettingReason(
-      (context
-        ? context.connectedEnvironments.map((environment) => environment.serverConfig)
-        : [primaryEnvironmentId === null ? undefined : serverConfigs.get(primaryEnvironmentId)]
-      ).map((config) => config?.managedPolicy),
-      [...settingKeys, ...managedPaths],
-    );
+  const { reason, unavailable, context, canWriteSettings, isProjectScope, scopedKeys } =
+    useSettingsControlLock({ serverScoped, devicePreference, settingKeys, managedPaths, managed });
   const clearOverrides = useClearScopedSettings();
   const clearProjectOverrides = useClearProjectOverrides();
-  const isProjectScope =
-    context !== null && (context.scope.kind === "project" || context.scope.kind === "checkout");
-  const scopedKeys = settingKeys.filter(isProjectScopedSettingKey);
-  const environmentWide = isProjectScope && serverScoped && scopedKeys.length === 0;
-  const deviceReadOnly = isProjectScope && devicePreference;
   const mixed =
     mixedOverride ?? (context !== null && scopedSettingsAreMixed(context.targets, settingKeys));
   const environmentSettingsById = new Map(
@@ -397,10 +468,6 @@ export function SettingsRow({
     context && isProjectScope
       ? scopedSettingsSource(context.targets, scopedKeys, environmentSettingsById, writingSection)
       : null;
-  const unavailable =
-    serverScoped &&
-    (!canWriteSettings ||
-      !(context ? context.connectedEnvironments.length > 0 : primarySettingsAvailable));
   const inheritedFrom =
     source === "environment" && context?.scope.environmentIds.length === 1
       ? (context.environments.find(
@@ -411,8 +478,7 @@ export function SettingsRow({
     ? []
     : projectOverrides(context, scopedKeys, writingSection);
   const renderedReset =
-    unavailable || deviceReadOnly || lockedReason !== undefined ? null : isProjectScope &&
-      scopedKeys.length > 0 ? (
+    reason !== undefined ? null : isProjectScope && scopedKeys.length > 0 ? (
       source === "project" || source === "mixed" ? (
         <SettingResetButton
           label={typeof title === "string" ? title : "override"}
@@ -425,47 +491,14 @@ export function SettingsRow({
     ) : (
       resetAction
     );
-  const inertControl = (message: string) => (
-    <SharedTooltipTrigger
-      render={
-        <span
-          tabIndex={0}
-          className="flex w-full items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[32rem]/settings-row:w-auto"
-        />
-      }
-      label={message}
-    >
-      <div
-        inert
-        className="flex w-full items-center gap-2 opacity-50 @min-[32rem]/settings-row:w-auto"
-      >
-        {control}
-      </div>
-    </SharedTooltipTrigger>
-  );
   const renderedControl =
-    lockedReason !== undefined && control
-      ? inertControl(lockedReason)
-      : unavailable && control
-        ? inertControl(
-            !canWriteSettings
-              ? `This connection lacks permission to change settings on ${
-                  context
-                    ? context.connectedEnvironments
-                        .filter((target) => !writableIds.has(target.environmentId))
-                        .map((target) => target.label)
-                        .join(", ") || "the selected environment"
-                    : (primaryEnvironment?.label ?? "the primary environment")
-                }.`
-              : context
-                ? "Reconnect the selected environment to change this setting."
-                : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
-          )
-        : environmentWide && control
-          ? inertControl("Environment-wide setting. Select an environment to change it.")
-          : deviceReadOnly && control
-            ? inertControl("Device preference. Select a device to change it.")
-            : control;
+    reason !== undefined && control ? (
+      <SettingsInertControl reason={reason} className="w-full @min-[32rem]/settings-row:w-auto">
+        {control}
+      </SettingsInertControl>
+    ) : (
+      control
+    );
   const customized =
     context !== null &&
     settingKeys.some((key) =>

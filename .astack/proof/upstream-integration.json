@@ -9242,6 +9242,10 @@
     {
       "path": "apps/web/src/components/settings/ProjectsSettings.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectActionsSettings.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
