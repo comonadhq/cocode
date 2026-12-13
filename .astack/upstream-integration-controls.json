@@ -2062,6 +2062,10 @@
     {
       "criterion": "SYNC-THREAD-TITLE",
       "controls": ["sync-thread-title"]
+    },
+    {
+      "criterion": "SYNC-FIX-51320",
+      "controls": ["sync-fix-51320"]
     }
   ]
 }

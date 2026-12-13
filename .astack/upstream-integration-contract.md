@@ -619,3 +619,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52838] Prefer a physical LAN address and keep host bridges available.
 
 [criterion:SYNC-THREAD-TITLE] Keep joined characters together in child thread titles.
+
+[criterion:SYNC-FIX-51320] Track active children and unread wakes in long sessions.
