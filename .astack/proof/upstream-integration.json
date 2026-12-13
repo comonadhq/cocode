@@ -6618,6 +6618,14 @@
     {
       "path": "packages/provider-acp-registry/src/server/subagentSessions.ts",
       "obligation": "SYNC-FIX-52428"
+    },
+    {
+      "path": "apps/server/src/cloud/serviceLauncherClient.test.ts",
+      "obligation": "SYNC-FIX-50718"
+    },
+    {
+      "path": "apps/server/src/cloud/serviceLauncherClient.ts",
+      "obligation": "SYNC-FIX-50718"
     }
   ],
   "domain": {
@@ -7221,7 +7229,8 @@
         "SYNC-FIX-52163",
         "SYNC-FIX-50434",
         "SYNC-FIX-53401",
-        "SYNC-FIX-54022"
+        "SYNC-FIX-54022",
+        "SYNC-FIX-50718"
       ]
     }
   },

@@ -468,7 +468,8 @@
     "apps/web/src/hooks/useThreadActions.undo.test.ts",
     "apps/web/src/components/CustomSnoozeDialog.test.ts",
     "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
-    "packages/shared/src/proposedPlanText.test.ts"
+    "packages/shared/src/proposedPlanText.test.ts",
+    "apps/server/src/cloud/serviceLauncherClient.test.ts"
   ],
   "links": [
     {
@@ -3253,6 +3254,10 @@
     {
       "criterion": "SYNC-FIX-54022",
       "controls": ["sync-fix-54022"]
+    },
+    {
+      "criterion": "SYNC-FIX-50718",
+      "controls": ["sync-fix-50718"]
     }
   ]
 }
