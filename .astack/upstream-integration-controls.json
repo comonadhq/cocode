@@ -651,7 +651,8 @@
     "apps/web/src/components/files/ProjectFilePicker.logic.test.ts",
     "apps/web/src/editorPreferences.test.ts",
     "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
-    "apps/web/src/proposedPlan.test.ts"
+    "apps/web/src/proposedPlan.test.ts",
+    "apps/web/src/themePalette.test.ts"
   ],
   "links": [
     {
@@ -4820,6 +4821,15 @@
     {
       "criterion": "SYNC-FIX-53392",
       "controls": ["sync-fix-53392", "sync-fix-53392-limit"]
+    },
+    {
+      "criterion": "SYNC-FIX-50347",
+      "controls": [
+        "sync-fix-50347",
+        "int-theme-seed-overlays",
+        "int-wallpaper-saved-theme",
+        "s4-focus-palette-contrast"
+      ]
     }
   ]
 }

@@ -8534,6 +8534,14 @@
     {
       "path": "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
       "obligation": "SYNC-FIX-53812"
+    },
+    {
+      "path": "apps/web/src/themePalette.test.ts",
+      "obligation": "SYNC-FIX-50347"
+    },
+    {
+      "path": "apps/web/src/themePalette.ts",
+      "obligation": "SYNC-FIX-50347"
     }
   ],
   "domain": {
@@ -9449,7 +9457,8 @@
         "SYNC-FIX-51919",
         "SYNC-FIX-52094",
         "SYNC-FIX-53812",
-        "SYNC-FIX-53392"
+        "SYNC-FIX-53392",
+        "SYNC-FIX-50347"
       ]
     }
   },

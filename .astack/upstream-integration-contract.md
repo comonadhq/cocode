@@ -1739,3 +1739,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53812] Keep typed spaces and case in file search.
 
 [criterion:SYNC-FIX-53392] Keep accented and non-Latin plan titles within the filename limit.
+
+[criterion:SYNC-FIX-50347] Match equivalent theme names in the editor.

@@ -26,6 +26,7 @@ import {
   getDefaultThemeColors,
   themeColorToHex,
   toCanonicalThemeColor,
+  themeIdFromName,
   THEME_FILE_VERSION,
 } from "./themePalette";
 
@@ -58,6 +59,11 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
+  it("[control:sync-fix-50347] gives canonically equivalent names the same id", () => {
+    expect(themeIdFromName("Cafe\u0301 Noir")).toBe(themeIdFromName("Caf\u00e9 Noir"));
+    expect(themeIdFromName("\u30c6\u3099\u30de")).toBe(themeIdFromName("\u30c7\u30de"));
+  });
+
   it("[control:int-theme-seed-overlays] imports seed colors and overlays the roles and opposite appearance supplied in the file", () => {
     const theme = parseThemeFile({
       version: THEME_FILE_VERSION,
