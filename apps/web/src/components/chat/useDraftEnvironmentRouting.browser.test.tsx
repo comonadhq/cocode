@@ -1,3 +1,4 @@
+import { isolatedComposerDrafts } from "../../../test/isolatedComposerDrafts";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
@@ -22,7 +23,11 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  COMPOSER_DRAFT_STORAGE_KEY,
+  DraftId,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
@@ -49,6 +54,7 @@ const resources = vi.hoisted(() => {
       vi.fn<(target: EnvironmentId, failureTitle: string) => Promise<EnvironmentProject | null>>(),
   });
 });
+vi.mock(import("~/lib/storage"), (original) => isolatedComposerDrafts(original));
 vi.mock("../../hooks/useLoadBalancedEnvironment", () => ({
   useLoadBalancedEnvironment: () => ({
     pending: false,
@@ -652,5 +658,17 @@ it("[control:sync-fix-52182-balanced] keeps a remote base the user picked when A
   expect(store.getDraftSession(draftId)).toMatchObject({
     envMode: "worktree",
     branch: "origin/release/next",
+  });
+});
+
+it("[control:browser-draft-isolation] keeps a flushed routing draft out of other browser files", async () => {
+  const shared = localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+  const { draftId } = setup();
+  window.dispatchEvent(new Event("beforeunload"));
+  expect(localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBe(shared);
+  const { storage } = useComposerDraftStore.persist.getOptions();
+  const saved = await storage?.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+  expect(saved?.state).toMatchObject({
+    draftsByThreadKey: { [draftId]: { prompt: "Keep this prompt" } },
   });
 });

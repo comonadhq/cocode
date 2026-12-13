@@ -1,3 +1,4 @@
+import { isolatedComposerDrafts } from "../../test/isolatedComposerDrafts";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { ProjectId } from "@cocode/contracts";
 import { useUiStateStore } from "../uiStateStore";
@@ -23,6 +24,7 @@ import { isMacPlatform } from "@cocode/shared/keybindings";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { act, fakeTimers, render } from "../../test/render";
 
+vi.mock(import("~/lib/storage"), (original) => isolatedComposerDrafts(original));
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", async () => {
   const { DraftHeroHeadline } = await import("./chat/DraftHeroHeadline");

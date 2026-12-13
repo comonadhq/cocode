@@ -1,3 +1,4 @@
+import { isolatedComposerDrafts } from "../../test/isolatedComposerDrafts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { canMoveThreadWorkspaceAtom } from "~/state/threadWorkspace";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -25,7 +26,7 @@ import { act, render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import { SidebarSearchResultRow } from "./sidebar/SidebarThreadRow";
 
-// The socket is the only fake layer.
+vi.mock(import("~/lib/storage"), (original) => isolatedComposerDrafts(original));
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),

@@ -160,11 +160,20 @@ it("[control:sync-fix-52056] keeps a held side popup in place when its trigger m
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
   };
   await page.viewport(1280, 800);
+  const inset = 96;
   await using screen = await render(
     <SharedTooltipProvider>
-      <div className="group flex w-80 justify-end p-2">
+      <div className="flex w-80 justify-end p-2">
         <ThreadLinkBadge
-          control={<button type="button" className="group-hover:mr-24" />}
+          control={
+            <button
+              type="button"
+              style={{ marginRight: inset }}
+              onPointerLeave={(event) => {
+                event.currentTarget.style.removeProperty("margin-right");
+              }}
+            />
+          }
           side="right"
           Icon={() => null}
           text="Badge"
@@ -192,7 +201,7 @@ it("[control:sync-fix-52056] keeps a held side popup in place when its trigger m
 
   await userEvent.hover(popup);
   await vi.waitFor(() =>
-    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+    expect(trigger.element().getBoundingClientRect().left).toBe(triggerLeft + inset),
   );
   await expect.element(label).toBeVisible();
   await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
