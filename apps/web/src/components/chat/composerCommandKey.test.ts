@@ -72,6 +72,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     dismissPromptSuggestion: vi.fn(),
   };
   return {
+    input,
     onKey: composerCommandKeyHandler(input),
     applyPromptReplacement,
     submitComposer,
@@ -81,6 +82,51 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
 function keyEvent(key: string, shiftKey: boolean) {
   return { key, shiftKey, ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent;
 }
+
+describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText) => {
+  it.each(["Tab", "ArrowRight"])(
+    "[control:sync-fix-49818] accepts the suggestion with plain %s",
+    (key) => {
+      const { input, applyPromptReplacement, submitComposer } = setup("", richText);
+      const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+
+      expect(onKey(key, keyEvent(key, false))).toBe(true);
+      expect(applyPromptReplacement).toHaveBeenCalledWith(0, 0, "Run the checks");
+      expect(submitComposer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves right arrow navigation and composition to the editor", () => {
+    const { input, applyPromptReplacement } = setup("", richText);
+    const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+    for (const modifier of ["shiftKey", "ctrlKey", "altKey", "metaKey", "isComposing"]) {
+      expect(onKey("ArrowRight", { ...keyEvent("ArrowRight", false), [modifier]: true })).toBe(
+        false,
+      );
+    }
+    expect(onKey("ArrowRight", { ...keyEvent("ArrowRight", false), keyCode: 229 })).toBe(false);
+    expect(input.onSelectComposerItem).not.toHaveBeenCalled();
+    expect(applyPromptReplacement).not.toHaveBeenCalled();
+
+    for (const overrides of [
+      { promptSuggestion: null },
+      { promptRef: { current: "my draft" } },
+      {
+        resolveActiveComposerTrigger: () => ({
+          trigger: { kind: "slash-command" as const, query: "", rangeStart: 0, rangeEnd: 1 },
+        }),
+      },
+    ]) {
+      const guarded = composerCommandKeyHandler({
+        ...input,
+        promptSuggestion: "Run the checks",
+        ...overrides,
+      });
+      expect(guarded("ArrowRight", keyEvent("ArrowRight", false))).toBe(false);
+    }
+    expect(applyPromptReplacement).not.toHaveBeenCalled();
+  });
+});
 
 describe.each([false, true])("composer list keys (rich text: %s)", (richText) => {
   it.each([

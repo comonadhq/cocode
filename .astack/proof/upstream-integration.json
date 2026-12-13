@@ -5258,6 +5258,14 @@
     {
       "path": "packages/client-runtime/src/state/threadDetail.test.ts",
       "obligation": "SYNC-FIX-48552"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.test.ts",
+      "obligation": "SYNC-FIX-49818"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.ts",
+      "obligation": "SYNC-FIX-49818"
     }
   ],
   "domain": {
@@ -5541,7 +5549,8 @@
         "SYNC-FIX-53483",
         "SYNC-FIX-53543",
         "SYNC-FIX-51972",
-        "SYNC-FIX-48552"
+        "SYNC-FIX-48552",
+        "SYNC-FIX-49818"
       ]
     }
   },
