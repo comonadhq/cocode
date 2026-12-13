@@ -535,6 +535,13 @@ const cleanupFixture = (
         invalidateStatus: () => Effect.void,
         branchPullRequest: (input: { branch: string }) =>
           Effect.sync(() => branchPullRequests[input.branch] ?? null),
+        commitPullRequest: (input: { commit: string }) =>
+          Effect.sync(
+            () =>
+              Object.values(branchPullRequests).find(
+                (pullRequest) => pullRequest.headSha === input.commit,
+              ) ?? null,
+          ),
       } as unknown as GitManager.GitManager["Service"]),
       Effect.provideService(TerminalManager.TerminalManager, {
         listMetadata: Effect.sync(() => terminals),
@@ -1097,7 +1104,7 @@ it.live(
 );
 
 const mergedTaskFolderWithNestedCheckout = (
-  scenario: "clean" | "other" | "unshipped" | "staged",
+  scenario: "clean" | "other" | "unshipped" | "staged" | "detached",
   withTeardown?: "gitlink" | "ignored checkout",
   deleteWhileEdited = false,
 ) =>
@@ -1217,7 +1224,17 @@ if (operation === "create") {
       yield* fs.writeFileString(`${projectCheckout}/tracked.txt`, "shipped\n");
       yield* command(projectCheckout, ["commit", "-m", "ship", "--", "tracked.txt"]);
       yield* command(projectCheckout, ["push", "origin", "task"]);
-      yield* command(repo, ["merge", "--no-ff", "-m", "merge pull request", "task"]);
+      const headSha = (yield* command(repo, ["rev-parse", "task"])).stdout.trim();
+      const detachedReview = scenario === "detached";
+      if (detachedReview) {
+        yield* command(projectCheckout, ["checkout", "--detach"]);
+        yield* command(repo, ["merge", "--squash", "task"]);
+        yield* command(repo, ["commit", "-m", "squash pull request"]);
+        yield* command(repo, ["branch", "-D", "task"]);
+        yield* command(repo, ["push", "origin", "--delete", "task"]);
+      } else {
+        yield* command(repo, ["merge", "--no-ff", "-m", "merge pull request", "task"]);
+      }
       yield* command(repo, ["push", "origin", "main"]);
       setBranchPullRequests({
         task: {
@@ -1226,7 +1243,7 @@ if (operation === "create") {
           url: "https://github.com/example/repo/pull/7",
           baseRef: "main",
           headRef: "task",
-          headSha: (yield* command(repo, ["rev-parse", "task"])).stdout.trim(),
+          headSha,
           state: "merged",
           repositoryKey: null,
           updatedAt: "2026-06-08T12:00:00.000Z",
@@ -1235,7 +1252,7 @@ if (operation === "create") {
       setTaskFolders(taskFolders);
       setThreads([
         shell({
-          branch: "task",
+          branch: detachedReview ? "cocode/review-task" : "task",
           worktreePath: projectCheckout,
           status: "completed",
           createdAt: at(-3 * DAY_MS),
@@ -1280,6 +1297,11 @@ if (operation === "create") {
       expect(yield* fs.exists(root)).toBe(false);
     }),
   );
+
+it.live(
+  "[control:sync-fix-51541-task] removes a task folder detached at a merged review commit after branch deletion",
+  () => mergedTaskFolderWithNestedCheckout("detached"),
+);
 
 it.live(
   "[control:sync-fix-50153] removes a merged task folder whose outer repository records a tracked folder as a gitlink",
@@ -1669,6 +1691,69 @@ describe("subagent worktree ownership", () => {
         expect(report.entries.find((entry) => entry.threadId === child.id)).toMatchObject({
           outcome: "removed",
         });
+        expect(yield* fs.exists(worktree)).toBe(false);
+      }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
+  it.effect(
+    "[control:sync-fix-51541] removes a detached review worktree whose commit is the head of a squash-merged pull request with its branch deleted",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture({
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          worktreeOnMerge: true,
+          worktreeOnDelete: true,
+          worktreeAfterDays: 30,
+        });
+        const { repo, worktree, command, fs } = fixture;
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-remote-" });
+        yield* command(remote, ["init", "--bare", "-b", "main"]);
+        yield* command(repo, ["remote", "add", "origin", remote]);
+        yield* command(repo, ["push", "origin", "main"]);
+        yield* command(repo, ["branch", "pr-branch", "main"]);
+        yield* command(repo, ["checkout", "pr-branch"]);
+        yield* fs.writeFileString(`${repo}/tracked.txt`, "first\n");
+        yield* command(repo, ["commit", "-am", "first"]);
+        yield* fs.writeFileString(`${repo}/tracked.txt`, "second\n");
+        yield* command(repo, ["commit", "-am", "second"]);
+        yield* command(repo, ["push", "origin", "pr-branch"]);
+        const prHead = (yield* command(repo, ["rev-parse", "pr-branch"])).stdout.trim();
+        yield* command(worktree, ["checkout", "--detach", prHead]);
+        yield* command(repo, ["checkout", "main"]);
+        yield* command(repo, ["branch", "-D", "feature"]);
+        yield* command(repo, ["merge", "--squash", "pr-branch"]);
+        yield* command(repo, ["commit", "-m", "squash pull request"]);
+        yield* command(repo, ["push", "origin", "main"]);
+        yield* command(repo, ["branch", "-D", "pr-branch"]);
+        yield* command(repo, ["push", "origin", "--delete", "pr-branch"]);
+        yield* command(repo, ["fetch", "--prune", "origin"]);
+        fixture.setBranchPullRequests({
+          "pr-branch": {
+            number: 7,
+            title: "Reviewed work",
+            url: "https://github.com/example/repo/pull/7",
+            baseRef: "main",
+            headRef: "pr-branch",
+            headSha: prHead,
+            state: "merged",
+            repositoryKey: null,
+            updatedAt: "2026-06-08T12:00:00.000Z",
+          },
+        });
+        fixture.setThreads([
+          shell({
+            branch: "cocode/review-pr-branch",
+            worktreePath: worktree,
+            status: "completed",
+            settledAt: at(-DAY_MS),
+            createdAt: at(-3 * DAY_MS),
+            updatedAt: at(-DAY_MS),
+          }),
+        ]);
+
+        const report = yield* fixture.service.runNow;
+        expect(report.entries[0]).toMatchObject({ outcome: "removed" });
         expect(yield* fs.exists(worktree)).toBe(false);
       }).pipe(Effect.provide(cleanupTestLayer)),
   );

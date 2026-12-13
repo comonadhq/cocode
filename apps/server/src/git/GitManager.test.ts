@@ -959,6 +959,36 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-51541-ref] finds the pull request whose published head ref is at a commit on no branch",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("cocode-git-manager-");
+        yield* initRepo(repoDir);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+        const base = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+        yield* runGit(repoDir, ["checkout", "--detach"]);
+        yield* runGit(repoDir, ["commit", "--allow-empty", "-m", "Reviewed work"]);
+        const commit = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+        yield* runGit(repoDir, ["push", "origin", "HEAD:refs/tags/v9", "HEAD:refs/pull/42/head"]);
+        const { manager, providerCalls } = yield* makeManager();
+        const references = () =>
+          providerCalls.flatMap((call) =>
+            call.operation === "getChangeRequest" ? [call.reference] : [],
+          );
+
+        expect(yield* manager.commitPullRequest({ cwd: repoDir, commit: base })).toBeNull();
+        expect(references()).toEqual([]);
+        expect(yield* manager.commitPullRequest({ cwd: repoDir, commit })).toMatchObject({
+          number: 101,
+          state: "open",
+        });
+        expect(references()).toEqual(["42"]);
+      }),
+  );
+
   it.effect("a settled branch PR is rechecked only when the branch moves or every 15 minutes", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("cocode-git-manager-");
