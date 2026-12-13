@@ -2121,3 +2121,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48486] Send complete settings resets and shortcut overrides with matching defaults.
 
 [criterion:SYNC-FIX-48446] Send discovery and check times without losing provider or account changes.
+
+[criterion:SYNC-FIX-53062-APPROVAL] Approve only active requests and serialize removal with approval.

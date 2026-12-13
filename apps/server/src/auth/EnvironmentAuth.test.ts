@@ -471,67 +471,76 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
-    it.effect("runs a device revoke after an approval of the same device has finished", () =>
-      Effect.gen(function* () {
-        const store = yield* PairingGrantStore.PairingGrantStore;
-        const approving = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const events: Array<string> = [];
-        const serverAuth = yield* EnvironmentAuth.make.pipe(
-          Effect.provideService(PairingGrantStore.PairingGrantStore, {
-            ...store,
-            approveConnectRequest: (pairingLinkId) =>
-              Deferred.succeed(approving, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(store.approveConnectRequest(pairingLinkId)),
-                Effect.tap(() => Effect.sync(() => events.push("approve"))),
-              ),
-            revokeConnectDevice: (proofKeyThumbprint) =>
-              Effect.sync(() => events.push("revoke")).pipe(
-                Effect.andThen(store.revokeConnectDevice(proofKeyThumbprint)),
-              ),
-          }),
-          Effect.provide(
-            Layer.mergeAll(
-              ServerSecretStore.layer,
-              ServerEnvironment.layerIdentity,
-              ManagedPolicy.layerTest(),
-            ).pipe(Layer.provideMerge(layerServerConfig())),
-          ),
-        );
-        const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
-        const requested = yield* serverAuth.issueConnectCredential({
-          proofKeyThumbprint: deviceKey,
-          requireApproval: true,
-        });
-        yield* serverAuth
-          .exchangeBootstrapCredentialForAccessToken(
-            requested.credential,
-            undefined,
-            requestMetadata,
-            { proofKeyThumbprint: deviceKey },
-          )
-          .pipe(Effect.flip);
-        const [request] = (yield* serverAuth.listPairingLinks()).filter(
-          (link) => link.connectDeviceRequest !== undefined,
-        );
-        assert.isDefined(request);
+    it.effect.each(["device", "request"])(
+      "[control:sync-fix-53062-approval] runs a %s revoke only after the pending approval has finished",
+      (kind) =>
+        Effect.gen(function* () {
+          const store = yield* PairingGrantStore.PairingGrantStore;
+          const approving = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const events: Array<string> = [];
+          const serverAuth = yield* EnvironmentAuth.make.pipe(
+            Effect.provideService(PairingGrantStore.PairingGrantStore, {
+              ...store,
+              approveConnectRequest: (pairingLinkId) =>
+                Deferred.succeed(approving, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(store.approveConnectRequest(pairingLinkId)),
+                  Effect.tap(() => Effect.sync(() => events.push("approve"))),
+                ),
+              revoke: (id) =>
+                Effect.sync(() => events.push("request")).pipe(Effect.andThen(store.revoke(id))),
+              revokeConnectDevice: (proofKeyThumbprint) =>
+                Effect.sync(() => events.push("revoke")).pipe(
+                  Effect.andThen(store.revokeConnectDevice(proofKeyThumbprint)),
+                ),
+            }),
+            Effect.provide(
+              Layer.mergeAll(
+                ServerSecretStore.layer,
+                ServerEnvironment.layerIdentity,
+                ManagedPolicy.layerTest(),
+              ).pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          );
+          const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
+          const requested = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: deviceKey,
+            requireApproval: true,
+          });
+          yield* serverAuth
+            .exchangeBootstrapCredentialForAccessToken(
+              requested.credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: deviceKey },
+            )
+            .pipe(Effect.flip);
+          const [request] = (yield* serverAuth.listPairingLinks()).filter(
+            (link) => link.connectDeviceRequest !== undefined,
+          );
+          assert.isDefined(request);
 
-        const approval = yield* Effect.forkChild(serverAuth.approveConnectDevice(request.id), {
-          startImmediately: true,
-        });
-        yield* Deferred.await(approving);
-        const revocation = yield* Effect.forkChild(serverAuth.revokeConnectDevice(deviceKey), {
-          startImmediately: true,
-        });
-        expect(events).toEqual([]);
-        yield* Deferred.succeed(release, undefined);
-        expect(yield* Fiber.join(approval)).toBe(true);
-        yield* Fiber.join(revocation);
+          const approval = yield* Effect.forkChild(serverAuth.approveConnectDevice(request.id), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(approving);
+          const revocation = yield* Effect.forkChild(
+            kind === "device"
+              ? serverAuth.revokeConnectDevice(deviceKey)
+              : serverAuth.revokePairingLink(request.id),
+            {
+              startImmediately: true,
+            },
+          );
+          expect(events).toEqual([]);
+          yield* Deferred.succeed(release, undefined);
+          expect(yield* Fiber.join(approval)).toBe(true);
+          yield* Fiber.join(revocation);
 
-        expect(events).toEqual(["approve", "revoke"]);
-        expect(yield* serverAuth.listConnectDevices()).toEqual([]);
-      }).pipe(Effect.provide(layerEnvironmentAuth())),
+          expect(events).toEqual(["approve", kind === "device" ? "revoke" : "request"]);
+          expect(yield* serverAuth.listConnectDevices()).toHaveLength(kind === "device" ? 0 : 1);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("preserves pairing grants after rejecting scopes they do not grant", () =>

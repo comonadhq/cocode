@@ -767,7 +767,8 @@
     "packages/client-runtime/src/state/serverConfigProjection.test.ts",
     "packages/client-runtime/src/connection/supervisor.test.ts",
     "apps/server/src/usage/UsageLimitSources.test.ts",
-    "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts"
+    "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
+    "apps/server/src/auth/PairingGrantStore.test.ts"
   ],
   "links": [
     {
@@ -5826,6 +5827,10 @@
         "native-widget-identity",
         "sync-fix-48446-widget"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-APPROVAL",
+      "controls": ["sync-fix-53062-active", "nightly-pairing-groups", "sync-fix-53062-approval"]
     }
   ]
 }

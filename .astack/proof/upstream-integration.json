@@ -9658,6 +9658,18 @@
     {
       "path": "apps/server/src/usage/UsageLimitSources.ts",
       "obligation": "SYNC-FIX-48446"
+    },
+    {
+      "path": "apps/server/src/auth/PairingGrantStore.test.ts",
+      "obligation": "SYNC-FIX-53062-APPROVAL"
+    },
+    {
+      "path": "apps/server/src/auth/PairingGrantStore.ts",
+      "obligation": "SYNC-FIX-53062-APPROVAL"
+    },
+    {
+      "path": "apps/server/src/persistence/AuthConnectDevices.ts",
+      "obligation": "SYNC-FIX-53062-APPROVAL"
     }
   ],
   "domain": {
@@ -10764,7 +10776,8 @@
         "SYNC-FIX-53062-FIELDS",
         "SYNC-FIX-48467",
         "SYNC-FIX-48486",
-        "SYNC-FIX-48446"
+        "SYNC-FIX-48446",
+        "SYNC-FIX-53062-APPROVAL"
       ]
     }
   },

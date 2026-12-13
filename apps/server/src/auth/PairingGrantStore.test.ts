@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime";
+import { AuthConnectDeviceRepository } from "../persistence/AuthConnectDevices.ts";
 import { AuthStandardClientScopes } from "@cocode/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -48,6 +50,33 @@ const layerPairingGrantStore = (
   );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStore.layer", (it) => {
+  it.effect(
+    "[control:sync-fix-53062-active] only active approval requests can add a trusted device",
+    () =>
+      Effect.gen(function* () {
+        const grants = yield* PairingGrantStore.PairingGrantStore;
+        const devices = yield* AuthConnectDeviceRepository;
+        const issue = (key: string) =>
+          grants.issueOneTimeToken({ proofKeyThumbprint: key, requiresConnectApproval: true });
+        const approvedAt = yield* DateTime.now;
+        const denied = yield* issue("denied");
+        expect(yield* grants.revoke(denied.id)).toBe(true);
+        const released = yield* issue("released");
+        expect(yield* grants.releaseWaitingConnectRequests()).toBe(1);
+        const ordinary = yield* grants.issueOneTimeToken({ proofKeyThumbprint: "ordinary" });
+        for (const link of [denied, released, ordinary]) {
+          expect(
+            yield* devices.trustFromActiveConnectRequest({ pairingLinkId: link.id, approvedAt }),
+          ).toBe(false);
+        }
+        const pending = yield* issue("pending");
+        expect(
+          yield* devices.trustFromActiveConnectRequest({ pairingLinkId: pending.id, approvedAt }),
+        ).toBe(true);
+        expect((yield* devices.list()).map((row) => row.proofKeyThumbprint)).toEqual(["pending"]);
+      }).pipe(Effect.provide(layerPairingGrantStore())),
+  );
+
   it.effect("accepts lowercase one-time tokens exactly once", () =>
     Effect.gen(function* () {
       const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
