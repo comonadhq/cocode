@@ -1,3 +1,4 @@
+import { createProviderLastCheckedAtAtom } from "./server";
 import {
   extractKeybindingOverrides,
   mergeWithDefaultKeybindings,
@@ -170,4 +171,21 @@ it("[control:sync-fix-48486-web] removes a primary shortcut without changing the
   expect(harness.cmdN()).toBe("chat.new");
   harness.registry.set(harness.primaryEnvironmentIdAtom, null);
   expect(harness.cmdN()).toBe("chat.newWithoutProject");
+});
+
+it("[control:sync-fix-48446-web] follows each environment's reported check time across a refresh", () => {
+  const first = "2026-10-01T00:00:00.000Z",
+    next = "2026-10-01T00:01:00.000Z";
+  const a = Atom.make([{ checkedAt: first }]),
+    b = Atom.make([{ checkedAt: first }]);
+  const local = createProviderLastCheckedAtAtom(a),
+    remote = createProviderLastCheckedAtAtom(b);
+  const registry = AtomRegistry.make();
+  registries.push(registry);
+  expect(registry.get(remote)).toBe(first);
+  registry.set(b, [{ checkedAt: next }, { checkedAt: first }]);
+  expect(registry.get(local)).toBe(first);
+  expect(registry.get(remote)).toBe(next);
+  registry.set(b, []);
+  expect(registry.get(remote)).toBeNull();
 });

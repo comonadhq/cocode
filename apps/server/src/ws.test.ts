@@ -1,3 +1,4 @@
+import { UsageLimitSourceId, type UsageLimitSourceSnapshot } from "@cocode/contracts";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -4551,5 +4552,69 @@ it.effect(
         ...keys,
         payload: { keybindings: [], overridesOnly: true, issues: [] },
       });
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-48446-pool] retains quota changes and account rotation between compact checks",
+  () =>
+    Effect.gen(function* () {
+      const checkedAt = "2026-10-01T00:00:00.000Z",
+        fresh = "2026-10-01T00:10:00.000Z";
+      const first = {
+        id: "one",
+        driver: ProviderDriverKind.make("codex"),
+        usageLimits: { checkedAt, windows: [] },
+      };
+      const second = { ...first, id: "two" };
+      const pool: UsageLimitSourceSnapshot = {
+        id: UsageLimitSourceId.make("pool"),
+        kind: "cliproxy",
+        label: "Pool",
+        checkedAt,
+        accounts: [first, second],
+      };
+      const updated = {
+        ...pool,
+        checkedAt: fresh,
+        accounts: [{ ...first, usageLimits: { ...first.usageLimits, checkedAt: fresh } }, second],
+      };
+      const rotated = { ...updated, accounts: updated.accounts.toReversed() };
+      const changed = {
+        ...rotated,
+        accounts: rotated.accounts.map((account) => ({
+          ...account,
+          usageLimits: { ...account.usageLimits, zeroSpendCap: true },
+        })),
+      };
+      const events = [pool, updated, rotated, changed].map((source): ServerConfigStreamEvent => ({
+        version: 1,
+        type: "usageLimitSourcesUpdated",
+        payload: { sources: [source] },
+      }));
+      const run = (checkStampDeltas: boolean) =>
+        Stream.fromIterable(events).pipe(
+          Ws.withConfigDeltas([], { checkStampDeltas }),
+          Stream.runCollect,
+        );
+      assert.deepStrictEqual(yield* run(false), events);
+      assert.deepStrictEqual(yield* run(true), [
+        events[0],
+        {
+          version: 1,
+          type: "checkStampsUpdated",
+          payload: {
+            usageLimitSources: [
+              {
+                id: pool.id,
+                checkedAt: fresh,
+                accounts: [{ index: 0, id: first.id, checkedAt: fresh }],
+              },
+            ],
+          },
+        },
+        events[2],
+        events[3],
+      ]);
     }),
 );

@@ -412,8 +412,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       return true;
     });
     yield* lease.session.subscribeServerConfig().pipe(
-      Stream.filter((event) => event.type === "snapshot"),
-      Stream.map((event) => event.config.directEndpoints),
+      Stream.map((event) =>
+        event.type === "snapshot"
+          ? event.config.directEndpoints
+          : event.type === "discoveryUpdated"
+            ? event.payload.directEndpoints
+            : undefined,
+      ),
       Stream.filter((reported) => reported !== undefined),
       Stream.map((reported) => ({ reported, fingerprint: JSON.stringify(reported) })),
       Stream.runForEach(({ reported, fingerprint }) =>

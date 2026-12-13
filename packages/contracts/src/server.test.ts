@@ -1,4 +1,12 @@
 import {
+  applyServerProviderCheckStamps,
+  serverProviderCheckStamps,
+  applyUsageLimitSourceCheckStamps,
+} from "./server.ts";
+import type { UsageLimitSourceSnapshot } from "./providerUsageLimits.ts";
+import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
+import {
   ServerSettingsUpdateResult,
   DEFAULT_SERVER_SETTINGS,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
@@ -196,4 +204,37 @@ it("[control:sync-fix-48486] restores defaults without recreating deleted projec
   expect(cleared).toEqual({});
   expect(decode(cleared)).toEqual(DEFAULT_SERVER_SETTINGS);
   expect(() => decode({ defaultAutoPull: "false" })).toThrow();
+});
+
+it("[control:sync-fix-48446] applies only matching provider and pooled account times", () => {
+  const checkedAt = "2026-10-02T01:02:03.000Z";
+  const initial = decodeServerProvider({
+    ...baseProviderSnapshot,
+    usageLimits: { checkedAt: baseProviderSnapshot.checkedAt, windows: [] },
+  });
+  const limits = { checkedAt, windows: [] };
+  const next = { ...initial, checkedAt, usageLimits: limits };
+  const stamps = serverProviderCheckStamps([initial], [next]);
+  expect(stamps).toEqual([
+    { instanceId: initial.instanceId, checkedAt, usageLimitsCheckedAt: checkedAt },
+  ]);
+  expect(applyServerProviderCheckStamps([initial], stamps)).toEqual([next]);
+  const account = {
+    id: "remaining",
+    driver: ProviderDriverKind.make("codex"),
+    usageLimits: { checkedAt: baseProviderSnapshot.checkedAt, windows: [] },
+  };
+  const source: UsageLimitSourceSnapshot = {
+    id: UsageLimitSourceId.make("pool"),
+    kind: "cliproxy",
+    label: "Pool",
+    checkedAt,
+    accounts: [account],
+  };
+  const stamp = { id: source.id, accounts: [{ index: 1, id: account.id, checkedAt }] };
+  expect(applyUsageLimitSourceCheckStamps([source], [stamp])).toEqual([
+    { ...source, accounts: [{ ...account, usageLimits: limits }] },
+  ]);
+  const ambiguous = [{ ...source, accounts: [account, account] }];
+  expect(applyUsageLimitSourceCheckStamps(ambiguous, [stamp])).toBe(ambiguous);
 });

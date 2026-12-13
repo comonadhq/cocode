@@ -2119,3 +2119,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48467] Compress shell snapshots and negotiate live thread updates.
 
 [criterion:SYNC-FIX-48486] Send complete settings resets and shortcut overrides with matching defaults.
+
+[criterion:SYNC-FIX-48446] Send discovery and check times without losing provider or account changes.

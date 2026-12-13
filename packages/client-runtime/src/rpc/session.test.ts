@@ -1188,3 +1188,57 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "[control:sync-fix-48446-replay] replays updated check times and discovered endpoints after a late join",
+  () =>
+    Effect.gen(function* () {
+      const options = { checkStampDeltas: true, discoveryDeltas: true, usageLimitSources: true };
+      const { factory, sockets } = yield* makeFactory(options);
+      const session = yield* factory.connect(PREPARED);
+      const ready = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      socket.open();
+      yield* completeInitialConfig(
+        socket,
+        encodeServerConfig({ ...SOURCE_SERVER_CONFIG, providers: [PROVIDER] }),
+        options,
+      );
+      yield* Fiber.join(ready);
+      const events = yield* Queue.unbounded<ServerConfigStreamEventType>();
+      yield* session.subscribeServerConfig().pipe(
+        Stream.runForEach((event) => Queue.offer(events, event)),
+        Effect.forkChild,
+      );
+      expect((yield* Queue.take(events)).type).toBe("snapshot");
+      const checkedAt = "2026-10-01T00:01:00.000Z";
+      const source = SOURCE_EVENT.payload.sources[0];
+      if (!source) throw new Error("Missing pool");
+      const changes: ServerConfigStreamEventType[] = [
+        SOURCE_EVENT,
+        {
+          version: 1,
+          type: "checkStampsUpdated",
+          payload: {
+            usageLimitSources: [{ id: source.id, checkedAt }],
+            providers: [{ instanceId: PROVIDER.instanceId, checkedAt }],
+          },
+        },
+        { version: 1, type: "discoveryUpdated", payload: { directEndpoints: [] } },
+      ];
+      yield* publishConfigEvents(socket, changes);
+      for (const change of changes) expect(yield* Queue.take(events)).toEqual(change);
+      const replay = yield* session.subscribeServerConfig().pipe(Stream.take(2), Stream.runCollect);
+      expect(replay[0]).toMatchObject({
+        type: "snapshot",
+        config: { providers: [{ checkedAt }], directEndpoints: [] },
+      });
+      expect(replay[1]).toEqual({
+        ...SOURCE_EVENT,
+        payload: { sources: [{ ...source, checkedAt }] },
+      });
+      expect(socket.sent.map((message) => decodeJson(message)).filter(isRpcRequest)).toHaveLength(
+        1,
+      );
+    }),
+);

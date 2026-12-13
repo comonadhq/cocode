@@ -2029,9 +2029,11 @@ describe("EnvironmentSupervisor routes", () => {
     }),
   );
 
+  const discoveryDelta = "[control:sync-fix-48446-route]";
   const directEndpointReports = [
     "initial",
     "late",
+    discoveryDelta,
     "withdrawn",
     "withdrawn-upgrade",
     "omitted",
@@ -2090,13 +2092,23 @@ describe("EnvironmentSupervisor routes", () => {
                   }).pipe(Stream.ensuring(Deferred.succeed(initialProcessed, undefined))),
                   Stream.fromEffect(
                     Deferred.await(finishDiscovery).pipe(
-                      Effect.as({
-                        version: 1 as const,
-                        type: "snapshot" as const,
-                        config: {
-                          directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
-                        } as unknown as ServerConfig,
-                      }),
+                      Effect.as(
+                        discovery === discoveryDelta
+                          ? ({
+                              version: 1,
+                              type: "discoveryUpdated",
+                              payload: {
+                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                              },
+                            } satisfies ServerConfigStreamEvent)
+                          : {
+                              version: 1 as const,
+                              type: "snapshot" as const,
+                              config: {
+                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                              } as unknown as ServerConfig,
+                            },
+                      ),
                     ),
                   ),
                 ).pipe(
@@ -2160,6 +2172,12 @@ describe("EnvironmentSupervisor routes", () => {
           yield* Deferred.await(discoveryStarted);
         }
         yield* Deferred.succeed(finishDiscovery, undefined);
+        if (discovery === discoveryDelta) {
+          yield* Deferred.await(discoveryProcessed);
+          expect(yield* Ref.get(learned)).toEqual([
+            `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net`,
+          ]);
+        }
         if (discovery === "retry") {
           yield* TestClock.adjust("5 seconds");
           expect(yield* Ref.get(learned)).toContain(

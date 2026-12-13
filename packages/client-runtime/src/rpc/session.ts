@@ -85,6 +85,8 @@ export interface RpcSessionOptions {
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
   readonly modelCapabilityProfiles?: boolean;
+  readonly checkStampDeltas?: boolean;
+  readonly discoveryDeltas?: boolean;
   readonly pingInterval?: Duration.Input;
 }
 
@@ -216,6 +218,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
     ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
     ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
+    ...(options.discoveryDeltas === true ? { discoveryDeltas: true } : {}),
+    ...(options.checkStampDeltas === true ? { checkStampDeltas: true } : {}),
   };
   // Config state merges the snapshots it fetches back in, so no subscriber needs them broadcast.
   const onDemandSnapshots = (input: ServerConfigSubscriptionInput) => ({
@@ -457,7 +461,15 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               sourcesEvent:
                 event.type === "usageLimitSourcesUpdated"
                   ? event
-                  : Option.getOrUndefined(current)?.sourcesEvent,
+                  : event.type === "checkStampsUpdated" &&
+                      event.payload.usageLimitSources !== undefined &&
+                      projection.value.config.usageLimitSources !== undefined
+                    ? {
+                        version: 1,
+                        type: "usageLimitSourcesUpdated",
+                        payload: { sources: projection.value.config.usageLimitSources },
+                      }
+                    : Option.getOrUndefined(current)?.sourcesEvent,
               pressureEvent:
                 event.type === "hostPressureUpdated"
                   ? event

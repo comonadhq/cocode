@@ -424,6 +424,8 @@ export interface ServerConfigSubscriptionOptions {
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
   readonly modelCapabilityProfiles?: boolean;
+  readonly checkStampDeltas?: boolean;
+  readonly discoveryDeltas?: boolean;
 }
 
 type ServerProviderEntry = ServerConfig["providers"][number];
@@ -611,6 +613,8 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
       ...(subscription.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
       ...(subscription.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
+      ...(subscription.discoveryDeltas === true ? { discoveryDeltas: true } : {}),
+      ...(subscription.checkStampDeltas === true ? { checkStampDeltas: true } : {}),
     }).pipe(
       Stream.map((event): Update => (current) => {
         const next = applyServerConfigProjection(current, event);
@@ -1020,6 +1024,8 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly providerCatalogDigests?: boolean;
     readonly providerStatusDeltas?: boolean;
     readonly modelCapabilityProfiles?: boolean;
+    readonly checkStampDeltas?: boolean;
+    readonly discoveryDeltas?: boolean;
     /** Machine refresh replies carry no providers; the config stream already delivers them. */
     readonly omitRefreshedProviders?: boolean;
   },
@@ -1058,6 +1064,8 @@ export function createServerEnvironmentAtoms<R, E>(
             ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
             ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
             ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
+            ...(options.discoveryDeltas === true ? { discoveryDeltas: true } : {}),
+            ...(options.checkStampDeltas === true ? { checkStampDeltas: true } : {}),
           },
           AtomRegistry.toStream(get.registry, fetchedMachineCatalogsAtom(environmentId)),
         ),

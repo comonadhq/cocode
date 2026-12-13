@@ -1,4 +1,12 @@
 import {
+  applyServerProviderCheckStamps,
+  serverProviderCheckStamps,
+  applyUsageLimitSourceCheckStamps,
+  usageLimitSourceCheckStamps,
+  type UsageLimitSourceSnapshot,
+} from "@cocode/contracts";
+import * as Equal from "effect/Equal";
+import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   extractKeybindingOverrides,
 } from "@cocode/shared/keybindings";
@@ -381,6 +389,7 @@ const withLateConfigDiscovery = <E, R>(
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   scratchRoot: Effect.Effect<Option.Option<string>>,
   environmentLabel: Effect.Effect<string>,
+  discoveryDeltas: boolean,
 ) => {
   type LabelledUpdate =
     | ServerConfigStreamEvent
@@ -465,10 +474,26 @@ const withLateConfigDiscovery = <E, R>(
               ...rest
             } = current;
             const next = { ...rest, ...event.editorConfig };
+            if (discoveryDeltas)
+              return [
+                next,
+                [{ version: 1, type: "discoveryUpdated", payload: event.editorConfig }],
+              ];
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "remoteOpenTargetsResolved": {
             const next = { ...current, remoteOpenTargets: event.targets };
+            if (discoveryDeltas)
+              return [
+                next,
+                [
+                  {
+                    version: 1,
+                    type: "discoveryUpdated",
+                    payload: { remoteOpenTargets: event.targets },
+                  },
+                ],
+              ];
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "directEndpointsResolved": {
@@ -476,6 +501,17 @@ const withLateConfigDiscovery = <E, R>(
               return [current, []];
             }
             const next = { ...current, directEndpoints: event.endpoints };
+            if (discoveryDeltas)
+              return [
+                next,
+                [
+                  {
+                    version: 1,
+                    type: "discoveryUpdated",
+                    payload: { directEndpoints: event.endpoints },
+                  },
+                ],
+              ];
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "scratchRootResolved": {
@@ -667,29 +703,71 @@ export function compactConfigEvent(input: typeof WsSubscribeServerConfigRpc.payl
   };
 }
 
-const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
+type ConfigDeltaState = {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly sources?: ReadonlyArray<UsageLimitSourceSnapshot>;
+};
+export const withConfigDeltas = (
+  providers: ReadonlyArray<ServerProvider>,
+  options: Pick<
+    typeof WsSubscribeServerConfigRpc.payloadSchema.Type,
+    "providerStatusDeltas" | "checkStampDeltas"
+  >,
+) =>
   Stream.mapAccum(
-    () => sent,
+    (): ConfigDeltaState => ({ providers }),
     (
-      previous,
+      state,
       event: ServerConfigStreamEvent,
-    ): readonly [ReadonlyArray<ServerProvider>, ReadonlyArray<ServerConfigStreamEvent>] => {
-      if (event.type === "snapshot") return [event.config.providers, [event]];
-      if (event.type !== "providerStatuses") return [previous, [event]];
-      const { providers } = event.payload;
-      return [
-        providers,
-        [
-          {
-            version: 1,
-            type: "providerStatusDeltas",
-            payload: { providers: serverProviderDeltas(previous, providers) },
-          },
-        ],
-      ];
+    ): readonly [ConfigDeltaState, ReadonlyArray<ServerConfigStreamEvent>] => {
+      if (event.type === "snapshot")
+        return [{ ...state, providers: event.config.providers }, [event]];
+      if (event.type === "providerStatuses") {
+        const next = event.payload.providers;
+        const updated = { ...state, providers: next };
+        if (options.checkStampDeltas) {
+          const stamps = serverProviderCheckStamps(state.providers, next);
+          if (
+            stamps.length > 0 &&
+            Equal.equals(applyServerProviderCheckStamps(state.providers, stamps), next)
+          )
+            return [
+              updated,
+              [{ version: 1, type: "checkStampsUpdated", payload: { providers: stamps } }],
+            ];
+        }
+        return [
+          updated,
+          options.providerStatusDeltas
+            ? [
+                {
+                  version: 1,
+                  type: "providerStatusDeltas",
+                  payload: { providers: serverProviderDeltas(state.providers, next) },
+                },
+              ]
+            : [event],
+        ];
+      }
+      if (event.type === "usageLimitSourcesUpdated" && options.checkStampDeltas) {
+        const sources = event.payload.sources;
+        const updated = { ...state, sources };
+        if (state.sources !== undefined) {
+          const stamps = usageLimitSourceCheckStamps(state.sources, sources);
+          if (
+            stamps.length > 0 &&
+            Equal.equals(applyUsageLimitSourceCheckStamps(state.sources, stamps), sources)
+          )
+            return [
+              updated,
+              [{ version: 1, type: "checkStampsUpdated", payload: { usageLimitSources: stamps } }],
+            ];
+        }
+        return [updated, [event]];
+      }
+      return [state, [event]];
     },
   );
-
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
 }
@@ -4025,13 +4103,14 @@ export const layerWsRpc = (
                 { resolve: () => Fiber.join(directResult) },
                 managedFolders.settledScratchRoot,
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
+                input.discoveryDeltas === true,
               );
               const events = Stream.concat(
                 rpcInitialItems([
                   { version: 1 as const, type: "snapshot" as const, config: initialConfig },
                 ]),
-                input.providerStatusDeltas === true
-                  ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
+                input.providerStatusDeltas === true || input.checkStampDeltas === true
+                  ? updates.pipe(withConfigDeltas(initialConfig.providers, input))
                   : updates,
               );
               return input.modelCapabilityProfiles === true ||

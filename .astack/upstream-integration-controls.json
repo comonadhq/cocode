@@ -764,7 +764,10 @@
     "packages/client-runtime/src/rpc/clientGroup.test.ts",
     "packages/contracts/src/server.test.ts",
     "packages/shared/src/keybindings.test.ts",
-    "packages/client-runtime/src/state/serverConfigProjection.test.ts"
+    "packages/client-runtime/src/state/serverConfigProjection.test.ts",
+    "packages/client-runtime/src/connection/supervisor.test.ts",
+    "apps/server/src/usage/UsageLimitSources.test.ts",
+    "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts"
   ],
   "links": [
     {
@@ -5807,6 +5810,21 @@
         "sync-fix-48486-replay",
         "sync-fix-48486-web",
         "sync-fix-48486-peer"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-48446",
+      "controls": [
+        "sync-fix-48446",
+        "sync-fix-48446-route",
+        "sync-fix-48446-discovery",
+        "sync-fix-48446-replay",
+        "sync-fix-48446-web",
+        "sync-fix-48446-pool",
+        "compat-usage-identity",
+        "sync-fix-48446-watch",
+        "native-widget-identity",
+        "sync-fix-48446-widget"
       ]
     }
   ]

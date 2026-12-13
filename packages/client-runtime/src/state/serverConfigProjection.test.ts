@@ -45,6 +45,25 @@ describe("applyServerConfigProjection provider catalogs", () => {
     Option.getOrThrow(applyServerConfigProjection(current, event as ServerConfigStreamEvent)).config
       .providers[0]!;
 
+  it("[control:sync-fix-48446-discovery] clears stale editor data while preserving provider catalogs", () => {
+    const before = projection([provider({})]);
+    const first = applyServerConfigProjection(before, {
+      version: 1,
+      type: "discoveryUpdated",
+      payload: { availableEditors: ["file-manager"], shellRevealInFileManager: true },
+    });
+    expect(Option.getOrThrow(first).config.shellRevealInFileManager).toBe(true);
+    const next = applyServerConfigProjection(first, {
+      version: 1,
+      type: "discoveryUpdated",
+      payload: { availableEditors: [], directEndpoints: [] },
+    });
+    expect(Option.getOrThrow(next).config).toEqual({
+      ...Option.getOrThrow(before).config,
+      availableEditors: [],
+      directEndpoints: [],
+    });
+  });
   it("keeps held slash commands and skills when the server sends a digest in their place", () => {
     const slashCommands = [{ name: "compact" }];
     const skills = [{ name: "review", path: "/skills/review", enabled: true }];

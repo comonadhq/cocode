@@ -312,6 +312,8 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,
   providerStatusDeltas: true,
+  discoveryDeltas: true,
+  checkStampDeltas: true,
   modelCapabilityProfiles: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
@@ -1758,18 +1760,21 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       yield* Deferred.succeed(lateEditorsGate, undefined);
       yield* collectUntil(
         configQueue,
-        (event) => isConfigSnapshotEvent(event) && event.config.availableEditors.includes("cursor"),
+        (event) =>
+          event.type === "discoveryUpdated" &&
+          event.payload.availableEditors?.includes("cursor") === true,
       );
       yield* Deferred.succeed(lateRemoteTargetsGate, undefined);
       yield* collectUntil(
         configQueue,
         (event) =>
-          isConfigSnapshotEvent(event) && (event.config.remoteOpenTargets?.length ?? 0) > 0,
+          event.type === "discoveryUpdated" && (event.payload.remoteOpenTargets?.length ?? 0) > 0,
       );
       yield* Deferred.succeed(lateDirectEndpointsGate, undefined);
       yield* collectUntil(
         configQueue,
-        (event) => isConfigSnapshotEvent(event) && (event.config.directEndpoints?.length ?? 0) >= 2,
+        (event) =>
+          event.type === "discoveryUpdated" && (event.payload.directEndpoints?.length ?? 0) >= 2,
       );
       yield* wsConfig.recorder.awaitFlushed;
       const afterLateDiscovery = wsConfig.recorder.totals();

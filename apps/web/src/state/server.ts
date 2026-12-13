@@ -39,6 +39,8 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   hostPressure: true,
   usageLimitsCommand: true,
   modelCapabilityProfiles: true,
+  discoveryDeltas: true,
+  checkStampDeltas: true,
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
@@ -210,4 +212,19 @@ export const providersIgnoringCheckedAtAtom = Atom.family((environmentId: Enviro
       get(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
     ),
   ).pipe(Atom.withLabel(`web-providers-ignoring-checked-at:${environmentId}`)),
+);
+
+export function createProviderLastCheckedAtAtom(
+  providersAtom: Atom.Atom<ReadonlyArray<Pick<ServerProvider, "checkedAt">> | null>,
+) {
+  return Atom.make((get) =>
+    (get(providersAtom) ?? EMPTY_SERVER_PROVIDERS).reduce<string | null>(
+      (latest, provider) =>
+        latest === null || provider.checkedAt > latest ? provider.checkedAt : latest,
+      null,
+    ),
+  );
+}
+export const providerLastCheckedAtAtom = Atom.family((environmentId: EnvironmentId) =>
+  createProviderLastCheckedAtAtom(serverEnvironment.providersValueAtom(environmentId)),
 );
