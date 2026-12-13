@@ -18,12 +18,12 @@ const MODEL_PICKER_EXACT_NAME_SCORE = -1000;
 function getModelPickerSearchFields(model: ModelPickerSearchableModel): string[] {
   return [
     normalizeModelSearchText(model.name),
-    ...(model.shortName ? [normalizeModelSearchText(model.shortName)] : []),
-    ...(model.subProvider ? [normalizeModelSearchText(model.subProvider)] : []),
+    normalizeModelSearchText(model.shortName ?? ""),
+    normalizeModelSearchText(model.subProvider ?? ""),
     normalizeModelSearchText(model.driverKind),
     normalizeModelSearchText(model.providerDisplayName),
     buildModelPickerSearchText(model),
-    ...(model.slug ? [normalizeModelSearchText(model.slug)] : []),
+    normalizeModelSearchText(model.slug ?? ""),
   ];
 }
 
@@ -81,8 +81,9 @@ export function scoreModelPickerSearch(
 
   for (const token of tokens) {
     const tokenScores: Array<number> = [];
-    for (let index = 0; index < fields.length; index += 1) {
-      const fieldScore = scoreModelPickerSearchToken(fields[index]!, token, index * 10);
+    for (const [index, field] of fields.entries()) {
+      if (!field) continue;
+      const fieldScore = scoreModelPickerSearchToken(field, token, index * 10);
       if (fieldScore !== null) {
         tokenScores.push(fieldScore);
       }

@@ -629,3 +629,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50743] Restore files after case-only renames on insensitive volumes.
 
 [criterion:SYNC-FIX-50235] Stop waiting for detached children after a confirmed stop notice.
+
+[criterion:SYNC-FIX-50617] Preserve catalog order for equal provider matches.
