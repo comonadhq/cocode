@@ -46,6 +46,10 @@
     {
       "path": "apps/web/src/components/pullRequest/usePullRequestActions.browser.test.tsx",
       "obligation": "BROWSER-DRAFT-ISOLATION"
+    },
+    {
+      "path": "apps/web/src/components/ui/tooltip.browser.test.tsx",
+      "obligation": "SYNC-FIX-52056"
     }
   ],
   "domain": {
@@ -74,7 +78,7 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-integration-controls.json",
-      "criteria": ["BROWSER-DRAFT-ISOLATION"]
+      "criteria": ["BROWSER-DRAFT-ISOLATION", "SYNC-FIX-52056"]
     }
   },
   "category": {
@@ -223,6 +227,7 @@
     }
   ],
   "limits": [
-    "The model covers draft ownership between test files. Browser tests check serialization and the two sidebar interactions."
+    "The model covers draft ownership between test files. Browser tests check serialization and the two sidebar interactions.",
+    "The sidebar link preview test checks trigger movement and popup position in Chromium. The storage model excludes pointer events."
   ]
 }
