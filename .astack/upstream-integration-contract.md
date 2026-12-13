@@ -1479,3 +1479,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50431] Return a closed popup to the tab that opened it.
 
 [criterion:SYNC-FIX-50640] Report a popup that loaded before adoption.
+
+[criterion:SYNC-FIX-50478] Keep a closing desktop tab mounted without restoring its panel.

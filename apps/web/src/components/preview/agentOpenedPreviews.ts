@@ -61,7 +61,8 @@ export function revealServerTabs(
 function hiddenBrowserTab(session: PreviewSessionSnapshot, state: ThreadPreviewState) {
   return (
     (session.runtime === "server" && session.reveal === false) ||
-    state.suppressedTabIds.has(session.tabId)
+    state.suppressedTabIds.has(session.tabId) ||
+    state.closingTabIds.has(session.tabId)
   );
 }
 
@@ -137,7 +138,8 @@ function freshlyRevealedServerTabs(
   if (!previous.listLoaded || previous.sessions === next.sessions) return [];
   return Object.values(next.sessions).filter((session) => {
     if (session.runtime !== "server" || session.reveal !== true) return false;
-    if (previous.suppressedTabIds.has(session.tabId)) return false;
+    if (previous.suppressedTabIds.has(session.tabId) || next.closingTabIds.has(session.tabId))
+      return false;
     const before = previous.sessions[session.tabId];
     const requested = session.revealRequest;
     return requested ? before?.revealRequest?.id !== requested.id : before === undefined;
@@ -157,7 +159,11 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
         autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
       });
     }
-    if (before.sessions !== next.sessions || before.listLoaded !== next.listLoaded) {
+    if (
+      before.sessions !== next.sessions ||
+      before.listLoaded !== next.listLoaded ||
+      before.closingTabIds !== next.closingTabIds
+    ) {
       followPreviewSessions(threadRef, next, before);
     }
   });

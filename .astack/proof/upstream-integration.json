@@ -7574,6 +7574,14 @@
     {
       "path": "apps/web/src/lib/elementContext.ts",
       "obligation": "SYNC-FIX-50400"
+    },
+    {
+      "path": "apps/web/src/components/preview/closePreviewSession.test.ts",
+      "obligation": "SYNC-FIX-50478"
+    },
+    {
+      "path": "apps/web/src/components/preview/closePreviewSession.ts",
+      "obligation": "SYNC-FIX-50478"
     }
   ],
   "domain": {
@@ -8359,7 +8367,8 @@
         "SYNC-FIX-50592",
         "SYNC-FIX-50615",
         "SYNC-FIX-50431",
-        "SYNC-FIX-50640"
+        "SYNC-FIX-50640",
+        "SYNC-FIX-50478"
       ]
     }
   },
