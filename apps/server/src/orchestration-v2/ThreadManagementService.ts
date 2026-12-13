@@ -1209,11 +1209,13 @@ const make = Effect.gen(function* () {
           continue;
         }
         const own = messagesByRun.get(run.id) ?? [];
-        const wakes = own.flatMap((message) =>
-          message.delegatedCompletion === undefined
-            ? []
-            : [message.delegatedCompletion.parentRunId],
-        );
+        const wakes = own.flatMap((message) => {
+          if (message.delegatedCompletion !== undefined) {
+            return [message.delegatedCompletion.parentRunId];
+          }
+          const sourceRunId = message.notification?.sourceRunId;
+          return sourceRunId === undefined ? [] : [sourceRunId];
+        });
         if (wakes.some((parentRunId) => !dropped.has(parentRunId))) continue;
         if (wakes.length > 0 || own.some((message) => message.notification === undefined))
           dropped.add(run.id);

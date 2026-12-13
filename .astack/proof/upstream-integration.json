@@ -6870,6 +6870,10 @@
     {
       "path": "apps/server/src/peer/RemoteDelegation.ts",
       "obligation": "SYNC-FIX-50237"
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinkRequests.test.ts",
+      "obligation": "SYNC-FIX-50635"
     }
   ],
   "domain": {
@@ -7525,7 +7529,8 @@
         "SYNC-STARTUP-51386-WEB",
         "SYNC-FIX-53076",
         "SYNC-FIX-50237",
-        "SYNC-FIX-50618"
+        "SYNC-FIX-50618",
+        "SYNC-FIX-50635"
       ]
     }
   },

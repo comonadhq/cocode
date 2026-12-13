@@ -1219,3 +1219,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50237] Track each queued remote follow-up through its own result.
 
 [criterion:SYNC-FIX-50618] Keep other runs safe when a queued cancellation loses its status read.
+
+[criterion:SYNC-FIX-50635] Attribute a link answer to the run that requested it.
