@@ -63,6 +63,7 @@ const clientLaunchHarness = (input: {
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
   readonly overrideScripts?: readonly ProjectScript[];
+  readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
@@ -87,6 +88,7 @@ const clientLaunchHarness = (input: {
     }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
@@ -209,7 +211,17 @@ const clientLaunchHarness = (input: {
                 id,
                 workspaceRoot: input.workspaceRoot ?? "/projects/client-target",
                 defaultModelSelection: projectDefaults.model,
-              } as unknown as ProjectRecord)
+                title: "client-target",
+                repositoryIdentity: null,
+                faviconPath: null,
+                defaultThreadEnvMode: null,
+                autoPull: false,
+                projectIcon: null,
+                scripts: [],
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                deletedAt: null,
+              } satisfies ProjectRecord)
             : Option.none(),
         ),
       workspaceScanDirectory: Effect.succeed,
@@ -1182,5 +1194,31 @@ it.effect(
           authority: "signed-in-account",
         },
       });
+    }),
+);
+
+it.effect(
+  "[control:sync-fix-52970] a project read reports the automatic pull that Settings applies",
+  () =>
+    Effect.gen(function* () {
+      const harness = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        defaultAutoPull: true,
+        launched: [],
+      });
+      const dependencies = harness.dependencies;
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+
+      const result = yield* toolkit
+        .handle("cocode_project_read", { projectId: harness.projectId })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+      expect(result.at(-1)?.result).toMatchObject({ id: harness.projectId, autoPull: true });
     }),
 );

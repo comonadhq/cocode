@@ -330,7 +330,8 @@
     "packages/provider-acp/src/server/runtimeModel.test.ts",
     "apps/server/src/orchestration-v2/QueuedRunOrder.test.ts",
     "apps/server/src/provider/providerMaintenanceRunner.test.ts",
-    "apps/server/scripts/migrate-dev-db.test.ts"
+    "apps/server/scripts/migrate-dev-db.test.ts",
+    "apps/server/src/mcp/toolkits/project/handlers.test.ts"
   ],
   "links": [
     {
@@ -1844,6 +1845,10 @@
     {
       "criterion": "SYNC-FIX-52391",
       "controls": ["sync-fix-52391"]
+    },
+    {
+      "criterion": "SYNC-FIX-52970",
+      "controls": ["nightly-worktree-placement", "sc-localdelete-mcp-project", "sync-fix-52970"]
     }
   ]
 }
