@@ -101,3 +101,20 @@ it("[control:sync-fix-50393] matches composed and decomposed accents in project 
   await expect.element(cafe).toBeChecked();
   expect(page.getByRole("radio").elements()).toHaveLength(1);
 });
+
+it("[control:sync-fix-51088] ignores Latin accents in both search directions and keeps kana distinct", async () => {
+  const query = setup();
+  await using _screen = await render(<ThreadWorkspaceDialogHost />);
+  const cafe = page.getByRole("radio", { name: /Café/ });
+  await expect.element(cafe).toBeChecked();
+  await userEvent.fill(query, "cafe");
+  expect(cafe.query()).not.toBeNull();
+  await userEvent.fill(query, "resume");
+  await expect.element(cafe).toBeChecked();
+  await userEvent.fill(query, "béta");
+  await expect.element(page.getByRole("radio", { name: /Project beta/ })).toBeVisible();
+  await userEvent.fill(query, "が");
+  await expect.element(page.getByRole("radio", { name: /が/ })).toBeVisible();
+  await userEvent.fill(query, "か");
+  await expect.element(page.getByRole("status")).toHaveTextContent("No matching projects.");
+});
