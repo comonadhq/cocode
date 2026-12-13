@@ -71,6 +71,22 @@ describe("thread links", () => {
     ).toBe("[There](cocode-thread://v2/there/t1) and [Here](cocode-thread://v2/local/t1)");
   });
 
+  it("[control:sync-fix-49897] round trips literal backslashes and markup in a thread title", () => {
+    const title = String.raw`C:\*draft [x] snake\_case *em* C:\draft*notes*&copy;[x]`;
+    const expected = String.raw`[C:&#92;&#42;draft \[x\] snake\\\_case \*em\* C:&#92;draft&#42;notes&#42;&#38;copy;&#91;x&#93;](cocode-thread://v2/there/t1)`;
+    expect(formatThreadLink(ref("there", "t1"), title)).toBe(expected);
+    expect(relabelThreadLinks(expected, local, () => "")).toBe(expected);
+    expect(threadLinkRefs(expected, local)).toEqual([ref("there", "t1")]);
+    for (const name of ["C:\\draft\\", "C:\\", "C:\\*draft\\"]) {
+      const link = relabelThreadLinks("<cocode-thread://v2/there/t1>", local, () => name);
+      expect(threadLinkRefs(link, local)).toEqual([ref("there", "t1")]);
+      expect(relabelThreadLinks(link, local, () => "")).toBe(link);
+    }
+    expect(
+      relabelThreadLinks("[R&amp;D *notes* `v2`](cocode-thread://v2/there/t1)", local, () => ""),
+    ).toBe("[R\\&D notes v2](cocode-thread://v2/there/t1)");
+  });
+
   it("[control:post-140-thread-link-title] preserves square brackets in a thread title", () => {
     expect(
       relabelThreadLinks(

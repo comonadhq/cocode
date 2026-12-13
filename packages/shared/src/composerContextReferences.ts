@@ -16,7 +16,7 @@ import { unified } from "unified";
 
 import { graphemePrefix, trimCutPrefix } from "./String.ts";
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
+import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "cocode-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -129,7 +129,7 @@ export function threadLinkContextReferences(
         const known = title(ref);
         return known === undefined ? [] : [threadContextRecord(ref, known)];
       })[0] ??
-      threadContextRecord(candidates[0]!, label?.trim() || "Thread");
+      threadContextRecord(candidates[0]!, (label && threadLinkLabelText(label).trim()) || "Thread");
     const contextId = accept(record);
     if (contextId === undefined) return undefined;
     records.set(record.contextId, record);

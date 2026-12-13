@@ -2815,6 +2815,10 @@
     {
       "criterion": "SYNC-FIX-53916",
       "controls": ["sync-fix-53916"]
+    },
+    {
+      "criterion": "SYNC-FIX-49897",
+      "controls": ["sync-fix-49897", "sync-fix-49897-chip"]
     }
   ]
 }

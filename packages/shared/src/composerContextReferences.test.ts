@@ -532,4 +532,16 @@ describe("threadLinkContextReferences", () => {
       threadContextRecord(thread("env-2", "cocode"), "Written"),
     ]);
   });
+
+  it("[control:sync-fix-49897-chip] names a chip from a written label's text when the thread is unknown here", () => {
+    const pasted = threadLinkContextReferences(
+      "[snake\\_case \\*notes\\*](cocode-thread://v2/env-1/t1) [first\\\nsecond](cocode-thread://v2/env-1/t2)",
+      [],
+      () => undefined,
+    );
+    expect(pasted.records).toEqual([
+      threadContextRecord(thread("env-1", "t1"), "snake_case *notes*"),
+      threadContextRecord(thread("env-1", "t2"), "first second"),
+    ]);
+  });
 });

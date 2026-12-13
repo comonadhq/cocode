@@ -112,6 +112,7 @@ const browserTestProject = {
       "@base-ui/react/autocomplete",
       "@cocode/shared > css-tree",
       "@cocode/shared > remark-math",
+      "@cocode/shared > micromark-util-decode-string",
       "@effect/vitest",
       "@pierre/diffs/ssr",
       "effect/testing",

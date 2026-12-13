@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified, type Processor } from "unified";
 
+import { UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
+import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 
 export const THREAD_LINK_PROTOCOL = "cocode-thread";
@@ -284,12 +286,36 @@ function threadLinkHref({ environmentId, threadId }: ThreadLink): string {
     : `${V2_PREFIX}${environmentId}/${threadId}`;
 }
 
-const LABEL_ESCAPE = new RegExp(String.raw`(${ESCAPED_CHARACTER})|[[\]\\]`, "g");
 const linkLabel = (label: string | undefined) =>
   label
     ?.replace(/\s+/g, " ")
     .trim()
-    .replace(LABEL_ESCAPE, (character, escaped?: string) => escaped ?? `\\${character}`);
+    .replace(/[[\]\\*_`~<&]/g, (character, index: number, text: string) =>
+      UNFINISHED_DRIVE_PATH.test(text.slice(text.lastIndexOf(" ", index) + 1, index))
+        ? `&#${character.charCodeAt(0)};`
+        : `\\${character}`,
+    );
+
+const labelParser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsPaths);
+export function threadLinkLabelText(label: string): string {
+  if (!/[\\&*_`~<[]/.test(label)) return label;
+  const paragraph = labelParser.parse(`[${label}](x)`).children[0];
+  const link = paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;
+  if (link?.type !== "link") return label;
+  const pending: Nodes[] = [link];
+  let text = "";
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "break") text += " ";
+    else if ("value" in node) text += node.value;
+    else if ("children" in node) {
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        const child = node.children[index];
+        if (child) pending.push(child);
+      }
+    } else if ("alt" in node) text += node.alt ?? "";
+  }
+  return text;
+}
 
 /** Without a label, an autolink: clients show the thread's current title. */
 export function formatThreadLink(ref: ThreadLink, label?: string): string {
@@ -573,7 +599,7 @@ export function relabelThreadLinks(
     }
     return formatThreadLink(
       { environmentId: written.environmentId, threadId },
-      current.trim() || label || threadId,
+      current.trim() || (label && threadLinkLabelText(label)) || threadId,
     );
   });
 }
