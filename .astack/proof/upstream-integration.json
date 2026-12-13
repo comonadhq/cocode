@@ -8938,6 +8938,10 @@
     {
       "path": "apps/web/src/components/promptLinks/NewThreadLinkView.browser.test.tsx",
       "obligation": "SYNC-FIX-51814"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbar.logic.test.ts",
+      "obligation": "SYNC-FIX-52424"
     }
   ],
   "domain": {
@@ -9933,7 +9937,8 @@
         "SYNC-FIX-53733",
         "SYNC-FIX-54142",
         "SYNC-FIX-51218",
-        "SYNC-FIX-51814"
+        "SYNC-FIX-51814",
+        "SYNC-FIX-52424"
       ]
     }
   },

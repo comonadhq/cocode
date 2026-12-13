@@ -1899,3 +1899,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51218] Ignore sidebar drops from portals.
 
 [criterion:SYNC-FIX-51814] Clone prompt links on the only available machine.
+
+[criterion:SYNC-FIX-52424] Keep automatic selection for remote base branches.

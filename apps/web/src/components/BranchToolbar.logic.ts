@@ -211,6 +211,15 @@ export function resolveDraftEnvModeAfterBranchChange(input: {
   return "local";
 }
 
+export function resolveEnvironmentSelectionAfterBranchChange(input: {
+  automatic: boolean;
+  remoteBase: boolean;
+  current: "auto" | "manual" | undefined;
+}): "auto" | "manual" {
+  const { automatic, remoteBase, current } = input;
+  return automatic || remoteBase ? (current ?? "auto") : "manual";
+}
+
 export function resolveBranchToolbarValue(input: {
   envMode: EnvMode;
   activeWorktreePath: string | null;
