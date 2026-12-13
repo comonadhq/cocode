@@ -1953,3 +1953,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53631] Show the sign-in link once inside the request reason.
 
 [criterion:SYNC-FIX-53252] Avoid repeating a file path in an expanded edit row.
+
+[criterion:SYNC-FIX-53271] Name the draft project picker for screen readers.

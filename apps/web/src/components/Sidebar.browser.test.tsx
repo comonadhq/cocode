@@ -72,7 +72,7 @@ async function openProjectMenuApp() {
   return { screen, app: resources.move() };
 }
 
-it("[control:sync-fix-51877] keeps the selected project and keyboard focus in a large filtered menu", async () => {
+it("[control:sync-fix-51877] [control:sync-fix-53271] keeps the selected project and keyboard focus in a large filtered menu", async () => {
   const initial = useUiStateStore.getState().sidebarProjectScopeKeys;
   using _restore = {
     [Symbol.dispose]: () => useUiStateStore.getState().setSidebarProjectScopeKeys(initial),
@@ -115,6 +115,7 @@ it("[control:sync-fix-51877] keeps the selected project and keyboard focus in a 
   await expect.element(choices).toHaveLength(1);
   await expect.element(page.getByRole("option", { name: /Fixture-076/ })).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("combobox", { name: "Choose a project" })).toHaveFocus();
   await expect.element(selected).toBeVisible();
   expect(openCount).toBeLessThan(40);
   expect(draftCount).toBeLessThan(40);
