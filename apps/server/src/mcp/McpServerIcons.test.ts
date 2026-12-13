@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as McpServerIcons from "./McpServerIcons.ts";
 import { faviconCandidates, redirectAllowed } from "./McpServerIcons.ts";
 
-it("looks for a favicon at the server's own address, then its registrable domain", () => {
+it("[control:sync-fix-52005] looks for a favicon at the server's own address, then its registrable domain", () => {
   assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.example.com/mcp")), [
     "https://mcp.example.com/favicon.ico",
     "https://example.com/favicon.ico",
@@ -26,6 +26,16 @@ it("looks for a favicon at the server's own address, then its registrable domain
   // A local server's own port, not whatever listens on port 80.
   assert.deepStrictEqual(faviconCandidates(new URL("http://localhost:3000/mcp")), [
     "http://localhost:3000/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("http://app.localhost:3000/mcp")), [
+    "http://app.localhost:3000/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("https://my-mcp.vercel.app/mcp")), [
+    "https://my-mcp.vercel.app/favicon.ico",
+  ]);
+  assert.deepStrictEqual(faviconCandidates(new URL("https://api.my-mcp.vercel.app/mcp")), [
+    "https://api.my-mcp.vercel.app/favicon.ico",
+    "https://my-mcp.vercel.app/favicon.ico",
   ]);
 });
 
