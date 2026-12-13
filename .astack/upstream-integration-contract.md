@@ -2011,3 +2011,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51976] Isolate sidebar search history from result navigation.
 
 [criterion:SYNC-FIX-52150] Keep a cached worktree setup after a thread switch.
+
+[criterion:SYNC-FIX-52268] Omit the diagram switch for an empty Mermaid block.

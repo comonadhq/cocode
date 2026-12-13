@@ -719,7 +719,8 @@
     "apps/web/src/branding.logic.test.ts",
     "apps/web/src/viteDevTransform.test.ts",
     "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
-    "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx"
+    "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
+    "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx"
   ],
   "links": [
     {
@@ -5486,6 +5487,10 @@
     {
       "criterion": "SYNC-FIX-52150",
       "controls": ["sync-fix-52150"]
+    },
+    {
+      "criterion": "SYNC-FIX-52268",
+      "controls": ["sync-fix-52268"]
     }
   ]
 }

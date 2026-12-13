@@ -27,7 +27,8 @@ export function MarkdownMermaidCodeBlock({
   const searching = use(MarkdownFindContext);
   const revealSource = () => setShowCode(true);
   const sourceRevealRef = findRevealRef(revealSource);
-  const showDiagram = !showCode && !isStreaming && code.trim().length > 0;
+  const canShowDiagram = !isStreaming && code.trim().length > 0;
+  const showDiagram = canShowDiagram && !showCode;
   const toggleLabel = showCode ? "Show diagram" : "Show code";
   return (
     <MarkdownCodeBlock
@@ -39,7 +40,7 @@ export function MarkdownMermaidCodeBlock({
       canWrap={!showDiagram}
       diagram={showDiagram}
       viewToggle={
-        isStreaming ? null : (
+        canShowDiagram ? (
           <SharedTooltipTrigger
             render={
               <Button
@@ -54,7 +55,7 @@ export function MarkdownMermaidCodeBlock({
           >
             {showCode ? <WorkflowIcon className="size-3" /> : <CodeIcon className="size-3" />}
           </SharedTooltipTrigger>
-        )
+        ) : null
       }
     >
       {showDiagram ? (
