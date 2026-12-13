@@ -1,3 +1,4 @@
+import { trimMessageText } from "@cocode/shared/model";
 import { promptLinkSourceControl } from "@cocode/client-runtime/prompt-links";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
@@ -32,7 +33,7 @@ export function promptLinkFor(
     readonly model: string | null;
   },
 ): string | null {
-  const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : prompt.trim();
+  const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : trimMessageText(prompt);
   if (trimmed.length === 0 || trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
   return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
 }

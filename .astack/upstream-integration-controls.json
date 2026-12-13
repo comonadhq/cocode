@@ -362,7 +362,9 @@
     "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
     "packages/provider-core/src/server/threadTitleContext.test.ts",
     "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
-    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts"
+    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
+    "packages/shared/src/promptLinks.test.ts",
+    "apps/web/src/components/promptLinks/copyPromptLink.test.ts"
   ],
   "links": [
     {
@@ -2146,6 +2148,10 @@
         "int-mobile-outbox-replace",
         "sync-task-indentation"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50019",
+      "controls": ["sync-linked-indentation", "sync-fix-50019"]
     }
   ]
 }

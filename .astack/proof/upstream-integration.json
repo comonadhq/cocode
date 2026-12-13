@@ -5678,6 +5678,22 @@
     {
       "path": "apps/mobile/src/state/threadOutboxDelivery.ts",
       "obligation": "SYNC-FIX-49927"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
+      "obligation": "SYNC-FIX-50019"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/copyPromptLink.ts",
+      "obligation": "SYNC-FIX-50019"
+    },
+    {
+      "path": "packages/shared/src/promptLinks.test.ts",
+      "obligation": "SYNC-FIX-50019"
+    },
+    {
+      "path": "packages/shared/src/promptLinks.ts",
+      "obligation": "SYNC-FIX-50019"
     }
   ],
   "domain": {
@@ -6049,7 +6065,8 @@
         "SYNC-FIX-53152",
         "SYNC-FIX-53213",
         "SYNC-FIX-52940",
-        "SYNC-FIX-49927"
+        "SYNC-FIX-49927",
+        "SYNC-FIX-50019"
       ]
     }
   },

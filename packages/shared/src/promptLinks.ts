@@ -1,3 +1,4 @@
+import { trimMessageText } from "./model.ts";
 import { BRAND_PROTOCOL } from "./brand.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import { LEGACY_APP_SCHEME_ALTERNATION } from "./legacyNames.ts";
@@ -80,7 +81,7 @@ export function sanitizeLinkedPrompt(raw: string): LinkedPrompt {
       return kept;
     })
     .join("");
-  return { text: text.trim(), hiddenCharacters };
+  return { text: trimMessageText(text), hiddenCharacters };
 }
 
 // `owner/name` and `owner/name/123` (or `#123`) are short for GitHub.
