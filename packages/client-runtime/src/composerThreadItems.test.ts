@@ -103,7 +103,7 @@ describe("matchComposerEnvironmentItems", () => {
     { environmentId: EnvironmentId.make("env-mini"), label: "Mac mini", machine: "mac-mini" },
   ] as const;
 
-  it("offers the other machines matching the query, never the composer's own", () => {
+  it("[control:sync-fix-51643] offers the other machines matching the query, never the composer's own", () => {
     expect(
       matchComposerEnvironmentItems({
         environments,
@@ -137,5 +137,16 @@ describe("matchComposerEnvironmentItems", () => {
         query: "",
       }),
     ).toEqual([]);
+    const labelsFor = (label: string, query: string) =>
+      matchComposerEnvironmentItems({
+        environments: [
+          { environmentId: EnvironmentId.make("env-other"), label, machine: "laptop" },
+        ],
+        linkedEnvironments: new Map(),
+        environmentId: EnvironmentId.make("env-here"),
+        query,
+      }).map((item) => item.label);
+    expect(labelsFor("Ada’s MacBook Pro", "ada's")).toEqual(["Ada’s MacBook Pro"]);
+    expect(labelsFor("Café Mac", "cafe")).toEqual(["Café Mac"]);
   });
 });

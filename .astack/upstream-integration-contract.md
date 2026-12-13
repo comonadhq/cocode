@@ -1385,3 +1385,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50303] Send pull request watch results to an active goal.
 
 [criterion:SYNC-FIX-51994] Recover delegated results that the provider dropped unread.
+
+[criterion:SYNC-FIX-51643] Match machine mentions across accents and apostrophes.
