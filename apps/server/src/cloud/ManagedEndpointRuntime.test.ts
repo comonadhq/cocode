@@ -624,6 +624,84 @@ describe("CloudManagedEndpointRuntime", () => {
     }),
   );
 
+  const quicStall = (indexes: ReadonlyArray<number>) =>
+    indexes
+      .map(
+        (index) =>
+          `2026-12-08T10:00:00Z ERR Connection terminated error="datagram manager error: timeout: no recent network activity" connIndex=${index}\n` +
+          `2026-12-08T10:00:00Z ERR Serve tunnel error error="timeout: no recent network activity" connIndex=${index} event=0 ip=198.41.192.7\n` +
+          `2026-12-08T10:00:01Z INF Registered tunnel connection connIndex=${index} connection=c${index} event=0 ip=198.41.200.13 location=sjc06 protocol=quic\n`,
+      )
+      .join("");
+  const quicHandshakeTimeout = (index = 0) =>
+    `2026-12-08T10:00:00Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: handshake did not complete in time" connIndex=${index}\n`;
+
+  it.effect(
+    "[control:sync-fix-51572] switches to HTTP/2 after repeated QUIC stalls across connections",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeTransportSpawner();
+        const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
+        yield* runtime.applyConfig(tunnelConfig);
+        yield* fixture.observe(runtime, 0);
+        const send = (lines: string) =>
+          fixture.emit(0, lines).pipe(Effect.andThen(TestClock.adjust(0)));
+        for (let flap = 0; flap < 5; flap++) {
+          yield* send(quicStall([2]));
+          yield* TestClock.adjust(Duration.seconds(20));
+        }
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* send(quicStall([0, 1, 2, 3]));
+        yield* TestClock.adjust(Duration.seconds(20));
+        yield* send(quicStall([0, 1, 2, 3]));
+        yield* TestClock.adjust(Duration.seconds(20));
+        expect(fixture.killed).toEqual([]);
+        yield* fixture.emit(0, quicStall([0, 1, 2, 3]));
+        expect(yield* Queue.take(fixture.started)).toBe(0);
+        yield* TestClock.adjust(0);
+        expect(fixture.spawned).toHaveLength(2);
+        expect(requirePresent(fixture.spawned[1]).args.slice(-3)).toEqual([
+          "--protocol",
+          "http2",
+          "run",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51572-startup] switches to HTTP/2 after three QUIC handshake timeouts at startup",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeTransportSpawner();
+        const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
+        yield* runtime.applyConfig(tunnelConfig);
+        expect(yield* Queue.take(fixture.started)).toBe(0);
+        const send = (lines: string) =>
+          fixture.emit(0, lines).pipe(Effect.andThen(TestClock.adjust(0)));
+        yield* send(
+          '2026-12-08T10:00:00Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: dial udp 198.41.192.7:7844: connect: network is unreachable" connIndex=0\n'.repeat(
+            3,
+          ),
+        );
+        let elapsed = 0;
+        for (const at of [5, 11, 18, 27]) {
+          yield* TestClock.adjust(Duration.seconds(at - elapsed));
+          elapsed = at;
+          yield* send(quicHandshakeTimeout());
+        }
+        yield* TestClock.adjust(Duration.seconds(13));
+        expect(fixture.killed).toEqual([]);
+        yield* fixture.emit(0, quicHandshakeTimeout());
+        yield* TestClock.adjust(0);
+        expect(fixture.spawned).toHaveLength(2);
+        expect(requirePresent(fixture.spawned[1]).args.slice(-3)).toEqual([
+          "--protocol",
+          "http2",
+          "run",
+        ]);
+      }),
+  );
+
   it.effect("keeps redacted connector logs bounded even when rotation fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

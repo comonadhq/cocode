@@ -4285,6 +4285,10 @@
         "sync-fix-51568-exit",
         "sync-fix-51568-watchdog"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51572",
+      "controls": ["sync-fix-51572", "sync-fix-51572-startup"]
     }
   ]
 }

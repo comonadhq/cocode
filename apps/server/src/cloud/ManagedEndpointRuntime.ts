@@ -121,6 +121,7 @@ const CONNECTOR_NOT_READY_CHECKS_MAX = 60;
 // cloudflared stuck on a dead HTTP/2 socket can ignore SIGTERM for minutes.
 const RELAY_CLIENT_FORCE_KILL_AFTER = Duration.seconds(5);
 const RELAY_CLIENT_METRICS_LINE = /\bStarting metrics server on (127\.0\.0\.1:\d+)\/metrics\b/u;
+const RELAY_CLIENT_CONN_INDEX = /\bconnIndex=(\d+)/u;
 const RELAY_CLIENT_PROTOCOL = /\bprotocol=(\w+)/u;
 // cloudflared's metrics server: `/ready` answers 200 or 503 with this body, and
 // `/config` holds the ingress rules the edge pushed after the first connection.
@@ -141,6 +142,8 @@ const ConnectorConfigBody = Schema.Struct({
 });
 // Registration resets cloudflared's own fallback, even when QUIC stalls again
 // immediately. Keep that evidence across registrations and connector restarts.
+const QUIC_OUTAGES_BEFORE_HTTP2 = 3;
+const QUIC_OUTAGE_SPAN_MS = 10_000;
 const QUIC_STALLS_BEFORE_HTTP2 = 30;
 const QUIC_STALL_WINDOW_MS = 5 * 60_000;
 const HTTP2_FALLBACK_TTL_MS = 24 * 60 * 60_000;
@@ -161,6 +164,12 @@ function needsPinnedRelayClient(executable: RelayClient.RelayClientStatus): bool
     (executable.status === "available" &&
       executable.source === "managed" &&
       !RelayClient.isPinnedManagedRelayClient(executable))
+  );
+}
+
+function isQuicTimeoutOutput(line: string): boolean {
+  return /\btimeout: (?:no recent network activity|handshake did not complete in time)\b/u.test(
+    line,
   );
 }
 
@@ -668,7 +677,11 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const switchToHttp2 = Effect.fnUntraced(function* (connector: ActiveConnector) {
+  const switchToHttp2 = Effect.fn("CloudManagedEndpointRuntime.switchToHttp2")(function* (
+    connector: ActiveConnector,
+    onlyIfUnregistered = false,
+  ) {
+    if (onlyIfUnregistered && (yield* Deferred.isDone(connector.registered))) return;
     const active = yield* Ref.get(activeRef);
     const desiredConfig = ManagedLimits.managedEndpointConfigAllowedBy(
       managedPolicy,
@@ -693,21 +706,53 @@ export const make = Effect.gen(function* () {
     }
   }, reconcileSemaphore.withPermits(1));
 
-  const noteQuicStall = Effect.fnUntraced(function* (connector: ActiveConnector) {
-    if (transportChosenByUser || (yield* Ref.get(http2Ref))) return;
-    const now = yield* Clock.currentTimeMillis;
-    if ((yield* Ref.get(activeRef)) !== connector) return;
-    const stalls = yield* Ref.updateAndGet(quicStallsRef, (previous) => [
-      ...previous.filter((at) => now - at < QUIC_STALL_WINDOW_MS),
-      now,
-    ]);
-    if (stalls.length < QUIC_STALLS_BEFORE_HTTP2) return;
-    // Stopping the connector interrupts the output observer that called this.
-    yield* Effect.forkIn(switchToHttp2(connector), runtimeScope);
-  });
-
   const observeConnectorOutput = (connector: ActiveConnector) => {
     let rejectedRegistrations = 0;
+
+    let quicOutages: ReadonlyArray<{
+      readonly start: number;
+      readonly indexes: ReadonlySet<string>;
+    }> = [];
+    let quicOutageOpen = false;
+
+    const noteQuicStall = Effect.fn("CloudManagedEndpointRuntime.noteQuicStall")(function* (
+      line: string,
+    ) {
+      if (transportChosenByUser || (yield* Ref.get(http2Ref))) return;
+      const now = yield* Clock.currentTimeMillis;
+      if ((yield* Ref.get(activeRef)) !== connector) return;
+      const registered = yield* Deferred.isDone(connector.registered);
+      const stalls = yield* Ref.updateAndGet(quicStallsRef, (previous) => [
+        ...previous.filter((at) => now - at < QUIC_STALL_WINDOW_MS),
+        now,
+      ]);
+      const index = RELAY_CLIENT_CONN_INDEX.exec(line)?.[1];
+      const added = index === undefined ? [] : [index];
+      const recent = quicOutages.filter((outage) => now - outage.start < QUIC_STALL_WINDOW_MS);
+      const newest = recent.at(-1);
+      const joinsNewest =
+        newest !== undefined &&
+        (now - newest.start < QUIC_OUTAGE_SPAN_MS || (registered && quicOutageOpen));
+      quicOutages = joinsNewest
+        ? [...recent.slice(0, -1), { ...newest, indexes: new Set([...newest.indexes, ...added]) }]
+        : [...recent, { start: now, indexes: new Set(added) }];
+      quicOutageOpen = true;
+      const outages = quicOutages.filter((outage) => !registered || outage.indexes.size >= 2);
+      const repeated = outages.length >= QUIC_OUTAGES_BEFORE_HTTP2;
+      if (!repeated && stalls.length < QUIC_STALLS_BEFORE_HTTP2) return;
+      quicOutages = [];
+      yield* Ref.set(quicStallsRef, []);
+      yield* Effect.logWarning("Relay client QUIC connections keep timing out; requesting HTTP/2", {
+        reason: repeated ? "repeated-outages" : "sustained-stall",
+        outages: outages.length,
+        stalls: stalls.length,
+        windowMs: QUIC_STALL_WINDOW_MS,
+        pid: Number(connector.child.pid),
+        tunnelId: connector.config.tunnelId,
+        tunnelName: connector.config.tunnelName,
+      });
+      yield* Effect.forkIn(switchToHttp2(connector, !registered), runtimeScope);
+    });
 
     return connector.child.all.pipe(
       Stream.decodeText(),
@@ -725,6 +770,7 @@ export const make = Effect.gen(function* () {
         switch (classifyRelayClientOutput(line)) {
           case "connected": {
             rejectedRegistrations = 0;
+            quicOutageOpen = false;
             const protocol = RELAY_CLIENT_PROTOCOL.exec(line)?.[1] ?? null;
             return Deferred.succeed(connector.registered, undefined).pipe(
               Effect.andThen(Ref.set(connector.protocol, protocol)),
@@ -761,8 +807,8 @@ export const make = Effect.gen(function* () {
           case "unregistered":
             return Effect.logInfo("Relay client tunnel connection unregistered", attributes);
           case "warning":
-            if (/\btimeout: no recent network activity\b/u.test(line)) {
-              return noteQuicStall(connector).pipe(
+            if (isQuicTimeoutOutput(line)) {
+              return noteQuicStall(line).pipe(
                 Effect.andThen(
                   Effect.logWarning("Relay client reported a transport warning", attributes),
                 ),
