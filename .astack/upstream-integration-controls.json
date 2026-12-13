@@ -2218,6 +2218,10 @@
     {
       "criterion": "SYNC-FIX-50755",
       "controls": ["sync-fix-50755", "sync-fix-50755-adapter"]
+    },
+    {
+      "criterion": "SYNC-FIX-47724",
+      "controls": ["sync-fix-47724"]
     }
   ]
 }

@@ -3110,6 +3110,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           new Map<string, OrchestrationV2ProviderThread>(),
         );
         const nativeBuildConfigurationBySessionId = new Map<string, AcpNativeBuildConfiguration>();
+        const announcedSkippedServers = new Map<string, string>();
         const plansBySessionId = new Map<string, ActiveAcpTurn["plans"]>();
         const initialSessionActivationFailure = yield* Ref.make<{
           readonly sessionId: string;
@@ -11729,7 +11730,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
             }
             // Checked after activation: a loaded session advertises its own commands.
-            const compactionSetup = yield* Ref.get(activeSessionSetup);
+            const turnSetup = yield* Ref.get(activeSessionSetup);
             const sessionCommandNames =
               flavor.compactViaAdvertisedCommand === true && isCompactionMessage(turnInput.message)
                 ? yield* SubscriptionRef.changes(advertisedCommandNames).pipe(
@@ -11745,8 +11746,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ((flavor.compactViaAdvertisedCommand === true &&
                 !Option.exists(sessionCommandNames, (names) => names.has("compact"))) ||
                 (flavor.compactSession !== undefined &&
-                  (compactionSetup === null ||
-                    !flavor.compactSession.supported(compactionSetup.initializeResult))))
+                  (turnSetup === null ||
+                    !flavor.compactSession.supported(turnSetup.initializeResult))))
             ) {
               return yield* new ProviderAdapter.ProviderCompactionUnsupportedError({
                 driver,
@@ -11962,6 +11963,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               createdAt: startedAt,
               updatedAt: startedAt,
             });
+            const skipped = turnSetup?.skippedHttpMcpServers ?? [];
+            const skipKey = skipped.join("\n");
+            if ((announcedSkippedServers.get(requestedSessionId) ?? "") !== skipKey) {
+              announcedSkippedServers.set(requestedSessionId, skipKey);
+              if (skipped.length > 0) {
+                yield* emitNotice(context, {
+                  severity: "warning",
+                  title: `MCP servers skipped: ${skipped.join(", ")}`,
+                  description:
+                    "This agent does not accept HTTP MCP servers. Local command servers and servers that use the MCP gateway still work.",
+                });
+              }
+            }
             if (followsAgentWorkState)
               yield* runtimeCallbackPermit.withPermit(syncNativeChildren(context));
             if (

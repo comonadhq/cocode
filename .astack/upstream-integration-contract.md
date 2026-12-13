@@ -681,3 +681,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50575] Show the agent reason when sign-in fails.
 
 [criterion:SYNC-FIX-50755] Keep numbered grep results under the searched file.
+
+[criterion:SYNC-FIX-47724] Name the HTTP MCP servers an agent skipped.

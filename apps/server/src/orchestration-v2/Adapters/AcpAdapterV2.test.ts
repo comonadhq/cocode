@@ -523,6 +523,7 @@ function makeMockRuntime(input: {
     | Readonly<Record<string, string>>
     | ((runtimeOrdinal: number) => Readonly<Record<string, string>>);
   readonly protocolEvents?: Queue.Queue<EffectAcpProtocol.AcpProtocolLogEvent>;
+  readonly acceptsUnadvertisedHttpMcp?: boolean;
   readonly cancelBehavior?: AcpSessionRuntime.AcpSessionRuntimeOptions["cancelBehavior"];
   // Also opts into replay-idle readiness, which runtimes leave off by default.
   readonly sessionLoadReplayIdleGap?: Duration.Input;
@@ -565,6 +566,9 @@ function makeMockRuntime(input: {
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
+          ...(input.acceptsUnadvertisedHttpMcp === undefined
+            ? {}
+            : { acceptsUnadvertisedHttpMcp: input.acceptsUnadvertisedHttpMcp }),
           ...(input.cancelBehavior === undefined ? {} : { cancelBehavior: input.cancelBehavior }),
           ...(input.sessionLoadReplayIdleGap === undefined
             ? {}
@@ -4853,6 +4857,184 @@ describe("AcpAdapterV2", () => {
         "a notice neither joins the reply nor splits it",
       );
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    {
+      name: "warns once per native session for unbridged HTTP servers while keeping gateway-bridged ones",
+      environment: {},
+      acceptsUnadvertisedHttpMcp: undefined,
+      includeUnbridgedHttp: true,
+      sent: ["cocode", "local", "notes"],
+      noticed: [1, 3],
+    },
+    {
+      name: "stays quiet when every HTTP server is bridged through the Labs MCP gateway",
+      environment: {},
+      acceptsUnadvertisedHttpMcp: undefined,
+      includeUnbridgedHttp: false,
+      sent: ["cocode", "local", "notes"],
+      noticed: [],
+    },
+    {
+      name: "stays quiet when the agent advertises http",
+      environment: { COCODE_ACP_MCP_HTTP: "1" },
+      acceptsUnadvertisedHttpMcp: undefined,
+      includeUnbridgedHttp: true,
+      sent: ["cocode", "linear", "local", "sentry", "notes"],
+      noticed: [],
+    },
+    {
+      name: "stays quiet when the flavor accepts unadvertised HTTP MCP servers",
+      environment: {},
+      acceptsUnadvertisedHttpMcp: true,
+      includeUnbridgedHttp: true,
+      sent: ["cocode", "linear", "local", "sentry", "notes"],
+      noticed: [],
+    },
+  ] as const)(
+    "[control:sync-fix-47724] skipped HTTP MCP notice $name",
+    ({ environment, acceptsUnadvertisedHttpMcp, includeUnbridgedHttp, sent, noticed }) =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const selfInvocation = yield* resolveSelfInvocation();
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const protocolEvents = yield* Queue.unbounded<EffectAcpProtocol.AcpProtocolLogEvent>();
+        const instanceId = ProviderInstanceId.make("acp-test-skipped-mcp");
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              protocolEvents,
+              environment,
+              ...(acceptsUnadvertisedHttpMcp === undefined ? {} : { acceptsUnadvertisedHttpMcp }),
+              wrapRuntime: (runtime, ordinal) => ({
+                ...runtime,
+                start: () =>
+                  runtime.start().pipe(
+                    Effect.map((started) => ({
+                      ...started,
+                      sessionId: `mock-skipped-mcp-session-${ordinal}`,
+                    })),
+                  ),
+              }),
+            }),
+          },
+          selfInvocation,
+        });
+        const threadId = ThreadId.make("thread-acp-skipped-mcp");
+        const endpoint = "http://127.0.0.1:43123/mcp";
+        const http = (name: string, url = `https://${name}.example/mcp`) => ({
+          name,
+          transport: { type: "http" as const, url, headers: [] },
+        });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-acp-skipped-mcp"),
+          threadId,
+          providerSessionId: "mcp-session-acp-skipped-mcp",
+          providerInstanceId: instanceId,
+          endpoint,
+          authorizationHeader: "Bearer skipped-mcp-token",
+          browserToolsAvailable: true,
+          tools: {
+            servers: [
+              ...(includeUnbridgedHttp ? [http("linear")] : []),
+              {
+                name: "local",
+                transport: { type: "stdio" as const, command: "/bin/true", args: [], env: [] },
+              },
+              http("notes", `${endpoint}/up/notes`),
+              ...(includeUnbridgedHttp ? [http("sentry")] : []),
+            ],
+            disabledSkills: [],
+            fingerprint: "skipped-mcp",
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-skipped-mcp"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const notices: Array<{
+          readonly turn: number;
+          readonly message: string;
+          readonly level: string | undefined;
+        }> = [];
+        for (const ordinal of [1, 2, 3]) {
+          const now = yield* DateTime.now;
+          const turnThread =
+            ordinal < 3
+              ? providerThread
+              : yield* runtime.ensureThread({
+                  threadId,
+                  modelSelection,
+                  runtimePolicy,
+                  existingProviderThread: { ...providerThread, nativeThreadRef: null },
+                  forceNewNativeThread: true,
+                });
+          yield* runtime.startTurn(
+            makeTurnInput({
+              threadId,
+              providerThread: turnThread,
+              instanceId,
+              runtimePolicy,
+              now,
+              ordinal,
+            }),
+          );
+          const events = yield* runtime.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          );
+          for (const event of events) {
+            if (event.type === "turn_item.updated" && event.turnItem.type === "system_notice") {
+              notices.push({
+                turn: ordinal,
+                message: event.turnItem.message,
+                level: event.turnItem.level,
+              });
+            }
+          }
+        }
+
+        const created = Array.from(yield* Queue.takeAll(protocolEvents)).find(
+          (event) => event.direction === "outgoing" && rawProtocolMethod(event) === "session/new",
+        );
+        const mcpServers =
+          created === undefined ? undefined : rawProtocolRequestParam(created, "mcpServers");
+        assert.deepEqual(
+          Array.isArray(mcpServers) ? mcpServers.map((server) => Reflect.get(server, "name")) : [],
+          [...sent],
+        );
+        assert.deepEqual(
+          notices,
+          noticed.map((turn) => ({
+            turn,
+            message:
+              "MCP servers skipped: linear, sentry\n\n" +
+              "This agent does not accept HTTP MCP servers. " +
+              "Local command servers and servers that use the MCP gateway still work.",
+            level: "warning",
+          })),
+          "one notice per native session, not one per turn",
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("[control:sync-fix-50755-adapter] projects ACP v2 tools as orchestration items", () =>
