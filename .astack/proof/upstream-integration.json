@@ -5584,7 +5584,8 @@
         "SYNC-DRAFT-MERGE-READ",
         "SYNC-PROMOTE-PREVIEWS",
         "SYNC-PROMOTE-FILES",
-        "SYNC-DRAFT-HYDRATION"
+        "SYNC-DRAFT-HYDRATION",
+        "SYNC-REFILL-DUPLICATES"
       ]
     }
   },

@@ -1755,6 +1755,10 @@
     {
       "criterion": "SYNC-DRAFT-HYDRATION",
       "controls": ["sync-draft-hydration"]
+    },
+    {
+      "criterion": "SYNC-REFILL-DUPLICATES",
+      "controls": ["sync-refill-duplicates"]
     }
   ]
 }

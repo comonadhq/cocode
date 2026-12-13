@@ -489,3 +489,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-PROMOTE-FILES] Remove uploads from other hosts when a draft becomes a thread.
 
 [criterion:SYNC-DRAFT-HYDRATION] Remove images that fail to load from saved drafts.
+
+[criterion:SYNC-REFILL-DUPLICATES] Replace missing files before rejecting duplicates.

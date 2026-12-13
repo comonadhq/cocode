@@ -3765,9 +3765,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const knownIds = new Set(existing.files.map((file) => file.id));
-            const knownFiles = new Map<string, ComposerFileAttachment>(
-              existing.files.map((file) => [composerFileDedupKey(file), file]),
-            );
+            const knownFiles = new Set(existing.files.map(composerFileDedupKey));
+            const missing = existing.files.filter(composerFileNeedsReattach);
             const accepted: ComposerFileAttachment[] = [];
             const replacements = new Map<string, ComposerFileAttachment>();
             for (const file of files) {
@@ -3775,22 +3774,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               if (knownIds.has(file.id)) {
                 continue;
               }
-              const duplicate = options?.allowDuplicates
-                ? undefined
-                : (knownFiles.get(key) ??
-                  existing.files.find(
-                    (candidate) =>
-                      composerFileNeedsReattach(candidate) &&
-                      !replacements.has(candidate.id) &&
-                      composerFileMatchesReattachMarker(candidate, file),
-                  ));
-              if (duplicate) {
-                if (composerFileNeedsReattach(duplicate) && !replacements.has(duplicate.id)) {
-                  replacements.set(duplicate.id, file);
+              if (!options?.allowDuplicates) {
+                const marker = missing.find(
+                  (candidate) =>
+                    !replacements.has(candidate.id) &&
+                    composerFileMatchesReattachMarker(candidate, file),
+                );
+                if (marker) {
+                  replacements.set(marker.id, file);
                   knownIds.add(file.id);
-                  knownFiles.set(key, file);
+                  knownFiles.add(key);
+                  continue;
                 }
-                continue;
+                if (knownFiles.has(key)) continue;
               }
               if (
                 !options?.restore &&
@@ -3801,7 +3797,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               }
               accepted.push(file);
               knownIds.add(file.id);
-              knownFiles.set(key, file);
+              knownFiles.add(key);
             }
             if (accepted.length === 0 && replacements.size === 0) {
               return state;

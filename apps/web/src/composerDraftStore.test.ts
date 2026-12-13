@@ -438,6 +438,19 @@ describe("composerDraftStore file attachments", () => {
     expect(draft?.files.map((file) => file.id)).toEqual(["file-accepted"]);
   });
 
+  it("[control:sync-refill-duplicates] fills matching missing files before ignoring an existing copy", () => {
+    const store = useComposerDraftStore.getState();
+    const missing = { ...makeFile("a"), file: null };
+    const present = makeFile("c");
+    store.addFiles(threadRef, [missing, { ...missing, id: "b" }, present], {
+      allowDuplicates: true,
+    });
+    const first = makeFile("first");
+    const second = makeFile("second");
+    store.addFiles(threadRef, [first, second, makeFile("duplicate")]);
+    expect(store.getComposerDraft(threadRef)?.files).toEqual([first, second, present]);
+  });
+
   it("replaces a needs-reattach marker when the same file is picked again", () => {
     const store = useComposerDraftStore.getState();
     const marker: ComposerFileAttachment = { ...makeFile("file-marker"), file: null };
