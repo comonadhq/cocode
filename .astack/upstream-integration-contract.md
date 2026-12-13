@@ -463,3 +463,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ARCHIVE-REQUEST] Close unanswered requests when archiving a thread.
 
 [criterion:SYNC-FIX-50228] Read the 32-bit stream size in version 3 Office files.
+
+[criterion:SYNC-FIX-51646] Show only editable shortcuts in the script editor.

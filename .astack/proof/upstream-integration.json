@@ -5198,6 +5198,14 @@
     {
       "path": "apps/web/src/components/files/officeEncryptedStreams.ts",
       "obligation": "SYNC-FIX-50228"
+    },
+    {
+      "path": "apps/web/src/lib/projectScriptKeybindings.test.ts",
+      "obligation": "SYNC-FIX-51646"
+    },
+    {
+      "path": "apps/web/src/lib/projectScriptKeybindings.ts",
+      "obligation": "SYNC-FIX-51646"
     }
   ],
   "domain": {
@@ -5475,7 +5483,8 @@
         "SYNC-QUEUE-REORDER",
         "SYNC-INACTIVE-THREAD",
         "SYNC-ARCHIVE-REQUEST",
-        "SYNC-FIX-50228"
+        "SYNC-FIX-50228",
+        "SYNC-FIX-51646"
       ]
     }
   },

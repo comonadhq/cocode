@@ -311,7 +311,8 @@
     "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
     "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts",
     "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
-    "apps/web/src/components/files/officeEncryptedStreams.test.ts"
+    "apps/web/src/components/files/officeEncryptedStreams.test.ts",
+    "apps/web/src/lib/projectScriptKeybindings.test.ts"
   ],
   "links": [
     {
@@ -1693,6 +1694,10 @@
     {
       "criterion": "SYNC-FIX-50228",
       "controls": ["sync-fix-50228"]
+    },
+    {
+      "criterion": "SYNC-FIX-51646",
+      "controls": ["sync-fix-51646"]
     }
   ]
 }
