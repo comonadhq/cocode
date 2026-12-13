@@ -432,7 +432,8 @@
     "packages/client-runtime/src/pullRequestSelection.test.ts",
     "apps/web/src/components/pullRequest/PullRequestLabelPicker.browser.test.tsx",
     "apps/web/src/components/settings/SettingsScopeSentence.browser.test.tsx",
-    "apps/mobile/src/features/files/zipTree.test.ts"
+    "apps/mobile/src/features/files/zipTree.test.ts",
+    "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -2708,6 +2709,10 @@
     {
       "criterion": "SYNC-FIX-52211",
       "controls": ["sync-fix-52211"]
+    },
+    {
+      "criterion": "SYNC-FIX-52320",
+      "controls": ["sync-fix-52320"]
     }
   ]
 }

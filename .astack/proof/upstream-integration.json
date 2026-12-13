@@ -6302,6 +6302,14 @@
     {
       "path": "apps/mobile/src/features/files/zipTree.ts",
       "obligation": "SYNC-FIX-52211"
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx",
+      "obligation": "SYNC-FIX-52320"
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeEditorPanel.tsx",
+      "obligation": "SYNC-FIX-52320"
     }
   ],
   "domain": {
@@ -6791,7 +6799,8 @@
         "SYNC-FIX-51661",
         "SYNC-FIX-51927",
         "SYNC-FIX-52201",
-        "SYNC-FIX-52211"
+        "SYNC-FIX-52211",
+        "SYNC-FIX-52320"
       ]
     }
   },

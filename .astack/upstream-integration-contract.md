@@ -887,3 +887,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52201] Find settings scopes without typing Latin accents.
 
 [criterion:SYNC-FIX-52211] Find accented mobile ZIP paths inside collapsed folders.
+
+[criterion:SYNC-FIX-52320] Match advanced theme colors across Latin accents.
