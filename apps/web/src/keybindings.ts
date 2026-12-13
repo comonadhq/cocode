@@ -60,6 +60,7 @@ interface ShortcutMatchOptions {
 }
 
 interface ShortcutResolveOptions extends ShortcutMatchOptions {
+  matchCommand?: (candidate: KeybindingCommand) => boolean;
   readContext?: () => Partial<ShortcutMatchContext>;
 }
 
@@ -194,9 +195,14 @@ function matchesCommandShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
   command: KeybindingCommand,
-  options?: ShortcutMatchOptions,
+  options?: ShortcutResolveOptions,
 ): boolean {
-  return resolveShortcutCommand(event, keybindings, options) === command;
+  return (
+    resolveShortcutCommand(event, keybindings, {
+      ...options,
+      matchCommand: (candidate) => candidate === command,
+    }) === command
+  );
 }
 
 const shortcutSymbols: ReadonlySet<string> = new Set(Object.values(EVENT_CODE_SHORTCUT_KEYS));
@@ -251,6 +257,8 @@ export function resolveShortcutCommand(
     }
   }
   if (!candidates.length) return null;
+  const matchCommand = options?.matchCommand;
+  if (matchCommand && !candidates.some(({ binding }) => matchCommand(binding.command))) return null;
   const supplied = options?.readContext
     ? { ...options.context, ...options.readContext() }
     : options?.context;
@@ -283,7 +291,7 @@ export function resolveChatShortcutCommand(
   event: ShortcutEventLike,
   primaryKeybindings: ResolvedKeybindingsConfig,
   activeKeybindings: ResolvedKeybindingsConfig,
-  options?: ShortcutMatchOptions,
+  options?: ShortcutResolveOptions,
 ): KeybindingCommand | null {
   const primaryCommand = resolveShortcutCommand(event, primaryKeybindings, options);
   if (primaryCommand !== null && projectScriptIdFromCommand(primaryCommand) === null) {
@@ -474,11 +482,14 @@ export function isDiffToggleShortcut(
 export function isSidebarToggleShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
-  options?: ShortcutMatchOptions,
+  options?: ShortcutResolveOptions,
 ): boolean {
+  let context: Partial<ShortcutMatchContext> | undefined;
+  const readContext = () => (context ??= { ...options?.context, ...options?.readContext?.() });
+  if (!matchesCommandShortcut(event, keybindings, "sidebar.toggle", { ...options, readContext }))
+    return false;
   // A focused terminal owns Ctrl chords, such as tmux's Ctrl+B prefix; Cmd never reaches it.
-  if (event.ctrlKey && options?.context?.terminalFocus) return false;
-  return matchesCommandShortcut(event, keybindings, "sidebar.toggle", options);
+  return !(event.ctrlKey && readContext().terminalFocus);
 }
 
 export function isOpenFavoriteEditorShortcut(

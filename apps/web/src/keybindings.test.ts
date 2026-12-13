@@ -575,6 +575,25 @@ describe("isSidebarToggleShortcut", () => {
   });
 });
 
+it("defers sidebar context until a matching key and reads it once for the terminal guard", () => {
+  let reads = 0;
+  const options = {
+    platform: "Linux",
+    readContext: () => {
+      reads += 1;
+      return { terminalFocus: true };
+    },
+  };
+  const rules = compileResolvedKeybindingsConfig([
+    { key: "ctrl+b", command: "sidebar.toggle" },
+    { key: "ctrl+k", command: "commandPalette.toggle" },
+  ]);
+  assert.isFalse(isSidebarToggleShortcut(event({ key: "k", ctrlKey: true }), rules, options));
+  assert.strictEqual(reads, 0);
+  assert.isFalse(isSidebarToggleShortcut(event({ key: "b", ctrlKey: true }), rules, options));
+  assert.strictEqual(reads, 1);
+});
+
 describe("composer and pull request shortcuts", () => {
   it.each(["MacIntel", "Win32", "Linux"])(
     "reserves the alternate send chord for the focused composer on %s",

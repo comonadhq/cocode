@@ -7182,6 +7182,18 @@
     {
       "path": "apps/web/src/commandPaletteStore.ts",
       "obligation": "SYNC-PERF-50074"
+    },
+    {
+      "path": "apps/web/src/components/AppSidebarLayout.tsx",
+      "obligation": "SYNC-PERF-50077"
+    },
+    {
+      "path": "apps/web/src/components/ReopenClosedViewShortcut.tsx",
+      "obligation": "SYNC-PERF-50077"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerShortcuts.ts",
+      "obligation": "SYNC-PERF-50077"
     }
   ],
   "domain": {
@@ -7894,7 +7906,8 @@
         "SYNC-FIX-51427",
         "SYNC-FIX-51641",
         "SYNC-FIX-51869",
-        "SYNC-PERF-50074"
+        "SYNC-PERF-50074",
+        "SYNC-PERF-50077"
       ]
     }
   },

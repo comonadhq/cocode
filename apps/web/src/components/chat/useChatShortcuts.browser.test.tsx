@@ -7,7 +7,7 @@ import {
 } from "@cocode/contracts";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import {
@@ -81,14 +81,21 @@ function Chat(props: {
   launcher?: { keys: string; received: string[] };
   finds?: string[];
   stops?: string[];
+  keybindings?: ResolvedKeybindingsConfig;
+  onContextRead?: () => void;
   scriptKeybindings?: ResolvedKeybindingsConfig;
   scriptsRan?: string[];
 }) {
   useChatShortcuts({
     enabled: !props.disabled,
-    keybindings: [...stopBindings, ctrl("f", "chat.find"), ctrl("x", "thread.stop", true)],
+    keybindings: props.keybindings ?? [
+      ...stopBindings,
+      ctrl("f", "chat.find"),
+      ctrl("x", "thread.stop", true),
+    ],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: (target) => {
+      props.onContextRead?.();
       const element = isElementOfAnyWindow(target) ? target : null;
       const composer = element?.tagName === "TEXTAREA";
       return {
@@ -118,7 +125,9 @@ function Chat(props: {
       "chat.find": () => void props.finds?.push("main"),
     },
     fallback: (command) =>
-      props.scriptsRan ? () => void props.scriptsRan?.push(command) : undefined,
+      props.scriptsRan && command.startsWith("script.")
+        ? () => void props.scriptsRan?.push(command)
+        : undefined,
   });
   return props.launcher ? <Launcher {...props.launcher} /> : null;
 }
@@ -148,6 +157,36 @@ it("still types other letters into the composer while the launcher is open", asy
 
   expect(composerKeys).toEqual(["a"]);
   expect(received).toEqual([]);
+});
+
+it("[control:sync-perf-50077] skips chat context for typing in an editor and keeps custom Find keys", async () => {
+  const read = vi.fn();
+  const finds: string[] = [];
+  const composerKeys: string[] = [];
+  const rules = compileResolvedKeybindingsConfig([
+    { key: "t", command: "usage.tokens", when: "usagePageOpen" },
+    { key: "ctrl+g", command: "chat.find", when: "composerFocus" },
+  ]);
+  await using screen = await render(
+    <>
+      <Chat composerKeys={composerKeys} keybindings={rules} finds={finds} onContextRead={read} />
+      <textarea aria-label="Composer" />
+    </>,
+    options,
+  );
+  const editor = screen.getByLabelText("Composer");
+  await editor.click();
+  await userEvent.keyboard("test");
+  editor
+    .element()
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "あ", bubbles: true, isComposing: true }));
+  await expect.element(editor).toHaveValue("test");
+  expect(composerKeys).toEqual([]);
+  expect(finds).toEqual([]);
+  const typingReads = read.mock.calls.length;
+  await userEvent.keyboard("{Control>}g{/Control}");
+  expect(finds).toEqual(["main"]);
+  expect({ typingReads, total: read.mock.calls.length }).toEqual({ typingReads: 0, total: 1 });
 });
 
 const sideChatKeybindings: ResolvedKeybindingsConfig = [

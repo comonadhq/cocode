@@ -16,10 +16,10 @@ import {
   shouldTypeToFocusComposer,
   TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
 } from "./composerFocusRedirect";
-import { composerShortcutCommands } from "./composerShortcuts";
+import { COMPOSER_SHORTCUT_COMMANDS, composerShortcutCommands } from "./composerShortcuts";
 
 /** Returning false lets the key through, except for cycling while a terminal owns focus. */
-type ChatShortcutHandler = (context: {
+export type ChatShortcutHandler = (context: {
   readonly event: KeyboardEvent;
   readonly terminalFocusOwner: TerminalFocusOwner | null;
 }) => boolean | void;
@@ -87,15 +87,27 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const inSideChatPane = isInSideChatPane(event.target);
     const terminalFocusOwner = getTerminalFocusOwner(view.document);
     if (event.defaultPrevented && terminalFocusOwner === null) return;
-    const shortcutContext = input.getShortcutContext(event.target);
+    let context: ReturnType<ChatShortcutsInput["getShortcutContext"]> | undefined;
+    const readContext = () => {
+      if (context === undefined) context = input.getShortcutContext(event.target);
+      return context;
+    };
     const command = resolveChatShortcutCommand(event, keybindings, input.scriptKeybindings, {
-      context: shortcutContext,
+      matchCommand: (candidate) =>
+        input.scriptKeybindings.length > 0 ||
+        candidate === "chat.citeSelection" ||
+        (inSideChatPane
+          ? SIDE_CHAT_PANE_COMMANDS.has(candidate)
+          : input.commands[candidate] !== undefined ||
+            COMPOSER_SHORTCUT_COMMANDS.has(candidate) ||
+            input.fallback(candidate) !== undefined),
+      readContext,
     });
     if (
       command === "chat.citeSelection" &&
-      !shortcutContext.editableFocus &&
-      !shortcutContext.terminalFocus &&
-      !shortcutContext.modelPickerOpen &&
+      !readContext().editableFocus &&
+      !readContext().terminalFocus &&
+      !readContext().modelPickerOpen &&
       !event.isComposing &&
       event.keyCode !== 229
     ) {
@@ -112,9 +124,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
 
     if (
       !inSideChatPane &&
-      !shortcutContext.terminalFocus &&
-      !shortcutContext.modelPickerOpen &&
       shouldTypeToFocusComposer(event) &&
+      !readContext().terminalFocus &&
+      !readContext().modelPickerOpen &&
       input.composerRef.current?.insertTextAtEnd(event.key) === true
     ) {
       event.preventDefault();
@@ -128,7 +140,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         event.defaultPrevented ||
         event.isComposing ||
         event.keyCode === 229 ||
-        shortcutContext.modelPickerOpen ||
+        readContext().modelPickerOpen ||
         view.document.querySelector(ESCAPE_LAYER)
       )
         return;
@@ -182,7 +194,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
-      context: input.getShortcutContext(event.target),
+      matchCommand: (candidate) =>
+        input.scriptKeybindings.length > 0 ||
+        candidate === "chat.find" ||
+        COMPOSER_SHORTCUT_COMMANDS.has(candidate),
+      readContext: () => input.getShortcutContext(event.target),
     });
     let run: ChatShortcutHandler | undefined;
     if (command === "chat.find") run = input.commands[command];

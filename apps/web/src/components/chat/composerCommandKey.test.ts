@@ -128,6 +128,20 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
   });
 });
 
+it("reads the composer context only for submission candidates", () => {
+  const { input, submitComposer } = setup("run", true);
+  const getShortcutContext = vi.fn(input.getShortcutContext);
+  const onKey = composerCommandKeyHandler({ ...input, getShortcutContext });
+  for (const key of ["a", "t", "ArrowRight"]) {
+    expect(onKey(key, keyEvent(key, false))).toBe(false);
+  }
+  expect(onKey("Enter", { ...keyEvent("Enter", false), keyCode: 229 })).toBe(false);
+  expect(submitComposer).not.toHaveBeenCalled();
+  expect(getShortcutContext).not.toHaveBeenCalled();
+  expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+  expect(submitComposer).toHaveBeenCalledOnce();
+});
+
 describe.each([false, true])("composer list keys (rich text: %s)", (richText) => {
   it.each([
     { prompt: "1. item", key: "Enter", shift: true },

@@ -41,10 +41,16 @@ export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
 
 export function eventPathContainsSelector(event: Event, selector: string): boolean {
   const path = event.composedPath();
-  if (path.length === 0 && event.target) {
-    path.push(event.target);
+  if (path.length === 0) {
+    return isElementOfAnyWindow(event.target) && event.target.closest(selector) !== null;
   }
-  return path.some((target) => isElementOfAnyWindow(target) && target.closest(selector));
+  let last: Element | null = null;
+  for (const target of path) {
+    if (!isElementOfAnyWindow(target)) continue;
+    if (target.matches(selector)) return true;
+    last = target;
+  }
+  return last !== null && last.parentElement !== null && last.closest(selector) !== null;
 }
 
 const SECRET_REQUEST_SELECTOR = '[data-v2-item-type="secret_request"]';
@@ -76,9 +82,9 @@ function isKeyClaimedInPath(event: KeyboardEvent): boolean {
 
 export function shouldRedirectInputToComposer(event: KeyboardEvent | ClipboardEvent): boolean {
   if (event.defaultPrevented) return false;
+  if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   // Never persist or send secret-request typing through the composer.
   if (eventPathContainsSelector(event, SECRET_REQUEST_SELECTOR)) return false;
-  if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_INTERACTIVE_SELECTOR)) return false;
   const doc = eventDocument(event);
   if (doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
