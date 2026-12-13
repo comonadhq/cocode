@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { foldSearchQuery, scoreSearchTerms } from "@cocode/shared/paletteSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { makeProviderSettingsSchema, SourceControlProviderKind } from "@cocode/contracts";
@@ -175,6 +176,49 @@ describe("searchSettings", () => {
 });
 
 describe("settings search targets", () => {
+  it("[control:sync-fix-50152] opens Labs defaults for all environments and keeps fast checkout specific to a machine", () => {
+    const availability = {
+      hasCloudPublicConfig: true,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+      hasBackgroundCompactionEnvironment: true,
+      hasFastWorktreeCheckoutEnvironment: true,
+    };
+    const labs = filterAvailableSettingsSearchItems(availability).filter(
+      (item) => item.to === "/settings/labs",
+    );
+    const targets = labs.map((item) => ({
+      id: item.id,
+      scope: requirePresent(getSettingsSearchTargetScope(item.targetId ?? item.id)).scope,
+    }));
+    expect(
+      targets
+        .filter(({ scope }) => !isSettingsSearchScopeAvailable(scope, "all"))
+        .map(({ id }) => id),
+    ).toEqual(["worktree-fast-checkout"]);
+    expect(
+      targets
+        .filter(({ scope }) => isSettingsSearchScopeAvailable(scope, "project"))
+        .map(({ id }) => id),
+    ).toEqual(["thread-popout-windows"]);
+    expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
+      true,
+    );
+    const oldHost = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBackgroundCompactionEnvironment: false,
+      hasFastWorktreeCheckoutEnvironment: false,
+    });
+    expect(
+      oldHost.filter(
+        ({ id }) => id === "worktree-fast-checkout" || id === "background-compaction-beta",
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps environment-wide settings out of project scopes", () => {
     const updates = getSettingsSearchTargetScope("provider-update-checks")!;
     expect(updates.scope).toBe("environment-defaults");

@@ -5263,6 +5263,10 @@
     {
       "criterion": "SYNC-FIX-54093",
       "controls": ["sync-fix-54093"]
+    },
+    {
+      "criterion": "SYNC-FIX-50152",
+      "controls": ["sync-fix-50152"]
     }
   ]
 }
