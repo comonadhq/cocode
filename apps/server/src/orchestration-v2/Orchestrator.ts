@@ -2942,8 +2942,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
         ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
       ]);
+      const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
       const busySessionIds = new Set<ProviderSessionId>();
-      for (const session of releasableSessions) {
+      for (const session of endsBusySessions ? [] : releasableSessions) {
         if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) {
           busySessionIds.add(session.id);
         }

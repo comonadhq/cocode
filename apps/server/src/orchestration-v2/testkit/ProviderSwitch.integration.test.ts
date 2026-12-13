@@ -4752,16 +4752,17 @@ describe("orchestration v2 provider switching", () => {
       }),
   );
 
+  const queuedFreshTurn = "[control:sync-fix-51118] behind a running turn";
   it.live.each([
     "immediately",
-    "behind a running turn",
+    queuedFreshTurn,
     "and recovers it after it breaks",
     "and recovers it after it breaks and the server restarts",
   ] as const)(
     "starts a fresh provider session %s and never hands earlier runs to a later provider",
     (variant) =>
       Effect.gen(function* () {
-        const queued = variant === "behind a running turn";
+        const queued = variant === queuedFreshTurn;
         const restarted = variant === "and recovers it after it breaks and the server restarts";
         const broken = restarted || variant === "and recovers it after it breaks";
         const key = queued ? "queued" : restarted ? "restarted" : broken ? "broken" : "immediate";
@@ -4880,7 +4881,7 @@ describe("orchestration v2 provider switching", () => {
           yield* worker.drain();
           yield* waitForIdle(freshThreadId);
           // Claude hosts one native thread per session, so an idle old one is closed.
-          assert.deepEqual(yield* Ref.get(closedSessions), queued ? [] : [firstSession.id]);
+          assert.deepEqual(yield* Ref.get(closedSessions), [firstSession.id]);
           yield* Ref.set(backgroundWork, false);
           let startsBeforeRecovery = 0;
           if (broken) {
