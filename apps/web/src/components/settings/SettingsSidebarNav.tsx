@@ -272,12 +272,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && (query || event.repeat)) {
-      event.preventDefault();
-      event.stopPropagation();
-      clearSearch();
-      return;
-    }
     if (results.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -304,7 +298,21 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleNavKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (!compactSearchOpen || isSearching || !isNarrow) return;
+    const view = event.currentTarget.ownerDocument.defaultView;
+    if (
+      !view ||
+      !(event.target instanceof view.Node) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
+    if (isSearching || (event.target === searchInputRef.current && (query || event.repeat))) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+      searchInputRef.current?.focus();
+      return;
+    }
+    if (!compactSearchOpen || !isNarrow) return;
     event.preventDefault();
     event.stopPropagation();
     const fromSearch = event.target === searchInputRef.current;

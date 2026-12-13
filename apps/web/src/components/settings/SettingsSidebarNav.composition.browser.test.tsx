@@ -268,3 +268,23 @@ it("[control:sync-fix-53218] clears wide results on narrowing and lets the user 
   await search.fill("theme");
   await expect.element(page.getByRole("option", { name: /Theme accent/ })).toBeVisible();
 });
+
+it("[control:sync-fix-53280] clears a search from the Clear button on Escape without closing Settings", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await using _screen = await renderSettingsModal();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const search = page.getByRole("combobox", { name: "Search settings" });
+  await expect.element(settings).toHaveFocus();
+
+  await search.fill("theme");
+  await userEvent.tab();
+  await expect.element(page.getByRole("button", { name: "Clear settings search" })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+  await expect.element(settings).toHaveAttribute("data-open");
+});
