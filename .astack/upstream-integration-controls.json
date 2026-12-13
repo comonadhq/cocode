@@ -751,7 +751,8 @@
     "apps/server/src/mcpApps/McpSignIn.test.ts",
     "packages/shared/src/observability.test.ts",
     "apps/mobile/src/persistence/mobile-database.test.ts",
-    "apps/server/src/cloud/CliTokenManager.test.ts"
+    "apps/server/src/cloud/CliTokenManager.test.ts",
+    "apps/server/src/scheduledTasks/webhookVerification.test.ts"
   ],
   "links": [
     {
@@ -5736,6 +5737,10 @@
     {
       "criterion": "SYNC-FIX-53062-SIGNOUT",
       "controls": ["sync-fix-53062-signout"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-HEADER",
+      "controls": ["sync-fix-53062-header"]
     }
   ]
 }

@@ -9514,6 +9514,14 @@
     {
       "path": "apps/server/src/cloud/CliTokenManager.ts",
       "obligation": "SYNC-FIX-53062-SIGNOUT"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookVerification.test.ts",
+      "obligation": "SYNC-FIX-53062-HEADER"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/webhookVerification.ts",
+      "obligation": "SYNC-FIX-53062-HEADER"
     }
   ],
   "domain": {
@@ -10609,7 +10617,8 @@
         "SYNC-FIX-51419",
         "SYNC-FIX-53062-CANCEL-BODY",
         "SYNC-FIX-53062-OVERLAP",
-        "SYNC-FIX-53062-SIGNOUT"
+        "SYNC-FIX-53062-SIGNOUT",
+        "SYNC-FIX-53062-HEADER"
       ]
     }
   },
