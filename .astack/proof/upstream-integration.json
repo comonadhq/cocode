@@ -6086,6 +6086,10 @@
     {
       "path": "apps/server/src/cloud/pinnedRuntime.ts",
       "obligation": "SYNC-FIX-52014"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts",
+      "obligation": "SYNC-FIX-53373"
     }
   ],
   "domain": {
@@ -6521,7 +6525,8 @@
         "SYNC-FIX-51606",
         "SYNC-FIX-51462",
         "SYNC-FIX-52014",
-        "SYNC-FIX-52714"
+        "SYNC-FIX-52714",
+        "SYNC-FIX-53373"
       ]
     }
   },

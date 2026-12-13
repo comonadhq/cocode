@@ -12,7 +12,8 @@ import {
   type ThreadId,
   type ThreadPullRequestWatch,
 } from "@cocode/contracts";
-import { commandIndicatesFailure } from "@cocode/shared/toolOutput";
+import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
+import { commandIndicatesFailure, compactDynamicToolOutput } from "@cocode/shared/toolOutput";
 import {
   changeRequestsClosedBy,
   isChangeRequestCloseCommand,
@@ -31,6 +32,7 @@ import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -53,6 +55,22 @@ import {
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
+
+const changeRequestsMergedByTool = (
+  toolName: string | null,
+  input: unknown,
+): ReadonlySet<number> | "any" | undefined => {
+  if (resolveCoCodeMcpToolId(toolName) !== "pull_request_merge") return undefined;
+  const fields = Predicate.isObject(input)
+    ? Predicate.isObject(input.args)
+      ? input.args
+      : input
+    : undefined;
+  if (fields?.auto === true) return undefined;
+  return typeof fields?.number === "number" && fields.stack !== true
+    ? new Set([fields.number])
+    : "any";
+};
 
 /** Checks take minutes; faster sweeps waste the account's shared host quota. */
 const SWEEP_MINUTES = 2;
@@ -913,16 +931,25 @@ export const make = Effect.gen(function* () {
         }
         if (event.type !== "turn-item.updated") return Effect.void;
         const item = event.payload;
-        if (
-          item.type !== "command_execution" ||
-          finished.has(item.id) ||
-          !isChangeRequestCloseCommand(item.input)
-        ) {
+        if (finished.has(item.id)) return Effect.void;
+        const closes =
+          item.type === "command_execution"
+            ? isChangeRequestCloseCommand(item.input)
+              ? changeRequestsClosedBy(item.input)
+              : undefined
+            : item.type === "dynamic_tool"
+              ? changeRequestsMergedByTool(item.toolName, item.input)
+              : undefined;
+        if (closes === undefined) {
+          const commands = agentEnds.get(event.threadId);
+          if (commands?.delete(item.id) === true && commands.size === 0) {
+            agentEnds.delete(event.threadId);
+          }
           return Effect.void;
         }
         const commands = agentEnds.get(event.threadId) ?? new Map();
         agentEnds.set(event.threadId, commands);
-        commands.set(item.id, changeRequestsClosedBy(item.input));
+        commands.set(item.id, closes);
         if (isOrchestrationV2WorkActive(item.status)) return Effect.void;
         finished.add(item.id);
         const done = Effect.sync(() => {
@@ -932,8 +959,12 @@ export const make = Effect.gen(function* () {
           }
         });
         // Some providers report a command that failed as completed.
+        const failed =
+          item.status !== "completed" ||
+          (item.type === "command_execution" && commandIndicatesFailure(item)) ||
+          (item.type === "dynamic_tool" && compactDynamicToolOutput(item.output)?.isError === true);
         return Effect.andThen(
-          item.status === "completed" && !commandIndicatesFailure(item) ? Effect.void : done,
+          failed ? done : Effect.void,
           FiberMap.run(
             agentReads,
             item.id,

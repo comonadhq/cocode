@@ -779,3 +779,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52014] Resume slow runtime downloads without discarding received bytes.
 
 [criterion:SYNC-FIX-52714] Isolate terminal fixtures from host processes.
+
+[criterion:SYNC-FIX-53373] Avoid a redundant wake after the agent merges a pull request.

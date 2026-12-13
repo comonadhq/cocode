@@ -5630,9 +5630,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       output: "GraphQL: Pull request is not mergeable\n<exited with exit code 1>",
       wakes: ["#19: merged, stopped watching", "#20: closed, stopped watching"],
     },
+    {
+      name: "tool",
+      status: "completed",
+      tool: true,
+      wakes: ["#20: closed, stopped watching"],
+    },
+    {
+      name: "failed-tool",
+      status: "completed",
+      tool: true,
+      output: { isError: true, content: [{ type: "text", text: "PR #19 is already merged." }] },
+      wakes: ["#19: merged, stopped watching", "#20: closed, stopped watching"],
+    },
   ] as const)(
-    "ends a watch without a wake when the thread's own agent merged it ($name)",
-    ({ name: key, status: ended, wakes: expected, ...result }) =>
+    "[control:sync-fix-53373] ends a watch without a wake when the thread's own agent merged it ($name)",
+    ({ name: key, status: ended, wakes: expected, ...row }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const threadId = ThreadId.make(`runtime-pull-request-watch-own-merge-${key}`);
@@ -5753,9 +5766,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
               startedAt: at,
               completedAt: status === "completed" ? at : null,
               updatedAt: at,
-              type: "command_execution",
-              input: "gh pr merge 19 --squash",
-              ...(status === "running" ? {} : result),
+              ...("tool" in row
+                ? {
+                    type: "dynamic_tool",
+                    toolName: "mcp__cocode__pull_request_merge",
+                    input: { args: { number: 19, expectedHeadSha: "abc1234" } },
+                    ...("output" in row && status !== "running" ? { output: row.output } : {}),
+                  }
+                : {
+                    type: "command_execution",
+                    input: "gh pr merge 19 --squash",
+                    ...(status === "running" ? {} : row),
+                  }),
             },
           }));
         const reactor = yield* PullRequestWatchReactor.make.pipe(Effect.provide(host));
