@@ -6558,6 +6558,14 @@
     {
       "path": "apps/server/src/project/WorktreeSetupTracker.ts",
       "obligation": "SYNC-FIX-53369"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.undo.test.ts",
+      "obligation": "SYNC-FIX-52078"
+    },
+    {
+      "path": "apps/web/src/lib/archivedThreadsState.ts",
+      "obligation": "SYNC-FIX-52078"
     }
   ],
   "domain": {
@@ -7139,7 +7147,8 @@
         "SYNC-FIX-50153",
         "SYNC-FIX-50792",
         "SYNC-FIX-50789",
-        "SYNC-FIX-51541"
+        "SYNC-FIX-51541",
+        "SYNC-FIX-52078"
       ]
     }
   },

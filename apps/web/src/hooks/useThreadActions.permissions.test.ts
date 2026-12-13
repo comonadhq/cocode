@@ -37,6 +37,16 @@ const state = vi.hoisted(() => ({
     session: { status: "ready" | "stopped" } | null;
     latestTurn: null;
   }[],
+  archivedThreads: Array.of<ReturnType<typeof archivedShell>>(),
+  projects: Array.of<{ environmentId: EnvironmentId; id: ProjectId; workspaceRoot: string }>(),
+  archivedProjects: Array.of<{
+    environmentId: EnvironmentId;
+    id: ProjectId;
+    workspaceRoot: string;
+  }>(),
+  onArchivedSnapshotRead: vi.fn<() => void>(),
+  archivedSnapshotFails: false,
+  worktreeThreadIds: Array.of<ThreadId>(),
   familyThreads: [] as {
     id: ThreadId;
     lineage: { parentThreadId: ThreadId | null; sideChat?: boolean };
@@ -95,16 +105,32 @@ vi.mock("../state/use-atom-query-runner", () => ({
       ? state.familyLookupFails
         ? AsyncResult.failure(Cause.fail(new Error("Family lookup failed")))
         : AsyncResult.success({ threads: state.familyThreads })
-      : state.sessionLookupFails
-        ? AsyncResult.failure(Cause.fail(new Error("Session lookup failed")))
-        : AsyncResult.success({
-            authenticated: true,
-            scopes: [...(state.scopes.get(environmentId) ?? [])],
-            auth: { serverUpdateScope: "environment:maintain" },
-          }),
+      : family === "worktreeThreadIds"
+        ? AsyncResult.success({ threadIds: state.worktreeThreadIds })
+        : family === "archivedShellSnapshot"
+          ? (() => {
+              state.onArchivedSnapshotRead();
+              return state.archivedSnapshotFails
+                ? AsyncResult.failure(Cause.fail(new Error("Archived snapshot lookup failed")))
+                : AsyncResult.success({
+                    threads: state.archivedThreads,
+                    projects: [...state.projects, ...state.archivedProjects],
+                  });
+            })()
+          : state.sessionLookupFails
+            ? AsyncResult.failure(Cause.fail(new Error("Session lookup failed")))
+            : AsyncResult.success({
+                authenticated: true,
+                scopes: [...(state.scopes.get(environmentId) ?? [])],
+                auth: { serverUpdateScope: "environment:maintain" },
+              }),
 }));
 vi.mock("../state/orchestration", () => ({
-  orchestrationEnvironment: { threadFamily: "threadFamily" },
+  orchestrationEnvironment: {
+    archivedShellSnapshot: "archivedShellSnapshot",
+    threadFamily: "threadFamily",
+    worktreeThreadIds: "worktreeThreadIds",
+  },
 }));
 vi.mock("../state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../state/server")>();
@@ -146,7 +172,7 @@ vi.mock("../state/entities", () => ({
       .filter((thread) => thread.environmentId === environmentId)
       .map((thread) => ({ environmentId, threadId: thread.id })),
   readProject: () => ({ workspaceRoot: "/project" }),
-  readProjects: () => [],
+  readProjects: () => state.projects,
   readDelegatedUnderParent: () => new Set(),
 }));
 vi.mock("../components/Sidebar.logic", () => ({
@@ -174,6 +200,15 @@ vi.mock("../uiStateStore", () => ({
 }));
 vi.mock("../lib/archivedThreadsState", () => ({
   refreshArchivedThreadsForEnvironment: () => state.localEffects.push("refresh-archive"),
+  readArchivedThreadShell: (ref: ScopedThreadRef) =>
+    state.archivedThreads.find(
+      (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
+    ) ?? null,
+  readArchivedThreadShells: (environmentId: EnvironmentId) =>
+    state.archivedThreads.filter((thread) => thread.environmentId === environmentId),
+  readArchivedProject: () => null,
+  readArchivedProjects: (environmentId: EnvironmentId) =>
+    state.archivedProjects.filter((project) => project.environmentId === environmentId),
 }));
 vi.mock("../lib/composerDraftUploads", () => ({
   releaseComposerDraftUploads: (ref: ScopedThreadRef) =>
@@ -264,7 +299,36 @@ const operations = [
   },
 ] as const;
 
+function archivedShell(
+  id: ThreadId,
+  worktreePath: string,
+  lineage?: {
+    parentThreadId: ThreadId | null;
+    relationshipToParent: "fork" | "subagent" | null;
+    rootThreadId: ThreadId;
+    sideChat?: boolean;
+  },
+) {
+  return {
+    environmentId: secondary,
+    id,
+    projectId: ProjectId.make("project"),
+    title: "Archived worktree thread",
+    worktreePath,
+    lineage: lineage ?? { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    session: null,
+    runtime: null,
+    latestTurn: null,
+  };
+}
+
 beforeEach(() => {
+  state.archivedThreads = [];
+  state.projects = [];
+  state.archivedProjects = [];
+  state.onArchivedSnapshotRead.mockReset();
+  state.archivedSnapshotFails = false;
+  state.worktreeThreadIds = [];
   state.serverConfig.shellThreadFamilies = false;
   state.familyLookupFails = false;
   state.familyThreads = [];
@@ -425,5 +489,118 @@ describe("thread action permissions", () => {
       expect.arrayContaining(["release-uploads:side-chat", "clear-draft:side-chat"]),
     );
     expect(state.localEffects).not.toContain("clear-draft:fork");
+  });
+
+  async function expectWorktreeDelete(expected: "kept" | "removed") {
+    state.confirm.mockClear();
+    state.requests = [];
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    expect(state.confirm).toHaveBeenCalledTimes(expected === "removed" ? 1 : 0);
+    expect(state.requests.map((request) => request.action)).toEqual([
+      "delete",
+      ...(expected === "removed" ? ["removeWorktree", "refreshStatus"] : []),
+    ]);
+  }
+
+  it("[control:sync-fix-52078-archive] offers to delete an exclusive worktree when deleting an archived thread", async () => {
+    state.threads = [];
+    state.scopes.set(
+      secondary,
+      new Set([AuthOrchestrationOperateScope, AuthSourceControlWriteScope]),
+    );
+    state.archivedThreads = [archivedShell(target.threadId, "/worktrees/archived-thread")];
+
+    expect(
+      (await useThreadActions().confirmAndDeleteThread(target, "Archived worktree thread"))._tag,
+    ).toBe("Success");
+    expect(state.confirm).toHaveBeenCalledTimes(2);
+    expect(state.confirm).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("Delete the worktree too?"),
+      { variant: "destructive" },
+    );
+    expect(state.requests.map((request) => request.action)).toEqual([
+      "delete",
+      "removeWorktree",
+      "refreshStatus",
+    ]);
+  });
+
+  it("[control:sync-fix-52078-shared] keeps an archived thread's worktree when another thread or project uses it", async () => {
+    state.scopes.set(
+      secondary,
+      new Set([AuthOrchestrationOperateScope, AuthSourceControlWriteScope]),
+    );
+    const archivedTarget = archivedShell(target.threadId, "/worktrees/archived-shared");
+
+    state.threads = [];
+    state.archivedThreads = [
+      archivedTarget,
+      archivedShell(ThreadId.make("other-archived"), "/worktrees/archived-shared/nested"),
+    ];
+    await expectWorktreeDelete("kept");
+
+    state.archivedThreads = [archivedTarget];
+    const nestedProject = {
+      environmentId: secondary,
+      id: ProjectId.make("nested-project"),
+      workspaceRoot: "/worktrees/archived-shared/subproject",
+    };
+    state.projects = [nestedProject];
+    await expectWorktreeDelete("kept");
+
+    state.projects = [];
+    state.archivedSnapshotFails = true;
+    await expectWorktreeDelete("kept");
+    state.archivedSnapshotFails = false;
+
+    state.requests = [];
+    let archiveReads = 0;
+    state.onArchivedSnapshotRead.mockImplementation(() => {
+      archiveReads += 1;
+      if (archiveReads === 2) {
+        state.threads = [
+          archivedShell(ThreadId.make("unarchived-occupant"), "/worktrees/archived-shared"),
+        ];
+      }
+    });
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(state.requests.map((request) => request.action)).toEqual(["delete"]);
+    state.onArchivedSnapshotRead.mockReset();
+    state.threads = [];
+
+    state.serverConfig.shellThreadFamilies = true;
+    const archivedSideChatId = ThreadId.make("archived-side-chat");
+    state.archivedThreads = [
+      archivedTarget,
+      archivedShell(archivedSideChatId, "/worktrees/archived-shared", {
+        parentThreadId: target.threadId,
+        relationshipToParent: "fork",
+        rootThreadId: target.threadId,
+        sideChat: true,
+      }),
+    ];
+    state.worktreeThreadIds = [];
+    await expectWorktreeDelete("removed");
+    expect(state.localEffects).toContain("clear-draft:archived-side-chat");
+
+    state.archivedThreads = [
+      archivedTarget,
+      archivedShell(ThreadId.make("subagent"), "/worktrees/archived-shared", {
+        parentThreadId: target.threadId,
+        relationshipToParent: "subagent",
+        rootThreadId: target.threadId,
+      }),
+    ];
+    await expectWorktreeDelete("kept");
+    state.archivedThreads = [archivedTarget];
+
+    state.worktreeThreadIds = [target.threadId, ThreadId.make("other-occupant")];
+    await expectWorktreeDelete("kept");
+
+    state.worktreeThreadIds = [];
+    state.archivedProjects = [nestedProject];
+    await expectWorktreeDelete("kept");
   });
 });

@@ -464,7 +464,8 @@
     "apps/mobile/src/features/keyboard/commandPaletteItems.test.ts",
     "packages/contracts/src/orchestrationV2.test.ts",
     "apps/server/src/orchestration-v2/ThreadFind.test.ts",
-    "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts"
+    "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts",
+    "apps/web/src/hooks/useThreadActions.undo.test.ts"
   ],
   "links": [
     {
@@ -3131,6 +3132,23 @@
     {
       "criterion": "SYNC-FIX-51541",
       "controls": ["sync-fix-51541-task", "sync-fix-51541", "sync-fix-51541-ref"]
+    },
+    {
+      "criterion": "SYNC-FIX-52078",
+      "controls": [
+        "sc-localdelete-web-archive",
+        "sc-localdelete-web-result",
+        "sync-fix-52078-archive",
+        "sync-fix-52078-shared",
+        "sync-fix-52078",
+        "sync-fix-52078-ignored",
+        "sync-fix-52078-entries",
+        "sync-fix-52078-submodule",
+        "sync-fix-52078-bom",
+        "sync-fix-52078-list",
+        "sync-fix-52078-remove",
+        "sync-fix-52078-dirty"
+      ]
     }
   ]
 }

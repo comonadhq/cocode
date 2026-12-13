@@ -1031,7 +1031,10 @@ const collectOutput = Effect.fnUntraced(function* (
   onLine: ((line: string) => Effect.Effect<void, never>) | undefined,
   keepLineCallbacksAfterTruncation = false,
 ): Effect.fn.Return<{ readonly text: string; readonly truncated: boolean }, GitCommandError> {
-  const lineDecoder = keepLineCallbacksAfterTruncation && onLine ? new TextDecoder() : null;
+  const lineDecoder =
+    keepLineCallbacksAfterTruncation && onLine
+      ? new TextDecoder("utf-8", { ignoreBOM: true })
+      : null;
   const lineStreamDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const chunks: Array<Uint8Array> = [];
   let bytes = 0;
@@ -7835,6 +7838,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         executeGitWithStableDiagnostics("GitVcsDriver.removeWorktree", cwd, args, {
           timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
           allowNonZeroExit: true,
+          appendTruncationMarker: true,
         }).pipe(Effect.map((result) => ({ ...result, args }))),
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, commandSpawner),
@@ -8168,16 +8172,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   const listWorktreePaths: GitVcsDriver.GitVcsDriver["Service"]["listWorktreePaths"] = (cwd) =>
-    executeWorktreeList("GitVcsDriver.listWorktreePaths", cwd, []).pipe(
+    executeWorktreeList("GitVcsDriver.listWorktreePaths", cwd, [], {
+      maxOutputBytes: REF_SNAPSHOT_MAX_OUTPUT_BYTES,
+      appendTruncationMarker: true,
+    }).pipe(
       // A `prunable` record's directory is gone; another checkout may now sit there.
-      Effect.map(({ stdout }) =>
-        stdout.split("\0\0").flatMap((record) => {
-          const fields = record.split("\0");
-          const worktree = fields.find((field) => field.startsWith("worktree "));
-          return worktree === undefined || fields.some((field) => field.startsWith("prunable"))
-            ? []
-            : [path.resolve(cwd, worktree.slice("worktree ".length))];
-        }),
+      Effect.map(({ stdout, stdoutTruncated }) =>
+        stdoutTruncated
+          ? []
+          : stdout.split("\0\0").flatMap((record) => {
+              const fields = record.split("\0");
+              const worktree = fields.find((field) => field.startsWith("worktree "));
+              return worktree === undefined || fields.some((field) => field.startsWith("prunable"))
+                ? []
+                : [path.resolve(cwd, worktree.slice("worktree ".length))];
+            }),
       ),
     );
 
