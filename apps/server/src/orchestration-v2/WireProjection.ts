@@ -11,6 +11,7 @@ import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2GetThreadProjectionInput,
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemStatus,
@@ -173,6 +174,27 @@ function compactSubagentRecordForWire(subagent: OrchestrationV2Subagent): Orches
   return compactSettledSubagentBodies(subagent);
 }
 
+function omitCheckpointRecordFiles(
+  checkpoint: OrchestrationV2Checkpoint,
+): OrchestrationV2Checkpoint {
+  if (checkpoint.files.length === 0) return checkpoint;
+  return {
+    ...checkpoint,
+    files: [],
+    filesTotal: checkpoint.filesTotal ?? computeCheckpointFilesTotal(checkpoint.files),
+  };
+}
+
+function omitCheckpointTurnItemFiles(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "checkpoint" || item.files.length === 0) return item;
+  return {
+    ...item,
+    files: [],
+    filesTotal: item.filesTotal ?? computeCheckpointFilesTotal(item.files),
+    filesOmitted: true,
+  };
+}
+
 function compactTurnItemBodyForWire(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
     case "reasoning": {
@@ -195,18 +217,83 @@ function compactTurnItemBodyForWire(item: OrchestrationV2TurnItem): Orchestratio
     }
     case "subagent":
       return compactSettledSubagentBodies(item);
-    case "checkpoint": {
-      if (item.files.length === 0) return item;
-      return {
-        ...item,
-        files: [],
-        filesTotal: item.filesTotal ?? computeCheckpointFilesTotal(item.files),
-        filesOmitted: true,
-      };
-    }
+    case "checkpoint":
+      return omitCheckpointTurnItemFiles(item);
     default:
       return item;
   }
+}
+
+function omitProjectionCheckpointFilesForWire(
+  projection: OrchestrationV2ThreadProjection,
+): OrchestrationV2ThreadProjection {
+  let checkpointsChanged = false;
+  const checkpoints = projection.checkpoints.map((checkpoint) => {
+    const next = omitCheckpointRecordFiles(checkpoint);
+    if (next !== checkpoint) checkpointsChanged = true;
+    return next;
+  });
+
+  const mapped = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
+  let itemsChanged = false;
+  const once = (item: OrchestrationV2TurnItem) => {
+    let next = mapped.get(item);
+    if (next === undefined) {
+      next = omitCheckpointTurnItemFiles(item);
+      mapped.set(item, next);
+      if (next !== item) itemsChanged = true;
+    }
+    return next;
+  };
+  const visibleTurnItems = projection.visibleTurnItems.map((row) => {
+    const item = once(row.item);
+    return item === row.item ? row : { ...row, item };
+  });
+  const turnItems = projection.turnItems.map(once);
+
+  if (!checkpointsChanged && !itemsChanged) return projection;
+  return {
+    ...projection,
+    ...(checkpointsChanged ? { checkpoints } : {}),
+    ...(itemsChanged ? { turnItems, visibleTurnItems } : {}),
+  };
+}
+
+export function selectThreadProjectionForWire(
+  projection: OrchestrationV2ThreadProjection,
+  input: OrchestrationV2GetThreadProjectionInput,
+): OrchestrationV2ThreadProjection {
+  let selected = projection;
+  if (input.fields !== undefined) {
+    const requested = new Set(input.fields);
+    const subagents = requested.has("subagents") ? projection.subagents : [];
+    selected = {
+      ...projection,
+      runs: requested.has("runs") ? projection.runs : [],
+      attempts: requested.has("attempts") ? projection.attempts : [],
+      nodes: requested.has("nodes") ? projection.nodes : [],
+      subagents:
+        input.subagentId === undefined
+          ? subagents
+          : subagents.filter((agent) => agent.id === input.subagentId),
+      providerSessions: requested.has("providerSessions") ? projection.providerSessions : [],
+      providerThreads: requested.has("providerThreads") ? projection.providerThreads : [],
+      providerTurns: requested.has("providerTurns") ? projection.providerTurns : [],
+      runtimeRequests: requested.has("runtimeRequests") ? projection.runtimeRequests : [],
+      messages: requested.has("messages") ? projection.messages : [],
+      plans: requested.has("plans") ? projection.plans : [],
+      turnItems: requested.has("turnItems") ? projection.turnItems : [],
+      checkpointScopes: requested.has("checkpointScopes") ? projection.checkpointScopes : [],
+      checkpoints: requested.has("checkpoints") ? projection.checkpoints : [],
+      contextHandoffs: requested.has("contextHandoffs") ? projection.contextHandoffs : [],
+      contextTransfers: requested.has("contextTransfers") ? projection.contextTransfers : [],
+
+      visibleTurnItems: [],
+    };
+  }
+  return input.omitCheckpointFiles === true
+    ? omitProjectionCheckpointFilesForWire(selected)
+    : selected;
 }
 
 export function compactProjectionItemBodiesForWire(

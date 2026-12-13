@@ -753,7 +753,8 @@
     "apps/mobile/src/persistence/mobile-database.test.ts",
     "apps/server/src/cloud/CliTokenManager.test.ts",
     "apps/server/src/scheduledTasks/webhookVerification.test.ts",
-    "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts"
+    "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts",
+    "packages/client-runtime/src/operations/commands.test.ts"
   ],
   "links": [
     {
@@ -5754,6 +5755,10 @@
     {
       "criterion": "SYNC-FIX-48480",
       "controls": ["sync-fix-48480", "sync-fix-48480-wire"]
+    },
+    {
+      "criterion": "SYNC-FIX-48483",
+      "controls": ["sync-fix-48483"]
     }
   ]
 }

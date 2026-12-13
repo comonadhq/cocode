@@ -30,6 +30,7 @@ import {
   compactHistoryPageForWire,
   compactThreadStreamItemForWire,
   projectThreadProjectionForWire,
+  selectThreadProjectionForWire,
   makeLiveBodyDeduper,
   projectTurnItemForWire,
   projectTurnItemForDetail,
@@ -899,6 +900,35 @@ describe("compactItemBodies wire projection", () => {
 
     const projected = projectThreadProjectionForWire(projection, { compactItemBodies: true });
     expect(projected.checkpoints[0]?.files).toEqual(files);
+    expect(selectThreadProjectionForWire(projection, { threadId: base.threadId })).toBe(projection);
+    expect(
+      selectThreadProjectionForWire(projection, {
+        threadId: base.threadId,
+        fields: ["checkpoints"],
+        omitCheckpointFiles: true,
+      }),
+    ).toEqual({
+      ...projection,
+      checkpoints: [
+        { ...checkpointRecord, files: [], filesTotal: { count: 2, additions: 42, deletions: 4 } },
+      ],
+      subagents: [],
+      turnItems: [],
+      visibleTurnItems: [],
+    });
+    expect(
+      selectThreadProjectionForWire(projection, {
+        threadId: base.threadId,
+        fields: ["subagents"],
+        subagentId: NodeId.make("other"),
+      }),
+    ).toEqual({
+      ...projection,
+      checkpoints: [],
+      subagents: [],
+      turnItems: [],
+      visibleTurnItems: [],
+    });
     expect(projected.turnItems[0]).toMatchObject({
       files: [],
       filesOmitted: true,

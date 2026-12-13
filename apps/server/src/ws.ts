@@ -194,6 +194,7 @@ import {
   makeLiveBodyDeduper,
   projectDomainEventForWire,
   projectThreadProjectionForWire,
+  selectThreadProjectionForWire,
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@cocode/shared/orchestrationV2DedupedBodies";
@@ -2342,13 +2343,15 @@ export const layerWsRpc = (
                   pruneOffWindowMessages,
                 })
                 .pipe(
-                  Effect.map(
-                    (snapshot) =>
+                  Effect.map((snapshot) =>
+                    selectThreadProjectionForWire(
                       buildBoundedThreadProjection({
                         projection: projectThreadProjectionForWire(snapshot.projection),
                         snapshotSequence: snapshot.snapshotSequence,
                         pruneOffWindowMessages,
                       }).projection,
+                      input,
+                    ),
                   ),
                   Effect.mapError(
                     (cause) =>
