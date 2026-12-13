@@ -5830,6 +5830,22 @@
     {
       "path": "apps/mobile/src/state/thread-outbox.test.ts",
       "obligation": "SYNC-FIX-50676"
+    },
+    {
+      "path": "apps/mobile/src/features/home/usePendingTaskListActions.ts",
+      "obligation": "SYNC-FIX-50628"
+    },
+    {
+      "path": "apps/mobile/src/state/pending-new-tasks-model.test.ts",
+      "obligation": "SYNC-FIX-50628"
+    },
+    {
+      "path": "apps/mobile/src/state/pending-new-tasks-model.ts",
+      "obligation": "SYNC-FIX-50628"
+    },
+    {
+      "path": "apps/mobile/src/state/use-pending-new-tasks.ts",
+      "obligation": "SYNC-FIX-50628"
     }
   ],
   "domain": {
@@ -6228,7 +6244,8 @@
         "SYNC-FIX-53190",
         "SYNC-FIX-53272",
         "SYNC-FIX-53288",
-        "SYNC-FIX-50676"
+        "SYNC-FIX-50676",
+        "SYNC-FIX-50628"
       ]
     }
   },

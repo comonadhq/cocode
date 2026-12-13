@@ -7,6 +7,9 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@cocode/contracts";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -19,6 +22,7 @@ const state = vi.hoisted(() => ({
     readonly drain: () => void;
     readonly dispose: () => void;
   } | null,
+  alert: vi.fn<typeof import("react-native").Alert.alert>(),
   start: vi.fn(),
   metadata: vi.fn(),
   runtime: vi.fn(),
@@ -61,7 +65,8 @@ const state = vi.hoisted(() => ({
     environment: { capabilities: {} },
   },
 }));
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({ Alert: { alert: state.alert } }));
+vi.mock("./shell", () => ({ environmentShell: {} }));
 vi.mock("./session", async () => {
   const { Atom } = await import("effect/reactivity");
   const { appAtomRegistry } = await import("./atom-registry");
@@ -155,14 +160,10 @@ vi.mock("./thread-outbox-removal", () => ({
   removeThreadOutboxMessage: (message: QueuedThreadMessage, revision?: number) =>
     state.manager.remove(message, revision),
 }));
-vi.mock("./use-thread-outbox", async () => {
+vi.mock("./use-thread-outbox", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   return {
-    editingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
-    dispatchingQueuedMessageIdsAtom: Atom.make<Partial<Record<MessageId, string>>>({}).pipe(
-      Atom.keepAlive,
-    ),
-    retryingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
+    ...(await importOriginal<typeof import("./use-thread-outbox")>()),
     threadOutboxShellStatusesAtom: Atom.make(new Map([["secondary", "live"]])),
   };
 });
@@ -186,6 +187,8 @@ vi.mock("./use-composer-drafts", async () => {
 });
 
 import { appAtomRegistry } from "./atom-registry";
+import { usePendingTaskListActions } from "../features/home/usePendingTaskListActions";
+import { buildPendingNewTasks } from "./pending-new-tasks-model";
 import { environmentSession } from "./session";
 import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
@@ -265,6 +268,7 @@ it("resumes the queued message on reconnect with its original command identity",
 });
 
 beforeEach(() => {
+  state.alert.mockClear();
   setOperateGrant("primary", true);
   setOperateGrant("secondary", false);
   state.draftText = "Keep this draft separate";
@@ -523,7 +527,7 @@ describe("queued task operation access", () => {
   );
 });
 
-describe("queued task whose launch reply is lost", () => {
+describe("queued task launches", () => {
   const queuedTask = (creation: Partial<NonNullable<QueuedThreadMessage["creation"]>> = {}) =>
     message({
       threadId: ThreadId.make("new-thread"),
@@ -538,6 +542,61 @@ describe("queued task whose launch reply is lost", () => {
         ...creation,
       },
     });
+
+  it("[control:sync-pending-task-delete] holds a pending task across reconnect until the user deletes it", async () => {
+    const queued = queuedTask();
+    state.setConnected(false);
+    state.cleanups.push(() => state.setConnected(true));
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(queued);
+    const task = requirePresent(
+      buildPendingNewTasks({
+        queuedMessages: remaining(),
+        drafts: {},
+        sendGate: {
+          connectedEnvironmentIds: new Set(),
+          operableEnvironmentIds: new Set(),
+          shellStatuses: new Map(),
+          retryingMessageIds: {},
+          heldMessageIds: {},
+        },
+      })[0],
+    );
+    let open: () => void = () => {
+      throw new Error("Pending task actions did not render");
+    };
+    function Actions() {
+      const { confirmDeletePendingTask } = usePendingTaskListActions(() => {});
+      open = () => confirmDeletePendingTask(task);
+      return null;
+    }
+    renderToString(createElement(Actions));
+    open();
+    expect(appAtomRegistry.get(editingQueuedMessageIdsAtom)).toEqual({ [queued.messageId]: true });
+    requirePresent(
+      state.alert.mock.lastCall?.[2]?.find((button) => button.style === "cancel")?.onPress,
+    )();
+    expect(appAtomRegistry.get(editingQueuedMessageIdsAtom)).toEqual({});
+    open();
+    open();
+    const buttons = requirePresent(state.alert.mock.lastCall?.[2]);
+    await state.manager.enqueue(
+      message({ messageId: MessageId.make("other"), commandId: CommandId.make("other") }),
+    );
+    const drained = runDrain();
+    state.setConnected(true);
+    await drained;
+    expect(remaining()).toEqual([queued]);
+    expect(state.start.mock.calls.map(([request]) => request.input.commandId)).toEqual(["other"]);
+    expect(state.alert).toHaveBeenCalledTimes(2);
+    const deleted = Promise.withResolvers<void>();
+    const unsubscribe = appAtomRegistry.subscribe(editingQueuedMessageIdsAtom, (ids) => {
+      if (!ids[queued.messageId]) deleted.resolve();
+    });
+    requirePresent(buttons.find((button) => button.style === "destructive")?.onPress)();
+    await deleted.promise.finally(unsubscribe);
+    expect(remaining()).toEqual([]);
+  });
 
   /** The server creates the thread, but the launch reply is lost; the thread then shows up. */
   async function loseLaunchReply(queued: QueuedThreadMessage, edit?: string): Promise<void> {

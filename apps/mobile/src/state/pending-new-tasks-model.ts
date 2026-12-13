@@ -88,6 +88,7 @@ export interface ThreadOutboxSendGate {
   readonly operableEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly shellStatuses: ReadonlyMap<EnvironmentId, EnvironmentShellStatus>;
   readonly retryingMessageIds: Readonly<Partial<Record<MessageId, true>>>;
+  readonly heldMessageIds: Readonly<Partial<Record<MessageId, true>>>;
 }
 
 export function isQueuedCreationSending(
@@ -98,6 +99,7 @@ export function isQueuedCreationSending(
   return (
     isQueuedThreadCreationSendable(message) &&
     gate.retryingMessageIds[message.messageId] !== true &&
+    gate.heldMessageIds[message.messageId] !== true &&
     gate.operableEnvironmentIds.has(environmentId) &&
     resolveThreadOutboxDeliveryAction({
       isCreation: true,

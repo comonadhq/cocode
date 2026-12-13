@@ -376,7 +376,8 @@
     "apps/web/src/components/Sidebar.search.browser.test.tsx",
     "packages/shared/src/git.test.ts",
     "apps/server/src/checkpointing/CheckpointStore.test.ts",
-    "apps/mobile/src/state/thread-outbox.test.ts"
+    "apps/mobile/src/state/thread-outbox.test.ts",
+    "apps/mobile/src/state/pending-new-tasks-model.test.ts"
   ],
   "links": [
     {
@@ -2273,6 +2274,10 @@
     {
       "criterion": "SYNC-FIX-50676",
       "controls": ["sync-fix-50676"]
+    },
+    {
+      "criterion": "SYNC-FIX-50628",
+      "controls": ["sync-pending-task-delete", "sync-fix-50628"]
     }
   ]
 }
