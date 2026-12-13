@@ -2,6 +2,8 @@ import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@cocode/co
 import type { SnoozePreset } from "@cocode/client-runtime/state/thread-settled";
 
 export type ThreadActionMenuId =
+  | "organize"
+  | "hand-off"
   | "find"
   | "popout"
   | "new-thread-on-branch"
@@ -86,7 +88,7 @@ export interface ThreadActionMenuState {
   readonly grouped?: boolean;
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
-  readonly projectFilter: {
+  readonly projectFilter?: {
     readonly label: string;
     readonly isActive: boolean;
   } | null;
@@ -373,7 +375,7 @@ export function buildThreadActionMenuItems(
         ...(state.branch
           ? [{ id: "copy-branch" as const, label: "Branch", icon: "git-branch" }]
           : []),
-        { id: "copy-thread", label: "Thread", icon: "message-square" },
+        { id: "copy-thread", label: "Thread link", icon: "message-square" },
         { id: "copy-thread-id", label: "Thread ID", icon: "hash" },
       ],
     },
@@ -414,4 +416,33 @@ export function buildThreadActionMenuItems(
             }
           : item,
       );
+}
+
+export function buildSidebarThreadMenuItems(
+  state: ThreadActionMenuState,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const items = buildThreadActionMenuItems(state);
+  const organize = items.filter(
+    ({ id }) =>
+      id === "groups" ||
+      id === "group" ||
+      id === "ungroup" ||
+      id === "move-workspace" ||
+      id === "turn-into-project",
+  );
+  const transfer = items.filter(({ id }) => id === "share-guest" || id === "continue-elsewhere");
+  return items.flatMap((item): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> => {
+    const children = organize.includes(item) ? organize : transfer.includes(item) ? transfer : null;
+    if (!children || children.length < 2) return [item];
+    if (children[0] !== item) return [];
+    const organizing = children === organize;
+    return [
+      {
+        id: organizing ? "organize" : "hand-off",
+        label: organizing ? "Organize" : "Hand off",
+        disabled: children.every((child) => child.disabled),
+        children,
+      },
+    ];
+  });
 }

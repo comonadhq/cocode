@@ -51,7 +51,7 @@ On web and desktop, drag a thread in **Active** to change its position. Threads 
 
 Turn on **Settings → Labs → Thread groups** on each machine you want to include. Groups can span projects and machines. Turning the setting off hides that machine’s groups and prevents group changes. Turn it back on to see the same memberships.
 
-On web or desktop, select one or more threads in the sidebar. Open the selection menu and choose **Add to group**. Choose an existing group or enter a new name. Use **Remove from group** for one thread or **Ungroup threads** from the group menu for all members.
+On web or desktop, select one or more threads in the sidebar. Open the selection menu. For one thread, open **Organize** if it appears. Choose **Add to group** or **Move to group**. Choose an existing group or enter a new name. Use **Remove from group** for one thread or **Ungroup threads** from the group menu for all members.
 
 Use **New thread in group** to start a separate draft. A fork or a thread that your agent starts joins its parent’s group. If the parent has no group, CoCode creates one for both threads. Side chats and subagents stay separate. Agents can also read and change groups.
 
@@ -92,7 +92,7 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 ## Find and reference work
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
-- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `cocode` CLI.
+- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `cocode` CLI.
 
 ## Usage limits, subagents, and thread details
 

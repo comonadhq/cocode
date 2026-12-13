@@ -194,7 +194,7 @@ import { textDirection } from "~/textDirection";
 import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
-  buildThreadActionMenuItems,
+  buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -2924,7 +2924,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const groups = joinableGroups([thread]);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildThreadActionMenuItems({
+            buildSidebarThreadMenuItems({
               canOperate: readEnvironmentScope(
                 threadRef.environmentId,
                 AuthOrchestrationOperateScope,

@@ -2081,3 +2081,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53972] Cancel a sweep that leaves the thread or pull request list.
 
 [criterion:SYNC-FIX-51706] Fade threads that cross the Working section boundary.
+
+[criterion:SYNC-FIX-53110] Group related sidebar actions while preserving local commands.

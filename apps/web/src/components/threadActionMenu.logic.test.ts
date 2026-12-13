@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -142,4 +146,57 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
   });
+});
+
+it("[control:sync-fix-53110] keeps group choices, custom shortcuts and scoped actions in the sidebar menu", () => {
+  const state: ThreadActionMenuState = {
+    ...baseState,
+    canOperate: false,
+    canTriage: true,
+    canShareWithGuest: true,
+    canMoveWorkspace: true,
+    canContinueElsewhere: true,
+    canPopout: true,
+    isPoppedOut: true,
+    grouped: true,
+    groups: [{ id: "one", name: "One" }],
+    branch: "main",
+    projectFilter: { label: "Example", isActive: false },
+    shortcutLabel: (command) => (command === "thread.popout" ? "Alt+W" : null),
+  };
+  const menu = buildSidebarThreadMenuItems(state);
+  const organize = menu.find((item) => item.id === "organize");
+  expect(organize?.disabled).toBe(true);
+  expect(organize?.children?.map((item) => item.id)).toEqual([
+    "groups",
+    "ungroup",
+    "move-workspace",
+  ]);
+  expect(organize?.children?.[0]?.children?.map((child) => [child.id, child.disabled])).toEqual([
+    ["group:one", true],
+    ["group", true],
+  ]);
+  const transfer = menu.find((item) => item.id === "hand-off");
+  expect(transfer?.disabled).toBe(false);
+  expect(transfer?.children?.map((item) => [item.id, item.disabled === true])).toEqual([
+    ["share-guest", false],
+    ["continue-elsewhere", true],
+  ]);
+  expect(menu.find((item) => item.id === "popout")).toMatchObject({
+    label: "Return to main window",
+    detail: "Alt+W",
+  });
+  expect(menu.find((item) => item.id === "settle")?.disabled).not.toBe(true);
+  expect(
+    menu
+      .flatMap((item) =>
+        item.id === "organize" || item.id === "hand-off" ? (item.children ?? []) : [item],
+      )
+      .map((item) => item.id)
+      .sort(),
+  ).toEqual(
+    buildThreadActionMenuItems(state)
+      .map((item) => item.id)
+      .sort(),
+  );
 });
