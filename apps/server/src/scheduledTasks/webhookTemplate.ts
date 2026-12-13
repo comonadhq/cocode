@@ -51,6 +51,10 @@ const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 // Checked with Claude Code 2.1.296, Codex 0.162.1, Pi 1.2.0 and dsh 0.2.0-rc.2; others may parse more.
 const MENTION = /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|cocode-context(?=:)|webhook(?=-data)/giu;
 
+const isFormBody = (request: WebhookRequest) =>
+  (request.headers["content-type"] ?? "").split(";", 1)[0]?.trim().toLowerCase() ===
+  "application/x-www-form-urlencoded";
+
 const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: string }) =>
   typeof value === "number" &&
   !Number.isSafeInteger(value) &&
@@ -60,8 +64,7 @@ const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: st
     : value;
 
 function parseBody(request: WebhookRequest): unknown {
-  const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-  if (contentType.includes("application/x-www-form-urlencoded")) {
+  if (isFormBody(request)) {
     return Object.fromEntries(new URLSearchParams(request.bodyText));
   }
   // Senders mislabel content types; accept any parseable JSON body.
@@ -136,7 +139,8 @@ export function webhookExpressionResolver(
       case "request":
         return segments.length === 0 ? formatWebhookRequest(request) : undefined;
       case "body":
-        return segments.length === 0 ? request.bodyText : lookup(parsedBody(), segments);
+        if (segments.length === 0) return request.bodyText;
+        return lookup(parsedBody(), isFormBody(request) ? [segments.join(".")] : segments);
       case "headers": {
         if (segments.length === 0) return redactHeaders(request.headers);
         const name = segments.join(".").toLowerCase();
