@@ -8158,6 +8158,14 @@
     {
       "path": "apps/web/src/components/ui/separator.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueRow.tsx",
+      "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestRow.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
