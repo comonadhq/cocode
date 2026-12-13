@@ -203,7 +203,7 @@ describe("ReadOnlySourcePreview", () => {
     );
   });
 
-  it("copies the whole file after Select All, wherever the preview is scrolled", async () => {
+  it("[control:sync-fix-52775] copies the whole file after Select All, wherever the preview is scrolled", async () => {
     await getSyntaxHighlighterPromise("text");
     await using screen = await render(
       <>
@@ -225,6 +225,10 @@ describe("ReadOnlySourcePreview", () => {
     expect(document.getSelection()?.toString()).not.toContain("Surrounding workspace chrome");
     expect(copiedText(rows()[0]!)).toBe(text);
     expect(copiedText(document.activeElement!)).toBe(text);
+
+    await userEvent.click(requirePresent(rows()[2]));
+    expect(document.getSelection()?.isCollapsed).toBe(true);
+    expect(copiedText(requirePresent(rows()[0]))).toBeNull();
 
     document.getSelection()!.removeAllRanges();
     await userEvent.click(rows()[0]!);

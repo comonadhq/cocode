@@ -3922,6 +3922,10 @@
     {
       "criterion": "SYNC-FIX-52717",
       "controls": ["sync-fix-52717"]
+    },
+    {
+      "criterion": "SYNC-FIX-52775",
+      "controls": ["sync-fix-52775"]
     }
   ]
 }

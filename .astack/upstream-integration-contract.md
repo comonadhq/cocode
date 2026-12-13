@@ -1393,3 +1393,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52188] Let Escape close the picker from a favorite star.
 
 [criterion:SYNC-FIX-52717] Resume minimap navigation at the current turn after Escape.
+
+[criterion:SYNC-FIX-52775] Clear Select All with the first click in a source preview.

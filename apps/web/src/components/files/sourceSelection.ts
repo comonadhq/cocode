@@ -288,6 +288,12 @@ export class SourceSelection {
     if (this.#press === "none") return;
     const mounted = this.#read(root, false);
     this.#press = "none";
+    if (this.#offsets?.anchor === 0 && this.#offsets.focus === this.#text.length) {
+      const range = root.ownerDocument
+        .getSelection()
+        ?.getComposedRanges({ shadowRoots: [root] })[0];
+      if (range && !rowOf(range.startContainer) && !rowOf(range.endContainer)) return;
+    }
     this.#draw(root, mounted);
   }
 
