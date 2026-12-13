@@ -476,7 +476,8 @@
     "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
     "apps/mobile/src/features/pull-requests/pullRequestList.test.ts",
     "apps/mobile/src/lib/markdownDetails.test.ts",
-    "apps/mobile/src/state/thread-task-permissions.test.ts"
+    "apps/mobile/src/state/thread-task-permissions.test.ts",
+    "apps/mobile/src/components/ui/AppBar.test.tsx"
   ],
   "links": [
     {
@@ -3354,6 +3355,10 @@
         "int-answer-annotation-file",
         "int-question-mobile-files"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51682",
+      "controls": ["sync-fix-51682"]
     }
   ]
 }
