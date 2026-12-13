@@ -1211,3 +1211,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53768] Mark a steer read after a step with only tools.
 
 [criterion:SYNC-FIX-49833] Show native paths and commands in ACP approval cards.
+
+[criterion:SYNC-STARTUP-51386-WEB] Choose an installed agent for an unused server thread.

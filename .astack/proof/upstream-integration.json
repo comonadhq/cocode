@@ -6850,6 +6850,10 @@
     {
       "path": "packages/provider-kiro/src/server/driver.test.ts",
       "obligation": "SYNC-FIX-49833"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx",
+      "obligation": "SYNC-STARTUP-51386-WEB"
     }
   ],
   "domain": {
@@ -7501,7 +7505,8 @@
         "SYNC-FIX-53387",
         "SYNC-FIX-53485",
         "SYNC-FIX-53768",
-        "SYNC-FIX-49833"
+        "SYNC-FIX-49833",
+        "SYNC-STARTUP-51386-WEB"
       ]
     }
   },

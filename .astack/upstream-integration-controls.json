@@ -493,7 +493,8 @@
     "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_subagent/output.ts",
     "packages/provider-acp/src/server/clientPolicy.test.ts",
     "packages/provider-kiro/src/server/driver.test.ts",
-    "apps/server/src/provider/acp/AntigravityProtocol.test.ts"
+    "apps/server/src/provider/acp/AntigravityProtocol.test.ts",
+    "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx"
   ],
   "links": [
     {
@@ -3487,6 +3488,10 @@
         "sync-fix-49833-subject",
         "sync-fix-49833-agy"
       ]
+    },
+    {
+      "criterion": "SYNC-STARTUP-51386-WEB",
+      "controls": ["sync-startup-51386-web"]
     }
   ]
 }

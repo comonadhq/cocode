@@ -451,6 +451,7 @@ import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow } from "./chat/ThreadNow";
 import { threadRuntimeIsActive, type ThreadStructure } from "@cocode/client-runtime/state/shell";
+import { resolveUnstartedThreadModelSelection } from "@cocode/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useTimelineFollow } from "./chat/useTimelineFollow";
 import {
@@ -926,7 +927,22 @@ export default function ChatView(props: ChatViewProps) {
       )
     : undefined;
   const isServerThread = serverThread !== null;
-  const activeThread = isServerThread ? serverThread : localDraftThread;
+  const activeThread = (() => {
+    if (!serverThread) return localDraftThread;
+    const providers = providersByEnvironment.get(serverThread.environmentId) ?? EMPTY_PROVIDERS;
+    const modelSelection = resolveUnstartedThreadModelSelection(serverThread, providers, () =>
+      resolveProjectDefaultProviderModelSelection(
+        providers.filter(
+          (provider) => provider.installed && provider.enabled && provider.status !== "disabled",
+        ),
+        settings,
+        serverThread.projectId,
+      ),
+    );
+    return modelSelection === serverThread.modelSelection
+      ? serverThread
+      : { ...serverThread, modelSelection };
+  })();
   const composerModelApplies = draftModelSelectionApplies(
     { modelSelectionExplicit: composerModelSelectionExplicit },
     threadHasStarted(activeThread),
