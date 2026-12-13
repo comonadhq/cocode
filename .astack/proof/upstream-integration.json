@@ -9050,6 +9050,10 @@
     {
       "path": "packages/client-runtime/src/secretRequest.ts",
       "obligation": "SYNC-FIX-53631"
+    },
+    {
+      "path": "apps/web/src/components/chat/WorkLog.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
