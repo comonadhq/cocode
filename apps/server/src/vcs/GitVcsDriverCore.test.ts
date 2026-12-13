@@ -4903,35 +4903,49 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
-    it.effect("leaves FETCH_HEAD to the user's own pulls in background upstream fetches", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-        const updater = yield* makeTmpDir("git-vcs-driver-updater-");
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "-u", "origin", initialBranch]);
+    it.effect(
+      "[control:sync-fix-53376-fetch] leaves FETCH_HEAD and repository hooks to the user during background fetches",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+          const updater = yield* makeTmpDir("git-vcs-driver-updater-");
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* git(remote, ["init", "--bare"]);
+          yield* git(cwd, ["remote", "add", "origin", remote]);
+          yield* git(cwd, ["push", "-u", "origin", initialBranch]);
 
-        yield* git(updater, ["clone", remote, "."]);
-        yield* git(updater, ["config", "user.email", "test@test.com"]);
-        yield* git(updater, ["config", "user.name", "Test"]);
-        yield* writeTextFile(updater, "remote.txt", "remote\n");
-        yield* git(updater, ["add", "remote.txt"]);
-        yield* git(updater, ["commit", "-m", "remote commit"]);
-        yield* git(updater, ["push", "origin", initialBranch]);
-        const fetchHeadPath = (yield* Path.Path).join(cwd, ".git", "FETCH_HEAD");
-        assert.equal(NodeFS.existsSync(fetchHeadPath), false);
+          yield* git(updater, ["clone", remote, "."]);
+          yield* git(updater, ["config", "user.email", "test@test.com"]);
+          yield* git(updater, ["config", "user.name", "Test"]);
+          yield* writeTextFile(updater, "remote.txt", "remote\n");
+          yield* git(updater, ["add", "remote.txt"]);
+          yield* git(updater, ["commit", "-m", "remote commit"]);
+          yield* git(updater, ["push", "origin", initialBranch]);
+          const fetchHeadPath = (yield* Path.Path).join(cwd, ".git", "FETCH_HEAD");
+          assert.equal(NodeFS.existsSync(fetchHeadPath), false);
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const fetches: Array<ReadonlyArray<string>> = [];
+          const spawner = ChildProcessSpawner.make((command) => {
+            if (ChildProcess.isStandardCommand(command) && command.args.includes("fetch")) {
+              fetches.push(command.args.map(String));
+            }
+            return delegate.spawn(command);
+          });
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          );
+          const status = yield* driver.statusDetailsRemote(cwd);
+          assert.isNotEmpty(fetches);
+          for (const args of fetches) assert.include(args, "core.hooksPath=/dev/null");
 
-        const status = yield* (yield* GitVcsDriver.GitVcsDriver).statusDetailsRemote(cwd);
-
-        assert.equal(status.behindCount, 1);
-        assert.equal(
-          NodeFS.existsSync(fetchHeadPath),
-          false,
-          "background status fetch wrote .git/FETCH_HEAD, which an overlapping `git pull` merges from",
-        );
-      }),
+          assert.equal(status.behindCount, 1);
+          assert.equal(
+            NodeFS.existsSync(fetchHeadPath),
+            false,
+            "background status fetch wrote .git/FETCH_HEAD, which an overlapping `git pull` merges from",
+          );
+        }),
     );
 
     // Cutting a transfer short takes a shell `upload-pack` wrapper.

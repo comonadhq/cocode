@@ -2167,6 +2167,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ),
           ),
     ).pipe(
+      Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
       Effect.mapError((error) =>
         error._tag === "GitCommandError"
           ? error

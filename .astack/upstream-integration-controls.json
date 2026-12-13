@@ -5503,6 +5503,10 @@
     {
       "criterion": "SYNC-FIX-53376-REVIEW",
       "controls": ["sync-fix-53376-review"]
+    },
+    {
+      "criterion": "SYNC-FIX-53376-FETCH",
+      "controls": ["sync-fix-53376-fetch"]
     }
   ]
 }
