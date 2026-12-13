@@ -1269,6 +1269,30 @@ it.each(["epub", "odt", "ipynb", "html", "encoded-html", "jpeg", "jpg", "unquote
   },
 );
 
+it("[control:sync-fix-50439] respects normal weight and style on document headings", async () => {
+  await using screen = await render(
+    <DocumentPages
+      name="Outline"
+      output
+      html="<h2>Title</h2><h2 data-odf-normal-weight data-odf-normal-style>Section</h2>"
+    />,
+  );
+  const frame = requirePresent(screen.container.querySelector("iframe"));
+  await vi.waitFor(() => expect(frame.contentDocument?.querySelectorAll("h2")).toHaveLength(2));
+  const headings = requirePresent(frame.contentDocument).querySelectorAll("h2");
+  const view = requirePresent(frame.contentWindow);
+  requirePresent(frame.contentDocument).body.style.fontStyle = "italic";
+  expect(
+    [...headings].map((heading) => {
+      const style = view.getComputedStyle(heading);
+      return [style.fontWeight, style.fontStyle];
+    }),
+  ).toEqual([
+    ["700", "italic"],
+    ["400", "normal"],
+  ]);
+});
+
 it("[control:sync-fix-53178] grows a wide output by the horizontal scrollbar its frame paints", async () => {
   const cells = "<td>wide column</td>".repeat(60);
   await using screen = await render(
