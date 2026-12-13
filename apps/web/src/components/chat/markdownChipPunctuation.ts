@@ -6,7 +6,8 @@ type HastNode = {
   children?: HastNode[];
 };
 
-const LEADING_PUNCTUATION = /^[.,:;!?…)\]}"'’”、。，．：；！？）］｝〕〉》」』】〙〗〛｠〞〟｡｣､]+/;
+const LEADING_PUNCTUATION =
+  /^[.,:;!?…)\]}"'‘’“”‹›«»、。，．：；！？）］｝〕〉》」』】〙〗〛｠〞〟｡｣､]+/;
 
 // Browsers allow a wrap after inline-flex chips even before punctuation.
 export function rehypeChipPunctuation() {

@@ -8858,6 +8858,10 @@
     {
       "path": "apps/web/src/components/ui/middle-truncate.test.ts",
       "obligation": "SYNC-FIX-52689"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownChipPunctuation.ts",
+      "obligation": "SYNC-FIX-52711"
     }
   ],
   "domain": {
@@ -9836,7 +9840,8 @@
         "SYNC-FIX-53845",
         "SYNC-FIX-54176",
         "SYNC-FIX-52663",
-        "SYNC-FIX-52689"
+        "SYNC-FIX-52689",
+        "SYNC-FIX-52711"
       ]
     }
   },

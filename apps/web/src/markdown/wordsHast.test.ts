@@ -220,6 +220,12 @@ describe("wordsHast", () => {
     expect(preview("---")).toBe("fallback");
   });
 
+  it("[control:sync-fix-52711] keeps German quotes and guillemets beside file chips", () => {
+    expect(wordsHtml("See „`a.ts`“ and «`b.ts`» now")).toBe(
+      '<p dir="ltr">See „<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">a.ts</code>“</span> and «<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">b.ts</code>»</span> now</p>',
+    );
+  });
+
   it.each(CASES)("renders %j as the remark pipeline did", (markdown, html) => {
     expect(wordsHtml(markdown)).toBe(html);
   });

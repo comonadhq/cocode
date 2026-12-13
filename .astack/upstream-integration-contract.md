@@ -1865,3 +1865,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52663] Preserve complete characters in tracked folder names.
 
 [criterion:SYNC-FIX-52689] Keep joined emoji together in shortened labels.
+
+[criterion:SYNC-FIX-52711] Keep closing quotes next to file chips.
