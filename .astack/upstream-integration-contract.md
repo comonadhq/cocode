@@ -2071,3 +2071,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51693] Withdraw the notice after a connection gains scoped permissions.
 
 [criterion:SYNC-FIX-52354] Keep the hosted pairing result until the user leaves.
+
+[criterion:SYNC-FIX-52945] Confirm the value copied from a pairing link.

@@ -739,7 +739,8 @@
     "apps/server/src/auth/SessionStore.test.ts",
     "scripts/metrics/web/client-metrics.test.ts",
     "apps/web/src/components/PermissionUpdateNotice.test.ts",
-    "apps/web/src/hostedPairing.browser.test.ts"
+    "apps/web/src/hostedPairing.browser.test.ts",
+    "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -5642,6 +5643,10 @@
     {
       "criterion": "SYNC-FIX-52354",
       "controls": ["sync-fix-52354"]
+    },
+    {
+      "criterion": "SYNC-FIX-52945",
+      "controls": ["sync-fix-52945", "sync-fix-52945-url"]
     }
   ]
 }

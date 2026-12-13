@@ -1,6 +1,6 @@
 import { AuthStandardClientScopes, EnvironmentId, ServerConfig } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -13,8 +13,10 @@ const state = vi.hoisted(() => ({
   createPairingCredential: vi.fn(),
 }));
 
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
 function managedConfig(environmentId: EnvironmentId) {
-  return Schema.decodeSync(ServerConfig)({
+  return decodeServerConfig({
     environment: {
       environmentId,
       label: "Managed",
@@ -67,7 +69,7 @@ vi.mock(import("~/state/session"), async (original) => ({
   readEnvironmentScope: (() => true) as never,
 }));
 
-import { AuthorizedClientsHeaderAction } from "./AuthorizedClientsSettings";
+import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
 
 it.each([
   { managed: "the primary", policyOn: primaryId, locked: false },
@@ -114,4 +116,58 @@ it("creates the link when Enter is pressed in the client label field", async () 
   expect(state.createPairingCredential).toHaveBeenCalledWith(
     expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
   );
+});
+
+describe("PairingClientsList", () => {
+  const pairingLink = {
+    id: "link-1",
+    scopes: [...AuthStandardClientScopes],
+    subject: "subject",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    expiresAt: "2999-01-01T00:00:00.000Z",
+  };
+
+  const list = (options: { endpointUrl: string | null; shareOpen: boolean }) => (
+    <PairingClientsList
+      servedByEnvironment={false}
+      endpointUrl={options.endpointUrl}
+      endpoints={[]}
+      defaultEndpointKey={null}
+      isLoading={false}
+      pairingLinks={[pairingLink]}
+      createdPairingCredentials={new Map([[pairingLink.id, "PAIRCODE"]])}
+      sharedPairingLinkId={options.shareOpen ? pairingLink.id : null}
+      clientSessions={[]}
+      revokingPairingLinkId={null}
+      revokingClientSessionId={null}
+      onRevokePairingLink={() => {}}
+      onRevokeClientSession={() => {}}
+      canRevoke
+    />
+  );
+
+  it("[control:sync-fix-52945] confirms a copied pairing code on the button", async () => {
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await using screen = await render(list({ endpointUrl: null, shareOpen: false }));
+
+    await screen.getByRole("button", { name: "Copy code" }).click();
+
+    expect(screen.getByRole("button", { name: "Copied" }).elements()).toHaveLength(1);
+    expect(write).toHaveBeenCalledWith("PAIRCODE");
+  });
+
+  it("[control:sync-fix-52945-url] confirms only the button whose value was copied", async () => {
+    using _write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await using screen = await render(
+      list({
+        endpointUrl: "http://192.168.1.5:3773",
+        shareOpen: true,
+      }),
+    );
+
+    await screen.getByRole("button", { name: "Copy link" }).click();
+
+    expect(screen.getByRole("button", { name: "Copied" }).elements()).toHaveLength(1);
+    await expect.element(screen.getByRole("button", { name: "Copy code only" })).toBeVisible();
+  });
 });

@@ -9398,6 +9398,10 @@
     {
       "path": "apps/web/src/hostedPairing.browser.test.ts",
       "obligation": "SYNC-FIX-52354"
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
+      "obligation": "SYNC-FIX-52945"
     }
   ],
   "domain": {
@@ -10479,7 +10483,8 @@
         "SYNC-FIX-50489",
         "SYNC-FIX-50489-SCROLL",
         "SYNC-FIX-51693",
-        "SYNC-FIX-52354"
+        "SYNC-FIX-52354",
+        "SYNC-FIX-52945"
       ]
     }
   },
