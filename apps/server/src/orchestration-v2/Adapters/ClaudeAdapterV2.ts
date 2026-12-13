@@ -540,6 +540,40 @@ function killClaudeDescendant(row: ClaudeProcessRow) {
   } catch {}
 }
 
+function macCliLeftovers(
+  rows: ReadonlyArray<ClaudeProcessRow>,
+  byPid: ReadonlyMap<number, ClaudeProcessRow>,
+  readExecutables: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
+) {
+  const candidates = rows.map((row) => {
+    let root = row;
+    const seen = new Set<number>();
+    while (root.ppid !== 1 && !seen.has(root.pid)) {
+      const parent = byPid.get(root.ppid);
+      if (parent === undefined) break;
+      seen.add(root.pid);
+      root = parent;
+    }
+    return { row, root };
+  });
+  const roots = new Set(candidates.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])));
+  if (roots.size === 0) return Effect.succeed(rows);
+  return readExecutables([...roots]).pipe(
+    Effect.map((output) => {
+      const cli = new Set<number>();
+      for (const line of output.split("\n")) {
+        const match = /^\s*(\d+)\s+(.+)$/.exec(line.trimEnd());
+        const executable = match?.[2];
+        if (executable && !/\.app\/Contents\/MacOS\//iu.test(executable))
+          cli.add(Number(match?.[1]));
+      }
+      return candidates.flatMap(({ row, root }) =>
+        root.ppid !== 1 || cli.has(root.pid) ? [row] : [],
+      );
+    }),
+  );
+}
+
 function indexClaudeProcessTable(rows: ReadonlyArray<ClaudeProcessRow>) {
   return {
     byPid: new Map(rows.map((row) => [row.pid, row] as const)),
@@ -604,6 +638,7 @@ function makeClaudeDescendantTracker(cliPid: number) {
  */
 export function makeClaudeDescendantPoll(
   readProcessTable: Effect.Effect<ReadonlyArray<ClaudeProcessRow>>,
+  readMacExecutables?: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
 ) {
   const live = new Set<ReturnType<typeof makeClaudeDescendantTracker>>();
   // Polls, session closes and exits read one at a time, so each table is newer than all recorded,
@@ -655,8 +690,16 @@ export function makeClaudeDescendantPoll(
           Effect.andThen(
             read((rows) => {
               tracker.record(rows, false);
-              return rows.byPid.size === 0 ? [] : [...tracker.tracked.values()];
+              return {
+                leftovers: rows.byPid.size === 0 ? [] : [...tracker.tracked.values()],
+                byPid: rows.byPid,
+              };
             }),
+          ),
+          Effect.flatMap(({ leftovers, byPid }) =>
+            readMacExecutables === undefined
+              ? Effect.succeed(leftovers)
+              : macCliLeftovers(leftovers, byPid, readMacExecutables),
           ),
         ),
       };
@@ -1723,7 +1766,22 @@ export const layerQueryRunner: Layer.Layer<
     // Without an agent scope, a job that left the CLI's group escapes the group kill and is
     // re-parented once the CLI exits. So the CLI's tree is recorded while it runs, and what is
     // still the same process (pid and start time) is stopped after it exits.
-    const descendantPoll = makeClaudeDescendantPoll(readProcessTable);
+    const descendantPoll = makeClaudeDescendantPoll(
+      readProcessTable,
+      platform === "darwin"
+        ? (pids) =>
+            processRunner
+              .run({
+                command: "ps",
+                args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
+                timeout: "5 seconds",
+              })
+              .pipe(
+                Effect.map((result) => result.stdout),
+                Effect.orElseSucceed(() => ""),
+              )
+        : undefined,
+    );
     // One poll serves every CLI. The first tracked CLI starts it; it stops once none is left.
     let polling: Fiber.Fiber<unknown> | undefined;
     const startPolling = () => {

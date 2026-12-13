@@ -8650,6 +8650,10 @@
     {
       "path": "apps/server/src/process/NonBlockingSpawner.ts",
       "obligation": "SYNC-FIX-52399"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+      "obligation": "SYNC-FIX-53073"
     }
   ],
   "domain": {
@@ -9587,7 +9591,8 @@
         "SYNC-FIX-51339",
         "SYNC-FIX-53400",
         "SYNC-FIX-52512",
-        "SYNC-FIX-52399"
+        "SYNC-FIX-52399",
+        "SYNC-FIX-53073"
       ]
     }
   },
