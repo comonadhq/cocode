@@ -117,7 +117,7 @@ it.effect.each([
   { name: "another directory", folder: "elsewhere", linkedStat: "other" },
   { name: "a directory that is gone", folder: "gone", linkedStat: "missing" },
 ] as const)(
-  "follows a directory replaced by a link to $name when its parent watch reports nothing",
+  "[control:sync-fix-49935-watch] probes plain paths once and follows a link to $name",
   ({ folder, linkedStat }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -128,6 +128,7 @@ it.effect.each([
       const entry = path.join(silent.root, "userdata", "themes");
       const target = path.join(silent.root, folder, "themes");
       let linked = false;
+      const probes: string[] = [];
       const acquisitions = yield* Queue.unbounded<void>();
       const fail = (method: string, _tag: "InvalidData" | "NotFound") =>
         Effect.fail(
@@ -155,12 +156,25 @@ it.effect.each([
           FileSystem.FileSystem.of({
             ...fs,
             // The watcher reuses the effects it builds, so each run reads the fixture afresh.
+            lstat: (file) =>
+              file === entry
+                ? Effect.sync((): FileSystem.File.Info => {
+                    probes.push("lstat");
+                    return linked ? { ...plain, type: "SymbolicLink" } : plain;
+                  })
+                : fs.lstat(file),
             readLink: (file) =>
               silent.owns(file)
                 ? Effect.suspend(() =>
                     file === entry && linked
                       ? Effect.succeed(target)
                       : fail("readLink", "InvalidData"),
+                  ).pipe(
+                    Effect.tapError(() =>
+                      Effect.sync(() => {
+                        probes.push("readLink");
+                      }),
+                    ),
                   )
                 : fs.readLink(file),
             stat: (file) =>
@@ -168,7 +182,10 @@ it.effect.each([
                 ? fs.stat(file)
                 : Effect.suspend(() =>
                     !linked
-                      ? Effect.succeed(plain)
+                      ? Effect.sync(() => {
+                          probes.push("stat");
+                          return plain;
+                        })
                       : linkedStat === "other"
                         ? Effect.succeed(other)
                         : fail("stat", "NotFound"),
@@ -178,6 +195,11 @@ it.effect.each([
         Effect.forkScoped,
       );
       yield* Queue.take(acquisitions);
+
+      yield* TestClock.adjust("0 millis");
+      probes.length = 0;
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(probes, ["lstat", "lstat"]);
 
       // Replaced by a link with no parent event: only the next probe can see it.
       linked = true;

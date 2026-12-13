@@ -197,6 +197,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect(
+    "[control:sync-fix-49935-settings] reads current settings without a provider history table",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`ALTER TABLE provider_session_runtime RENAME TO unavailable_history`;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ enableAgentBrowserAccess: false }),
+        );
+        assert.isFalse((yield* service.getSettings).enableAgentBrowserAccess);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

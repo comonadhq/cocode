@@ -1343,7 +1343,7 @@ it.layer(
       }),
   );
 
-  it.effect("backs off polling a steady command and still sees it exit within five seconds", () =>
+  it.effect("[control:sync-fix-49935-terminal] wakes for the shell", () =>
     Effect.gen(function* () {
       const shell = { pid: 9000, ppid: 1, name: "zsh" };
       let table = [shell, { pid: 200, ppid: 9000, name: "node" }];
@@ -1361,6 +1361,9 @@ it.layer(
           event.type === "activity" ? [event.hasRunningSubprocess ? event.label : null] : [],
         ),
       );
+      const clock = yield* TestClock.testClockWith(Effect.succeed);
+      yield* TestClock.adjust("10 seconds");
+      const idle = clock.stateUnsafe().sleeps.length;
       yield* manager.open(openInput());
 
       yield* TestClock.adjust("10 minutes");
@@ -1379,6 +1382,8 @@ it.layer(
       yield* TestClock.adjust("5 seconds");
       expect(yield* activity).toEqual(["node", null]);
       yield* manager.close({ threadId: "thread-1" });
+      yield* TestClock.adjust("10 seconds");
+      expect([idle, clock.stateUnsafe().sleeps.length]).toEqual([0, 0]);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

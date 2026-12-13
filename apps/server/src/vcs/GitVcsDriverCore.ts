@@ -36,6 +36,7 @@ import {
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
   trimAsciiWhitespace,
+  type VcsCreateWorktreeInput,
   type VcsRef,
 } from "@cocode/contracts";
 import { createLegacyTextEncodingDetector } from "@cocode/shared/filePreview";
@@ -6859,10 +6860,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // Git writes the lock reason during registration, before checkout or user hooks can run.
   const releaseWorktreeRegistration = Effect.fn("releaseWorktreeRegistration")(function* (
     cwd: string,
+    resolveCommonDir: ReturnType<typeof readGitCommonDir>,
     reason: string,
     remove: boolean,
   ) {
-    const commonDir = yield* readGitCommonDir(cwd);
+    const commonDir = yield* resolveCommonDir;
     if (commonDir === null) return;
     const registrations = path.join(commonDir, "worktrees");
     const entries = yield* fileSystem.readDirectory(registrations).pipe(
@@ -7177,9 +7179,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
-  const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
-    "createWorktree",
-  )(function* (input, options) {
+  const createWorktree = Effect.fn("createWorktree")(function* (
+    input: VcsCreateWorktreeInput,
+    options: GitVcsDriver.CreateWorktreeOptions | undefined,
+    resolveCommonDir: ReturnType<typeof readGitCommonDir>,
+  ) {
     yield* refuseOptionLikeRefName("GitVcsDriver.createWorktree", input.cwd, input.refName);
     yield* refuseOptionLikeRefName("GitVcsDriver.createWorktree", input.cwd, input.newRefName);
     // Git reports the prefix from its physical cwd, so aliases and 8.3 names need no comparison.
@@ -7220,9 +7224,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       [
         input.path != null
           ? Effect.succeed(path.resolve(input.cwd, input.path))
-          : readGitCommonDir(input.cwd).pipe(
-              Effect.map((commonDir) => `${commonDir}\0${targetBranch}`),
-            ),
+          : resolveCommonDir.pipe(Effect.map((commonDir) => `${commonDir}\0${targetBranch}`)),
         readWorktreeSparseCheckout(input.cwd, input.refName),
         newRefName ? readAddHelp : Effect.succeed(null),
       ],
@@ -7360,7 +7362,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               ),
               Effect.onError(() =>
                 (lockReason
-                  ? releaseWorktreeRegistration(input.cwd, lockReason, true)
+                  ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
                   : removeWorktree({ cwd: input.cwd, path: worktreePath, force: true })
                 ).pipe(
                   Effect.catch((cause) =>
@@ -7405,7 +7407,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ? // A failed hook keeps its worktree, as Git does; only a cancel abandons it.
               (Cause.hasInterrupts(cause)
                 ? lockReason
-                  ? releaseWorktreeRegistration(input.cwd, lockReason, true)
+                  ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
                   : Effect.void
                 : Effect.void
               ).pipe(
@@ -7422,7 +7424,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ),
         Effect.onExit(() =>
           lockReason
-            ? releaseWorktreeRegistration(input.cwd, lockReason, false).pipe(
+            ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, false).pipe(
                 Effect.catch((cause) =>
                   Effect.logWarning("could not unlock a created worktree", { cause }),
                 ),
@@ -8269,8 +8271,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
   const invalidateWorktreeCreationCaches = Effect.fn(
     "GitVcsDriverCore.invalidateWorktreeCreationCaches",
-  )(function* (cwd: string) {
-    let gitCommonDir = yield* readGitCommonDir(cwd).pipe(
+  )(function* (cwd: string, resolveCommonDir: ReturnType<typeof readGitCommonDir>) {
+    let gitCommonDir = yield* resolveCommonDir.pipe(
       Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
     );
     if (gitCommonDir === null) {
@@ -8335,8 +8337,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     resolveBranchName,
     listRefs,
     createWorktree: Effect.fnUntraced(function* (input, options) {
-      return yield* createWorktree(input, options).pipe(
-        Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd)),
+      let cachedCommonDir: string | null = null;
+      const resolveCommonDir = Effect.gen(function* () {
+        return (cachedCommonDir ??= yield* readGitCommonDir(input.cwd));
+      });
+      return yield* createWorktree(input, options, resolveCommonDir).pipe(
+        Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd, resolveCommonDir)),
       );
     }),
     updateWorktreeSubmodules,

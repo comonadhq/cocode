@@ -149,6 +149,41 @@ describe("isNonRepositoryGitStderr", () => {
   });
 });
 
+it.effect(
+  "[control:sync-fix-49935-git] shares successful worktree lookup only for one creation",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          if (!ChildProcess.isStandardCommand(command)) throw new Error("Unexpected pipeline");
+          const args = command.args.map(String);
+          if (args.includes("--git-common-dir")) {
+            calls.push(args.join(" "));
+            return makeSuccessfulHandle(".git\\n");
+          }
+          if (args.includes("-h")) return makeSuccessfulHandle("--reason");
+          return makeSuccessfulHandle("");
+        }),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(layerServerConfig),
+      );
+      for (const newRefName of ["a", "b"]) {
+        const path = `${cwd}/${newRefName}`;
+        const created = yield* driver.createWorktree({ cwd, path, refName: "main", newRefName });
+        assert.deepStrictEqual(created, { worktree: { path, refName: newRefName } });
+      }
+      assert.deepStrictEqual(calls, ["rev-parse --git-common-dir", "rev-parse --git-common-dir"]);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    ),
+);
+
 it.effect("runs background Git in its own lane so user commands never queue behind it", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
@@ -682,7 +717,10 @@ it.effect.each([
         const metadataQueries = spawnedArgs.filter((args) => args.includes("--git-common-dir"));
         assert.deepStrictEqual(
           metadataQueries,
-          Array.from({ length: 2 }, () => ["rev-parse", "--git-common-dir"]),
+          Array.from({ length: commonDirFailure === "none" ? 1 : 2 }, () => [
+            "rev-parse",
+            "--git-common-dir",
+          ]),
         );
         assert.isFalse(spawnedArgs.some((args) => args.includes("symbolic-ref")));
         invalidationFailure = "none";
@@ -759,7 +797,7 @@ it.effect.each(["branch", "detached", "nested", "aliased-root", "aliased-nested"
           return;
         }
         assert.isTrue(Result.isSuccess(created));
-        assert.equal(spawnedArgs.filter((args) => args.includes("--git-common-dir")).length, 2);
+        assert.equal(spawnedArgs.filter((args) => args.includes("--git-common-dir")).length, 1);
         assert.isFalse(spawnedArgs.some((args) => args.includes("--show-toplevel")));
         assert.isFalse(spawnedArgs.some((args) => args.includes("symbolic-ref")));
         spawnedArgs.length = 0;

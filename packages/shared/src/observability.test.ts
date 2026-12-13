@@ -13,6 +13,7 @@ import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   compactTraceAttributes,
@@ -219,6 +220,33 @@ describe("observability", () => {
           );
           assert.isTrue(yield* Ref.get(closed));
         }),
+    );
+
+    it.effect("[control:sync-fix-49935] schedules a trace batch only after a record arrives", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const filePath = path.join(yield* fs.makeTempDirectoryScoped(), "batch.ndjson");
+        const flushed = yield* Deferred.make<void>();
+        const clock = yield* TestClock.testClockWith(Effect.succeed);
+        const sink = yield* makeTraceSink({
+          filePath,
+          maxBytes: 1000000,
+          maxFiles: 2,
+          batchWindowMs: 1000,
+          onFlush: () => Deferred.succeed(flushed, undefined).pipe(Effect.asVoid),
+        });
+        yield* TestClock.adjust("10 seconds");
+        const idle = clock.stateUnsafe().sleeps.length;
+        sink.push(makeRecord("first"));
+        yield* TestClock.adjust("999 millis");
+        expect(yield* Deferred.isDone(flushed)).toBe(false);
+        yield* TestClock.adjust("1 millis");
+        yield* Deferred.await(flushed);
+        yield* TestClock.adjust("10 seconds");
+        expect((yield* readTraceRecords(filePath)).map((item) => item.name)).toEqual(["first"]);
+        expect([idle, clock.stateUnsafe().sleeps.length]).toEqual([0, 0]);
+      }),
     );
 
     it.effect("writes buffered records synchronously for process exit", () =>

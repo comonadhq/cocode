@@ -748,7 +748,8 @@
     "packages/contracts/src/rpc.test.ts",
     "packages/client-runtime/src/state/server.test.ts",
     "packages/client-runtime/src/state/commandPermissions.test.ts",
-    "apps/server/src/mcpApps/McpSignIn.test.ts"
+    "apps/server/src/mcpApps/McpSignIn.test.ts",
+    "packages/shared/src/observability.test.ts"
   ],
   "links": [
     {
@@ -5706,6 +5707,16 @@
         "sync-fix-51141-mcp-claude",
         "sync-fix-51141-mcp-codex",
         "sync-fix-51141-mcp-gateway"
+      ]
+    },
+    {
+      "criterion": "SYNC-FIX-49935",
+      "controls": [
+        "sync-fix-49935",
+        "sync-fix-49935-settings",
+        "sync-fix-49935-watch",
+        "sync-fix-49935-terminal",
+        "sync-fix-49935-git"
       ]
     }
   ]

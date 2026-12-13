@@ -9494,6 +9494,10 @@
     {
       "path": "packages/client-runtime/src/state/server.test.ts",
       "obligation": "SYNC-FIX-51141-MCP-GATEWAY"
+    },
+    {
+      "path": "packages/shared/src/observability.test.ts",
+      "obligation": "SYNC-FIX-49935"
     }
   ],
   "domain": {
@@ -10584,7 +10588,8 @@
         "SYNC-FIX-53110",
         "SYNC-FIX-52141",
         "SYNC-FIX-51141-HANDOFF",
-        "SYNC-FIX-51141-MCP-GATEWAY"
+        "SYNC-FIX-51141-MCP-GATEWAY",
+        "SYNC-FIX-49935"
       ]
     }
   },
