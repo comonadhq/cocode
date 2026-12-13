@@ -8094,6 +8094,10 @@
     {
       "path": "apps/web/src/components/ui/sidebar.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeSettings.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
