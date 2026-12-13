@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 
+import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
 import {
   composerDraftHasUserContent,
   type DraftId,
@@ -31,6 +32,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     return false;
   }
   const projectRef = scopeProjectRef(project.environmentId, project.id);
+  carryFanoutSelections(session, project.environmentId);
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
       project,

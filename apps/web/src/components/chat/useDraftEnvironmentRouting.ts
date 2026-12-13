@@ -65,7 +65,7 @@ interface DraftEnvironmentRoutingInput {
   readonly sendInFlightRef: { readonly current: boolean };
 }
 
-function carryFanoutSelections(
+export function carryFanoutSelections(
   draft: Pick<DraftSessionState, "environmentId" | "threadId">,
   environmentId: EnvironmentId,
 ) {

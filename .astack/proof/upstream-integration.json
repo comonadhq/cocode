@@ -8218,6 +8218,14 @@
     {
       "path": "packages/client-runtime/src/state/threadTriageOutbox.ts",
       "obligation": "SYNC-FIX-51768"
+    },
+    {
+      "path": "apps/web/src/lib/moveDraftToProject.test.ts",
+      "obligation": "SYNC-FIX-51717"
+    },
+    {
+      "path": "apps/web/src/lib/moveDraftToProject.ts",
+      "obligation": "SYNC-FIX-51717"
     }
   ],
   "domain": {
@@ -9096,7 +9104,8 @@
         "SYNC-FIX-51768",
         "SYNC-FIX-52325",
         "SYNC-FIX-50776",
-        "SYNC-FIX-51434"
+        "SYNC-FIX-51434",
+        "SYNC-FIX-51717"
       ]
     }
   },

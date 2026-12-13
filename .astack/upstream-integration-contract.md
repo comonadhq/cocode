@@ -1665,3 +1665,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50776] Keep structured results in their own turn.
 
 [criterion:SYNC-FIX-51434] Hide handoff when a fresh session has no conversation to transfer.
+
+[criterion:SYNC-FIX-51717] Keep multiple model selections on a draft move between environments.
