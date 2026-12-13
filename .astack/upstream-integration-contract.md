@@ -1007,3 +1007,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52052] Keep the Codex directory watch after a permissions update.
 
 [criterion:SYNC-FIX-52537] Stop busy Codex probe helpers when the provider closes.
+
+[criterion:SYNC-FIX-50674] Disable inherited Daybreak for Codex text generation.
