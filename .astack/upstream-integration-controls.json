@@ -1634,6 +1634,10 @@
     {
       "criterion": "SYNC-FIX-54012",
       "controls": ["sync-fix-54012", "b02-issue-draft-ui"]
+    },
+    {
+      "criterion": "SYNC-FIX-50312",
+      "controls": ["sync-fix-50312"]
     }
   ]
 }
