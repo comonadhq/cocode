@@ -7290,6 +7290,14 @@
     {
       "path": "apps/web/src/lib/composerContextReferences.ts",
       "obligation": "SYNC-FIX-52077"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx",
+      "obligation": "SYNC-FIX-52717"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineMinimap.tsx",
+      "obligation": "SYNC-FIX-52717"
     }
   ],
   "domain": {
@@ -8031,7 +8039,8 @@
         "SYNC-FIX-51994",
         "SYNC-FIX-51643",
         "SYNC-FIX-52077",
-        "SYNC-FIX-52188"
+        "SYNC-FIX-52188",
+        "SYNC-FIX-52717"
       ]
     }
   },

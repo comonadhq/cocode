@@ -543,7 +543,8 @@
     "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
     "apps/server/src/scheduledTasks/webhookTemplate.test.ts",
     "packages/client-runtime/src/composerThreadItems.test.ts",
-    "apps/web/src/components/composerAttachmentInsertion.test.ts"
+    "apps/web/src/components/composerAttachmentInsertion.test.ts",
+    "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx"
   ],
   "links": [
     {
@@ -3917,6 +3918,10 @@
     {
       "criterion": "SYNC-FIX-52188",
       "controls": ["sync-fix-52188"]
+    },
+    {
+      "criterion": "SYNC-FIX-52717",
+      "controls": ["sync-fix-52717"]
     }
   ]
 }
