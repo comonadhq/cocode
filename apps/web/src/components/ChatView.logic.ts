@@ -1,11 +1,16 @@
 import { toServerClock } from "@cocode/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
 import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@cocode/contracts";
+import {
+  findProviderHandoffAtRewindBoundary,
+  type OrchestrationV2ProviderTurn,
+  type RunAttemptId,
+} from "@cocode/contracts";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
 } from "@cocode/client-runtime/state/thread-execution";
+import { findRevertCheckpoint } from "@cocode/client-runtime/state/thread-checkpoints";
 import { turnChanges } from "@cocode/client-runtime/state/thread-repositories";
 import { COMPACT_COMMAND_PATTERN } from "@cocode/client-runtime/state/context-window";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
@@ -986,7 +991,7 @@ export async function waitForRevertedMessage(
           (providerThread) =>
             (providerThread.id === providerThreadId ||
               // Claude resets to a fresh root session when rewinding to thread start.
-              (turnCount === 0 &&
+              ((turnCount === 0 || initialProviderThread?.firstRunOrdinal === turnCount + 1) &&
                 providerThread.ownerNodeId === null &&
                 providerThread.appThreadId === initial?.thread.id &&
                 providerThread.providerInstanceId === initialProviderThread?.providerInstanceId &&
@@ -1644,13 +1649,8 @@ export function deriveThreadPendingBackgroundTasks(projection: ThreadStructure |
   ];
 }
 
-/**
- * Run ordinals the conversation can be reverted to: those whose provider turn belongs to the
- * active provider thread, plus 0 for the thread start. Empty without a live provider session
- * on the thread's selected instance.
- */
 export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | null) {
-  const available = new Set<number>();
+  const available = new Map<RunId | null, number>();
   const providerThread = projection?.providerThreads.find(
     (candidate) => candidate.id === projection.thread.activeProviderThreadId,
   );
@@ -1659,7 +1659,16 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
     providerThread.providerInstanceId !== projection?.thread.modelSelection.instanceId
   )
     return available;
-  available.add(0);
+  available.set(null, 0);
+  const captured = new Set(
+    projection.checkpoints.flatMap((checkpoint) =>
+      checkpoint.runId !== null &&
+      checkpoint.appRunOrdinal !== null &&
+      checkpoint.status !== "stale"
+        ? [checkpoint.runId]
+        : [],
+    ),
+  );
   const attemptsById = new Map(projection.attempts.map((attempt) => [attempt.id, attempt]));
   const providerTurnsById = new Map<
     OrchestrationV2ProviderTurn["id"],
@@ -1675,13 +1684,21 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
     }
   }
   for (const run of projection.runs) {
-    if (run.activeAttemptId === null) continue;
+    if (
+      providerThread.firstRunOrdinal === run.ordinal + 1 &&
+      findProviderHandoffAtRewindBoundary(providerThread, run, projection.contextHandoffs)?.delivery
+        ?.status === "inline" &&
+      findRevertCheckpoint(projection, run.ordinal)?.conversationOnly
+    ) {
+      available.set(run.id, run.ordinal);
+    }
+    if (run.activeAttemptId === null || !captured.has(run.id)) continue;
     const attempt = attemptsById.get(run.activeAttemptId);
     const providerTurn =
       latestTurnByAttempt.get(run.activeAttemptId) ??
       (attempt?.providerTurnId == null ? undefined : providerTurnsById.get(attempt.providerTurnId));
     // A ready file checkpoint alone cannot restore the provider conversation.
-    if (providerTurn?.providerThreadId === providerThread.id) available.add(run.ordinal);
+    if (providerTurn?.providerThreadId === providerThread.id) available.set(run.id, run.ordinal);
   }
   return available;
 }

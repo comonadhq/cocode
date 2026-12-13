@@ -7370,6 +7370,30 @@
     {
       "path": "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.ts",
       "obligation": "SYNC-FIX-49806"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
+      "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ContextHandoffDelivery.ts",
+      "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/TurnItemPositionStore.ts",
+      "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "apps/web/src/components/chat/useTimelineRewind.ts",
+      "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "apps/web/src/session-logic.test.ts",
+      "obligation": "SYNC-FIX-49762"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRepositories.ts",
+      "obligation": "SYNC-FIX-49762"
     }
   ],
   "domain": {
@@ -8128,7 +8152,8 @@
         "SYNC-FIX-53966",
         "SYNC-FIX-53983",
         "SYNC-FIX-49806",
-        "SYNC-SEGMENTS-52144"
+        "SYNC-SEGMENTS-52144",
+        "SYNC-FIX-49762"
       ]
     }
   },

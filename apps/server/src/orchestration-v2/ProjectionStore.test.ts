@@ -3783,7 +3783,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing the wire", () =>
+it.effect("[control:sync-fix-49762-window] hides stored handoff bodies on the wire", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
@@ -3904,7 +3904,11 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
     );
     for (const row of windowHandoffs) {
       assert.isUndefined(row.history);
-      assert.isUndefined(row.delivery);
+      assert.deepEqual(row.delivery, {
+        nativeThreadId: "native",
+        status: "injected",
+        itemIds: [],
+      });
     }
     const full = yield* store.getThreadSnapshot(threadId);
     assert.deepEqual(full.projection.contextHandoffs, handoffs);
