@@ -394,7 +394,7 @@ describe("chunked Markdown footnotes", () => {
       expect(splitMarkdown(text, 100).footnotes?.chunkRefs.flat()).toEqual(["1"]);
     },
   );
-  it("[control:sync-fix-50830] collects footnote definitions and per-chunk references across pieces", () => {
+  it("[control:sync-fix-50830] [control:sync-fix-51969] collects footnote definitions and per-chunk references across pieces", () => {
     const paragraphs = Array.from(
       { length: 60 },
       (_, i) =>
@@ -402,9 +402,11 @@ describe("chunked Markdown footnotes", () => {
     );
     const text = [
       "A footnote reference.[^1] Escaped \\[^1], code `[^1]`, [link](https://example.com/[^1]), HTML <?x [^1] ?><![CDATA[ [^1] ]]><!X [^1]>.",
+      `[a](/u "See [^1]") [b](/u 'See [^1]') [c](/u (See [^1])) [d](<a b> "[^1]") [e]( /u#[^1] )`,
+      "[f](https://en.wikipedia.org/wiki/Markdown_(markup)#[^1])",
       "",
       ...paragraphs.slice(0, 35).flatMap((p) => [p, ""]),
-      "Second ref[^note] and repeat[^1].",
+      'Second [ref[^note]](/u "[^1]") and repeat[^1].',
       "",
       ...paragraphs.slice(35).flatMap((p) => [p, ""]),
       "```md",
@@ -577,6 +579,16 @@ describe("chunked Markdown footnotes", () => {
       "footnote after TeX brackets",
       "| a | b |\n| --- | --- |\n| `open | \\[x[^1]\\] [^1] | ` |",
       ["1"],
+    ],
+    [
+      "footnote after an unclosed angle link destination",
+      "| a | b |\n| --- | --- |\n| [a](<x[^1]) | y |",
+      ["1"],
+    ],
+    [
+      "footnote after an empty angle destination with trailing characters",
+      '| a | b |\n| --- | --- |\n| [a](<>[^1]) [b](<>x "[^1]") [c](<> "[^1]") | y |',
+      ["1", "1"],
     ],
     ["double-dollar math pipes in body", "| a | b |\n| --- | --- |\n| $$|x|$$ | [^1] |", ["1"]],
     ["unclosed dollar before pipes", "| a | b |\n| --- | --- |\n| $|x | [^1] |", []],

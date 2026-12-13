@@ -3,6 +3,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { markdownLinkDestinationScanner } from "./markdownLinks.ts";
 import { maskMarkdownFrontmatter } from "./markdownFrontmatter.ts";
 
 // About one screen of rendered Markdown; parsing costs up to ~40 ms per KB with tables and math.
@@ -351,26 +352,6 @@ function interruptsFootnoteDefinition(line: string): boolean {
 
 const FOOTNOTE_INDENT_AFTER_QUOTE = /^[ \t]? {0,3}$/;
 
-/** End of a link destination's `)` from `start`, or -1 for titles and nested parentheses. */
-function linkDestinationEnd(text: string, start: number): number {
-  // Every scan stops at the next `(` or `<`, so the scans of one paragraph do not overlap.
-  let j = start;
-  if (text[j] === "<") {
-    for (j++; j < text.length && text[j] !== ">"; j++) {
-      if (text[j] === "<" || text[j] === "\n") return -1;
-      if (text[j] === "\\") j++;
-    }
-    return text[j + 1] === ")" ? j + 1 : -1;
-  }
-  for (; j < text.length; j++) {
-    const c = text[j]!;
-    if (c === ")") return j;
-    if (c === "(" || c === "<" || /\s/.test(c)) return -1;
-    if (c === "\\") j++;
-  }
-  return -1;
-}
-
 const TABLE_URI_AUTOLINK = /<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20<>]*>/y;
 const TABLE_EMAIL_AUTOLINK =
   /<[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>/y;
@@ -704,6 +685,7 @@ function extractFootnoteRefs(
   let texMathState: Pick<TableMathScanState, "parenFailedUntil" | "bracketFailedUntil"> | undefined;
   const unclosedHtmlOpeners = new Set<string>();
   let lastCloseAngle: number | undefined;
+  let scanLink: ReturnType<typeof markdownLinkDestinationScanner> | undefined;
   // Unmatched `[`; a `](` without one is literal text, not the start of a destination.
   let openBrackets = 0;
   // The current line's leading `>` markers and indentation, tracked forward.
@@ -812,9 +794,9 @@ function extractFootnoteRefs(
     if (ch === "[" && text[i + 1] !== "^") openBrackets++;
     if (ch === "]" && openBrackets > 0) {
       openBrackets--;
-      const end = text[i + 1] === "(" ? linkDestinationEnd(text, i + 2) : -1;
-      if (end !== -1) {
-        i = end;
+      const dst = text[i + 1] === "(" && (scanLink ??= markdownLinkDestinationScanner(text))(i + 1);
+      if (dst && (text[dst.hrefStart] !== "<" || text.slice(dst.hrefStart, dst.hrefEnd) === "<>")) {
+        i = dst.end - 1;
         continue;
       }
     }
