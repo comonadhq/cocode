@@ -4448,6 +4448,10 @@
         "sync-fix-51570-host",
         "sync-fix-51570-stream"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52379",
+      "controls": ["sync-fix-52379"]
     }
   ]
 }

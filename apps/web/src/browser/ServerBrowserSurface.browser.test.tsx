@@ -181,3 +181,24 @@ describe("ServerBrowserSurface frame cap", () => {
     },
   );
 });
+
+it("[control:sync-fix-52379] copies page text without the async clipboard", async () => {
+  setup();
+  const { screen } = await renderSurface("you");
+  await using _screen = screen;
+  const handlers = mocks.createClient.mock.calls.at(-1)?.[1];
+  if (!handlers) throw new Error("No preview client");
+
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  using _restore = { [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard") };
+  const copied: string[] = [];
+  using command = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    const target = document.activeElement;
+    if (target instanceof HTMLTextAreaElement) copied.push(target.value);
+    return true;
+  });
+
+  await act(() => handlers.onClipboard?.("copied from the page"));
+  await vi.waitFor(() => expect(copied).toEqual(["copied from the page"]));
+  expect(command).toHaveBeenCalledWith("copy");
+});
