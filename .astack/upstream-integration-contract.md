@@ -939,3 +939,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53916] Open the visible image in a stack of gallery slides.
 
 [criterion:SYNC-FIX-49897] Keep literal markup and Windows paths in thread links.
+
+[criterion:SYNC-FIX-50438] Avoid splitting flags and joined emoji in workflow links.

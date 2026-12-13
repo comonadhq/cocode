@@ -6350,6 +6350,14 @@
     {
       "path": "apps/web/src/components/settings/ProviderModelsSection.tsx",
       "obligation": "SYNC-FIX-50371"
+    },
+    {
+      "path": "apps/web/src/components/workflows/workflowsRouteSearch.test.ts",
+      "obligation": "SYNC-FIX-50438"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.workflows.tsx",
+      "obligation": "SYNC-FIX-50438"
     }
   ],
   "domain": {
@@ -6865,7 +6873,8 @@
         "SYNC-FIX-50979",
         "SYNC-FIX-50371",
         "SYNC-FIX-53916",
-        "SYNC-FIX-49897"
+        "SYNC-FIX-49897",
+        "SYNC-FIX-50438"
       ]
     }
   },
