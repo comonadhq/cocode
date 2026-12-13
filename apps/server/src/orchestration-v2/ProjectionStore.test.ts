@@ -39,6 +39,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -3428,11 +3430,12 @@ it.effect("[control:sync-fix-52039] read families and nested worktrees", () =>
       onWorktree.threads.map((thread) => thread.id),
       [id("root"), id("child"), id("other-child"), id("aliased-child")],
     );
-    const insideWorktree = yield* store
-      .getShellSnapshot({ location: "active", worktreePath, insideWorktreePath: true })
-      .pipe(Effect.withTracer(tracer));
+    const insideWorktree = yield* TaskFolders.findWorktreeThreadIds(
+      yield* store.getThreadWorktreePaths(),
+      worktreePath,
+    ).pipe(Effect.provide(NodeServices.layer));
     assert.sameMembers(
-      insideWorktree.threads.map((thread) => thread.id),
+      [...insideWorktree],
       [id("root"), id("child"), id("other-child"), id("aliased-child"), id("nested")],
     );
     const onWindowsWorktree = yield* store
@@ -3447,7 +3450,7 @@ it.effect("[control:sync-fix-52039] read families and nested worktrees", () =>
     const threadQueries = statements.filter((statement) =>
       statement.includes("AS latest_run_stop_requested"),
     );
-    assert.lengthOf(threadQueries, 3);
+    assert.lengthOf(threadQueries, 2);
     for (const threadQuery of threadQueries) {
       const threadPlan = (yield* sql.unsafe<{ readonly detail: string }>(
         `EXPLAIN QUERY PLAN ${threadQuery}`,

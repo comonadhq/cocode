@@ -25,6 +25,7 @@ import {
   GitManagerError,
   IssueTrackerKind,
   MessageId,
+  ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   SOCKET_COMPRESSION_QUERY_PARAM,
@@ -4178,4 +4179,130 @@ it.effect(
       assert.deepEqual(allowed, { _tag: "unavailable", reason: "no-text-generation-model" });
       assert.strictEqual(draftCalls, 1);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "[control:sync-fix-53454] retains archived and nested worktree aliases except deleted threads and their side chats",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const tmp = yield* fs.makeTempDirectoryScoped();
+      const worktree = `${tmp}/feature`;
+      const alias = `${tmp}/alias`;
+      yield* fs.makeDirectory(`${worktree}/child`, { recursive: true });
+      yield* fs.symlink(worktree, alias);
+      const now = DateTime.makeUnsafe("2026-10-23T00:00:00.000Z");
+      const root = ThreadId.make("thread:owner");
+      const chat = ThreadId.make("thread:chat");
+      const other = ThreadId.make("thread:archived");
+      const instanceId = ProviderInstanceId.make("codex-worktree");
+      for (const [id, worktreePath] of new Map([
+        [root, worktree],
+        [chat, `${alias}/child`],
+        [other, alias],
+        [ThreadId.make("thread:sibling"), `${worktree}-2`],
+      ])) {
+        yield* projections.apply({
+          id: EventId.make(`event:${id}`),
+          type: "thread.created",
+          threadId: id,
+          occurredAt: now,
+          payload: {
+            id,
+            worktreePath,
+            createdBy: "user",
+            creationSource: "web",
+            projectId: ProjectId.make("project:alias"),
+            title: id,
+            providerInstanceId: instanceId,
+            modelSelection: { instanceId, model: "default" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            activeProviderThreadId: null,
+            lineage:
+              id === chat
+                ? {
+                    parentThreadId: root,
+                    relationshipToParent: "fork",
+                    rootThreadId: root,
+                    sideChat: true,
+                  }
+                : { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: id === other ? now : null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+          },
+        });
+      }
+      const projectionError = (cause: unknown) =>
+        new Orchestrator.OrchestratorProjectionError({ threadId: root, cause });
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          readShellSnapshot: (options) =>
+            projections
+              .readShellSnapshot(options)
+              .pipe(Effect.mapError(projectionError), Effect.map(Effect.mapError(projectionError))),
+        }),
+        Layer.mock(TaskFolders.TaskFolders)({
+          worktreeThreadIds: (target) =>
+            projections.getThreadWorktreePaths({ includeArchived: true }).pipe(
+              Effect.orDie,
+              Effect.flatMap((bindings) => TaskFolders.findWorktreeThreadIds(bindings, target)),
+              Effect.provideService(FileSystem.FileSystem, fs),
+            ),
+        }),
+        Layer.succeed(
+          OrchestrationEventStore.OrchestrationEventStore,
+          yield* OrchestrationEventStore.OrchestrationEventStore,
+        ),
+      );
+      const scopes = [AuthOrchestrationReadScope];
+      const client = yield* RpcTest.makeClient(WsRpcGroup).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("worktree-test"),
+              subject: "worktree-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+      const owners = client[ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds];
+      assert.sameMembers(
+        [...(yield* owners({ worktreePath: worktree })).threadIds],
+        [root, chat, other],
+      );
+      assert.deepEqual(yield* owners({ worktreePath: alias, deletedThreadIds: [root] }), {
+        threadIds: [other],
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(ProjectionStore.layer, OrchestrationEventStore.layer).pipe(
+          Layer.provideMerge(layerWorkflowRpcTest),
+        ),
+      ),
+      Effect.scoped,
+    ),
 );

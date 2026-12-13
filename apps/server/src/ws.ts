@@ -2077,7 +2077,7 @@ export const layerWsRpc = (
         function* (
           options:
             | { readonly location: "active"; readonly familyOf: ThreadId }
-            | { readonly worktreePath: string; readonly insideWorktreePath: true },
+            | { readonly threadIds: ReadonlyArray<ThreadId> },
           message: string,
         ) {
           const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
@@ -2280,17 +2280,28 @@ export const layerWsRpc = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
-          readOmittableShellRows(
-            { worktreePath: input.worktreePath, insideWorktreePath: true },
-            "Failed to load the worktree's threads",
-          ).pipe(
-            Effect.map(({ threads }) => {
+          taskFolders.worktreeThreadIds(input.worktreePath).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  message: "Failed to load the worktree's threads",
+                  cause,
+                }),
+            ),
+            Effect.flatMap((threadIds) => {
               const deletedThreadIds = new Set(input.deletedThreadIds);
-              return {
-                threadIds: threads.flatMap((thread) =>
-                  isDeletedWithThreads(thread, deletedThreadIds) ? [] : [thread.id],
-                ),
-              };
+              if (deletedThreadIds.size === 0 || threadIds.length === 0)
+                return Effect.succeed({ threadIds });
+              return readOmittableShellRows(
+                { threadIds },
+                "Failed to load the worktree's threads",
+              ).pipe(
+                Effect.map(({ threads }) => ({
+                  threadIds: threads.flatMap((thread) =>
+                    isDeletedWithThreads(thread, deletedThreadIds) ? [] : [thread.id],
+                  ),
+                })),
+              );
             }),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
