@@ -30,7 +30,7 @@ const state = vi.hoisted(() => ({
   failureMessage: "Server rejected action",
   offline: new Set<string>(),
   clearedDrafts: new Set<string>(),
-  confirmation: undefined as (() => void) | undefined,
+  confirmation: vi.fn<() => void>(),
   titleOutcome: null as ThreadTitleRegenerationOutcome | null,
   archivedRefreshes: [] as string[],
   archiveActionCompleted: new Set<(outcome: "failed" | "refreshed") => void>(),
@@ -95,7 +95,7 @@ vi.mock("../../components/ui/Dialog", () => ({
   },
   confirm: (dialog: { message: string; onConfirm: () => void }) => {
     state.dialogs.push(dialog);
-    state.confirmation?.();
+    state.confirmation();
   },
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
@@ -279,7 +279,7 @@ beforeEach(() => {
   state.failureMessage = "Server rejected action";
   state.offline.clear();
   state.clearedDrafts.clear();
-  state.confirmation = undefined;
+  state.confirmation.mockReset();
   state.titleOutcome = null;
   state.archivedRefreshes = [];
   state.archiveActionCompleted.clear();
@@ -679,12 +679,11 @@ describe("thread action undo", () => {
       "This shared history stays in your account archive.",
     );
     const followUp = Promise.withResolvers<void>();
-    state.confirmation = followUp.resolve;
+    state.confirmation.mockImplementationOnce(followUp.resolve);
     const confirm = state.dialogs[0]?.onConfirm;
     if (!confirm) throw new Error("Delete confirmation is missing");
     confirm();
     await followUp.promise;
-    state.confirmation = undefined;
     expect(state.followUpPreviews).toEqual([]);
     expect(state.dialogs).toHaveLength(2);
     expect(state.dialogs[1]?.title).toBe("Shared history kept");
@@ -891,7 +890,7 @@ describe("selected threads", () => {
     const targets = [first, second, other];
     const confirm = async (cancel: boolean) => {
       const ready = Promise.withResolvers<void>();
-      state.confirmation = ready.resolve;
+      state.confirmation.mockImplementationOnce(ready.resolve);
       const pending = actions.applySelection("delete", targets);
       await ready.promise;
       const dialog = state.dialogs.at(-1);
@@ -929,7 +928,7 @@ describe("selected threads", () => {
     };
     const confirm = async () => {
       const ready = Promise.withResolvers<void>();
-      state.confirmation = ready.resolve;
+      state.confirmation.mockImplementationOnce(ready.resolve);
       const pending = actions.applySelection("delete", [first, second]);
       await ready.promise;
       state.dialogs.at(-1)?.onConfirm();
