@@ -511,3 +511,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50390] Clear completed Claude subagent commands while the parent is idle.
 
 [criterion:SYNC-FIX-50629] Restore inline style priorities when cancelling an annotation.
+
+[criterion:SYNC-FIX-51238] Open links to other sites outside the file preview.
