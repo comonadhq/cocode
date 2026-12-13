@@ -8254,6 +8254,10 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ThreadChipHoverCard.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
