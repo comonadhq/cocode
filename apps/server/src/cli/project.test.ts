@@ -116,7 +116,7 @@ const readProjects = (baseDir: string) =>
   withProjectService(baseDir, (projects) => projects.snapshot);
 
 it.effect(
-  "adds, renames, and removes projects, and tracks folders on add, through the V2 project CLI domain",
+  "[control:sync-fix-52663] adds, renames and removes projects with complete tracked folder names",
   () =>
     Effect.gen(function* () {
       const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-v2-project-cli-"));
@@ -200,7 +200,11 @@ it.effect(
       const straddling = NodePath.join(named, `${"a".repeat(127)}🚀`);
       const fitting = NodePath.join(named, `${"b".repeat(126)}🚀`);
       const padded = NodePath.join(named, `${" ".repeat(127)}🚀`);
-      for (const folder of [straddling, fitting, padded]) NodeFS.mkdirSync(folder);
+      const joined = NodePath.join(named, `${"c".repeat(126)}👩‍💻`);
+      const flag = NodePath.join(named, `${"d".repeat(126)}🇧🇪`);
+      const accented = NodePath.join(named, `${"e".repeat(127)}q\u0301`);
+      for (const folder of [straddling, fitting, padded, joined, flag, accented])
+        NodeFS.mkdirSync(folder);
       yield* runCli([
         "project",
         "add",
@@ -215,6 +219,12 @@ it.effect(
         fitting,
         "--track",
         padded,
+        "--track",
+        joined,
+        "--track",
+        flag,
+        "--track",
+        accented,
         "--base-dir",
         baseDir,
       ]).pipe(Effect.provideService(HostProcess.HomeDirectory, NodeOS.tmpdir()));
@@ -225,6 +235,9 @@ it.effect(
         { path: straddling, name: "a".repeat(127) },
         { path: fitting, name: `${"b".repeat(126)}🚀` },
         { path: padded, name: "🚀" },
+        { path: joined, name: "c".repeat(126) },
+        { path: flag, name: "d".repeat(126) },
+        { path: accented, name: "e".repeat(127) },
       ]);
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

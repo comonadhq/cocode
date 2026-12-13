@@ -10,7 +10,6 @@ import {
 } from "@cocode/contracts";
 import { expandHomePath } from "@cocode/provider-core/server/pathExpansion";
 import { isNetworkPath } from "@cocode/shared/path";
-import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -34,6 +33,7 @@ import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.t
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { cutGraphemes } from "../project/WorktreeSetupTracker.ts";
 import { projectMutationOperation } from "../project/ProjectMutation.ts";
 import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -489,7 +489,7 @@ const projectAddCommand = Command.make("add", {
             const name = (path.basename(resolved) || resolved).trimStart();
             return {
               path: resolved,
-              name: name.slice(0, splitsSurrogatePair(name, 128) ? 127 : 128).trim(),
+              name: cutGraphemes(name, 128).trim(),
             };
           })
           .filter(
