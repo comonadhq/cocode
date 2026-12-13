@@ -185,6 +185,12 @@ describe("wordsHast", () => {
     for (const text of ["Compare build\\** and dist\\** now.", "path\\\\*glob"]) {
       expect(preview(text)).toBe(text);
     }
+    expect(preview("Files: C:\\src\\*.ts and src\\*.tsx")).toBe(
+      "Files: C:\\src\\*.ts and src\\*.tsx",
+    );
+    expect(preview("Compare \\*literal\\* with build\\**.")).toBe(
+      "Compare *literal* with build\\**.",
+    );
     expect(preview("Use `build\\**` in **scripts**.")).toBe("Use build\\** in scripts.");
     const formula = wordsHtml("Try $x\\*y$ and path\\**.", {
       math: true,

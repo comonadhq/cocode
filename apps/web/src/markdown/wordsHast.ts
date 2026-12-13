@@ -1349,8 +1349,14 @@ function escapePreviewGlobs(text: string, options: RenderOptions): string {
   if (!text.includes("\\*")) return text;
   const escape = (part: string) =>
     part.replace(
-      /(?<!\\)(\\+)(\*+)/g,
-      (_, slashes: string, stars: string) => slashes + slashes + "\\*".repeat(stars.length),
+      /\b[A-Za-z]:[\\/][^\s]*|(?<!\\)(\\+)(\*+)/g,
+      (match: string, slashes: string | undefined, stars: string | undefined, offset: number) => {
+        if (!slashes || !stars) return match;
+        const extensionGlob =
+          /[\w.-]/.test(part.charAt(offset - 1)) && part.charAt(offset + match.length) === ".";
+        if (!extensionGlob && slashes.length === 1 && stars.length === 1) return match;
+        return slashes + slashes + "\\*".repeat(stars.length);
+      },
     );
   const ranges = options.math ? markdownMathRanges(text) : [];
   if (text.includes("`") || text.includes("~~~")) {
