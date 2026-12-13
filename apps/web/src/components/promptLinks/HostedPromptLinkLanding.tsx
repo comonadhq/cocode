@@ -6,7 +6,7 @@ import {
   promptLinkDeepLink,
   promptLinkRepositoryName,
 } from "@cocode/shared/promptLinks";
-import { useLocation } from "@tanstack/react-router";
+import { useRawLocationHref } from "./useRawLocationSearch";
 import * as Schema from "effect/Schema";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -84,7 +84,7 @@ function summarize(
 }
 
 export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
-  const href = useLocation({ select: (location) => location.href });
+  const href = useRawLocationHref();
   const { environments, isReady } = useEnvironments();
   const [opener, setOpener] = useLocalStorage(OPENER_STORAGE_KEY, null, Opener);
   const [continuedLink, setContinuedLink] = useState<string | null>(null);

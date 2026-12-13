@@ -1907,3 +1907,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52906] Close clone notifications after the snapshot expires.
 
 [criterion:SYNC-FIX-53023] Wait for titles before listing missing transfers.
+
+[criterion:SYNC-FIX-53458] Preserve prompt link text through navigation.

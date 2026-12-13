@@ -7,17 +7,18 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isThreadRoutePathname } from "../../threadRoutes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { placeLinkedPrompt } from "./linkedPrompt";
+import { useRawLocationSearch } from "./useRawLocationSearch";
 
 const handledLinkKeys = new Set<string>();
 
 export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const search = useRawLocationSearch();
   const location = useLocation({
     select: (current) => ({
       key: current.state.__TSR_key ?? current.href,
       pathname: current.pathname,
-      search: current.searchStr,
     }),
     structuralSharing: true,
   });
@@ -26,10 +27,10 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
   useEffect(() => {
     // A pending navigation shows the next location while the params still name this thread.
     if (!isThreadRoutePathname(location.pathname, threadRef)) return;
-    if (!new URLSearchParams(location.search).has("prompt")) return;
+    if (!new URLSearchParams(search).has("prompt")) return;
     if (!handledLinkKeys.has(location.key)) {
       handledLinkKeys.add(location.key);
-      const parsed = parseThreadLinkPrompt(location.search, locale);
+      const parsed = parseThreadLinkPrompt(search, locale);
       if (!parsed.ok) {
         toastManager.add(
           stackedThreadToast({
@@ -43,10 +44,10 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
       }
     }
     void navigate({
-      href: `${location.pathname}${withoutPromptLinkParams(location.search)}`,
+      href: `${location.pathname}${withoutPromptLinkParams(search)}`,
       replace: true,
     });
-  }, [locale, location, navigate, threadRef]);
+  }, [locale, location, navigate, search, threadRef]);
 
   return null;
 }

@@ -28,3 +28,13 @@ it("[control:sync-fix-51349] continues through a thread redirect and asks again 
   await router.navigate({ href: "/threads/local/task?prompt=Another" });
   await expect.element(screen.getByText("Another")).toBeVisible();
 });
+
+it.each(['"review"', "123", "1e3"])(
+  "[control:sync-fix-53458] shows the original prompt %s from the history entry",
+  async (prompt) => {
+    await using screen = await render(<Landing />, {
+      router: `/new?prompt=${encodeURIComponent(prompt)}`,
+    });
+    expect(screen.container.textContent).toContain(prompt);
+  },
+);
