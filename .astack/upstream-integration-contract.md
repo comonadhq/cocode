@@ -1743,3 +1743,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50347] Match equivalent theme names in the editor.
 
 [criterion:SYNC-FIX-52027] Find worktree repositories typed without accents.
+
+[criterion:SYNC-FIX-51520] Use the scoped checkout name in project settings.

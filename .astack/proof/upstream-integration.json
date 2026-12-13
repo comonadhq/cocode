@@ -8550,6 +8550,14 @@
     {
       "path": "apps/web/src/components/WorktreeRepositoriesControl.tsx",
       "obligation": "SYNC-FIX-52027"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+      "obligation": "SYNC-FIX-51520"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.logic.ts",
+      "obligation": "SYNC-FIX-51520"
     }
   ],
   "domain": {
@@ -9467,7 +9475,8 @@
         "SYNC-FIX-53812",
         "SYNC-FIX-53392",
         "SYNC-FIX-50347",
-        "SYNC-FIX-52027"
+        "SYNC-FIX-52027",
+        "SYNC-FIX-51520"
       ]
     }
   },

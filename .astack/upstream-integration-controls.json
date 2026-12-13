@@ -653,7 +653,8 @@
     "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
     "apps/web/src/proposedPlan.test.ts",
     "apps/web/src/themePalette.test.ts",
-    "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx"
+    "apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx",
+    "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts"
   ],
   "links": [
     {
@@ -4835,6 +4836,10 @@
     {
       "criterion": "SYNC-FIX-52027",
       "controls": ["sync-fix-52027"]
+    },
+    {
+      "criterion": "SYNC-FIX-51520",
+      "controls": ["sync-fix-51520", "sc-localdelete-project-entry"]
     }
   ]
 }
