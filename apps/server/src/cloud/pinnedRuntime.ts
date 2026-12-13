@@ -628,6 +628,27 @@ export const readPosixLauncher = Effect.fn("cloud.pinned_runtime.read_posix_laun
   }
 });
 
+export const ownsVersionExecutable = Effect.fn("cloud.pinned_runtime.owns_version_executable")(
+  function* (versionsDir: string, executable: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    if (isVersionExecutable(path, versionsDir, executable)) return true;
+    const realVersions = yield* fs.realPath(versionsDir).pipe(Effect.option);
+    if (Option.isNone(realVersions)) return false;
+    if (isVersionExecutable(path, realVersions.value, executable)) return true;
+    if ((yield* HostProcess.Platform) === "win32") return false;
+    const directory = yield* fs.realPath(path.dirname(executable)).pipe(Effect.option);
+    return (
+      Option.isSome(directory) &&
+      isVersionExecutable(
+        path,
+        realVersions.value,
+        path.join(directory.value, path.basename(executable)),
+      )
+    );
+  },
+);
+
 export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
   function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
     const fs = yield* FileSystem.FileSystem;
@@ -636,15 +657,16 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     const home = yield* HostProcess.HomeDirectory;
     const cwd = yield* HostProcess.WorkingDirectory;
     const resolve = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
-    const realVersionsDir = (yield* resolve(input.versionsDir)) ?? input.versionsDir;
-    const owned = (executable: string) =>
-      isVersionExecutable(path, input.versionsDir, executable) ||
-      isVersionExecutable(path, realVersionsDir, executable);
     const direct = yield* readPosixLauncher(input.launchedAs);
-    if (direct !== undefined && owned(direct.executable)) return input.launchedAs;
+    if (
+      direct !== undefined &&
+      (yield* ownsVersionExecutable(input.versionsDir, direct.executable))
+    )
+      return input.launchedAs;
 
     const executable = yield* resolve(input.launchedAs);
-    if (executable === undefined || !owned(executable)) return;
+    if (executable === undefined || !(yield* ownsVersionExecutable(input.versionsDir, executable)))
+      return;
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(input.versionsDir), PINNED_RUNTIME_LAUNCHERS_FILE))
       .pipe(Effect.orElseSucceed(() => ""));

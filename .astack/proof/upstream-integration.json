@@ -6626,6 +6626,10 @@
     {
       "path": "apps/server/src/cloud/serviceLauncherClient.ts",
       "obligation": "SYNC-FIX-50718"
+    },
+    {
+      "path": "apps/server/src/cli/update.test.ts",
+      "obligation": "SYNC-FIX-52834"
     }
   ],
   "domain": {
@@ -7230,7 +7234,8 @@
         "SYNC-FIX-50434",
         "SYNC-FIX-53401",
         "SYNC-FIX-54022",
-        "SYNC-FIX-50718"
+        "SYNC-FIX-50718",
+        "SYNC-FIX-52834"
       ]
     }
   },

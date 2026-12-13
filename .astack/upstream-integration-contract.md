@@ -1117,3 +1117,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54022] Hide unpublished Pi blocks that contain only whitespace.
 
 [criterion:SYNC-FIX-50718] Move the recorded custom command after a remote update.
+
+[criterion:SYNC-FIX-52834] Repoint legacy links through the same CoCode home.

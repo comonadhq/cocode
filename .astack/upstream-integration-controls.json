@@ -469,7 +469,8 @@
     "apps/web/src/components/CustomSnoozeDialog.test.ts",
     "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
     "packages/shared/src/proposedPlanText.test.ts",
-    "apps/server/src/cloud/serviceLauncherClient.test.ts"
+    "apps/server/src/cloud/serviceLauncherClient.test.ts",
+    "apps/server/src/cli/update.test.ts"
   ],
   "links": [
     {
@@ -3258,6 +3259,10 @@
     {
       "criterion": "SYNC-FIX-50718",
       "controls": ["sync-fix-50718"]
+    },
+    {
+      "criterion": "SYNC-FIX-52834",
+      "controls": ["sync-fix-52834", "int-cli-update-preflight"]
     }
   ]
 }

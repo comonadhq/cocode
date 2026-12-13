@@ -125,6 +125,45 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
+  it.effect(
+    "[control:sync-fix-52834] repoints legacy links through a linked home even with an absent old executable",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+        const home = path.join(root, "home");
+        const alias = path.join(root, "home-link");
+        const secondAlias = path.join(root, "second-home-link");
+        const launcher = path.join(root, "bin/cocode");
+        yield* fs.makeDirectory(home);
+        yield* fs.makeDirectory(path.dirname(launcher));
+        yield* fs.symlink(home, alias);
+        yield* fs.symlink(home, secondAlias);
+        const oldExe = path.join(home, "runtime/versions/1.0.0/cocode");
+        const newExe = path.join(alias, "runtime/versions/2.0.0/cocode");
+        for (const file of [oldExe, newExe]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "");
+        }
+        for (const target of [oldExe, path.join(secondAlias, "runtime/versions/1.0.0/cocode")]) {
+          if (target !== oldExe) {
+            assert.equal(yield* fs.readFileString(oldExe), "");
+            yield* fs.remove(oldExe);
+            yield* fs.remove(launcher);
+          }
+          yield* fs.symlink(target, launcher);
+          const repointed = yield* repointLauncher({
+            launchedAs: launcher,
+            baseDir: alias,
+            targetEntryPath: newExe,
+          });
+          assert.equal(Option.getOrUndefined(repointed), launcher);
+          assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(newExe));
+        }
+      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("repoints a recorded Windows launcher outside PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
