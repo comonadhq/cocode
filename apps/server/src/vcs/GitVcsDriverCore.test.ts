@@ -4957,6 +4957,32 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("[control:sync-fix-51889] names a recurring task branch after 101 runs", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const base = "cocode/run-nightly-sync";
+        const tip = yield* git(cwd, ["rev-parse", "HEAD"]);
+        const refs = Array.from(
+          { length: 101 },
+          (_, index) => `create refs/heads/${base}${index === 0 ? "" : `-${index}`} ${tip}\n`,
+        );
+        yield* gitWithStdin(cwd, ["update-ref", "--stdin"], refs.join(""));
+        yield* git(cwd, ["checkout", "-b", "cocode/5d81e54a"]);
+
+        const renamed = yield* driver.renameBranch({
+          cwd,
+          oldBranch: "cocode/5d81e54a",
+          newBranch: base,
+        });
+
+        assert.equal(renamed.branch, `${base}-101`);
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), renamed.branch);
+        assert.equal(yield* git(cwd, ["rev-parse", `${base}-100`]), tip);
+      }),
+    );
+
     it.effect.each(["cocode", "CoCode"])(
       "flattens a generated name when parent %s blocks it",
       (parent) =>
