@@ -8198,6 +8198,10 @@
     {
       "path": "packages/client-runtime/src/voice-input/environment.ts",
       "obligation": "SYNC-FIX-52990"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.deletion.test.ts",
+      "obligation": "SYNC-FIX-51651"
     }
   ],
   "domain": {
@@ -9067,7 +9071,8 @@
         "SYNC-FIX-53053",
         "SYNC-FIX-54145",
         "SYNC-FIX-52990",
-        "SYNC-FIX-51612"
+        "SYNC-FIX-51612",
+        "SYNC-FIX-51651"
       ]
     }
   },

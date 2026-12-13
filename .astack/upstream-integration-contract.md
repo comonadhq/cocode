@@ -1647,3 +1647,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52990] Send signed phone samples to compatible hosts without widening them.
 
 [criterion:SYNC-FIX-51612] Keep completed history out of thread deletion.
+
+[criterion:SYNC-FIX-51651] Keep completed thread history out of project deletion.

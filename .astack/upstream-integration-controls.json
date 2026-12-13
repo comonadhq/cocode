@@ -613,7 +613,8 @@
     "packages/shared/src/speech.test.ts",
     "packages/client-runtime/src/voice-input/environment.test.ts",
     "apps/server/src/environment/ServerEnvironment.test.ts",
-    "apps/mobile/src/features/voice-input/environmentTranscriber.test.ts"
+    "apps/mobile/src/features/voice-input/environmentTranscriber.test.ts",
+    "apps/server/src/project/ProjectService.deletion.test.ts"
   ],
   "links": [
     {
@@ -4566,6 +4567,10 @@
     {
       "criterion": "SYNC-FIX-51612",
       "controls": ["sync-fix-51612"]
+    },
+    {
+      "criterion": "SYNC-FIX-51651",
+      "controls": ["sync-fix-51651"]
     }
   ]
 }
