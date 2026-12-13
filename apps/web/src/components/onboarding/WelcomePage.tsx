@@ -954,7 +954,9 @@ function ProjectsSection({
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-foreground">
               {canWrite && selected.length > 0
-                ? `Import ${selected.length} ${selected.length === 1 ? "project" : "projects"} and their threads`
+                ? selected.length === 1
+                  ? "Import 1 project and its threads"
+                  : `Import ${selected.length} projects and their threads`
                 : "Import projects and their threads"}
             </span>
             <span className="block text-xs text-muted-foreground">
