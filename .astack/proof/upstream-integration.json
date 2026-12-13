@@ -8482,6 +8482,10 @@
     {
       "path": "apps/mobile/src/state/presentation.ts",
       "obligation": "SYNC-FIX-53004"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadExecution.test.ts",
+      "obligation": "SYNC-FIX-53774"
     }
   ],
   "domain": {
@@ -9388,7 +9392,8 @@
         "SYNC-FIX-50456",
         "SYNC-FIX-52773",
         "SYNC-FIX-53973",
-        "SYNC-FIX-53004"
+        "SYNC-FIX-53004",
+        "SYNC-FIX-53774"
       ]
     }
   },
