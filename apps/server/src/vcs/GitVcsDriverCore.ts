@@ -1946,17 +1946,44 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
       const gitDirArgs = ["--git-dir", gitCommonDir];
       const before = yield* resolveDefaultBranchName(fetchCwd, remoteName, gitDirArgs);
-      // Fails without writing when the remote's new default has not been fetched yet.
-      yield* executeGit(
+      const options = {
+        allowNonZeroExit: true,
+        env: STATUS_UPSTREAM_REFRESH_ENV,
+        timeoutMs: Duration.toMillis(STATUS_UPSTREAM_REFRESH_TIMEOUT),
+      };
+      const remoteHead = yield* executeGit(
         "GitVcsDriver.refreshRemoteHead",
         fetchCwd,
-        [...gitDirArgs, "remote", "set-head", "--auto", "--", remoteName],
-        {
-          allowNonZeroExit: true,
-          env: STATUS_UPSTREAM_REFRESH_ENV,
-          timeoutMs: Duration.toMillis(STATUS_UPSTREAM_REFRESH_TIMEOUT),
-        },
+        [...gitDirArgs, "ls-remote", "--symref", "--", remoteName, "HEAD"],
+        options,
       );
+      if (remoteHead.exitCode !== 0) return;
+      const remoteDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(remoteHead.stdout)?.[1];
+      if (remoteDefault === before) return;
+      if (remoteDefault === undefined) {
+        const remoteHeadId = /^([0-9a-f]+)\tHEAD$/m.exec(remoteHead.stdout)?.[1];
+        if (remoteHeadId === undefined) return;
+        if (before !== null) {
+          const local = yield* executeGit(
+            "GitVcsDriver.refreshRemoteHead",
+            fetchCwd,
+            [...gitDirArgs, "rev-parse", "--verify", "--quiet", `refs/remotes/${remoteName}/HEAD`],
+            { allowNonZeroExit: true },
+          );
+          if (local.exitCode === 0 && trimAsciiWhitespace(local.stdout) === remoteHeadId) return;
+        }
+      }
+      const target =
+        remoteDefault === undefined
+          ? ["--auto", "--", remoteName]
+          : ["--", remoteName, remoteDefault];
+      const update = yield* executeGit(
+        "GitVcsDriver.refreshRemoteHead",
+        fetchCwd,
+        [...gitDirArgs, "remote", "set-head", ...target],
+        options,
+      );
+      if (update.exitCode !== 0) return;
       if ((yield* resolveDefaultBranchName(fetchCwd, remoteName, gitDirArgs)) === before) return;
       yield* invalidateListRefsSnapshots(gitCommonDir, currentListRefsGeneration(gitCommonDir));
       yield* Cache.invalidate(defaultBranchCache, gitCommonDir);

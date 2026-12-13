@@ -695,3 +695,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50593] Match branch names with composed or decomposed accents.
 
 [criterion:SYNC-FIX-50993] Preserve staged files when a hook rejects the first commit.
+
+[criterion:SYNC-FIX-51270] Keep the remote HEAD reflog unchanged when the default branch stays the same.
