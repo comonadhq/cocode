@@ -73,6 +73,9 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
+  const movedRowPressDelayMs = 500;
+  let nowMs = 0;
+  using _clock = vi.spyOn(performance, "now").mockImplementation(() => nowMs);
   await using _app = await render(<AppRoot router={router} />, {
     router: false,
   });
@@ -104,7 +107,9 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     const trigger = projects.element().getBoundingClientRect();
     const folder = page.getByText("Destination", { exact: true });
     await act(() => {
-      row.element().dispatchEvent(pointer("pointerdown", from.x + 10, from.y + 10));
+      nowMs += movedRowPressDelayMs;
+      const press = pointer("pointerdown", from.x + 10, from.y + 10);
+      expect(row.element().dispatchEvent(press)).toBe(true);
       flushSync(() => {
         document.dispatchEvent(
           pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
