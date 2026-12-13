@@ -1359,3 +1359,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51700] Avoid device notifications in the Linux sleep inhibitor.
 
 [criterion:SYNC-FIX-51796] Exclude helper listeners in the agent process group.
+
+[criterion:SYNC-FIX-52475] Read I/O pressure from the active control group.

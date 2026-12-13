@@ -746,18 +746,36 @@ describe("HostResources pressure on Linux", () => {
     }).pipe(Effect.provide(pressured({}))),
   );
 
-  it.effect("[control:sync-fix-51107] grades the memory pressure inside a container", () =>
+  it.effect("[control:sync-fix-52475] uses the I/O pressure of the active agent slice", () =>
+    Effect.gen(function* () {
+      setup();
+      expect((yield* (yield* HostResources.HostResources).readPressure).io).toBe("none");
+    }).pipe(
+      Effect.provide(
+        pressured({
+          "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+          "/proc/pressure/io": ["some avg10=66.00 avg60=67.00\nfull avg10=63.00 avg60=61.00\n"],
+          "/sys/fs/cgroup/agents/io.pressure": ["some avg10=0.00\nfull avg10=0.00\n"],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("[control:sync-fix-51107] grades memory and I/O pressure inside a container", () =>
     Effect.gen(function* () {
       setup();
       const pressure = yield* (yield* HostResources.HostResources).readPressure;
-      expect(pressure.memory).toBe("none");
+      expect(pressure).toMatchObject({ memory: "none", io: "none" });
     }).pipe(
       Effect.provide(
         linuxHost({
           "/proc/self/cgroup": ["0::/\n"],
           "/proc/pressure/memory": ["some avg10=4.70 avg60=4.00\nfull avg10=2.80 avg60=2.40\n"],
           "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
-          "/proc/pressure/io": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+          "/proc/pressure/io": ["some avg10=66.00 avg60=67.00\nfull avg10=63.00 avg60=61.00\n"],
+          "/sys/fs/cgroup/io.pressure": [
+            "some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n",
+          ],
           "/sys/fs/cgroup/memory.pressure": [
             "some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n",
           ],
