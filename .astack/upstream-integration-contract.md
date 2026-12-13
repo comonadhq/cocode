@@ -513,3 +513,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50629] Restore inline style priorities when cancelling an annotation.
 
 [criterion:SYNC-FIX-51238] Open links to other sites outside the file preview.
+
+[criterion:SYNC-FIX-53141] Recognize interrupted Antigravity streams after a model response.

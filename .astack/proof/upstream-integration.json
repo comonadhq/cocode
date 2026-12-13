@@ -5330,6 +5330,14 @@
     {
       "path": "apps/mobile/src/features/files/WorkspaceFileWebPreview.tsx",
       "obligation": "SYNC-FIX-51238"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts",
+      "obligation": "SYNC-FIX-53141"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityTurnOutcome.ts",
+      "obligation": "SYNC-FIX-53141"
     }
   ],
   "domain": {
@@ -5632,7 +5640,8 @@
         "SYNC-MODEL-DRAFT",
         "SYNC-FIX-50390",
         "SYNC-FIX-50629",
-        "SYNC-FIX-51238"
+        "SYNC-FIX-51238",
+        "SYNC-FIX-53141"
       ]
     }
   },
