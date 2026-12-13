@@ -5901,6 +5901,10 @@
     {
       "criterion": "SYNC-FIX-53062-HANDOFF",
       "controls": ["sync-fix-53062-handoff"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-RENEW",
+      "controls": ["sync-fix-53062-renew"]
     }
   ]
 }

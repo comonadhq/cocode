@@ -10955,7 +10955,8 @@
         "SYNC-FIX-48443",
         "SYNC-FIX-48507",
         "SYNC-FIX-49750",
-        "SYNC-FIX-53062-HANDOFF"
+        "SYNC-FIX-53062-HANDOFF",
+        "SYNC-FIX-53062-RENEW"
       ]
     }
   },

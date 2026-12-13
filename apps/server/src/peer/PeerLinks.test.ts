@@ -183,6 +183,52 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
 );
 
 it.effect(
+  "[control:sync-fix-53062-renew] uses the renewed peer link when the old record retires during a read",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const reading = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const secrets = Layer.effect(
+          ServerSecretStore.ServerSecretStore,
+          ServerSecretStore.ServerSecretStore.pipe(
+            Effect.map((store) =>
+              ServerSecretStore.ServerSecretStore.of({
+                ...store,
+                get: (key) =>
+                  Effect.gen(function* () {
+                    yield* Deferred.succeed(reading, undefined);
+                    yield* Deferred.await(resume);
+                    return yield* store.get(key);
+                  }),
+              }),
+            ),
+          ),
+        ).pipe(Layer.provide(ServerSecretStore.layer));
+        const a = yield* makeA(laptop, secrets);
+        const link = Effect.gen(function* () {
+          const pairing = yield* b.auth.issuePairingCredential();
+          return yield* a.links.link({
+            url: b.url,
+            pairingCode: pairing.credential,
+            access: "auto",
+          });
+        });
+        yield* link;
+        const pending = yield* a.links.resolve(box.environmentId).pipe(Effect.forkScoped);
+        yield* Deferred.await(reading);
+        yield* link;
+        yield* Deferred.succeed(resume, undefined);
+        const current = yield* a.links.resolve(box.environmentId);
+        const resolved = yield* Fiber.join(pending);
+        expect(resolved.link).toEqual(current.link);
+        expect(resolved.token === current.token).toBe(true);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
   "[control:sync-fix-49988] the peer names a linked environment by its current name after it is renamed",
   () =>
     Effect.scoped(

@@ -753,18 +753,29 @@ const make = Effect.gen(function* () {
         reason: "unknown_link",
         message: `This environment is not linked to ${environmentId}. cocode_environment_links lists the linked ones.`,
       });
-      const row = yield* readRow(environmentId);
-      if (Option.isNone(row)) return yield* notLinked;
-      const link = yield* toLink(row.value);
-      if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
-        return yield* new PeerLinkError({
-          reason: "expired",
-          message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
-        });
-      }
-      const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+      const readCurrent = Effect.gen(function* () {
+        const row = yield* readRow(environmentId);
+        if (Option.isNone(row)) return yield* notLinked;
+        const link = yield* toLink(row.value);
+        if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+          return yield* new PeerLinkError({
+            reason: "expired",
+            message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+          });
+        }
+        return { link, name: row.value.secret_name };
+      });
+      const { link: initialLink, name } = yield* readCurrent;
+      let link = initialLink;
+      let stored = yield* secrets.get(name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
-        if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
+        const current = yield* readCurrent;
+        if (current.name !== name) {
+          link = current.link;
+          stored = yield* secrets.get(current.name).pipe(Effect.catch(failStorage));
+        }
+      }
+      if (Option.isNone(stored)) {
         return yield* new PeerLinkError({
           reason: "unknown_link",
           message: `The link to ${link.label} lost its credential. Link it again.`,
