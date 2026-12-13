@@ -8926,6 +8926,14 @@
     {
       "path": "apps/server/src/workspace/WorkspacePaths.ts",
       "obligation": "SYNC-FIX-53113"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarFolderDrop.browser.test.tsx",
+      "obligation": "SYNC-FIX-51218"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarFolderDrop.tsx",
+      "obligation": "SYNC-FIX-51218"
     }
   ],
   "domain": {
@@ -9919,7 +9927,8 @@
         "SYNC-FIX-53425",
         "SYNC-FIX-45690",
         "SYNC-FIX-53733",
-        "SYNC-FIX-54142"
+        "SYNC-FIX-54142",
+        "SYNC-FIX-51218"
       ]
     }
   },

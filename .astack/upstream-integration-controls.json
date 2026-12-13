@@ -692,7 +692,8 @@
     "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
     "packages/contracts/src/project.test.ts",
     "apps/server/src/project/AgentSessionImporter.test.ts",
-    "apps/server/src/workspace/WorkspacePaths.test.ts"
+    "apps/server/src/workspace/WorkspacePaths.test.ts",
+    "apps/web/src/components/sidebar/SidebarFolderDrop.browser.test.tsx"
   ],
   "links": [
     {
@@ -5222,6 +5223,10 @@
     {
       "criterion": "SYNC-FIX-54142",
       "controls": ["sync-fix-54142"]
+    },
+    {
+      "criterion": "SYNC-FIX-51218",
+      "controls": ["sync-fix-51218"]
     }
   ]
 }
