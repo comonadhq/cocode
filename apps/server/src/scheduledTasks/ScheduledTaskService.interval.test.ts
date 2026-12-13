@@ -488,7 +488,7 @@ it.effect.each([
           if (outcome === "move") yield* Ref.set(owner, ProjectId.make("other"));
           if (outcome === "interrupt") yield* Fiber.interrupt(running);
           if (suspended) yield* Deferred.succeed(finish, undefined);
-          if (outcome !== "interrupt") yield* Fiber.join(running);
+          if (outcome !== "interrupt") expect((yield* Fiber.await(running))._tag).toBe("Success");
         }
         yield* work;
         expect(yield* Ref.get(checks)).toEqual(refused ? [] : [checkout]);
