@@ -1829,3 +1829,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50828] Keep the text after a long link in a subagent preview.
 
 [criterion:SYNC-FIX-53238] Report when a provider reads a steer.
+
+[criterion:SYNC-FIX-53671] Match a quoted key to one pending question.

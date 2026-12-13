@@ -871,7 +871,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
     }),
   );
 
-  it.effect("attributes a live answer to the responding MCP agent", () =>
+  it.effect.each(["colour", '"colour"'])("[control:sync-fix-53671] agent answers %s", (key) =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -968,7 +968,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         action: "respond",
         threadId,
         requestId,
-        answers: { colour: "Green" },
+        answers: { [key]: "Green" },
       });
       assert.equal(answered.isError, false, JSON.stringify(answered.content));
 
