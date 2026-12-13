@@ -1565,3 +1565,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53135] Show an interrupt result with the preceding work.
 
 [criterion:SYNC-FIX-53138] Move the reply footer below the stop reason.
+
+[criterion:SYNC-FIX-53157] Group completed child notifications with the launching turn.

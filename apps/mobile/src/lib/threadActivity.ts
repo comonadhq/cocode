@@ -6,6 +6,7 @@ import { linkRequestTargetName } from "@cocode/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@cocode/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import {
+  createSubagentWakeMatcher,
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from "@cocode/client-runtime/state/subagentRuntime";
@@ -1098,11 +1099,50 @@ export function failedFeedRunIds(
   return failed;
 }
 
+function subagentWakeTargets(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  latestRun: ThreadFeedLatestRun | null,
+) {
+  const targets = new Map<RunId, RunId>();
+  const entryIds = new Set<string>();
+  const wakes = createSubagentWakeMatcher();
+  let previous: RunId | null = null;
+  for (const entry of feed) {
+    const ownRunId = feedEntryRunId(entry);
+    if (entry.type === "message" && entry.message.role === "user" && !isSteerMessage(entry.message))
+      previous = ownRunId;
+    if (ownRunId === null) continue;
+    if (entry.type === "activity-group") {
+      if (
+        previous !== null &&
+        ownRunId !== previous &&
+        (latestRun?.runId !== ownRunId || latestRun.status === "completed") &&
+        wakes.matches(entry.activities[0]?.projectedItem.item, previous)
+      ) {
+        targets.set(ownRunId, previous);
+        entryIds.add(entry.id);
+      }
+      if (entry.activities[0]?.projectedItem.item.type === "subagent") {
+        for (const activity of entry.activities)
+          wakes.record(activity.projectedItem.item, targets.get(ownRunId) ?? ownRunId);
+      }
+    }
+    previous = targets.get(ownRunId) ?? ownRunId;
+  }
+  return { targets, entryIds };
+}
+
 export function messageFoldRunId(
   feed: ReadonlyArray<ThreadFeedEntry>,
   entryId: string,
   presented: ReadonlyArray<{ readonly type: string; readonly runId?: RunId | null }>,
+  latestRun: ThreadFeedLatestRun | null = null,
 ): RunId | null {
+  const { targets } = subagentWakeTargets(feed, latestRun);
+  const foldKey = (runId: RunId) =>
+    presented.some((row) => row.type === "run-fold" && row.runId === runId)
+      ? runId
+      : (targets.get(runId) ?? runId);
   let runlessKey: RunId | null = null;
   const lastSteerIdByRunId = new Map<RunId, string>();
   for (const entry of feed) {
@@ -1110,11 +1150,12 @@ export function messageFoldRunId(
     if (entry.message.role === "user") {
       if (entry.id === entryId) return null;
       if (isSteerMessage(entry.message) && entry.message.runId != null) {
-        lastSteerIdByRunId.set(entry.message.runId, entry.id);
+        lastSteerIdByRunId.set(foldKey(entry.message.runId), entry.id);
       }
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
     } else if (entry.id === entryId) {
-      const runId = entry.message.runId ?? runlessKey;
+      const ownRunId = entry.message.runId ?? runlessKey;
+      const runId = ownRunId === null ? null : foldKey(ownRunId);
       const steerId = runId === null ? undefined : lastSteerIdByRunId.get(runId);
       if (runId === null || steerId === undefined) return runId;
       const steerKey = steerFoldRunId(runId, steerId);
@@ -1162,6 +1203,7 @@ function deriveThreadFeedRunFolds(
   latestRun: ThreadFeedLatestRun | null,
   runlessWorkActive: boolean,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
+  const { targets, entryIds: wakeEntryIds } = subagentWakeTargets(feed, latestRun);
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
   const retainedAnswerIds = finalAnswerIds(feed);
   const interruptedRunIds = new Set<RunId>();
@@ -1193,7 +1235,7 @@ function deriveThreadFeedRunFolds(
     if (entry.type === "message" && entry.message.role === "user") {
       const steerGroup =
         isSteerMessage(entry.message) && entry.message.runId != null
-          ? groupsByRunId.get(entry.message.runId)
+          ? groupsByRunId.get(targets.get(entry.message.runId) ?? entry.message.runId)
           : undefined;
       if (steerGroup && steerGroup.entries.length > 0) {
         if (steerGroup.steerSegments.at(-1)?.startIndex === steerGroup.entries.length) {
@@ -1209,10 +1251,11 @@ function deriveThreadFeedRunFolds(
     const ownRunId = feedEntryFoldRunId(entry, runlessKey);
     if (!ownRunId) continue;
     // Resumed subagents keep their original turn position and fold, leaving later run folds under their own prompts.
-    const runId =
+    const resolvedRunId =
       responseKey !== null && (promptIndexByRunId.get(ownRunId) ?? -1) > index
         ? responseKey
         : ownRunId;
+    const runId = targets.get(resolvedRunId) ?? resolvedRunId;
     let group = groupsByRunId.get(runId);
     if (!group) {
       group = { entries: [], startBoundary: pendingUserBoundary, steerSegments: [] };
@@ -1264,7 +1307,7 @@ function deriveThreadFeedRunFolds(
             entry.id !== terminalAssistantId &&
             !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
             entry.id !== visibleCompactionId &&
-            !staysOutOfFold(entry),
+            (!staysOutOfFold(entry) || wakeEntryIds.has(entry.id)),
         )
         .map((entry) => entry.id),
     );
