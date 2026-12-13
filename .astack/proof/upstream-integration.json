@@ -6250,6 +6250,10 @@
     {
       "path": "packages/client-runtime/src/work-log/presentation.ts",
       "obligation": "SYNC-FIX-50266"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadWorkspaceDialog.browser.test.tsx",
+      "obligation": "SYNC-FIX-50363"
     }
   ],
   "domain": {
@@ -6731,7 +6735,8 @@
         "SYNC-FIX-52551",
         "SYNC-FIX-50266",
         "SYNC-FIX-50788",
-        "SYNC-FIX-50858"
+        "SYNC-FIX-50858",
+        "SYNC-FIX-50363"
       ]
     }
   },

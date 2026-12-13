@@ -425,7 +425,8 @@
     "apps/web/src/components/chat/useRightPanelActions.browser.test.tsx",
     "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx",
     "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts",
-    "packages/client-runtime/src/work-log/presentation.test.ts"
+    "packages/client-runtime/src/work-log/presentation.test.ts",
+    "apps/web/src/components/chat/ThreadWorkspaceDialog.browser.test.tsx"
   ],
   "links": [
     {
@@ -2669,6 +2670,10 @@
     {
       "criterion": "SYNC-FIX-50858",
       "controls": ["sync-fix-50858"]
+    },
+    {
+      "criterion": "SYNC-FIX-50363",
+      "controls": ["sync-fix-50363"]
     }
   ]
 }

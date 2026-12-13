@@ -871,3 +871,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50788] Keep underscores inside italic identifiers in thought previews.
 
 [criterion:SYNC-FIX-50858] Keep link labels when a destination contains parentheses.
+
+[criterion:SYNC-FIX-50363] Search move destinations and keep the dialog within the viewport.
