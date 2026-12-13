@@ -41,6 +41,7 @@ import {
 import { resolveEventKeys } from "@cocode/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -155,6 +156,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
+  const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
@@ -213,6 +215,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   }, [compactSearchOpen]);
 
   const handleSectionClick = (to: SettingsPath) => {
+    setCompactSearchOpen(false);
     if (to !== "/settings/shared-context") {
       SharedContextPage.clearFocus();
     }
@@ -302,6 +305,24 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     <nav
       {...navArea}
       role="navigation"
+      onBlur={(event) => {
+        if (!isSearching && !event.currentTarget.contains(event.relatedTarget)) {
+          setCompactSearchOpen(false);
+        }
+      }}
+      onMouseDown={(event) => {
+        if (isNarrow && compactSearchOpen && event.target !== searchInputRef.current)
+          event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (
+          !isSearching &&
+          event.target instanceof Element &&
+          !event.target.closest("button, input")
+        ) {
+          setCompactSearchOpen(false);
+        }
+      }}
       className={cn(
         "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14",
         compactSearchOpen &&
@@ -330,9 +351,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 }}
                 onKeyDown={handleSearchKeyDown}
                 onFocus={() => setCompactSearchOpen(true)}
-                onBlur={() => {
-                  if (!isSearching) setCompactSearchOpen(false);
-                }}
                 placeholder="Search"
                 aria-label="Search settings"
                 role="combobox"

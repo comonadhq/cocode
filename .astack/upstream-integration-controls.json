@@ -2931,6 +2931,10 @@
     {
       "criterion": "SYNC-FIX-52498",
       "controls": ["sync-fix-52498", "sync-fix-52498-boundary"]
+    },
+    {
+      "criterion": "SYNC-FIX-52707",
+      "controls": ["sync-fix-52707"]
     }
   ]
 }
