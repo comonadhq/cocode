@@ -9,6 +9,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadProjection,
   type Project,
+  type TaskFolder,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -61,6 +62,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
@@ -293,6 +295,7 @@ const makeLaptop = (
   holdTurn?: Effect.Effect<void>,
   lostImportReplies?: Ref.Ref<number | "denied">,
   pauseFirstPack?: Effect.Effect<void>,
+  tracked?: { readonly path: string; readonly task?: TaskFolder },
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -369,9 +372,18 @@ const makeLaptop = (
       Layer.provideMerge(forwarding),
       Layer.provide(handoffGit),
       Layer.provide(
-        layerProjects([projectAt("project:laptop", laptopRepo)]).pipe(
-          Layer.provideMerge(RepositoryIdentityResolver.layer),
-        ),
+        Layer.mock(TaskFolders.TaskFolders)({
+          find: (target) =>
+            Effect.succeed(tracked?.task?.projectPath === target ? tracked.task : null),
+        }),
+      ),
+      Layer.provide(
+        layerProjects([
+          {
+            ...projectAt("project:laptop", laptopRepo),
+            ...(tracked ? { trackedFolders: [{ path: tracked.path, name: "lib" }] } : {}),
+          },
+        ]).pipe(Layer.provideMerge(RepositoryIdentityResolver.layer)),
       ),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironment, {
@@ -1263,6 +1275,72 @@ it.live("settling a thread with no move reads no runs or messages", () =>
         .filter((query): query is string => typeof query === "string");
       expect(queries.length).toBeGreaterThan(0);
       expect(queries.filter((query) => /projection_(runs|messages)\b/.test(query))).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  { control: "[control:sync-fix-50112]", kind: "project" },
+  { control: "[control:sync-fix-50112-task]", kind: "task" },
+])("$control refuses a move that leaves edits in a $kind repository", ({ kind }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const lib = path.join(root, "lib");
+      yield* git(root, ["clone", "--quiet", laptopRepo, lib]);
+      const taskRoot = path.join(root, "task");
+      const appWorktree = path.join(taskRoot, "app");
+      const libWorktree = path.join(taskRoot, "lib");
+      const tracked = kind === "task" ? libWorktree : lib;
+      const task: TaskFolder = {
+        root: taskRoot,
+        projectId: ProjectId.make("project:laptop"),
+        projectRoot: laptopRepo,
+        anchor: root,
+        projectPath: appWorktree,
+        projectIsWorktree: true,
+        repositories: [{ repositoryPath: lib, worktreePath: libWorktree, name: "lib" }],
+      };
+      if (kind === "task") {
+        yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "task", appWorktree]);
+        yield* git(lib, ["worktree", "add", "--quiet", "-b", "task", libWorktree]);
+        yield* fileSystem.writeFileString(path.join(lib, "unrelated.ts"), "other checkout\n");
+      }
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns, undefined, undefined, undefined, {
+        path: lib,
+        ...(kind === "task" ? { task } : {}),
+      });
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, kind === "task" ? appWorktree : laptopRepo);
+      const edited = path.join(tracked, "app.ts");
+      yield* fileSystem.writeFileString(edited, "uncommitted work\n");
+      const move = a.handoff.start({
+        threadId,
+        environmentId: box.environmentId,
+        projectId: ProjectId.make("project:box"),
+      });
+      const refused = yield* Effect.result(move);
+      expect(refused._tag === "Failure" && refused.failure.message).toContain(
+        "Tracked repository lib has uncommitted changes",
+      );
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+        "failed",
+      );
+      expect((yield* b.orchestrator.getShellSnapshot()).threads).toEqual([]);
+      expect(yield* fileSystem.readFileString(edited)).toBe("uncommitted work\n");
+      yield* git(tracked, ["config", "status.showStash", "true"]);
+      yield* git(tracked, ["stash", "push", "--quiet"]);
+      yield* move;
+      const departed = yield* until(
+        a.orchestrator,
+        threadId,
+        (projection) => projection.thread.handoff?.state === "departed",
+      );
+      expect(departed.thread.handoff?.state).toBe("departed");
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

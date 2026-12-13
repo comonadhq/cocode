@@ -913,3 +913,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53529] Keep the provider error on failed Claude web searches.
 
 [criterion:SYNC-FIX-49968] Fetch missing history from a renamed Git remote.
+
+[criterion:SYNC-FIX-50112] Refuse a move that would leave edits in a tracked repository.
