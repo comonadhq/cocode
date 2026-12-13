@@ -4235,6 +4235,10 @@
     {
       "criterion": "SYNC-FIX-51284-LOCAL",
       "controls": ["sync-fix-51284-local", "sync-fix-51284-pool", "sync-fix-51284-launch"]
+    },
+    {
+      "criterion": "SYNC-FIX-52654",
+      "controls": ["sync-fix-52654"]
     }
   ]
 }

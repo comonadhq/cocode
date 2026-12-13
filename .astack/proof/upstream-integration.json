@@ -8518,7 +8518,8 @@
         "SYNC-FIX-53877",
         "SYNC-FIX-53121",
         "SYNC-FIX-53713",
-        "SYNC-FIX-51284-LOCAL"
+        "SYNC-FIX-51284-LOCAL",
+        "SYNC-FIX-52654"
       ]
     }
   },

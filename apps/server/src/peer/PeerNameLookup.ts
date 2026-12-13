@@ -4,6 +4,8 @@ import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
 import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Undici from "undici";
 
@@ -29,6 +31,7 @@ export const Resolver = Context.Reference<PeerNameResolver | undefined>(
 );
 
 const WORKER_THREADS = 256;
+const WINDOWS_WORKER_THREADS = 32;
 export const WORKER_CONCURRENT = WORKER_THREADS / 2;
 
 interface RunningWorker {
@@ -46,13 +49,29 @@ export const makeWorkerResolver = (host: {
   readonly executable: string;
   readonly isExecutable: boolean;
   readonly environment: NodeJS.ProcessEnv;
-}): PeerNameResolver & { readonly close: () => void } => {
+  readonly platform: NodeJS.Platform;
+  readonly idleTimeoutMs?: number;
+  readonly onWorkerExit?: (pid: number | undefined) => void;
+}) => {
+  const workerThreads = host.platform === "win32" ? WINDOWS_WORKER_THREADS : WORKER_THREADS;
   const entry = NodeURL.fileURLToPath(
     new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
   );
   let worker: RunningWorker | undefined;
   let cannotStart = false;
   let nextId = 0;
+  let idle: Fiber.Fiber<void> | undefined;
+  const cancelIdleShutdown = () => {
+    idle?.interruptUnsafe();
+    idle = undefined;
+  };
+  const stopIdleWorker = () => {
+    idle = undefined;
+    if (worker === undefined || worker.asked.size !== 0) return;
+    const current = worker;
+    worker = undefined;
+    current.process.stdin?.end();
+  };
   const start = (): RunningWorker => {
     const options = {
       stdio: ["pipe", "pipe", "ignore"] as const,
@@ -60,7 +79,7 @@ export const makeWorkerResolver = (host: {
       env: {
         ...host.environment,
         ELECTRON_RUN_AS_NODE: "1",
-        UV_THREADPOOL_SIZE: String(WORKER_THREADS),
+        UV_THREADPOOL_SIZE: String(workerThreads),
       },
     };
     const started = spawnNative(
@@ -72,6 +91,7 @@ export const makeWorkerResolver = (host: {
     const running: RunningWorker = { process: started, asked };
     const ended = () => {
       if (worker === running) {
+        cancelIdleShutdown();
         worker = undefined;
       }
       const error = Object.assign(new Error("The peer name lookup worker ended."), {
@@ -84,7 +104,10 @@ export const makeWorkerResolver = (host: {
       if (worker === running && started.pid === undefined) cannotStart = true;
       ended();
     });
-    started.on("exit", ended);
+    started.on("exit", () => {
+      ended();
+      host.onWorkerExit?.(started.pid);
+    });
     const failed = () => {
       started.kill();
       ended();
@@ -101,6 +124,18 @@ export const makeWorkerResolver = (host: {
         const reply = decoded.value;
         const waiting = asked.get(reply.id);
         asked.delete(reply.id);
+        if (worker === running && asked.size === 0) {
+          cancelIdleShutdown();
+          idle = Effect.runFork(
+            Effect.sleep(host.idleTimeoutMs ?? 60_000).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (worker === running) stopIdleWorker();
+                }),
+              ),
+            ),
+          );
+        }
         if ("addresses" in reply) waiting?.resolve(reply.addresses);
         else waiting?.reject(Object.assign(new Error(reply.message), { code: reply.code }));
       });
@@ -111,6 +146,7 @@ export const makeWorkerResolver = (host: {
   const lookup: PeerNameResolver["lookup"] = (name, options) => {
     if (cannotStart) return NodeDns.promises.lookup(name, options);
     return new Promise((resolve, reject) => {
+      cancelIdleShutdown();
       const current = (worker ??= start());
       const request: PeerNameLookupRequest = { id: nextId++, host: name, options };
       current.asked.set(request.id, { resolve, reject });
@@ -119,12 +155,13 @@ export const makeWorkerResolver = (host: {
   };
 
   const close = () => {
+    cancelIdleShutdown();
     const current = worker;
     worker = undefined;
     current?.process.kill();
   };
 
-  return { lookup, concurrent: WORKER_CONCURRENT, close };
+  return { lookup, concurrent: workerThreads / 2, close, pid: () => worker?.process.pid };
 };
 
 type Waiter = (

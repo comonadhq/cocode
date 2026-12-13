@@ -1517,3 +1517,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53713] Include image upload status in accessible names.
 
 [criterion:SYNC-FIX-51284-LOCAL] Isolate peer name lookups from other network requests.
+
+[criterion:SYNC-FIX-52654] Limit Windows lookup threads and stop idle workers.

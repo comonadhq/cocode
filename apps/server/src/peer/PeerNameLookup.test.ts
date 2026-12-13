@@ -114,12 +114,27 @@ it("looks a name up at once while the names of every other peer, never seen befo
   expect(await healthy).toBe("127.0.0.1");
 });
 
+it("[control:sync-fix-52654] caps the Windows lookup worker pool to avoid committing 2 GiB of thread stacks", () => {
+  const base = {
+    executable: process.execPath,
+    isExecutable: false,
+    environment: {},
+  };
+  const win = PeerNameLookup.makeWorkerResolver({ ...base, platform: "win32" });
+  const linux = PeerNameLookup.makeWorkerResolver({ ...base, platform: "linux" });
+  const darwin = PeerNameLookup.makeWorkerResolver({ ...base, platform: "darwin" });
+  expect(win.concurrent).toBe(16);
+  expect(linux.concurrent).toBe(128);
+  expect(darwin.concurrent).toBe(128);
+});
+
 it.live("restarts the resolver without losing the next lookup", () =>
   Effect.promise(async () => {
     const resolver = PeerNameLookup.makeWorkerResolver({
       executable: process.execPath,
       isExecutable: false,
       environment: {},
+      platform: "win32",
     });
     try {
       const first = await resolver.lookup("localhost", { all: true });
@@ -135,6 +150,40 @@ it.live("restarts the resolver without losing the next lookup", () =>
   }),
 );
 
+it.live("stops an idle resolver and starts a new worker on demand", () =>
+  Effect.promise(async () => {
+    const exited = Promise.withResolvers<number | undefined>();
+    const resolver = PeerNameLookup.makeWorkerResolver({
+      executable: process.execPath,
+      isExecutable: false,
+      environment: {},
+      platform: "win32",
+      idleTimeoutMs: 50,
+      onWorkerExit: (pid) => {
+        exited.resolve(pid);
+      },
+    });
+    try {
+      expect(resolver.pid()).toBeUndefined();
+      const first = await resolver.lookup("localhost", { all: true });
+      expect(first.map((found) => found.address)).toContain("127.0.0.1");
+      const firstPid = resolver.pid();
+      if (firstPid === undefined) throw new Error("The first worker did not start");
+
+      expect(await exited.promise).toBe(firstPid);
+      expect(resolver.pid()).toBeUndefined();
+
+      const second = await resolver.lookup("localhost", { all: true, family: 4 });
+      expect(second.map((found) => found.family)).toContain(4);
+      const secondPid = resolver.pid();
+      if (secondPid === undefined) throw new Error("The second worker did not start");
+      expect(secondPid).not.toBe(firstPid);
+    } finally {
+      resolver.close();
+    }
+  }),
+);
+
 it.live(
   "[control:sync-fix-51284-launch] resolves subsequent names locally when the worker cannot launch",
   () =>
@@ -143,6 +192,7 @@ it.live(
         executable: process.execPath + ".missing",
         isExecutable: true,
         environment: {},
+        platform: "linux",
       });
       try {
         await expect(resolver.lookup("localhost", { all: true })).rejects.toMatchObject({
