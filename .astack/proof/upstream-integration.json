@@ -8170,6 +8170,10 @@
     {
       "path": "apps/web/src/components/pullRequest/guide/GuideRail.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddEnvironmentDialog.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
