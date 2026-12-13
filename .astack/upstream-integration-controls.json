@@ -3623,6 +3623,10 @@
     {
       "criterion": "SYNC-FIX-50967",
       "controls": ["sync-fix-50967"]
+    },
+    {
+      "criterion": "SYNC-FIX-51756",
+      "controls": ["sync-fix-51756"]
     }
   ]
 }

@@ -6998,6 +6998,10 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
       "obligation": "SYNC-FIX-50787"
+    },
+    {
+      "path": "packages/shared/src/mediaPreview.ts",
+      "obligation": "SYNC-FIX-51756"
     }
   ],
   "domain": {
@@ -7677,7 +7681,8 @@
         "SYNC-FIX-50787",
         "SYNC-FIX-50973",
         "SYNC-FIX-52745",
-        "SYNC-FIX-50967"
+        "SYNC-FIX-50967",
+        "SYNC-FIX-51756"
       ]
     }
   },

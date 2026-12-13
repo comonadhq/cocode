@@ -110,13 +110,20 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name, mimeType: "application/zip" })).toBe("archive");
   });
 
-  it.each(["picture.bmp", "photo.heic", "photo.heif", "scan.tif", "scan.TIFF"])(
+  it.each(["picture.bmp", "photo.heic", "photo.heif", "photo.jfif", "scan.tif", "scan.TIFF"])(
     "recognizes image preview path %s",
     (path) => {
       expect(isWorkspaceImagePreviewPath(path)).toBe(true);
       expect(isWorkspacePreviewEntryPath(path)).toBe(true);
     },
   );
+
+  it("[control:sync-fix-51756] serves JFIF photos as JPEG and opens them when the MIME type is generic", () => {
+    expect(hostPreviewMimeTypeFromExtension(".JFIF")).toBe("image/jpeg");
+    expect(filePreviewKind({ name: "photo.jfif", mimeType: "application/octet-stream" })).toBe(
+      "image",
+    );
+  });
 
   it("serves audio in place from the host like video and browser documents", () => {
     expect(hostPreviewMimeTypeFromExtension(".m4a")).toBe("audio/mp4");
