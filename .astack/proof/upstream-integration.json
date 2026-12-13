@@ -6114,6 +6114,10 @@
     {
       "path": "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
       "obligation": "SYNC-FIX-52597"
+    },
+    {
+      "path": "apps/web/src/components/diffs/commentSubmitShortcut.ts",
+      "obligation": "SYNC-FIX-49976"
     }
   ],
   "domain": {
@@ -6552,7 +6556,8 @@
         "SYNC-FIX-52714",
         "SYNC-FIX-53373",
         "SYNC-FIX-54027",
-        "SYNC-FIX-52597"
+        "SYNC-FIX-52597",
+        "SYNC-FIX-49976"
       ]
     }
   },

@@ -2479,6 +2479,10 @@
         "sync-fix-52597-stop",
         "sync-fix-52597"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-49976",
+      "controls": ["sync-fix-49976"]
     }
   ]
 }

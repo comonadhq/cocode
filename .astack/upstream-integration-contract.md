@@ -785,3 +785,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-54027] Reserve the service home during a legacy update.
 
 [criterion:SYNC-FIX-52597] Preserve thread activity time during cleanup and recovery.
+
+[criterion:SYNC-FIX-49976] Keep modified Enter from sending review comments.
