@@ -360,7 +360,9 @@
     "packages/shared/src/markdownMath.test.ts",
     "packages/shared/src/logging.rotation.test.ts",
     "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
-    "packages/provider-core/src/server/threadTitleContext.test.ts"
+    "packages/provider-core/src/server/threadTitleContext.test.ts",
+    "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts"
   ],
   "links": [
     {
@@ -2134,6 +2136,16 @@
     {
       "criterion": "SYNC-FIX-52940",
       "controls": ["sync-fix-52940"]
+    },
+    {
+      "criterion": "SYNC-FIX-49927",
+      "controls": [
+        "int-mobile-outbox-project",
+        "sync-fix-49927",
+        "int-mobile-outbox-independent",
+        "int-mobile-outbox-replace",
+        "sync-task-indentation"
+      ]
     }
   ]
 }

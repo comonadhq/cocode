@@ -1,3 +1,4 @@
+import { trimMessageText } from "@cocode/shared/model";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import * as Dialog from "../components/ui/Dialog";
 import {
@@ -1155,7 +1156,7 @@ export function createThreadOutboxDelivery(): {
         createdAt: queuedMessage.createdAt,
         titleText: queuedMessage.text,
         ...serializeComposerMessageForServer(
-          queuedMessage.text.trim(),
+          trimMessageText(queuedMessage.text),
           uploadedComposerContext(
             queuedMessage.context,
             queuedMessage.attachments,

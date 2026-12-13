@@ -5666,6 +5666,18 @@
     {
       "path": "packages/provider-core/src/server/threadTitleContext.ts",
       "obligation": "SYNC-FIX-52940"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+      "obligation": "SYNC-FIX-49927"
+    },
+    {
+      "path": "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
+      "obligation": "SYNC-FIX-49927"
+    },
+    {
+      "path": "apps/mobile/src/state/threadOutboxDelivery.ts",
+      "obligation": "SYNC-FIX-49927"
     }
   ],
   "domain": {
@@ -6036,7 +6048,8 @@
         "SYNC-FIX-52925",
         "SYNC-FIX-53152",
         "SYNC-FIX-53213",
-        "SYNC-FIX-52940"
+        "SYNC-FIX-52940",
+        "SYNC-FIX-49927"
       ]
     }
   },

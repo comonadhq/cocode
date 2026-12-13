@@ -649,3 +649,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53213] Preserve directories in the oldest log backup slot.
 
 [criterion:SYNC-FIX-52940] Retain earlier requests when regenerating thread titles.
+
+[criterion:SYNC-FIX-49927] Preserve indentation through new task creation and delivery.

@@ -1,3 +1,4 @@
+import { trimMessageText } from "@cocode/shared/model";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
@@ -789,7 +790,7 @@ export function NewTaskFlowProvider(
       return null;
     }
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
-    const text = draft.text.trim();
+    const text = trimMessageText(draft.text);
     const draftModelSelection =
       resolveSelectableModelSelection(
         selectedEnvironmentServerConfig,

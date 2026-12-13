@@ -563,8 +563,9 @@ describe("queued task whose launch reply is lost", () => {
     await settled.promise.finally(release);
   }
 
-  it("resends an unedited launch instead of handing its text back", async () => {
-    await loseLaunchReply(queuedTask());
+  it("[control:sync-task-indentation] resends the same indented launch after a lost reply", async () => {
+    const text = '    if ready:\n        print("go")';
+    await loseLaunchReply({ ...queuedTask(), text });
     await fireRetry();
 
     expect(state.draftText).toBe("Keep this draft separate");
@@ -573,6 +574,8 @@ describe("queued task whose launch reply is lost", () => {
     expect(state.start).toHaveBeenCalledTimes(2);
     expect(resent.commandId).toBe(first.commandId);
     expect(resent.message.messageId).toBe(first.message.messageId);
+    expect(first.message.text).toBe(text);
+    expect(resent.message.text).toBe(text);
     expect(remaining()).toEqual([]);
   });
 

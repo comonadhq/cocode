@@ -351,8 +351,7 @@ it("owns a status stream only while the draft is active, retaining draft choices
   expect(screen.snapshot(draftKey).workspaceSelection).toEqual(chosenWorkspace);
 });
 
-it("saves the effort chosen in the picker over the previously remembered effort", async () => {
-  using screen = setup();
+function setAvailableProvider() {
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
     providers: [
@@ -367,6 +366,26 @@ it("saves the effort chosen in the picker over the previously remembered effort"
       },
     ],
   });
+}
+
+it("[control:sync-fix-49927] preserves indentation in the first message of a new task", async () => {
+  using screen = setup();
+  setAvailableProvider();
+  await screen.render(true);
+  act(() => screen.current.setSelectedModelKey("codex:test-model", []));
+  act(() => screen.current.setPrompt('\n    if ready:\n        print("go")\n'));
+  const message = screen.current.buildPendingTaskMessage({
+    commandId: "command-1",
+    messageId: "message-1",
+    threadId: "thread-1",
+    createdAt: "2026-10-26T00:00:00Z",
+  });
+  expect(message?.text).toBe('    if ready:\n        print("go")');
+});
+
+it("saves the effort chosen in the picker over the previously remembered effort", async () => {
+  using screen = setup();
+  setAvailableProvider();
   await screen.render(true);
   const options = [{ id: "reasoningEffort", value: "high" }];
   const selection = { instanceId: "codex", model: "test-model" };
