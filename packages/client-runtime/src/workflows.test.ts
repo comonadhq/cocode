@@ -285,6 +285,16 @@ describe("workflowAgentSummary", () => {
 });
 
 describe("workflowSaidStart", () => {
+  it("[control:sync-fix-50773] keeps blank lines inside a fenced example when cutting the preview", () => {
+    const example = "~~~ts\nlet x=1;\n\nlet y=2;\n~~~";
+    const reply = example + "\n\nMore explanation follows.";
+    expect(workflowSaidStart(reply, 18)).toBe(example);
+    expect(workflowSaidStart("Intro.\n\n" + reply, 24)).toBe("Intro.");
+    const nested = "````md\n```\n\n~~~\n````";
+    expect(workflowSaidStart(nested + "\n\nTail", 14)).toBe(nested);
+    expect(workflowSaidStart("```inline```\n\nMore text follows.", 14)).toBe("```inline```");
+  });
+
   it("[control:sync-text-50879] cuts long replies before an entire joined emoji or flag", () => {
     expect(workflowSaidStart("abc🇩🇪moretext", 5)).toBe("abc…");
     expect(workflowSaidStart("abc👨‍👩‍👧moretext", 5)).toBe("abc…");

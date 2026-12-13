@@ -908,8 +908,28 @@ export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">
 export function workflowSaidStart(said: string, limit: number): string | null {
   const normalized = said.replace(/\r\n?/g, "\n");
   if (normalized.length <= limit) return null;
-  const paragraphs = normalized.split(/\n{2,}/);
-  let kept = paragraphs[0]!;
+  const paragraphs: string[] = [];
+  let fence: string | null = null;
+  let paragraph = "";
+  for (const part of normalized.split(/(\n{2,})/)) {
+    if (part.startsWith("\n\n") && fence === null) {
+      paragraphs.push(paragraph);
+      paragraph = "";
+      continue;
+    }
+    paragraph += part;
+    for (const line of part.split("\n")) {
+      const [, marker, rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+      if (!marker) continue;
+      if (fence === null) {
+        if (!marker.startsWith("`") || !rest.includes("`")) fence = marker;
+      } else if (marker.startsWith(fence) && !rest.trim()) {
+        fence = null;
+      }
+    }
+  }
+  paragraphs.push(paragraph);
+  let kept = paragraphs[0] ?? "";
   for (const paragraph of paragraphs.slice(1)) {
     if (kept.length + paragraph.length + 2 > limit) break;
     kept = `${kept}\n\n${paragraph}`;
