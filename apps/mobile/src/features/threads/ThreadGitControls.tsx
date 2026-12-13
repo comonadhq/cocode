@@ -1,11 +1,12 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import {
   AuthSourceControlWriteScope,
   EnvironmentId,
   type GitRunStackedActionResult,
   ThreadId,
+  type ThreadPullRequestLink,
   type VcsStatusResult,
 } from "@cocode/contracts";
 import {
@@ -13,6 +14,14 @@ import {
   requiresDefaultBranchConfirmation,
   resolveQuickAction,
 } from "@cocode/client-runtime/state/vcs";
+import {
+  linkedPullRequestMenuIcon,
+  linkedPullRequestMenuTitle,
+  selectInlineLinkedPullRequests,
+  threadPullRequestKeyOf,
+} from "@cocode/client-runtime/thread-pull-requests";
+import { useQuietThreadShell } from "../../state/entities";
+import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { useNavigation } from "@react-navigation/native";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 
@@ -20,7 +29,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import type { ThreadTerminalMenuInput } from "../terminal/terminalMenu";
 export { threadTerminalMenu } from "../terminal/terminalMenu";
-import { compactMenuBranchLabel } from "./ThreadGitControls.logic";
+import { compactMenuBranchLabel, linkedPullRequestMenuSubtitle } from "./ThreadGitControls.logic";
 
 function compactMenuStatus(gitStatus: VcsStatusResult | null): string {
   if (!gitStatus) {
@@ -81,13 +90,21 @@ export type ThreadGitControlsProps = ThreadGitMenuProps &
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
   const navigation = useNavigation();
-  const openPullRequest = useOpenPullRequest();
   const environmentId = props.environmentId;
+  const resolvedEnvironmentId = environmentId ? EnvironmentId.make(String(environmentId)) : null;
   const canWriteSourceControl = useEnvironmentScope(
-    environmentId ? EnvironmentId.make(String(environmentId)) : null,
+    resolvedEnvironmentId,
     AuthSourceControlWriteScope,
   );
   const threadId = props.threadId;
+  const thread = useQuietThreadShell(
+    props.hasThread !== false && resolvedEnvironmentId !== null && threadId
+      ? { environmentId: resolvedEnvironmentId, threadId: ThreadId.make(String(threadId)) }
+      : null,
+  );
+  const runtime = useRemoteEnvironmentRuntime(resolvedEnvironmentId);
+  const linkedPullRequests = runtime?.serverConfig ? (thread?.pullRequests ?? []) : [];
+  const openPullRequest = useOpenPullRequest(thread ? { context: thread } : undefined);
   const { gitStatus, gitOperationLabel, onPull, onRunAction } = props;
 
   const currentBranchLabel = gitStatus?.refName ?? props.currentBranch ?? "Detached HEAD";
@@ -142,6 +159,21 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     if (!(await openPullRequest(prUrl))) {
       Dialog.alert(`Unable to open ${shortLabel}`, `The ${singular} could not be opened.`);
     }
+  };
+
+  const openLinkedPullRequest = async (link: ThreadPullRequestLink) => {
+    if (await openPullRequest(link.url)) return;
+    const { shortLabel, singular } = (
+      sourceControlClients.findByChangeRequestUrl(link.url) ?? sourceControlClients.get(undefined)
+    ).changeRequest;
+    Dialog.alert(`Unable to open ${shortLabel}`, `The ${singular} could not be opened.`);
+  };
+
+  const openAllLinkedPullRequests = () => {
+    navigation.navigate("ThreadPullRequests", {
+      environmentId: String(environmentId),
+      threadId: String(threadId),
+    });
   };
 
   const runActionWithPrompt = async (input: GitActionRequestInput) => {
@@ -214,7 +246,10 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
   return {
     currentBranchLabel,
     isRepo,
+    linkedPullRequests,
+    openAllLinkedPullRequests,
     openGitInspector,
+    openLinkedPullRequest,
     openReview,
     quickAction,
     quickActionHint,
@@ -227,6 +262,34 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
   const model = useThreadGitControlModel(props);
   // A plain folder that tracks repositories has no branch of its own; its turns still have diffs.
   const repositoriesOnly = !model.isRepo && props.tracksRepositories === true;
+  const linkedPrPlan = selectInlineLinkedPullRequests(
+    model.linkedPullRequests,
+    props.gitStatus?.pr?.state === "open" ? props.gitStatus.pr.url : null,
+    model.quickAction.kind,
+  );
+  const linkedPrItems: AppBarMenuItem[] = linkedPrPlan.inline.map(({ link }) => ({
+    id: `git-linked-pr-${threadPullRequestKeyOf(link)}`,
+    title: linkedPullRequestMenuTitle(link),
+    icon: linkedPullRequestMenuIcon(link),
+    subtitle: linkedPullRequestMenuSubtitle(link),
+    onPress: () => {
+      void model.openLinkedPullRequest(link);
+    },
+  }));
+  const first = linkedPrPlan.inline[0];
+  if (linkedPrPlan.hasOverflow && first) {
+    const { plural } = (
+      sourceControlClients.findByChangeRequestUrl(first.link.url) ??
+      sourceControlClients.get(undefined)
+    ).changeRequest;
+    linkedPrItems.push({
+      id: "git-linked-prs-all",
+      title: `Linked ${plural}`,
+      icon: PullRequestGlyph.stack,
+      subtitle: `${linkedPrPlan.openCount} open · ${linkedPrPlan.totalCount} linked`,
+      onPress: model.openAllLinkedPullRequests,
+    });
+  }
   return {
     title: "Git controls",
     icon: "point.topleft.down.curvedto.point.bottomright.up",
@@ -255,6 +318,12 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               subtitle: compactMenuStatus(props.gitStatus),
               onPress: () => {},
             },
+          ]),
+      ...(linkedPrItems.length > 0
+        ? [{ id: "git-linked-prs", inline: true, items: linkedPrItems }]
+        : []),
+      ...(!repositoriesOnly && !linkedPrPlan.quickActionDuplicatesLinkedPr
+        ? [
             {
               id: "git-quick-action",
               title: model.quickAction.label,
@@ -265,7 +334,8 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                 void model.runQuickAction();
               },
             },
-          ]),
+          ]
+        : []),
       {
         id: "git-review",
         title: "Review changes",

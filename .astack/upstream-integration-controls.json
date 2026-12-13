@@ -563,7 +563,9 @@
     "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
     "packages/client-runtime/src/state/issues.test.ts",
     "apps/web/src/components/issue/IssuesPage.browser.test.tsx",
-    "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx"
+    "apps/web/src/components/chat/ThreadActivityBanners.browser.test.tsx",
+    "packages/client-runtime/src/threadPullRequests.test.ts",
+    "apps/mobile/src/state/use-thread-pr.test.ts"
   ],
   "links": [
     {
@@ -4092,6 +4094,17 @@
     {
       "criterion": "SYNC-FIX-50527",
       "controls": ["sync-fix-50527"]
+    },
+    {
+      "criterion": "SYNC-FIX-49809",
+      "controls": [
+        "sync-fix-49809",
+        "sync-fix-49809-mobile",
+        "sync-fix-49809-tip",
+        "sync-fix-49809-url",
+        "sync-fix-49809-icon",
+        "sync-fix-49809-truncate"
+      ]
     }
   ]
 }

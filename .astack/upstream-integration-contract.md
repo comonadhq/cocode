@@ -1463,3 +1463,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51899] Open linked issues from the branch toolbar.
 
 [criterion:SYNC-FIX-50527] Explain when a review selection has no anchor.
+
+[criterion:SYNC-FIX-49809] Open linked requests from the mobile Git menu.

@@ -1,3 +1,9 @@
+import {
+  MAX_LINKED_PR_SUBTITLE_LENGTH,
+  truncateEnd,
+} from "@cocode/client-runtime/thread-pull-requests";
+import type { ThreadPullRequestLink } from "@cocode/contracts";
+import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 
 const REGIONAL_INDICATOR = /^\p{RI}$/u;
@@ -45,4 +51,12 @@ function truncateMiddle(value: string, maxLength: number): string {
 
 export function compactMenuBranchLabel(branch: string): string {
   return truncateMiddle(branch, 24);
+}
+
+export function linkedPullRequestMenuSubtitle(link: ThreadPullRequestLink): string {
+  if (link.snapshot === null) return "Waiting for host state";
+  return truncateEnd(
+    `${pullRequestStatus(link.snapshot).label} · ${link.snapshot.title}`,
+    MAX_LINKED_PR_SUBTITLE_LENGTH,
+  );
 }

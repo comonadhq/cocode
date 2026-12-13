@@ -7526,6 +7526,30 @@
     {
       "path": "apps/web/src/components/pullRequest/guide/GuideFileDiff.tsx",
       "obligation": "SYNC-FIX-50527"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/LinkedPullRequestList.tsx",
+      "obligation": "SYNC-FIX-49809"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadGitControls.logic.ts",
+      "obligation": "SYNC-FIX-49809"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/git/GitOverviewSheet.tsx",
+      "obligation": "SYNC-FIX-49809"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-pr.test.ts",
+      "obligation": "SYNC-FIX-49809"
+    },
+    {
+      "path": "packages/client-runtime/src/threadPullRequests.test.ts",
+      "obligation": "SYNC-FIX-49809"
+    },
+    {
+      "path": "packages/client-runtime/src/threadPullRequests.ts",
+      "obligation": "SYNC-FIX-49809"
     }
   ],
   "domain": {
@@ -8303,7 +8327,8 @@
         "SYNC-FIX-49919",
         "SYNC-FIX-52056",
         "SYNC-FIX-51899",
-        "SYNC-FIX-50527"
+        "SYNC-FIX-50527",
+        "SYNC-FIX-49809"
       ]
     }
   },
