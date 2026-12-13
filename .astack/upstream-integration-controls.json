@@ -544,7 +544,8 @@
     "apps/server/src/scheduledTasks/webhookTemplate.test.ts",
     "packages/client-runtime/src/composerThreadItems.test.ts",
     "apps/web/src/components/composerAttachmentInsertion.test.ts",
-    "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx"
+    "apps/web/src/components/chat/TimelineMinimap.browser.test.tsx",
+    "apps/web/src/components/settings/StorageSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -3926,6 +3927,10 @@
     {
       "criterion": "SYNC-FIX-52775",
       "controls": ["sync-fix-52775"]
+    },
+    {
+      "criterion": "SYNC-FIX-52795",
+      "controls": ["sync-fix-52795"]
     }
   ]
 }
