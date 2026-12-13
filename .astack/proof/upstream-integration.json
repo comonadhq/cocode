@@ -8998,6 +8998,14 @@
     {
       "path": "apps/web/src/components/settings/SettingsScopeContext.browser.test.tsx",
       "obligation": "SYNC-FIX-53578"
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteSettingsItems.browser.test.tsx",
+      "obligation": "SYNC-FIX-53311"
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteSettingsItems.tsx",
+      "obligation": "SYNC-FIX-53311"
     }
   ],
   "domain": {
@@ -10008,7 +10016,8 @@
         "SYNC-FIX-53332",
         "SYNC-FIX-53477",
         "SYNC-FIX-53497",
-        "SYNC-FIX-53578"
+        "SYNC-FIX-53578",
+        "SYNC-FIX-53311"
       ]
     }
   },
