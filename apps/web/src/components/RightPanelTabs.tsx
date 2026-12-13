@@ -129,6 +129,7 @@ import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { textDirection } from "~/textDirection";
 
 export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
@@ -1175,7 +1176,12 @@ function RightPanelTab(
               onFocus={props.active ? undefined : () => preloadRightPanelSurface(surface.kind)}
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
-              <span className="truncate">{title}</span>
+              <span
+                dir={sideChatShell === null ? undefined : textDirection(title)}
+                className="truncate"
+              >
+                {title}
+              </span>
             </button>
           }
           label={
