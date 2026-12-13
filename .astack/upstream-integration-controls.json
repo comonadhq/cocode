@@ -716,7 +716,8 @@
     "apps/web/src/bootstrap.test.ts",
     "apps/web/src/components/ChatView.promptSuggestion.browser.test.tsx",
     "apps/web/src/components/chat/FileReadResult.browser.test.tsx",
-    "apps/web/src/branding.logic.test.ts"
+    "apps/web/src/branding.logic.test.ts",
+    "apps/web/src/viteDevTransform.test.ts"
   ],
   "links": [
     {
@@ -5467,6 +5468,10 @@
     {
       "criterion": "SYNC-FIX-50758",
       "controls": ["sync-fix-50758"]
+    },
+    {
+      "criterion": "SYNC-FIX-51063",
+      "controls": ["sync-fix-51063"]
     }
   ]
 }

@@ -2003,3 +2003,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50424] Show one line number for a single file read.
 
 [criterion:SYNC-FIX-50758] Label scratch threads as No project in window titles.
+
+[criterion:SYNC-FIX-51063] Lower resource declarations in development bundles.
