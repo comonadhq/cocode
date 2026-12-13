@@ -3500,7 +3500,14 @@ export const layer: Layer.Layer<
         attemptId: attempt.id,
         resume: resumeNative,
         wasPromptRefused: refusedBeforePrompt,
-        baseline,
+        baseline: providerSessions.holdForTurnStart(
+          {
+            providerSessionId,
+            providerThreadId: runningProviderThread.id,
+            runOrdinal: runningRun.ordinal,
+          },
+          baseline,
+        ),
         recoverLostNativeSession,
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
         relatedThreadIds: routableSubagents.flatMap((subagent) =>

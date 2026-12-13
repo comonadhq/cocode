@@ -7406,6 +7406,14 @@
     {
       "path": "packages/provider-core/src/server/handoffBudget.ts",
       "obligation": "SYNC-FIX-50794"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.test.ts",
+      "obligation": "SYNC-FIX-51205"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
+      "obligation": "SYNC-FIX-51205"
     }
   ],
   "domain": {
@@ -8169,7 +8177,8 @@
         "SYNC-FIX-49964",
         "SYNC-FIX-50794",
         "SYNC-FIX-51694",
-        "SYNC-FIX-53025"
+        "SYNC-FIX-53025",
+        "SYNC-FIX-51205"
       ]
     }
   },

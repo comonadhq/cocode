@@ -1435,3 +1435,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51694] Reuse the empty native session created by rollback.
 
 [criterion:SYNC-FIX-53025] Exclude discarded legacy input from the recovery budget.
+
+[criterion:SYNC-FIX-51205] Keep the provider session alive during baseline capture.

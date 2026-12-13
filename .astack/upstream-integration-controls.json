@@ -554,7 +554,8 @@
     "apps/mobile/src/features/layout/workspace/useWorkspaceCompose.test.tsx",
     "apps/mobile/src/components/ui/segmentedControlLayout.test.ts",
     "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
-    "packages/client-runtime/src/state/contextWindow.test.ts"
+    "packages/client-runtime/src/state/contextWindow.test.ts",
+    "apps/server/src/orchestration-v2/EffectWorker.test.ts"
   ],
   "links": [
     {
@@ -4022,6 +4023,10 @@
     {
       "criterion": "SYNC-FIX-53025",
       "controls": ["sync-fix-53025"]
+    },
+    {
+      "criterion": "SYNC-FIX-51205",
+      "controls": ["sync-fix-51205", "int-effect-settlement"]
     }
   ]
 }
