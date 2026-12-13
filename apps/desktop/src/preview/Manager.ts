@@ -1030,15 +1030,22 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const detachControlSession = Effect.fn("PreviewManager.detachControlSession")(function* (
-    webContentsId: number,
+    target: number | BrowserControlSession,
     closedServerTab?: PreviewTabState["serverTab"],
   ) {
-    const control = yield* SynchronizedRef.modify(controlSessionsRef, (sessions) => [
-      sessions.get(webContentsId),
-      replaceMap(sessions, (copy) => {
-        copy.delete(webContentsId);
-      }),
-    ]);
+    const webContentsId = typeof target === "number" ? target : target.webContentsId;
+    const control = yield* SynchronizedRef.modify(controlSessionsRef, (sessions) => {
+      const current = sessions.get(webContentsId);
+      if (!current || (typeof target !== "number" && current !== target)) {
+        return [undefined, sessions] as const;
+      }
+      return [
+        current,
+        replaceMap(sessions, (copy) => {
+          copy.delete(webContentsId);
+        }),
+      ] as const;
+    });
     if (control) yield* releaseControlSession(control, closedServerTab);
   });
 
@@ -1134,7 +1141,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           let dropped = false;
           const onDetach = () => {
             dropped = true;
-            runFork(recoverDetachedControlSession(wc, control));
+            runFork(detachControlSession(control));
           };
           // The listener comes off before detach() so a detach this manager requested
           // never looks like a dropped one. A dropped session has nothing left to
@@ -2637,30 +2644,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       }
     },
     (effect, _tabId, _wc) => effect.pipe(Effect.ignore),
-  );
-
-  // Only the session that saw the detach is replaced: by the time the event is
-  // handled the guest may already hold a newer one, which must stay.
-  const recoverDetachedControlSession = Effect.fn("PreviewManager.recoverDetachedControlSession")(
-    function* (wc: Electron.WebContents, detached: BrowserControlSession) {
-      const removed = yield* SynchronizedRef.modify(controlSessionsRef, (sessions) =>
-        sessions.get(wc.id) === detached
-          ? ([
-              true,
-              replaceMap(sessions, (copy) => {
-                copy.delete(wc.id);
-              }),
-            ] as const)
-          : ([false, sessions] as const),
-      );
-      if (!removed) return;
-      yield* releaseControlSession(detached);
-      if (wc.isDestroyed()) return;
-      const tabId = yield* tabIdForWebContents(wc.id);
-      if (tabId === null) return;
-      yield* restoreControlSession(tabId, wc);
-    },
-    (recover) => Effect.ignore(recover),
   );
 
   const setColorScheme = Effect.fn("PreviewManager.setColorScheme")(function* (
