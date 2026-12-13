@@ -1229,3 +1229,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49988] Show the current name of the linked caller after a rename.
 
 [criterion:SYNC-FIX-50687] Find transcription models by their displayed language names.
+
+[criterion:SYNC-FIX-50694] Retry failed transcription model requests.

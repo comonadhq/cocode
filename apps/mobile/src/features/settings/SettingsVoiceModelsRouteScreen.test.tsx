@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@cocode/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,11 +9,12 @@ const models = [
   { id: "one", name: "Base", description: "", languages: ["de"] },
   { id: "two", name: "Large", description: "", languages: ["it"] },
 ];
+const retry = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, View: "div", Text: "span" }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: string) => (atom === "models" ? list() : AsyncResult.initial()),
-  useAtomRefresh: () => vi.fn(),
+  useAtomRefresh: (atom: string) => (atom === "models" ? retry : vi.fn()),
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("@cocode/client-runtime/voice-input", () => ({}));
@@ -107,4 +109,23 @@ it("[control:sync-fix-50687] finds transcription models by code and displayed la
   expect(screen.output()).toBe("one");
   screen.click("button:nth-child(3)");
   expect(screen.output()).toBe("No models match");
+});
+
+it("[control:sync-fix-50694] retries a failed model query and shows progress until the list returns", () => {
+  const error = AsyncResult.failure(Cause.fail("offline"));
+  list.mockReturnValue(error);
+  using screen = setup();
+  screen.render();
+  expect(screen.output()).toBe("Couldn’t load transcription models");
+  screen.click("output button");
+  expect(retry).toHaveBeenCalledTimes(1);
+  list.mockReturnValue(AsyncResult.waiting(error));
+  screen.render();
+  expect(screen.output()).toBe("loading");
+  list.mockReturnValue(AsyncResult.success({ models }));
+  screen.render();
+  expect(screen.output()).toBe("one,two");
+  list.mockReturnValue(AsyncResult.success({ models: [] }));
+  screen.render();
+  expect(screen.output()).toBe("No transcription models");
 });
