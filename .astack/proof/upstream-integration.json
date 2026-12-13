@@ -6426,6 +6426,14 @@
     {
       "path": "apps/server/src/watchDirectoryReplacements.ts",
       "obligation": "SYNC-FIX-52052"
+    },
+    {
+      "path": "apps/server/src/textGeneration/TextGeneration.ts",
+      "obligation": "SYNC-FIX-52846"
+    },
+    {
+      "path": "packages/provider-core/src/server/driver.ts",
+      "obligation": "SYNC-FIX-52846"
     }
   ],
   "domain": {
@@ -6976,7 +6984,8 @@
         "SYNC-FIX-53750",
         "SYNC-FIX-52052",
         "SYNC-FIX-52537",
-        "SYNC-FIX-50674"
+        "SYNC-FIX-50674",
+        "SYNC-FIX-52846"
       ]
     }
   },

@@ -74,9 +74,6 @@ const resolveInstance = (
     ),
   );
 
-// Review guides investigate the checkout read-only; the other drivers reject that request.
-const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
-
 export const isReadyForTextGeneration = (
   provider: ServerProvider,
   settings: ServerSettingsValue,
@@ -115,27 +112,29 @@ export const makeTargetResolver = Effect.gen(function* () {
     projectId: ProjectId | null = null,
   ) {
     const textGenerator = yield* textGenerators.runner(requested.instanceId);
-    // A review guide reaches a text generator only through a fallback; it needs an agent instead.
-    const textGeneratorCannotRun =
-      textGenerator !== undefined && operation === "generateReviewGuide";
-    if (textGenerator !== undefined && !textGeneratorCannotRun) {
+    if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return {
         kind: "text-generator",
         selection: requested,
         runner: textGenerator,
       } satisfies TextGenerationTarget;
     }
-    const snapshots = yield* registry.listInstances.pipe(
-      Effect.flatMap((instances) =>
-        Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
-      ),
-    );
+    const instances = yield* registry.listInstances;
+    const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
+    const investigates = (instanceId: string) =>
+      instances.some(
+        (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
+      );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === requested.instanceId);
     const selectedDisabled = selected?.enabled === false;
+    const cannotInvestigate =
+      operation === "generateReviewGuide" &&
+      (textGenerator !== undefined ||
+        (selected !== undefined && !investigates(selected.instanceId)));
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
-      textGeneratorCannotRun ||
+      cannotInvestigate ||
       selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
@@ -159,7 +158,7 @@ export const makeTargetResolver = Effect.gen(function* () {
       const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
-          (instanceId, driver, model) => {
+          (instanceId, _driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
               (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
@@ -167,7 +166,7 @@ export const makeTargetResolver = Effect.gen(function* () {
               isReadyForTextGeneration(provider, settings, now, model, projectId) &&
               provider.models.find((candidate) => candidate.slug === model)
                 ?.supportsTextGeneration !== false &&
-              (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver))
+              (operation !== "generateReviewGuide" || investigates(instanceId))
             );
           },
           { defaultModelSelection: settings.defaultModelSelection },
@@ -175,7 +174,7 @@ export const makeTargetResolver = Effect.gen(function* () {
       // Another instance first; the rejected instance's other models only when none qualifies.
       selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
     }
-    if (textGeneratorCannotRun && selection.instanceId === requested.instanceId) {
+    if (cannotInvestigate && selection.instanceId === requested.instanceId) {
       return yield* new TextGenerationError({
         operation,
         detail:
