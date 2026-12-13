@@ -4276,6 +4276,15 @@
     {
       "criterion": "SYNC-FIX-50728",
       "controls": ["sync-fix-50728"]
+    },
+    {
+      "criterion": "SYNC-FIX-51568",
+      "controls": [
+        "sync-fix-51568",
+        "sync-fix-51568-spawn",
+        "sync-fix-51568-exit",
+        "sync-fix-51568-watchdog"
+      ]
     }
   ]
 }

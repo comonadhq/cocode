@@ -97,6 +97,7 @@ interface ActiveConnector {
   readonly configKey: string;
   readonly config: RelayManagedEndpointRuntimeConfig;
   readonly startedAtMillis: number;
+  readonly automaticHttp2: boolean;
   readonly registered: Deferred.Deferred<void>;
   readonly metricsAddress: Deferred.Deferred<string>;
   readonly protocol: Ref.Ref<string | null>;
@@ -275,10 +276,13 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => Option.none()),
       );
   const now = yield* Clock.currentTimeMillis;
-  const http2Ref = yield* Ref.make(
+  const hasLiveFallback =
     Option.isSome(previousFallback) &&
-      now >= previousFallback.value.fellBackAt &&
-      now - previousFallback.value.fellBackAt < HTTP2_FALLBACK_TTL_MS,
+    now >= previousFallback.value.fellBackAt &&
+    now - previousFallback.value.fellBackAt < HTTP2_FALLBACK_TTL_MS;
+  const http2Ref = yield* Ref.make(hasLiveFallback);
+  const savedHintRef = yield* Ref.make<"none" | "saved" | "suspect">(
+    hasLiveFallback ? "saved" : "none",
   );
   const quicStallsRef = yield* Ref.make<ReadonlyArray<number>>([]);
   let reconcileConfig: CloudManagedEndpointRuntime["Service"]["applyConfig"];
@@ -359,10 +363,17 @@ export const make = Effect.gen(function* () {
       ) {
         return;
       }
+      const registered = yield* Deferred.isDone(connector.registered);
+      if (connector.automaticHttp2 && !registered) {
+        yield* rollBackHttp2("exited before registering");
+        yield* Ref.update(savedHintRef, (hint) => (hint === "saved" ? "suspect" : hint));
+      } else if (!registered) {
+        yield* keepSuspectHint;
+      }
       const uptimeMillis = (yield* Clock.currentTimeMillis) - connector.startedAtMillis;
       // Back off outside the semaphore so config changes remain responsive; recheck config afterwards.
       const restartDelayMillis = yield* Ref.modify(restartDelayRef, (current) => {
-        if (uptimeMillis >= RELAY_RESTART_STABLE_UPTIME_MS) {
+        if (registered && uptimeMillis >= RELAY_RESTART_STABLE_UPTIME_MS) {
           return [0, 0];
         }
         return [
@@ -542,6 +553,17 @@ export const make = Effect.gen(function* () {
     function* (connector: ActiveConnector) {
       yield* Effect.sleep(CONNECTOR_REGISTRATION_TIMEOUT);
       if (yield* Deferred.isDone(connector.registered)) return true;
+      if (connector.automaticHttp2) {
+        yield* Effect.logWarning("Relay client has not registered over HTTP/2 and will restart", {
+          pid: Number(connector.child.pid),
+          tunnelId: connector.config.tunnelId,
+          tunnelName: connector.config.tunnelName,
+        });
+        yield* connector.child
+          .kill({ forceKillAfter: RELAY_CLIENT_FORCE_KILL_AFTER })
+          .pipe(Effect.ignore);
+        return true;
+      }
       yield* Effect.logWarning(
         "Relay client has not registered a tunnel connection; requesting recovery",
         {
@@ -603,19 +625,48 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const rememberHttp2Fallback = Effect.fnUntraced(function* () {
-    yield* Ref.set(http2Ref, true);
+  const keepSuspectHint = Ref.update(savedHintRef, (hint) => (hint === "suspect" ? "saved" : hint));
+
+  const forgetStaleHttp2Fallback = Effect.fn(
+    "CloudManagedEndpointRuntime.forgetStaleHttp2Fallback",
+  )(function* () {
+    if ((yield* Ref.get(savedHintRef)) !== "suspect") return;
+    yield* Ref.set(savedHintRef, "none");
     yield* secrets
-      .set(
-        HTTP2_FALLBACK_STATE,
-        new TextEncoder().encode(
-          encodeHttp2Fallback({ fellBackAt: yield* Clock.currentTimeMillis }),
-        ),
-      )
+      .remove(HTTP2_FALLBACK_STATE)
       .pipe(
-        Effect.catch(() => Effect.logWarning("Could not persist the relay client HTTP/2 fallback")),
+        Effect.catch(() => Effect.logWarning("Could not remove the relay client HTTP/2 fallback")),
       );
   });
+
+  const rollBackHttp2 = Effect.fn("CloudManagedEndpointRuntime.rollBackHttp2")(function* (
+    reason: string,
+  ) {
+    yield* Ref.set(http2Ref, false);
+    yield* Ref.set(quicStallsRef, []);
+    yield* Effect.logWarning("Relay client did not connect over HTTP/2 and will return to auto", {
+      reason,
+    });
+  });
+
+  const rememberHttp2Fallback = Effect.fn("CloudManagedEndpointRuntime.rememberHttp2Fallback")(
+    function* () {
+      yield* Ref.set(http2Ref, true);
+      if ((yield* Ref.getAndSet(savedHintRef, "saved")) !== "none") return;
+      yield* secrets
+        .set(
+          HTTP2_FALLBACK_STATE,
+          new TextEncoder().encode(
+            encodeHttp2Fallback({ fellBackAt: yield* Clock.currentTimeMillis }),
+          ),
+        )
+        .pipe(
+          Effect.catch(() =>
+            Effect.logWarning("Could not persist the relay client HTTP/2 fallback"),
+          ),
+        );
+    },
+  );
 
   const switchToHttp2 = Effect.fnUntraced(function* (connector: ActiveConnector) {
     const active = yield* Ref.get(activeRef);
@@ -624,7 +675,7 @@ export const make = Effect.gen(function* () {
       yield* Ref.get(desiredConfigRef),
     );
     if ((yield* Ref.get(http2Ref)) || active !== connector || !desiredConfig) return;
-    yield* rememberHttp2Fallback();
+    yield* Ref.set(http2Ref, true);
     yield* Effect.logWarning("Relay client keeps losing QUIC connections; switching to HTTP/2", {
       pid: Number(connector.child.pid),
       tunnelId: connector.config.tunnelId,
@@ -677,13 +728,18 @@ export const make = Effect.gen(function* () {
             const protocol = RELAY_CLIENT_PROTOCOL.exec(line)?.[1] ?? null;
             return Deferred.succeed(connector.registered, undefined).pipe(
               Effect.andThen(Ref.set(connector.protocol, protocol)),
-              // cloudflared started with `auto` fell back on its own; later starts skip QUIC too.
               Effect.andThen(
-                protocol === "http2" && !transportChosenByUser
-                  ? Ref.get(http2Ref).pipe(
-                      Effect.flatMap((http2) => (http2 ? Effect.void : rememberHttp2Fallback())),
-                    )
-                  : Effect.void,
+                Ref.get(activeRef).pipe(
+                  Effect.flatMap((active) =>
+                    transportChosenByUser || active !== connector
+                      ? Effect.void
+                      : protocol === "http2"
+                        ? rememberHttp2Fallback()
+                        : protocol === "quic"
+                          ? forgetStaleHttp2Fallback()
+                          : Effect.void,
+                  ),
+                ),
               ),
               Effect.andThen(
                 Effect.logInfo("Relay client tunnel connection registered", attributes),
@@ -862,6 +918,7 @@ export const make = Effect.gen(function* () {
               tunnelName: config.tunnelName,
             }).pipe(
               Effect.andThen(Scope.close(connectorScope, Exit.void).pipe(Effect.ignore)),
+              Effect.andThen(http2 ? rollBackHttp2("failed to start") : Effect.void),
               Effect.as({
                 status: "failed",
                 providerKind: "cloudflare_tunnel",
@@ -883,6 +940,7 @@ export const make = Effect.gen(function* () {
           configKey: nextConfigKey,
           config,
           startedAtMillis: yield* Clock.currentTimeMillis,
+          automaticHttp2: http2,
           registered: yield* Deferred.make<void>(),
           metricsAddress: yield* Deferred.make<string>(),
           protocol: yield* Ref.make<string | null>(null),

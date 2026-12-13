@@ -1535,3 +1535,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53817] Retry a backed-off relay after a fresh online check.
 
 [criterion:SYNC-FIX-50728] Hide stale checks when the managed tunnel changes.
+
+[criterion:SYNC-FIX-51568] Save automatic HTTP/2 fallback after registration and recover failed starts.

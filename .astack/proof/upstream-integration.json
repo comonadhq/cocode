@@ -7774,6 +7774,10 @@
     {
       "path": "apps/server/src/cloud/http.test.ts",
       "obligation": "SYNC-FIX-50728"
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
+      "obligation": "SYNC-FIX-51568"
     }
   ],
   "domain": {
@@ -8587,7 +8591,8 @@
         "SYNC-FIX-51628",
         "SYNC-FIX-51252",
         "SYNC-FIX-53817",
-        "SYNC-FIX-50728"
+        "SYNC-FIX-50728",
+        "SYNC-FIX-51568"
       ]
     }
   },

@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -363,6 +364,9 @@ describe("CloudManagedEndpointRuntime", () => {
   const quicDatagramWarning =
     '2026-10-16T20:29:41Z ERR Connection terminated error="datagram manager error: timeout: no recent network activity" connIndex=1\n';
 
+  const http2Registered =
+    "2026-10-16T20:30:00Z INF Registered tunnel connection connIndex=0 protocol=http2\n";
+
   const makeTransportSpawner = Effect.fnUntraced(function* (
     options: {
       transport?: string;
@@ -498,7 +502,7 @@ describe("CloudManagedEndpointRuntime", () => {
   });
 
   it.effect(
-    "retains automatic HTTP/2 fallback across restarts until expiry and respects overrides",
+    "[control:sync-fix-51568] retains automatic HTTP/2 fallback across restarts until expiry and respects overrides",
     () =>
       Effect.gen(function* () {
         const context = yield* Layer.build(
@@ -529,8 +533,17 @@ describe("CloudManagedEndpointRuntime", () => {
           expect(fixture.spawned[0]!.args).not.toContain("--protocol");
           yield* fixture.emit(0, quicDialWarning.repeat(30));
           expect(yield* Queue.take(fixture.started)).toBe(1);
-          yield* fixture.observe(runtime, 1);
-          expect(fixture.spawned[1]!.args.slice(-3)).toEqual(["--protocol", "http2", "run"]);
+          expect(requirePresent(fixture.spawned[1]).args.slice(-3)).toEqual([
+            "--protocol",
+            "http2",
+            "run",
+          ]);
+          const hint = context
+            .pipe(Context.get(ServerSecretStore.ServerSecretStore))
+            .get("cloud-endpoint-http2-fallback");
+          expect(Option.isNone(yield* hint)).toBe(true);
+          yield* fixture.observe(runtime, 1, http2Registered);
+          expect(Option.isSome(yield* hint)).toBe(true);
         }).pipe(Effect.scoped);
 
         yield* TestClock.adjust(Duration.hours(1));
@@ -540,6 +553,7 @@ describe("CloudManagedEndpointRuntime", () => {
             const restarted = yield* start(next.spawner, next.env);
             yield* restarted.applyConfig(tunnelConfig);
             if (transport === undefined) {
+              yield* next.observe(restarted, 0, http2Registered);
               expect(next.spawned[0]!.args.slice(-3)).toEqual(["--protocol", "http2", "run"]);
             } else {
               expect(next.spawned[0]!.args).not.toContain("--protocol");
@@ -562,6 +576,52 @@ describe("CloudManagedEndpointRuntime", () => {
           expect(next.spawned[1]!.args.slice(-3)).toEqual(["--protocol", "http2", "run"]);
         }).pipe(Effect.scoped);
       }),
+  );
+
+  it.effect.each([
+    { name: "fails to start", control: "[control:sync-fix-51568-spawn]", failure: "spawn" },
+    { name: "exits unregistered", control: "[control:sync-fix-51568-exit]", failure: "exit" },
+    {
+      name: "stays unregistered",
+      control: "[control:sync-fix-51568-watchdog]",
+      failure: "watchdog",
+    },
+  ])("$control returns to automatic transport when the HTTP/2 connector $name", ({ failure }) =>
+    Effect.gen(function* () {
+      const fixture = yield* makeTransportSpawner(failure === "spawn" ? { failSpawn: 1 } : {});
+      const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
+      yield* runtime.applyConfig(tunnelConfig);
+      expect(yield* Queue.take(fixture.started)).toBe(0);
+      yield* fixture.emit(0, quicDialWarning.repeat(30));
+      if (failure === "spawn") {
+        expect(Option.getOrNull(yield* Stream.runHead(runtime.recoveryRequests))).toEqual(
+          tunnelConfig,
+        );
+        yield* runtime.applyConfig(tunnelConfig);
+      } else {
+        expect(yield* Queue.take(fixture.started)).toBe(1);
+        if (failure === "exit") {
+          yield* Deferred.succeed(
+            requirePresent(fixture.exits[1]),
+            ChildProcessSpawner.ExitCode(1),
+          );
+        } else {
+          yield* TestClock.adjust(Duration.minutes(3));
+          expect(fixture.spawned).toHaveLength(3);
+        }
+      }
+      expect(requirePresent(fixture.spawned[1]).args.slice(-3)).toEqual([
+        "--protocol",
+        "http2",
+        "run",
+      ]);
+      expect(yield* Queue.take(fixture.started)).toBe(2);
+      expect(requirePresent(fixture.spawned[2]).args).not.toContain("--protocol");
+      yield* fixture.observe(runtime, 2, quicDialWarning.repeat(29));
+      expect(fixture.spawned).toHaveLength(3);
+      yield* fixture.emit(2, quicDialWarning);
+      expect(yield* Queue.take(fixture.started)).toBe(3);
+    }),
   );
 
   it.effect("keeps redacted connector logs bounded even when rotation fails", () =>
