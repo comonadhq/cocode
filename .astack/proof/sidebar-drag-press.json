@@ -30,6 +30,18 @@
     {
       "path": "apps/web/test/sidebarClock.ts",
       "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRequests.test.ts",
+      "obligation": "LARGE-APPROVAL-TEXT"
+    },
+    {
+      "path": ".astack/upstream-integration-contract.md",
+      "obligation": "LARGE-APPROVAL-TEXT"
+    },
+    {
+      "path": ".astack/upstream-integration-controls.json",
+      "obligation": "LARGE-APPROVAL-TEXT"
     }
   ],
   "domain": {
@@ -58,13 +70,13 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-integration-controls.json",
-      "criteria": ["SYNC-DROP"]
+      "criteria": ["SYNC-DROP", "LARGE-APPROVAL-TEXT"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The test fixture changes only the clock and the press check. Each drag still sends a single pen gesture to Projects."
+      "contract": "Each drag still sends a single pen gesture to Projects. Each large approval input keeps its scan limits and expected counts in a separate test."
     },
     "objects": [
       {
@@ -223,6 +235,7 @@
   "limits": [
     "The model assumes a permitted target and no new layout between the clock advance and press.",
     "The model combines a successful press and the drag to the dialog. Chromium checks the intermediate events.",
-    "The artifact relation covers the test edit. The browser reads the layout, advances the clock, dispatches the gesture and checks the dialog before the move."
+    "The browser reads the layout, advances the clock, dispatches the gesture and checks the dialog before the move.",
+    "The model covers only the sidebar. Vitest checks the eight approval scans independently. The tests make no guarantee about runner speed."
   ]
 }
