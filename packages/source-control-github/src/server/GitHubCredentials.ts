@@ -325,10 +325,7 @@ export const make = Effect.gen(function* () {
       Exit.isSuccess(exit)
         ? TOKEN_TTL
         : Exit.findErrorOption(exit).pipe(
-              Option.exists(
-                (error) =>
-                  error._tag === "GitHubCliFailedError" || error._tag === "GitHubCliTimeoutError",
-              ),
+              Option.exists((error) => error._tag === "GitHubCliFailedError"),
             )
           ? Duration.zero
           : MISSING_TTL,
