@@ -737,7 +737,8 @@
     "packages/client-runtime/src/connection/diagnosis.test.ts",
     "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
     "apps/server/src/auth/SessionStore.test.ts",
-    "scripts/metrics/web/client-metrics.test.ts"
+    "scripts/metrics/web/client-metrics.test.ts",
+    "apps/web/src/components/PermissionUpdateNotice.test.ts"
   ],
   "links": [
     {
@@ -5632,6 +5633,10 @@
     {
       "criterion": "SYNC-FIX-50489-SCROLL",
       "controls": ["sync-fix-50489-scroll"]
+    },
+    {
+      "criterion": "SYNC-FIX-51693",
+      "controls": ["sync-fix-51693"]
     }
   ]
 }
