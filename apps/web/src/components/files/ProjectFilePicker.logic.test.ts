@@ -29,4 +29,17 @@ describe("getProjectFilePickerMatches", () => {
       pathMatchIndices: [4, 6, 8, 9],
     });
   });
+  it("[control:sync-fix-50559] highlights the source characters of accented and unaccented file names", () => {
+    const query = (name: string, text: string) =>
+      getProjectFilePickerMatches([{ kind: "file", path: `src/${name}` }], text)[0];
+    assert.deepEqual(query("Cafe\u0301.md", "cafe"), {
+      name: "Cafe\u0301.md",
+      path: "src/Cafe\u0301.md",
+      nameMatchIndices: [0, 1, 2, 3, 4],
+      pathMatchIndices: [2, 5, 6, 7, 8],
+    });
+    assert.deepEqual(query("Résumé", "resume")?.nameMatchIndices, [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(query("Resume", "RÉSUMÉ")?.nameMatchIndices, [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(query("กา", "กิ")?.nameMatchIndices, []);
+  });
 });

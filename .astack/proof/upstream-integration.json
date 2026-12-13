@@ -8510,6 +8510,14 @@
     {
       "path": "apps/mobile/src/features/threads/floating-working-status.ts",
       "obligation": "SYNC-FIX-49824"
+    },
+    {
+      "path": "apps/web/src/components/files/ProjectFilePicker.logic.test.ts",
+      "obligation": "SYNC-FIX-50559"
+    },
+    {
+      "path": "apps/web/src/components/files/ProjectFilePicker.logic.ts",
+      "obligation": "SYNC-FIX-50559"
     }
   ],
   "domain": {
@@ -9420,7 +9428,8 @@
         "SYNC-FIX-53774",
         "SYNC-FIX-52182",
         "SYNC-FIX-49824",
-        "SYNC-FIX-50146"
+        "SYNC-FIX-50146",
+        "SYNC-FIX-50559"
       ]
     }
   },

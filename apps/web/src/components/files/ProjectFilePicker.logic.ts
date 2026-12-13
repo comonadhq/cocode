@@ -10,6 +10,12 @@ export interface ProjectFilePickerMatch {
   readonly pathMatchIndices: ReadonlyArray<number>;
 }
 
+const COMBINING_ACCENTS = /[\u0300-\u036f]|[\u1ab0-\u1aff]|[\u1dc0-\u1dff]|[\ufe20-\ufe2f]/gu;
+
+function foldCharacter(char: string) {
+  return char.normalize("NFD").replace(COMBINING_ACCENTS, "");
+}
+
 function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -34,18 +40,24 @@ function findMatchIndices(value: string, queryChars: ReadonlyArray<string>): num
   const indices: number[] = [];
   let queryIndex = 0;
   let offset = 0;
+  let highlighting = false;
 
   for (const char of normalizedValue) {
-    if (char === queryChars[queryIndex]) {
-      const [start, end] = sourceSpans[offset] ?? [offset, offset + char.length];
-      for (let i = Math.max(start, (indices.at(-1) ?? -1) + 1); i < end; i += 1) indices.push(i);
-      queryIndex += 1;
-      if (queryIndex === queryChars.length) return indices;
-    }
+    const folded = foldCharacter(char);
+    const [start, end] = sourceSpans[offset] ?? [offset, offset + char.length];
     offset += char.length;
+
+    if (folded.length > 0 && queryIndex === queryChars.length) break;
+    if (folded.length === 0 ? highlighting : folded === queryChars[queryIndex]) {
+      for (let i = Math.max(start, (indices.at(-1) ?? -1) + 1); i < end; i += 1) indices.push(i);
+      if (folded.length > 0) queryIndex += 1;
+      highlighting = true;
+    } else if (folded.length > 0) {
+      highlighting = false;
+    }
   }
 
-  return null;
+  return queryIndex === queryChars.length ? indices : null;
 }
 
 export function groupMatchRanges(
@@ -75,7 +87,9 @@ export function getProjectFilePickerMatches(
     normalizeSearchQuery(rawQuery, {
       trimLeadingPattern: /^[@./]+/,
     }).replaceAll(/\s/g, ""),
-  );
+  )
+    .map(foldCharacter)
+    .filter((char) => char.length > 0);
   const matches: ProjectFilePickerMatch[] = [];
 
   for (const entry of entries) {
