@@ -8226,6 +8226,10 @@
     {
       "path": "apps/web/src/lib/moveDraftToProject.ts",
       "obligation": "SYNC-FIX-51717"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
+      "obligation": "SYNC-FIX-52363"
     }
   ],
   "domain": {
@@ -9106,7 +9110,8 @@
         "SYNC-FIX-50776",
         "SYNC-FIX-51434",
         "SYNC-FIX-51717",
-        "SYNC-FIX-52297"
+        "SYNC-FIX-52297",
+        "SYNC-FIX-52363"
       ]
     }
   },

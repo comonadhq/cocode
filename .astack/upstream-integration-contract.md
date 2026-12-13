@@ -1669,3 +1669,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51717] Keep multiple model selections on a draft move between environments.
 
 [criterion:SYNC-FIX-52297] Advance through the sidebar when settling from the thread menu.
+
+[criterion:SYNC-FIX-52363] Retain a stashed thread mention until the destination can read it.

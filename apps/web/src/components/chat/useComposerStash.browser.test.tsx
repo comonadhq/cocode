@@ -1,4 +1,5 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
+import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -25,7 +26,7 @@ type StashInput = Parameters<typeof useComposerStash>[0];
 function Harness({ input }: { input: StashInput }) {
   const { importContextRecords } = useComposerContextImport({
     environmentId: input.environmentId,
-    linkedEnvironments: new Map(),
+    linkedEnvironments: input.linkedEnvironments,
     activeThread: undefined,
     activeThreadId: input.routeThreadRef.threadId,
     composerDraftTarget: input.composerDraftTarget,
@@ -51,6 +52,7 @@ function stashInput(target: DraftId, promptRef: { current: string }): StashInput
   const environmentId = EnvironmentId.make("stash-env");
   return {
     environmentId,
+    linkedEnvironments: new Map(),
     composerDraftTarget: target,
     promptRef,
     readAttachmentDraft: () => ({ images: [], files: [] }),
@@ -167,6 +169,47 @@ it("[control:stash-machine-owner] retains the machine stash through a blocked an
   await expect
     .poll(() => drafts.getComposerDraft(destination)?.environmentContexts)
     .toEqual([machine]);
+  expect(usePromptStashStore.getState().entries).toEqual([]);
+});
+
+it("[control:sync-fix-52363] keeps a thread mention stashed until the destination links its environment", async () => {
+  const target = DraftId.make("stash-foreign-thread");
+  const drafts = useComposerDraftStore.getState();
+  using _draft = {
+    [Symbol.dispose]: () => drafts.clearComposerContent(target),
+  };
+  using _stash = cleanStash();
+  const foreign = threadContextRecord(
+    { environmentId: EnvironmentId.make("other"), threadId: ThreadId.make("foreign") },
+    "Other thread",
+  );
+  drafts.setPrompt(target, "Compare ");
+  drafts.addThreadContexts(target, [foreign]);
+  const original = (drafts.getComposerDraft(target)?.prompt ?? "") + "with this thread";
+  drafts.setPrompt(target, original);
+  const promptRef = { current: original };
+  await using screen = await render(
+    <Harness input={{ ...stashInput(target, promptRef), composerThreadContexts: [foreign] }} />,
+  );
+  await pressStashShortcut();
+  const stashed = usePromptStashStore.getState().entries;
+  expect(stashed[0]?.records).toEqual([foreign]);
+  await screen.getByRole("button", { name: "Restore stashed prompt" }).click();
+  expect(usePromptStashStore.getState().entries).toEqual(stashed);
+  expect(promptRef.current).toBe("");
+  await screen.rerender(
+    <Harness
+      input={{
+        ...stashInput(target, promptRef),
+        linkedEnvironments: new Map([[foreign.environmentId, "Other"]]),
+      }}
+    />,
+  );
+  await screen.getByRole("button", { name: "Restore stashed prompt" }).click();
+  await vi.waitFor(() =>
+    expect(drafts.getComposerDraft(target)?.threadContexts).toEqual([foreign]),
+  );
+  expect(promptRef.current).toBe(original);
   expect(usePromptStashStore.getState().entries).toEqual([]);
 });
 

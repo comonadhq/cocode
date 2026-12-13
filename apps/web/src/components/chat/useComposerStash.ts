@@ -38,6 +38,7 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
 import {
+  asKnownContextRecord,
   isResponseContextRecord,
   previewAnnotationContextRecord,
   reviewCommentContextRecord,
@@ -77,6 +78,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
  */
 export function useComposerStash(input: {
   readonly environmentId: EnvironmentId;
+  readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly readAttachmentDraft: () => Pick<ComposerThreadDraftState, "images" | "files">;
@@ -114,6 +116,7 @@ export function useComposerStash(input: {
 }) {
   const {
     environmentId,
+    linkedEnvironments,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft,
@@ -187,7 +190,24 @@ export function useComposerStash(input: {
     setStashPulseKey((key) => key + 1);
   };
 
-  const refuseMachineStashInAnswer = useStableCallback((entry: PromptStashEntry) => {
+  const refuseStashRestore = useStableCallback((entry: PromptStashEntry) => {
+    if (
+      entry.records?.some((candidate) => {
+        const record = asKnownContextRecord(candidate);
+        return (
+          record?.kind === "thread" &&
+          record.environmentId !== environmentId &&
+          !linkedEnvironments.has(record.environmentId)
+        );
+      })
+    ) {
+      toastManager.add({
+        type: "error",
+        title: "Stashed thread mentions belong to another environment",
+        description: "Restore this prompt in an environment that can read those threads.",
+      });
+      return true;
+    }
     if (
       pendingUserInputs.length === 0 ||
       !entry.records?.some((record) => record.kind === "environment")
@@ -212,7 +232,7 @@ export function useComposerStash(input: {
       });
       return;
     }
-    if (refuseMachineStashInAnswer(menuEntry)) return;
+    if (refuseStashRestore(menuEntry)) return;
     closeStashMenu();
 
     // An expired upload restores as a needs-reattach row instead of a reference
@@ -236,7 +256,7 @@ export function useComposerStash(input: {
     if (
       isRevertingCheckpoint() ||
       !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget)) ||
-      refuseMachineStashInAnswer(menuEntry)
+      refuseStashRestore(menuEntry)
     ) {
       return;
     }
