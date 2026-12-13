@@ -495,3 +495,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-REFILL-LIMIT] Allow file replacements in a full draft.
 
 [criterion:SYNC-QUEUE-HOST] Keep uploads from the same host when editing a queued message.
+
+[criterion:SYNC-FIX-50276] Keep handoff test hooks inside the temporary repositories.

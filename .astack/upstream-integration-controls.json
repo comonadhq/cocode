@@ -1767,6 +1767,10 @@
     {
       "criterion": "SYNC-QUEUE-HOST",
       "controls": ["sync-queue-host"]
+    },
+    {
+      "criterion": "SYNC-FIX-50276",
+      "controls": ["sync-fix-50276"]
     }
   ]
 }

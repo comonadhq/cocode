@@ -5587,7 +5587,8 @@
         "SYNC-DRAFT-HYDRATION",
         "SYNC-REFILL-DUPLICATES",
         "SYNC-REFILL-LIMIT",
-        "SYNC-QUEUE-HOST"
+        "SYNC-QUEUE-HOST",
+        "SYNC-FIX-50276"
       ]
     }
   },

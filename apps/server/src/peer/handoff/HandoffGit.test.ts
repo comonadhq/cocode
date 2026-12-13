@@ -1433,61 +1433,70 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
-  it.effect("runs no repository hooks, and its undo keeps a branch someone moved since", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const handoff = yield* HandoffGit.HandoffGit;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { laptop, box, outDir } = yield* repos;
-        yield* workOnLaptop(laptop);
-        const ran = path.join(path.dirname(box), "hook-ran");
-        const installHook = (repo: string, name: string) =>
-          Effect.gen(function* () {
-            const hooks = yield* sh(repo, [
-              "rev-parse",
-              "--path-format=absolute",
-              "--git-path",
-              "hooks",
-            ]);
-            const hook = path.join(hooks, name);
-            yield* fileSystem.makeDirectory(hooks, { recursive: true });
-            yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
-            yield* fileSystem.chmod(hook, 0o755);
+  it.effect(
+    "[control:sync-fix-50276] runs no repository hooks, and its undo keeps a branch someone moved since",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handoff = yield* HandoffGit.HandoffGit;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { laptop, box, outDir } = yield* repos;
+          yield* workOnLaptop(laptop);
+          const sharedHooks = path.join(path.dirname(box), "shared-hooks");
+          yield* fileSystem.makeDirectory(sharedHooks);
+          for (const repo of [laptop, box]) {
+            yield* sh(repo, ["config", "core.hooksPath", sharedHooks]);
+          }
+          const ran = path.join(path.dirname(box), "hook-ran");
+          const installHook = (repo: string, name: string) =>
+            Effect.gen(function* () {
+              const gitDir = yield* sh(repo, [
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+              ]);
+              const hooks = path.join(gitDir, "hooks");
+              yield* sh(repo, ["config", "core.hooksPath", hooks]);
+              const hook = path.join(hooks, name);
+              yield* fileSystem.makeDirectory(hooks, { recursive: true });
+              yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
+              yield* fileSystem.chmod(hook, 0o755);
+            });
+          yield* installHook(laptop, "reference-transaction");
+          yield* installHook(laptop, "post-index-change");
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h7", outDir });
+          assert.isFalse(yield* fileSystem.exists(ran));
+          // Checkout and ref hooks must not run with this machine's rights on content another one sent.
+          yield* installHook(box, "post-checkout");
+          yield* installHook(box, "reference-transaction");
+
+          const applied = yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: path.join(path.dirname(box), "box-worktree"),
+            handoffId: "h7",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
           });
-        yield* installHook(laptop, "reference-transaction");
-        yield* installHook(laptop, "post-index-change");
-        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h7", outDir });
-        assert.isFalse(yield* fileSystem.exists(ran));
-        // Checkout and ref hooks must not run with this machine's rights on content another one sent.
-        yield* installHook(box, "post-checkout");
-        yield* installHook(box, "reference-transaction");
+          assert.isFalse(yield* fileSystem.exists(ran));
 
-        const applied = yield* handoff.apply({
-          repoRoot: box,
-          worktreePath: path.join(path.dirname(box), "box-worktree"),
-          handoffId: "h7",
-          bundlePath: packed.bundlePath,
-          branch: packed.branch,
-          tip: packed.tip,
-          snapshot: packed.snapshot,
-        });
-        assert.isFalse(yield* fileSystem.exists(ran));
-
-        // Someone moves the branch the apply created; taking the apply back leaves it theirs.
-        const moved = yield* sh(box, ["rev-parse", "main"]);
-        yield* sh(box, [
-          "-c",
-          "core.hooksPath=/dev/null",
-          "update-ref",
-          "refs/heads/fix/login",
-          moved,
-        ]);
-        yield* applied.undo;
-        assert.isFalse(yield* fileSystem.exists(ran));
-        assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), moved);
-      }),
-    ),
+          // Someone moves the branch the apply created; taking the apply back leaves it theirs.
+          const moved = yield* sh(box, ["rev-parse", "main"]);
+          yield* sh(box, [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "update-ref",
+            "refs/heads/fix/login",
+            moved,
+          ]);
+          yield* applied.undo;
+          assert.isFalse(yield* fileSystem.exists(ran));
+          assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), moved);
+          assert.deepEqual(yield* fileSystem.readDirectory(sharedHooks), []);
+        }),
+      ),
   );
 
   it.effect("carries commits only another remote has, and takes the whole apply back", () =>
