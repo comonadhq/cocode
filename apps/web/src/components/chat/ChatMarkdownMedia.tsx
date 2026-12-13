@@ -1,3 +1,4 @@
+import { DRIVE_COLON } from "../../markdown-clipboard";
 import { MISSING_FILE_ACCESS_MESSAGE } from "@cocode/client-runtime/state/assets";
 import { mediaFileReference, mediaUrlReference } from "@cocode/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@cocode/contracts";
@@ -40,7 +41,8 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
     .replaceAll("\\", "\\\\")
     .replaceAll("[", "\\[")
     .replaceAll("]", "\\]")
-    .replace(CHARACTER_REFERENCE, "\\&");
+    .replace(CHARACTER_REFERENCE, "\\&")
+    .replace(DRIVE_COLON, "$1$2\\:");
   const titleSuffix =
     title === undefined
       ? ""

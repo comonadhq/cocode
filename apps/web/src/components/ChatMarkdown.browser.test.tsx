@@ -683,6 +683,17 @@ describe("ChatMarkdown copy", () => {
     expect(pasted.container.querySelector("p")?.textContent).toBe(paragraph.textContent);
   });
 
+  it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
+    setup();
+    await using screen = await renderText(
+      String.raw`See ![C:\Users\alice\shot_1.png](missing.png) now.`,
+    );
+    const paragraph = requirePresent(screen.container.querySelector("p"));
+    const copied = serializeRenderedMarkdownFragment(paragraph);
+    await using pasted = await renderText(copied);
+    expect(pasted.container.querySelector("p")?.textContent).toBe(paragraph.textContent);
+    expect(copied).toContain(String.raw`C\:`);
+  });
   it("[control:sync-fix-52755] round-trips footnote references and rich definitions", async () => {
     setup();
     const source = [

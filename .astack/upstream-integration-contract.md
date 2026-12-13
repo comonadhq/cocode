@@ -565,3 +565,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53285] Keep a file chip after an exclamation mark as a link.
 
 [criterion:SYNC-FIX-52502] Preserve literal character references in copied image descriptions.
+
+[criterion:SYNC-FIX-53230] Preserve Windows paths in copied image descriptions.
