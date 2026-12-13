@@ -54,6 +54,7 @@ const layerAuth = McpClients.layer.pipe(
   Layer.provide(layerConfig),
 );
 interface RouteServices {
+  readonly settings: ServerSettings.ServerSettingsService["Service"];
   readonly auth: EnvironmentAuth.EnvironmentAuth["Service"];
   readonly clients: McpClients.McpClients["Service"];
 }
@@ -67,7 +68,8 @@ const makeLayerRoutes = (
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
         const clients = yield* McpClients.McpClients;
-        capture({ auth, clients });
+        const settings = yield* ServerSettings.ServerSettingsService;
+        capture({ auth, clients, settings });
       }),
     ),
     HttpApiBuilder.layer(AuthTestApi).pipe(
@@ -75,7 +77,6 @@ const makeLayerRoutes = (
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({
               ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
@@ -87,6 +88,7 @@ const makeLayerRoutes = (
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
   ).pipe(
+    Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
     Layer.provideMerge(layerAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
@@ -122,6 +124,7 @@ const withRoutes = <A, E>(
     handler: Handler,
     auth: EnvironmentAuth.EnvironmentAuth["Service"],
     clients: McpClients.McpClients["Service"],
+    settings: ServerSettings.ServerSettingsService["Service"],
   ) => Effect.Effect<A, E>,
   managedOrigin: string | null = null,
 ) =>
@@ -140,7 +143,7 @@ const withRoutes = <A, E>(
           yield* handler(at("/.well-known/oauth-authorization-server"));
           return yield* Option.match(routeServices, {
             onNone: () => Effect.die("The routes started without their auth services."),
-            onSome: (services) => use(handler, services.auth, services.clients),
+            onSome: (services) => use(handler, services.auth, services.clients, services.settings),
           });
         }),
       (web) => Effect.promise(() => web.dispose()),
@@ -338,35 +341,41 @@ it.live(
     ),
 );
 
-it.live("the approval details give a peer link its 30-day lifetime", () =>
-  withRoutes((handler) =>
-    Effect.gen(function* () {
-      const clientId = yield* handler(
-        at("/oauth/mcp/register", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: encodeJson({
-            client_name: "Studio Mac",
-            redirect_uris: [REDIRECT],
-            software_id: MCP_PEER_LINK_SOFTWARE_ID,
+it.live(
+  "[control:sync-fix-53062-links] shows a peer link lifetime only while links are enabled",
+  () =>
+    withRoutes((handler, _auth, _clients, settings) =>
+      Effect.gen(function* () {
+        const clientId = yield* handler(
+          at("/oauth/mcp/register", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({
+              client_name: "Studio Mac",
+              redirect_uris: [REDIRECT],
+              software_id: MCP_PEER_LINK_SOFTWARE_ID,
+            }),
           }),
-        }),
-      ).pipe(
-        Effect.flatMap(json<{ client_id: string }>),
-        Effect.map((body) => body.client_id),
-      );
-      const details = yield* handler(
-        postJson("/oauth/mcp/approval", authorizeParams(clientId)),
-      ).pipe(Effect.flatMap(json<Record<string, unknown>>));
-      expect(details).toEqual({
-        clientName: "Studio Mac",
-        clientId,
-        redirectHost: "localhost:51234",
-        environmentHost: "box.example.ts.net",
-        grantDays: 30,
-      });
-    }),
-  ),
+        ).pipe(
+          Effect.flatMap(json<{ client_id: string }>),
+          Effect.map((body) => body.client_id),
+        );
+        const details = yield* handler(
+          postJson("/oauth/mcp/approval", authorizeParams(clientId)),
+        ).pipe(Effect.flatMap(json<Record<string, unknown>>));
+        expect(details).toEqual({
+          clientName: "Studio Mac",
+          clientId,
+          redirectHost: "localhost:51234",
+          environmentHost: "box.example.ts.net",
+          grantDays: 30,
+        });
+        yield* settings.updateSettings({ linkedEnvironmentsEnabled: false });
+        expect((yield* settings.getSettings).linkedEnvironmentsEnabled).toBe(false);
+        const disabled = yield* handler(postJson("/oauth/mcp/approval", authorizeParams(clientId)));
+        expect(disabled.status).toBe(400);
+      }),
+    ),
 );
 
 it.live(

@@ -292,6 +292,8 @@ const make = Effect.gen(function* () {
   const cloudLink = yield* CloudLink.CloudLink;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const hostedAppUrl = yield* hostedAppUrlConfig;
+  const linksDisabled =
+    'Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set "linkedEnvironmentsEnabled": true in userdata/settings.json in its CoCode home (~/.cocode by default).';
   const linksEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -377,8 +379,7 @@ const make = Effect.gen(function* () {
       if (peerLink && !(yield* linksEnabled)) {
         return yield* new AuthMcpRegistrationError({
           error: "invalid_client_metadata",
-          error_description:
-            'Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set "linkedEnvironmentsEnabled": true in userdata/settings.json in its CoCode home (~/.cocode by default).',
+          error_description: linksDisabled,
         });
       }
       const clientId = yield* signClientId(name, redirectUris, peerLink);
@@ -403,6 +404,9 @@ const make = Effect.gen(function* () {
       return yield* new McpOAuthPageError({
         description: "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
+    }
+    if (client.peerLink && !(yield* linksEnabled)) {
+      return yield* new McpOAuthPageError({ description: linksDisabled });
     }
     const redirectUri = request.redirect_uri;
     if (
@@ -516,6 +520,9 @@ const make = Effect.gen(function* () {
   });
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
+    if (input.authorization.client.peerLink && !(yield* linksEnabled)) {
+      return yield* new McpOAuthPageError({ description: linksDisabled });
+    }
     const { decision } = input;
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
@@ -652,7 +659,8 @@ const make = Effect.gen(function* () {
         pending.redirectUri !== redirectUri ||
         pending.resource !== urls.resource ||
         !sameResource(urls, token.resource) ||
-        !(yield* pkceVerifies(verifier, pending.codeChallenge))
+        !(yield* pkceVerifies(verifier, pending.codeChallenge)) ||
+        (pending.peerLink && !(yield* linksEnabled))
       ) {
         return yield* failToken("invalid_grant", "The authorization code is invalid or expired.");
       }

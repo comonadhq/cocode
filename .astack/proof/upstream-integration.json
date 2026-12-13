@@ -10787,7 +10787,8 @@
         "SYNC-FIX-48446",
         "SYNC-FIX-53062-APPROVAL",
         "SYNC-FIX-53062-EMPTY",
-        "SYNC-FIX-53062-RESOURCE"
+        "SYNC-FIX-53062-RESOURCE",
+        "SYNC-FIX-53062-LINKS"
       ]
     }
   },

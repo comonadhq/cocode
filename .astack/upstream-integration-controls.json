@@ -5845,6 +5845,10 @@
         "int-mcp-session-scopes",
         "int-mcp-hosted-route"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-LINKS",
+      "controls": ["sync-fix-53062-links"]
     }
   ]
 }
