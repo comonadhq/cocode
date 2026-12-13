@@ -4940,8 +4940,16 @@ describe("AntigravityAdapterV2 command exits", () => {
 });
 
 describe("AntigravityAdapterV2 mid-turn restart recovery", () => {
-  const writePlannerStep = (databasePath: string, index: number) => {
-    const finalReply = Buffer.from([0xa2, 0x01, 4, 0x0a, 2, 0x6f, 0x6b]);
+  const writePlannerStep = (
+    databasePath: string,
+    index: number,
+    options?: { readonly withToolCall?: boolean },
+  ) => {
+    const finalReply = Buffer.from(
+      options?.withToolCall === true
+        ? [0xa2, 0x01, 9, 0x0a, 2, 0x6f, 0x6b, 0x3a, 3, 0x0a, 1, 0x61]
+        : [0xa2, 0x01, 4, 0x0a, 2, 0x6f, 0x6b],
+    );
     const database = new NodeSqlite.DatabaseSync(databasePath);
     try {
       database.exec(
@@ -5155,6 +5163,216 @@ describe("AntigravityAdapterV2 mid-turn restart recovery", () => {
           "the wedged agy process must be replaced before the next run",
         );
         assert.deepEqual(resumedSessions, [sessionId]);
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("[control:sync-fix-53485] releases the queue and wakes on command completion", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-agy-detach-" });
+      const conversations = path.join(profile, "antigravity-acp", "conversations");
+      yield* fileSystem.makeDirectory(conversations, { recursive: true });
+      const databasePath = path.join(conversations, "mock-session-1.db");
+
+      const turn2UsageSent = yield* Deferred.make<void>();
+      const {
+        session,
+        command,
+        usage,
+        offers,
+        send,
+        startTurn,
+        until,
+        throughTerminal,
+        releaseSteer,
+        cancels,
+        prompts,
+      } = yield* openSessionWithRunningCommand(
+        { WaitMsBeforeAsync: 10000 },
+        undefined,
+        { agentVersion: "1.5.29", holdsFirstPrompt: true },
+        {
+          profileDirectory: profile,
+          skipInitialUsage: true,
+          onSteerPrompt: ({ send: sendUpdate }) =>
+            Effect.gen(function* () {
+              yield* sendUpdate({
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Queued check-in answered." },
+              });
+              writePlannerStep(databasePath, 1);
+              yield* sendUpdate({
+                sessionUpdate: "usage_update",
+                used: 9000,
+                size: 1048576,
+              });
+              yield* Deferred.succeed(turn2UsageSent, undefined);
+              return undefined;
+            }),
+        },
+      );
+      assert.isTrue(session.backgroundTasksEndWithProcess);
+
+      yield* startTurn(1, false);
+      const beforeDetach = yield* until(
+        (event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+      );
+      const originalCommandItem = beforeDetach.findLast(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === command.toolCallId,
+      );
+      assert.isDefined(originalCommandItem);
+      writePlannerStep(databasePath, 0);
+      yield* send(usage);
+      yield* TestClock.adjust("5 seconds");
+      yield* send({
+        sessionUpdate: "tool_call_update",
+        ...command,
+        status: "in_progress",
+        rawOutput: { output: "step 10/100" },
+      });
+      yield* TestClock.adjust("6 seconds");
+      const turn1Events = [...beforeDetach, ...(yield* throughTerminal)];
+      const turn1Terminal = turn1Events.at(-1);
+      assert.equal(turn1Terminal?.type === "turn.terminal" && turn1Terminal.status, "completed");
+      assert.equal(cancels(), 0, "detaching a running command must not send session/cancel");
+      assert.isTrue(
+        yield* Deferred.isDone(requirePresent(prompts[0]?.released)),
+        "turn 1 must release foregroundIdle so queued turns can send",
+      );
+      const commandAtTurn1End = turn1Events.findLast(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === command.toolCallId,
+      );
+      assert.equal(
+        commandAtTurn1End?.type === "turn_item.updated" && commandAtTurn1End.turnItem.status,
+        "running",
+        "the detached command must stay running, not be marked completed",
+      );
+      const threadAtTurn1End = turn1Events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.deepEqual(
+        threadAtTurn1End?.type === "provider_thread.updated"
+          ? threadAtTurn1End.providerThread.pendingBackgroundTasks
+          : undefined,
+        [
+          {
+            taskId: command.toolCallId,
+            kind: "command",
+            description: command.title,
+            awaited: true,
+          },
+        ],
+      );
+      assert.isTrue(yield* requirePresent(session.hasPendingBackgroundWork));
+
+      yield* startTurn(2, false);
+      yield* Deferred.await(turn2UsageSent);
+      yield* TestClock.adjust("10 seconds");
+      const turn2Events = yield* throughTerminal;
+      const turn2Terminal = turn2Events.at(-1);
+      assert.equal(turn2Terminal?.type === "turn.terminal" && turn2Terminal.status, "completed");
+      assert.equal(cancels(), 0);
+      assert.lengthOf(prompts, 2);
+      assert.isTrue(yield* Deferred.isDone(requirePresent(prompts[1]?.released)));
+      assert.isTrue(yield* requirePresent(session.hasPendingBackgroundWork));
+      const threadAtTurn2End = turn2Events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.deepEqual(
+        threadAtTurn2End?.type === "provider_thread.updated"
+          ? threadAtTurn2End.providerThread.pendingBackgroundTasks
+          : undefined,
+        [
+          {
+            taskId: command.toolCallId,
+            kind: "command",
+            description: command.title,
+            awaited: true,
+          },
+        ],
+      );
+
+      yield* send({
+        sessionUpdate: "tool_call_update",
+        ...command,
+        status: "completed",
+        rawOutput: { output: "Command exited with code 0.", exit_code: 0 },
+      });
+      const completedCommand = (yield* until(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === command.toolCallId &&
+          event.turnItem.status === "completed",
+      )).at(-1);
+      assert.equal(
+        completedCommand?.type === "turn_item.updated" && completedCommand.turnItem.id,
+        originalCommandItem?.type === "turn_item.updated" && originalCommandItem.turnItem.id,
+      );
+      assert.lengthOf(offers, 1);
+      yield* requirePresent(offers[0]?.dispatchIfCurrent)(Effect.void);
+      yield* releaseSteer;
+      yield* startTurn(3, true);
+      yield* TestClock.adjust("8 seconds");
+      yield* send({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Background fetch succeeded." },
+      });
+      yield* send(usage);
+      yield* TestClock.adjust("3 seconds");
+      const turn3Events = yield* throughTerminal;
+      const turn3Terminal = turn3Events.at(-1);
+      assert.equal(turn3Terminal?.type === "turn.terminal" && turn3Terminal.status, "completed");
+      assert.include(JSON.stringify(turn3Events), "Background fetch succeeded.");
+      const threadAtTurn3End = turn3Events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.deepEqual(
+        threadAtTurn3End?.type === "provider_thread.updated"
+          ? threadAtTurn3End.providerThread.pendingBackgroundTasks
+          : undefined,
+        [],
+      );
+      assert.isFalse(yield* requirePresent(session.hasPendingBackgroundWork));
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "[control:sync-fix-53485-pending] keeps an open prompt running when PLANNER_RESPONSE still has pending tool calls",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-agy-toolcall-",
+        });
+        const conversations = path.join(profile, "antigravity-acp", "conversations");
+        yield* fileSystem.makeDirectory(conversations, { recursive: true });
+        const databasePath = path.join(conversations, "mock-session-1.db");
+
+        const { events, send, usage, startTurn, until } = yield* openSessionWithRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          undefined,
+          { agentVersion: "1.5.29", holdsFirstPrompt: true },
+          { profileDirectory: profile, skipInitialUsage: true },
+        );
+        yield* startTurn(1, false);
+        yield* until(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+        );
+        writePlannerStep(databasePath, 0, {
+          withToolCall: true,
+        });
+        yield* send(usage);
+        yield* TestClock.adjust("2 minutes");
+        const later = yield* Queue.clear(events);
+        assert.isFalse(later.some((event) => event.type === "turn.terminal"));
       }).pipe(Effect.provide(layerSession)),
   );
 

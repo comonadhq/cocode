@@ -1205,3 +1205,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52343] Show OpenCode context usage while the turn runs.
 
 [criterion:SYNC-FIX-53387] Show Pi extension output after a turn ends.
+
+[criterion:SYNC-FIX-53485] Release queued Antigravity turns while background commands run.
