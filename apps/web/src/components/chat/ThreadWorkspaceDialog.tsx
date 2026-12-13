@@ -183,11 +183,23 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
               </InputGroupAddon>
               <InputGroupInput
                 ref={searchInputRef}
-                type="search"
+                type="text"
+                role="searchbox"
+                enterKeyHint="search"
                 aria-label="Search projects"
                 placeholder="Search projects"
                 value={search}
                 onValueChange={setSearch}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.defaultPrevented) return;
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+                  if (!composing && !search && !event.repeat) return;
+                  event.stopPropagation();
+                  if (composing) return;
+                  event.preventDefault();
+                  setSearch("");
+                }}
                 disabled={pending}
               />
             </InputGroup>

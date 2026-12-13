@@ -893,3 +893,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52648] Match voice languages without typing Latin accents.
 
 [criterion:SYNC-FIX-52671] Keep the OpenRouter model search when the catalog reloads.
+
+[criterion:SYNC-FIX-52815] Clear the project search before Escape closes the move dialog.

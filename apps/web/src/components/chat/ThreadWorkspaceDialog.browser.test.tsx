@@ -2,7 +2,7 @@ import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { ThreadWorkspaceDialogHost } from "./ThreadWorkspaceDialog";
 
 const { close, move } = vi.hoisted(() => ({ close: vi.fn(), move: vi.fn() }));
@@ -117,4 +117,38 @@ it("[control:sync-fix-51088] ignores Latin accents in both search directions and
   await expect.element(page.getByRole("radio", { name: /が/ })).toBeVisible();
   await userEvent.fill(query, "か");
   await expect.element(page.getByRole("status")).toHaveTextContent("No matching projects.");
+});
+
+it("[control:sync-fix-52815] clears a search before closing and leaves composition undisturbed", async () => {
+  const query = setup();
+  await using _screen = await render(<ThreadWorkspaceDialogHost />);
+  await expect.element(query).toHaveFocus();
+  const escape = async (options: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    await act(() => {
+      query.element().dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  await userEvent.fill(query, "beta");
+  await userEvent.keyboard("{Escape}");
+  expect(close).not.toHaveBeenCalled();
+  await expect.element(query).toHaveValue("");
+  await expect.element(query).toHaveFocus();
+  expect(await escape({ repeat: true })).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  await userEvent.fill(query, "beta");
+  expect(await escape({ isComposing: true })).toBe(false);
+  expect(await escape({ keyCode: 229 })).toBe(false);
+  await expect.element(query).toHaveValue("beta");
+  expect(close).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(close).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledTimes(1);
 });
