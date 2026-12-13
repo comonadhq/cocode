@@ -901,3 +901,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50194] Show Claude subagent effort from the first reply.
 
 [criterion:SYNC-FIX-50227] Remember a missing Claude conversation between sessions.
+
+[criterion:SYNC-FIX-50903] Keep Claude running for pending session cron jobs.

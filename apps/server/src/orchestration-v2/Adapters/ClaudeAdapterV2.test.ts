@@ -2987,6 +2987,41 @@ describe("ClaudeAdapterV2 native fork", () => {
   );
 });
 
+const reportClaudeSessionCrons = (
+  options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined,
+  sessionId: string,
+  scheduled: boolean,
+) =>
+  Effect.promise(() =>
+    Promise.all(
+      requirePresent(options?.hooks?.Stop).flatMap((matcher) =>
+        matcher.hooks.map((hook) =>
+          hook(
+            {
+              hook_event_name: "Stop",
+              session_id: sessionId,
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/tmp",
+              stop_hook_active: false,
+              session_crons: scheduled
+                ? [
+                    {
+                      id: "35f28405",
+                      schedule: "13 0 * * *",
+                      recurring: false,
+                      prompt: "Start the overnight task.",
+                    },
+                  ]
+                : [],
+            },
+            undefined,
+            { signal: new AbortController().signal },
+          ),
+        ),
+      ),
+    ),
+  );
+
 describe("ClaudeAdapterV2 background compaction", () => {
   it("cuts only where every tool call has its result, and copies only a tail that answers its own calls", () => {
     const sessionId = "44444444-4444-4444-8444-444444444444";
@@ -3455,7 +3490,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   }
 
   it.effect(
-    "compacts a fork mid-turn, then moves the thread to it with the work done after the cut",
+    "[control:sync-fix-50903-copy] preserves work after the cut and waits for session crons before switching to a compacted copy",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -3803,6 +3838,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           sourcePath,
           `${[...beforeCut, afterCut[0]].join("\n")}\n${requirePresent(afterCut[1]).slice(0, 40)}`,
         );
+        yield* reportClaudeSessionCrons(openedQueries[0]?.options, sourceSessionId, true);
+        assert.isNull(yield* apply(applyInput));
+        yield* reportClaudeSessionCrons(openedQueries[0]?.options, sourceSessionId, false);
         const applied = requirePresent(yield* apply(applyInput));
         assert.equal(applied?.id, providerThread.id);
         assert.equal(applied?.nativeThreadRef?.nativeId, prepared.nativeThreadId);
@@ -11012,6 +11050,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       readonly transcript: ((promptUuid: string) => string) | null;
       readonly backgroundShell?: boolean;
       readonly scheduledWakeup?: boolean;
+      readonly sessionCron?: boolean;
       readonly wakeFiresDuringRead?: boolean;
       readonly pinnedHead?: string;
     }) {
@@ -11066,6 +11105,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         });
       yield* harness.runtime.startTurn(turn(1));
       if (input.backgroundShell === true) yield* harness.offerAndWait(wakeTaskStarted);
+      if (input.sessionCron === true) {
+        yield* reportClaudeSessionCrons(harness.getOpenedOptions(), WAKE_NATIVE_SESSION, true);
+      }
       if (input.scheduledWakeup === true || input.wakeFiresDuringRead === true) {
         for (const frame of scheduleWakeupFrames({
           toolUseId: "toolu_stale_process_wakeup",
@@ -11172,6 +11214,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         name: "replacing it would cancel a scheduled wakeup",
         transcript: (promptUuid: string) => cocodeTurn(promptUuid) + terminalExchange,
         scheduledWakeup: true,
+      },
+      {
+        name: "[control:sync-fix-50903-stale] replacing it would cancel a session cron",
+        transcript: (promptUuid: string) => cocodeTurn(promptUuid) + terminalExchange,
+        sessionCron: true,
       },
       {
         name: "its scheduled wakeup fires while the transcript is read",
@@ -13777,6 +13824,43 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     yield* Queue.offer(harness.sdkMessages, result);
     yield* harness.awaitTerminal(1);
   });
+
+  it.effect("[control:sync-fix-50903] keeps the process while a session cron exists", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-session-cron-1"),
+          text: "Run this at 00:13.",
+          attachments: [],
+        }),
+      );
+      yield* reportClaudeSessionCrons(harness.getOpenedOptions(), WAKE_NATIVE_SESSION, true);
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000013439", result: "Scheduled." }),
+      );
+      yield* harness.awaitTerminal(1);
+      assert.isTrue(
+        yield* harness.hasPendingBackgroundWork,
+        "a session cron that has not fired must keep the session from being released",
+      );
+      yield* reportClaudeSessionCrons(harness.getOpenedOptions(), WAKE_NATIVE_SESSION, false);
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   const publishedRoster = (harness: Effect.Success<typeof makeWakeHarness>) =>
     providerThreadRosterEvents(harness.events).at(-1)?.providerThread.pendingBackgroundTasks ?? [];
