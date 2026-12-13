@@ -6922,6 +6922,39 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect(
+      "[control:sync-fix-50993] leaves nothing staged when a hook rejects the first commit of a new repository",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          yield* git(cwd, ["init"]);
+          yield* git(cwd, ["config", "user.email", "test@test.com"]);
+          yield* git(cwd, ["config", "user.name", "Test"]);
+          yield* writeTextFile(cwd, "initial.txt", "hello\n");
+          yield* writeTextFile(cwd, ".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fs.chmod(path.join(cwd, ".git/hooks/pre-commit"), 0o755);
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+
+          const failure = yield* driver
+            .commit(cwd, "Rejected", "", { stage: {} })
+            .pipe(Effect.flip);
+
+          assert.equal(failure._tag, "GitCommandError");
+          assert.equal(yield* git(cwd, ["status", "--porcelain"]), "?? initial.txt");
+          yield* git(cwd, ["add", "initial.txt"]);
+          yield* writeTextFile(cwd, "initial.txt", "updated\n");
+          const selected = { stage: { filePaths: ["initial.txt"] } };
+          yield* driver.commit(cwd, "Rejected", "", selected).pipe(Effect.flip);
+          assert.equal(yield* git(cwd, ["show", ":initial.txt"]), "hello");
+          yield* fs.remove(path.join(cwd, ".git/hooks/pre-commit"));
+          yield* driver.commit(cwd, "Accepted", "", selected);
+          assert.equal(yield* git(cwd, ["show", "HEAD:initial.txt"]), "updated");
+          assert.equal(yield* git(cwd, ["status", "--porcelain"]), "");
+        }),
+    );
+
     const commitWithHooks = (hooks: Record<string, string>) =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

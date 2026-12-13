@@ -4390,11 +4390,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     });
 
-  const commit: GitVcsDriver.GitVcsDriver["Service"]["commit"] = Effect.fn("commit")(function* (
-    cwd,
-    subject,
-    body,
+  const commitToIndex = Effect.fn("GitVcsDriver.commitToIndex")(function* (
+    cwd: string,
+    subject: string,
+    body: string,
     options?: GitVcsDriver.GitCommitOptions,
+    env?: NodeJS.ProcessEnv,
   ) {
     const diffCached = [
       "-c",
@@ -4424,7 +4425,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
     const partialCommitPaths =
       options?.stage !== undefined
-        ? yield* stageCommitChanges(cwd, options.stage.filePaths)
+        ? yield* stageCommitChanges(cwd, options.stage.filePaths, env)
         : undefined;
     // Preserved unselected conflicts always show as index changes, so only selected paths count.
     const selectedPaths = partialCommitPaths && new Set(options?.stage?.filePaths);
@@ -4438,6 +4439,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           .split("\0")
           .some((file) => file.length > 0 && selectedPaths.has(file))
       : (yield* executeGit("GitVcsDriver.commit.stagedChanges", cwd, [...diffCached, "--quiet"], {
+          env,
           allowNonZeroExit: true,
         })).exitCode !== 0;
     if (!hasStagedChanges) {
@@ -4498,6 +4500,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               options.progress?.onOutputLine?.({ stream: "stderr", text: line }) ?? Effect.void,
           };
     yield* executeGit("GitVcsDriver.commit.commit", cwd, args, {
+      env,
       maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
       ...onlyPathspecStdin,
       ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -4512,13 +4515,67 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         onlyPathspecStdin,
       );
     }
-    const commitSha = yield* runGitStdout("GitVcsDriver.commit.revParseHead", cwd, [
-      "rev-parse",
-      "HEAD",
-    ]).pipe(Effect.map((stdout) => stdout.trim()));
-
-    return { commitSha };
   });
+
+  const commit: GitVcsDriver.GitVcsDriver["Service"]["commit"] = Effect.fn("commit")(
+    function* (cwd, subject, body, options) {
+      const head =
+        options?.stage &&
+        (yield* executeGit(
+          "GitVcsDriver.commit.index",
+          cwd,
+          ["rev-parse", "--git-path", "index", "--verify", "--quiet", "HEAD"],
+          { allowNonZeroExit: true },
+        ));
+      if (head?.exitCode === 1) {
+        const indexPath = path.resolve(
+          yield* fileSystem.realPath(cwd),
+          head.stdout.replace(/\n$/, ""),
+        );
+        const lockPath = `${indexPath}.lock`;
+        const env = { GIT_INDEX_FILE: lockPath };
+        const stageAndCommit = Effect.gen(function* () {
+          if (yield* fileSystem.exists(indexPath)) {
+            yield* fileSystem.copyFile(indexPath, lockPath);
+          } else {
+            yield* runGit("GitVcsDriver.commit.emptyIndex", cwd, ["read-tree", "--empty"], { env });
+          }
+          yield* commitToIndex(cwd, subject, body, options, env);
+        });
+        yield* Effect.uninterruptibleMask((restore) =>
+          fileSystem.writeFile(lockPath, new Uint8Array(), { flag: "wx" }).pipe(
+            Effect.andThen(
+              restore(stageAndCommit).pipe(
+                Effect.andThen(fileSystem.rename(lockPath, indexPath)),
+                Effect.onError(() =>
+                  fileSystem.remove(lockPath).pipe(Effect.ignore({ log: "Warn" })),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        yield* commitToIndex(cwd, subject, body, options);
+      }
+      const commitSha = yield* runGitStdout("GitVcsDriver.commit.revParseHead", cwd, [
+        "rev-parse",
+        "HEAD",
+      ]).pipe(Effect.map((stdout) => stdout.trim()));
+
+      return { commitSha };
+    },
+    (effect, cwd) =>
+      Effect.catchTags(effect, {
+        PlatformError: (cause) =>
+          new GitCommandError({
+            operation: "GitVcsDriver.commit.index",
+            command: "git commit",
+            cwd,
+            detail: "Could not prepare or publish the initial Git index.",
+            cause,
+          }),
+      }),
+  );
 
   // `push -u` exits 0 without the upstream when another writer holds the config lock.
   const recordPushedUpstream = Effect.fn("recordPushedUpstream")(
