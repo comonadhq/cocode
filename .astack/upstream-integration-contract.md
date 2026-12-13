@@ -1165,3 +1165,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52113] Skip disabled providers when choosing the first thread model.
 
 [criterion:SYNC-FIX-52144] Request archives from enabled and connected environments.
+
+[criterion:SYNC-FIX-50625] Confirm a move after removing its checkout.

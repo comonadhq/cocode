@@ -499,23 +499,34 @@ const make = Effect.gen(function* () {
                   Effect.provideService(Path.Path, path),
                 )
               : [];
-      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-handoff-" }).pipe(
-        Effect.mapError(
-          () =>
-            new ThreadHandoffError({
-              reason: "failed",
-              message: "No temp space for the move.",
-            }),
+      const bundle = yield* Effect.gen(function* () {
+        const tempDir = yield* fileSystem
+          .makeTempDirectoryScoped({ prefix: "cocode-handoff-" })
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ThreadHandoffError({
+                  reason: "failed",
+                  message: "No temp space for the move.",
+                }),
+            ),
+          );
+        const packed = yield* git
+          .pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir, trackedFolders })
+          .pipe(
+            Effect.mapError(
+              (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+            ),
+          );
+        const attachmentId = yield* upload(scope, handoff.environmentId, packed);
+        return { attachmentId, branch: packed.branch, tip: packed.tip, snapshot: packed.snapshot };
+      }).pipe(
+        Effect.catch((error) =>
+          handoff.confirmingImport && handoff.sentBundle !== undefined
+            ? Effect.succeed(handoff.sentBundle)
+            : Effect.fail(error),
         ),
       );
-      const packed = yield* git
-        .pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir, trackedFolders })
-        .pipe(
-          Effect.mapError(
-            (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
-          ),
-        );
-      const attachmentId = yield* upload(scope, handoff.environmentId, packed);
       const importArgs = {
         source: {
           environmentId: hereId,
@@ -529,12 +540,7 @@ const make = Effect.gen(function* () {
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId),
         continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
-        bundle: {
-          attachmentId,
-          branch: packed.branch,
-          tip: packed.tip,
-          snapshot: packed.snapshot,
-        },
+        bundle,
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         forwarding
@@ -555,7 +561,7 @@ const make = Effect.gen(function* () {
         yield* setHandoff(
           threadId,
           handoff,
-          { ...handoff, confirmingImport: true },
+          { ...handoff, confirmingImport: true, sentBundle: bundle },
           "confirming-import",
         ).pipe(
           Effect.tap(() => Effect.sync(() => recovering.set(threadId, handoff.handoffId))),
