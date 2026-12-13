@@ -690,7 +690,8 @@
     "apps/server/src/process/externalLauncher.test.ts",
     "packages/shared/src/mcpResponsePayloads.test.ts",
     "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
-    "packages/contracts/src/project.test.ts"
+    "packages/contracts/src/project.test.ts",
+    "apps/server/src/project/AgentSessionImporter.test.ts"
   ],
   "links": [
     {
@@ -5191,6 +5192,15 @@
     {
       "criterion": "SYNC-FIX-52808",
       "controls": ["sync-fix-52808"]
+    },
+    {
+      "criterion": "SYNC-FIX-52873",
+      "controls": [
+        "int-transcript-partial",
+        "sync-fix-52873",
+        "int-transcript-budget",
+        "policy-ceiling-import"
+      ]
     }
   ]
 }

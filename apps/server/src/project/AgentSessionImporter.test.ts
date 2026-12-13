@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -600,7 +601,7 @@ it.effect("re-import brings back a deleted import thread with its continued tran
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("re-import leaves an import thread that has runs at its stored messages", () =>
+it.effect("[control:sync-fix-52873] preserves continued imports", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sink = yield* EventSink.EventSinkV2;
@@ -649,6 +650,42 @@ it.effect("re-import leaves an import thread that has runs at its stored message
         (message) => message.text,
       ),
     ).toEqual(["Fix it", "Fixed"]);
+
+    const turn = [
+      { role: "user" as const, text: "Continue here", createdAt: timestamp },
+      { role: "assistant" as const, text: "Continued here", createdAt: timestamp },
+    ];
+    yield* sink.write({
+      events: turn.flatMap((message, index) =>
+        ImportedHistory.importedMessageEvents({
+          prefix: "turn",
+          threadId,
+          index: index + 2,
+          message,
+        }),
+      ),
+    });
+    const windowed = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    windowed.source.size = 300;
+    windowed.source.mtimeMs = 4;
+    windowed.thread.messages.splice(1, 1, ...turn);
+
+    expect(yield* (yield* makeImporter([windowed])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 0,
+    });
+    windowed.source.size = 400;
+    windowed.source.mtimeMs = 5;
+    windowed.thread.messages.push(...turn);
+    expect(yield* (yield* makeImporter([windowed])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 1,
+    });
+    expect(
+      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["Fix it", "Fixed", "Continue here", "Continued here"]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
