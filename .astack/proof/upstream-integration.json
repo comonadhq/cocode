@@ -7162,6 +7162,14 @@
     {
       "path": "apps/web/src/components/files/PdfViewer.tsx",
       "obligation": "SYNC-FIX-50526"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.office.browser.test.tsx",
+      "obligation": "SYNC-FIX-50672"
+    },
+    {
+      "path": "apps/web/src/components/files/office/OfficePages.tsx",
+      "obligation": "SYNC-FIX-50672"
     }
   ],
   "domain": {
@@ -7868,7 +7876,8 @@
         "SYNC-FIX-50301",
         "SYNC-FIX-50397",
         "SYNC-FIX-50449",
-        "SYNC-FIX-50526"
+        "SYNC-FIX-50526",
+        "SYNC-FIX-50672"
       ]
     }
   },
