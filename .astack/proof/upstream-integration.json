@@ -7254,6 +7254,14 @@
     {
       "path": "apps/web/src/components/sidebar/mainAppLocation.ts",
       "obligation": "SYNC-FIX-53545"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/contextBoundary.ts",
+      "obligation": "SYNC-FIX-50749"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
+      "obligation": "SYNC-FIX-50749"
     }
   ],
   "domain": {
@@ -7986,7 +7994,8 @@
         "SYNC-FIX-50374",
         "SYNC-FIX-51940",
         "SYNC-FIX-52360",
-        "SYNC-FIX-53545"
+        "SYNC-FIX-53545",
+        "SYNC-FIX-50749"
       ]
     }
   },

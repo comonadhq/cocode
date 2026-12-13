@@ -539,7 +539,8 @@
     "apps/server/src/preview/PortScanner.test.ts",
     "apps/server/src/workspace/WorkspaceFileSystem.test.ts",
     "apps/web/src/components/workflows/WorkflowsPage.browser.test.tsx",
-    "apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx"
+    "apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx",
+    "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts"
   ],
   "links": [
     {
@@ -3877,6 +3878,10 @@
     {
       "criterion": "SYNC-FIX-53545",
       "controls": ["sync-fix-53545"]
+    },
+    {
+      "criterion": "SYNC-FIX-50749",
+      "controls": ["int-retained-history", "int-refused-prompt-files", "sync-fix-50749"]
     }
   ]
 }

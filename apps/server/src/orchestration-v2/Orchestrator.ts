@@ -100,6 +100,7 @@ import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
+  scheduledRunTaskId,
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
@@ -1580,11 +1581,23 @@ function conversationProviderThread(
     "thread" | "providerThreads" | "runs" | "turnItems"
   >,
 ): OrchestrationV2ProviderThread | undefined {
+  const launch = projection.runs.find((run) => run.ordinal === 1);
+  const launchTaskId =
+    launch === undefined ? undefined : scheduledRunTaskId(launch, projection.turnItems);
+  const freshLaunch =
+    launchTaskId !== undefined &&
+    projection.runs.some(
+      (run) =>
+        run.freshContext === true &&
+        run.status !== "queued" &&
+        !cancelledBeforeStart(run) &&
+        scheduledRunTaskId(run, projection.turnItems) === launchTaskId,
+    );
   const startedByScheduledFreshRun = (providerThread: OrchestrationV2ProviderThread) =>
     projection.runs.some(
       (run) =>
         run.ordinal === providerThread.firstRunOrdinal &&
-        isScheduledFreshRun(run, projection.turnItems),
+        (isScheduledFreshRun(run, projection.turnItems) || (run.ordinal === 1 && freshLaunch)),
     );
   const active = projection.providerThreads.find(
     (candidate) => candidate.id === projection.thread.activeProviderThreadId,
