@@ -799,7 +799,13 @@ it.effect("keeps writes moving while an outside reader pins the WAL, then trims 
         });
       });
       // The worker checkpoints the released frames; the next write restarts the WAL at the limit.
-      yield* Effect.all([caughtUp, sql`DELETE FROM blobs WHERE rowid = 1`], { concurrency: 2 });
+      yield* Effect.all(
+        [
+          caughtUp,
+          sql`DELETE FROM blobs WHERE rowid = 1`.pipe(Effect.andThen(TestClock.adjust(50))),
+        ],
+        { concurrency: 2 },
+      );
       yield* sql`DELETE FROM blobs WHERE rowid = 2`;
       assert.isAtMost(yield* walSize, limit);
       assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
@@ -876,6 +882,30 @@ it.effect(
         const held = ports();
         worker.unref();
         assert.deepEqual([initial, held], [ports(), ports() + 1]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sync-fix-45709] notifies the checkpoint worker once per write window without delaying the last reply",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const worker = requirePresent(checkpointWorkers.at(-1));
+        using notifications = vi.spyOn(worker, "postMessage");
+        for (let value = 1; value <= 20; value++) {
+          yield* sql`UPDATE counters SET value = ${value} WHERE id = 1`;
+        }
+        yield* TestClock.adjust(49);
+        assert.equal(notifications.mock.calls.length, 0);
+        yield* sql`UPDATE counters SET value = 21 WHERE id = 1`;
+        yield* TestClock.adjust(1);
+        assert.deepEqual(notifications.mock.calls, [[0]]);
+        yield* sql`UPDATE counters SET value = 22 WHERE id = 1`;
+        yield* TestClock.adjust(50);
+        assert.deepEqual(notifications.mock.calls, [[0], [0]]);
       }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

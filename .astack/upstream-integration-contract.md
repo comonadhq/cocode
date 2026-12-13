@@ -1579,3 +1579,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53062-POST] Register SQLite requests after the worker accepts them.
 
 [criterion:SYNC-FIX-53062-UNREF] Release the idle checkpoint port after attaching listeners.
+
+[criterion:SYNC-FIX-45709] Combine SQLite checkpoint notices within each 50 ms window.

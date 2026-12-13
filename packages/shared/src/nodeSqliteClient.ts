@@ -661,6 +661,7 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
 // write would wait for that sync, so a second connection checkpoints beside the writes.
 const CHECKPOINT_FRAMES = 1000;
 const CHECKPOINT_IDLE_MS = 100;
+const CHECKPOINT_NOTIFY_MS = 50;
 const WRITER_BACKSTOP_FRAMES = 10_000;
 
 const checkpointWorkerSource = `
@@ -751,21 +752,22 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
   worker.on("error", (cause) => stop(cause.message));
   worker.on("exit", (code) => stop(`exited with code ${code}`));
   worker.unref();
+  let scheduled: Fiber.Fiber<void> | undefined;
   yield* Effect.addFinalizer(() =>
     Effect.promise(() => {
       stopped = true;
+      scheduled?.interruptUnsafe();
       return worker.terminate();
     }),
   );
-  let scheduled = false;
   return () => {
     if (stopped || scheduled) return;
-    scheduled = true;
-    setImmediate(() => {
-      scheduled = false;
+    const notify = Effect.sync(() => {
+      scheduled = undefined;
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
       if (!stopped) worker.postMessage(0);
     });
+    scheduled = runFork(Effect.delay(notify, CHECKPOINT_NOTIFY_MS));
   };
 });
 

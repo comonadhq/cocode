@@ -4385,6 +4385,10 @@
     {
       "criterion": "SYNC-FIX-53062-UNREF",
       "controls": ["sync-fix-53062-unref"]
+    },
+    {
+      "criterion": "SYNC-FIX-45709",
+      "controls": ["sync-fix-45709"]
     }
   ]
 }
