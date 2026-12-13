@@ -1851,3 +1851,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51487] Restore branch selection after a tool call rolls back.
 
 [criterion:SYNC-FIX-52394] Preserve numeric suffixes when opening preview files.
+
+[criterion:SYNC-FIX-52481] Open diff files by their exact paths.

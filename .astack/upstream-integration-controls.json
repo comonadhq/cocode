@@ -682,7 +682,8 @@
     "apps/mobile/src/lib/copyTextWithHaptic.test.ts",
     "apps/server/src/peer/PeerForwarding.test.ts",
     "apps/web/src/components/diffs/useCodeViewFileReveal.browser.test.tsx",
-    "apps/web/src/components/GitActionsControl.composition.browser.test.tsx"
+    "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
+    "apps/web/src/diffFileActions.test.ts"
   ],
   "links": [
     {
@@ -5119,6 +5120,10 @@
     {
       "criterion": "SYNC-FIX-52394",
       "controls": ["sync-fix-52394"]
+    },
+    {
+      "criterion": "SYNC-FIX-52481",
+      "controls": ["sync-fix-52481"]
     }
   ]
 }

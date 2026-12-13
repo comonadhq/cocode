@@ -8838,6 +8838,14 @@
     {
       "path": "apps/web/src/components/GitActionsControl.composition.browser.test.tsx",
       "obligation": "SYNC-FIX-51463"
+    },
+    {
+      "path": "apps/web/src/diffFileActions.test.ts",
+      "obligation": "SYNC-FIX-52481"
+    },
+    {
+      "path": "apps/web/src/diffFileActions.ts",
+      "obligation": "SYNC-FIX-52481"
     }
   ],
   "domain": {
@@ -9809,7 +9817,8 @@
         "SYNC-FIX-51347",
         "SYNC-FIX-51463",
         "SYNC-FIX-51487",
-        "SYNC-FIX-52394"
+        "SYNC-FIX-52394",
+        "SYNC-FIX-52481"
       ]
     }
   },
