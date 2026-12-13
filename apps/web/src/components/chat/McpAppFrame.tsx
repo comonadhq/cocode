@@ -19,6 +19,8 @@ import {
   mcpAppFileName,
   type McpAppReference,
 } from "@cocode/shared/mcpApp";
+import { parseThreadLinkHref, threadLinkCandidates } from "@cocode/shared/threadLinks";
+import { useNavigate } from "@tanstack/react-router";
 import { Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
 import { flushSync } from "react-dom";
@@ -31,6 +33,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { readThreadShell } from "~/state/entities";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
@@ -96,6 +101,7 @@ export function McpAppFrame(props: {
 }) {
   const { app } = props;
   const theme = useHtmlRenderTheme();
+  const navigate = useNavigate();
   const view = useOwnerWindow();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -175,6 +181,7 @@ export function McpAppFrame(props: {
 
   // Read live values without rebuilding the host and losing the app session.
   const readLive = useStableCallback(() => ({
+    navigate,
     theme,
     width,
     props,
@@ -320,6 +327,20 @@ export function McpAppFrame(props: {
       openLink: async (url) => {
         if (owner.activeElement !== frameRef.current || !view.navigator.userActivation?.isActive) {
           throw new McpAppHostRefusal({ message: "Links open only from a click in the app." });
+        }
+        const { environmentId } = readLive().props;
+        const link = parseThreadLinkHref(url);
+        if (link && (link.environmentId ?? environmentId) === environmentId) {
+          const ref = threadLinkCandidates(link, environmentId).find(
+            (ref) => readThreadShell(ref) !== null,
+          ) ?? { environmentId, threadId: link.threadId };
+          void readLive().navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(
+              resolveThreadOpenRoute(ref, readThreadShell(ref), view !== window),
+            ),
+          });
+          return;
         }
         view.open(url, "_blank", "noopener,noreferrer");
       },

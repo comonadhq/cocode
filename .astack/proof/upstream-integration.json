@@ -8038,6 +8038,10 @@
     {
       "path": "apps/web/src/threadRoutes.ts",
       "obligation": "SYNC-FIX-49924"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/McpAppWebView.tsx",
+      "obligation": "SYNC-FIX-51093"
     }
   ],
   "domain": {
@@ -8892,7 +8896,8 @@
         "SYNC-FIX-53366",
         "SYNC-FIX-53431",
         "SYNC-FIX-54101",
-        "SYNC-FIX-49924"
+        "SYNC-FIX-49924",
+        "SYNC-FIX-51093"
       ]
     }
   },
