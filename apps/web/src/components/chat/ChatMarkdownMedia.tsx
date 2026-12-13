@@ -58,7 +58,8 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
 }
 
 export function markdownImageSource(altSource: string, src: string, titleSuffix = ""): string {
-  return `![${altSource}](${markdownDestination(src)}${titleSuffix})`;
+  const destination = src === "" && titleSuffix ? "<>" : markdownDestination(src);
+  return `![${altSource}](${destination}${titleSuffix})`;
 }
 
 // Raw HTML sources keep spaces and parentheses that a bare Markdown destination cannot hold.

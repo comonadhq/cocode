@@ -812,6 +812,11 @@ describe("ChatMarkdown copy", () => {
     );
   });
 
+  it("[control:sync-fix-53258] keeps an empty image source separate from its title", async () => {
+    setup();
+    await checkImageCopy('See ![Shot](<> "my caption") now.');
+  });
+
   it("[control:sync-fix-53230] preserves a Windows path in copied image text", async () => {
     setup();
     await using screen = await renderText(
