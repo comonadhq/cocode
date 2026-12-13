@@ -4888,6 +4888,10 @@
       "obligation": "SYNC-FIX-53650"
     },
     {
+      "path": "packages/client-runtime/src/device/streamFrames.test.ts",
+      "obligation": "SYNC-FIX-47184"
+    },
+    {
       "path": "packages/client-runtime/src/device/stream.test.ts",
       "obligation": "SYNC-FIX-47184"
     },
