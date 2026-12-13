@@ -467,7 +467,8 @@
     "apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts",
     "apps/web/src/hooks/useThreadActions.undo.test.ts",
     "apps/web/src/components/CustomSnoozeDialog.test.ts",
-    "apps/web/src/components/chat/markdownStreamBlocks.test.ts"
+    "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
+    "packages/shared/src/proposedPlanText.test.ts"
   ],
   "links": [
     {
@@ -3175,6 +3176,10 @@
     {
       "criterion": "SYNC-FIX-52291",
       "controls": ["sync-fix-52291"]
+    },
+    {
+      "criterion": "SYNC-FIX-52664",
+      "controls": ["sync-fix-52664"]
     }
   ]
 }

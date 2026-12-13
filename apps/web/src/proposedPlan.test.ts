@@ -31,4 +31,8 @@ describe("buildCollapsedProposedPlanPreviewMarkdown", () => {
       ["- Step", "  ```ts", "  const a = 1;", "  ```", "", "..."].join("\n"),
     );
   });
+
+  it("keeps Markdown escapes in a title-only preview", () => {
+    expect(buildCollapsedProposedPlanPreviewMarkdown("# Fix \\*.ts\n")).toBe("Fix \\*.ts");
+  });
 });

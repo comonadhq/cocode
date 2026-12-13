@@ -6590,6 +6590,22 @@
     {
       "path": "apps/web/src/components/chat/markdownStreamBlocks.ts",
       "obligation": "SYNC-FIX-51675"
+    },
+    {
+      "path": "apps/web/src/proposedPlan.test.ts",
+      "obligation": "SYNC-FIX-52664"
+    },
+    {
+      "path": "apps/web/src/proposedPlan.ts",
+      "obligation": "SYNC-FIX-52664"
+    },
+    {
+      "path": "packages/shared/src/proposedPlanText.test.ts",
+      "obligation": "SYNC-FIX-52664"
+    },
+    {
+      "path": "packages/shared/src/proposedPlanText.ts",
+      "obligation": "SYNC-FIX-52664"
     }
   ],
   "domain": {
@@ -7178,7 +7194,8 @@
         "SYNC-FIX-49476",
         "SYNC-FIX-52901",
         "SYNC-FIX-51675",
-        "SYNC-FIX-52291"
+        "SYNC-FIX-52291",
+        "SYNC-FIX-52664"
       ]
     }
   },
