@@ -5206,6 +5206,10 @@
     {
       "criterion": "SYNC-FIX-53113",
       "controls": ["sync-fix-53113-contract", "sync-fix-53113"]
+    },
+    {
+      "criterion": "SYNC-FIX-53425",
+      "controls": ["sync-fix-53425"]
     }
   ]
 }

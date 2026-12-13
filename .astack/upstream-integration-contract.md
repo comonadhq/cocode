@@ -1887,3 +1887,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52873] Recognize continued imports after local runs.
 
 [criterion:SYNC-FIX-53113] Preserve spaces in directory listings.
+
+[criterion:SYNC-FIX-53425] Start a line on vertical tabs and form feeds.
