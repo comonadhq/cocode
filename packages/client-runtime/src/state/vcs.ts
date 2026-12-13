@@ -2,7 +2,7 @@ import {
   type EnvironmentId,
   type VcsListRefsInput,
   type VcsListRefsResult,
-  type VcsRefreshStatusResult,
+  type VcsRefreshStatusResponse,
   type VcsStatusResult,
   WS_METHODS,
 } from "@cocode/contracts";
@@ -303,7 +303,7 @@ export function createVcsEnvironmentAtoms<R, E>(
     onSuccess: (
       target: VcsRefsTarget,
       registry: AtomRegistry.AtomRegistry,
-      result: VcsRefreshStatusResult,
+      result: VcsRefreshStatusResponse,
       startedAtRevision: number | undefined,
     ) =>
       invalidateCachedVcsRefsIfChanged(
@@ -315,7 +315,7 @@ export function createVcsEnvironmentAtoms<R, E>(
     onSettled: (
       target: VcsRefsTarget,
       registry: AtomRegistry.AtomRegistry,
-      exit: Exit.Exit<VcsRefreshStatusResult, unknown>,
+      exit: Exit.Exit<VcsRefreshStatusResponse, unknown>,
     ) => (Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry)),
   };
 

@@ -4424,3 +4424,32 @@ it.effect(
       assert.equal(first.event.payload.status, "running");
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
+
+it("[control:sync-fix-48480-wire] omits refresh details only on request", () => {
+  const fullStatus = {
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: false,
+    refName: "feature/opt",
+    hasWorkingTreeChanges: true,
+    workingTree: {
+      files: [{ path: "a.ts", insertions: 10, deletions: 2 }],
+      insertions: 10,
+      deletions: 2,
+    },
+    hasUpstream: true,
+    aheadCount: 1,
+    behindCount: 0,
+    pr: null,
+    refsDigest: "digest-1",
+  };
+
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus), fullStatus);
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus, false), fullStatus);
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(fullStatus, true), {
+    omitted: true,
+    refsDigest: "digest-1",
+  });
+  const { refsDigest: _digest, ...status } = fullStatus;
+  assert.deepEqual(Ws.vcsRefreshStatusForWire(status, true), { omitted: true });
+});

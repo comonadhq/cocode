@@ -1,6 +1,8 @@
 import {
   AgentToolsListError,
   type ExecutionEnvironmentCapabilities,
+  type VcsRefreshStatusResult,
+  type VcsRefreshStatusResponse,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@cocode/contracts";
@@ -1505,6 +1507,16 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     );
   },
 );
+
+export function vcsRefreshStatusForWire(
+  result: VcsRefreshStatusResult,
+  omitResult?: boolean,
+): VcsRefreshStatusResponse {
+  if (omitResult !== true) return result;
+  return result.refsDigest === undefined
+    ? { omitted: true }
+    : { omitted: true, refsDigest: result.refsDigest };
+}
 
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
@@ -3509,7 +3521,9 @@ export const layerWsRpc = (
             .cancel(input.threadId)
             .pipe(Effect.map((cancelled) => ({ cancelled }))),
         [WS_METHODS.vcsRefreshStatus]: (input) =>
-          vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
+          vcsStatusBroadcaster
+            .refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })
+            .pipe(Effect.map((result) => vcsRefreshStatusForWire(result, input.omitResult))),
         [WS_METHODS.vcsPull]: (input) =>
           gitWorkflow.pullCurrentBranch(input.cwd).pipe(
             Effect.matchCauseEffect({

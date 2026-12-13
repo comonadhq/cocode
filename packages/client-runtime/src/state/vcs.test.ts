@@ -292,8 +292,12 @@ describe("cached VCS refs", () => {
       });
       const client = {
         [WS_METHODS.vcsPull]: () => Effect.fail(expectedError),
-        [WS_METHODS.vcsRefreshStatus]: () =>
-          Ref.get(refsDigest).pipe(Effect.map((digest) => ({ refsDigest: digest }))),
+        [WS_METHODS.vcsRefreshStatus]: (input: { readonly omitResult?: boolean }) =>
+          Ref.get(refsDigest).pipe(
+            Effect.map((digest) =>
+              input.omitResult ? { omitted: true, refsDigest: digest } : { refsDigest: digest },
+            ),
+          ),
         [WS_METHODS.gitPreparePullRequestThread]: () =>
           Effect.succeed({ branch: "feature/pr", worktreePath: null }),
       } as unknown as WsRpcProtocolClient;
@@ -354,9 +358,9 @@ describe("cached VCS refs", () => {
 
       const refreshStatus = atoms.refreshStatus.run(registry, {
         environmentId: TARGET.environmentId,
-        input: { cwd: "/repo" },
+        input: { cwd: "/repo", omitResult: true },
       });
-      yield* refreshStatus;
+      expect(yield* refreshStatus).toEqual({ omitted: true, refsDigest: "refs-a" });
       expect(yield* Ref.get(clears)).toBe(2);
       expect(registry.get(vcsRefsCacheStateAtom(TARGET)).revision).toBe(2);
 

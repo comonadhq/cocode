@@ -752,7 +752,8 @@
     "packages/shared/src/observability.test.ts",
     "apps/mobile/src/persistence/mobile-database.test.ts",
     "apps/server/src/cloud/CliTokenManager.test.ts",
-    "apps/server/src/scheduledTasks/webhookVerification.test.ts"
+    "apps/server/src/scheduledTasks/webhookVerification.test.ts",
+    "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts"
   ],
   "links": [
     {
@@ -5749,6 +5750,10 @@
     {
       "criterion": "SYNC-FIX-53062-LEARN",
       "controls": ["sync-fix-53062-learn"]
+    },
+    {
+      "criterion": "SYNC-FIX-48480",
+      "controls": ["sync-fix-48480", "sync-fix-48480-wire"]
     }
   ]
 }

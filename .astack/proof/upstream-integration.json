@@ -9534,6 +9534,30 @@
     {
       "path": "packages/client-runtime/src/connection/supervisor.ts",
       "obligation": "SYNC-FIX-53062-LEARN"
+    },
+    {
+      "path": "apps/mobile/src/state/use-selected-thread-git-actions.ts",
+      "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "apps/web/src/state/vcs.ts",
+      "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "packages/client-runtime/src/state/vcs.test.ts",
+      "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts",
+      "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "packages/client-runtime/src/state/vcsStatusRevalidation.ts",
+      "obligation": "SYNC-FIX-48480"
+    },
+    {
+      "path": "packages/contracts/src/git.ts",
+      "obligation": "SYNC-FIX-48480"
     }
   ],
   "domain": {
@@ -10632,7 +10656,8 @@
         "SYNC-FIX-53062-SIGNOUT",
         "SYNC-FIX-53062-HEADER",
         "SYNC-FIX-53062-REMOVAL",
-        "SYNC-FIX-53062-LEARN"
+        "SYNC-FIX-53062-LEARN",
+        "SYNC-FIX-48480"
       ]
     }
   },

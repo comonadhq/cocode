@@ -51,6 +51,7 @@ function refreshFailureMessage(cause: Cause.Cause<unknown>): string {
 // status once, shared by every sheet that shows it.
 const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
   refreshStatus: vcsEnvironment.refreshStatus,
+  omitResult: true,
   connected: environmentConnectedAtom,
   onRefreshed: (result) =>
     setPendingConnectionError(
