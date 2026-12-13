@@ -9,9 +9,8 @@ export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   '[contenteditable="plaintext-only"]',
   '[role="textbox"]',
 ].join(",");
-const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
+export const SPACE_ACTIVATED_SELECTOR = [
   "button",
-  "a[href]",
   "summary",
   "audio[controls]",
   "video[controls]",
@@ -24,6 +23,7 @@ const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
   '[role="switch"]',
   '[role="tab"]',
 ].join(",");
+const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = `a[href],${SPACE_ACTIVATED_SELECTOR}`;
 // Closed popups can stay mounted; match only open or closing layers.
 export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',

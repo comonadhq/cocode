@@ -1317,3 +1317,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50301] Let focused large files and tables keep both paging keys.
 
 [criterion:SYNC-FIX-50397] Keep auto-settle edits open during text composition.
+
+[criterion:SYNC-FIX-50449] Release timeline follow on Shift+Space.
