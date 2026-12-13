@@ -5222,6 +5222,14 @@
     {
       "path": "apps/web/src/components/ThreadHoverCard.tsx",
       "obligation": "SYNC-FIX-53483"
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.logic.test.ts",
+      "obligation": "SYNC-FIX-53543"
+    },
+    {
+      "path": "packages/shared/src/keybindingMatching.ts",
+      "obligation": "SYNC-FIX-53543"
     }
   ],
   "domain": {
@@ -5502,7 +5510,8 @@
         "SYNC-FIX-50228",
         "SYNC-FIX-51646",
         "SYNC-FIX-52623",
-        "SYNC-FIX-53483"
+        "SYNC-FIX-53483",
+        "SYNC-FIX-53543"
       ]
     }
   },

@@ -51,20 +51,24 @@ describe("KeybindingsSettings.logic", () => {
     ).toBe("mod+shift+k");
   });
 
-  it("waits for a key when only a modifier is pressed", () => {
-    expect(
-      keybindingFromKeyboardEvent(
-        {
-          key: "Meta",
-          code: "MetaLeft",
-          metaKey: true,
-          ctrlKey: false,
-          altKey: false,
-          shiftKey: false,
-        },
-        "MacIntel",
-      ),
-    ).toBeNull();
+  it("waits for a key when only a modifier, a bare dead key or an AltGr dead key is pressed", () => {
+    const released = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+    for (const { platform, ...pressed } of [
+      { ...released, key: "Meta", code: "MetaLeft", metaKey: true, platform: "MacIntel" },
+      { ...released, key: "Dead", code: "KeyE", platform: "MacIntel" },
+      {
+        ...released,
+        key: "Dead",
+        code: "KeyE",
+        ctrlKey: true,
+        altKey: true,
+        getModifierState: (key: string) => key === "AltGraph",
+        platform: "Win32",
+      },
+    ]) {
+      expect(keybindingFromKeyboardEvent(pressed, platform)).toBeNull();
+      expect(keybindingFromKeyboardEvent(pressed, platform, { layoutCharacter: true })).toBeNull();
+    }
   });
 
   it.each([
@@ -87,8 +91,8 @@ describe("KeybindingsSettings.logic", () => {
     ).toBe(expected);
   });
 
-  it("records layout punctuation while preserving physical Alt shortcuts; saved bindings still trigger", () => {
-    for (const { key, code, altKey = false, shiftKey, expected, defaultInput } of [
+  it("[control:sync-fix-53543] records layout punctuation while preserving physical Alt shortcuts; saved bindings still trigger", () => {
+    for (const { key, code, metaKey = false, altKey = false, shiftKey, expected, defaultInput } of [
       { key: "#", code: "Backslash", shiftKey: false, expected: "#", defaultInput: "\\" },
       {
         key: "'",
@@ -130,14 +134,33 @@ describe("KeybindingsSettings.logic", () => {
         expected: "alt+æ",
         defaultInput: "alt+æ",
       },
+      {
+        key: "Dead",
+        code: "KeyE",
+        metaKey: true,
+        altKey: true,
+        shiftKey: false,
+        expected: "mod+alt+e",
+        defaultInput: "mod+alt+e",
+      },
+      {
+        key: "´",
+        code: "KeyE",
+        metaKey: true,
+        altKey: true,
+        shiftKey: false,
+        expected: "mod+alt+e",
+        defaultInput: "mod+alt+e",
+      },
     ]) {
       const pressed = {
         key,
         code,
-        metaKey: false,
+        metaKey,
         ctrlKey: false,
         altKey,
         shiftKey,
+        getModifierState: (modifier: string) => altKey && modifier === "AltGraph",
       };
       expect(keybindingFromKeyboardEvent(pressed, "MacIntel")).toBe(defaultInput);
       const input = keybindingFromKeyboardEvent(pressed, "MacIntel", { layoutCharacter: true });
