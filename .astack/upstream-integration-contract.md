@@ -1583,3 +1583,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-45709] Combine SQLite checkpoint notices within each 50 ms window.
 
 [criterion:SYNC-FIX-53403] Recognize local paths with spaces after an explicit port.
+
+[criterion:SYNC-FIX-51752] Share local wildcard history and icons with localhost.

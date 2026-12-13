@@ -7954,6 +7954,14 @@
     {
       "path": "packages/shared/src/nodeSqliteClient.ts",
       "obligation": "SYNC-FIX-53062-COMMIT"
+    },
+    {
+      "path": "apps/web/src/browserFaviconLogic.test.ts",
+      "obligation": "SYNC-FIX-51752"
+    },
+    {
+      "path": "apps/web/src/browserFaviconLogic.ts",
+      "obligation": "SYNC-FIX-51752"
     }
   ],
   "domain": {
@@ -8791,7 +8799,8 @@
         "SYNC-FIX-53062-POST",
         "SYNC-FIX-53062-UNREF",
         "SYNC-FIX-45709",
-        "SYNC-FIX-53403"
+        "SYNC-FIX-53403",
+        "SYNC-FIX-51752"
       ]
     }
   },
