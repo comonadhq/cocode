@@ -738,7 +738,8 @@
     "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
     "apps/server/src/auth/SessionStore.test.ts",
     "scripts/metrics/web/client-metrics.test.ts",
-    "apps/web/src/components/PermissionUpdateNotice.test.ts"
+    "apps/web/src/components/PermissionUpdateNotice.test.ts",
+    "apps/web/src/hostedPairing.browser.test.ts"
   ],
   "links": [
     {
@@ -5637,6 +5638,10 @@
     {
       "criterion": "SYNC-FIX-51693",
       "controls": ["sync-fix-51693"]
+    },
+    {
+      "criterion": "SYNC-FIX-52354",
+      "controls": ["sync-fix-52354"]
     }
   ]
 }

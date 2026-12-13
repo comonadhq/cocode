@@ -9394,6 +9394,10 @@
     {
       "path": "apps/web/src/components/PermissionUpdateNotice.ts",
       "obligation": "SYNC-FIX-51693"
+    },
+    {
+      "path": "apps/web/src/hostedPairing.browser.test.ts",
+      "obligation": "SYNC-FIX-52354"
     }
   ],
   "domain": {
@@ -10474,7 +10478,8 @@
         "SYNC-FIX-49759",
         "SYNC-FIX-50489",
         "SYNC-FIX-50489-SCROLL",
-        "SYNC-FIX-51693"
+        "SYNC-FIX-51693",
+        "SYNC-FIX-52354"
       ]
     }
   },
