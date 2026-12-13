@@ -11,6 +11,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -489,6 +490,48 @@ it.layer(
           },
         });
       }),
+  );
+
+  it.effect.each([false, true])(
+    "[control:sync-fix-54069] resolves the npm command behind an Omarchy account dispatcher with Vite+ %s",
+    (systemFirst) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tempDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const bin = NodePath.join(
+          tempDir,
+          "lib",
+          "node_modules",
+          "@example",
+          "package-tool",
+          "bin",
+        );
+        const dispatcherDir = NodePath.join(tempDir, ".local/share/omarchy/agent-accounts/bin");
+        const executable = windowsHost ? "package-tool.exe" : "package-tool";
+        writeExecutable(NodePath.join(bin, executable));
+        writeExecutable(NodePath.join(dispatcherDir, executable));
+        const directories = [dispatcherDir];
+        if (systemFirst) {
+          const viteHome = NodePath.join(tempDir, ".vite-plus");
+          const shim = NodePath.join(viteHome, "bin");
+          writeExecutable(NodePath.join(shim, executable));
+          yield* fs.writeFileString(
+            NodePath.join(viteHome, "config.json"),
+            JSON.stringify({ shimMode: "system_first" }),
+          );
+          directories.push(shim);
+        }
+        const env = {
+          HOME: tempDir,
+          PATH: [...directories, bin].join(NodePath.delimiter),
+        };
+        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
+          packageToolUpdate,
+          { binaryPath: "package-tool", env },
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+        expect(capabilities.update?.lockKey).toBe(`npm-global:${normalizeCommandPath(tempDir)}`);
+        expect(capabilities.update?.env).toEqual(env);
+      }).pipe(Effect.scoped),
   );
 
   it("derives the npm prefix only from the global lib/node_modules layout", () => {
