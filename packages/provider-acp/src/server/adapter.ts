@@ -4025,6 +4025,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         let runtimeScope: Scope.Closeable | undefined;
         let runtime!: AcpSessionRuntime.AcpSessionRuntime["Service"];
         let runtimeMcpBridge: AcpMcpOverAcpBridge | undefined;
+        let runtimeThreadId: ThreadId | null = null;
         yield* Effect.addFinalizer(() =>
           runtimeScope === undefined
             ? Effect.void
@@ -9853,6 +9854,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* Scope.close(runtimeScope, Exit.void);
           }
           runtimeScope = yield* Scope.make();
+          runtimeThreadId = threadId;
           const mcpContext = yield* readMcpContext(threadId);
           runtimeMcpBridge = yield* makeRuntimeMcpBridge(mcpContext, runtimeScope);
           const runtimeGeneration = yield* Ref.get(runtimeCallbackGeneration);
@@ -10002,6 +10004,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   yield* quarantineNativeTransportAtGeneration(previousGeneration);
                   runtime = replacementExit.value.replacementRuntime;
                   runtimeScope = replacementScope;
+                  runtimeThreadId = threadId;
                   runtimeMcpBridge = replacementMcpBridge;
                   openAgentRequests = replacementAgentRequests;
                   yield* Ref.set(runtimeCallbackGeneration, replacementGeneration);
@@ -10110,6 +10113,22 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             );
           },
         );
+
+        const startFreshSession = Effect.fn("AcpAdapterV2.startFreshSession")(function* (
+          threadId: ThreadId | null,
+        ) {
+          if (threadId !== runtimeThreadId || (yield* Ref.get(runtimeRestartRequired))) {
+            return yield* startReplacementAcpRuntime(threadId, (candidate) =>
+              commitReplacementSession(threadId, candidate),
+            );
+          }
+          const started = yield* runtime.newSession(
+            acpMcpActivation(yield* readMcpContext(threadId)),
+          );
+          yield* cancelPendingRuntimeRequests();
+          yield* commitReplacementSession(threadId, started);
+          return started;
+        });
 
         // Read before the session exists: its own config updates replace what the client showed.
         const unsetOptionDefaults = yield* flavor.unsetOptionDefaults ?? Effect.succeed([]);
@@ -12791,9 +12810,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     const previousItemIdentityVersion = itemIdentityVersion;
                     itemIdentityVersion = 2;
                     prepareTerminalEnvironment(yield* readMcpContext(threadInput.threadId));
-                    yield* startReplacementAcpRuntime(threadInput.threadId, (candidate) =>
-                      commitReplacementSession(threadInput.threadId, candidate),
-                    ).pipe(
+                    yield* startFreshSession(threadInput.threadId).pipe(
                       Effect.tapError(() =>
                         Effect.sync(() => {
                           itemIdentityVersion = previousItemIdentityVersion;
@@ -13640,10 +13657,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   prepareTerminalEnvironment(
                     yield* readMcpContext(rollbackInput.providerThread.appThreadId),
                   );
-                  const replacement = yield* startReplacementAcpRuntime(
+                  const replacement = yield* startFreshSession(
                     rollbackInput.providerThread.appThreadId,
-                    (candidate) =>
-                      commitReplacementSession(rollbackInput.providerThread.appThreadId, candidate),
                   ).pipe(Effect.retry({ times: 1 }));
                   const now = yield* DateTime.now;
                   return {

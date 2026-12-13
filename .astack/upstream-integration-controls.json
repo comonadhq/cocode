@@ -3218,6 +3218,10 @@
         "sync-fix-53085",
         "sync-fix-53085-chunk"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-51292",
+      "controls": ["sync-fix-51292"]
     }
   ]
 }
