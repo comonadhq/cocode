@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -86,8 +87,13 @@ it("[control:sync-match-count-50256] counts every match of a file across result 
     await page.getByRole("combobox").fill("計画");
     const file = page.getByText("big.ts", { exact: true });
     await expect.element(file).toBeVisible();
-    expect(file.element().parentElement?.textContent).toBe("big.ts150");
-    await expect.element(page.getByText("150", { exact: true })).toBeVisible();
+    const header = requirePresent(file.element().parentElement);
+    expect(header.textContent).toBe("big.ts150");
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(page.getByRole("button").getByText("150", { exact: true })).toBeVisible();
+    await expect
+      .element(page.elementLocator(header).getByText("150", { exact: true }))
+      .toBeVisible();
   } finally {
     search.matches = matches;
   }
