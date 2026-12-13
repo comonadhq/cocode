@@ -9,9 +9,11 @@ import {
   relabelThreadLinks,
   replaceThreadLinks,
   threadLinkCandidates,
+  threadLinkLabelText,
   threadLinkRefs,
 } from "./threadLinks.ts";
 
+import { parseMarkdownWithMath } from "./markdownMath.ts";
 const ref = (environmentId: string, threadId = "chat-1") => ({
   environmentId: EnvironmentId.make(environmentId),
   threadId: ThreadId.make(threadId),
@@ -338,5 +340,23 @@ describe("hosted thread links", () => {
         () => "New",
       ),
     ).toBe("Note [x `a](b)` see [New](cocode-thread://v2/local/t1) in `src/app.ts`");
+  });
+  it("[control:sync-fix-52333] keeps a title's pipes and dollar signs literal in a table cell with math on", () => {
+    const title = "Audit | Fix $x + 1$ bug";
+    const link = formatThreadLink(ref("there", "t1"), title);
+    const table = parseMarkdownWithMath(`| Thread | Status |\n| --- | --- |\n| ${link} | done |`);
+    expect(table.children[0]).toMatchObject({
+      type: "table",
+      children: [
+        {},
+        {
+          children: [
+            { children: [{ type: "link", children: [{ type: "text", value: title }] }] },
+            { children: [{ type: "text", value: "done" }] },
+          ],
+        },
+      ],
+    });
+    expect(threadLinkLabelText(link.slice(1, link.indexOf("](")))).toBe(title);
   });
 });

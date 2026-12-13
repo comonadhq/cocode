@@ -1607,3 +1607,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52413] Copy file paths over plain HTTP.
 
 [criterion:SYNC-FIX-50322] Preserve Markdown code and autolinks inside link brackets.
+
+[criterion:SYNC-FIX-52333] Escape table and math markers in thread titles.
