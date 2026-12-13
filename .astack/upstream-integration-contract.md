@@ -1135,3 +1135,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52836] Use the selected CoCode home for macOS service commands.
 
 [criterion:SYNC-QUOTE-KEYBOARD] Keep keyboard selections after a late browser caret event.
+
+[criterion:SYNC-FIX-51195] Show Codex hook warnings in the matching thread.

@@ -3297,6 +3297,10 @@
     {
       "criterion": "SYNC-QUOTE-KEYBOARD",
       "controls": ["sync-quote-keyboard"]
+    },
+    {
+      "criterion": "SYNC-FIX-51195",
+      "controls": ["sync-fix-51195"]
     }
   ]
 }
