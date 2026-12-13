@@ -262,6 +262,7 @@ export default function DiffPanel({
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
   const [baseRefQuery, setBaseRefQuery] = useState("");
+  const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
   // The open commit menu keeps the list it opened with, so rows do not move under the pointer.
   const [openCommitMenu, setOpenCommitMenu] = useState<ReviewBranchCommitsResult | null>(null);
@@ -699,12 +700,16 @@ export default function DiffPanel({
   });
   const canSelectBranchBase = canReadFiles && canRefreshGitDiff && selectedGitScope === "branch";
   const branchRefsCwd = branchDiffPreview.data?.cwd ?? gitCwd;
+  const branchRefsTarget =
+    visible && baseRefPickerOpen && canSelectBranchBase && activeThread && branchRefsCwd
+      ? { environmentId: activeThread.environmentId, cwd: branchRefsCwd }
+      : null;
   const localBranchRefs = useEnvironmentQuery(
-    canSelectBranchBase && activeThread && branchRefsCwd
+    branchRefsTarget
       ? vcsEnvironment.listRefs({
-          environmentId: activeThread.environmentId,
+          environmentId: branchRefsTarget.environmentId,
           input: {
-            cwd: branchRefsCwd,
+            cwd: branchRefsTarget.cwd,
             includeMatchingRemoteRefs: true,
             refKind: "local",
             ...(baseRefQuery.trim().length > 0 ? { query: baseRefQuery.trim() } : {}),
@@ -714,11 +719,11 @@ export default function DiffPanel({
       : null,
   );
   const remoteBranchRefs = useEnvironmentQuery(
-    canSelectBranchBase && activeThread && branchRefsCwd
+    branchRefsTarget
       ? vcsEnvironment.listRefs({
-          environmentId: activeThread.environmentId,
+          environmentId: branchRefsTarget.environmentId,
           input: {
-            cwd: branchRefsCwd,
+            cwd: branchRefsTarget.cwd,
             includeMatchingRemoteRefs: true,
             refKind: "remote",
             ...(baseRefQuery.trim().length > 0 ? { query: baseRefQuery.trim() } : {}),
@@ -753,6 +758,7 @@ export default function DiffPanel({
     remainingFileCount,
     loadNextFiles,
   } = useReviewFilePatches({
+    enabled: visible,
     environmentId: activeThread?.environmentId,
     cwd: branchDiffPreview.data?.cwd,
     source: lazySource,
@@ -1345,6 +1351,7 @@ export default function DiffPanel({
               filteredItems={filteredBaseRefItems}
               value={selectedBaseRef ?? AUTOMATIC_BASE_REF}
               onOpenChange={(open) => {
+                setBaseRefPickerOpen(open);
                 if (!open) setBaseRefQuery("");
               }}
               onValueChange={(value) => {

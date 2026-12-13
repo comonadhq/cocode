@@ -21,7 +21,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../test/render";
@@ -652,3 +652,89 @@ it.each(["local", "child", "parent"])(
     expect(selected()).toEqual({ kind: "branch", baseRef: "main" });
   },
 );
+
+it("[control:sync-fix-48480-refs] reads local and remote refs only when the comparison menu opens", async () => {
+  using context = setup("origin/orphan");
+  let localRefReads = 0;
+  let remoteRefReads = 0;
+  const localRefsValue = context.registry.get(state.localRefs);
+  const remoteRefsValue = context.registry.get(state.remoteRefs);
+  state.localRefs = Atom.readable(() => {
+    localRefReads += 1;
+    return localRefsValue;
+  });
+  state.remoteRefs = Atom.readable(() => {
+    remoteRefReads += 1;
+    return remoteRefsValue;
+  });
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+
+  const combobox = screen.getByRole("combobox", { name: /Change comparison target/ });
+  await expect.element(combobox).toBeVisible();
+  const beforeOpen = [localRefReads, remoteRefReads];
+
+  await userEvent.click(combobox);
+  await expect.element(page.getByRole("option", { name: "main", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /origin\/orphan/ })).toBeVisible();
+  expect([beforeOpen, [localRefReads, remoteRefReads]]).toEqual([
+    [0, 0],
+    [1, 1],
+  ]);
+});
+
+it("[control:sync-fix-48480-hidden] waits for a visible panel to read patches and keeps loaded lines while hidden", async () => {
+  using context = setup("origin/orphan");
+  const path = "deferred.txt";
+  const metadata = preview();
+  const first = metadata.sources[0];
+  if (!first) throw new Error("Missing branch preview");
+  const source = {
+    ...first,
+    files: [{ path, previousPath: null, additions: 1, deletions: 1 }],
+  };
+  let reads = 0;
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  state.patch = Atom.readable(() => {
+    reads += 1;
+    return AsyncResult.success({
+      ...source,
+      diff: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before\n+after\n`,
+    });
+  });
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  const panel = (visible: boolean) => (
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible={visible}
+        />
+      </div>
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(panel(false));
+  const beforeOpen = reads;
+  await screen.rerender(panel(true));
+  const addedLine = screen.getByText("after", { exact: true });
+  await expect.element(addedLine).toBeVisible();
+  const afterOpen = reads;
+  await screen.rerender(panel(false));
+  await expect.element(addedLine).toBeInTheDocument();
+  const afterClose = reads;
+  await screen.rerender(panel(true));
+  await expect.element(addedLine).toBeVisible();
+  expect([beforeOpen, afterOpen, afterClose]).toEqual([0, 1, 1]);
+});

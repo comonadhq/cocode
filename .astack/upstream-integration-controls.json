@@ -6012,6 +6012,10 @@
     {
       "criterion": "SYNC-FIX-49935-TIMELINE",
       "controls": ["sync-fix-49935-timeline"]
+    },
+    {
+      "criterion": "SYNC-FIX-48480-REFS",
+      "controls": ["sync-fix-48480-refs", "sync-fix-48480-hidden"]
     }
   ]
 }

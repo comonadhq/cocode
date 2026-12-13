@@ -2171,3 +2171,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48522-SCROLL] Test scrolling with a completed group of work.
 
 [criterion:SYNC-FIX-49935-TIMELINE] Keep row measurements local to each open timeline.
+
+[criterion:SYNC-FIX-48480-REFS] Defer patch and comparison reads until visible.
