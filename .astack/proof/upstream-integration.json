@@ -8154,6 +8154,10 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/ui/separator.tsx",
+      "obligation": "SYNC-PARTS"
     }
   ],
   "domain": {
