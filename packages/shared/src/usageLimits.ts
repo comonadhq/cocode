@@ -901,7 +901,7 @@ export function formatDuration(ms: number): string {
   const minutes = Math.floor((remaining % HOUR) / MINUTE);
   if (days > 0) return `${days}d ${hours}h`;
   if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
+  return `${remaining > 0 ? Math.max(1, minutes) : 0}m`;
 }
 
 /** One redeemable reset as clients offer it; `input` already names the chosen credit. */

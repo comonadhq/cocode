@@ -925,3 +925,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50611] Try the next Git remote after a fetch timeout.
 
 [criterion:SYNC-FIX-51562] Leave a checked out branch with its current worktree.
+
+[criterion:SYNC-FIX-53822] Show one minute until the usage limit resets.

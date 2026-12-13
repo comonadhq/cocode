@@ -19,6 +19,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  formatDuration,
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
@@ -1250,4 +1251,14 @@ describe("sameUsageLimitCommandCoverage", () => {
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
   });
+});
+
+it.each([
+  [0, "0m"],
+  [1, "1m"],
+  [59_999, "1m"],
+  [60_000, "1m"],
+  [3_600_000, "1h 0m"],
+] as const)("[control:sync-fix-53822] counts down the last minute at %i ms", (ms, expected) => {
+  expect(formatDuration(ms)).toBe(expected);
 });
