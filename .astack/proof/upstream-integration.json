@@ -11180,7 +11180,8 @@
         "SYNC-FIX-49935-TIMELINE",
         "SYNC-FIX-48480-REFS",
         "SYNC-FIX-49874-SWITCH",
-        "SYNC-FIX-52097"
+        "SYNC-FIX-52097",
+        "SYNC-FIX-49935-CARET"
       ]
     }
   },

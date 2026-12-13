@@ -822,3 +822,40 @@ it("[control:sync-fix-49874-cursor] expands the cursor again when literal text b
   });
   expect(serializeEditorDoc(editor.state.doc).value).toBe("x $babysit t!ail");
 });
+
+it.each([false, true])(
+  "[control:sync-fix-49935-caret] stops blinking at rest and wakes for composition in rich mode %s",
+  async (rich) => {
+    await using screen = await mountEditor("Write", rich);
+    const view = screen.editor.view;
+    const dom = view.dom;
+    const animation = () => getComputedStyle(dom).getPropertyValue("caret-animation");
+    using _timers = fakeTimers();
+    await act(() => view.focus());
+    expect(dom.ownerDocument.activeElement).toBe(dom);
+    await act(() => vi.advanceTimersByTime(14_999));
+    expect(animation()).toBe("auto");
+    await act(() => vi.advanceTimersByTime(1));
+    expect(animation()).toBe("manual");
+    await act(() => {
+      dom.dispatchEvent(new CompositionEvent("compositionstart"));
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("auto");
+    await act(() => {
+      dom.dispatchEvent(new CompositionEvent("compositionend"));
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("manual");
+    await act(() => {
+      screen.editor.commands.setTextSelection(2);
+    });
+    expect(animation()).toBe("auto");
+    await act(() => {
+      dom.blur();
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(animation()).toBe("auto");
+    expect(screen.editor.getText()).toBe("Write");
+  },
+);

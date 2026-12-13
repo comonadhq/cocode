@@ -6026,6 +6026,10 @@
     {
       "criterion": "SYNC-FIX-52097",
       "controls": ["sync-fix-52097"]
+    },
+    {
+      "criterion": "SYNC-FIX-49935-CARET",
+      "controls": ["sync-fix-49935-caret"]
     }
   ]
 }

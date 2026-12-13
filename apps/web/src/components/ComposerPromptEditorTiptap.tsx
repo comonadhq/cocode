@@ -919,6 +919,67 @@ function isInCode(view: EditorView): boolean {
   return Boolean(units[at - 1]?.includes("code") || units[at]?.includes("code"));
 }
 
+const ComposerCaretExtension = Extension.create({
+  name: "composer-steady-caret",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view(view) {
+          const dom = view.dom;
+          const owner = dom.ownerDocument.defaultView;
+          if (!owner?.CSS.supports("caret-animation", "manual")) return {};
+          const events = new owner.AbortController();
+          const idleMs = 15_000;
+          let timer: number | undefined;
+          let activeUntil = 0;
+          const clear = () => {
+            owner.clearTimeout(timer);
+            timer = undefined;
+            dom.removeAttribute("data-idle-caret");
+          };
+          const settle = () => {
+            const remaining = activeUntil - owner.performance.now();
+            if (remaining > 0) {
+              timer = owner.setTimeout(settle, remaining);
+              return;
+            }
+            timer = undefined;
+            if (view.hasFocus() && !view.composing) dom.setAttribute("data-idle-caret", "");
+          };
+          const wake = () => {
+            if (!view.hasFocus()) return;
+            activeUntil = owner.performance.now() + idleMs;
+            if (timer !== undefined) return;
+            dom.removeAttribute("data-idle-caret");
+            timer = owner.setTimeout(settle, idleMs);
+          };
+          for (const event of [
+            "focus",
+            "keydown",
+            "pointerdown",
+            "beforeinput",
+            "compositionstart",
+            "compositionend",
+          ]) {
+            dom.addEventListener(event, wake, { signal: events.signal });
+          }
+          dom.addEventListener("blur", clear, { signal: events.signal });
+          wake();
+          return {
+            update(current, previous) {
+              if (!current.state.selection.eq(previous.selection)) wake();
+            },
+            destroy() {
+              events.abort();
+              clear();
+            },
+          };
+        },
+      }),
+    ];
+  },
+});
+
 const ChipSelectionPluginKey = new PluginKey<DecorationSet>("composer-chip-range-selection");
 
 const ComposerChipSelectionExtension = Extension.create({
@@ -1071,6 +1132,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerCaretExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -1331,7 +1393,7 @@ function ComposerPromptEditorTiptapInner(
 
   const editorAttributes = {
     class: cn(
-      "composer-tiptap -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
+      "composer-tiptap data-idle-caret:[caret-animation:manual] -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
       className,
     ),
     "data-testid": "composer-editor",

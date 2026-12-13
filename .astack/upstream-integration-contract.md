@@ -2177,3 +2177,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-49874-SWITCH] Reuse timeline rows and restore composer focus on entry.
 
 [criterion:SYNC-FIX-52097] Limit CPU dictation to two threads during recording and transcription.
+
+[criterion:SYNC-FIX-49935-CARET] Pause the caret after fifteen seconds of inactivity.
