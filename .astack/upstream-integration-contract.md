@@ -1551,3 +1551,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48565] Defer issue and pull request panels until requested.
 
 [criterion:SYNC-FIX-49477] Defer terminal, floating preview and review panels without stealing focus.
+
+[criterion:SYNC-FIX-51877] Bound mounted project options and count duplicate names once.

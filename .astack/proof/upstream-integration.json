@@ -7866,6 +7866,26 @@
     {
       "path": "apps/web/src/lib/terminalFocus.browser.test.ts",
       "obligation": "SYNC-FIX-49477"
+    },
+    {
+      "path": "apps/web/src/components/ProjectFavicon.tsx",
+      "obligation": "SYNC-FIX-51877"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.browser.test.tsx",
+      "obligation": "SYNC-FIX-51877"
+    },
+    {
+      "path": "apps/web/src/components/VirtualizedComboboxList.tsx",
+      "obligation": "SYNC-FIX-51877"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeNotice.tsx",
+      "obligation": "SYNC-FIX-51877"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx",
+      "obligation": "SYNC-FIX-51877"
     }
   ],
   "domain": {
@@ -8687,7 +8707,8 @@
         "SYNC-FIX-53262",
         "SYNC-FIX-51203",
         "SYNC-FIX-48565",
-        "SYNC-FIX-49477"
+        "SYNC-FIX-49477",
+        "SYNC-FIX-51877"
       ]
     }
   },

@@ -27,6 +27,7 @@ import {
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
+import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { useSortedProjectGroups } from "../CommandPaletteLookups";
@@ -34,7 +35,6 @@ import {
   Combobox,
   ComboboxEmpty,
   ComboboxItem,
-  ComboboxList,
   ComboboxPopup,
   ComboboxSearchInput,
   ComboboxTrigger,
@@ -85,7 +85,7 @@ export function DraftHeroHeadline({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const pickerFilter = useComboboxFilter();
-  const highlightedPickerValueRef = useRef<string | null>(null);
+  const picker = useVirtualizedCombobox();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
 
   const environmentLabelById = new Map(
@@ -205,10 +205,12 @@ export function DraftHeroHeadline({
       itemToStringLabel={(item) => item.label}
       isItemEqualToValue={(a, b) => a.value === b.value}
       open={pickerOpen}
-      onItemHighlighted={(item) => {
-        highlightedPickerValueRef.current = item?.value ?? null;
+      virtualized
+      onItemHighlighted={(item, eventDetails) => {
+        picker.onItemHighlighted(pickerOpen, item?.value, eventDetails);
       }}
       onOpenChange={(open) => {
+        if (!open) picker.clearHighlight();
         setPickerOpen(open);
         setPickerQuery("");
       }}
@@ -257,7 +259,7 @@ export function DraftHeroHeadline({
           value={pickerQuery}
           onChange={(event) => setPickerQuery(event.target.value)}
           onKeyDown={(event) => {
-            const highlighted = highlightedPickerValueRef.current;
+            const highlighted = picker.getHighlightedKey();
             const group = highlighted ? projectEntryByKey.get(highlighted)?.group : undefined;
             if (!group || !canPinProjectGroup(group) || !isProjectPinShortcut(event, keybindings)) {
               return;
@@ -268,16 +270,31 @@ export function DraftHeroHeadline({
           }}
         />
         <ComboboxEmpty>No matching projects.</ComboboxEmpty>
-        <ComboboxList>
-          {(item: PickerItem) => {
+        <VirtualizedComboboxList
+          items={filteredPickerItems.map((item) => item.value)}
+          controller={picker}
+          initialSelectedIndex={pickerItems.findIndex((item) => item.value === activeProjectKey)}
+          searchQuery={pickerQuery}
+          renderItem={(_key, index) => {
+            const item = filteredPickerItems[index];
+            if (item === undefined) return null;
+
             const entry = projectEntryByKey.get(item.value);
             return (
-              <ComboboxItem key={item.value} hideIndicator value={item}>
+              <ComboboxItem
+                index={index}
+                aria-posinset={index + 1}
+                aria-setsize={filteredPickerItems.length}
+                key={item.value}
+                hideIndicator
+                value={item}
+              >
                 {item.value === ADD_PROJECT_VALUE ? (
                   <FolderPlusIcon className="size-4 shrink-0" />
                 ) : entry ? (
                   <ProjectFavicon
                     project={entry.group}
+                    defer
                     fallbackProjects={groupIconFallbacks(entry.group.memberProjects, entry.group)}
                     className="size-4 shrink-0"
                   />
@@ -306,7 +323,7 @@ export function DraftHeroHeadline({
               </ComboboxItem>
             );
           }}
-        </ComboboxList>
+        />
       </ComboboxPopup>
     </Combobox>
   ) : (
