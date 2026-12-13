@@ -608,7 +608,8 @@
     "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
     "apps/web/src/threadRoutes.test.ts",
     "apps/web/src/components/promptLinks/HostedPromptLinkLanding.browser.test.tsx",
-    "apps/web/src/components/chat/useThreadFind.browser.test.tsx"
+    "apps/web/src/components/chat/useThreadFind.browser.test.tsx",
+    "packages/client-runtime/src/providerSkills.test.ts"
   ],
   "links": [
     {
@@ -4544,6 +4545,10 @@
         "sync-fix-53053-change",
         "sync-fix-53053-driver"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-54145",
+      "controls": ["sync-fix-54145"]
     }
   ]
 }

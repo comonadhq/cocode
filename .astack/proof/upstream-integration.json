@@ -8070,6 +8070,22 @@
     {
       "path": "apps/server/src/provider/antigravityAuthSupport.ts",
       "obligation": "SYNC-FIX-50785"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerMenuItems.ts",
+      "obligation": "SYNC-FIX-54145"
+    },
+    {
+      "path": "packages/client-runtime/src/providerClients.ts",
+      "obligation": "SYNC-FIX-54145"
+    },
+    {
+      "path": "packages/client-runtime/src/providerSkills.test.ts",
+      "obligation": "SYNC-FIX-54145"
+    },
+    {
+      "path": "packages/provider-core/src/client.ts",
+      "obligation": "SYNC-FIX-54145"
     }
   ],
   "domain": {
@@ -8936,7 +8952,8 @@
         "SYNC-FIX-51392",
         "SYNC-FIX-51783",
         "SYNC-FIX-51858",
-        "SYNC-FIX-53053"
+        "SYNC-FIX-53053",
+        "SYNC-FIX-54145"
       ]
     }
   },
