@@ -1779,3 +1779,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51339] Update all matching generated launchers.
 
 [criterion:SYNC-FIX-53400] Give the first slow login shell time to answer.
+
+[criterion:SYNC-FIX-52512] Preserve the original desktop launch failure.

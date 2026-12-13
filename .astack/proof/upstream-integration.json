@@ -8634,6 +8634,14 @@
     {
       "path": "apps/desktop/src/shell/DesktopShellEnvironment.ts",
       "obligation": "SYNC-FIX-53400"
+    },
+    {
+      "path": "scripts/smoke-desktop-app.test.ts",
+      "obligation": "SYNC-FIX-52512"
+    },
+    {
+      "path": "scripts/smoke-desktop-app.ts",
+      "obligation": "SYNC-FIX-52512"
     }
   ],
   "domain": {
@@ -9569,7 +9577,8 @@
         "SYNC-FIX-51815",
         "SYNC-FIX-51816",
         "SYNC-FIX-51339",
-        "SYNC-FIX-53400"
+        "SYNC-FIX-53400",
+        "SYNC-FIX-52512"
       ]
     }
   },
