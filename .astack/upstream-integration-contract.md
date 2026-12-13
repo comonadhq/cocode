@@ -841,3 +841,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52406] Use the current recording when inline audio replays a replaced workspace file.
 
 [criterion:SYNC-FIX-51308] Drive virtualized drags by row distance on slow runners.
+
+[criterion:SYNC-FIX-51781] Apply draft conditions to command palette shortcuts.
