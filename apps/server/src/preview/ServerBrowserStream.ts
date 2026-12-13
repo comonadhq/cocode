@@ -39,11 +39,15 @@ const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 const LATENCY_PROBE = new Uint8Array(0);
 const textDecoder = new TextDecoder();
 
-const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
-  const value = Number(params.get(name));
+const MAX_FRAME_WIDTH = 7680;
+const MAX_FRAME_HEIGHT = 4320;
+const FRAME_CAP_SUPPORTED = JSON.stringify({ type: "frameCapSupported" });
+const boundedInt = (value: number, fallback: number, max: number) => {
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
 };
 
+const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) =>
+  boundedInt(Number(params.get(name)), fallback, max);
 type Frame = Extract<ServerBrowser.ServerBrowserViewerOutput, { readonly _tag: "frame" }>;
 
 const isAck = (message: unknown) =>
@@ -93,8 +97,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           threadId,
           tabId,
           canOperate,
-          maxWidth: intParam(params, "maxWidth", 1280, 7680),
-          maxHeight: intParam(params, "maxHeight", 800, 4320),
+          maxWidth: intParam(params, "maxWidth", 1280, MAX_FRAME_WIDTH),
+          maxHeight: intParam(params, "maxHeight", 800, MAX_FRAME_HEIGHT),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
         })
         .pipe(
@@ -171,6 +175,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return writer.writeAll(messages);
         });
       const write = (data: Uint8Array | string) => writeAll([data]);
+      yield* write(FRAME_CAP_SUPPORTED);
       // Frames are frequent and share the session span.
       const sendFrame = Effect.fnUntraced(function* (frame: Frame, now: number) {
         // Viewers ack every binary message and cannot decode an empty one, so it paints
@@ -226,6 +231,24 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       // Incoming messages share the session span; frame acknowledgements are frequent.
       const receive = Effect.fnUntraced(function* (chunk: Uint8Array | string) {
         const message = parseMessage(chunk);
+        if (
+          typeof message === "object" &&
+          message !== null &&
+          "type" in message &&
+          message.type === "frameCap"
+        ) {
+          if (
+            !("maxWidth" in message) ||
+            !("maxHeight" in message) ||
+            typeof message.maxWidth !== "number" ||
+            typeof message.maxHeight !== "number"
+          )
+            return;
+          const width = boundedInt(message.maxWidth, 0, MAX_FRAME_WIDTH);
+          const height = boundedInt(message.maxHeight, 0, MAX_FRAME_HEIGHT);
+          if (width === 0 || height === 0) return;
+          return yield* viewer.setFrameCap(width, height).pipe(Effect.forkScoped, Effect.asVoid);
+        }
         // Ownership serializes actions in the service. Keep reading so dialog
         // replies and takeover can unblock an action already waiting on the page.
         if (!isAck(message))

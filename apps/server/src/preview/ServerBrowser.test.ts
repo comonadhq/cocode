@@ -3840,3 +3840,27 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("[control:sync-fix-52822-viewer] resizes the screencast without losing control", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const viewerCdp = requirePresent(requirePresent(contexts[0]).sessions.at(-1));
+      yield* Queue.clear(viewer.output);
+      viewerCdp.send.mockClear();
+
+      yield* viewer.setFrameCap(1920, 1200);
+      expect(viewerCdp.send).toHaveBeenCalledWith(
+        "Page.startScreencast",
+        expect.objectContaining({ maxWidth: 1920, maxHeight: 1200 }),
+      );
+      expect(
+        (yield* Queue.clear(viewer.output)).filter(
+          (item) => item._tag === "control" && item.controller !== "you",
+        ),
+      ).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);

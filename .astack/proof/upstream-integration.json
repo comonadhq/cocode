@@ -8002,6 +8002,10 @@
     {
       "path": "apps/web/src/browser/serverPictureInPicture.ts",
       "obligation": "SYNC-FIX-50651"
+    },
+    {
+      "path": "apps/web/src/browser/ServerBrowserSurface.browser.test.tsx",
+      "obligation": "SYNC-FIX-52822"
     }
   ],
   "domain": {
@@ -8846,7 +8850,8 @@
         "SYNC-FIX-50155",
         "SYNC-FIX-53865",
         "SYNC-FIX-52734",
-        "SYNC-FIX-50651"
+        "SYNC-FIX-50651",
+        "SYNC-FIX-52822"
       ]
     }
   },

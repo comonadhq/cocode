@@ -131,6 +131,30 @@ describe("preview stream control", () => {
     dialog: null,
   };
 
+  it("[control:sync-fix-52822] updates the cap only after server confirmation", () => {
+    vi.useFakeTimers();
+    try {
+      const { client, socket } = connect();
+      socket.control(agent);
+      expect(client.setFrameCap(1200, 900)).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.message(JSON.stringify({ type: "frameCapSupported" }));
+      expect(client.setFrameCap(1600, 1200)).toBe(true);
+      expect(socket.sent).toEqual(['{"type":"frameCap","maxWidth":1600,"maxHeight":1200}']);
+      expect(client.setFrameCap(1600, 1200)).toBe(true);
+      expect(socket.sent).toHaveLength(1);
+
+      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
+      vi.advanceTimersByTime(500);
+      const params = new URL(FakeSocket.current.url).searchParams;
+      expect([params.get("maxWidth"), params.get("maxHeight")]).toEqual(["1600", "1200"]);
+      expect(client.setFrameCap(1800, 1300)).toBe(false);
+      client.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("keeps read-only frames flowing while refusing takeover and every mutation", () => {
     const { client, socket, onFrame } = connect();
     socket.control({ ...agent, canOperate: false });

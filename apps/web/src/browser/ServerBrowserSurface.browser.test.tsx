@@ -11,6 +11,8 @@ import { act, fakeTimers, render } from "../../test/render";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn<(target: unknown, handlers: PreviewStreamEvents) => unknown>(),
+  setFrameCap: vi.fn<(width: number, height: number) => boolean>(),
+  stopClient: vi.fn<() => void>(),
   sent: [] as PreviewStreamInput[],
   access: { url: "ws://preview.test", token: "test" },
   painted: null as (() => void) | null,
@@ -35,9 +37,12 @@ import { ServerBrowserSurface } from "./ServerBrowserSurface";
 function setup() {
   mocks.sent.length = 0;
   mocks.painted = null;
+  mocks.setFrameCap.mockReset().mockReturnValue(true);
+  mocks.stopClient.mockReset();
   mocks.createClient.mockReset().mockImplementation(() => ({
     send: (input: PreviewStreamInput) => mocks.sent.push(input),
-    stop: () => undefined,
+    setFrameCap: mocks.setFrameCap,
+    stop: mocks.stopClient,
   }));
 }
 
@@ -145,4 +150,34 @@ describe("ServerBrowserSurface frames", () => {
     await act(() => mocks.painted?.());
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
+});
+
+describe("ServerBrowserSurface frame cap", () => {
+  it.each([true, false])(
+    "[control:sync-fix-52822-panel] resizes with server support %s",
+    async (supported) => {
+      setup();
+      mocks.setFrameCap.mockReturnValue(supported);
+      const { screen, canvas } = await renderSurface("you");
+      await using _screen = screen;
+      expect(mocks.createClient).toHaveBeenCalledOnce();
+      const panel = canvas.parentElement;
+      if (!panel) throw new Error("Missing canvas panel");
+      panel.style.cssText = "width:800px;height:600px;flex:none";
+      const width = Math.round(window.devicePixelRatio * 800);
+      const height = Math.round(window.devicePixelRatio * 600);
+      await vi.waitFor(() => expect(mocks.setFrameCap).toHaveBeenCalledWith(width, height));
+      if (supported) {
+        expect(mocks.stopClient).not.toHaveBeenCalled();
+        expect(mocks.createClient).toHaveBeenCalledOnce();
+      } else {
+        await vi.waitFor(() => expect(mocks.createClient).toHaveBeenCalledTimes(2));
+        expect(mocks.stopClient).toHaveBeenCalledOnce();
+        expect(mocks.createClient.mock.calls[1]?.[0]).toMatchObject({
+          maxWidth: width,
+          maxHeight: height,
+        });
+      }
+    },
+  );
 });

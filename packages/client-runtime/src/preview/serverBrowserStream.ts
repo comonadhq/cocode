@@ -259,6 +259,7 @@ export interface PreviewStreamEvents {
 
 export interface PreviewStreamClient {
   readonly send: (input: PreviewStreamInput) => boolean;
+  readonly setFrameCap: (width: number, height: number) => boolean;
   readonly stop: () => void;
 }
 
@@ -267,14 +268,9 @@ export function createPreviewStreamClient(
   target: PreviewStreamTarget,
   events: PreviewStreamEvents,
 ): PreviewStreamClient {
-  const query = new URLSearchParams({
-    threadId: target.threadId,
-    tabId: target.tabId,
-    maxWidth: String(Math.max(1, Math.round(target.maxWidth))),
-    maxHeight: String(Math.max(1, Math.round(target.maxHeight))),
-  });
-  if (target.interactive === false) query.set("interactive", "false");
-  const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
+  let maxWidth = Math.max(1, Math.round(target.maxWidth));
+  let maxHeight = Math.max(1, Math.round(target.maxHeight));
+  let frameCapSupported = false;
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -297,6 +293,15 @@ export function createPreviewStreamClient(
 
   const connect = () => {
     if (stopped) return;
+    frameCapSupported = false;
+    const query = new URLSearchParams({
+      threadId: target.threadId,
+      tabId: target.tabId,
+      maxWidth: String(maxWidth),
+      maxHeight: String(maxHeight),
+    });
+    if (target.interactive === false) query.set("interactive", "false");
+    const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     socket = ws;
@@ -348,7 +353,9 @@ export function createPreviewStreamClient(
         selectedIndex,
         message: reason,
       } = message as Record<string, unknown>;
-      if (
+      if (type === "frameCapSupported") {
+        frameCapSupported = true;
+      } else if (
         type === "fileChooser" &&
         typeof id === "string" &&
         typeof multiple === "boolean" &&
@@ -471,6 +478,16 @@ export function createPreviewStreamClient(
   connect();
 
   return {
+    setFrameCap: (width, height) => {
+      const w = Math.max(1, Math.round(width));
+      const h = Math.max(1, Math.round(height));
+      if (stopped || (w === maxWidth && h === maxHeight)) return true;
+      maxWidth = w;
+      maxHeight = h;
+      if (socket?.readyState !== WebSocket.OPEN || !frameCapSupported) return false;
+      socket.send(JSON.stringify({ type: "frameCap", maxWidth, maxHeight }));
+      return true;
+    },
     send: (input) => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       if (!control?.canOperate) return false;

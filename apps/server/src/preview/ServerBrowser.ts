@@ -383,6 +383,7 @@ export type ServerBrowserViewerOutput =
 
 export interface ServerBrowserViewer {
   readonly output: Queue.Dequeue<ServerBrowserViewerOutput>;
+  readonly setFrameCap: (width: number, height: number) => Effect.Effect<void>;
   readonly input: (message: unknown) => Effect.Effect<void>;
 }
 
@@ -3773,6 +3774,8 @@ const make = Effect.gen(function* () {
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
     let screencastScale = 1;
+    let maxWidth = Math.max(1, Math.round(input.maxWidth));
+    let maxHeight = Math.max(1, Math.round(input.maxHeight));
     const startScreencast = (scale: number) => {
       screencastScale = scale;
       screencastParams = screencastParams.then(async () => {
@@ -3782,8 +3785,8 @@ const make = Effect.gen(function* () {
           .send("Page.startScreencast", {
             format: "jpeg",
             quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(input.maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(input.maxHeight * screencastScale)),
+            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
+            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
           })
           .catch(constVoid);
       });
@@ -3881,9 +3884,9 @@ const make = Effect.gen(function* () {
         if (settleTimer !== null) clearTimeout(settleTimer);
       }),
     );
-    let screencastStarted = false;
+    let liveFrames = 0;
     session.on("Page.screencastFrame", (frame) => {
-      screencastStarted = true;
+      liveFrames += 1;
       if (framesInFlight > 0) mayHaveDropped = true;
       framesInFlight += 1;
       const arrivedAt = Date.now();
@@ -3930,9 +3933,24 @@ const make = Effect.gen(function* () {
     yield* Effect.promise(() => startScreencast(1));
     // An idle page does not repaint for a new screencast, so the viewer
     // starts from a still unless a live frame beat it.
-    if (!screencastStarted) yield* Effect.forkScoped(Effect.promise(pushStill));
+    if (liveFrames === 0) yield* Effect.forkScoped(Effect.promise(pushStill));
+    const setFrameCap: ServerBrowserViewer["setFrameCap"] = Effect.fn("ServerBrowser.setFrameCap")(
+      (width, height) =>
+        Effect.promise(async () => {
+          const w = Math.max(1, Math.round(width));
+          const h = Math.max(1, Math.round(height));
+          if (!tab.viewers.has(viewer) || (w === maxWidth && h === maxHeight)) return;
+          maxWidth = w;
+          maxHeight = h;
+          const before = liveFrames;
+          await startScreencast(screencastScale);
+          if (tab.viewers.has(viewer) && before === liveFrames && maxWidth === w && maxHeight === h)
+            void pushStill();
+        }),
+    );
     return {
       output,
+      setFrameCap,
       input: (raw: unknown) =>
         Effect.promise(async () => {
           if (!viewer.canOperate) return;
