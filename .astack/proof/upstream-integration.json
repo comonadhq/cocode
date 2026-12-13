@@ -5458,6 +5458,14 @@
     {
       "path": "apps/server/src/relay/relayEnvironmentClient.ts",
       "obligation": "SYNC-CLOUD-CLIENT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpServerIcons.test.ts",
+      "obligation": "SYNC-ICON-CLIENT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpServerIcons.ts",
+      "obligation": "SYNC-ICON-CLIENT"
     }
   ],
   "domain": {
@@ -5804,7 +5812,8 @@
         "SYNC-FIX-53426",
         "SYNC-FIX-52984",
         "SYNC-CLOUD-CLIENT",
-        "SYNC-AWARENESS-CLIENT"
+        "SYNC-AWARENESS-CLIENT",
+        "SYNC-ICON-CLIENT"
       ]
     }
   },

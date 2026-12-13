@@ -601,3 +601,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CLOUD-CLIENT] Use the configured HTTP client for relay preferences and snapshots.
 
 [criterion:SYNC-AWARENESS-CLIENT] Use the configured relay client for agent activity.
+
+[criterion:SYNC-ICON-CLIENT] Use the configured HTTP client for MCP icons.

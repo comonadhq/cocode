@@ -2,6 +2,8 @@
 import * as NodeHttp from "node:http";
 
 import { assert, it } from "@effect/vitest";
+import * as Layer from "effect/Layer";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as Effect from "effect/Effect";
 
 import * as McpServerIcons from "./McpServerIcons.ts";
@@ -90,6 +92,34 @@ const iconServer = Effect.acquireRelease(
   (server) => Effect.sync(server.close),
 );
 
+it.effect(
+  "[control:sync-icon-client] fetches a cached favicon once through the configured client",
+  () =>
+    Effect.gen(function* () {
+      const urls: string[] = [];
+      const client = HttpClient.make((request) => {
+        urls.push(request.url);
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response("ico", { headers: { "content-type": "image/x-icon" } }),
+          ),
+        );
+      });
+      const icons = yield* McpServerIcons.McpServerIcons.pipe(
+        Effect.provide(
+          McpServerIcons.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+        ),
+      );
+      const url = "https://example.test/mcp";
+      assert.strictEqual(yield* icons.iconFor(url), "data:image/x-icon;base64,aWNv");
+      assert.strictEqual(yield* icons.iconFor(url), "data:image/x-icon;base64,aWNv");
+      assert.deepStrictEqual(urls, ["https://example.test/favicon.ico"]);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, async () => new Response(null, { status: 404 })),
+    ),
+);
+
 it.effect("asks a signed-in server for its advertised icon, and falls back to its favicon", () =>
   Effect.gen(function* () {
     const { url } = yield* iconServer;
@@ -99,7 +129,10 @@ it.effect("asks a signed-in server for its advertised icon, and falls back to it
       yield* icons.iconFor(url),
       `data:image/x-icon;base64,${Buffer.from("ico").toString("base64")}`,
     );
-  }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(McpServerIcons.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+  ),
 );
 
 it.effect("never follows a cross-origin redirect when probing an advertised icon", () =>
@@ -151,5 +184,8 @@ it.effect("never follows a cross-origin redirect when probing an advertised icon
       }),
     );
     assert.deepStrictEqual(leaked, []);
-  }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(McpServerIcons.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+  ),
 );

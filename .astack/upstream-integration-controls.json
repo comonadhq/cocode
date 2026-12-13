@@ -338,7 +338,8 @@
     "apps/web/src/markdown-clipboard.test.ts",
     "packages/shared/src/markdownChunks.test.ts",
     "packages/provider-core/src/server/IdAllocator.test.ts",
-    "apps/server/src/cloud/CloudLink.test.ts"
+    "apps/server/src/cloud/CloudLink.test.ts",
+    "apps/server/src/mcp/McpServerIcons.test.ts"
   ],
   "links": [
     {
@@ -2002,6 +2003,10 @@
     {
       "criterion": "SYNC-AWARENESS-CLIENT",
       "controls": ["sync-awareness-client"]
+    },
+    {
+      "criterion": "SYNC-ICON-CLIENT",
+      "controls": ["sync-icon-client"]
     }
   ]
 }
