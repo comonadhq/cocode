@@ -64,9 +64,7 @@ const keepUnsafeInteger = (_key: string, value: unknown, context?: { source?: st
     : value;
 
 function parseBody(request: WebhookRequest): unknown {
-  if (isFormBody(request)) {
-    return Object.fromEntries(new URLSearchParams(request.bodyText));
-  }
+  if (isFormBody(request)) return new URLSearchParams(request.bodyText);
   // Senders mislabel content types; accept any parseable JSON body.
   try {
     return JSON.parse(request.bodyText, keepUnsafeInteger);
@@ -138,9 +136,13 @@ export function webhookExpressionResolver(
     switch (root) {
       case "request":
         return segments.length === 0 ? formatWebhookRequest(request) : undefined;
-      case "body":
+      case "body": {
         if (segments.length === 0) return request.bodyText;
-        return lookup(parsedBody(), isFormBody(request) ? [segments.join(".")] : segments);
+        const value = parsedBody();
+        return value instanceof URLSearchParams
+          ? (value.get(segments.join(".")) ?? undefined)
+          : lookup(value, segments);
+      }
       case "headers": {
         if (segments.length === 0) return redactHeaders(request.headers);
         const name = segments.join(".").toLowerCase();

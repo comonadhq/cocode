@@ -1817,3 +1817,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50692] Allow destination changes before price entry.
 
 [criterion:SYNC-FIX-52387] Read dotted form fields in webhooks.
+
+[criterion:SYNC-FIX-52482] Read repeated bracketed form fields by name.

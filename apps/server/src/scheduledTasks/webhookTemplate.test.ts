@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { collectComposerContextReferences } from "@cocode/shared/composerContextReferences";
 import { SKILL_MENTION_PATTERN } from "@cocode/shared/composerInlineTokens";
 
+import { findFailedWebhookFilter } from "./webhookFilter.ts";
 import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
 
 const githubPullRequest: WebhookRequest = {
@@ -114,6 +115,28 @@ describe("renderWebhookPrompt", () => {
     );
     assert.equal(plain.prompt, `<webhook-data-id>build failed</webhook-data-id>${NOTE}`);
     assert.deepEqual(plain.missing, ["body.field"]);
+  });
+
+  it("[control:sync-fix-52482] reads a form field whose name ends in [] as that field, as in query", () => {
+    const request = {
+      ...githubPullRequest,
+      query: "tags[]=urgent",
+      headers: { "content-type": "Application/X-Www-Form-Urlencoded; charset=utf-8" },
+      bodyText: "tags[]=urgent&tags[]=billing",
+    };
+    const rendered = renderWebhookPrompt("{{query.tags[]}} | {{body.tags[]}}", request, "id", true);
+    assert.deepEqual(rendered.missing, []);
+    assert.equal(rendered.prompt, "urgent | urgent");
+    assert.deepEqual(
+      findFailedWebhookFilter(
+        [
+          { path: "body.tags[]", op: "equals", value: "urgent" },
+          { path: "body.missing[]", op: "exists" },
+        ],
+        request,
+      ),
+      { index: 1, path: "body.missing[]" },
+    );
   });
 
   it("redacts credentials in whole-request placeholders but not named ones", () => {
