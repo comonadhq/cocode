@@ -1433,3 +1433,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50794] Exclude discarded provider turns from context usage after rollback.
 
 [criterion:SYNC-FIX-51694] Reuse the empty native session created by rollback.
+
+[criterion:SYNC-FIX-53025] Exclude discarded legacy input from the recovery budget.
