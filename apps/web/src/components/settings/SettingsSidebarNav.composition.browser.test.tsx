@@ -241,3 +241,30 @@ it("[control:sync-fix-52741] closes only the compact search on Escape and return
   await userEvent.keyboard("{Escape}");
   await expect.element(settings).not.toBeInTheDocument();
 });
+
+it("[control:sync-fix-53218] clears wide results on narrowing and lets the user open another search", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/general" />
+    </SidebarProvider>,
+    { router: "/settings/general" },
+  );
+  const search = page.getByRole("combobox", { name: "Search settings" });
+  await search.fill("theme");
+
+  await page.getByRole("option", { name: /Theme accent/ }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("theme-accent"));
+  await expect.element(search).toHaveValue("theme");
+  await page.viewport(640, 800);
+  await expect.element(page.getByRole("button", { name: "Appearance" })).toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: /Theme accent/ })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Search settings" }).click();
+  await expect.element(search).toHaveValue("");
+  await search.fill("theme");
+  await expect.element(page.getByRole("option", { name: /Theme accent/ })).toBeVisible();
+});
