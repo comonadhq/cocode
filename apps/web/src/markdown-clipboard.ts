@@ -1,3 +1,4 @@
+import { markdownMathRanges } from "./markdown/wordsHast";
 import { UNFINISHED_DRIVE_PATH } from "@cocode/shared/markdownLinks";
 
 const SKIPPED_TAGS = new Set(["BUTTON", "INPUT", "SCRIPT", "STYLE", "TEMPLATE"]);
@@ -243,7 +244,7 @@ function followsOddBackslashes(word: string, index: number) {
 // Prose that would read as inline Markdown once pasted back: a backslash before punctuation,
 // backticks, opening brackets, and emphasis or strikethrough runs (user remark-gfm sets
 // singleTilde: false). A closing bracket stays bare: `\[…\]` would read as display math.
-const INLINE_MARKDOWN = /\\(?=[!-/:-@[-`{-~\n]|$)|[`[]|\*+|_+|~{2,}/g;
+const PROSE_MARKERS = /\\(?=[!-/:-@[-`{-~\n]|$)|[`[]|\*+|_+|~{2,}|\$/g;
 const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
 
 /** Where a word's unfinished drive path starts, after which backslashes and brackets read literally. */
@@ -255,12 +256,20 @@ function driveStartOf(word: string): number {
 
 /** Escapes rendered prose so it parses back to the same text, leaving runs that cannot open or close. */
 function escapeProse(text: string): string {
+  const formulas = text.includes("$") ? markdownMathRanges(text) : [];
+  let current = 0;
   return text.replace(/\S+/g, (word, wordOffset: number) => {
     const driveStart = driveStartOf(word);
     let bypassDrive = false;
     let prefix = "";
     let prefixCursor = 0;
-    const escaped = word.replace(INLINE_MARKDOWN, (match: string, offset: number) => {
+    const escaped = word.replace(PROSE_MARKERS, (match: string, offset: number) => {
+      if (match === "$") {
+        const position = wordOffset + offset;
+        while (current < formulas.length && (formulas[current]?.end ?? Infinity) <= position)
+          current++;
+        if (position < (formulas[current]?.start ?? Infinity)) return match;
+      }
       const before = text[wordOffset + offset - 1];
       const after = text[wordOffset + offset + match.length];
       if (match === "\\" && after !== undefined && /[^\S\n]/.test(after)) return match;

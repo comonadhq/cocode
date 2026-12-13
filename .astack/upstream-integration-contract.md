@@ -545,3 +545,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53316] Keep left alignment when copying Markdown tables.
 
 [criterion:SYNC-FIX-50160] Keep Markdown punctuation literal in copied Windows paths.
+
+[criterion:SYNC-FIX-53279] Keep literal dollar signs as prose when copying Markdown.
