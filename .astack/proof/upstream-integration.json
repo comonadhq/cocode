@@ -6022,6 +6022,18 @@
     {
       "path": "apps/web/src/components/chat/ThreadDetailsIssueRows.tsx",
       "obligation": "SYNC-FIX-54072"
+    },
+    {
+      "path": "apps/web/src/components/files/PreviewImageContent.browser.test.tsx",
+      "obligation": "SYNC-FIX-54118"
+    },
+    {
+      "path": "apps/web/src/components/files/PreviewImageContent.tsx",
+      "obligation": "SYNC-FIX-54118"
+    },
+    {
+      "path": "apps/web/src/components/media/cancelDetachedImage.ts",
+      "obligation": "SYNC-FIX-54118"
     }
   ],
   "domain": {
@@ -6447,7 +6459,8 @@
         "SYNC-FIX-52599",
         "SYNC-FIX-53233",
         "SYNC-FIX-53984",
-        "SYNC-FIX-54072"
+        "SYNC-FIX-54072",
+        "SYNC-FIX-54118"
       ]
     }
   },

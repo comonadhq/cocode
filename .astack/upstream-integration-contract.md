@@ -759,3 +759,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53984] Keep the start of right-to-left stack titles visible.
 
 [criterion:SYNC-FIX-54072] Match the direction of linked issue titles.
+
+[criterion:SYNC-FIX-54118] Cancel unfinished image downloads when previews close.
