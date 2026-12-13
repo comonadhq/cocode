@@ -8,6 +8,7 @@ import {
   type OrchestrationV2Command,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import { graphemeCutIndex } from "@cocode/shared/String";
 import { modelSelectionCommandType } from "@cocode/shared/model";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -39,12 +40,19 @@ function queueEntry(
   const run = projection.runs.find((run) => run.id === runId && run.status === "queued");
   const message = projection.messages.find((message) => message.id === run?.userMessageId);
   if (run === undefined || message === undefined) return undefined;
-  const characters = Array.from(message.text);
-  return {
-    queuedRunId: run.id,
-    text: characters.slice(0, limit).join(""),
-    truncated: characters.length > limit,
-  };
+  return { queuedRunId: run.id, ...cutQueuedText(message.text, limit) };
+}
+
+export function cutQueuedText(text: string, limit: number) {
+  const characters: string[] = [];
+  for (const character of text) {
+    characters.push(character);
+    if (characters.length > limit) {
+      const end = graphemeCutIndex(characters, limit);
+      return { text: characters.slice(0, end).join(""), truncated: true };
+    }
+  }
+  return { text, truncated: false };
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,

@@ -5378,6 +5378,10 @@
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.test.ts",
       "obligation": "SYNC-FIX-52970"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/handlers.test.ts",
+      "obligation": "SYNC-FIX-52782"
     }
   ],
   "domain": {
@@ -5689,7 +5693,8 @@
         "SYNC-PROVIDER-LEASE",
         "SYNC-FIX-53300",
         "SYNC-FIX-52391",
-        "SYNC-FIX-52970"
+        "SYNC-FIX-52970",
+        "SYNC-FIX-52782"
       ]
     }
   },
