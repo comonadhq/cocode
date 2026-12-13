@@ -8294,6 +8294,10 @@
     {
       "path": "apps/web/src/components/issue/IssueLinkPreview.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/web/src/components/RightPanelTabs.browser.test.tsx",
+      "obligation": "SYNC-FIX-49834"
     }
   ],
   "domain": {
@@ -9181,7 +9185,8 @@
         "SYNC-FIX-53414",
         "SYNC-FIX-53506",
         "SYNC-FIX-53799",
-        "SYNC-FIX-51212-WIRE"
+        "SYNC-FIX-51212-WIRE",
+        "SYNC-FIX-49834"
       ]
     }
   },

@@ -21,7 +21,7 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface) {
+function panel(activeSurface: RightPanelSurface, overrides?: Partial<RightPanelTabsProps>) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -73,7 +73,7 @@ function panel(activeSurface: RightPanelSurface) {
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
@@ -117,6 +117,7 @@ describe("add surface launcher", () => {
   it("hides the button, closes the open menu and stops taking Mod+T and the desktop menu action once no surface can be added", async () => {
     const menuListeners = new Set<(action: string) => void>();
     using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
       onMenuAction: (listener: (action: string) => void) => {
         menuListeners.add(listener);
         return () => menuListeners.delete(listener);
@@ -167,5 +168,61 @@ describe("add surface launcher", () => {
     expect(menuListeners.size).toBe(0);
     expect(await pressModT()).toBe(false);
     expect(page.getByRole("menu").query()).toBeNull();
+  });
+});
+
+describe("preview file tab context menu", () => {
+  it("[control:sync-fix-49834-menu] offers Keep open on preview file tabs and omits it on kept file tabs", async () => {
+    const showContextMenu = vi.fn();
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
+      showContextMenu,
+      onMenuAction: () => () => {},
+      getClientSettings: async () => null,
+    });
+    const previewFile: RightPanelSurface = {
+      id: "file:src/preview.ts",
+      kind: "file",
+      relativePath: "src/preview.ts",
+      revealLine: null,
+      revealRequestId: 1,
+      tabMode: "preview",
+    };
+    const keptFile: RightPanelSurface = {
+      id: "file:src/kept.ts",
+      kind: "file",
+      relativePath: "src/kept.ts",
+      revealLine: null,
+      revealRequestId: 2,
+    };
+    const onKeepFile = vi.fn();
+    await using screen = await render(
+      panel(previewFile, { surfaces: [previewFile, keptFile], onKeepFile }),
+    );
+    showContextMenu.mockResolvedValueOnce("keep-open");
+    await act(async () => {
+      screen
+        .getByRole("button", { name: "preview.ts" })
+        .element()
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => {
+      expect(onKeepFile).toHaveBeenCalledWith("src/preview.ts");
+    });
+    const previewItems = showContextMenu.mock.calls[0]?.[0];
+    expect(previewItems).toContainEqual({ id: "keep-open", label: "Keep open" });
+
+    showContextMenu.mockResolvedValueOnce(null);
+    await act(async () => {
+      screen
+        .getByRole("button", { name: "kept.ts" })
+        .element()
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => {
+      expect(showContextMenu).toHaveBeenCalledTimes(2);
+    });
+    const keptItems = showContextMenu.mock.calls[1]?.[0];
+    expect(keptItems).not.toContainEqual(expect.objectContaining({ id: "keep-open" }));
   });
 });

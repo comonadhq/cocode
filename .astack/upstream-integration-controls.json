@@ -623,7 +623,8 @@
     "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
     "apps/web/src/components/chat/tablePng.browser.test.ts",
     "apps/web/src/components/files/office/slide-text.test.ts",
-    "apps/server/integration/wireTransferBenchmark.integration.test.ts"
+    "apps/server/integration/wireTransferBenchmark.integration.test.ts",
+    "apps/web/src/components/RightPanelTabs.browser.test.tsx"
   ],
   "links": [
     {
@@ -4648,6 +4649,17 @@
     {
       "criterion": "SYNC-FIX-51212-WIRE",
       "controls": ["sync-fix-51212-wire"]
+    },
+    {
+      "criterion": "SYNC-FIX-49834",
+      "controls": [
+        "sync-fix-49834",
+        "sync-fix-49834-host",
+        "sync-fix-49834-saved",
+        "sync-fix-49834-attachment",
+        "sync-fix-49834-move",
+        "sync-fix-49834-menu"
+      ]
     }
   ]
 }
