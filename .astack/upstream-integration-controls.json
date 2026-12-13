@@ -484,7 +484,8 @@
     "apps/web/src/components/files/imageDecode.browser.test.ts",
     "apps/web/src/components/files/office/word-glyphs.browser.test.ts",
     "apps/web/src/components/files/fullFileText.test.ts",
-    "packages/shared/src/notebookOutput.test.ts"
+    "packages/shared/src/notebookOutput.test.ts",
+    "apps/web/src/components/files/office/word-text.test.ts"
   ],
   "links": [
     {
@@ -3418,6 +3419,10 @@
     {
       "criterion": "SYNC-FIX-52494",
       "controls": ["sync-fix-52494"]
+    },
+    {
+      "criterion": "SYNC-FIX-52688",
+      "controls": ["sync-fix-52688"]
     }
   ]
 }

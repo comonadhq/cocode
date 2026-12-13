@@ -6746,6 +6746,14 @@
     {
       "path": "packages/shared/src/notebookOutput.test.ts",
       "obligation": "SYNC-FIX-52494"
+    },
+    {
+      "path": "apps/web/src/components/files/office/word-text.test.ts",
+      "obligation": "SYNC-FIX-52688"
+    },
+    {
+      "path": "apps/web/src/components/files/office/word-text.ts",
+      "obligation": "SYNC-FIX-52688"
     }
   ],
   "domain": {
@@ -7385,7 +7393,8 @@
         "SYNC-FIX-52101",
         "SYNC-FIX-52236",
         "SYNC-FIX-52374",
-        "SYNC-FIX-52494"
+        "SYNC-FIX-52494",
+        "SYNC-FIX-52688"
       ]
     }
   },

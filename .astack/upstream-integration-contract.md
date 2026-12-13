@@ -1187,3 +1187,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52374] Show notebooks and RTF files inside archives.
 
 [criterion:SYNC-FIX-52494] Remove saved terminal escapes from notebook output.
+
+[criterion:SYNC-FIX-52688] Read Word text boxes in logical order on separate lines.
