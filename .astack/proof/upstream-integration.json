@@ -9146,6 +9146,14 @@
     {
       "path": "apps/web/src/components/chat/FileReadResult.tsx",
       "obligation": "SYNC-FIX-50424"
+    },
+    {
+      "path": "apps/web/src/branding.logic.test.ts",
+      "obligation": "SYNC-FIX-50758"
+    },
+    {
+      "path": "apps/web/src/branding.logic.ts",
+      "obligation": "SYNC-FIX-50758"
     }
   ],
   "domain": {
@@ -10192,7 +10200,8 @@
         "SYNC-FIX-53654",
         "SYNC-FIX-49987",
         "SYNC-FIX-49796",
-        "SYNC-FIX-50424"
+        "SYNC-FIX-50424",
+        "SYNC-FIX-50758"
       ]
     }
   },
