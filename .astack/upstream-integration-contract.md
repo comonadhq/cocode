@@ -543,3 +543,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52427] Keep merged cells under their headers when copying Markdown tables.
 
 [criterion:SYNC-FIX-53316] Keep left alignment when copying Markdown tables.
+
+[criterion:SYNC-FIX-50160] Keep Markdown punctuation literal in copied Windows paths.

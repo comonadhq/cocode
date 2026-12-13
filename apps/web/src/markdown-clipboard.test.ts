@@ -175,6 +175,7 @@ describe("serializeRenderedMarkdownFragment", () => {
   });
 
   it.each([
+    String.raw`edit C:\proj\pkg\__init__.py and C:/temp/**bold**.txt`,
     String.raw`see C:\me\.cocode\shot.png`,
     String.raw`C:\work\_build`,
     "C:/work/_build/out.txt",
@@ -194,7 +195,7 @@ describe("serializeRenderedMarkdownFragment", () => {
     "a | b\n:--- | ---:\nc | d",
     "| a |\n| - |",
     "a\n:---\nb\n---:",
-  ])("copies prose that parses back unchanged: %s", (value) => {
+  ])("[control:sync-fix-50160] copies prose that parses back unchanged: %s", (value) => {
     const container = new FakeElement("DIV").append(new FakeText(value));
     const paragraph = readUserBack(serializeRenderedMarkdownFragment(asNode(container)));
     expect(paragraph.tagName).toBe("p");

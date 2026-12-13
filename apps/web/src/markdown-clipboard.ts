@@ -233,6 +233,13 @@ function serializeDetails(details: Element): string {
   return `<details${open}>\n<summary>${summary}</summary>${content ? `\n\n${content}` : ""}\n</details>\n\n`;
 }
 
+const DRIVE_COLON = /(^|\W)([A-Za-z]):(?=[\\/])/g;
+function followsOddBackslashes(word: string, index: number) {
+  let start = index;
+  while (start > 0 && word[start - 1] === "\\") start--;
+  return (index - start) % 2 === 1;
+}
+
 // Prose that would read as inline Markdown once pasted back: a backslash before punctuation,
 // backticks, opening brackets, and emphasis or strikethrough runs (user remark-gfm sets
 // singleTilde: false). A closing bracket stays bare: `\[…\]` would read as display math.
@@ -250,8 +257,10 @@ function driveStartOf(word: string): number {
 function escapeProse(text: string): string {
   return text.replace(/\S+/g, (word, wordOffset: number) => {
     const driveStart = driveStartOf(word);
-    return word.replace(INLINE_MARKDOWN, (match: string, offset: number) => {
-      if (offset >= driveStart) return match;
+    let bypassDrive = false;
+    let prefix = "";
+    let prefixCursor = 0;
+    const escaped = word.replace(INLINE_MARKDOWN, (match: string, offset: number) => {
       const before = text[wordOffset + offset - 1];
       const after = text[wordOffset + offset + match.length];
       if (match === "\\" && after !== undefined && /[^\S\n]/.test(after)) return match;
@@ -260,8 +269,21 @@ function escapeProse(text: string): string {
         before !== undefined && after !== undefined && pattern.test(before) && pattern.test(after);
       if (/[*_~]/.test(match.charAt(0)) && between(/\s/)) return match;
       if (match[0] === "_" && between(/[\p{L}\p{N}]/u)) return match;
-      return match.replace(/[\s\S]/g, "\\$&");
+      const replacement = match.replace(/[\s\S]/g, "\\$&");
+      if (offset < driveStart) {
+        prefix += word.slice(prefixCursor, offset) + replacement;
+        prefixCursor = offset + match.length;
+      } else
+        bypassDrive ||=
+          match === "\\"
+            ? after === undefined || after === "\n"
+            : !(match.length === 1 && followsOddBackslashes(word, offset));
+      return replacement;
     });
+    if (escaped === word) return word;
+    if (driveStart === Infinity || bypassDrive) return escaped.replace(DRIVE_COLON, "$1$2\\:");
+    prefix += word.slice(prefixCursor, driveStart);
+    return prefix.replace(DRIVE_COLON, "$1$2\\:") + word.slice(driveStart);
   });
 }
 

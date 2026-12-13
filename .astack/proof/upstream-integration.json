@@ -5394,6 +5394,14 @@
     {
       "path": "apps/web/src/markdown-clipboard.test.ts",
       "obligation": "SYNC-FIX-52427"
+    },
+    {
+      "path": "packages/shared/src/markdownWindowsPaths.test.ts",
+      "obligation": "SYNC-FIX-50160"
+    },
+    {
+      "path": "packages/shared/src/markdownWindowsPaths.ts",
+      "obligation": "SYNC-FIX-50160"
     }
   ],
   "domain": {
@@ -5711,7 +5719,8 @@
         "SYNC-FIX-50425",
         "SYNC-FIX-50605",
         "SYNC-FIX-52427",
-        "SYNC-FIX-53316"
+        "SYNC-FIX-53316",
+        "SYNC-FIX-50160"
       ]
     }
   },
