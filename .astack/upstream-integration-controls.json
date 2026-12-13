@@ -755,7 +755,9 @@
     "apps/server/src/scheduledTasks/webhookVerification.test.ts",
     "packages/client-runtime/src/state/vcsStatusRevalidation.test.ts",
     "packages/client-runtime/src/operations/commands.test.ts",
-    "packages/shared/src/mcpApp.test.ts"
+    "packages/shared/src/mcpApp.test.ts",
+    "packages/shared/src/dpop.test.ts",
+    "apps/server/src/auth/utils.test.ts"
   ],
   "links": [
     {
@@ -5764,6 +5766,10 @@
     {
       "criterion": "SYNC-FIX-49874",
       "controls": ["sync-fix-49874-tools", "sync-fix-49874-keys", "sync-fix-49874"]
+    },
+    {
+      "criterion": "SYNC-FIX-53062-ENCODING",
+      "controls": ["sync-fix-53062-shared", "sync-fix-53062-compare", "sync-fix-53062-encoding"]
     }
   ]
 }

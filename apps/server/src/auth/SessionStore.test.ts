@@ -118,6 +118,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect(
+    "[control:sync-fix-53062-encoding] accepts only the original unpadded signature text",
+    () =>
+      Effect.gen(function* () {
+        const signer = yield* PayloadSigner.fromSecret(new Uint8Array(32));
+        const signature = yield* signer.sign("fixture");
+        expect(yield* signer.verify("fixture", signature)).toBe(true);
+        expect(yield* signer.verify("fixture", signature + "=")).toBe(false);
+      }),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

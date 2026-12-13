@@ -2111,3 +2111,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-48483] Request only the projection fields each command uses.
 
 [criterion:SYNC-FIX-49874] Skip unrelated work when typing and reading tool rows.
+
+[criterion:SYNC-FIX-53062-ENCODING] Require canonical base64url for signature and proof data.

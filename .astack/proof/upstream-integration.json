@@ -9562,6 +9562,18 @@
     {
       "path": "packages/shared/src/mcpApp.test.ts",
       "obligation": "SYNC-FIX-49874"
+    },
+    {
+      "path": "apps/server/src/auth/PayloadSigner.ts",
+      "obligation": "SYNC-FIX-53062-ENCODING"
+    },
+    {
+      "path": "packages/shared/src/dpop.test.ts",
+      "obligation": "SYNC-FIX-53062-ENCODING"
+    },
+    {
+      "path": "packages/shared/src/dpop.ts",
+      "obligation": "SYNC-FIX-53062-ENCODING"
     }
   ],
   "domain": {
@@ -10663,7 +10675,8 @@
         "SYNC-FIX-53062-LEARN",
         "SYNC-FIX-48480",
         "SYNC-FIX-48483",
-        "SYNC-FIX-49874"
+        "SYNC-FIX-49874",
+        "SYNC-FIX-53062-ENCODING"
       ]
     }
   },

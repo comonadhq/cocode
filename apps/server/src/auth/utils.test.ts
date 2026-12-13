@@ -2,10 +2,17 @@ import * as Headers from "effect/http/Headers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  timingSafeEqualBase64Url,
   directUploadCapability,
   deriveAuthClientMetadata,
   resolveSessionCookieName,
 } from "./utils.ts";
+
+it("[control:sync-fix-53062-compare] checks both inputs for unpadded base64url", () => {
+  expect(timingSafeEqualBase64Url("YQ", "YQ")).toBe(true);
+  expect(timingSafeEqualBase64Url("YQ==", "YQ")).toBe(false);
+  expect(timingSafeEqualBase64Url("YQ", "YQ==")).toBe(false);
+});
 
 describe("direct upload capability", () => {
   const direct = { maxUploadBytes: 2 * 1024 ** 3 };
