@@ -223,6 +223,7 @@ function codeBlockElement(
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
+  const mathEnabled = mathRenderingEnabled && !props.userMessage;
   const { markdown, fileHrefs } = useMemo(() => {
     if (!fileEmbedLabel) {
       return {
@@ -377,13 +378,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         }
       : undefined,
     code: (block: MarkdownCodeBlock) =>
-      codeBlockElement(
-        block,
-        props.textStyle,
-        baseMarkdownStyle,
-        mathRenderingEnabled,
-        themeAppearance,
-      ),
+      codeBlockElement(block, props.textStyle, baseMarkdownStyle, mathEnabled, themeAppearance),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
@@ -443,7 +438,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           selectionColor={props.textStyle.selectionColor}
           selectionHandleColor={props.textStyle.selectionHandleColor}
           md4cFlags={{
-            latexMath: mathRenderingEnabled,
+            latexMath: mathEnabled,
             hardSoftBreaks: props.preserveSoftBreaks ?? false,
             admonitions: true,
             preserveWindowsPaths: true,

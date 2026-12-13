@@ -391,7 +391,8 @@
     "apps/server/src/device/DeviceService.test.ts",
     "apps/server/src/environment/RemoteOpenTargets.test.ts",
     "packages/client-runtime/src/state/assets.test.ts",
-    "apps/server/src/assets/AssetAccess.test.ts"
+    "apps/server/src/assets/AssetAccess.test.ts",
+    "packages/shared/src/composerContextLegacy.test.ts"
   ],
   "links": [
     {
@@ -2365,6 +2366,15 @@
     {
       "criterion": "SYNC-FIX-52403",
       "controls": ["sync-fix-52403-client", "sync-fix-52403"]
+    },
+    {
+      "criterion": "SYNC-FIX-49822",
+      "controls": [
+        "sync-fix-49822-legacy",
+        "sync-fix-49822-web",
+        "sync-fix-49822",
+        "sync-fix-49822-mobile"
+      ]
     }
   ]
 }

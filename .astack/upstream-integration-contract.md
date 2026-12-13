@@ -741,3 +741,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52837] Offer editor routes only on addresses with a listener.
 
 [criterion:SYNC-FIX-52403] Load images from deeply nested workspace paths.
+
+[criterion:SYNC-FIX-49822] Keep TeX source visible in prompts and typed review comments.

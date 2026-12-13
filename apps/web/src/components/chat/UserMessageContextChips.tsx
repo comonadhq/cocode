@@ -1,3 +1,5 @@
+import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 import { fileQuotePreview } from "@cocode/client-runtime/user-message";
 import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
@@ -631,6 +633,8 @@ export function UserMessageContextReferenceChip(props: {
   });
 }
 
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true };
+
 function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentContext }) {
   const renderedAppearance = useRenderedAppearance();
   const ctx = use(TimelineRowCtx);
@@ -652,6 +656,7 @@ function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentConte
         <div className="wrap-break-word text-sm">
           <ChatMarkdown
             text={comment.text}
+            extensions={isUserAuthoredReviewComment(comment) ? USER_MESSAGE_MARKDOWN : undefined}
             cwd={ctx.markdownCwd}
             threadRef={ctx.threadRef ?? undefined}
             skills={ctx.skills}

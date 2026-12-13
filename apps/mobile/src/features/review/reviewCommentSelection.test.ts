@@ -1,3 +1,5 @@
+import { pullRequestComposerContext } from "../../lib/composerContext";
+import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
 import {
   ReviewCommentContextRecord,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
@@ -72,6 +74,31 @@ const legacyComment = (text: string) =>
   ].join("\n");
 
 describe("review comment serialization", () => {
+  it("[control:sync-fix-49822-mobile] identifies user text in legacy PR selections and local records", () => {
+    const draft = reviewCommentComposerDraft(makeTarget(), "Keep $x^2$ literal");
+    const [local] = parseReviewInlineComments(draft.text, { version: 1, records: draft.records });
+    const [legacy] = parseReviewCommentMessageSegments(
+      legacyComment("Keep $x^2$ literal").replace("section-1", "pull-request:42"),
+    );
+    const summary = pullRequestComposerContext(
+      {
+        number: 42,
+        title: "Fix $x^2$",
+        url: "https://github.com/owner/project/pull/42",
+        headBranch: "math",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+      },
+      "pr-42",
+    );
+    expect(isUserAuthoredReviewComment(summary)).toBe(false);
+    expect(local && isUserAuthoredReviewComment(local)).toBe(true);
+    expect(legacy?.kind === "review-comment" && isUserAuthoredReviewComment(legacy.comment)).toBe(
+      true,
+    );
+  });
+
   it("reads an added review comment after the composer upgrades it to a context chip", () => {
     const upgraded = reviewCommentComposerDraft(makeTarget(), "Please keep this configurable.");
     const comments = parseReviewInlineComments(upgraded.text, {

@@ -1,3 +1,5 @@
+import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import {
   isFileQuoteReviewComment,
   isFileReviewSectionId,
@@ -351,6 +353,8 @@ export function reviewPreviewName(
   return previewName;
 }
 
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true };
+
 function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentContext }) {
   return (
     <div className="space-y-2 overflow-hidden rounded-lg border border-border/70 bg-background/70 p-3">
@@ -360,7 +364,15 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
           {reviewCommentSectionTitle(comment)} · {comment.rangeLabel}
         </div>
       </div>
-      {comment.text.trim() ? <ChatMarkdown text={comment.text.trim()} cwd={undefined} /> : null}
+      {comment.text.trim() ? (
+        <ChatMarkdown
+          text={comment.text.trim()}
+          cwd={undefined}
+          parseRawHtml={false}
+          lineBreaks
+          extensions={isUserAuthoredReviewComment(comment) ? USER_MESSAGE_MARKDOWN : undefined}
+        />
+      ) : null}
       {comment.diff.trim() ? (
         <div className="flex h-64 min-h-0 flex-col overflow-hidden rounded-md border border-border">
           <ReadOnlySourcePreview name={reviewPreviewName(comment)} text={comment.diff} />
