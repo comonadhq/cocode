@@ -16,6 +16,10 @@ const state = vi.hoisted(() => ({
   newThread: vi.fn(),
   prepareThread: vi.fn(),
 }));
+vi.mock(import("~/lib/storage"), async (original) => {
+  const storage = await original();
+  return { ...storage, browserStorage: storage.createMemoryStorage };
+});
 vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => state.runAction) as never,
 }));
@@ -203,6 +207,10 @@ function CheckOutButton({
 
 it("moves the draft the user typed into during a checkout onto the checkout", async () => {
   setup();
+  const initial = useComposerDraftStore.getState();
+  using _drafts = {
+    [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+  };
   const prepared = deferred<{
     _tag: "Success";
     value: {
