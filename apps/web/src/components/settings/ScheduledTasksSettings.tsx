@@ -99,6 +99,7 @@ import { resolvePastedPath } from "@cocode/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { markdownProseDirection } from "~/textDirection";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
@@ -1941,6 +1942,7 @@ function ScheduledTaskEditorForm({
 
           <Field label="Prompt" htmlFor="scheduled-task-prompt">
             <Textarea
+              dir={markdownProseDirection(draft.prompt)}
               id="scheduled-task-prompt"
               className="max-h-64 overflow-y-auto"
               placeholder="What should the agent do each time this runs?"
