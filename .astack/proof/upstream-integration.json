@@ -5358,6 +5358,14 @@
     {
       "path": "apps/server/src/provider/providerMaintenanceCommandCoordinator.ts",
       "obligation": "SYNC-PROVIDER-LEASE"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
+      "obligation": "SYNC-FIX-53300"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/skillFrontmatter.ts",
+      "obligation": "SYNC-FIX-53300"
     }
   ],
   "domain": {
@@ -5666,7 +5674,8 @@
         "SYNC-FIX-53691",
         "SYNC-FIX-52020",
         "SYNC-START-KEYBINDINGS",
-        "SYNC-PROVIDER-LEASE"
+        "SYNC-PROVIDER-LEASE",
+        "SYNC-FIX-53300"
       ]
     }
   },

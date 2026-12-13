@@ -1835,6 +1835,10 @@
     {
       "criterion": "SYNC-PROVIDER-LEASE",
       "controls": ["sync-provider-lease"]
+    },
+    {
+      "criterion": "SYNC-FIX-53300",
+      "controls": ["sync-fix-53300"]
     }
   ]
 }
