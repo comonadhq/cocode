@@ -1939,3 +1939,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51648] Check open SSH tunnels after system resume.
 
 [criterion:SYNC-FIX-52455] Carry IPv6 loopback through SSH runtime adoption and forwarding.
+
+[criterion:SYNC-FIX-48792] Reuse the prior local port on SSH reconnect when available.
