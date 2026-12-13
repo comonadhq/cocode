@@ -112,7 +112,13 @@ Open a delegated task or thread link on a linked machine to follow it live (read
 
 Open the thread menu and choose **Continue on another machine**. Pick a linked machine with write access. Choose its project if prompted. Stop any running work before moving from the menu. An agent can also ask you to move its own thread after the current turn ends.
 
-The move requires a Git project with at least one commit. The destination receives the recent conversation and a checkout with the branch tip and uncommitted work. Ignored files stay on the source machine. The source thread remains available for reading. A thread that arrives over a limited link keeps that link's limits until someone with access to manage the destination adopts it.
+The move requires a Git project with at least one commit. Resolve merge conflicts first. Commit or stash changes in other repositories that the project or task tracks.
+
+The destination receives the recent conversation and a new worktree with your staged and unstaged changes. Ignored files stay on the source machine unless Git tracks them. The source thread remains available for reading.
+
+If another worktree at the destination uses the branch, CoCode leaves that worktree and its branch unchanged. The new worktree starts at the thread’s commit with a detached `HEAD`. If no worktree uses the branch and it has commits the thread lacks, CoCode refuses the move.
+
+A thread that arrives over a limited link keeps that link's limits until someone with access to manage the destination adopts it.
 
 The destination follows its project setting for Git submodules. Commit and push changes inside a submodule before moving. Enable submodules on the destination if the move changes a submodule commit in the parent repository.
 

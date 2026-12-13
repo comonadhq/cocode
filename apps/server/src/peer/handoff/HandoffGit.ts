@@ -81,16 +81,6 @@ export class HandoffMissingBaseError extends Schema.TaggedError<HandoffMissingBa
   }
 }
 
-/** The branch is checked out in another worktree here, at another commit. */
-export class HandoffBranchCheckedOutError extends Schema.TaggedError<HandoffBranchCheckedOutError>()(
-  "HandoffBranchCheckedOutError",
-  { branch: Schema.String },
-) {
-  override get message(): string {
-    return `${this.branch} is checked out in another worktree here and differs. Switch that checkout off it, then hand off again.`;
-  }
-}
-
 /** The branch here has commits the handed-off work lacks. */
 export class HandoffBranchDivergedError extends Schema.TaggedError<HandoffBranchDivergedError>()(
   "HandoffBranchDivergedError",
@@ -122,7 +112,6 @@ export type HandoffGitError =
   | HandoffNotARepositoryError
   | HandoffTooLargeError
   | HandoffMissingBaseError
-  | HandoffBranchCheckedOutError
   | HandoffBranchDivergedError
   | HandoffGitStepError;
 
@@ -1747,10 +1736,9 @@ const make = Effect.gen(function* () {
               const checkedOut = worktrees.stdout
                 .split("\n")
                 .some((line) => line === `branch ${ref}`);
-              if (checkedOut && current !== input.tip) {
-                return yield* new HandoffBranchCheckedOutError({ branch: targetBranch });
-              }
-              if (current !== input.tip) {
+              if (checkedOut) {
+                targetBranch = null;
+              } else if (current !== input.tip) {
                 if (!(yield* ok(repoRoot, ["merge-base", "--is-ancestor", current, input.tip]))) {
                   return yield* new HandoffBranchDivergedError({ branch: targetBranch });
                 }
@@ -1772,7 +1760,6 @@ const make = Effect.gen(function* () {
                   ),
                 );
               }
-              if (checkedOut) targetBranch = null;
             } else {
               // Only while it is still the tip: a branch someone moved on since keeps their commits.
               yield* Effect.uninterruptible(
