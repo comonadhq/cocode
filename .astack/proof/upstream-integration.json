@@ -7170,6 +7170,14 @@
     {
       "path": "apps/web/src/components/files/office/OfficePages.tsx",
       "obligation": "SYNC-FIX-50672"
+    },
+    {
+      "path": "apps/web/src/components/chat/pageScrollController.test.ts",
+      "obligation": "SYNC-FIX-51869"
+    },
+    {
+      "path": "apps/web/src/components/chat/pageScrollController.ts",
+      "obligation": "SYNC-FIX-51869"
     }
   ],
   "domain": {
@@ -7880,7 +7888,8 @@
         "SYNC-FIX-50672",
         "SYNC-FIX-50803",
         "SYNC-FIX-51427",
-        "SYNC-FIX-51641"
+        "SYNC-FIX-51641",
+        "SYNC-FIX-51869"
       ]
     }
   },
