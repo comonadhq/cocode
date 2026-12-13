@@ -551,3 +551,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52755] Copy Markdown footnote references with their definitions.
 
 [criterion:SYNC-FIX-54109] Separate nested blocks in copied lists.
+
+[criterion:SYNC-FIX-54147] Separate nested blocks in copied quotes.

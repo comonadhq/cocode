@@ -778,6 +778,27 @@ describe("ChatMarkdown copy", () => {
   );
 
   it.each([
+    ["<blockquote>Lead<ul><li>Item</li></ul></blockquote>", "> Lead\n>\n> - Item"],
+    ["<blockquote>Lead<p>Details</p></blockquote>", "> Lead\n>\n> Details"],
+    ["<blockquote>Lead<h3>Title</h3></blockquote>", "> Lead\n>\n> ### Title"],
+  ])(
+    "[control:sync-fix-54147] copies compact raw HTML quote %s with each block on its own line",
+    async (source, copy) => {
+      setup();
+      await using screen = await renderText(source);
+      expect(
+        screen.container.querySelector("blockquote ul, blockquote p, blockquote h3"),
+      ).not.toBeNull();
+      const range = document.createRange();
+      range.selectNodeContents(screen.container);
+      const selection = requirePresent(window.getSelection());
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(chatMarkdownClipboardPayload(selection)?.text).toBe(copy);
+    },
+  );
+
+  it.each([
     {
       label: "the full table",
       from: "Name",
