@@ -51,6 +51,40 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("[control:sync-fix-53332] finds settings under their section headings", () => {
+    const ids = (query: string) => searchSettings(query).map((item) => item.id);
+    expect(ids("creation")).toEqual(
+      expect.arrayContaining([
+        "storage-worktrees-location",
+        "worktree-submodules",
+        "start-from-origin",
+      ]),
+    );
+    expect(ids("confirmations")).toEqual(
+      expect.arrayContaining([
+        "unpin-confirmation",
+        "archive-confirmation",
+        "delete-confirmation",
+        "terminal-close-confirmation",
+      ]),
+    );
+    expect(ids("new projects")).toEqual(
+      expect.arrayContaining(["add-project-starts-in", "ghq-clone-layout"]),
+    );
+    expect(ids("commits & pull requests")).toEqual(
+      expect.arrayContaining([
+        "source-control-writing-style",
+        "follow-change-request-templates",
+        "source-control-writer-model",
+        "review-guides",
+      ]),
+    );
+    expect(ids("resource timeline")).toContain("diagnostics");
+    expect(ids("browsing")).toContain("browser-profiles");
+    expect(ids("branches")).toContain("worktree-branch-naming");
+    expect(ids("follow-ups")).toContain("follow-up-behavior");
+  });
+
   it("[control:sync-fix-53398] finds worktree cleanup settings by their exact displayed titles in the palette", () => {
     for (const title of [
       "Automatic worktree cleanup",
