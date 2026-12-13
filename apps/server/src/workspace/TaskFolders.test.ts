@@ -382,39 +382,55 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
   ),
 );
 
-it.live("[control:sync-fix-50289] adopts and restores a worktree with a relative gitdir", () =>
-  withState((state) =>
-    Effect.gen(function* () {
-      const { fileSystem, path, run, repository } = yield* fixture;
-      const project = yield* repository("project");
-      yield* run(project, "config", "worktree.useRelativePaths", "true");
-      yield* run(project, "branch", "feature");
-      yield* fileSystem.writeFileString(
-        path.join(project, "layout.cjs"),
-        'require("node:child_process").execFileSync("git", ["worktree", "add", "-q", process.env.COCODE_WORKTREE_PROJECT_PATH, process.env.COCODE_WORKTREE_BRANCH]);',
-      );
-      yield* fileSystem.writeFileString(
-        path.join(project, "cocode.json"),
-        JSON.stringify({ worktreeLayout: { create: "node layout.cjs" } }),
-      );
-      state.workspaceRoot = project;
-      yield* approveLayoutCommands;
+it.live(
+  "[control:sync-fix-50289] [control:sync-fix-50419] adopts and restores a symlinked worktree with relative Git paths",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const project = yield* repository("project");
+        yield* run(project, "config", "worktree.useRelativePaths", "true");
+        yield* run(project, "branch", "feature");
+        const checkout = path.join(tmp, "wt");
+        yield* fileSystem.writeFileString(
+          path.join(project, "layout.cjs"),
+          `const { execFileSync } = require("node:child_process");
+const { rmdirSync, symlinkSync } = require("node:fs");
+const { COCODE_WORKTREE_PROJECT_PATH: folder, COCODE_WORKTREE_BRANCH: branch } = process.env;
+const checkout = ${JSON.stringify(checkout)};
+execFileSync("git", ["worktree", "add", "-q", checkout, branch]);
+rmdirSync(folder);
+symlinkSync(checkout, folder, process.platform === "win32" ? "junction" : "dir");`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(project, "cocode.json"),
+          JSON.stringify({ worktreeLayout: { create: "node layout.cjs" } }),
+        );
+        state.workspaceRoot = project;
+        yield* approveLayoutCommands;
 
-      const { taskFolder } = yield* create("feature");
-      assert.isTrue(taskFolder.projectIsWorktree);
-      const adminDir = yield* run(taskFolder.projectPath, "rev-parse", "--absolute-git-dir");
-      const backlink = (yield* fileSystem.readFileString(path.join(adminDir, "gitdir"))).trim();
-      assert.isFalse(path.isAbsolute(backlink));
+        const { taskFolder } = yield* create("feature");
+        assert.isTrue(taskFolder.projectIsWorktree);
+        const adminDir = yield* run(taskFolder.projectPath, "rev-parse", "--absolute-git-dir");
+        const backlink = (yield* fileSystem.readFileString(path.join(adminDir, "gitdir"))).trim();
+        assert.isFalse(path.isAbsolute(backlink));
 
-      yield* run(project, "worktree", "remove", taskFolder.projectPath);
-      yield* (yield* TaskFolders.TaskFolders).restore({
-        taskFolder,
-        branch: "feature",
-        projectCommands: "permitted",
-        recreate: () => Effect.die("the layout command restores the worktree"),
-      });
-    }),
-  ),
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const { kept } = yield* taskFolders.remove({
+          root: taskFolder.root,
+          force: false,
+          forget: false,
+          projectCommands: "permitted",
+        });
+        assert.deepEqual(kept, []);
+        yield* taskFolders.restore({
+          taskFolder,
+          branch: "feature",
+          projectCommands: "permitted",
+          recreate: () => Effect.die("the layout command restores the worktree"),
+        });
+      }),
+    ),
 );
 
 it.live("keeps a checkout that gained work while its folder's remove command waited its turn", () =>
