@@ -7734,6 +7734,18 @@
     {
       "path": "apps/web/src/state/shell.ts",
       "obligation": "SYNC-FIX-51977"
+    },
+    {
+      "path": "apps/web/src/components/settings/EnvironmentsMapDetails.tsx",
+      "obligation": "SYNC-FIX-52392"
+    },
+    {
+      "path": "apps/web/src/components/settings/environmentsMap.logic.test.ts",
+      "obligation": "SYNC-FIX-52392"
+    },
+    {
+      "path": "apps/web/src/components/settings/environmentsMap.logic.ts",
+      "obligation": "SYNC-FIX-52392"
     }
   ],
   "domain": {
@@ -8541,7 +8553,8 @@
         "SYNC-FIX-51284-LOCAL",
         "SYNC-FIX-52654",
         "SYNC-FIX-50717",
-        "SYNC-FIX-51977"
+        "SYNC-FIX-51977",
+        "SYNC-FIX-52392"
       ]
     }
   },

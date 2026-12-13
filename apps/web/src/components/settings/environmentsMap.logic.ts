@@ -11,6 +11,7 @@ import {
   type PeerLinkSummary,
 } from "@cocode/contracts";
 import type * as DateTime from "effect/DateTime";
+import { normalizeSearchText } from "~/lib/utils";
 
 export const FLEET_CLIENT_NODE_ID = "client";
 
@@ -1802,10 +1803,10 @@ export function fleetLinkAction(
 
 /** Machines whose name holds the query, drawn or folded, in name order. */
 export function fleetSearch(graph: FleetGraph, query: string): string[] {
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = normalizeSearchText(query);
   if (needle === "") return [];
   return graph.nodes
-    .filter((node) => node.kind !== "client" && node.label.toLocaleLowerCase().includes(needle))
+    .filter((node) => node.kind !== "client" && normalizeSearchText(node.label).includes(needle))
     .toSorted((left, right) => labelOrder.compare(left.label, right.label))
     .map((node) => node.id);
 }
