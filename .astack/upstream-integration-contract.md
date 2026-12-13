@@ -1341,3 +1341,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53370] Keep primary thread actions visible and group related commands.
 
 [criterion:SYNC-FIX-54174] Distinguish multiple choice questions and omit repeated headings.
+
+[criterion:SYNC-FIX-52326] Apply the selected font to semibold labels.

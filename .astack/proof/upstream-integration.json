@@ -7206,6 +7206,18 @@
     {
       "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
       "obligation": "SYNC-FIX-54174"
+    },
+    {
+      "path": "apps/mobile/global.css",
+      "obligation": "SYNC-FIX-52326"
+    },
+    {
+      "path": "apps/mobile/src/lib/fontFamilies.test.ts",
+      "obligation": "SYNC-FIX-52326"
+    },
+    {
+      "path": "apps/mobile/src/lib/fontFamilies.ts",
+      "obligation": "SYNC-FIX-52326"
     }
   ],
   "domain": {
@@ -7922,7 +7934,8 @@
         "SYNC-PERF-50077",
         "SYNC-PERF-52080",
         "SYNC-FIX-53370",
-        "SYNC-FIX-54174"
+        "SYNC-FIX-54174",
+        "SYNC-FIX-52326"
       ]
     }
   },
