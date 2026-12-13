@@ -1631,3 +1631,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52522] Keep the selected occurrence when the theme changes.
 
 [criterion:SYNC-FIX-48754] Resolve saved defaults to the listed model for requests, favorites and limits.
+
+[criterion:SYNC-FIX-50785] Wait for profile MCP in the active Antigravity process.

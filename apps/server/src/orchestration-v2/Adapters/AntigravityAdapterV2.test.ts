@@ -34,6 +34,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
+import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -48,7 +49,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as TestProviderHost from "@cocode/provider-testing/TestProviderHost";
-import type * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
+import * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
 import { makeAcpAdapterV2 } from "@cocode/provider-acp/server/adapter";
 import { makeAntigravityAcpRuntime } from "../../provider/acp/AntigravityAcpSupport.ts";
 import { normalizeAntigravitySessionUpdate } from "../../provider/acp/AntigravityProtocol.ts";
@@ -333,50 +334,115 @@ describe("AntigravityAdapterV2 compaction", () => {
 });
 
 describe("AntigravityAdapterV2 profile MCP wait", () => {
-  it.effect("Stop during the wait settles the prompt without sending it to agy", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
-      yield* fileSystem.makeDirectory(path.join(profileDirectory, "config"));
-      yield* fileSystem.writeFileString(
-        path.join(profileDirectory, "config", "mcp_config.json"),
-        '{"mcpServers":{"slow":{"command":"x"}}}',
-      );
-      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
-      const calls: Array<string> = [];
-      const inner = {
-        prompt: () =>
-          Effect.sync(() => calls.push("prompt")).pipe(Effect.as({ stopReason: "end_turn" })),
-        cancel: Effect.sync(() => void calls.push("cancel")),
-      } as unknown as RuntimeService;
-      const flavor = makeAntigravityAcpAdapterFlavor({
-        instanceId: ProviderInstanceId.make("antigravity-mcp-wait-test"),
-        random: undefined as never,
-        fileSystem,
-        path,
-        host: undefined as never,
-        selfInvocation: undefined as never,
-        makeRuntime: () => Effect.succeed(inner),
-        withProcess: (_stop, task) => task,
-        defaultModel: Effect.undefined,
-        profileDirectory,
-      });
-      const runtime = yield* flavor.makeRuntime({
-        cwd: profileDirectory,
-        mcpServers: [],
-      } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
-      const dispatched = yield* Deferred.make<void>();
-      const prompt = yield* Effect.forkChild(runtime.prompt({ prompt: [] }, { dispatched }), {
-        startImmediately: true,
-      });
-
-      yield* runtime.cancel;
-
-      assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "cancelled" });
-      assert.isTrue(yield* Deferred.isDone(dispatched));
-      assert.deepEqual(calls, ["cancel"]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  it.effect.each(["ready", "stopped"])(
+    "[control:sync-fix-50785] ignores other process caches until the current process is %s",
+    (outcome) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
+        const configDirectory = path.join(profileDirectory, "config");
+        yield* fileSystem.makeDirectory(configDirectory, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(configDirectory, "mcp_config.json"),
+          '{"mcpServers":{"slow":{"command":"x"},"disabled":{"disabled":true}}}',
+        );
+        yield* fileSystem.makeDirectory(
+          path.join(profileDirectory, "antigravity-acp", "mcp", "slow"),
+          { recursive: true },
+        );
+        const calls: Array<string> = [];
+        const requests: Array<string> = [];
+        const checked = Promise.withResolvers<void>();
+        const inner = yield* AcpSessionRuntime.AcpSessionRuntime.pipe(
+          Effect.provide(
+            Layer.mock(AcpSessionRuntime.AcpSessionRuntime)({
+              prompt: () =>
+                Effect.sync(() => {
+                  calls.push("prompt");
+                  checked.resolve();
+                }).pipe(Effect.as({ stopReason: "end_turn" })),
+              cancel: Effect.sync(() => void calls.push("cancel")),
+            }),
+          ),
+        );
+        const adapter = makeAntigravityAcpAdapterFlavor({
+          instanceId: ProviderInstanceId.make("antigravity-mcp-wait-test"),
+          random: yield* SecureRandom.SecureRandom,
+          fileSystem,
+          path,
+          host: yield* ProviderHost.ProviderHost,
+          selfInvocation: yield* resolveSelfInvocation(),
+          makeRuntime: ({ profileMcpLogFile }) =>
+            Effect.gen(function* () {
+              if (profileMcpLogFile !== undefined) {
+                yield* fileSystem.makeDirectory(path.dirname(profileMcpLogFile), {
+                  recursive: true,
+                });
+                yield* fileSystem.writeFileString(
+                  profileMcpLogFile,
+                  "I1207 12:00:00.000000 50 server.go:1427] Language server listening on random port at 43219 for HTTP\n",
+                );
+              }
+              return inner;
+            }).pipe(Effect.orDie),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.undefined,
+          profileDirectory,
+        });
+        const runtime = yield* adapter.makeRuntime({
+          cwd: profileDirectory,
+          mcpServers: [],
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: profileDirectory,
+          }),
+          clientCapabilities: {},
+          clientInfo: { name: "fixture", version: "1" },
+          protocolLogging: {},
+          onTermination: () => Effect.void,
+        });
+        const dispatched = yield* Deferred.make<void>();
+        const prompt = yield* Effect.forkChild(
+          runtime.prompt({ prompt: [] }, { dispatched }).pipe(
+            Effect.provideService(FetchHttpClient.Fetch, (input) => {
+              requests.push(String(input));
+              checked.resolve();
+              return Promise.resolve(
+                Response.json({
+                  states: [
+                    {
+                      spec: { serverName: "slow" },
+                      status:
+                        requests.length === 1
+                          ? "MCP_SERVER_STATUS_PENDING"
+                          : "MCP_SERVER_STATUS_READY",
+                    },
+                  ],
+                }),
+              );
+            }),
+          ),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => checked.promise);
+        assert.deepEqual(calls, []);
+        const endpoint =
+          "http://127.0.0.1:43219/exa.language_server_pb.LanguageServerService/GetMcpServerStates";
+        assert.deepEqual(requests, [endpoint]);
+        if (outcome === "stopped") {
+          yield* runtime.cancel;
+          assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "cancelled" });
+          assert.isTrue(yield* Deferred.isDone(dispatched));
+          assert.deepEqual(calls, ["cancel"]);
+        } else {
+          yield* TestClock.adjust("250 millis");
+          assert.deepEqual(yield* Fiber.join(prompt), { stopReason: "end_turn" });
+          assert.deepEqual(requests, [endpoint, endpoint]);
+          assert.deepEqual(calls, ["prompt"]);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerSession)),
   );
 });
 

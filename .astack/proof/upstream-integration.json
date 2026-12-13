@@ -8066,6 +8066,10 @@
     {
       "path": "apps/server/src/provider/acp/AntigravityAcpSupport.ts",
       "obligation": "SYNC-FIX-48754"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityAuthSupport.ts",
+      "obligation": "SYNC-FIX-50785"
     }
   ],
   "domain": {
@@ -8927,7 +8931,8 @@
         "SYNC-FIX-52127",
         "SYNC-FIX-52499",
         "SYNC-FIX-52522",
-        "SYNC-FIX-48754"
+        "SYNC-FIX-48754",
+        "SYNC-FIX-50785"
       ]
     }
   },

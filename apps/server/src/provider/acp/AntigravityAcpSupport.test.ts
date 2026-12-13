@@ -5,6 +5,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { FetchHttpClient } from "effect/http";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -570,58 +571,57 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 });
 
 it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
-  const spawnedAt = Date.UTC(2026, 0, 1);
-  const writeProfile = Effect.fn(function* (servers: Record<string, number | "disabled">) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const profile = yield* fs.makeTempDirectoryScoped();
-    const mcpServers: Record<string, object> = {};
-    for (const [name, loadedAt] of Object.entries(servers)) {
-      mcpServers[name] =
-        loadedAt === "disabled" ? { command: "x", disabled: true } : { command: "x" };
-      if (loadedAt === "disabled") continue;
-      const directory = path.join(profile, "antigravity-acp", "mcp", name);
-      yield* fs.makeDirectory(directory, { recursive: true });
-      // Numbers are seconds here.
-      yield* fs.utimes(directory, loadedAt / 1000, loadedAt / 1000);
-    }
-    yield* fs.makeDirectory(path.join(profile, "config"));
-    yield* fs.writeFileString(
-      path.join(profile, "config", "mcp_config.json"),
-      JSON.stringify({ mcpServers }),
-    );
-    return profile;
-  });
-
-  it.effect("ignores tools left by an earlier process and gives up after the cap", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const profile = yield* writeProfile({ hub: spawnedAt - 1_000 });
-      const staleInfo = yield* fs.stat(path.join(profile, "antigravity-acp", "mcp", "hub"));
-      const firstCheck = yield* Deferred.make<void>();
-      const secondCheck = yield* Deferred.make<void>();
-      let checks = 0;
-      const fiber = yield* Effect.forkChild(
-        waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fs,
-            // Synchronous, so each check is judged and the next sleep starts before the test resumes.
-            stat: () =>
-              Effect.succeed(staleInfo).pipe(
-                Effect.tap(() =>
-                  Deferred.succeed(++checks === 1 ? firstCheck : secondCheck, undefined),
-                ),
-              ),
-          }),
-        ),
-      );
-      yield* Deferred.await(firstCheck);
-      yield* TestClock.adjust("100 millis");
-      // A second check means the stale folder did not count as ready.
-      yield* Deferred.await(secondCheck);
-      yield* TestClock.adjust("5 seconds");
-      yield* Fiber.join(fiber);
-    }),
+  it.effect(
+    "[control:sync-fix-50785-cap] bounds the first prompt wait when an enabled server never settles",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fs.makeTempDirectoryScoped();
+        const logFile = path.join(profile, "process.log");
+        yield* fs.makeDirectory(path.join(profile, "config"));
+        yield* fs.writeFileString(
+          path.join(profile, "config", "mcp_config.json"),
+          '{"mcpServers":{"hub":{}}}',
+        );
+        yield* fs.writeFileString(
+          logFile,
+          "I1207 12:00:00.000000 50 server.go:1427] Language server listening on random port at 43219 for HTTP\r\n",
+        );
+        const checked = Promise.withResolvers<void>();
+        const info = yield* fs.stat(logFile);
+        const done = yield* Deferred.make<void>();
+        let checks = 0;
+        const wait = yield* Effect.forkChild(
+          waitForAntigravityProfileMcpServers(profile, logFile).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              stat: () =>
+                Effect.sync(() => {
+                  checked.resolve();
+                  return info;
+                }),
+            }),
+            Effect.provideService(FetchHttpClient.Fetch, () => {
+              checks++;
+              checked.resolve();
+              return Promise.resolve(
+                Response.json({
+                  states: [{ spec: { serverName: "other" }, status: "MCP_SERVER_STATUS_READY" }],
+                }),
+              );
+            }),
+            Effect.ensuring(Effect.sync(() => checked.resolve())),
+            Effect.andThen(Deferred.succeed(done, undefined)),
+          ),
+        );
+        yield* Effect.promise(() => checked.promise);
+        expect(checks).toBeGreaterThan(0);
+        yield* TestClock.adjust("9999 millis");
+        expect(yield* Deferred.isDone(done)).toBe(false);
+        yield* TestClock.adjust("1 millis");
+        yield* Fiber.join(wait);
+        expect(yield* Deferred.isDone(done)).toBe(true);
+      }),
   );
 });

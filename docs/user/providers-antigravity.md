@@ -38,6 +38,7 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 
 - **Project skills**: Loaded in priority order from `.gemini/skills`, `.agents/skills`, then `.agent/skills`.
 - **Global skills**: Loaded from `~/.gemini/config/skills` or `~/.gemini/antigravity-cli/skills` (list `~/.agents/skills` in `~/.gemini/config/skills.json` or `.agents/skills.json` to include it).
+- Antigravity waits up to 10 seconds for enabled profile MCP servers before it sends the first prompt.
 - **Attachments**. CoCode sends supported images to the model and loads PDFs and text files as documents. CoCode sends the saved file path for other files, including videos.
 - **Audio**. If your Antigravity version accepts audio, you can send AAC, FLAC, MP3, M4A, MP4 audio, OGG, WAV and WebM files. The limit is 20 MiB per audio file. Images, audio and documents share a 50 MiB limit per message. CoCode sends the saved file path for unsupported audio or audio that exceeds either limit.
 

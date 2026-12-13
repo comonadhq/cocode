@@ -4518,6 +4518,10 @@
         "sync-fix-48754",
         "sync-fix-48754-mobile"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-50785",
+      "controls": ["sync-fix-50785", "sync-fix-50785-cap"]
     }
   ]
 }
