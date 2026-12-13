@@ -35,7 +35,7 @@ describe("parseNewThreadLink", () => {
   const parse = (params: Record<string, string>) =>
     parseNewThreadLink(new URLSearchParams(params).toString());
 
-  it("[control:sync-link-51652] [control:sync-fix-50999] [control:sync-fix-52308-repo] reads a repository by GitHub short form or by any known host's URL", () => {
+  it("[control:sync-link-51652] [control:sync-fix-50999] [control:sync-fix-52308-repo] [control:sync-fix-52281] reads a repository by GitHub short form or by any known host's URL", () => {
     expect(
       parseNewThreadLink(
         "?prompt=Rate+me&repo=https://github.com/octo/example.git&provider=Codex&model=gpt-5",
@@ -59,6 +59,11 @@ describe("parseNewThreadLink", () => {
       ["https://cursor.com/codebase/acme/app", cursor],
       ["https://cursor.com/codebase/acme/app/tree/main", cursor],
       ["https://cursor.com/codebase/acme/app/pull/42", cursor],
+      ["https://cursor.com/codebase/acme/app/commit/0123456", cursor],
+      [
+        "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
+        cursor,
+      ],
       ["https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1", forgejoMounted],
       [
         "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",

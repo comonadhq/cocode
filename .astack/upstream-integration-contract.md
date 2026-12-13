@@ -1959,3 +1959,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52883] Omit empty details from narrow composer notices.
 
 [criterion:SYNC-FIX-51140] Show unanswered child questions after the coordinator stops.
+
+[criterion:SYNC-FIX-52281] Recognize Cursor commit links in new thread prompts.
