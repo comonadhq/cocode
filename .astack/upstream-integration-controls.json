@@ -366,7 +366,8 @@
     "packages/shared/src/promptLinks.test.ts",
     "apps/web/src/components/promptLinks/copyPromptLink.test.ts",
     "apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx",
-    "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts"
+    "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+    "packages/effect-acp/src/protocol.test.ts"
   ],
   "links": [
     {
@@ -2203,6 +2204,10 @@
         "sync-fix-49863",
         "int-grok-foreground-boundary"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-40426",
+      "controls": ["sync-fix-40426"]
     }
   ]
 }

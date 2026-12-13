@@ -5710,6 +5710,14 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
       "obligation": "SYNC-FIX-49863"
+    },
+    {
+      "path": "packages/effect-acp/src/protocol.test.ts",
+      "obligation": "SYNC-FIX-40426"
+    },
+    {
+      "path": "packages/effect-acp/src/protocol.ts",
+      "obligation": "SYNC-FIX-40426"
     }
   ],
   "domain": {
@@ -6093,7 +6101,8 @@
         "SYNC-FIX-53237",
         "SYNC-FIX-49906",
         "SYNC-FIX-49923",
-        "SYNC-FIX-49863"
+        "SYNC-FIX-49863",
+        "SYNC-FIX-40426"
       ]
     }
   },
