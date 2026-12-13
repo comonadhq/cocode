@@ -631,11 +631,12 @@ const make = Effect.gen(function* () {
         runLimit: 50,
       })
       .pipe(
-        Effect.map((read) =>
-          read.recentRuns.some((run) => run.runId === runId && run.status === "queued"),
-        ),
-        Effect.flatMap((queued) =>
-          queued
+        Effect.map((read) => {
+          const run = read.recentRuns.find((candidate) => candidate.runId === runId);
+          return run === undefined ? read.thread.activeRunId !== runId : run.status === "queued";
+        }),
+        Effect.flatMap((runScoped) =>
+          runScoped
             ? forwarding
                 .interruptThread(scope, remote.environmentId, {
                   threadId: remote.threadId,

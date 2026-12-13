@@ -2565,3 +2565,48 @@ it.effect.each([true, false])(
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect.each(["active", "queued"])(
+  "[control:sync-fix-52180] cancels a remote follow-up outside the recent run page when it is %s",
+  (target) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { a, started, send, remoteThreadId } = yield* startFollowUp(true);
+        const taskId = target === "queued" ? yield* send("Then the e2e suite.", "queue") : started;
+        const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+        const runId = parent.subagents.find((task) => task.id === taskId)?.remoteChild?.runId;
+        for (let i = 0; i < 50; i++) {
+          yield* a.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`command:newer:${i}`),
+            messageId: MessageId.make(`message:newer:${i}`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId: remoteThreadId,
+            text: "Newer work",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        }
+        const before = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+        const selected = before.runs.find((run) => run.id === runId);
+        const active = before.runs.find((run) => run.status === "starting");
+        if (selected === undefined || active === undefined)
+          return yield* Effect.die("Missing remote run");
+        expect(selected.status).toBe(target === "queued" ? "queued" : "starting");
+        expect(before.runs.filter((run) => run.ordinal > selected.ordinal)).toHaveLength(50);
+        const cancel = yield* a.call("task_cancel", { taskId });
+        expect(cancel.structuredContent).toEqual({ taskId, status: "cancel_requested" });
+        const { runs } = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+        expect({
+          target: runs.find((run) => run.id === selected.id)?.status,
+          active: runs.find((run) => run.id === active.id)?.status,
+          newerHeld: runs.filter((run) => run.ordinal > selected.ordinal && run.queueHeld).length,
+        }).toEqual(
+          target === "queued"
+            ? { target: "cancelled", active: "starting", newerHeld: 0 }
+            : { target: "interrupted", active: "interrupted", newerHeld: 50 },
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
