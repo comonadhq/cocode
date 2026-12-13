@@ -1161,3 +1161,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51386] Choose an installed provider for an unused startup thread.
 
 [criterion:SYNC-FIX-51682] Restore the back gesture when a form guard clears.
+
+[criterion:SYNC-FIX-52113] Skip disabled providers when choosing the first thread model.

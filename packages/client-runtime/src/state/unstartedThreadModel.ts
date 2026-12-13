@@ -10,11 +10,11 @@ export function resolveUnstartedThreadModelSelection(
   const selection = thread.modelSelection;
   if (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime) return selection;
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
-  const missing =
+  const unusable =
     provider !== undefined &&
-    provider.enabled &&
-    provider.status !== "disabled" &&
-    provider.installed === false &&
-    !(provider.status === "warning" && provider.auth.status === "unknown");
-  return (missing ? resolveDefault() : null) ?? selection;
+    (!provider.enabled ||
+      provider.status === "disabled" ||
+      (provider.installed === false &&
+        !(provider.status === "warning" && provider.auth.status === "unknown")));
+  return (unusable ? resolveDefault() : null) ?? selection;
 }

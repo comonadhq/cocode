@@ -477,7 +477,9 @@
     "apps/mobile/src/features/pull-requests/pullRequestList.test.ts",
     "apps/mobile/src/lib/markdownDetails.test.ts",
     "apps/mobile/src/state/thread-task-permissions.test.ts",
-    "apps/mobile/src/components/ui/AppBar.test.tsx"
+    "apps/mobile/src/components/ui/AppBar.test.tsx",
+    "packages/client-runtime/src/state/unstartedThreadModel.test.ts",
+    "apps/mobile/src/lib/modelOptions.test.ts"
   ],
   "links": [
     {
@@ -3359,6 +3361,10 @@
     {
       "criterion": "SYNC-FIX-51682",
       "controls": ["sync-fix-51682"]
+    },
+    {
+      "criterion": "SYNC-FIX-52113",
+      "controls": ["sync-fix-52113", "policy-ios-disallowed-provider", "sync-fix-52113-mobile"]
     }
   ]
 }

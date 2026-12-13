@@ -297,12 +297,23 @@ export function resolveThreadModelSelection(
     readonly projectId: ProjectId;
   },
 ): ModelSelection {
-  return resolveUnstartedThreadModelSelection(thread, config?.providers ?? [], () =>
+  if (!config) return thread.modelSelection;
+  return resolveUnstartedThreadModelSelection(thread, config.providers, () =>
     resolveNewTaskModelSelection({
       draftSelection: null,
       projectDefaultSelection: null,
       stickySelection: null,
-      modelOptions: buildModelOptions(config, null, undefined, thread.projectId),
+      modelOptions: buildModelOptions(
+        {
+          ...config,
+          providers: config.providers.filter(
+            (provider) => provider.enabled && provider.status !== "disabled",
+          ),
+        },
+        null,
+        undefined,
+        thread.projectId,
+      ),
     }),
   );
 }

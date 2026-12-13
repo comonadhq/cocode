@@ -17,6 +17,7 @@ import {
   isModelSelectionUnavailable,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
+  resolveThreadModelSelection,
   resolveSelectableModelSelection,
   type ModelOption,
 } from "./modelOptions";
@@ -373,5 +374,35 @@ describe("synchronized mobile model visibility", () => {
         .filter((option) => option.providerKey === other)
         .map((option) => option.selection.model),
     ).toEqual(["hidden", "first", "second", "custom"]);
+  });
+
+  it("[control:sync-fix-52113-mobile] skips retained models of a disabled agent before applying model preferences", () => {
+    const thread = {
+      projectId: ProjectId.make("project-a"),
+      modelSelection: { instanceId: other, model: "first" },
+      latestRun: null,
+      itemCount: 0,
+      runtime: null,
+    };
+    const disabled: ServerConfig = {
+      ...config,
+      providers: config.providers.map((entry) =>
+        entry.instanceId === other
+          ? {
+              ...entry,
+              status: "disabled",
+              enabled: false,
+              models: entry.models.map((model) => ({ ...model, isDefault: true })),
+            }
+          : entry,
+      ),
+    };
+    expect(resolveThreadModelSelection(disabled, thread)).toEqual({
+      instanceId: provider,
+      model: "second",
+    });
+    expect(resolveThreadModelSelection(disabled, { ...thread, itemCount: 1 })).toBe(
+      thread.modelSelection,
+    );
   });
 });
