@@ -255,6 +255,37 @@ describe("PullRequestWatchService", () => {
     }),
   );
 
+  it.effect(
+    "[control:sync-fix-52376] watches a PR linked before a repository rename on its existing link",
+    () =>
+      Effect.gen(function* () {
+        const linked = makeLink(9, {
+          repository: "cocode/old-name",
+          url: "https://github.com/cocode/new-name/pull/9",
+          source: "agent",
+          headBranch: "feature",
+        });
+        const harness = yield* makeHarness({ thread: makeThread([linked]) });
+        yield* harness.setWatching(true, { url: "https://github.com/cocode/new-name/pull/9" });
+        yield* harness.setWatching(false, { url: linked.url });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          {
+            type: "thread.pull-request.watch",
+            host: "github.com",
+            repository: "cocode/old-name",
+            number: 9,
+            watching: true,
+          },
+          {
+            type: "thread.pull-request.watch",
+            repository: "cocode/old-name",
+            number: 9,
+            watching: false,
+          },
+        ]);
+      }),
+  );
+
   it.effect("refuses a watch from a subagent thread, whose parent owns the pull request", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({

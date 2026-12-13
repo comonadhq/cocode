@@ -7026,6 +7026,14 @@
     {
       "path": "apps/web/src/components/contextChipParts.tsx",
       "obligation": "SYNC-FIX-51273"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestWatchService.test.ts",
+      "obligation": "SYNC-FIX-52376"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestWatchService.ts",
+      "obligation": "SYNC-FIX-52376"
     }
   ],
   "domain": {
@@ -7715,7 +7723,8 @@
         "SYNC-FIX-50115",
         "SYNC-FIX-50405",
         "SYNC-FIX-51273",
-        "SYNC-FIX-52308"
+        "SYNC-FIX-52308",
+        "SYNC-FIX-52376"
       ]
     }
   },

@@ -1287,3 +1287,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51273] Preview pull requests under the current folder project.
 
 [criterion:SYNC-FIX-52308] Preserve the full Forgejo repository path in prompt links.
+
+[criterion:SYNC-FIX-52376] Reuse an existing watch link after a repository rename.
