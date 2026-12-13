@@ -1127,3 +1127,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51323] Move scripts through linked homes after a remote update.
 
 [criterion:SYNC-FIX-51335] Replace earlier runtimes on the macOS service path.
+
+[criterion:SYNC-FIX-51345] Start service shells on the current runtime.

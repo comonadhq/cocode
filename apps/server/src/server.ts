@@ -39,6 +39,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import packageJson from "../package.json" with { type: "json" };
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
@@ -47,7 +48,7 @@ import {
   keepIdleConnections,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
-import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
+import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
@@ -1101,9 +1102,13 @@ const layerMakeServer = Layer.unwrap(
     const config = yield* ServerConfig.ServerConfig;
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
+    const { managed } = yield* ServiceLauncherClient.resolveServiceLauncherMode();
     const { ownership, tailscaleServe, bindHost } = yield* prepareServerStartup({
       config,
-      preparePath: fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared }),
+      preparePath: Effect.gen(function* () {
+        if (managed) yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
+        yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+      }),
     });
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
