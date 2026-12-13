@@ -1502,12 +1502,13 @@ function directiveLabel(written: string): string {
  */
 export function markdownTree(
   markdown: string,
-  options: { skipHtml?: boolean; singleTilde?: boolean; math?: boolean } = {},
+  options: { escapeHtml?: boolean; skipHtml?: boolean; singleTilde?: boolean; math?: boolean } = {},
 ): Root {
   return parse(markdown, {
     windowsPaths: true,
     autolinkBoundaries: true,
     cjk: true,
+    escapeHtml: options.escapeHtml === true,
     skipHtml: options.skipHtml === true,
     singleTilde: options.singleTilde !== false,
     math: options.math === true,

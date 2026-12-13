@@ -283,6 +283,13 @@ describe("nextTurnDetailAnnouncement", () => {
     expect(speak(level, turn)).toEqual(spoken);
   });
 
+  it("[control:sync-fix-53407-announcement] announces a completed follow-up label once without its prompt", () => {
+    const next = said(':codex-followup[**Run** checks]{prompt="Check the whole app"}', true, true);
+    expect(speak("messages", [frame(null), frame(null, [next]), frame(null, [next])])).toEqual([
+      "CoCode: Run checks",
+    ]);
+  });
+
   it("stays silent about what was there when the thread opened", () => {
     expect(
       speak("everything", [

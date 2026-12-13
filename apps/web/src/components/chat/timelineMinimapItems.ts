@@ -11,6 +11,7 @@ import {
 } from "@cocode/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
+import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import { markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
@@ -127,8 +128,12 @@ function markdownNodeText(node: Nodes): string {
     : text;
 }
 
-export function markdownPlainText(markdown: string, options?: { singleTilde?: boolean }): string {
-  return markdownNodeText(markdownTree(markdown, options)).replace(/\s+/g, " ").trim();
+type PreviewOptions = { escapeHtml?: boolean; singleTilde?: boolean };
+
+export function markdownPlainText(markdown: string, options?: PreviewOptions): string {
+  return markdownNodeText(markdownTree(renderCodexDirectivesForCopy(markdown), options))
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const PREVIEW_LIMIT = 1_500;
@@ -140,7 +145,7 @@ function previewPrefix(text: string) {
   );
 }
 
-function markdownMinimapPreview(markdown: string | null, options?: { singleTilde?: boolean }) {
+function markdownMinimapPreview(markdown: string | null, options?: PreviewOptions) {
   if (markdown === null) return null;
   const compact = markdownPlainText(previewPrefix(markdown), options);
   return compact.length > 0 ? compact : null;
@@ -151,7 +156,7 @@ function userMessagePreview(text: string) {
     ...collectComposerContextReferences(text),
     ...collectAssistantCitations(text),
   ].sort((a, b) => a.start - b.start);
-  const options = { singleTilde: false };
+  const options = { escapeHtml: true, singleTilde: false };
   if (references.length === 0) return markdownMinimapPreview(text, options);
   const privateCharacter = /[\uE000-\uF8FF]/g;
   const literals = new Map<string, string>();
