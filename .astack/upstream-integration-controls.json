@@ -307,7 +307,8 @@
     "apps/web/src/components/CommandPalette.browser.test.tsx",
     "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
     "apps/web/src/components/chat/optimisticUserMessages.test.ts",
-    "apps/web/src/components/chat/OpenInPicker.browser.test.tsx"
+    "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
+    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts"
   ],
   "links": [
     {
@@ -1656,6 +1657,15 @@
     {
       "criterion": "SYNC-REMOTE-DELETE",
       "controls": ["sync-remote-delete"]
+    },
+    {
+      "criterion": "SYNC-REPLACE-EFFECT",
+      "controls": [
+        "int-provider-batch-after-commit",
+        "int-cancellation-postcommit",
+        "int-event-receipt-outbox-atomic",
+        "sync-replace-effect"
+      ]
     }
   ]
 }

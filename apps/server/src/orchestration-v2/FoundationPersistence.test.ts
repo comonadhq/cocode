@@ -2504,6 +2504,55 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:sync-replace-effect] cancels earlier effects and keeps the replacement on replay",
+    () =>
+      Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:replacement");
+        const thread = makeThread(threadId, now);
+        const title = (id: string): EffectOutbox.PendingOrchestrationEffectV2 => ({
+          id,
+          commandId: CommandId.make(id),
+          threadId,
+          request: { type: "thread-title.generate", kind: { type: "regenerate" } },
+        });
+        const old = title("title:original");
+        const replacement = title("title:replacement");
+        yield* sink.writeWithEffects({
+          events: [threadCreatedEvent({ id: "title:created", thread, now })],
+          effects: [old],
+        });
+        const replace = sink.commitCommand({
+          commandId: replacement.commandId,
+          commandType: "thread.title.regenerate",
+          threadId,
+          acceptedAt: now,
+          events: [],
+          effects: [replacement],
+          cancelUnsettledEffects: { effectTypes: ["thread-title.generate"], reason: "Superseded." },
+        });
+        const result = yield* replace;
+        assert.equal(result.cancelledEffectCount, 1);
+        const replay = yield* replace;
+        assert.isFalse(replay.committed);
+        assert.deepEqual(replay.receipt, result.receipt);
+        assert.equal(replay.cancelledEffectCount, 0);
+        for (const [effect, status] of [
+          [old, "cancelled"],
+          [replacement, "pending"],
+        ] as const) {
+          const effects = yield* outbox.listByCommandId(effect.commandId);
+          assert.deepEqual(
+            effects.map((row) => [row.id, row.status]),
+            [[effect.id, status]],
+          );
+        }
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
+
   it.effect("interrupts a running process-bound effect when it is cancelled", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
