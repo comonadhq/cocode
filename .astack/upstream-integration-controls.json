@@ -510,7 +510,8 @@
     "apps/server/src/serverRuntimeStartup.autoPull.test.ts",
     "apps/server/src/serverRuntimeStartup.test.ts",
     "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
-    "apps/server/src/textGeneration/ThreadTitleLinks.test.ts"
+    "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
+    "packages/client-runtime/src/diffFileOrder.test.ts"
   ],
   "links": [
     {
@@ -3601,6 +3602,10 @@
     {
       "criterion": "SYNC-FIX-51510",
       "controls": ["sync-fix-51510", "sync-fix-51510-host"]
+    },
+    {
+      "criterion": "SYNC-FIX-51602",
+      "controls": ["sync-fix-51602"]
     }
   ]
 }

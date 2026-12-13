@@ -6986,6 +6986,14 @@
     {
       "path": "apps/server/src/textGeneration/ThreadTitleLinks.ts",
       "obligation": "SYNC-FIX-51510"
+    },
+    {
+      "path": "packages/client-runtime/src/diffFileOrder.test.ts",
+      "obligation": "SYNC-FIX-51602"
+    },
+    {
+      "path": "packages/client-runtime/src/diffFileOrder.ts",
+      "obligation": "SYNC-FIX-51602"
     }
   ],
   "domain": {
@@ -7660,7 +7668,8 @@
         "SYNC-FIX-51493",
         "SYNC-FIX-51904",
         "SYNC-FIX-52950",
-        "SYNC-FIX-51510"
+        "SYNC-FIX-51510",
+        "SYNC-FIX-51602"
       ]
     }
   },
