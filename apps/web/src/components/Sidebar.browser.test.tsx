@@ -21,7 +21,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { isMacPlatform } from "@cocode/shared/keybindings";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", async () => {
@@ -140,9 +140,13 @@ it("[control:sync-fix-51628-view] keeps rows without jump hints idle while the m
   await expect.element(screen.getByText("Thread search-second").first()).toBeVisible();
   const renders = vi.mocked(SortableThreadRow).mock.calls;
   const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+  using _clock = fakeTimers();
   const start = renders.length;
   await userEvent.keyboard(`{${modifier}>}`);
   try {
+    await act(() => vi.advanceTimersByTime(199));
+    expect(renders.slice(start)).toHaveLength(0);
+    await act(() => vi.advanceTimersByTime(1));
     await vi.waitFor(() =>
       expect(renders.slice(start).filter(([props]) => props.jumpLabel !== null)).toHaveLength(1),
     );
