@@ -1334,7 +1334,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
   const publish = ownership
     .publish({ ...input, mount: "/" })
     .pipe(Effect.tap((lease) => Ref.set(leaseRef, lease)));
-  const watch = yield* Effect.acquireRelease(
+  const initial = yield* Effect.acquireRelease(
     Effect.gen(function* () {
       const holder = yield* readHolder.pipe(Effect.orElseSucceed(() => "unreadable" as const));
       if (holder === "other" || holder === "unreadable") {
@@ -1344,7 +1344,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
             : "Tailscale Serve left off; its current routes could not be read",
           { localPort, servePort },
         );
-        return true;
+        return "pending" as const;
       }
       return yield* publish.pipe(
         Effect.tap((lease) =>
@@ -1354,7 +1354,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
             leaseKind: lease.kind,
           }),
         ),
-        Effect.as(true),
+        Effect.as("published" as const),
         Effect.catch((cause) => {
           const permanent =
             cause._tag === "TailscaleCommandExitError" &&
@@ -1364,7 +1364,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
               ? `Tailscale Serve left off; this Tailscale install can only proxy to localhost, not ${localHost}. Bind --host 127.0.0.1 or 0.0.0.0 instead`
               : "Failed to configure Tailscale Serve",
             { cause, localPort, servePort },
-          ).pipe(Effect.as(!permanent));
+          ).pipe(Effect.as(permanent ? ("unsupported" as const) : ("pending" as const)));
         }),
       );
     }),
@@ -1385,7 +1385,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
         ),
       ),
   );
-  if (!watch) return;
+  if (initial === "unsupported") return false;
   yield* Effect.sleep("30 seconds").pipe(
     Effect.andThen(readHolder),
     Effect.flatMap((holder) =>
@@ -1399,4 +1399,5 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
     Effect.forever,
     Effect.forkScoped,
   );
+  return initial === "published";
 });

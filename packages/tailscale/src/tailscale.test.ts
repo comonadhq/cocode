@@ -545,47 +545,54 @@ describe("tailscale", () => {
       return JSON.stringify({ Web: web });
     };
 
-    it.effect("preserves a live Serve route and releases only the replacement", () =>
-      Effect.gen(function* () {
-        let live = true;
-        const steps: string[] = [];
-        const layer = Layer.mergeAll(
-          layerMockSpawner(() => ({
-            stdout: serveStatusFor([
-              { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:9000" },
-            ]),
-          })),
-          Layer.mock(NetService.NetService)({
-            hasListenerOnHost: (port) => Effect.succeed(port === 9000 && live),
-          }),
-          Layer.mock(TailscaleServeOwnership)({
-            publish: (route) =>
-              Effect.sync(() => {
-                steps.push("publish " + route.localPort);
-                return {
-                  ...route,
-                  kind: "owned" as const,
-                  ownerId: "new",
-                  magicDnsName: "box.tail.ts.net",
-                  mount: "/",
-                };
-              }),
-            release: (lease) =>
-              Effect.sync(() => {
-                steps.push("release " + lease.localPort);
-                return "closed" as const;
-              }),
-          }),
-        );
-        yield* Effect.gen(function* () {
-          yield* manageTailscaleServe({ localHost: "127.0.0.1", localPort: 3773, servePort: 8443 });
-          assert.deepEqual(steps, []);
-          live = false;
-          yield* TestClock.adjust("30 seconds");
-          assert.deepEqual(steps, ["publish 3773"]);
-        }).pipe(Effect.scoped, Effect.provide(layer));
-        assert.deepEqual(steps, ["publish 3773", "release 3773"]);
-      }),
+    it.effect(
+      "[control:sync-fix-53127-serve] preserves a live Serve route and releases only the replacement",
+      () =>
+        Effect.gen(function* () {
+          let live = true;
+          const steps: string[] = [];
+          const layer = Layer.mergeAll(
+            layerMockSpawner(() => ({
+              stdout: serveStatusFor([
+                { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:9000" },
+              ]),
+            })),
+            Layer.mock(NetService.NetService)({
+              hasListenerOnHost: (port) => Effect.succeed(port === 9000 && live),
+            }),
+            Layer.mock(TailscaleServeOwnership)({
+              publish: (route) =>
+                Effect.sync(() => {
+                  steps.push("publish " + route.localPort);
+                  return {
+                    ...route,
+                    kind: "owned" as const,
+                    ownerId: "new",
+                    magicDnsName: "box.tail.ts.net",
+                    mount: "/",
+                  };
+                }),
+              release: (lease) =>
+                Effect.sync(() => {
+                  steps.push("release " + lease.localPort);
+                  return "closed" as const;
+                }),
+            }),
+          );
+          yield* Effect.gen(function* () {
+            const published = yield* manageTailscaleServe({
+              localHost: "127.0.0.1",
+              localPort: 3773,
+              servePort: 8443,
+            });
+            assert.isFalse(published);
+            assert.deepEqual(steps, []);
+            live = false;
+            yield* TestClock.adjust("30 seconds");
+            assert.deepEqual(steps, ["publish 3773"]);
+          }).pipe(Effect.scoped, Effect.provide(layer));
+          assert.deepEqual(steps, ["publish 3773", "release 3773"]);
+        }),
     );
 
     it.effect.each(["read", "publish", "slow", "unsupported"] as const)(
@@ -646,7 +653,8 @@ describe("tailscale", () => {
               servePort: 8443,
             }).pipe(Effect.forkChild);
             yield* TestClock.adjust("5 seconds");
-            yield* Fiber.join(setup);
+            const published = yield* Fiber.join(setup);
+            assert.equal(published, scenario === "slow");
             assert.equal(publishes, scenario === "read" ? 0 : 1);
             if (scenario !== "slow") yield* TestClock.adjust("30 seconds");
             assert.equal(publishes, scenario === "publish" ? 2 : 1);

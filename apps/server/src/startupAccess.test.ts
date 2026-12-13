@@ -6,6 +6,8 @@ import type * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as Layer from "effect/Layer";
@@ -15,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
+import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import {
   acceptsPrivateNetworkConnection,
   closeNonPrivateNetworkConnections,
@@ -212,6 +215,7 @@ describe("headlessServeOutput", () => {
             Layer.mock(HttpServer.HttpServer)({
               address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
             }),
+            Layer.mock(DirectEndpoints.DirectEndpoints)({}),
             ServerConfig.layerTest(process.cwd(), { prefix: "cocode-startup-access-test-" }).pipe(
               Layer.provide(NodeServices.layer),
             ),
@@ -228,6 +232,101 @@ describe("headlessServeOutput", () => {
       expect(text).toContain("Token: FIXTURECODE1");
       expect(text).toContain("#token=FIXTURECODE1");
     }),
+  );
+
+  const serveOutput = (published: Effect.Effect<boolean>, verifiedAt = 1) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig.pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "cocode-startup-access-test-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+      const steps: string[] = [];
+      const fiber = yield* headlessServeOutput({
+        serviceManaged: false,
+        awaitTailscaleServePublished: published,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+              issueStartupPairingCredential: () =>
+                Effect.sync(() => {
+                  steps.push("issue");
+                  return {
+                    id: "startup",
+                    credential: "FIXTURECODE1",
+                    expiresAt: DateTime.makeUnsafe("2026-01-01T00:05:00Z"),
+                  };
+                }),
+            }),
+            Layer.mock(HttpServer.HttpServer)({
+              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+            }),
+            Layer.mock(DirectEndpoints.DirectEndpoints)({
+              resolve: () =>
+                Effect.sync(() => {
+                  steps.push("read");
+                  return steps.length >= verifiedAt
+                    ? [{ kind: "tailnet", httpBaseUrl: "https://devbox.tail1234.ts.net:8443/" }]
+                    : [{ kind: "tailnet", httpBaseUrl: "http://100.100.1.1:3773" }];
+                }),
+            }),
+            Layer.succeed(ServerConfig.ServerConfig, {
+              ...config,
+              tailscaleServeEnabled: true,
+              tailscaleServePort: 8443,
+              privateNetworkOnly: false,
+              host: "127.0.0.1",
+              port: 3773,
+            }),
+          ),
+        ),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      return { fiber, steps };
+    });
+
+  it.effect("[control:sync-fix-53127] uses the verified Serve URL after publication", () =>
+    Effect.gen(function* () {
+      const { fiber, steps } = yield* serveOutput(Effect.succeed(true), 2);
+      yield* TestClock.adjust("1 second");
+      const text = yield* Fiber.join(fiber);
+      expect(text).toContain(
+        "Pairing URL: https://devbox.tail1234.ts.net:8443/pair#token=FIXTURECODE1",
+      );
+      expect(steps).toEqual(["read", "read", "issue"]);
+    }),
+  );
+
+  it.effect("[control:sync-fix-53127-order] waits for Serve before it reads the address", () =>
+    Effect.gen(function* () {
+      const published = yield* Deferred.make<boolean>();
+      const { fiber, steps } = yield* serveOutput(Deferred.await(published));
+      yield* TestClock.adjust("10 minutes");
+      expect(steps).toEqual([]);
+
+      yield* Deferred.succeed(published, true);
+      const text = yield* Fiber.join(fiber);
+      expect(steps).toEqual(["read", "issue"]);
+      expect(text).toContain("Connection string: https://devbox.tail1234.ts.net:8443\n");
+      expect(text).not.toContain("plain HTTP");
+    }),
+  );
+
+  it.effect.each([false, true])(
+    "keeps the bound address if Serve stays unavailable after publication %s",
+    (published) =>
+      Effect.gen(function* () {
+        const { fiber, steps } = yield* serveOutput(Effect.succeed(published), 6);
+        yield* TestClock.adjust("4 seconds");
+        const text = yield* Fiber.join(fiber);
+        expect(steps).toEqual(
+          published ? ["read", "read", "read", "read", "read", "issue"] : ["issue"],
+        );
+        expect(text).toContain("Pairing URL: http://127.0.0.1:3773/pair#token=FIXTURECODE1");
+      }),
   );
 
   it.effect("prints the address and the pair command for the background service", () =>
