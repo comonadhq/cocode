@@ -1,6 +1,6 @@
 import * as Dialog from "../components/ui/Dialog";
 import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
-import { useServerConfigs } from "./entities";
+import { useEnvironmentServerConfig } from "./entities";
 import {
   questionAttachmentDraftKey,
   questionAttachmentDraftPrefix,
@@ -232,7 +232,9 @@ export function useSelectedThreadRequests() {
   const activePendingApproval = activePendingApprovals[0] ?? null;
   const activePendingUserInputs = pendingRequests?.userInputs ?? EMPTY_PENDING_REQUESTS.userInputs;
   const activePendingUserInput = activePendingUserInputs[0] ?? null;
-  const questionServerConfigs = useServerConfigs();
+  const questionServerConfig = useEnvironmentServerConfig(
+    activePendingUserInput ? (selectedThreadShell?.environmentId ?? null) : null,
+  );
   const attachmentDrafts = useAtomValue(
     questionAttachmentDraftsAtom(
       selectedThreadShell
@@ -270,7 +272,7 @@ export function useSelectedThreadRequests() {
             const uploadInput = {
               environmentId: selectedThreadShell.environmentId,
               attachments,
-              serverConfig: questionServerConfigs.get(selectedThreadShell.environmentId) ?? null,
+              serverConfig: questionServerConfig,
               states: uploadStates,
             };
             return [
@@ -279,8 +281,7 @@ export function useSelectedThreadRequests() {
                 ...activePendingUserInputAnswerDrafts[question.id],
                 attachmentCount: attachments.length,
                 attachmentsBlocked:
-                  (attachments.length > 0 &&
-                    questionServerConfigs.get(selectedThreadShell.environmentId) === undefined) ||
+                  (attachments.length > 0 && questionServerConfig === null) ||
                   (preparationCounts[key] ?? 0) > 0 ||
                   composerAttachmentsStillUploading(uploadInput) ||
                   composerAttachmentUploadBlockReason({

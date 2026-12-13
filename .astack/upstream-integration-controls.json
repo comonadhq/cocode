@@ -643,7 +643,8 @@
     "apps/server/src/orchestration-v2/http.test.ts",
     "apps/web/src/modelSelection.test.ts",
     "apps/web/src/components/chat/useComposerSelection.browser.test.tsx",
-    "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts"
+    "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
+    "apps/mobile/src/state/peerLinks.test.tsx"
   ],
   "links": [
     {
@@ -4764,6 +4765,10 @@
     {
       "criterion": "SYNC-FIX-53973",
       "controls": ["sync-fix-53973"]
+    },
+    {
+      "criterion": "SYNC-FIX-53004",
+      "controls": ["sync-fix-53004"]
     }
   ]
 }

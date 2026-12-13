@@ -1719,3 +1719,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52773] Retain the saved hidden model when a thread has started.
 
 [criterion:SYNC-FIX-53973] Count provider updates once across machines.
+
+[criterion:SYNC-FIX-53004] Keep unrelated host changes out of the open thread.

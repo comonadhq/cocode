@@ -8466,6 +8466,22 @@
     {
       "path": "apps/web/src/components/settings/BackgroundActivitySettings.tsx",
       "obligation": "SYNC-PARTS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useOpenThreadLink.ts",
+      "obligation": "SYNC-FIX-53004"
+    },
+    {
+      "path": "apps/mobile/src/state/peerLinks.test.tsx",
+      "obligation": "SYNC-FIX-53004"
+    },
+    {
+      "path": "apps/mobile/src/state/peerLinks.ts",
+      "obligation": "SYNC-FIX-53004"
+    },
+    {
+      "path": "apps/mobile/src/state/presentation.ts",
+      "obligation": "SYNC-FIX-53004"
     }
   ],
   "domain": {
@@ -9371,7 +9387,8 @@
         "SYNC-FIX-48472",
         "SYNC-FIX-50456",
         "SYNC-FIX-52773",
-        "SYNC-FIX-53973"
+        "SYNC-FIX-53973",
+        "SYNC-FIX-53004"
       ]
     }
   },
