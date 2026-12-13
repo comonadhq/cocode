@@ -8202,6 +8202,22 @@
     {
       "path": "apps/server/src/project/ProjectService.deletion.test.ts",
       "obligation": "SYNC-FIX-51651"
+    },
+    {
+      "path": "apps/web/src/connection/threadTriageOutboxStore.ts",
+      "obligation": "SYNC-FIX-51768"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadTriageOutboxStore.ts",
+      "obligation": "SYNC-FIX-51768"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommands.test.ts",
+      "obligation": "SYNC-FIX-51768"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadTriageOutbox.ts",
+      "obligation": "SYNC-FIX-51768"
     }
   ],
   "domain": {
@@ -9076,7 +9092,8 @@
         "SYNC-FIX-51743",
         "SYNC-FIX-51524",
         "SYNC-FIX-53454",
-        "SYNC-FIX-53726"
+        "SYNC-FIX-53726",
+        "SYNC-FIX-51768"
       ]
     }
   },

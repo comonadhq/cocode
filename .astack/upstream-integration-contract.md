@@ -1657,3 +1657,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-53454] Retain worktrees that other threads use through symbolic links.
 
 [criterion:SYNC-FIX-53726] Accept a worktree base found in a selected repository.
+
+[criterion:SYNC-FIX-51768] Reflect changes to the offline thread queue across tabs.
