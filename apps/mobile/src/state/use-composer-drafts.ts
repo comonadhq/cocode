@@ -376,10 +376,15 @@ export function createComposerDraftContextHistory(environmentId: EnvironmentId |
 export function setComposerDraftContext(
   draftKey: string,
   context: OrchestrationMessageContext | undefined,
+  text?: string,
 ): void {
   updateComposerDrafts((current) => ({
     ...current,
-    [draftKey]: { ...normalizeDraft(current[draftKey]), context },
+    [draftKey]: {
+      ...normalizeDraft(current[draftKey]),
+      context,
+      ...(text === undefined ? {} : { text }),
+    },
   }));
 }
 

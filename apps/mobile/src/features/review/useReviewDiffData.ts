@@ -1,7 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
 
-import { parseReviewInlineComments } from "./reviewCommentSelection";
+import { parseReviewInlineComments, relocateDraftReviewComments } from "./reviewCommentSelection";
+import { getComposerDraftSnapshot, setComposerDraftContext } from "../../state/use-composer-drafts";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter";
 import { getCachedReviewParsedDiff } from "./reviewState";
 import {
@@ -298,12 +299,22 @@ export function useReviewDiffData(input: {
       return;
     }
 
+    if (threadKey && selectedSectionId && draftContext) {
+      const draft = getComposerDraftSnapshot(threadKey);
+      const moved = relocateDraftReviewComments(
+        draft.text,
+        draft.context,
+        selectedSectionId,
+        parsedDiff.files,
+      );
+      if (moved) setComposerDraftContext(threadKey, moved.context, moved.text);
+    }
     logReviewDiffDiagnostic("parsed diff files", {
-      selectedSectionId: selectedSection?.id ?? null,
+      selectedSectionId,
       fileCount: parsedDiff.fileCount,
       renderableFileCount: parsedDiff.files.length,
     });
-  }, [parsedDiff, selectedSection?.id]);
+  }, [parsedDiff, selectedSectionId, threadKey, draftContext]);
 
   return {
     parsedDiff: fileFilter.parsed,

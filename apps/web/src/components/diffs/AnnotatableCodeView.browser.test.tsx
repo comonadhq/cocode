@@ -1,6 +1,6 @@
 import type { CodeViewDiffItem, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
-import { StrictMode, type ComponentProps } from "react";
+import { StrictMode, useLayoutEffect, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -10,6 +10,7 @@ import { buildFileDiffIdentityKey } from "~/lib/diffRendering";
 
 type ViewerProps = Omit<ComponentProps<typeof StyledDiffCodeView<unknown>>, "options"> & {
   options: {
+    onPostRender?: () => void;
     enableLineSelection: boolean;
     enableGutterUtility: boolean;
     onGutterUtilityClick: (
@@ -21,8 +22,9 @@ type ViewerProps = Omit<ComponentProps<typeof StyledDiffCodeView<unknown>>, "opt
 
 // Replace only the virtualized viewer; comment editing and submission use the real components.
 vi.mock("./StyledDiffCodeView", () => ({
-  StyledDiffCodeView: (props: ViewerProps) =>
-    props.items
+  StyledDiffCodeView: (props: ViewerProps) => {
+    useLayoutEffect(() => props.options.onPostRender?.());
+    return props.items
       ?.filter((item) => item.type === "diff")
       .map((item) => (
         <section key={item.id}>
@@ -47,7 +49,8 @@ vi.mock("./StyledDiffCodeView", () => ({
             </div>
           ))}
         </section>
-      )),
+      ));
+  },
 }));
 
 import { AnnotatableCodeView } from "./AnnotatableCodeView";
@@ -175,5 +178,30 @@ describe("diff comment drafts", () => {
       }),
     ]);
     expect(container.querySelector("p")?.textContent).toBe("Keep this draft");
+  });
+
+  it("[control:sync-fix-51484-web] moves the queued annotation and the composer label together on refresh", async () => {
+    using _drafts = setup();
+    await using screen = await render(view([file("sample.ts")]), { container });
+    await click("Comment on sample.ts");
+    await typeComment("Keep this quote");
+    await click("Comment");
+    const draft = () => useComposerDraftStore.getState().getComposerDraft(target);
+    expect(draft()?.prompt).toContain("sample.ts L1");
+    const refreshed = file(
+      "sample.ts",
+      2,
+      "change",
+      undefined,
+      "@@ -1 +1,2 @@\n-old\n+other\n+new\n",
+    );
+    await screen.rerender(view([refreshed], "refreshed"));
+    expect(container.querySelector('[data-annotation="additions:2"] p')?.textContent).toBe(
+      "Keep this quote",
+    );
+    expect(draft()?.prompt).toContain("sample.ts L2");
+    expect(draft()?.reviewComments).toMatchObject([
+      { startIndex: 2, endIndex: 2, rangeLabel: "+2", diff: "@@ -0,0 +2,1 @@\n+new" },
+    ]);
   });
 });

@@ -11,6 +11,7 @@ import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@cocode/contracts";
 import { useState, type ReactNode, type Ref } from "react";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
@@ -101,7 +102,9 @@ interface AnnotatableCodeViewProps {
   sectionId: string;
   sectionTitle: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
-  options: StyledDiffCodeViewOptions<DiffCommentAnnotationGroup>;
+  options: Omit<StyledDiffCodeViewOptions<DiffCommentAnnotationGroup>, "onPostRender"> & {
+    onPostRender?: () => void;
+  };
   viewerRef?: Ref<AnnotatableCodeViewHandle>;
   onScroll?: CodeViewProps<DiffCommentAnnotationGroup, undefined>["onScroll"];
   className?: string;
@@ -187,6 +190,7 @@ export function AnnotatableCodeView({
       setSelectedLines({ id: draft.fileKey, range: moved.selection });
     }
   }
+  const movedComments = new Map<string, ReviewCommentContext>();
   const draftEntry = draft ? draftAnnotation(draft.comment) : null;
   const items: CodeViewDiffItem<DiffCommentAnnotationGroup>[] = files.map(
     ({ fileDiff, filePath, fileKey, fileVersion, collapsed }) => {
@@ -199,13 +203,20 @@ export function AnnotatableCodeView({
             comment.text.trim().length > 0,
         )
         .reduce<DiffCommentLineAnnotation[]>((annotations, comment) => {
-          const range = restoreDiffReviewCommentRange(fileDiff, comment);
+          const moved = relocateDiffReviewComment(fileDiff, comment);
+          if (moved && (moved.diff !== comment.diff || moved.startIndex !== comment.startIndex)) {
+            movedComments.set(comment.id, { ...comment, ...moved });
+          }
+          const range =
+            moved?.selection ??
+            comment.selection ??
+            restoreDiffReviewCommentRange(fileDiff, comment);
           if (!range) return annotations;
           return appendAnnotationEntry(annotations, range, {
             id: comment.id,
             kind: "comment",
             range,
-            rangeLabel: comment.rangeLabel,
+            rangeLabel: moved?.rangeLabel ?? comment.rangeLabel,
             text: comment.text,
           });
         }, []);
@@ -235,6 +246,17 @@ export function AnnotatableCodeView({
       };
     },
   );
+
+  const onPostRender = useStableCallback(() => {
+    options.onPostRender?.();
+    if (movedComments.size === 0) return;
+    const store = useComposerDraftStore.getState();
+    if (store.getComposerDraft(composerDraftTarget)?.reviewComments !== reviewComments) return;
+    store.setReviewComments(
+      composerDraftTarget,
+      reviewComments.map((comment) => movedComments.get(comment.id) ?? comment),
+    );
+  });
 
   const removeEntry = (entryId: string) => {
     setSelectedLines(null);
@@ -300,6 +322,7 @@ export function AnnotatableCodeView({
       onSelectedLinesChange={setSelectedLines}
       options={{
         ...options,
+        onPostRender,
         enableGutterUtility: draft === null,
         enableLineSelection: draft === null,
         onGutterUtilityClick: beginComment,

@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { diffWordsWithSpace } from "diff";
 import { AsyncResult } from "effect/reactivity";
@@ -12,7 +13,12 @@ import {
   buildNativeReviewSnippetRows,
   getCachedNativeReviewDiffData,
 } from "./nativeReviewDiffAdapter";
-import type { ReviewInlineComment } from "./reviewCommentSelection";
+import {
+  parseReviewInlineComments,
+  relocateDraftReviewComments,
+  reviewCommentComposerDraft,
+  type ReviewInlineComment,
+} from "./reviewCommentSelection";
 import { buildReviewParsedDiff, type ReviewParsedDiff } from "./reviewModel";
 
 vi.mock("diff", { spy: true });
@@ -147,6 +153,65 @@ describe("getCachedNativeReviewDiffData", () => {
       input: { ...target.input, changeType: "change", oldPath: "last.ts", newPath: "last.ts" },
     });
     expect(JSON.stringify(data.rows).length).toBeLessThan(5000);
+  });
+
+  it("[control:sync-fix-51484-mobile] keeps a queued comment, its chip and its quote together after a refresh", () => {
+    const sectionId = "git:working-tree";
+    const added = (...lines: string[]) => {
+      const parsed = buildReviewParsedDiff(
+        [
+          "diff --git a/a b/a",
+          "--- a/a",
+          "+++ b/a",
+          `@@ -0,0 +1,${lines.length} @@`,
+          ...lines.map((line) => `+${line}`),
+        ].join("\n"),
+        sectionId,
+      );
+      if (parsed.kind !== "files") throw new Error("Expected added lines");
+      return parsed;
+    };
+    const before = requirePresent(added("one", "two", "THREE").files[0]);
+    const draft = reviewCommentComposerDraft(
+      {
+        sectionId,
+        sectionTitle: "Dirty worktree",
+        filePath: "a",
+        lines: before.rows.filter((row) => row.kind === "line"),
+        startIndex: 2,
+        endIndex: 2,
+      },
+      "On THREE",
+    );
+    const context = { version: 1, records: draft.records } as const;
+    const comments = parseReviewInlineComments(draft.text, context);
+    const rowsAfter = (parsedDiff: ReturnType<typeof added>) =>
+      getCachedNativeReviewDiffData({ parsedDiff, comments }).rows.flatMap((row) =>
+        row.kind === "line" ? [row.content] : row.kind === "comment" ? [row.commentText] : [],
+      );
+    expect(rowsAfter(added("one", "two", "THREE"))).toEqual(["one", "two", "THREE", "On THREE"]);
+    const after = added("new", "one", "two", "THREE");
+    expect(rowsAfter(after)).toEqual(["new", "one", "two", "THREE", "On THREE"]);
+    expect(rowsAfter(added("one"))).toEqual(["one"]);
+    expect(
+      relocateDraftReviewComments(
+        draft.text,
+        context,
+        sectionId,
+        added("one", "two", "different").files,
+      ),
+    ).toBeNull();
+    const moved = requirePresent(
+      relocateDraftReviewComments(draft.text, context, sectionId, after.files),
+    );
+    expect(moved.text).toContain("[a +4]");
+    expect(parseReviewInlineComments(moved.text, moved.context)).toMatchObject([
+      { startIndex: 3, endIndex: 3, rangeLabel: "+4", diff: "@@ -0,0 +4,1 @@\n+THREE" },
+    ]);
+    expect(
+      relocateDraftReviewComments(moved.text, moved.context, sectionId, after.files),
+    ).toBeNull();
+    expect(relocateDraftReviewComments(draft.text, context, "staged", after.files)).toBeNull();
   });
 
   it("keeps cached IDs and targets local to each parsed section and file layout", () => {

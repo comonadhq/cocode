@@ -5,6 +5,7 @@ import {
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   type ReviewCommentContextRecord,
 } from "@cocode/contracts";
+import { findDiffExcerpt, type DiffReviewLine } from "./diffExcerpt.ts";
 import { sanitizeComposerContextLabel } from "./composerContextReferences.ts";
 
 const LEGACY_SECTION_ID_MAX_CHARS = 255;
@@ -124,4 +125,27 @@ export function isUserAuthoredReviewComment(comment: {
     return true;
   }
   return comment.diff.trim().length > 0;
+}
+
+export { getDiffChangeMarker, type DiffReviewLine } from "./diffExcerpt.ts";
+
+export function findReviewCommentRange(
+  lines: ReadonlyArray<DiffReviewLine>,
+  comment: {
+    readonly sectionId: string;
+    readonly diff: string;
+    readonly startIndex: number;
+    readonly fenceLanguage?: string | undefined;
+    readonly id?: string | undefined;
+    readonly contextId?: string | undefined;
+    readonly pullRequest?: unknown;
+  },
+) {
+  if (
+    isFileReviewSectionId(comment.sectionId) ||
+    (comment.fenceLanguage ?? "diff") !== "diff" ||
+    !isUserAuthoredReviewComment(comment)
+  )
+    return null;
+  return findDiffExcerpt(lines, comment.diff, comment.startIndex);
 }

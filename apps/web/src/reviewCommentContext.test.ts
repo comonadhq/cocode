@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
 import {
   buildAskAboutGuideStopHandoff,
@@ -26,9 +27,64 @@ import {
   formatReviewCommentFence,
   resolveDiffReviewAnchor,
   resolveDiffReviewPosition,
+  restoreDiffReviewCommentRange,
 } from "./reviewCommentContext";
 
 describe("review comment context parsing", () => {
+  it("[control:sync-fix-51484] restores a queued diff comment on the lines it quotes after the diff refreshes", () => {
+    const patch = (key: string, hunk: string[]) =>
+      requirePresent(
+        parsePatchFiles(
+          [
+            "diff --git a/src/app.ts b/src/app.ts",
+            "--- a/src/app.ts",
+            "+++ b/src/app.ts",
+            ...hunk,
+          ].join("\n"),
+          { cacheKeyPrefix: `review-restore-${key}` },
+        )[0]?.files[0],
+      );
+    const before = patch("before", ["@@ -0,0 +1,3 @@", "+dup", "+keep", "+dup"]);
+    const commentOn = (line: number) =>
+      requirePresent(
+        buildDiffReviewComment({
+          id: "comment",
+          sectionId: "diff",
+          sectionTitle: "Diff",
+          filePath: "src/app.ts",
+          fileDiff: before,
+          range: { start: line, side: "additions", end: line },
+          text: "check this",
+        }),
+      );
+    const at = (line: number) => ({
+      start: line,
+      side: "additions",
+      end: line,
+      endSide: "additions",
+    });
+
+    const shifted = patch("shifted", [
+      "@@ -0,0 +1,5 @@",
+      "+new",
+      "+keep ",
+      "+dup",
+      "+keep",
+      "+dup",
+    ]);
+    expect(restoreDiffReviewCommentRange(shifted, commentOn(2))).toEqual(at(4));
+    const unmoved = patch("unmoved", [
+      "@@ -1,3 +1,3 @@",
+      "-x",
+      "-y",
+      "-z",
+      "+dup",
+      "+keep",
+      "+dup",
+    ]);
+    expect(restoreDiffReviewCommentRange(unmoved, commentOn(3))).toEqual(at(3));
+  });
+
   it("[control:sync-fix-49822-web] distinguishes user-typed PR Code-tab comments from generated PR context and imported findings", () => {
     const [fileDiff] =
       parsePatchFiles(
