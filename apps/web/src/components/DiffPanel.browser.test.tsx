@@ -25,7 +25,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../test/render";
-import { makeThreadFixture } from "~/test-fixtures";
+import { makeThreadFixture, makeThreadProjectionFixture } from "~/test-fixtures";
 
 type ResultAtom<A> = Atom.Atom<AsyncResult.AsyncResult<A, Error>>;
 
@@ -37,6 +37,7 @@ const state = vi.hoisted(() => {
     repositoryIdentity: null,
   };
   return {
+    structures: new Map<ThreadId, unknown>(),
     reveal,
     thread: null as ReturnType<typeof makeThreadFixture> | null,
     threadRef: null as ScopedThreadRef | null,
@@ -91,7 +92,8 @@ vi.mock("~/state/entities", () => ({
   useProject: () => state.project,
   useThreadCheckpointSummaries: () => state.checkpoints,
   useQuietThreadVisibleTurnItems: () => [],
-  useQuietThreadProjection: () => null,
+  useQuietThreadProjection: (ref: ScopedThreadRef | null) =>
+    ref ? (state.structures.get(ref.threadId) ?? null) : null,
 }));
 vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
@@ -133,7 +135,11 @@ vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
 vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
 
 import DiffPanel from "./DiffPanel";
-import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
+import {
+  selectThreadDiffPanelSelection,
+  useDiffPanelSessionStore,
+  useDiffPanelStore,
+} from "~/diffPanelStore";
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
@@ -169,6 +175,7 @@ function setup(failedBaseRef: string | null) {
     useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
   };
   reset();
+  state.structures.clear();
   state.reveal.current = null;
   state.diffFilesCollapsed = false;
   state.project = { workspaceRoot: "/project", repositoryIdentity: null };
@@ -584,3 +591,64 @@ it("opens a file from a tool call's diff by the path its agent recorded", async 
     ).toMatchObject({ activeSurfaceId: "file:src/a.ts" }),
   );
 });
+
+it.each(["local", "child", "parent"])(
+  "[control:sync-fix-51487] restores the saved branch base when the %s run behind a tool call rolls back",
+  async (source) => {
+    using context = setup("origin/orphan");
+    const { threadRef } = context;
+    const threadId = source === "local" ? threadRef.threadId : ThreadId.make("child");
+    const runId = RunId.make("edit");
+    const parentRun = RunId.make("start-child");
+    const target = { threadId, itemId: TurnItemId.make("edit"), revision: "1" };
+    state.toolCallItem = {
+      type: "file_change",
+      runId,
+      fileName: "src/a.ts",
+      diffStr: "--- src/a.ts\n+++ src/a.ts\n@@ -1 +1 @@\n-before\n+after\n",
+    };
+    function project(rolledBack: boolean) {
+      const projection = makeThreadProjectionFixture();
+      const status = rolledBack ? "rolled_back" : "completed";
+      state.structures.set(threadRef.threadId, {
+        projection: {
+          ...projection,
+          runs: [
+            {
+              id: source === "local" ? runId : parentRun,
+              status: source === "child" ? "completed" : status,
+            },
+            { id: RunId.make("unrelated"), status: "rolled_back" },
+          ],
+          subagents: source === "local" ? [] : [{ childThreadId: threadId, runId: parentRun }],
+        },
+      });
+      if (threadId !== threadRef.threadId)
+        state.structures.set(threadId, {
+          projection: {
+            ...projection,
+            runs: [{ id: runId, status: source === "child" ? status : "completed" }],
+          },
+        });
+    }
+    project(false);
+    useDiffPanelStore.getState().selectBranchBaseRef(threadRef, "main");
+    useDiffPanelStore.getState().selectToolCall(threadRef, target);
+    const panel = () => (
+      <RegistryContext.Provider value={context.registry}>
+        <DiffPanel
+          threadRef={threadRef}
+          composerDraftTarget={threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </RegistryContext.Provider>
+    );
+    const selected = () => selectThreadDiffPanelSelection(useDiffPanelStore.getState(), threadRef);
+    await using screen = await render(panel());
+    expect(selected()).toEqual({ kind: "tool-call", ...target });
+    project(true);
+    await act(() => screen.rerender(panel()));
+    expect(selected()).toEqual({ kind: "branch", baseRef: "main" });
+  },
+);
