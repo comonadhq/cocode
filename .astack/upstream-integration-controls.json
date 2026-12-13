@@ -740,7 +740,8 @@
     "scripts/metrics/web/client-metrics.test.ts",
     "apps/web/src/components/PermissionUpdateNotice.test.ts",
     "apps/web/src/hostedPairing.browser.test.ts",
-    "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx"
+    "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
+    "packages/client-runtime/src/linkRequest.test.ts"
   ],
   "links": [
     {
@@ -5647,6 +5648,15 @@
     {
       "criterion": "SYNC-FIX-52945",
       "controls": ["sync-fix-52945", "sync-fix-52945-url"]
+    },
+    {
+      "criterion": "SYNC-FIX-52223",
+      "controls": [
+        "sync-fix-52223",
+        "sync-fix-52223-access",
+        "sync-fix-52223-reason",
+        "sync-fix-52223-override"
+      ]
     }
   ]
 }
