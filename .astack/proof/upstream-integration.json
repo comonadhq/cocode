@@ -5746,6 +5746,26 @@
     {
       "path": "packages/provider-acp/src/server/AcpSessionRuntime.ts",
       "obligation": "SYNC-FIX-47724"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
+      "obligation": "SYNC-FIX-40280"
+    },
+    {
+      "path": "apps/server/src/provider/AcpRegistryProbe.test.ts",
+      "obligation": "SYNC-FIX-40280"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/adapter.ts",
+      "obligation": "SYNC-FIX-40280"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/devinAcp.ts",
+      "obligation": "SYNC-FIX-40280"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/probe.ts",
+      "obligation": "SYNC-FIX-40280"
     }
   ],
   "domain": {
@@ -6133,7 +6153,8 @@
         "SYNC-FIX-40426",
         "SYNC-FIX-50575",
         "SYNC-FIX-50755",
-        "SYNC-FIX-47724"
+        "SYNC-FIX-47724",
+        "SYNC-FIX-40280"
       ]
     }
   },

@@ -683,3 +683,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50755] Keep numbered grep results under the searched file.
 
 [criterion:SYNC-FIX-47724] Name the HTTP MCP servers an agent skipped.
+
+[criterion:SYNC-FIX-40280] Recognize Devin skills in the picker and in prompts.

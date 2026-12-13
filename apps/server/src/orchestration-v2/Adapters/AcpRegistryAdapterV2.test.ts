@@ -3451,3 +3451,61 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 });
+
+it.effect(
+  "[control:sync-fix-40280-prompt] rewrites only advertised Devin skills within a prompt",
+  () =>
+    Effect.gen(function* () {
+      const session = yield* openClaudeReplaySession(
+        [
+          ...claudeFrames.open.map((entry) =>
+            entry.type === "emit_inbound" && entry.frame.method === "initialize"
+              ? {
+                  ...entry,
+                  frame: {
+                    ...entry.frame,
+                    result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+                  },
+                }
+              : entry,
+          ),
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "session/prompt", params: "<any>" },
+          },
+          {
+            type: "emit_inbound",
+            frame: {
+              kind: "response",
+              method: "session/prompt",
+              result: { stopReason: "end_turn" },
+            },
+          },
+          claudeFrames.closeRequest,
+          claudeFrames.closed,
+        ],
+        undefined,
+        false,
+        "devin",
+      );
+      const input = session.turnInput(1);
+      const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
+      yield* coordinator.publishAvailableCommands(input.modelSelection.instanceId, {
+        skills: [{ name: "ship", path: "acp://skill/ship", scope: "agent", enabled: true }],
+        slashCommands: [],
+      });
+      yield* session.runtime.startTurn({
+        ...input,
+        message: { ...input.message, text: "Try $ship, then $unknown and $42." },
+      });
+      assert.equal((yield* session.terminal).status, "completed");
+      const prompt = Schema.is(
+        Schema.Struct({
+          method: Schema.Literal("session/prompt"),
+          params: Schema.Struct({ prompt: Schema.Array(Schema.Struct({ text: Schema.String })) }),
+        }),
+      );
+      const frame = Array.from(yield* Queue.takeAll(session.outgoing)).find(prompt);
+      assert.include(frame?.params.prompt[0]?.text, "Try /ship, then $unknown and $42.");
+    }).pipe(Effect.provide(Layer.mergeAll(layerTest, AcpRegistryRuntimeCoordinator.layer))),
+);
