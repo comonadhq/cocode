@@ -5620,7 +5620,8 @@
         "SYNC-FIX-49963",
         "SYNC-FIX-50286",
         "SYNC-FIX-50630",
-        "SYNC-FIX-50949"
+        "SYNC-FIX-50949",
+        "SYNC-MODEL-DRAFT"
       ]
     }
   },
