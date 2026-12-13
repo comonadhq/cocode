@@ -2015,3 +2015,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52268] Omit the diagram switch for an empty Mermaid block.
 
 [criterion:SYNC-FIX-52005] Keep icon requests within the registered domain.
+
+[criterion:SYNC-FIX-52920] Restore review comments when rewinding a message.
