@@ -388,7 +388,8 @@
     "packages/shared/src/serverSettings.test.ts",
     "apps/server/src/orchestration-v2/RestartBackgroundNote.test.ts",
     "apps/server/src/device/SimlockDeviceHost.test.ts",
-    "apps/server/src/device/DeviceService.test.ts"
+    "apps/server/src/device/DeviceService.test.ts",
+    "apps/server/src/environment/RemoteOpenTargets.test.ts"
   ],
   "links": [
     {
@@ -2354,6 +2355,10 @@
         "int-device-catalog-failure",
         "sync-fix-51711-host"
       ]
+    },
+    {
+      "criterion": "SYNC-FIX-52837",
+      "controls": ["sync-fix-52837"]
     }
   ]
 }

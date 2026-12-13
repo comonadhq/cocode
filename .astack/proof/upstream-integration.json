@@ -5930,6 +5930,14 @@
     {
       "path": "packages/contracts/src/device.ts",
       "obligation": "SYNC-FIX-51711"
+    },
+    {
+      "path": "apps/server/src/environment/RemoteOpenTargets.test.ts",
+      "obligation": "SYNC-FIX-52837"
+    },
+    {
+      "path": "apps/server/src/environment/RemoteOpenTargets.ts",
+      "obligation": "SYNC-FIX-52837"
     }
   ],
   "domain": {
@@ -6344,7 +6352,8 @@
         "SYNC-FIX-52334",
         "SYNC-FIX-51607",
         "SYNC-FIX-52267",
-        "SYNC-FIX-51711"
+        "SYNC-FIX-51711",
+        "SYNC-FIX-52837"
       ]
     }
   },
