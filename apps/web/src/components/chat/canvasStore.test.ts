@@ -59,6 +59,19 @@ describe("chat canvas model", () => {
     expect(model.detailsCardMode).toBe("popover");
   });
 
+  it("[control:sync-fix-51635] predicts the opening mode without moving a closed card's preview", () => {
+    const resolve = (fullContentHeight: number) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1100, 300),
+        detailsCardMeasurement: { threadRef, width: 280, fullContentHeight },
+        threadRef,
+        preview: { ...preview, position: { x: 760, y: 150 }, lastInteraction: "drag" },
+        detailsCardInlineOpen: false,
+      });
+    const closed = resolve(400);
+    expect(closed.detailsCardMode).toBe("popover");
+    expect(closed.layout).toEqual(resolve(0).layout);
+  });
   it("ignores a details card measured for another thread", () => {
     const model = resolveChatCanvasModel({
       measurements: measurements(1100, 300),

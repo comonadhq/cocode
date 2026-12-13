@@ -2025,3 +2025,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51336] Realign the browser surface when the sheet stops moving.
 
 [criterion:SYNC-FIX-51342] Preserve arrow key edits across viewport acknowledgements.
+
+[criterion:SYNC-FIX-51635] Predict the details card mode beside a dragged preview.

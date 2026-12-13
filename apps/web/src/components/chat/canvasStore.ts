@@ -143,7 +143,6 @@ export function resolveChatCanvasModel({
       ? detailsCardMeasurement
       : null;
   const detailsCard =
-    detailsCardInlineOpen &&
     preferredDetailsCard &&
     detailsCardMeasured?.width === preferredDetailsCard.width &&
     detailsCardMeasured.fullContentHeight > 0
@@ -155,23 +154,27 @@ export function resolveChatCanvasModel({
             Math.min(detailsCardMeasured.fullContentHeight, preferredDetailsCard.height),
         }
       : null;
-  const layout = resolveChatCanvasLayout({
-    container,
-    preview,
-    padding: measurements.padding,
-    maxChatWidth: measurements.maxChatWidth,
-    maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
-    minChatWidth: measurements.minChatWidth,
-    composerHeight: measurements.composerHeight,
-    detailsCard,
-    findBar,
-  });
+  const resolveLayout = (card: typeof detailsCard) =>
+    resolveChatCanvasLayout({
+      container,
+      preview,
+      padding: measurements.padding,
+      maxChatWidth: measurements.maxChatWidth,
+      maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
+      minChatWidth: measurements.minChatWidth,
+      composerHeight: measurements.composerHeight,
+      detailsCard: card,
+      findBar,
+    });
+  const layout = resolveLayout(detailsCardInlineOpen ? detailsCard : null);
+  const openLayout =
+    detailsCardInlineOpen || !detailsCard || !preview ? layout : resolveLayout(detailsCard);
   const detailsCardPlacement = resolveThreadDetailsCardLayout({
     container,
     narrowestWidth: measurements.narrowestWidth ?? measurements.width,
     lane,
-    frame: layout.frame,
-    overlapsDetailsCard: layout.overlapsDetailsCard,
+    frame: openLayout.frame,
+    overlapsDetailsCard: openLayout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
