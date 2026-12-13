@@ -5906,6 +5906,14 @@
     {
       "path": "packages/shared/src/serverSettings.test.ts",
       "obligation": "SYNC-FIX-52334"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RestartBackgroundNote.test.ts",
+      "obligation": "SYNC-FIX-52267"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RestartBackgroundNote.ts",
+      "obligation": "SYNC-FIX-52267"
     }
   ],
   "domain": {
@@ -6318,7 +6326,8 @@
         "SYNC-FIX-52417",
         "SYNC-FIX-52916",
         "SYNC-FIX-52334",
-        "SYNC-FIX-51607"
+        "SYNC-FIX-51607",
+        "SYNC-FIX-52267"
       ]
     }
   },

@@ -1070,6 +1070,7 @@ function makeLocalCommandHarness(input: {
           id: previousRunId,
           ordinal: 1,
           status: input.previousTurn.runStatus,
+          startedAt: now,
           rootNodeId: activeAttempt.root,
           activeAttemptId: activeAttempt.id,
           providerThreadId: previousProviderThreadId,
@@ -2092,13 +2093,26 @@ effectIt.effect("finishes the submodules of a recreation a stopped turn left unf
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-effectIt.effect("recovers an abandoned failed turn before continuing its native conversation", () =>
+effectIt.effect("[control:sync-fix-52267-prompt] reports a server interruption on recovery", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
       text: "Continue",
+      nativeResume: "supported",
       previousTurn: { runStatus: "failed", turnStatus: "running" },
     });
 
+    harness.startRootRun.mockImplementation(({ resume, ...input }) =>
+      input.session
+        .startTurn({
+          ...input,
+          threadId: input.appThread.id,
+          runId: input.run.id,
+          runOrdinal: input.run.ordinal,
+          rootNodeId: input.rootNode.id,
+          ...(resume ? { resume } : {}),
+        })
+        .pipe(Effect.orDie),
+    );
     yield* harness.start;
 
     expect(harness.interruptTurn).toHaveBeenCalledOnce();
@@ -2107,6 +2121,12 @@ effectIt.effect("recovers an abandoned failed turn before continuing its native 
       status: "interrupted",
       completedAt: expect.anything(),
     });
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+      withInlineContext(
+        "CoCode interrupted the previous turn because of a server error. The provider may report this interruption as a user rejection. Respect any explicit user decisions.",
+        "Continue",
+      ),
+    );
     expect(harness.startRootRun).toHaveBeenCalledOnce();
     expect(harness.startRootRun.mock.calls[0]?.[0].providerThread.nativeThreadRef?.nativeId).toBe(
       "existing-native-conversation",

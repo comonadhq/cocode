@@ -5,6 +5,7 @@ import {
   ProviderThreadId,
   RunAttemptId,
   RunId,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
 } from "@cocode/contracts";
@@ -14,6 +15,7 @@ import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
   pendingStoppedDelegatedTasks,
+  previousTurnInterruptedOnFailure,
   restartContinuationNote,
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
@@ -180,4 +182,55 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
   assert.deepEqual(pending([spawning, racing, run(3, claudeThread, { requestedAt: at(2) })]), []);
   // A fresh-context turn on another provider thread never carried the note.
   assert.deepEqual(pending([spawning, run(3, codexThread, { requestedAt: at(2) })]), [stopped]);
+});
+
+it("[control:sync-fix-52267] explains an interruption only after a server failure on the same provider thread", () => {
+  const runAttemptId = RunAttemptId.make("previous");
+  const failed = run(1, claudeThread, {
+    activeAttemptId: runAttemptId,
+    startedAt: DateTime.makeUnsafe(1000),
+    completedAt: DateTime.makeUnsafe(1500),
+    status: "failed",
+  });
+  const next = run(2, claudeThread, { status: "starting", startedAt: DateTime.makeUnsafe(2000) });
+  const interrupted = { runAttemptId, ordinal: 1, status: "interrupted" } satisfies Pick<
+    OrchestrationV2ProviderTurn,
+    "runAttemptId" | "ordinal" | "status"
+  >;
+  const previous = {
+    run: next,
+    runs: [failed, next],
+    providerTurns: [interrupted],
+  };
+  assert.isTrue(previousTurnInterruptedOnFailure(previous));
+  assert.isFalse(
+    previousTurnInterruptedOnFailure({
+      ...previous,
+      providerTurns: [interrupted, { runAttemptId, ordinal: 2, status: "failed" }],
+    }),
+  );
+  assert.isFalse(
+    previousTurnInterruptedOnFailure({
+      ...previous,
+      runs: [{ ...failed, status: "interrupted" }, next],
+    }),
+  );
+  assert.isFalse(
+    previousTurnInterruptedOnFailure({
+      ...previous,
+      run: { ...next, providerThreadId: codexThread },
+    }),
+  );
+  const later = run(3, claudeThread, { status: "starting", startedAt: DateTime.makeUnsafe(3000) });
+  assert.isFalse(
+    previousTurnInterruptedOnFailure({
+      ...previous,
+      run: later,
+      runs: [
+        failed,
+        { ...next, status: "completed", completedAt: DateTime.makeUnsafe(2500) },
+        later,
+      ],
+    }),
+  );
 });

@@ -385,7 +385,8 @@
     "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
     "apps/web/src/components/settings/McpServerDialog.browser.test.tsx",
-    "packages/shared/src/serverSettings.test.ts"
+    "packages/shared/src/serverSettings.test.ts",
+    "apps/server/src/orchestration-v2/RestartBackgroundNote.test.ts"
   ],
   "links": [
     {
@@ -2338,6 +2339,10 @@
     {
       "criterion": "SYNC-FIX-51607",
       "controls": ["sync-fix-51607"]
+    },
+    {
+      "criterion": "SYNC-FIX-52267",
+      "controls": ["sync-fix-52267", "sync-fix-52267-prompt"]
     }
   ]
 }

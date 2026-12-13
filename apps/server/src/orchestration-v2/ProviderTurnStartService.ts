@@ -111,6 +111,8 @@ import {
   pendingRestartCancelledBackgroundWork,
   cohortWasStopped,
   pendingStoppedDelegatedTasks,
+  previousTurnInterruptedOnFailure,
+  SERVER_FAILURE_INTERRUPT_NOTE,
   restartCancelledBackgroundWorkNote,
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
@@ -1820,6 +1822,10 @@ export const layer: Layer.Layer<
               )).subagents,
             });
       const restartNote = [
+        previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns }) &&
+        !compactionMessageIds().has(run.userMessageId)
+          ? SERVER_FAILURE_INTERRUPT_NOTE
+          : "",
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),

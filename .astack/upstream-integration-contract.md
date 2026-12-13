@@ -733,3 +733,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52334] Keep text generator edits from restoring removed generators.
 
 [criterion:SYNC-FIX-51607] Ignore retired project icons inside source comments.
+
+[criterion:SYNC-FIX-52267] Explain server interruptions on the next provider turn.
