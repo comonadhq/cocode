@@ -1,15 +1,5 @@
 # Performance regression checks
 
-The v2 transport has a focused regression command:
-
-```bash
-vp run test:perf:v2-wire
-```
-
-It exercises the real v2 projection and client reducers. This matters because the older
-built-app benchmark fixtures seed v1 orchestration events; running those fixtures against a v2
-client can produce reassuring timings while missing the active transport path.
-
 Use `vp run report:wire run --out <path>` to record bidirectional HTTP and WebSocket bytes in compressed and uncompressed modes.
 Use `vp run report:wire compare <before> <after>` to compare snapshots.
 The server and client fixtures enforce byte ceilings. The PR report compares results with the latest available baseline from the base branch.
@@ -68,7 +58,7 @@ The v2 checks pin these invariants:
   Older servers retain projection-based validation. Explicit start sends already skipped that
   read, so this saving does not apply to every client send path.
 
-When changing projection schemas, paging, shell synchronization, or thread state, run this command
+When changing projection schemas, paging, shell synchronization, or thread state, run `vp run report:wire run`
 alongside the focused package typechecks and a real-client pass on every affected surface. The
 transport performance fixtures validate contract encoding and compare pre-compression RPC JSON
 for the same synthetic workload, preserving historical application-object counts separately.
@@ -103,12 +93,12 @@ machine refresh sends back an empty provider list.
 
 ## Server process metrics
 
-`node scripts/server-metrics.ts run --out <file>` starts a checkout's server against throwaway
+`vp run report:server run --out <file>` starts a checkout's server against throwaway
 state, a fake Anthropic API and the real `claude` CLI, and records server CPU, wakeups, RSS and
 heap at rest, with quiet Claude threads and with 5 streaming, plus how long a new thread takes to
 reach the API. Only the server process is measured.
 
-- Compare refs with `ab <checkoutA> <checkoutB>`, not with two files from different times. It
+- Compare refs with `vp run report:server ab <checkoutA> <checkoutB>`, not with two files from different times. It
   alternates the two on one machine, and `compare` flags a metric only when the bootstrap interval
   of the median difference clears both the threshold and the noise floor. Single runs on a busy
   machine differ by more than most regressions.
