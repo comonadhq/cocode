@@ -56,7 +56,7 @@ The release feed at `https://code.comonad.co.uk/releases/` answers only signed-i
 
 ## Features
 
-- **Providers on the host**: Codex, Claude Code, Cursor, Grok Build, Antigravity, OpenCode, Pi, Muse Code, fx, and ACP Registry or local ACP commands. Setup for each is in [Install CoCode](./docs/user/install.md#providers).
+- **Providers on the host**: Codex, Claude Code, Cursor, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx, and ACP Registry or local ACP commands. Setup for each is in [Install CoCode](./docs/user/install.md#providers).
 - **Threads and worktrees**: Run a thread in the main checkout or in an isolated Git worktree, including multi-repo folders ([threads](./docs/user/thread-sidebar.md), [multi-repo projects](./docs/user/multi-repo-projects.md)).
 - **Diffs and checkpoints**: Per-turn diffs and hidden Git ref checkpoints ([diffs](./docs/user/diffs.md)).
 - **Permission modes**: Supervised, Auto-accept edits, Auto, and Full access ([permission modes](./docs/user/permission-modes.md)).
@@ -137,25 +137,25 @@ The server is event-sourced. Clients send typed commands. The orchestrator decid
 
 ### Repository Layout
 
-| Path                                                      | Role                                                                                                            |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `apps/server`                                             | Node server, orchestrator, provider sessions, Git checkpoints, `/mcp`                                           |
-| `apps/web`                                                | React and Vite UI used by local hosting, the hosted app, and desktop                                            |
-| `apps/desktop`                                            | Electron shell, IPC, and the bundled server launcher                                                            |
-| `apps/mobile`                                             | Expo client (`uk.co.comonad.cocode`)                                                                            |
-| `infra/relay`                                             | CoCode Connect Worker, migrations, and deploy scripts                                                           |
-| `packages/contracts`                                      | Wire schemas and permission scopes                                                                              |
-| `packages/shared`                                         | Shared runtime utilities                                                                                        |
-| `packages/client-runtime`                                 | Client state and sync used by web and mobile                                                                    |
-| `packages/provider-*`                                     | Provider core and adapters (`acp`, `acp-registry`, `cursor`, `fx`, `grok`, `muse`, `opencode`, `pi`, `testing`) |
-| `packages/effect-acp`, `packages/effect-codex-app-server` | ACP and Codex protocol clients                                                                                  |
-| `packages/source-control-*`                               | Forge adapters                                                                                                  |
-| `packages/issue-tracker-*`                                | Linear and Jira                                                                                                 |
-| `packages/secret-provider-*`                              | Secret backends, including 1Password                                                                            |
-| `packages/ssh`, `packages/tailscale`                      | SSH and Tailscale helpers                                                                                       |
-| `native/`                                                 | `apple-speech`, `browser-secret`, `libghostty-vt`, `resource-monitor`, `hyprland-snap-shot`, `kde-snap-shot`    |
-| `evals/`                                                  | Model-behavior evals ([`evals/README.md`](./evals/README.md))                                                   |
-| `docs/`                                                   | User guides, internals, operations, and ADRs                                                                    |
+| Path                                                      | Role                                                                                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`                                             | Node server, orchestrator, provider sessions, Git checkpoints, `/mcp`                                                           |
+| `apps/web`                                                | React and Vite UI used by local hosting, the hosted app, and desktop                                                            |
+| `apps/desktop`                                            | Electron shell, IPC, and the bundled server launcher                                                                            |
+| `apps/mobile`                                             | Expo client (`uk.co.comonad.cocode`)                                                                                            |
+| `infra/relay`                                             | CoCode Connect Worker, migrations, and deploy scripts                                                                           |
+| `packages/contracts`                                      | Wire schemas and permission scopes                                                                                              |
+| `packages/shared`                                         | Shared runtime utilities                                                                                                        |
+| `packages/client-runtime`                                 | Client state and sync used by web and mobile                                                                                    |
+| `packages/provider-*`                                     | Provider core and adapters (`acp`, `acp-registry`, `core`, `cursor`, `fx`, `grok`, `kiro`, `muse`, `opencode`, `pi`, `testing`) |
+| `packages/effect-acp`, `packages/effect-codex-app-server` | ACP and Codex protocol clients                                                                                                  |
+| `packages/source-control-*`                               | Forge adapters                                                                                                                  |
+| `packages/issue-tracker-*`                                | Linear and Jira                                                                                                                 |
+| `packages/secret-provider-*`                              | Secret backends, including 1Password                                                                                            |
+| `packages/ssh`, `packages/tailscale`                      | SSH and Tailscale helpers                                                                                                       |
+| `native/`                                                 | `apple-speech`, `browser-secret`, `libghostty-vt`, `resource-monitor`, `hyprland-snap-shot`, `kde-snap-shot`                    |
+| `evals/`                                                  | Model-behavior evals ([`evals/README.md`](./evals/README.md))                                                                   |
+| `docs/`                                                   | User guides, internals, operations, and ADRs                                                                                    |
 
 ## Documentation
 
