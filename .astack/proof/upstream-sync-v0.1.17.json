@@ -27212,6 +27212,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/build-cli-archive.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/build-cli-archive.ts",
       "obligation": "V17-SELECTION"
     },
