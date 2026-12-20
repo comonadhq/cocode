@@ -737,8 +737,8 @@ const make = Effect.gen(function* () {
         credentialId: thread.providerSessionId,
         providerInstanceId: thread.providerInstanceId,
       })
-      .pipe(Effect.scoped, Effect.option);
-    const live = yield* owner;
+      .pipe(Effect.option);
+    const live = yield* Effect.scoped(owner);
     if (Option.isNone(live))
       return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
     const projection = yield* projections
@@ -791,7 +791,7 @@ const make = Effect.gen(function* () {
               scheduledTaskId: message.scheduledTaskId,
             }
           : { kind: "private-thread", threadId: projection.thread.id };
-    const stillOwnsSession = owner.pipe(
+    const acquireCurrentOwner = owner.pipe(
       Effect.map(
         (current) =>
           Option.isSome(current) &&
@@ -803,7 +803,7 @@ const make = Effect.gen(function* () {
       projection,
       driver: host.driver,
       audience,
-      stillOwnsSession,
+      acquireCurrentOwner,
     } as const;
   });
   const hydrateSourceBody = Effect.fn("SharedContext.hydrateSourceBody")(function* (input: {
@@ -1761,8 +1761,6 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      if (!(yield* caller.stillOwnsSession))
-        return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
       const partition = activeFresh.partition;
       const deliveryId = yield* newDeliveryId;
       const result = selectRetrieval(activeView, effectiveQuery, {
@@ -1772,38 +1770,43 @@ const make = Effect.gen(function* () {
             `<cocode-shared-context-data>\n<cocode-shared-context-receipt delivery-id="${deliveryId}">\n${body}\n</cocode-shared-context-receipt>\n</cocode-shared-context-data>`,
         },
       });
-      if (result.kind === "results") {
-        const committed = yield* store.commitFencedDelivery({
-          record: {
-            accountId: partition.accountId,
-            deliveryId,
-            threadId: caller.projection.thread.id,
-            state: "delivered",
-            delivered: result.delivered,
-            atRevision: partition.cursor,
-            channel: "retrieval",
-            contextKey: "retrieval",
-            ...(result.sourceCitations === undefined
-              ? {}
-              : { sourceCitations: result.sourceCitations }),
-          },
-          fence: {
-            bindingId: partition.bindingId,
-            epoch: partition.epoch,
-            cursor: partition.cursor,
-          },
-        });
-        if (committed.kind === "fenced") {
-          return {
-            kind: "context-unavailable",
-            reason:
-              committed.partition === null || committed.partition.kind === "held"
-                ? "partition-held"
-                : "sync-pending",
-          };
-        }
-      }
-      return result;
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* caller.acquireCurrentOwner))
+            return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
+          if (result.kind !== "results") return result;
+          const committed = yield* store.commitFencedDelivery({
+            record: {
+              accountId: partition.accountId,
+              deliveryId,
+              threadId: caller.projection.thread.id,
+              state: "delivered",
+              delivered: result.delivered,
+              atRevision: partition.cursor,
+              channel: "retrieval",
+              contextKey: "retrieval",
+              ...(result.sourceCitations === undefined
+                ? {}
+                : { sourceCitations: result.sourceCitations }),
+            },
+            fence: {
+              bindingId: partition.bindingId,
+              epoch: partition.epoch,
+              cursor: partition.cursor,
+            },
+          });
+          if (committed.kind === "fenced") {
+            return {
+              kind: "context-unavailable",
+              reason:
+                committed.partition === null || committed.partition.kind === "held"
+                  ? "partition-held"
+                  : "sync-pending",
+            } satisfies RetrievalOutcome;
+          }
+          return result;
+        }),
+      );
     }),
     propose: Effect.fn("SharedContext.propose")(
       function* (scope, command) {
@@ -1860,11 +1863,12 @@ const make = Effect.gen(function* () {
           } as const;
         const stamp = yield* relay.connection;
         if (stamp === null) return { kind: "unavailable", reason: "connection-changed" } as const;
-        if (!(yield* caller.stillOwnsSession))
+        const idempotencyKey = IdempotencyKey.make(yield* newDeliveryId);
+        if (!(yield* caller.acquireCurrentOwner))
           return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
         const receipt = yield* relay.publish(
           {
-            idempotencyKey: IdempotencyKey.make(yield* newDeliveryId),
+            idempotencyKey,
             batch: {
               _tag: "propose-control",
               proposer: {
@@ -1891,6 +1895,7 @@ const make = Effect.gen(function* () {
           } as const;
         return { kind: "unavailable", reason: "protocol-error" } as const;
       },
+      Effect.scoped,
       Effect.catchTags({
         SharedContextRelayCallError: (error) =>
           SharedContextWorkers.recordRelayFailure(error.failure).pipe(

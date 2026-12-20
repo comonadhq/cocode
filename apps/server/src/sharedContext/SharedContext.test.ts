@@ -47,6 +47,7 @@ import { maskCredentials, SOURCE_CHUNK_BYTES } from "@cocode/shared/sharedContex
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import { McpServer, McpSchema } from "effect/ai";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
@@ -1117,6 +1118,20 @@ it.effect(
   },
 );
 
+const pendingProposalReceipt = decodeReceipt({
+  accountRevision: 3,
+  replayed: false,
+  items: [
+    {
+      index: 0,
+      result: {
+        _tag: "proposal",
+        ref: { _tag: "control-request", requestId: "pending-control" },
+      },
+    },
+  ],
+});
+
 it.effect(
   "stores agent controls only as user-decision proposals and refuses an undurable offline queue [control:sc-useronly-agent-proposes]",
   () => {
@@ -1126,19 +1141,6 @@ it.effect(
       _tag: "delete-scope",
       scope: { _tag: "shared-project", sharedProjectId: "service-shared-project" },
       previewDigest: "b".repeat(64),
-    });
-    const receipt = decodeReceipt({
-      accountRevision: 3,
-      replayed: false,
-      items: [
-        {
-          index: 0,
-          result: {
-            _tag: "proposal",
-            ref: { _tag: "control-request", requestId: "pending-control" },
-          },
-        },
-      ],
     });
     const lookup = Effect.suspend(() =>
       online
@@ -1193,7 +1195,7 @@ it.effect(
         serviceLayer(lookup, Effect.succeed(projection), (envelope) =>
           Effect.sync(() => {
             envelopes.push(envelope);
-            return receipt;
+            return pendingProposalReceipt;
           }),
         ),
       ),
@@ -1205,8 +1207,11 @@ it.effect(
   "checks the owner of a newly issued credential again before releasing data or publishing a proposal [control:project-memory-owner-release]",
   () => {
     let active = true;
+    let permitted = false;
+    const writes: string[] = [];
     let releaseDuringRead = false;
     const readProjection = Effect.sync(() => {
+      expect(permitted).toBe(false);
       if (releaseDuringRead) active = false;
       return projection;
     });
@@ -1227,17 +1232,32 @@ it.effect(
         acquireMcpCaller: (input) =>
           Effect.suspend(() =>
             active && input.credentialId === config.providerSessionId
-              ? Effect.succeed({
-                  providerSessionId: ProviderSessionId.make("service-provider-session"),
-                  driver: providerThread.driver,
-                })
+              ? Effect.acquireRelease(
+                  Effect.sync(() => {
+                    permitted = true;
+                    return {
+                      providerSessionId: ProviderSessionId.make("service-provider-session"),
+                      driver: providerThread.driver,
+                    };
+                  }),
+                  () =>
+                    Effect.sync(() => {
+                      permitted = false;
+                    }),
+                )
               : Effect.fail(new ProviderSessionManager.McpCallerUnavailableError({ threadId })),
           ),
       });
-      const search = service
-        .retrieve(scope, { kind: "search", text: "pnpm", limit: 1 })
-        .pipe(Effect.provide(owner));
+      const search = service.retrieve(scope, { kind: "search", text: "pnpm", limit: 1 }).pipe(
+        Effect.provide(owner),
+        Effect.provideService(Statement.CurrentTransformer, (sql) => {
+          if (sql.compile()[0].includes("INSERT INTO shared_context_deliveries"))
+            writes.push(permitted ? "retrieve" : "unowned retrieval");
+          return Effect.succeed(sql);
+        }),
+      );
       expect((yield* search).kind).toBe("results");
+      expect(permitted).toBe(false);
       releaseDuringRead = true;
       const unavailable = { kind: "unavailable-for-caller", reason: "no-thread" };
       expect(yield* search).toEqual(unavailable);
@@ -1256,6 +1276,14 @@ it.effect(
       expect(yield* proposal).toEqual(unavailable);
       expect(yield* search).toEqual(unavailable);
       expect(yield* proposal).toEqual(unavailable);
+      active = true;
+      releaseDuringRead = false;
+      expect(yield* proposal).toEqual({
+        kind: "pending-user-decision",
+        requestId: "pending-control",
+      });
+      expect(writes).toEqual(["retrieve", "propose"]);
+      expect(permitted).toBe(false);
     }).pipe(
       Effect.provide(
         McpSessionRegistry.layer.pipe(
@@ -1268,7 +1296,11 @@ it.effect(
           ),
           Layer.provideMerge(
             serviceLayer(Effect.succeed(binding), readProjection, () =>
-              Effect.die("A released caller cannot publish"),
+              Effect.sync(() => {
+                if (!active) throw new Error("A released caller cannot publish");
+                writes.push(permitted ? "propose" : "unowned proposal");
+                return pendingProposalReceipt;
+              }),
             ),
           ),
         ),
