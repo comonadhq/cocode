@@ -150,6 +150,7 @@ function ReadyThreadControls(props: {
   );
   const currentBindingId = envBinding?.bindingId ?? null;
   const envAccess = environments.access.find((item) => item.environmentId === thread.environmentId);
+  const receiptKey = SharedContextPage.projectMemoryCheckKey(view.overview, thread, envAccess);
   const canConfirmLocal =
     exclusion !== undefined &&
     envBinding?.state === "bound" &&
@@ -265,6 +266,27 @@ function ReadyThreadControls(props: {
           }
         />
       )}
+      {receiptKey === null ? null : (
+        <ProjectMemoryReceipt
+          key={receiptKey}
+          check={async () => {
+            const status = await queryStatus({
+              environmentId: thread.environmentId,
+              input: {
+                projectId: thread.projectId,
+                accountId,
+                threadId: thread.threadId,
+                memoryRunId: thread.latestRunId ?? undefined,
+              },
+            });
+            return SharedContextPage.projectMemoryDelivery(
+              view.overview,
+              thread,
+              status._tag === "Success" ? status.value : null,
+            );
+          }}
+        />
+      )}
       {controls.capture === null ? null : (
         <DetailRow
           separated
@@ -327,5 +349,42 @@ function ReadyThreadControls(props: {
         environments={environments.access}
       />
     </>
+  );
+}
+
+function ProjectMemoryReceipt({
+  check,
+}: {
+  readonly check: () => Promise<SharedContextPage.ProjectMemoryReceipt>;
+}) {
+  const gt = useGT();
+  const [receipt, setReceipt] = useState<SharedContextPage.ProjectMemoryReceipt | "loading" | null>(
+    null,
+  );
+  const pending = receipt === "loading";
+  return (
+    <DetailRow
+      separated
+      title={receipt === null || pending ? gt`Project memories` : receipt.label}
+      accessory={
+        <ControlPill
+          variant="pill"
+          label={pending ? SharedContextPage.LABELS.checking : gt`Check memories sent`}
+          disabled={pending}
+          onPress={() => {
+            setReceipt("loading");
+            void check().then(setReceipt);
+          }}
+        />
+      }
+    >
+      {receipt === null || pending
+        ? null
+        : receipt.statements.map((statement) => (
+            <Text key={statement.key} className="text-sm text-foreground-muted">
+              {statement.text}
+            </Text>
+          ))}
+    </DetailRow>
   );
 }

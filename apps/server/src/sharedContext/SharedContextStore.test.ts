@@ -20,6 +20,7 @@ import {
   SourceUnitId,
   SourceUnitManifest,
   SyncEpoch,
+  WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import { entityKey, type CachedEntity, type PartitionState } from "./sync.ts";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
@@ -32,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import { expect } from "vite-plus/test";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -874,6 +876,218 @@ it.effect(
         SharedContextStore.layer.pipe(
           Layer.provideMerge(Sqlite.layerMemory),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "reads a project lesson without scanning unrelated Topic sources on cold and warm turns [control:project-memory-cold]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const sql = yield* SqlClient.SqlClient;
+      const unit = yield* capturedUnit;
+      const account = unit.accountId;
+      const binding = bindingId("binding-one");
+      const project = {
+        environmentId: environmentId("environment-one"),
+        localProjectId: localProjectId("local-project"),
+      };
+      const sharedProjectId = unit.manifest.sharedProjectId;
+      const workScope = {
+        workScopeId: WorkScopeId.make("topic-one"),
+        sharedProjectId,
+        environmentId: project.environmentId,
+        threadId: threadId("thread-one"),
+        branch: "feature",
+        label: "First topic",
+      };
+      const source: CachedEntity = {
+        key: entityKey({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId }),
+        changedAt: revision(1),
+        entity: hydrated({
+          _tag: "source",
+          manifest: { ...unit.manifest, workScopeId: workScope.workScopeId, workScope },
+          maskedText: unit.body.text,
+        }),
+      };
+      const record = (recordId: string, body: unknown): CachedEntity => ({
+        key: entityKey(ref({ _tag: "record", recordId })),
+        changedAt: revision(1),
+        entity: hydrated({
+          _tag: "record",
+          record: {
+            recordId,
+            revision: 1,
+            changedAt: 1,
+            author: { _tag: "user", accountId: account },
+            body,
+          },
+        }),
+      });
+      const lesson = record("lesson", {
+        _tag: "correction",
+        scope: { _tag: "project", sharedProjectId },
+        statement: "Keep one origin for remote browsers.",
+        supersedes: null,
+      });
+      const link: CachedEntity = {
+        key: entityKey({ _tag: "link", ...project }),
+        changedAt: revision(1),
+        entity: hydrated({
+          _tag: "link",
+          link: {
+            ...project,
+            sharedProjectId,
+            generation: 1,
+            state: "active",
+            captureEnabled: false,
+            captureChangedAt: 1,
+          },
+        }),
+      };
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: binding,
+          epoch: null,
+          cursor: null,
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      const seed = (entities: ReadonlyArray<CachedEntity>) =>
+        store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(1), changeId: changeId("first") },
+          entities: [link, lesson, ...entities],
+          mode: "current",
+          replaceSnapshot: true,
+        });
+      yield* seed([controls, source]);
+      yield* sql`WITH RECURSIVE ids(n) AS (
+          VALUES(1) UNION ALL SELECT n + 1 FROM ids WHERE n < 24999
+        )
+        INSERT INTO shared_context_cache(account_id, entity_key, changed_at, entity_json)
+        SELECT ${account}, json_array('source', 'history-' || n), 1,
+          json_set(${JSON.stringify(source.entity)}, '$.manifest.sourceUnitId', 'history-' || n)
+        FROM ids`;
+      expect(
+        yield* sql`SELECT COUNT(*) AS n FROM shared_context_cache
+        WHERE account_id = ${account} AND json_extract(entity_json, '$._tag') = 'source'`,
+      ).toEqual([{ n: 25_000 }]);
+      const turn = {
+        threadId: threadId("new-thread"),
+        branch: "other",
+        defaultBranch: "main",
+        explicitWorkScope: null,
+      };
+      const queries: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      for (const phase of ["cold", "warm"]) {
+        const view = yield* store.readFreshSnapshot({ ...project, turn }).pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) => {
+            queries.push(statement.compile());
+            return Effect.succeed(statement);
+          }),
+        );
+        if (view.kind !== "view") throw new Error(`Expected ${phase} project view`);
+        expect(view.cache.sources.length).toBe(0);
+        expect(view.cache.records.map((item) => item.recordId)).toEqual(["lesson"]);
+      }
+      const plans = (yield* Effect.forEach(queries, ([query, values]) =>
+        sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, values),
+      )).flatMap((rows) => rows.map(({ detail }) => detail));
+      const reads = plans.filter((detail) => detail.includes("shared_context_cache"));
+      expect(reads.some((read) => read.includes("scope_thread_id=?"))).toBe(true);
+      expect(reads.some((read) => read.includes("scope_branch=?"))).toBe(true);
+      for (const read of reads) {
+        expect(read).toMatch(
+          /^SEARCH .*account_id=\? AND (entity_key[=<>]|scope_project_id=\? AND scope_)/,
+        );
+      }
+      yield* sql`DELETE FROM shared_context_cache
+        WHERE account_id = ${account} AND entity_key LIKE '["source","history-%'`;
+      const fullReads = [
+        { ...project, turn: { ...turn, threadId: workScope.threadId } },
+        { ...project, turn: { ...turn, branch: workScope.branch, defaultBranch: undefined } },
+        { ...project, turn: { ...turn, explicitWorkScope: workScope.workScopeId } },
+        project,
+      ];
+      for (const request of fullReads) {
+        const full = yield* store.readFreshSnapshot(request);
+        if (full.kind !== "view") throw new Error("Expected full project view");
+        expect(full.cache.sources.map((item) => item.maskedText)).toEqual([unit.body.text]);
+      }
+      const defaultBranch = yield* store.readFreshSnapshot({
+        ...project,
+        turn: { ...turn, branch: workScope.branch, defaultBranch: workScope.branch },
+      });
+      if (defaultBranch.kind !== "view") throw new Error("Expected default branch view");
+      expect(defaultBranch.cache.sources).toEqual([]);
+
+      if (controls.entity._tag !== "controls") throw new Error("Expected account controls");
+      const accountControls = controls.entity;
+      const selected = (generation: number): CachedEntity => ({
+        ...controls,
+        entity: hydrated({
+          ...accountControls,
+          controls: {
+            ...accountControls.controls,
+            workScopeSelections: [
+              {
+                ...project,
+                sharedProjectId,
+                workScopeId: workScope.workScopeId,
+                linkGeneration: generation,
+                changedAt: 1,
+              },
+            ],
+          },
+        }),
+      });
+      yield* seed([selected(2), source]);
+      const mismatched = yield* store.readFreshSnapshot({ ...project, turn });
+      if (mismatched.kind !== "view") throw new Error("Expected a relinked project view");
+      expect(mismatched.cache.sources).toEqual([]);
+      const snapshot = record("snapshot", {
+        _tag: "working-snapshot",
+        workScope: { ...workScope, branch: turn.branch, threadId: null },
+        summary: "A matching Topic",
+        covers: [],
+        gaps: [],
+        acceptedPlan: null,
+      });
+      const unscoped = {
+        ...source,
+        entity: hydrated({ _tag: "source", manifest: unit.manifest, maskedText: unit.body.text }),
+      };
+      const legacy = {
+        ...source,
+        entity: hydrated({
+          _tag: "source",
+          manifest: { ...unit.manifest, workScopeId: workScope.workScopeId },
+          maskedText: unit.body.text,
+        }),
+      };
+      for (const entities of [
+        [selected(1), source],
+        [controls, source, snapshot],
+        [controls, unscoped],
+        [controls, legacy],
+      ]) {
+        yield* seed(entities);
+        const full = yield* store.readFreshSnapshot({ ...project, turn });
+        if (full.kind !== "view") throw new Error("Expected eligible history");
+        expect(full.cache.sources.map((item) => item.maskedText)).toEqual([unit.body.text]);
+      }
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     ),

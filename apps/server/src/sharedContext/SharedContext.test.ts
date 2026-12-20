@@ -1,12 +1,15 @@
+import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   ProjectId,
+  RunId,
   ProviderDriverKind,
   ThreadId,
   ProviderInstanceId,
+  ProviderSessionId,
   OrchestrationV2AppThread,
   OrchestrationV2ProviderThread,
   ThreadGuestShare,
@@ -47,9 +50,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpServer, McpSchema } from "effect/ai";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { authorizeView, bodyStateOf } from "./brief.ts";
@@ -60,6 +65,7 @@ import * as Workers from "./SharedContextWorkers.ts";
 import * as Scanner from "./imports/ProviderArtifactScanner.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
+import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { RetrievalOutcome } from "../mcp/toolkits/sharedContext/tools.ts";
 
@@ -151,6 +157,25 @@ const providerThread = Schema.decodeSync(OrchestrationV2ProviderThread)({
   createdAt: time,
   updatedAt: time,
 });
+const callerLayer = Layer.effect(
+  ProviderSessionManager.ProviderSessionManagerV2,
+  Effect.map(ProviderSessionManager.ProviderSessionManagerV2, (base) =>
+    ProviderSessionManager.ProviderSessionManagerV2.of({
+      ...base,
+      acquireMcpCaller: (input) =>
+        input.credentialId === "service-mcp-credential" &&
+        input.threadId === threadId &&
+        input.providerInstanceId === providerThread.providerInstanceId
+          ? Effect.succeed({
+              providerSessionId: ProviderSessionId.make("service-provider-session"),
+              driver: providerThread.driver,
+            })
+          : Effect.fail(
+              new ProviderSessionManager.McpCallerUnavailableError({ threadId: input.threadId }),
+            ),
+    }),
+  ),
+).pipe(Layer.provide(Layer.fresh(McpToolkitSupport.makeMcpTestBaseLayer())));
 const projection = {
   thread: localThread,
   providerThreads: [providerThread],
@@ -201,6 +226,7 @@ const makeProjectionStoreLayer = (
       ProjectionStore.ProjectionStoreV2.of({
         ...base,
         getThreadProjection,
+        findThread: (id) => getThreadProjection(id).pipe(Effect.map(({ thread }) => thread)),
       }),
     ),
   ).pipe(Layer.provide(ProjectionStore.layer));
@@ -211,6 +237,7 @@ const serviceLayer = (
   publish?: Relay.SharedContextRelayClient["Service"]["publish"],
 ) =>
   Service.layer.pipe(
+    Layer.provideMerge(callerLayer),
     Layer.provideMerge(
       makeRelayLayer({
         connection: Effect.succeed(stamp),
@@ -317,6 +344,8 @@ const initialize = Effect.gen(function* () {
   return store;
 });
 const request: Service.TurnContextRequest = {
+  runId: RunId.make("service-run"),
+  currentRequestText: "Use pnpm to check the stale record.",
   threadId,
   projectId,
   driver: ProviderDriverKind.make("codex"),
@@ -387,6 +416,233 @@ it.effect(
 );
 
 it.effect(
+  "changes the command in independent Claude and Codex briefs without capture or a shared branch [control:project-memory-switch]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const sharedProjectId = "service-shared-project";
+      for (const [index, command] of ["atlas", "comet"].entries()) {
+        const head = revision(3 + index);
+        currentBinding = { ...binding, head, headChangeId: ChangeId.make(`switch-${head}`) };
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: head, changeId: currentBinding.headChangeId },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+              changedAt: head,
+              entity: entity({
+                _tag: "link",
+                link: {
+                  environmentId,
+                  localProjectId: projectId,
+                  sharedProjectId,
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: false,
+                  captureChangedAt: head,
+                },
+              }),
+            },
+            {
+              key: entityKey({ _tag: "record", recordId: RecordId.make("service-correction") }),
+              changedAt: head,
+              entity: entity({
+                _tag: "record",
+                record: {
+                  recordId: "service-correction",
+                  revision: head,
+                  changedAt: head,
+                  author: { _tag: "user", accountId },
+                  body: {
+                    _tag: "correction",
+                    scope: { _tag: "project", sharedProjectId },
+                    statement: `For the integration suite run ${command}.`,
+                    supersedes: null,
+                  },
+                },
+              }),
+            },
+          ],
+        });
+        for (const driver of ["claudeAgent", "codex"]) {
+          const destination = ThreadId.make(`${driver}-${head}`);
+          const turn: Service.TurnContextRequest = {
+            ...request,
+            threadId: destination,
+            runId: RunId.make(`run-${destination}`),
+            driver: ProviderDriverKind.make(driver),
+            branch: `other/${destination}`,
+            defaultBranch: "main",
+            audience: { kind: "private-thread", threadId: destination },
+            currentRequestText: "Check the integration suite.",
+          };
+          const brief = yield* service.prepareTurnContext(turn);
+          if (brief.kind !== "deliver") throw new Error("Expected one lesson");
+          expect(brief.text.match(/For the integration suite run \w+\./gu)).toEqual([
+            `For the integration suite run ${command}.`,
+          ]);
+          expect(brief.delivered).toEqual([
+            { kind: "record", ref: { recordId: "service-correction", revision: head } },
+          ]);
+          yield* service.recordDelivery({ kind: "sent", deliveryId: brief.deliveryId });
+          expect(
+            yield* service.prepareTurnContext({
+              ...turn,
+              runId: RunId.make(`repeat-${destination}`),
+            }),
+          ).toEqual({ kind: "none", reason: "already-delivered" });
+          expect(
+            yield* service.prepareTurnContext({
+              ...turn,
+              audience: { kind: "guest-shared-thread", threadId: destination },
+            }),
+          ).toEqual({ kind: "none", reason: "exposure-off" });
+        }
+      }
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
+  "reports only accepted project memories for the last turn and never substitutes another revision [control:project-memory-receipt] [control:project-memory-reset]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const runId = RunId.make("remember-1");
+      const input = { ...request, runId, currentRequestText: "Install dependencies with pnpm." };
+      const status = (memoryRunId = runId) =>
+        service
+          .status({ accountId, projectId, threadId, memoryRunId })
+          .pipe(Effect.map((result) => result.projectMemoryDelivery));
+      expect(yield* status()).toBeUndefined();
+      const first = yield* service.prepareTurnContext(input);
+      if (first.kind !== "deliver") throw new Error("Expected project lesson");
+      expect(yield* status()).toEqual({ threadId, runId, kind: "not-sent" });
+      yield* service.recordDelivery({ kind: "send-refused", deliveryId: first.deliveryId });
+      expect(yield* status()).toEqual({ threadId, runId, kind: "not-sent" });
+      const next = yield* service.prepareTurnContext(input);
+      if (next.kind !== "deliver") throw new Error("Expected a new selection");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: next.deliveryId });
+      const ref = { recordId: "service-correction", revision: 1 };
+      const sent = {
+        kind: "sent",
+        runId,
+        threadId,
+        memories: [{ ref, statement: "Use pnpm for this project." }],
+      };
+      expect(
+        (yield* service.status({ accountId, projectId, threadId })).projectMemoryDelivery,
+      ).toBeUndefined();
+      expect(yield* status()).toEqual(sent);
+      expect(
+        (yield* service.status({
+          accountId: AccountId.make("different"),
+          projectId,
+          threadId,
+          memoryRunId: runId,
+        })).projectMemoryDelivery,
+      ).toBeUndefined();
+      expect(JSON.stringify(yield* store.readDelivery({ accountId, threadId }))).not.toContain(
+        "pnpm",
+      );
+      const retrieved = yield* service.retrieve(
+        {
+          environmentId,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 0,
+          requestNamespace: "receipt",
+          client: undefined,
+          thread: {
+            threadId,
+            providerSessionId: "service-mcp-credential",
+            providerInstanceId: providerThread.providerInstanceId,
+          },
+        },
+        { kind: "search", text: "pnpm", limit: 1 },
+      );
+      expect(retrieved.kind).toBe("results");
+      expect(yield* status()).toEqual(sent);
+      const skipped = yield* service.prepareTurnContext({
+        ...input,
+        runId: RunId.make("same-subject"),
+      });
+      expect(skipped).toEqual({ kind: "none", reason: "already-delivered" });
+      const unrelated = RunId.make("another-turn");
+      expect(
+        yield* service.prepareTurnContext({
+          ...input,
+          runId: unrelated,
+          currentRequestText: "Resize the sidebar.",
+        }),
+      ).toEqual({ kind: "none", reason: "no-match" });
+      expect(yield* status()).toBeUndefined();
+      expect(yield* status(unrelated)).toEqual({ threadId, runId: unrelated, kind: "no-match" });
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT json_extract(record_json,'$.turn.runId') AS runId
+        FROM shared_context_deliveries WHERE account_id = ${accountId}
+          AND thread_id = ${threadId} AND json_extract(record_json,'$.turn.reason') IS NOT NULL`,
+      ).toEqual([{ runId: unrelated }]);
+      expect((yield* store.readDelivery({ accountId, deliveryId: next.deliveryId }))?.state).toBe(
+        "delivered",
+      );
+      yield* service.recordDelivery({ kind: "provider-reset", threadId });
+      const reset = yield* service.prepareTurnContext(input);
+      if (reset.kind !== "deliver") throw new Error("Expected a fresh selection");
+      yield* service.recordDelivery({ kind: "provider-reset", threadId });
+      yield* service.recordDelivery({ kind: "sent", deliveryId: reset.deliveryId });
+      expect(yield* status()).toEqual({ threadId, runId, kind: "not-sent" });
+      const accepted = yield* service.prepareTurnContext(input);
+      if (accepted.kind !== "deliver") throw new Error("Expected a fresh selection");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: accepted.deliveryId });
+      const correction = (yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))
+        ?.records[0];
+      if (correction?.body._tag !== "correction") throw new Error("Expected a project correction");
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "record", recordId: correction.recordId }),
+            changedAt: revision(3),
+            entity: entity({
+              _tag: "record",
+              record: {
+                ...correction,
+                revision: 2,
+                changedAt: 3,
+                body: { ...correction.body, statement: "Use bun for this project." },
+              },
+            }),
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(3),
+        headChangeId: ChangeId.make("service-change-3"),
+      };
+      expect(yield* status()).toEqual({ ...sent, memories: [{ ref, statement: null }] });
+      expect(yield* service.prepareTurnContext(input)).toEqual({
+        kind: "none",
+        reason: "no-match",
+      });
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
   "reselects deferred data and permits stale cache only after transport failure [control:sc-revalidate-deferred] [control:sc-offline-stale-cache] [control:sc-switch-delivery-gates]",
   () => {
     let currentBinding = binding;
@@ -429,10 +685,8 @@ it.effect(
         headChangeId: ChangeId.make("service-change-3"),
       };
       const refreshed = yield* service.prepareTurnContext(request);
-      expect(refreshed.kind).toBe("deliver");
-      if (refreshed.kind !== "deliver") return;
-      expect(refreshed.delivered).toEqual([]);
-      expect(refreshed.text.includes("Use pnpm for this project.")).toBe(false);
+      expect(refreshed).toEqual({ kind: "none", reason: "no-match" });
+      expect((yield* store.readDelivery({ accountId, threadId }))?.delivered).toEqual([]);
       yield* TestClock.adjust("5 seconds");
       failure = "relay-unreachable";
       const offline = yield* service.prepareTurnContext(request);
@@ -835,7 +1089,7 @@ it.effect(
       client: undefined,
       thread: {
         threadId,
-        providerSessionId: "service-provider-session",
+        providerSessionId: "service-mcp-credential",
         providerInstanceId: ProviderInstanceId.make("codex"),
       },
     };
@@ -879,7 +1133,83 @@ it.effect(
 );
 
 it.effect(
-  "serves only the authenticated local thread and blocks unapproved guest exposure [control:sc-audience-callers] [control:sc-exposed-retrieval]",
+  "checks the owner of a newly issued credential again before releasing data or publishing a proposal [control:project-memory-owner-release]",
+  () => {
+    let active = true;
+    let releaseDuringRead = false;
+    const readProjection = Effect.sync(() => {
+      if (releaseDuringRead) active = false;
+      return projection;
+    });
+    return Effect.gen(function* () {
+      yield* initialize;
+      const service = yield* Service.SharedContext;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const { config } = yield* registry.issue({
+        threadId,
+        providerInstanceId: providerThread.providerInstanceId,
+      });
+      const scope = yield* registry.resolve(config.authorizationHeader.replace(/^Bearer\s+/u, ""));
+      if (scope === undefined) throw new Error("Expected a live credential");
+      expect(scope.thread.providerSessionId).not.toBe(providerThread.providerSessionId);
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const owner = Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {
+        ...manager,
+        acquireMcpCaller: (input) =>
+          Effect.suspend(() =>
+            active && input.credentialId === config.providerSessionId
+              ? Effect.succeed({
+                  providerSessionId: ProviderSessionId.make("service-provider-session"),
+                  driver: providerThread.driver,
+                })
+              : Effect.fail(new ProviderSessionManager.McpCallerUnavailableError({ threadId })),
+          ),
+      });
+      const search = service
+        .retrieve(scope, { kind: "search", text: "pnpm", limit: 1 })
+        .pipe(Effect.provide(owner));
+      expect((yield* search).kind).toBe("results");
+      releaseDuringRead = true;
+      const unavailable = { kind: "unavailable-for-caller", reason: "no-thread" };
+      expect(yield* search).toEqual(unavailable);
+      active = true;
+      const proposal = service
+        .propose(
+          scope,
+          decodeCommand({
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: "service-shared-project" },
+            statement: "Use the project command.",
+            supersedes: null,
+          }),
+        )
+        .pipe(Effect.provide(owner));
+      expect(yield* proposal).toEqual(unavailable);
+      expect(yield* search).toEqual(unavailable);
+      expect(yield* proposal).toEqual(unavailable);
+    }).pipe(
+      Effect.provide(
+        McpSessionRegistry.layer.pipe(
+          Layer.provide(NodeHttpServer.layerTest),
+          Layer.provide(
+            Layer.succeed(ServerEnvironment.ServerEnvironment, {
+              getDescriptor: Effect.die("Unexpected environment descriptor request"),
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+          Layer.provideMerge(
+            serviceLayer(Effect.succeed(binding), readProjection, () =>
+              Effect.die("A released caller cannot publish"),
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "serves only the authenticated local thread and blocks unapproved guest exposure [control:project-memory-caller] [control:sc-audience-callers] [control:sc-exposed-retrieval]",
   () => {
     let checks = 0;
     let shared = false;
@@ -907,7 +1237,7 @@ it.effect(
       client: undefined,
       thread: {
         threadId,
-        providerSessionId: "service-provider-session",
+        providerSessionId: "service-mcp-credential",
         providerInstanceId: ProviderInstanceId.make("codex"),
       },
     };
@@ -1089,7 +1419,7 @@ it.effect(
         client: undefined,
         thread: {
           threadId,
-          providerSessionId: "service-provider-session",
+          providerSessionId: "service-mcp-credential",
           providerInstanceId: ProviderInstanceId.make("codex"),
         },
       };
@@ -1130,7 +1460,7 @@ it.effect(
         client: undefined,
         thread: {
           threadId,
-          providerSessionId: "service-provider-session",
+          providerSessionId: "service-mcp-credential",
           providerInstanceId: ProviderInstanceId.make("codex"),
         },
       };
@@ -1178,6 +1508,7 @@ it.effect(
           }),
         ).pipe(Layer.provide(Store.layer));
         return Service.layer.pipe(
+          Layer.provideMerge(callerLayer),
           Layer.provideMerge(makeRelayLayer(relayOverrides)),
           Layer.provideMerge(observedStoreLayer),
           Layer.provide(Scanner.layer),
@@ -1317,15 +1648,19 @@ it.effect(
         yield* TestClock.adjust(`${Service.FRESH_VIEW_BUDGET_MS.turn - 1} millis`);
         yield* Deferred.succeed(release799, undefined);
         const decision799 = yield* Fiber.join(turn799);
-        expect(decision799.kind).toBe("deliver");
-        if (decision799.kind !== "deliver") return;
-        expect(decision799.text).not.toContain("Use pnpm for this project.");
-        expect(decision799.delivered).toEqual([]);
+        expect(decision799).toEqual({ kind: "none", reason: "no-match" });
+        expect(
+          (yield* (yield* Store.SharedContextStore).readDelivery({ accountId, threadId }))
+            ?.atRevision,
+        ).toBe(3);
 
         // Within PROBE_MIN_MS (< 5s), turn skips syncOnce while explicit status still probes
         const callsAfter799 = bindingCalls;
         yield* TestClock.adjust("4000 millis");
-        expect((yield* service.prepareTurnContext(request)).kind).toBe("deliver");
+        expect(yield* service.prepareTurnContext(request)).toEqual({
+          kind: "none",
+          reason: "no-match",
+        });
         expect(bindingCalls).toBe(callsAfter799);
         yield* service.status({ projectId });
         expect(bindingCalls).toBe(callsAfter799 + 1);
@@ -1340,11 +1675,11 @@ it.effect(
         yield* Deferred.await(startedBeforeObs);
         yield* TestClock.adjust("800 millis");
         const decisionBeforeObs = yield* Fiber.join(turnBeforeObs);
-        expect(decisionBeforeObs.kind).toBe("deliver");
-        if (decisionBeforeObs.kind === "deliver") {
-          expect(decisionBeforeObs.text).toContain('"kind":"current","revision":3');
-          expect(decisionBeforeObs.text).not.toContain('"kind":"withheld"');
-        }
+        expect(decisionBeforeObs).toEqual({ kind: "none", reason: "no-match" });
+        expect(
+          (yield* (yield* Store.SharedContextStore).readDelivery({ accountId, threadId }))
+            ?.atRevision,
+        ).toBe(3);
         yield* Deferred.succeed(releaseBeforeObs, undefined);
         yield* service.status({ projectId });
 
@@ -1651,11 +1986,10 @@ it.effect(
         // Release old pull from account-one after switching to otherAccount -> must NOT corrupt otherAccount
         yield* Deferred.succeed(releaseCancel, undefined);
         const otherTurn = yield* service.prepareTurnContext(request);
-        expect(otherTurn.kind).toBe("deliver");
-        if (otherTurn.kind === "deliver") {
-          expect(otherTurn.text).toContain('"other-shared-project"');
-          expect(otherTurn.text).not.toContain('"kind":"withheld"');
-        }
+        expect(otherTurn).toEqual({ kind: "none", reason: "no-match" });
+        const latest = yield* store.readDelivery({ accountId: otherAccount, threadId });
+        expect(latest?.turn?.sharedProjectId).toBe("other-shared-project");
+        expect(latest?.atRevision).toBe(7);
 
         // Concurrent deletion head observed AFTER freshView snapshot selection while readDelivery awaits:
         // commitFencedDelivery must refuse to deliver the stale selected text and withhold instead.
@@ -1704,7 +2038,12 @@ it.effect(
         readDeliveryRelease = yield* Deferred.make<void>();
         const startedFenced = readDeliveryStarted;
         const releaseFenced = readDeliveryRelease;
-        const racedTurn = yield* Effect.forkChild(service.prepareTurnContext(request));
+        const racedTurn = yield* Effect.forkChild(
+          service.prepareTurnContext({
+            ...request,
+            currentRequestText: "Check the delete-raced secret.",
+          }),
+        );
         yield* Deferred.await(startedFenced);
         // Concurrent sync observes head 9 (deletion) before commitFencedDelivery commits the selected receipt.
         yield* store.recordObservedHead({
@@ -2379,6 +2718,7 @@ it.effect(
         headChangeId: "service-change-5",
       });
       const layer = Service.layer.pipe(
+        Layer.provideMerge(callerLayer),
         Layer.provideMerge(
           makeRelayLayer({
             connection: Effect.succeed(stamp),
@@ -2550,7 +2890,7 @@ it.effect(
           thread: {
             threadId,
             providerInstanceId: ProviderInstanceId.make("codex"),
-            providerSessionId: "service-provider-session",
+            providerSessionId: "service-mcp-credential",
           },
         };
         const overRetrieved = yield* service.retrieve(scope, {
@@ -2988,6 +3328,7 @@ it.effect(
       };
       const afterRelink = yield* service.prepareTurnContext({
         ...request,
+        currentRequestText: "What is the relinked project rule?",
         branch: "feat/topic-auth",
         defaultBranch: "main",
       });
@@ -3020,7 +3361,7 @@ it.effect(
       client: undefined,
       thread: {
         threadId,
-        providerSessionId: "service-provider-session",
+        providerSessionId: "service-mcp-credential",
         providerInstanceId: ProviderInstanceId.make("codex"),
       },
     };

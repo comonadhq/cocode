@@ -36,6 +36,15 @@ import {
   type PanelAction,
   type PanelForm,
 } from "./sharedContextPanel.ts";
+import {
+  linkMemoryForm,
+  matchesCheckout,
+  maskedProjectMemory,
+  startProjectMemory,
+  type RememberProjectMemory,
+  type ProjectApproval,
+} from "./sharedContextPage/projectMemory.ts";
+import { projectLessonForm } from "./sharedContextPage/records.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 export interface EnvironmentAccess {
@@ -62,6 +71,7 @@ export interface CheckTarget {
 
 export type Intent =
   | PanelAction
+  | RememberProjectMemory
   | {
       readonly kind: "clear-held";
       readonly label: string;
@@ -340,6 +350,19 @@ async function runIntent(
   from: Step | null,
 ): Promise<Outcome> {
   switch (intent.kind) {
+    case "remember": {
+      const step = data && startProjectMemory(data.overview, intent);
+      return {
+        step,
+        notice:
+          step === null
+            ? {
+                tone: "error",
+                text: msg("Link this environment to your account before saving a project memory."),
+              }
+            : null,
+      };
+    }
     case "form":
       return { step: { kind: "form", form: intent.form, pages: [] }, notice: null };
     case "scan":
@@ -620,6 +643,8 @@ async function submitForm(
   if (from?.kind !== "form") return { step: from, notice: null };
   const command = buildControl(from.form, values);
   if (Result.isFailure(command)) return { step: from, notice: failure(command.failure) };
+  if (from.form.projectMemory !== undefined)
+    return submitProjectMemory(from, from.form.projectMemory, command.success, ports);
   const warning = from.form.confirm?.(values) ?? null;
   if (warning === null) return save(command.success, ports, from);
   const label = from.form.submitLabel;
@@ -633,6 +658,132 @@ async function submitForm(
     },
     notice: null,
   };
+}
+
+async function submitProjectMemory(
+  from: Extract<Step, { kind: "form" }>,
+  approval: ProjectApproval,
+  command: DirectAccountControlCommand,
+  ports: FlowPorts,
+): Promise<Outcome> {
+  if (
+    command._tag === "correct-memory" &&
+    command.statement !== maskedProjectMemory(command.statement)
+  ) {
+    return {
+      step: from,
+      notice: { tone: "error", text: msg("Remove credentials from the memory before saving it.") },
+    };
+  }
+  const current = await ports.query({ _tag: "overview", summary: true });
+  if (current._tag === "Failure")
+    return { step: from, notice: failure(squashAtomCommandFailure(current)) };
+  if (!ports.isCurrent()) return { step: null, notice: null };
+  const changed: Notice = {
+    tone: "error",
+    text: msg("The project link changed. Check the destination and confirm again."),
+  };
+  if (current.value._tag !== "overview" || current.value.overview.accountId !== approval.accountId)
+    return { step: null, notice: changed };
+  const overview = current.value.overview;
+  const sharedProjectId =
+    command._tag === "confirm-project-link"
+      ? command.sharedProjectId
+      : command._tag === "correct-memory" && command.scope._tag === "project"
+        ? command.scope.sharedProjectId
+        : null;
+  if (!matchesCheckout(overview, approval, sharedProjectId)) {
+    if (approval.checkout === null) return { step: null, notice: changed };
+    const next = startProjectMemory(overview, {
+      kind: "remember",
+      label: from.form.title,
+      ...approval.checkout,
+      statement:
+        command._tag === "correct-memory"
+          ? command.statement
+          : approval.kind === "link"
+            ? approval.statement
+            : "",
+    });
+    return { step: next, notice: changed };
+  }
+  if (approval.kind === "link") {
+    const linked = await save(command, ports, from);
+    const outcome = linked.receipt?.outcome;
+    if (!ports.isCurrent() || (outcome?._tag !== "applied" && outcome?._tag !== "replayed"))
+      return linked;
+    if (command._tag === "create-shared-project") {
+      const created =
+        outcome._tag === "applied"
+          ? outcome.refs.find((ref) => ref._tag === "shared-project")?.sharedProjectId
+          : overview.sharedProjects.find(
+              (p) => p.changedAt === outcome.originalRevision && p.name === command.name,
+            )?.sharedProjectId;
+      if (created === undefined)
+        return {
+          step: null,
+          notice: {
+            tone: "error",
+            text: msg("Project created. Reopen the memory to choose the project."),
+          },
+        };
+      return {
+        ...linked,
+        step: {
+          kind: "form",
+          form: linkMemoryForm(
+            approval,
+            [{ sharedProjectId: created, name: command.name }],
+            created,
+          ),
+          pages: [],
+        },
+      };
+    }
+    if (command._tag !== "confirm-project-link") return linked;
+    const checkout = { ...approval.checkout, generation: (command.expectedGeneration ?? 0) + 1 };
+    return {
+      ...linked,
+      step: {
+        kind: "form",
+        form: projectLessonForm(overview, command.sharedProjectId, approval.statement, checkout),
+        pages: [],
+      },
+    };
+  }
+  if (command._tag !== "correct-memory" || sharedProjectId === null)
+    return { step: null, notice: changed };
+  if (approval.request === null) return save(command, ports, from);
+  const unchanged = command.statement === approval.request.statement;
+  const decided = await save(
+    {
+      _tag: "decide-control-request",
+      requestId: approval.request.requestId,
+      decision: unchanged ? "accept" : "reject",
+    },
+    ports,
+    from,
+  );
+  const outcome = decided.receipt?.outcome;
+  if (
+    outcome?._tag === "rejected" &&
+    (outcome.reason === "stale-revision" || outcome.reason === "not-found")
+  )
+    return { ...decided, step: null };
+  if (
+    unchanged ||
+    !ports.isCurrent() ||
+    (outcome?._tag !== "applied" && outcome?._tag !== "replayed")
+  )
+    return decided;
+  const retry: Step = {
+    ...from,
+    form: projectLessonForm(overview, sharedProjectId, command.statement, null),
+  };
+  return save(command, ports, retry).catch((error: unknown) => ({
+    step: retry,
+    notice: failure(error),
+  }));
 }
 
 async function save(

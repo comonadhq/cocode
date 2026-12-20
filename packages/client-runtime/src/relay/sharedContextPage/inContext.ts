@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, RunId, ThreadId } from "@cocode/contracts";
 import type {
   AccountId,
   AccountOverview,
@@ -45,6 +45,8 @@ import { PAGE_VIEW_ORDER, PAGE_VIEWS, type PageView, type SectionFocus } from ".
 import { THREAD_CAPTURE_COPY, VOCABULARY, topicLabel } from "./vocabulary.ts";
 
 export interface ThreadTarget {
+  readonly latestRunId?: RunId | null | undefined;
+  readonly branch?: string | null | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -304,9 +306,9 @@ export const threadControls = (input: {
 }): ThreadControls => {
   const guestShare = isGuestShareActive(input.thread.guestShareExpiresAt, input.now);
   const guestNotice = guestShare === "active" ? THREAD_CAPTURE_COPY.guest : null;
-  const manage = {
+  const manage: ThreadControls["manage"] = {
     label: msg("Manage shared context"),
-    focus: { view: "devices" as const, section: "destinations" as const },
+    focus: { view: "overview", section: "records" },
   };
   if (input.account.kind !== "ready") {
     return {
@@ -801,3 +803,92 @@ export const paletteCommands = (account: AccountSurfaceView): ReadonlyArray<Pale
     },
   ];
 };
+
+export function projectMemoryCheckKey(
+  overview: AccountOverview,
+  thread: ThreadTarget,
+  access: EnvironmentAccess | undefined,
+): string | null {
+  const binding = overview.environments.find((env) => env.environmentId === thread.environmentId);
+  const link = activeProjectLink(overview, thread.environmentId, thread.projectId);
+  if (
+    !access?.connected ||
+    !access.canWriteSettings ||
+    binding?.state !== "bound" ||
+    link === undefined
+  )
+    return null;
+  return JSON.stringify([
+    overview.accountId,
+    overview.revision,
+    thread.environmentId,
+    thread.projectId,
+    thread.threadId,
+    thread.guestShareExpiresAt,
+    thread.latestRunId,
+    thread.branch,
+    binding.bindingId,
+    link.sharedProjectId,
+    link.generation,
+  ]);
+}
+
+export interface ProjectMemoryReceipt {
+  readonly label: string;
+  readonly statements: ReadonlyArray<{ readonly key: string; readonly text: string }>;
+}
+
+export function projectMemoryDelivery(
+  overview: AccountOverview,
+  thread: Pick<ThreadTarget, "environmentId" | "projectId" | "threadId" | "latestRunId">,
+  status: SharedContextStatusResult | null,
+): ProjectMemoryReceipt {
+  const empty = (label: string) => ({ label, statements: [] });
+  const link = activeProjectLink(overview, thread.environmentId, thread.projectId);
+  if (link === undefined) return empty(msg("Project not linked"));
+  const binding = overview.environments.find((env) => env.environmentId === thread.environmentId);
+  if (
+    binding?.state !== "bound" ||
+    status === null ||
+    status.projectId !== thread.projectId ||
+    status.availability.kind !== "active" ||
+    status.availability.accountId !== overview.accountId
+  )
+    return empty(msg("Delivery unavailable"));
+  if (status.link.kind !== "linked" || status.link.sharedProjectId !== link.sharedProjectId)
+    return empty(msg("Sync pending"));
+  const delivery = status.projectMemoryDelivery;
+  if (
+    delivery === undefined ||
+    delivery.threadId !== thread.threadId ||
+    (thread.latestRunId !== undefined && delivery.runId !== thread.latestRunId)
+  )
+    return empty(msg("Delivery unknown"));
+  switch (delivery.kind) {
+    case "sent": {
+      if (status.availability.mode !== "current") return empty(msg("Sync pending"));
+      const count = delivery.memories.length;
+      return {
+        label: count === 1 ? msg("1 memory sent") : mSource(msg`${{ count }} memories sent`),
+        statements: delivery.memories.map(({ ref, statement }) => ({
+          key: `${ref.recordId}:${ref.revision}`,
+          text: statement ?? msg("This revision is no longer available."),
+        })),
+      };
+    }
+    case "no-match":
+      return empty(msg("No match"));
+    case "already-delivered":
+      return empty(msg("Already sent in this thread"));
+    case "not-sent":
+      return empty(msg("No memory sent"));
+    case "sync-pending":
+      return empty(msg("Sync pending"));
+    case "exposure-off":
+      return empty(msg("Delivery off"));
+    default: {
+      const unhandled: never = delivery;
+      return unhandled;
+    }
+  }
+}

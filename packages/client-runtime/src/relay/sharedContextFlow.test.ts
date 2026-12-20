@@ -31,6 +31,7 @@ import {
   type CheckTarget,
   type EnvironmentAccess,
   type FlowPorts,
+  type Intent,
 } from "./sharedContextFlow.ts";
 import { buildPage, type PageLists } from "./sharedContextPage.ts";
 import { capacityForm } from "./sharedContextPanel.ts";
@@ -1315,5 +1316,277 @@ describe("shared context flow", () => {
       step: null,
       notice: { tone: "error", text: "Saved 2 of 3 items. 1 needed attention." },
     });
+  });
+});
+
+describe("[prop:project-memory-save] confirming a project memory", () => {
+  const intent = {
+    kind: "remember",
+    label: "Remember for this project",
+    environmentId: envA,
+    projectId: projectA,
+    statement: "Check the relay.",
+  } satisfies Intent;
+  const initial = {
+    _tag: "correct-memory",
+    scope: { _tag: "project", sharedProjectId: project.sharedProjectId },
+    statement: intent.statement,
+    supersedes: null,
+  } satisfies DirectAccountControlCommand;
+  const statement = "Check the relay with vp.";
+  const staged = (
+    generation: number | null,
+    pendingRequests: ReadonlyArray<ControlRequest> = [],
+  ) => ({
+    ...data,
+    overview: decodeAccountOverview({
+      ...encodeAccountOverview(data.overview),
+      sharedProjects: [project],
+      pendingRequests,
+      environments: [{ environmentId: envA, state: "bound", lastSyncedRevision: 1 }],
+      links:
+        generation === null
+          ? []
+          : [
+              {
+                environmentId: envA,
+                localProjectId: projectA,
+                sharedProjectId: project.sharedProjectId,
+                generation,
+                state: "active",
+                captureEnabled: false,
+                captureChangedAt: 1,
+              },
+            ],
+    }),
+  });
+  const linked = staged(1);
+  const overview = (current = linked) =>
+    success({ _tag: "overview", overview: current.overview } satisfies AccountQueryResult);
+  it("holds the save across a relink and asks for new approval even when the project ID is unchanged", async () => {
+    const { flow, sent } = harness({ query: async () => overview(staged(2)) });
+    await flow.run(intent, linked);
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "form",
+      form: { fields: [{ name: "statement", value: intent.statement }] },
+    });
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([]);
+    expect(flow.getSnapshot().notice?.tone).toBe("error");
+  });
+
+  it("[control:project-memory-save] never chooses a default destination, keeps capture off and retries only an unresolved save", async () => {
+    let current = staged(null);
+    const { flow, sent } = harness({
+      query: async () => overview(current),
+      control: async (command) => {
+        if (command._tag === "confirm-project-link") current = linked;
+        if (command._tag === "correct-memory" && sent.controls.length === 2)
+          throw new Error("Lost reply");
+        return success(applied);
+      },
+    });
+    await flow.run(intent, current);
+    await flow.submit({ shared: "" });
+    expect(sent.controls).toEqual([]);
+    await flow.submit({ shared: project.sharedProjectId });
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "form",
+      form: { fields: [{ name: "statement", value: intent.statement }] },
+    });
+    await flow.submit({ statement });
+    expect(flow.getSnapshot().notice?.text).toBe("Lost reply");
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([
+      {
+        _tag: "confirm-project-link",
+        environmentId: envA,
+        localProjectId: projectA,
+        sharedProjectId: project.sharedProjectId,
+        expectedGeneration: null,
+      },
+      { ...initial, statement },
+      { ...initial, statement },
+    ]);
+    expect(flow.getSnapshot().step).toBeNull();
+  });
+
+  it("retains the new project across a failed link and a lost link response", async () => {
+    const unlinked = staged(null);
+    const empty: SharedContextAccountData = {
+      ...unlinked,
+      overview: { ...unlinked.overview, sharedProjects: [] },
+    };
+    let current = empty;
+    const { flow, sent } = harness({
+      query: async () => overview(current),
+      control: async (command) => {
+        if (command._tag === "create-shared-project") {
+          current = staged(null);
+          if (sent.controls.length === 1) throw new Error("Lost create response");
+          return success(receipt({ _tag: "replayed", originalRevision: 1 }));
+        }
+        if (command._tag === "confirm-project-link") {
+          if (sent.controls.length === 3) throw new Error("Could not link");
+          current = linked;
+          throw new Error("Lost link response");
+        }
+        return success(applied);
+      },
+    });
+    await flow.run(intent, empty);
+    await flow.submit({ name: project.name });
+    expect(flow.getSnapshot().notice?.text).toBe("Lost create response");
+    await flow.submit({ name: project.name });
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "form",
+      form: { fields: [{ name: "shared", value: project.sharedProjectId }] },
+    });
+    await flow.submit({ shared: project.sharedProjectId });
+    expect(flow.getSnapshot().notice?.text).toBe("Could not link");
+    await flow.submit({ shared: project.sharedProjectId });
+    expect(flow.getSnapshot().notice?.text).toBe("Lost link response");
+    await flow.submit({ shared: project.sharedProjectId });
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "form",
+      form: { fields: [{ name: "statement", value: intent.statement }] },
+    });
+    await flow.submit({ statement });
+    const create = { _tag: "create-shared-project", name: project.name };
+    const link = {
+      _tag: "confirm-project-link",
+      environmentId: envA,
+      localProjectId: projectA,
+      sharedProjectId: project.sharedProjectId,
+      expectedGeneration: null,
+    };
+    expect(sent.controls).toEqual([create, create, link, link, { ...initial, statement }]);
+  });
+  it("requires a fresh decision for a new project and never redirects an approved write in flight", async () => {
+    const other = decodeAccountOverview({
+      ...encodeAccountOverview(linked.overview),
+      links: linked.overview.links.map((item) => ({
+        ...item,
+        generation: 2,
+        sharedProjectId: "other",
+      })),
+      sharedProjects: [project, { sharedProjectId: "other", name: "Other", changedAt: 2 }],
+    });
+    let current = { ...linked, overview: other };
+    const { flow, sent } = harness({
+      query: async () => overview(current),
+      control: async () => {
+        current = linked;
+        return success(applied);
+      },
+    });
+    await flow.run(intent, linked);
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([]);
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "form",
+      form: { fields: [{ name: "statement", value: statement }] },
+    });
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([
+      { ...initial, scope: { _tag: "project", sharedProjectId: "other" }, statement },
+    ]);
+  });
+  it("keeps newly typed credentials out of account controls", async () => {
+    const { flow, sent } = harness({ query: async () => overview() });
+    await flow.run(intent, linked);
+    await flow.submit({ statement: "Use password=fixture-value for tests." });
+    expect(sent.controls).toEqual([]);
+    expect(flow.getSnapshot().notice?.tone).toBe("error");
+  });
+  const proposed = staged(1, [
+    decodeRequest({
+      requestId: "proposed",
+      environmentId: envA,
+      proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "claudeAgent" },
+      command: initial,
+      state: "pending",
+      changedAt: 1,
+    }),
+  ]);
+  function editIntent() {
+    const row = buildPage(
+      proposed,
+      {
+        environments: [access(envA)],
+        projects: [projectOnA],
+        destination: () => null,
+        checks: new Map(),
+        checkTimes: { overviewLoadedAt: checkedAt, checkedAt: new Map() },
+        failed: new Map(),
+        formatTime: DateTime.formatIso,
+      },
+      "memories",
+      firstPages,
+    ).attention.requests[0];
+    if (row?.review?.intent.kind !== "form")
+      throw new Error("Pending project memory has no edit form");
+    return row.review.intent;
+  }
+  const decision = { _tag: "decide-control-request", requestId: "proposed", decision: "reject" };
+  it("accepts the unedited request and never publishes an edit when another client already approved", async () => {
+    const unchanged = harness({ query: async () => overview(proposed) });
+    await unchanged.flow.run(editIntent(), proposed);
+    await unchanged.flow.submit({ statement: initial.statement });
+    expect(unchanged.sent.controls).toEqual([{ ...decision, decision: "accept" }]);
+    const raced = harness({
+      query: async () => overview(proposed),
+      control: async () => success(receipt({ _tag: "rejected", reason: "stale-revision" })),
+    });
+    await raced.flow.run(editIntent(), proposed);
+    await raced.flow.submit({ statement });
+    expect(raced.sent.controls).toEqual([decision]);
+    expect(raced.flow.getSnapshot().notice?.tone).toBe("error");
+  });
+
+  it("drops the edit if the account changes after rejecting a proposal", async () => {
+    let current = true;
+    const { flow, sent } = harness({
+      query: async () => overview(proposed),
+      isCurrent: () => current,
+      control: async () => {
+        current = false;
+        return success(applied);
+      },
+    });
+    await flow.run(editIntent(), proposed);
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([decision]);
+    expect(flow.getSnapshot()).toMatchObject({ step: null, notice: null, pending: false });
+  });
+
+  it("replays a lost rejection, then keeps the edit after a failed save without rejecting again", async () => {
+    const { flow, sent } = harness({
+      query: async () => overview(proposed),
+      control: async () => {
+        switch (sent.controls.length) {
+          case 1:
+            throw new Error("Lost rejection");
+          case 2:
+            return success(receipt({ _tag: "replayed", originalRevision: 2 }));
+          case 3:
+            throw new Error("Lost save");
+          default:
+            return success(applied);
+        }
+      },
+    });
+    await flow.run(editIntent(), proposed);
+    await flow.submit({ statement });
+    expect(flow.getSnapshot().notice?.text).toBe("Lost rejection");
+    await flow.submit({ statement });
+    expect(flow.getSnapshot().notice?.text).toBe("Lost save");
+    await flow.submit({ statement });
+    expect(sent.controls).toEqual([
+      decision,
+      decision,
+      { ...initial, statement },
+      { ...initial, statement },
+    ]);
   });
 });
