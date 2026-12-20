@@ -569,6 +569,7 @@ export default defineConfig({
       },
       {
         files: [
+          ".astack/*.test.ts",
           "apps/mobile/scripts/*.{ts,mts}",
           "apps/mobile/fingerprint.config.js",
           "apps/mobile/**/*.test.{ts,tsx}",

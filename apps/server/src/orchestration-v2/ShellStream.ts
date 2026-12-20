@@ -892,7 +892,7 @@ function shellValuesEqual(left: unknown, right: unknown): boolean {
  * Computes a sparse field patch between two versions of the same thread shell, or `null` when
  * a key became undefined or too many fields changed (calling for a full `thread.updated` row).
  */
-export function diffThreadShell(
+function diffThreadShell(
   previous: OrchestrationV2ThreadShell,
   next: OrchestrationV2ThreadShell,
 ): OrchestrationV2ThreadShellPatch | null {

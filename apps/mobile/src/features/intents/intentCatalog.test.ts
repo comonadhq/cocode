@@ -6,7 +6,7 @@ import { buildIntentCatalog } from "./intentCatalog";
 const environmentId = EnvironmentId.make("env-1");
 
 describe("buildIntentCatalog", () => {
-  it("offers only unarchived projects to Start Chat", () => {
+  it("[control:v17-expo-intents-catalog] offers only unarchived projects to Start Chat", () => {
     const catalog = buildIntentCatalog(
       {
         labels: new Map([[environmentId, "Laptop"]]),

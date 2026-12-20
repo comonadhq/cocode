@@ -161,12 +161,15 @@ export function createEnvironmentShellAtoms<R, E>(
   };
 }
 
+/** The event sequence an environment's shell has applied through; undefined before its snapshot. */
+export const shellSnapshotSequence = (state: EnvironmentShellState): number | undefined =>
+  Option.getOrUndefined(state.snapshot)?.snapshotSequence;
+
 export {
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
   type ShellCommandReceipt,
-  shellSnapshotSequence,
   ShellSyncError,
 } from "./environmentShells.ts";
 export * as EnvironmentShells from "./environmentShells.ts";

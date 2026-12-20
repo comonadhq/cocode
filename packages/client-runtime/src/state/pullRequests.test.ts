@@ -3,13 +3,15 @@ import { expect, it } from "@effect/vitest";
 
 import {
   advanceScopedPullRequestRefreshState,
-  appendPullRequestRefreshLog,
-  EMPTY_PULL_REQUEST_REFRESH_LOG,
   pullRequestRefreshMatchesList,
   pullRequestRefreshMatchesListStats,
   pullRequestRefreshMatchesRef,
   pullRequestRefreshMatchesStack,
 } from "./pullRequests.ts";
+import {
+  appendPullRequestRefreshLog,
+  EMPTY_PULL_REQUEST_REFRESH_LOG,
+} from "./pullRequestRefreshes.ts";
 
 it("filters scoped pull request refresh events, handles reconnect gaps, and survives ring wraparound", () => {
   const p1 = ProjectId.make("project-1");

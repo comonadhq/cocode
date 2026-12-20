@@ -39,7 +39,7 @@ describe("mergeHomeWidgetCache", () => {
   const envA = EnvironmentId.make("env-a");
   const envB = EnvironmentId.make("env-b");
 
-  it("preserves cached offline environments, drops removed ones, and sorts newest first", () => {
+  it("[control:v17-expo-widgets-state] preserves cached offline environments, drops removed ones, and sorts newest first", () => {
     const initial = {
       [envA]: homeWidgetEntries(envA, "Mac", [
         {

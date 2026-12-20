@@ -13,4 +13,3 @@ export * as SharedContextPanel from "./sharedContextPanel.ts";
 export * as SharedContextLocal from "./sharedContextLocal.ts";
 export * as SharedContextPage from "./sharedContextPage.ts";
 export * as SharedContextPageCache from "./sharedContextPage/pageCache.ts";
-export * from "./mcpClientsMirror.ts";

@@ -1,4 +1,5 @@
 import * as NodeModule from "node:module";
+import { LEGACY_APP_SCHEME } from "@cocode/shared/legacyNames";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { NavigationState } from "@react-navigation/native";
@@ -14,7 +15,7 @@ import {
 } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
-  it.each(["cocode://"])("ignores scheme-only URL %s", (url) => {
+  it.each(["cocode://", `${LEGACY_APP_SCHEME}://`])("ignores scheme-only URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(false);
   });
 

@@ -9,7 +9,6 @@ export const LEGACY_ROUTING_CHANGED_KEY = "t3code:github-routing-changed";
 export const ORCHESTRATION_CHECKPOINT_REFS_PREFIX = "refs/t3code/orchestration-v2/checkpoints";
 export const LEGACY_WORKTREE_BRANCH_PREFIX = "t3";
 export const LEGACY_WORKTREE_PRODUCT_BRANCH = "t3code";
-export const UPSTREAM_REPOSITORY_NAME = "t3code";
 export const LEGACY_MCP_SERVER_NAMES = ["t3-code", "t3_code", "t3code"] as const;
 // Pi still registers this snake-case namespace from older MCP configs.
 export const LEGACY_PI_MCP_HIDDEN_PREFIX = "mcp__t3_code__";

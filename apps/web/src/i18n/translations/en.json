@@ -1581,23 +1581,6 @@
   "665d27df5960e6b2": "Waiting for your computer…",
   "c65de112b48a66ed": "Add pairing link",
   "bc8ab792af1d656f": "Run on your computer:",
-  "0e79b7a6508a6286": "Then",
-  "0c755570c17f6b9a": [
-    "Skip the install if you already have ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "cocode"
-    },
-    ". If",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "cocode"
-    },
-    " is not found after installing, add the folder the installer names to your PATH."
-  ],
   "ba27e7c4e7a7e907": "Unable to open keybindings file",
   "36c667ef3056f8c7": "Unknown error opening file.",
   "72a2da9567734e5e": [
@@ -12977,7 +12960,6 @@
   "ceeec3aac269c31b": "Reachable from anywhere",
   "318e47cb88f2b022": "Clients on this machine",
   "4e8cd5d0917d4178": "this device",
-  "3285a72e3c54dfb1": "Unknown device",
   "b09a0f4fc8e2dfd5": "Failed to update network exposure.",
   "423906ca882e2e7a": "Could not update network access",
   "b676c03278242d7b": "Failed to configure Tailscale HTTPS.",

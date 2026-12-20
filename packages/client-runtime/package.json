@@ -315,10 +315,6 @@
       "types": "./src/state/deviceHubAccess.ts",
       "default": "./src/state/deviceHubAccess.ts"
     },
-    "./state/mcpClients": {
-      "types": "./src/state/mcpClients.ts",
-      "default": "./src/state/mcpClients.ts"
-    },
     "./state/previewTunnel": {
       "types": "./src/state/previewTunnel.ts",
       "default": "./src/state/previewTunnel.ts"
@@ -948,7 +944,6 @@
     "@tiptap/extension-horizontal-rule": "^3.31.3",
     "@tiptap/extension-italic": "^3.31.3",
     "@tiptap/extension-list": "^3.31.3",
-    "@tiptap/extension-paragraph": "^3.31.3",
     "@tiptap/extension-strike": "^3.31.3",
     "@tiptap/extension-task-item": "^3.31.3",
     "@tiptap/extension-task-list": "^3.31.3",

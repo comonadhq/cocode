@@ -559,7 +559,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
 const isPinnedRuntimeInstallError = Schema.is(PinnedRuntimeInstallError);
 
 /** Whether an install failed because the release source does not publish the version for this machine. */
-export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInstallError =>
+const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInstallError =>
   isPinnedRuntimeInstallError(error) &&
   (error.step.startsWith("finding ") ||
     (error.step.startsWith("downloading the cocode release") &&

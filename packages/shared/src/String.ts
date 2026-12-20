@@ -74,7 +74,7 @@ export function truncate(text: string, maxLength = 50): string {
   return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
 }
 
-export function graphemePrefix(text: string, maxUnits: number): string {
+function graphemePrefix(text: string, maxUnits: number): string {
   if (text.length <= maxUnits) return text;
   const characters: string[] = [];
   let units = 0;

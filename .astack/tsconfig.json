@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "types": ["node"],
+    "lib": ["ESNext"]
+  },
+  "include": ["*.test.ts"]
+}

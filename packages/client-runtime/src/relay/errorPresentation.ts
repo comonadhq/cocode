@@ -113,7 +113,7 @@ const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
   "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
 );
 
-export function relayRequestFailureText(error: {
+function relayRequestFailureText(error: {
   readonly relayError?: RelayProtectedError | undefined;
   readonly status?: number | undefined;
 }): MarkedText | null {

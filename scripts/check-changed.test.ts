@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- spawns the check-changed script in real temporary git fixtures.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -23,8 +23,6 @@ import {
   type Step,
 } from "./check-changed.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
-
-const GiB = 1024 ** 3;
 
 describe("check:changed", () => {
   it.effect(
@@ -250,8 +248,7 @@ function launcherFixture() {
     JSON.stringify({
       type: "module",
       scripts: {
-        "knip:check:files": "knip --include files",
-        "knip:check:exports": "knip --exports",
+        "knip:check": "node scripts/knip-check.ts",
       },
     }),
   );
@@ -356,6 +353,21 @@ function launcherFixture() {
     },
   };
 }
+
+it("invalidates cached checks for same-size tracked binary edits", () => {
+  using project = launcherFixture();
+  const run = () => {
+    const result = project.run("", ["--compact"]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    return result.stdout;
+  };
+
+  project.write(project.source, "a\0b");
+  expect(run()).toContain("cache: updated");
+  expect(run()).toContain("cache: hit");
+  project.write(project.source, "a\0c");
+  expect(run()).toContain("cache: updated");
+});
 
 it("checks changed source paths through the native launcher", () => {
   using project = launcherFixture();

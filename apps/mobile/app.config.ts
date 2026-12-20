@@ -491,13 +491,16 @@ const config: ExpoConfig = {
     ...(!isIosPersonalTeamBuild
       ? ["./plugins/withWidgetLogoAsset.cjs", homeWidgetsAndIntentsPlugin, widgetsPlugin]
       : []),
-    "./plugins/withAndroidCleartextTraffic.cjs",
+    "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",
     "./plugins/withAndroidPredictiveBackCompat.cjs",
+    // MainActivity mods run in reverse order; extend the tablet-orientation override.
+    "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
+    "./plugins/withAndroidFreshLaunchIntent.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
     // Uploads source maps and dSYMs to Sentry when the EAS build has an org auth token.
     // Keyed on the variant, not SENTRY_AUTH_TOKEN: the token exists only on EAS, so gating on it

@@ -198,25 +198,6 @@ export const ProviderRuntimeModeLimit = Schema.Struct({
 });
 export type ProviderRuntimeModeLimit = typeof ProviderRuntimeModeLimit.Type;
 
-export function providerRuntimeModeLimitMessage(
-  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
-  mode: RuntimeMode,
-): string | undefined {
-  const limit = limits?.find((candidate) => candidate.mode === mode);
-  if (limit === undefined) return undefined;
-  // Only Claude's auto mode reports limits today.
-  switch (limit.reason) {
-    case "managed-settings":
-      return "Your organization's Claude settings turn auto mode off.";
-    case "user-settings":
-      return "Your Claude settings turn auto mode off.";
-    case "project-settings":
-      return "This project's Claude settings turn auto mode off.";
-    case "settings":
-      return "Claude's settings turn auto mode off.";
-  }
-}
-
 export const ProviderRuntimeModeLimitsInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   cwd: TrimmedNonEmptyString,
@@ -1057,7 +1038,6 @@ const EnvironmentThemeColors = Schema.Record(
 );
 
 export const THEME_CSS_MAX_BYTES = 100_000;
-export const THEME_CSS_MAX_LENGTH = THEME_CSS_MAX_BYTES;
 
 const themeCssFields = Schema.Struct({
   css: Schema.optionalKey(Schema.String),

@@ -1,3 +1,4 @@
+import { BRAND_LINUX_DESKTOP_ENTRY, BRAND_LINUX_DESKTOP_ENTRY_DEV } from "@cocode/shared/brand";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,7 +32,7 @@ export interface EarlyLinuxElectronOptions {
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? "uk.co.comonad.cocode.Development.desktop" : "uk.co.comonad.cocode.desktop";
+  isDevelopment ? BRAND_LINUX_DESKTOP_ENTRY_DEV : BRAND_LINUX_DESKTOP_ENTRY;
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();

@@ -301,4 +301,35 @@ describe("installed migration identities", () => {
       { id: 123, name: "PeerLinkReachabilityErrors" },
     ]);
   });
+
+  it("[control:v17-sync-migration-ids] preserves installed ids 1 to 139 and appends v0.1.17 operations at 140 to 173", () => {
+    const entries = readRegistry(registrySource);
+    const installed = entries.filter(({ id }) => id <= 139);
+    expect(installed.map(({ id }) => id)).toEqual(
+      Array.from({ length: 139 }, (_, index) => index + 1),
+    );
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of installed) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      const sha256 = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(file))
+        .digest("hex");
+      digest.update(`${id}:${name}:${sha256}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "63b247891274e0ee38c86186428a50e07c8ab617ba9d674b59f5ac0ed2fc3c6d",
+    );
+    const added = entries.filter(({ id }) => id >= 140);
+    expect(added.map(({ id }) => id)).toEqual(
+      Array.from({ length: 34 }, (_, index) => index + 140),
+    );
+    expect(added.filter(({ id }) => id === 152 || id === 153)).toEqual([
+      { id: 152, name: "HomeWidgets" },
+      { id: 153, name: "HomeWidgetInlineWorkOutput" },
+    ]);
+  });
 });

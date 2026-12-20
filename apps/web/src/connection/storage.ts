@@ -39,6 +39,11 @@ import {
 } from "@cocode/client-runtime/connection";
 import { EnvironmentQueryStore } from "@cocode/client-runtime/state/query-persistence";
 import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@cocode/contracts";
+import {
+  LEGACY_CONNECTION_DATABASE_NAME,
+  LEGACY_ROUTING_CHANGED_KEY,
+  LEGACY_ROUTING_KEY_PREFIX,
+} from "@cocode/shared/legacyNames";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -52,7 +57,7 @@ import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
-const DATABASE_NAME = "cocode:connection-runtime";
+const DATABASE_NAME = LEGACY_CONNECTION_DATABASE_NAME;
 const DATABASE_VERSION = 5;
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
@@ -671,8 +676,8 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
 
 // The stored names predate the rename and stay, so a tab still on an older version and an
 // updated one read and revoke the same grants.
-const PULL_REQUEST_ROUTING_KEY_PREFIX = "cocode:github-routing:";
-const PULL_REQUEST_ROUTING_CHANGED = "cocode:github-routing-changed";
+const PULL_REQUEST_ROUTING_KEY_PREFIX = LEGACY_ROUTING_KEY_PREFIX;
+const PULL_REQUEST_ROUTING_CHANGED = LEGACY_ROUTING_CHANGED_KEY;
 const isStoredPullRequestRoutingPermission = Schema.is(StoredPullRequestRoutingPermission);
 const encodeStoredPullRequestRoutingPermission = Schema.encodeSync(
   Schema.fromJsonString(StoredPullRequestRoutingPermission),

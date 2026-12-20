@@ -272,10 +272,6 @@ export async function installDesktopUpdate(
   }
 }
 
-export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateActionResult): boolean {
-  return getDesktopUpdateActionError(result) !== null;
-}
-
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
   if (!state) return false;
   return (

@@ -214,10 +214,6 @@
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
     },
-    "./rtfEncoding": {
-      "types": "./src/rtfEncoding.ts",
-      "import": "./src/rtfEncoding.ts"
-    },
     "./notebookOutput": {
       "types": "./src/notebookOutput.ts",
       "import": "./src/notebookOutput.ts"
@@ -810,17 +806,9 @@
       "types": "./src/projectFaviconColorScheme.ts",
       "import": "./src/projectFaviconColorScheme.ts"
     },
-    "./mobileSourceMaps": {
-      "types": "./src/mobileSourceMaps.ts",
-      "import": "./src/mobileSourceMaps.ts"
-    },
     "./Quiescence": {
       "types": "./src/Quiescence.ts",
       "import": "./src/Quiescence.ts"
-    },
-    "./relayTracing": {
-      "types": "./src/relayTracing.ts",
-      "import": "./src/relayTracing.ts"
     },
     "./cocodeMcpToolPresentationCopy": {
       "types": "./src/cocodeMcpToolPresentationCopy.ts",
@@ -882,7 +870,6 @@
     "css-tree": "3.2.1",
     "culori": "catalog:",
     "effect": "catalog:",
-    "ffi-rs": "1.3.2",
     "get-east-asian-width": "^1.6.0",
     "gt-i18n": "12.0.0-samsara.21",
     "hast-util-sanitize": "^5.0.2",

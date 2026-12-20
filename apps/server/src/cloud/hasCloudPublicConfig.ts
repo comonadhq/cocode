@@ -5,7 +5,7 @@ declare const __COCODE_BUILD_RELAY_URL__: string | undefined;
 declare const __COCODE_BUILD_SUPABASE_URL__: string | undefined;
 declare const __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__: string | undefined;
 
-export function readBuildTimeValue(value: string | undefined): string {
+function readBuildTimeValue(value: string | undefined): string {
   return typeof value === "undefined" ? "" : value.trim();
 }
 

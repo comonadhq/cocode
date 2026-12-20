@@ -1,6 +1,7 @@
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { LEGACY_APP_SCHEME } from "./legacyNames.ts";
 import {
   buildNewThreadLink,
   parseNewThreadLink,
@@ -148,6 +149,7 @@ describe("link round trips", () => {
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cocode://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath(`${LEGACY_APP_SCHEME}://new?prompt=hi`)).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("cocode-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",

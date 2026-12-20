@@ -19,7 +19,6 @@ export const BRAND_HOSTED_APP_URL = `https://${BRAND_HOST}`;
 export const BRAND_RELEASES_URL = `${BRAND_HOSTED_APP_URL}/releases`;
 export const BRAND_LATEST_ORIGIN = `https://latest.${BRAND_HOST}`;
 // Desktop builds are published as GitHub releases.
-export const BRAND_DOWNLOAD_URL = "https://github.com/comonadhq/cocode/releases/latest";
 export const BRAND_PRIVACY_POLICY_URL = "https://comonad.co.uk/privacy";
 
 /** Reverse-DNS id shared by the desktop, iOS, and Android apps. */
@@ -64,7 +63,7 @@ export const BRAND_MOBILE_FONTS = {
   },
 } as const;
 
-export const BRAND_PALETTE = {
+const BRAND_PALETTE = {
   background: "#000000",
   foreground: "#FFFFFF",
   ring: "#60A5FA",

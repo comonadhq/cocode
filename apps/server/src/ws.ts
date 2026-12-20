@@ -3307,7 +3307,7 @@ export const layerWorktreeThreadIdsWsRpc = WorktreeThreadIdsWsRpcGroup.toLayer(
   }),
 );
 
-export const layerWsRpc = (
+const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,

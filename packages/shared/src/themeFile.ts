@@ -1,4 +1,4 @@
-import { THEME_CSS_MAX_LENGTH } from "@cocode/contracts";
+import { THEME_CSS_MAX_BYTES } from "@cocode/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -53,8 +53,8 @@ export function isThemeLabel(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 48;
 }
 
-export function isThemeCss(value: unknown): value is string {
-  return typeof value === "string" && value.length <= THEME_CSS_MAX_LENGTH;
+function isThemeCss(value: unknown): value is string {
+  return typeof value === "string" && value.length <= THEME_CSS_MAX_BYTES;
 }
 
 export function parseThemeCollection(value: unknown): ThemeCollection | undefined {
@@ -225,7 +225,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
   if (value.css !== undefined && !isThemeCss(value.css)) {
     throw localizedError(
       resolve,
-      msg`Theme CSS must be text of ${{ max: THEME_CSS_MAX_LENGTH }} characters or fewer.`,
+      msg`Theme CSS must be text of ${{ max: THEME_CSS_MAX_BYTES }} characters or fewer.`,
     );
   }
 

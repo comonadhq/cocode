@@ -476,7 +476,6 @@ export const ShellEnvironmentPatch = Schema.Struct({
   SSL_CERT_FILE: Schema.optionalKey(Schema.NullOr(Schema.String)),
   SSL_CERT_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
   NODE_EXTRA_CA_CERTS: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  COCODE_TELEMETRY_ENABLED: Schema.optionalKey(Schema.NullOr(Schema.String)),
   DO_NOT_TRACK: Schema.optionalKey(Schema.NullOr(Schema.String)),
   COCODE_FEATURE_FLAGS: Schema.optionalKey(Schema.NullOr(Schema.String)),
   COCODE_RELEASE_BASE_URL: Schema.optionalKey(Schema.NullOr(Schema.String)),

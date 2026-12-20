@@ -295,7 +295,7 @@ export class ManagedRelayDpopSigner extends Context.Service<
   }
 >()("@cocode/client-runtime/relay/managedRelay/ManagedRelayDpopSigner") {}
 
-export const MANAGED_RELAY_REQUEST_TIMEOUT_MS = 10_000;
+const MANAGED_RELAY_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface ManagedRelayAccessTokenCacheEntry {
   readonly accountId: string;
@@ -456,7 +456,7 @@ function untypedResponseFields(cause: RelayHttpRequestError) {
   return { status: response.status, ...(traceId ? { traceId } : {}) };
 }
 
-export function relayRequestError(action: ManagedRelayRequestAction) {
+function relayRequestError(action: ManagedRelayRequestAction) {
   return (cause: RelayHttpRequestError): ManagedRelayClientError =>
     new ManagedRelayRequestFailedError({
       action,
@@ -485,7 +485,7 @@ function isRejectedDpopAccessToken(error: ManagedRelayClientError): boolean {
   );
 }
 
-export function timeoutRelayRequest(activity: ManagedRelayRequestActivity) {
+function timeoutRelayRequest(activity: ManagedRelayRequestActivity) {
   return <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | ManagedRelayRequestTimeoutError, R> =>
@@ -542,7 +542,7 @@ const relayAccountId = Effect.fn("clientRuntime.managedRelay.relayAccountId")(fu
   return typeof sub === "string" && sub.length > 0 ? Option.some(sub) : Option.none<string>();
 });
 
-export function bearerHeaders(clerkToken: string) {
+function bearerHeaders(clerkToken: string) {
   return { authorization: `Bearer ${clerkToken}` };
 }
 

@@ -11,7 +11,7 @@ type StartedPrompt = {
   readonly attempt?: OrchestrationV2RunAttempt;
 };
 
-export function attemptPromptDelivery(
+function attemptPromptDelivery(
   attempt: OrchestrationV2RunAttempt,
   acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
 ): "accepted" | "unknown" | "unsent" {
@@ -19,7 +19,7 @@ export function attemptPromptDelivery(
   return attempt.startedAt === null || attempt.promptRefused === true ? "unsent" : "unknown";
 }
 
-export function currentPromptDelivery(
+function currentPromptDelivery(
   source: OrchestrationV2Run,
   attempts: ReadonlyArray<OrchestrationV2RunAttempt>,
   acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,

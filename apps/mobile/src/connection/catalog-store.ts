@@ -4,6 +4,10 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
 } from "@cocode/client-runtime/platform";
 import { ConnectionTransientError } from "@cocode/client-runtime/connection";
+import {
+  LEGACY_CONNECTION_CATALOG_KEY,
+  LEGACY_CONNECTIONS_STORAGE_KEY,
+} from "@cocode/shared/legacyNames";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";
 import * as Option from "effect/Option";
@@ -15,8 +19,8 @@ import { translatableDetail } from "@cocode/client-runtime/errors";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
-export const CONNECTION_CATALOG_KEY = "cocode.connection-catalog.v1";
-export const LEGACY_CONNECTIONS_KEY = "cocode.connections";
+export const CONNECTION_CATALOG_KEY = LEGACY_CONNECTION_CATALOG_KEY;
+export const LEGACY_CONNECTIONS_KEY = LEGACY_CONNECTIONS_STORAGE_KEY;
 
 const CATALOG_ERROR_MESSAGES = {
   decode: ({ cause }: { cause: string }) =>

@@ -83,11 +83,3 @@ export function buildHostedPairingUrl(input: {
 
   return setPairingTokenOnUrl(url, input.token).toString();
 }
-
-export function buildHostedChannelSelectionUrl(input: {
-  readonly channel: HostedAppChannel;
-}): string {
-  const url = new URL("/__cocode/channel", configuredHostedAppUrl());
-  url.searchParams.set("channel", input.channel);
-  return url.toString();
-}

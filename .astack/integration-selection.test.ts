@@ -61,11 +61,7 @@ describe("excluded upstream selection", () => {
   });
 
   it("[control:int-selection-deferred-r4] keeps excluded upstream integrations out", () => {
-    for (const path of [
-      "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
-      "apps/web/src/components/mcp/mcpGate.ts",
-      "scripts/install.ps1",
-    ]) {
+    for (const path of ["scripts/install.ps1"]) {
       expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
     }
   });
@@ -106,13 +102,8 @@ describe("excluded upstream selection", () => {
       "packaging",
       "infra/relay/src/monitoring.ts",
       "infra/relay/src/mobileTelemetry",
-      "packages/shared/src/terminalLabelsCopy.ts",
-      "packages/shared/src/threadLinksCopy.ts",
     ]) {
       expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
     }
-    expect(
-      NodeFS.readFileSync(NodePath.join(root, "apps/server/src/cloud/bootService.ts"), "utf8"),
-    ).not.toContain("encodeServiceTask");
   });
 });

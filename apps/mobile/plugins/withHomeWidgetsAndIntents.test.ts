@@ -299,7 +299,7 @@ describe("withHomeWidgetsAndIntents", () => {
     expect(bundle).toContain("HomeWidget()");
   });
 
-  it("wires Swift source files into both ExpoWidgetsTarget and app PBXSourcesBuildPhase idempotently", () => {
+  it("[control:v17-expo-widgets-plugin] wires Swift source files into both ExpoWidgetsTarget and app PBXSourcesBuildPhase idempotently", () => {
     const projectName = "CoCodeDev";
     const xcodeProject = createMockXcodeProject(projectName);
 

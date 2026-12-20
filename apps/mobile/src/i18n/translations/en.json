@@ -311,24 +311,6 @@
   "6c2de1d96da46394": "Open quote",
   "876f4159bfb0513b": "Dismiss keyboard",
   "a0fc44bac27fef26": "Search",
-  "350ec8605ea56527": "On-device voice transcription is not available for this device language.",
-  "8089a2d787dd6276": "Not enough storage for on-device dictation. Free device storage and retry.",
-  "fcac5dbd74aa519c": "On-device speech quota reached. Let the device rest or charge it, then retry.",
-  "0645eef229b535b3": "No speech was detected. Speak again and retry dictation.",
-  "e23b66ef9bf17fd7": "On-device speech is busy. Wait for it to finish, then retry dictation.",
-  "13088a28b16e51e8": [
-    "Update ",
-    ["platform"],
-    " and its on-device speech services, then retry dictation."
-  ],
-  "8a19f6f0c1001fca": "Speech model download failed. Check your network connection and retry.",
-  "4d1c8a139b5f9076": "The speech engine could not process the complete recording. No text was added. Retry dictation.",
-  "643be3611cc2511b": "Speech recognition could not process the complete recording. No text was added. Retry dictation.",
-  "0a60a223d64956ab": [
-    "Voice transcription could not prepare this language. Check ",
-    ["service"],
-    " and try again."
-  ],
   "71c5c59d780cc21a": "Voice transcription failed.",
   "48660c6ed5220a17": [
     "Voice transcription requires a supported device with ",
@@ -4206,7 +4188,6 @@
   "18040c4f55f3b533": "Version",
   "c3a48b9bbe9004ae": "Show usage consumed",
   "9fb5b0ab2b41bf4d": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
-  "375c7e6674a852c7": "Sign in with the Google account that uses your CoCode email.",
   "89607fc089432360": ["Clear cache for ", ["environment"], "?"],
   "439396cf73bd66d6": "This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.",
   "8c213eeb0e2cd68e": "Clear Cache",

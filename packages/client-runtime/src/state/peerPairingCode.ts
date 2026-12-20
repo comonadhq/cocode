@@ -20,7 +20,7 @@ import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAut
 import { createEnvironmentCommand } from "./runtime.ts";
 
 const MINT_TIMEOUT_MS = 8_000;
-export const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
+const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
 const MCP_APPROVAL_CODE_LABEL = "App sign-in";
 
 interface PairingCodeRequest {

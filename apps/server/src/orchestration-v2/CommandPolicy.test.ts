@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import { CursorProviderCapabilities } from "@cocode/provider-cursor/testing";
+import { GrokProviderCapabilitiesV2 } from "@cocode/provider-grok/testing";
 import * as CommandPolicy from "./CommandPolicy.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
@@ -211,6 +212,21 @@ it("queues a steer for a provider that cannot steer either way", () => {
 });
 
 // regression: #32606 a slash command steered into a running turn replaced the task
+it("steers a Grok follow-up into the running turn without interrupting tools", () => {
+  const projection = dispatchProjection(GrokProviderCapabilitiesV2);
+  for (const deliveryIntent of ["auto", "steer"] as const) {
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        projection,
+        { type: "start_immediately" },
+        deliveryIntent,
+      ),
+      { type: "steer_active", targetRunId: activeRunId },
+    );
+  }
+  assert.equal(GrokProviderCapabilitiesV2.turns.activeSteeringInterruptsTools, false);
+});
+
 it.each([
   ["/compact", { type: "queue_after_active" }],
   ["/home/me/x.ts fails", { type: "steer_active", targetRunId: activeRunId }],

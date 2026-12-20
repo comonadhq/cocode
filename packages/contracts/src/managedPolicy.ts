@@ -125,11 +125,6 @@ export function managedUpdatesMessage(organization: string): string {
   return `${organization} manages CoCode updates.`;
 }
 
-/** The message when the policy allows only stable releases. */
-export function managedNightlyDeniedMessage(organization: string): string {
-  return `${managedUpdatesMessage(organization)} Only stable releases can be installed.`;
-}
-
 /** Whether the policy locks `path`, a setting that holds it, or a setting inside it. */
 export function isManagedSettingPath(
   summary: Pick<ManagedPolicySummary, "lockedSettings"> | undefined,

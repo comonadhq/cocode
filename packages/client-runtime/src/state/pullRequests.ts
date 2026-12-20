@@ -77,8 +77,6 @@ export {
 } from "./pullRequestDiffHttp.ts";
 export * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 export {
-  appendPullRequestRefreshLog,
-  EMPTY_PULL_REQUEST_REFRESH_LOG,
   type LinkedThreadRefreshError,
   type PullRequestRefreshError,
   type PullRequestRefreshLog,

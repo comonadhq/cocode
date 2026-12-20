@@ -1,4 +1,6 @@
+import { BRAND_PROTOCOL } from "./brand.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { LEGACY_APP_SCHEME_ALTERNATION } from "./legacyNames.ts";
 import { trimMessageText } from "./model.ts";
 import { parseUrl } from "./url.ts";
 
@@ -230,7 +232,7 @@ export function buildNewThreadLink(input: {
   return url.toString();
 }
 
-const APP_SCHEME = /^cocode(?:-[a-z]+)?:$/;
+const APP_SCHEME = new RegExp(`^(?:${LEGACY_APP_SCHEME_ALTERNATION})(?:-[a-z]+)?:$`);
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(
@@ -257,7 +259,7 @@ export function promptLinkAppPath(
   return thread ? `/${thread[1]}/${thread[2]}${url.search}` : null;
 }
 
-export function promptLinkDeepLink(appPath: string, scheme = "cocode"): string {
+export function promptLinkDeepLink(appPath: string, scheme = BRAND_PROTOCOL): string {
   const url = new URL(appPath, "https://app.invalid");
   const host = url.pathname === "/new" ? "new" : `threads${url.pathname}`;
   return `${scheme}://${host}${url.search}`;

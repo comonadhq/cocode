@@ -177,6 +177,7 @@ export const makeClip = Effect.fn("whatsNewClip.makeClip")(function* (input: {
     },
     onSome: (value) => path.resolve(value),
   });
+  yield* fs.makeDirectory(path.dirname(output), { recursive: true });
   const base = output.replace(/\.mp4$/i, "");
   const poster = `${base}.webp`;
   const gif = `${base}.gif`;

@@ -58,13 +58,9 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
-export const DEFAULT_MCP_WAIT_TIMEOUT_MS = 30_000;
+const DEFAULT_MCP_WAIT_TIMEOUT_MS = 30_000;
 export const MAX_MCP_WAIT_TIMEOUT_MS = 45_000;
 const MCP_WAIT_TIMEOUT_DESCRIPTION = `Defaults to ${DEFAULT_MCP_WAIT_TIMEOUT_MS / 1_000} seconds. Maximum ${MAX_MCP_WAIT_TIMEOUT_MS / 1_000} seconds.`;
-
-export function clampOrchestratorMcpWaitTimeoutMs(timeoutMs?: number): number {
-  return Math.min(MAX_MCP_WAIT_TIMEOUT_MS, Math.max(1, timeoutMs ?? DEFAULT_MCP_WAIT_TIMEOUT_MS));
-}
 
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
@@ -658,8 +654,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
-export const SEND_TO_USER_TOOL_NAME = "send_to_user";
-export const SEND_TO_USER_MAX_LENGTH = 4_000;
+const SEND_TO_USER_MAX_LENGTH = 4_000;
 export const SendToUserMessage = Schema.String.check(
   Schema.isMaxLength(SEND_TO_USER_MAX_LENGTH),
   Schema.makeFilter((message) =>
