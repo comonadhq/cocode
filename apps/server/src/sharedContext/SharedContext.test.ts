@@ -509,6 +509,64 @@ it.effect(
   },
 );
 
+it.effect("keeps a delivered plan and lesson across unrelated account changes", () => {
+  let currentBinding = binding;
+  return Effect.gen(function* () {
+    const store = yield* initialize;
+    const service = yield* Service.SharedContext;
+    const recordId = RecordId.make("accepted-plan");
+    const advance = (head: number, planRevision?: number) => {
+      const changeId = ChangeId.make(`plan-change-${head}`);
+      currentBinding = { ...binding, head: revision(head), headChangeId: changeId };
+      return store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(head), changeId },
+        mode: "current",
+        replaceSnapshot: false,
+        entities:
+          planRevision === undefined
+            ? []
+            : [
+                {
+                  key: entityKey({ _tag: "record", recordId }),
+                  changedAt: revision(head),
+                  entity: entity({
+                    _tag: "record",
+                    record: {
+                      recordId,
+                      revision: planRevision,
+                      changedAt: head,
+                      author: { _tag: "user", accountId },
+                      body: {
+                        _tag: "accepted-plan",
+                        sharedProjectId: "service-shared-project",
+                        items: [{ key: "build", text: `Build revision ${planRevision}` }],
+                        fromProposal: null,
+                      },
+                    },
+                  }),
+                },
+              ],
+      });
+    };
+    yield* advance(3, 1);
+    const first = yield* service.prepareTurnContext(request);
+    if (first.kind !== "deliver") throw new Error("Expected the plan and lesson");
+    expect(first.delivered).toHaveLength(2);
+    yield* service.recordDelivery({ kind: "sent", deliveryId: first.deliveryId });
+    yield* advance(4);
+    expect(yield* service.prepareTurnContext(request)).toEqual({
+      kind: "none",
+      reason: "already-delivered",
+    });
+    yield* advance(5, 2);
+    const replaced = yield* service.prepareTurnContext(request);
+    if (replaced.kind !== "deliver") throw new Error("Expected the changed plan");
+    expect(replaced.text).toContain("Build revision 2");
+  }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+});
+
 it.effect(
   "reports only accepted project memories for the last turn and never substitutes another revision [control:project-memory-receipt] [control:project-memory-reset]",
   () => {

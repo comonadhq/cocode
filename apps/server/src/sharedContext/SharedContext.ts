@@ -1252,7 +1252,7 @@ const make = Effect.gen(function* () {
                 turn: {
                   ...turn,
                   memories: [],
-                  standalone: false,
+                  completeRecordsOnly: false,
                   ...(reason === undefined ? {} : { reason }),
                 },
               }),
@@ -1389,6 +1389,13 @@ const make = Effect.gen(function* () {
         yield* save(contextKey, "unavailable", [], partition.cursor);
         return { kind: "unavailable", deliveryId, reason: selected.reason };
       }
+      const completeRecordsOnly =
+        selected.coverage.freshness.kind === "current" &&
+        selected.coverage.detailOmissions === undefined &&
+        selected.coverage.gaps.length === 0 &&
+        selected.coverage.unsummarized.length === 0 &&
+        selected.omitted.length === 0 &&
+        selected.delivered.every((ref) => ref.kind === "record");
       const previous = yield* store.readLatestSentForContext({
         accountId: partition.accountId,
         threadId: request.threadId,
@@ -1398,8 +1405,8 @@ const make = Effect.gen(function* () {
         previous?.state === "delivered" &&
         previous.turn?.bindingId === partition.bindingId &&
         previous.turn.epoch === partition.epoch &&
-        previous.turn.standalone === (selected.projectLessons?.standalone ?? false) &&
-        (previous.atRevision === partition.cursor || previous.turn.standalone) &&
+        previous.turn.completeRecordsOnly === completeRecordsOnly &&
+        (previous.atRevision === partition.cursor || completeRecordsOnly) &&
         previous.contextKey === contextKey &&
         sameDelivered(previous.delivered, selected.delivered)
       ) {
@@ -1419,7 +1426,7 @@ const make = Effect.gen(function* () {
                 turn: {
                   ...turn,
                   memories: selected.projectLessons?.refs ?? [],
-                  standalone: selected.projectLessons?.standalone ?? false,
+                  completeRecordsOnly,
                 },
               }),
           atRevision: partition.cursor,

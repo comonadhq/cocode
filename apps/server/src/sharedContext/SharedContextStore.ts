@@ -112,7 +112,7 @@ const TurnReceipt = Schema.Struct({
     Schema.Literals(["no-match", "already-delivered", "exposure-off", "sync-pending"]),
   ),
   memories: Schema.Array(RecordRef),
-  standalone: Schema.Boolean,
+  completeRecordsOnly: Schema.Boolean,
 });
 export const DeliveryRecord = Schema.Struct({
   accountId: AccountId,
