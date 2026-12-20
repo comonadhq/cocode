@@ -1410,7 +1410,13 @@ const make = Effect.gen(function* () {
         previous.contextKey === contextKey &&
         sameDelivered(previous.delivered, selected.delivered)
       ) {
-        yield* save(contextKey, "unavailable", [], partition.cursor, "already-delivered");
+        yield* save(
+          contextKey,
+          "unavailable",
+          [],
+          partition.cursor,
+          selected.projectLessons === undefined ? "no-match" : "already-delivered",
+        );
         return { kind: "none", reason: "already-delivered" };
       }
       const committed = yield* store.commitFencedDelivery({

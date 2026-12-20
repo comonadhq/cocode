@@ -564,6 +564,17 @@ it.effect("keeps a delivered plan and lesson across unrelated account changes", 
     const replaced = yield* service.prepareTurnContext(request);
     if (replaced.kind !== "deliver") throw new Error("Expected the changed plan");
     expect(replaced.text).toContain("Build revision 2");
+    const unrelated = { ...request, currentRequestText: "Resize sidebar." };
+    const plan = yield* service.prepareTurnContext(unrelated);
+    if (plan.kind !== "deliver") throw new Error("Expected the plan without a project memory");
+    yield* service.recordDelivery({ kind: "sent", deliveryId: plan.deliveryId });
+    const repeat = RunId.make("plan-only");
+    expect(yield* service.prepareTurnContext({ ...unrelated, runId: repeat })).toEqual({
+      kind: "none",
+      reason: "already-delivered",
+    });
+    const status = yield* service.status({ accountId, projectId, threadId, memoryRunId: repeat });
+    expect(status.projectMemoryDelivery).toEqual({ kind: "no-match", runId: repeat, threadId });
   }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
 });
 
