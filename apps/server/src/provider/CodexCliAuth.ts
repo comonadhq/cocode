@@ -23,6 +23,7 @@ const METHODS: ReadonlyArray<ProviderAuthMethod> = [
 const isSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 const isRequestError = Schema.is(CodexErrors.CodexAppServerRequestError);
 const SIGN_IN_URL = /^https?:\/\//i;
+// Codex's text when the OpenAI auth server refuses device-code sign-in for this account or server.
 const DEVICE_CODE_DISABLED =
   /device code login is not enabled|device code request failed with status 40[34]/i;
 const DEVICE_CODE_DISABLED_DETAIL =
@@ -30,8 +31,13 @@ const DEVICE_CODE_DISABLED_DETAIL =
 
 type LoginCompleted = CodexSchema.V2AccountLoginCompletedNotification;
 
+/**
+ * Sign-in for a Codex instance that uses the user's own Codex CLI login. Each flow starts its own
+ * short-lived `codex app-server` and drives `account/login/*`, so the CLI keeps owning auth.json.
+ */
 export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options: {
   readonly instanceId: ProviderInstanceId;
+  /** Instances that share this key share one Codex home, so one sign-in affects all of them. */
   readonly credentialKey: string;
   readonly launch: {
     readonly binaryPath: string;
@@ -39,6 +45,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     readonly launchArgs?: string | undefined;
     readonly environment?: NodeJS.ProcessEnv | undefined;
   };
+  /** Runs after Codex confirms a sign-in or sign-out, to refresh the provider snapshot. */
   readonly onChanged: Effect.Effect<void>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -73,7 +80,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       ? failure("start", DEVICE_CODE_DISABLED_DETAIL, cause)
       : failure("start", "Codex could not finish ChatGPT sign-in. Start again.", cause);
 
-  const confirm = Effect.fn("CodexCliAuth.confirm")(function* (
+  const confirm = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
@@ -90,14 +97,16 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* options.onChanged;
   });
 
-  const signInWithChatGpt = Effect.fn("CodexCliAuth.signInWithChatGpt")(function* (
+  const signInWithChatGpt = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
+    // Register before starting: Codex may report completion before the start response is read.
     const completions = yield* Queue.unbounded<LoginCompleted>();
     yield* client.handleServerNotification("account/login/completed", (notification) =>
       Queue.offer(completions, notification).pipe(Effect.asVoid),
     );
+    // Only a client on this machine (server mode) can reach the CLI's localhost callback.
     const started = yield* client
       .request(
         "account/login/start",
@@ -124,6 +133,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     if (!SIGN_IN_URL.test(url))
       return yield* failure("start", "Codex returned an invalid sign-in link.");
     if (started.type === "chatgpt") {
+      // The callback is a localhost port on this machine, which the client shares in server mode.
       yield* context.setInteraction({
         type: "browser",
         id: "browser",
@@ -150,7 +160,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* confirm(client, context);
   });
 
-  const signInWithApiKey = Effect.fn("CodexCliAuth.signInWithApiKey")(function* (
+  const signInWithApiKey = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
@@ -170,6 +180,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       },
     );
     const apiKey = yield* Effect.raceFirst(Deferred.await(submitted), stopped(client));
+    // The key is in the request payload, so no Codex error or cause is kept on this failure.
     yield* client
       .request("account/login/start", { type: "apiKey", apiKey })
       .pipe(Effect.mapError(() => failure("start", "Codex did not accept the API key.")));

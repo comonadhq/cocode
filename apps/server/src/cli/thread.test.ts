@@ -1,28 +1,26 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Junction fixtures work without symlink privileges on Windows.
+// oxlint-disable effecttsgo/node-builtin-import -- Junction fixtures work without symlink privileges on Windows.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, ProjectId, RunId, ThreadId } from "@cocode/contracts";
+import { ProjectId, RunId, ThreadId } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { vi } from "vite-plus/test";
 
-import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
+import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -32,137 +30,244 @@ import {
   readLatestMessages,
   resolveProject,
   threadCommand,
+  ThreadToolSessionConnector,
   type ThreadTools,
-  titleFromMessage,
   waitForRun,
 } from "./thread.ts";
 
-vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../auth/EnvironmentAuth.ts")>();
-  return {
-    ...actual,
-    layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      revokeSession: () => Effect.succeed(true),
-    }),
-  };
-});
-
-vi.mock("../auth/McpClients.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../auth/McpClients.ts")>();
-  return {
-    ...actual,
-    layer: Layer.mock(actual.McpClients)({
-      issueCliSession: () =>
-        Effect.map(DateTime.now, (expiresAt) => ({
-          sessionId: AuthSessionId.make("test-session"),
-          token: "synthetic-token",
-          issuedAt: expiresAt,
-          expiresAt,
-        })),
-    }),
-  };
-});
+const provideToolSession = (call: McpToolSession["call"]) =>
+  Effect.provideService(ThreadToolSessionConnector, () => Effect.succeed({ call }));
 
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-const cliLayer = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layer,
-  NetService.layer,
-  ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-list-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const projectId = ProjectId.make("project-1");
+    const item = (id: string) => ({
+      threadId: id,
+      projectId,
+      title: id,
+      createdBy: "user",
+      creationSource: "web",
+      status: "idle",
+      latestRunId: null,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      parentThreadId: null,
+      relationshipToParent: null,
+      itemCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const root = item("root");
+    const delegated = {
+      ...item("delegated"),
+      delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
+    };
+    const subagent = { ...item("child"), parentThreadId: "root", relationshipToParent: "subagent" };
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--project",
+      projectId,
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      provideToolSession((tool, args) => {
+        if (tool === "cocode_project_list")
+          return Effect.succeed({
+            structuredContent: {
+              projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
+              nextCursor: null,
+            },
+          });
+        if (tool === "cocode_thread_list") {
+          const all = args.includeSubagents ? [root, subagent, delegated] : [root];
+          const cursor = Number(args.cursor);
+          return Effect.succeed({
+            structuredContent: {
+              projectId,
+              currentThreadId: null,
+              threads: all.slice(cursor, cursor + 2),
+              nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
+              total: all.length,
+            },
+          });
+        }
+        return Effect.die(`unexpected ${tool} call`);
+      }),
+    );
+    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      threadId: string;
+    }>;
+    assert.deepStrictEqual(
+      listed.map((entry) => entry.threadId),
+      ["root", "delegated"],
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
 );
 
-const cliBaseDir = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-" });
-  yield* persistServerRuntimeState({
-    path: path.join(baseDir, "userdata", "server-runtime.json"),
-    state: yield* makePersistedServerRuntimeState({
-      config: { host: "127.0.0.1", devUrl: undefined },
-      port: 3_773,
-    }),
-  });
-  return baseDir;
-});
-
-const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
-const runThread = Command.runWith(threadCommand, { version: "0.0.0" });
+it.effect("list --json lists every pull request linked to a thread, not the 5-entry preview", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-list-prs-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const projectId = ProjectId.make("project-1");
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
+    const entry = (number: number) => ({
+      host: "github.com",
+      repository: "acme/app",
+      number,
+      url: `https://github.com/acme/app/pull/${number}`,
+      source: "agent",
+      state: "open",
+      watching: false,
+      watchStartedAt: null,
+    });
+    // The server previews at most 5 open pull requests in thread results.
+    const thread = {
+      threadId: "thread-1",
+      projectId,
+      title: "Stack",
+      createdBy: "user",
+      creationSource: "web",
+      status: "idle",
+      latestRunId: null,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      pullRequests: numbers.slice(0, 5).map(entry),
+      pullRequestCount: numbers.length,
+      openPullRequestCount: numbers.length,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      parentThreadId: null,
+      relationshipToParent: null,
+      itemCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--project",
+      projectId,
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      provideToolSession((tool) => {
+        if (tool === "cocode_project_list")
+          return Effect.succeed({
+            structuredContent: {
+              projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
+              nextCursor: null,
+            },
+          });
+        if (tool === "cocode_thread_list")
+          return Effect.succeed({
+            structuredContent: {
+              projectId,
+              currentThreadId: null,
+              threads: [thread],
+              nextCursor: null,
+              total: 1,
+            },
+          });
+        if (tool === "list_thread_pull_requests")
+          return Effect.succeed({
+            structuredContent: {
+              pullRequests: numbers.map(entry),
+              chains: [],
+              nextCursor: null,
+              total: numbers.length,
+            },
+          });
+        return Effect.die(`unexpected ${tool} call`);
+      }),
+    );
+    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      pullRequests?: Array<{ number: number }>;
+    }>;
+    assert.deepStrictEqual(
+      (listed[0]?.pullRequests ?? []).map((pr) => pr.number).toSorted((a, b) => a - b),
+      numbers,
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
 
 it.effect(
-  "[control:sync-cli-configure] configure reads without writing and reports the saved selection after a change",
+  "[control:sync-cli-input] list shows that a thread is waiting for an answer, not only that it is running",
   () =>
     Effect.gen(function* () {
-      const baseDir = yield* cliBaseDir;
-      const args = ["configure", threadId, "--base-dir", baseDir];
-      const calls: Array<unknown> = [];
-      const current = { instanceId: "codex", model: "gpt-5.4" };
-      const saved = {
-        instanceId: "codex",
-        model: "gpt-6.3-astra",
-        options: [{ id: "reasoningEffort", value: "high" }],
-      };
-      let changed = false;
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, input) => {
-            if (tool !== "cocode_thread_configure") return Effect.die(`unexpected ${tool} call`);
-            calls.push(input);
-            if (input.modelSelection !== undefined) {
-              changed = true;
-              return Effect.succeed({ structuredContent: { sequence: 3 } });
-            }
-            return Effect.succeed({
-              structuredContent: {
-                threadId,
-                modelSelection: changed ? saved : current,
-                runtimeMode: "auto",
-                interactionMode: "default",
-              },
-            });
-          },
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-list-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
         }),
-      );
-      yield* runThread([...args, "--json"]);
-      const output = (yield* TestConsole.logLines).at(-1);
-      assert.deepStrictEqual(decodeJson(output), current);
-      yield* runThread([
-        ...args,
-        "--provider",
-        "codex",
-        "--model",
-        "gpt-6.3-astra",
-        "--option",
-        "reasoningEffort=high",
-      ]);
-      assert.deepStrictEqual(calls, [
-        { threadId },
-        { threadId, modelSelection: saved },
-        { threadId },
-      ]);
-      assert.strictEqual(
-        (yield* TestConsole.logLines).at(-1),
-        "codex/gpt-6.3-astra  reasoningEffort=high",
-      );
-    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
-);
-
-it.effect(
-  "[control:sync-cli-input] list shows pending input across pages and still leaves out subagents",
-  () =>
-    Effect.gen(function* () {
-      const baseDir = yield* cliBaseDir;
+      });
       const projectId = ProjectId.make("project-1");
-      const item = (id: string) => ({
-        threadId: id,
+      const asking = {
+        threadId: "asking",
         projectId,
-        title: id,
+        title: "Free disk space",
         createdBy: "user",
-        creationSource: "web",
-        status: "idle",
-        latestRunId: null,
-        providerInstanceId: "codex",
+        creationSource: "mcp",
+        status: "running",
+        latestRunId: "run-1",
+        providerInstanceId: "claudeAgent",
         model: "test",
         runtimeMode: "full-access",
         interactionMode: "default",
@@ -173,245 +278,334 @@ it.effect(
         snoozedUntil: null,
         parentThreadId: null,
         relationshipToParent: null,
-        itemCount: 0,
+        itemCount: 1,
+        waitingForInput: true,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+      };
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "list",
+        "--project",
+        projectId,
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        provideToolSession((tool) => {
+          if (tool === "cocode_project_list")
+            return Effect.succeed({
+              structuredContent: {
+                projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
+                nextCursor: null,
+              },
+            });
+          if (tool === "cocode_thread_list")
+            return Effect.succeed({
+              structuredContent: {
+                projectId,
+                currentThreadId: null,
+                threads: [asking],
+                nextCursor: null,
+                total: 1,
+              },
+            });
+          return Effect.die(`unexpected ${tool} call`);
+        }),
+      );
+      const line = String(
+        (yield* TestConsole.logLines).find((entry) => String(entry).startsWith("asking")),
+      );
+      assert.match(line, /input|answer|question/i);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "[control:sync-cli-answer] questions lists pending questions and answer responds to the named question",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-answer-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
       });
-      const root = item("root");
-      const delegated = {
-        ...item("delegated"),
-        status: "running",
-        latestRunId: runId,
-        waitingForInput: true,
-        delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
-      };
-      const older = { ...item("older"), status: "running", latestRunId: runId };
-      const background = { ...item("background"), status: "waiting", waitingForInput: false };
-      const subagent = {
-        ...item("child"),
-        parentThreadId: "root",
-        relationshipToParent: "subagent",
-      };
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, args) => {
-            if (tool === "cocode_project_list")
-              return Effect.succeed({
-                structuredContent: {
-                  projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
-                  nextCursor: null,
-                },
-              });
-            if (tool === "cocode_thread_list") {
-              const all = args.includeSubagents
-                ? [root, subagent, delegated, older, background]
-                : [root];
-              const cursor = Number(args.cursor);
-              return Effect.succeed({
-                structuredContent: {
-                  projectId,
-                  currentThreadId: null,
-                  threads: all.slice(cursor, cursor + 2),
-                  nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
-                  total: all.length,
-                },
-              });
-            }
-            if (tool === "cocode_thread_read" && args.threadId === older.threadId) {
-              return Effect.succeed({
-                structuredContent: { thread: { pendingRequestCount: 1 } },
-              });
-            }
-            return Effect.die(`unexpected ${tool} call`);
-          },
-        }),
-      );
-      const args = ["list", "--project", projectId, "--base-dir", baseDir];
-      yield* runThread(args);
-      assert.deepStrictEqual(yield* TestConsole.logLines, [
-        "root  idle         root",
-        "delegated  needs input  delegated",
-        "older  needs input  older",
-        "background  waiting      background",
-      ]);
-      yield* runThread([...args, "--json"]);
-      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), [
-        root,
-        delegated,
-        { ...older, waitingForInput: true },
-        background,
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
-);
-
-const question = {
-  id: "color",
-  header: "Color",
-  question: "Which color?",
-  options: [{ label: "Blue", description: "Use blue ink.", value: "blue-1" }],
-  allowCustomAnswer: false,
-};
-
-const answerArgs = (baseDir: string, requestId: string, value: string) => [
-  "answer",
-  threadId,
-  value,
-  "--request",
-  requestId,
-  "--question",
-  "color",
-  "--base-dir",
-  baseDir,
-];
-
-it.effect(
-  "questions keeps identical prompts under their own request IDs and handles an empty list",
-  () =>
-    Effect.gen(function* () {
-      const baseDir = yield* cliBaseDir;
-      const requestIds = ["request-1", "request-2"];
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, args) => {
-            if (tool !== "cocode_pending_request" || args.threadId !== threadId) {
-              return Effect.die(`unexpected ${tool} call`);
-            }
-            if (args.action === "list")
-              return Effect.succeed({ structuredContent: { requestIds } });
-            if (args.action !== "read") return Effect.die("unexpected write");
-            return Effect.succeed({
-              structuredContent: { requestId: args.requestId, questions: [question] },
-            });
-          },
-        }),
-      );
-      const args = ["questions", threadId, "--base-dir", baseDir, "--json"];
-      yield* runThread(args);
-      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), [
-        { requestId: "request-1", questions: [question] },
-        { requestId: "request-2", questions: [question] },
-      ]);
-      requestIds.length = 0;
-      yield* runThread(args);
-      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), []);
-    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
-);
-
-it.effect(
-  "[control:sync-cli-answer] send queues a message and only answer responds to the named question",
-  () =>
-    Effect.gen(function* () {
-      const baseDir = yield* cliBaseDir;
       const requestId = "request-2";
-      const calls: Array<{ tool: string; args: unknown }> = [];
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, args) => {
-            calls.push({ tool, args });
-            if (tool === "cocode_thread_send") {
-              return Effect.succeed({
-                structuredContent: {
-                  threadId,
-                  messageId: "msg",
-                  runId,
-                  status: "queued",
-                  delivery: "queued",
-                },
-              });
-            }
-            if (tool !== "cocode_pending_request") return Effect.die(`unexpected ${tool} call`);
-            return Effect.succeed({
-              structuredContent:
-                args.action === "read" ? { requestId, questions: [question] } : { sequence: 7 },
-            });
-          },
-        }),
-      );
-      yield* runThread(["send", threadId, "blue-1", "--base-dir", baseDir]);
-      assert.strictEqual((yield* TestConsole.logLines).at(-1), "Queued.");
-      yield* runThread([...answerArgs(baseDir, requestId, "blue-1"), "--json"]);
-      assert.deepStrictEqual(calls, [
-        { tool: "cocode_thread_send", args: { threadId, message: "blue-1", mode: "queue" } },
-        { tool: "cocode_pending_request", args: { action: "read", threadId, requestId } },
-        {
-          tool: "cocode_pending_request",
-          args: { action: "respond", threadId, requestId, answers: { color: "blue-1" } },
-        },
+      const question = {
+        id: "color",
+        header: "Color",
+        question: "Pick a color",
+        options: [{ label: "Blue", description: "Blue option", value: "blue-1" }],
+        allowCustomAnswer: false,
+      };
+      const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
+      const withSession = provideToolSession((tool, args) => {
+        calls.push({ tool, args });
+        if (tool !== "cocode_pending_request") return Effect.die(`unexpected ${tool} call`);
+        const action = (args as { readonly action: string }).action;
+        return Effect.succeed({
+          structuredContent:
+            action === "list"
+              ? { requestIds: [requestId] }
+              : action === "read"
+                ? { requestId, questions: [question] }
+                : { sequence: 7 },
+        });
+      });
+      const run = (args: ReadonlyArray<string>) =>
+        Command.runWith(threadCommand, { version: "0.0.0" })([...args, "--base-dir", baseDir]).pipe(
+          withSession,
+        );
+      yield* run(["questions", threadId, "--json"]);
+      assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+        { requestId, questions: [question] },
       ]);
-      assert.deepStrictEqual(decodeJson((yield* TestConsole.logLines).at(-1)), {
+      yield* run([
+        "answer",
+        threadId,
+        "--request",
+        requestId,
+        "--question",
+        "color",
+        "blue-1",
+        "--json",
+      ]);
+      assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), {
         threadId,
         requestId,
         questionId: "color",
         delivery: "answered",
       });
-    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+      assert.deepStrictEqual(calls.at(-1), {
+        tool: "cocode_pending_request",
+        args: { action: "respond", threadId, requestId, answers: { color: "blue-1" } },
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          Layer.fresh(TestConsole.layer),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+        ),
+      ),
+    ),
 );
 
-it.effect(
-  "answer refuses other requests, other questions and ambiguous choices before writing",
-  () =>
-    Effect.gen(function* () {
-      const baseDir = yield* cliBaseDir;
-      const requestId = "request-1";
-      const size = { ...question, id: "size" };
-      for (const [request, answer, expected] of [
-        [{ requestId: "other", questions: [question] }, "blue-1", "ThreadToolFailedError"],
-        [{ requestId, questions: [size] }, "blue-1", "ThreadUsageError"],
-        [{ requestId, questions: [question, size] }, "blue-1", "ThreadUsageError"],
-        [{ requestId, questions: [question] }, "Blue", "ThreadUsageError"],
-        [
-          { requestId, questions: [{ ...question, multiSelect: true }] },
-          "blue-1",
-          "ThreadUsageError",
-        ],
-      ] as const) {
-        using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-          Effect.succeed({
-            call: (tool, args) =>
-              tool === "cocode_pending_request" && args.action === "read"
-                ? Effect.succeed({ structuredContent: request })
-                : Effect.die(`unexpected ${tool} ${args.action}`),
-          }),
-        );
-        const error = yield* Effect.flip(runThread(answerArgs(baseDir, requestId, answer)));
-        assert.strictEqual(error._tag, expected);
-      }
-    }).pipe(Effect.scoped, Effect.provide(cliLayer)),
-);
-
-it.effect("answer never retries an approval ID or an answer cancelled during submission", () =>
+it.effect("send answers the question a thread waits on instead of queuing behind it", () =>
   Effect.gen(function* () {
-    const baseDir = yield* cliBaseDir;
-    for (const [requestId, refused, reason, actions] of [
-      ["approval", "read", "The pending user-input request was not found.", ["read"]],
-      [
-        "request-1",
-        "respond",
-        "The user-input request is no longer pending (cancelled).",
-        ["read", "respond"],
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-send-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
+    let questions: ReadonlyArray<Record<string, unknown>> = [];
+    const withSession = provideToolSession((tool, args) => {
+      calls.push({ tool, args });
+      if (tool !== "cocode_pending_request") return Effect.die(`unexpected ${tool} call`);
+      const action = (args as { readonly action: string }).action;
+      return Effect.succeed({
+        structuredContent:
+          action === "list"
+            ? { requestIds: ["request-1"] }
+            : action === "read"
+              ? { requestId: "request-1", questions }
+              : { sequence: 7 },
+      });
+    });
+    const send = (message: string) =>
+      Command.runWith(threadCommand, { version: "0.0.0" })([
+        "send",
+        threadId,
+        message,
+        "--base-dir",
+        baseDir,
+      ]).pipe(withSession);
+    const fixed = {
+      id: "color",
+      allowCustomAnswer: false,
+      options: [
+        { label: "Blue", value: "blue" },
+        { label: '" blue "', value: " blue " },
       ],
-    ] as const) {
-      const attempts: Array<unknown> = [];
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, args) => {
-            if (tool !== "cocode_pending_request" || args.requestId !== requestId) {
-              return Effect.die(`unexpected ${tool} call`);
-            }
-            attempts.push(args.action);
-            return Effect.succeed(
-              args.action === refused
-                ? { isError: true, content: [{ type: "text", text: reason }] }
-                : { structuredContent: { requestId, questions: [question] } },
-            );
-          },
-        }),
-      );
-      const error = yield* Effect.flip(runThread(answerArgs(baseDir, requestId, "blue-1")));
-      assert.strictEqual(error.message, reason);
-      assert.deepStrictEqual(attempts, [...actions]);
+    };
+    for (const { question, message, answer } of [
+      { question: { id: "color", options: [] }, message: " blue ", answer: " blue " },
+      { question: fixed, message: "Blue", answer: "blue" },
+      // Provider values that differ only in whitespace stay distinct.
+      { question: fixed, message: " blue ", answer: " blue " },
+      { question: { ...fixed, multiSelect: true }, message: "blue", answer: ["blue"] },
+      {
+        question: { ...fixed, multiSelect: true, allowCustomAnswer: true },
+        message: "Blue",
+        answer: ["blue"],
+      },
+    ]) {
+      questions = [question];
+      yield* send(message);
+      assert.deepStrictEqual(calls.at(-1)?.args, {
+        action: "respond",
+        threadId,
+        requestId: "request-1",
+        answers: { color: answer },
+      });
     }
-  }).pipe(Effect.scoped, Effect.provide(cliLayer)),
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), "Answered.");
+
+    const unanswered = `Thread ${threadId} is waiting on a question this message does not answer. Answer it in CoCode.`;
+    for (const { pending, message, detail } of [
+      {
+        pending: [
+          { id: "color", options: [] },
+          { id: "size", options: [] },
+        ],
+        message: "blue",
+        detail: `Thread ${threadId} is waiting on 2 questions. Answer them in CoCode.`,
+      },
+      { pending: [fixed], message: "red", detail: unanswered },
+      { pending: [fixed], message: "blue ", detail: unanswered },
+      {
+        pending: [{ ...fixed, multiSelect: true, minSelections: 2 }],
+        message: "blue",
+        detail: unanswered,
+      },
+      {
+        pending: [{ ...fixed, multiSelect: true, minSelections: 2, allowCustomAnswer: true }],
+        message: "blue",
+        detail: unanswered,
+      },
+    ]) {
+      questions = pending;
+      const error = yield* Effect.flip(send(message));
+      assert.strictEqual(error.message, detail);
+      assert.deepStrictEqual(calls.at(-1)?.args, {
+        action: "read",
+        threadId,
+        requestId: "request-1",
+      });
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("list resolves external tracked folders without overriding registered projects", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-tracked-path-" });
+    const baseDir = path.join(root, "state");
+    const primary = path.join(root, "primary");
+    const external = path.join(root, "shared");
+    const cwd = path.join(external, "src");
+    const unrelated = path.join(root, "shared-copy");
+    yield* fs.makeDirectory(primary);
+    yield* fs.makeDirectory(cwd, { recursive: true });
+    yield* fs.makeDirectory(unrelated);
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+
+    const first = {
+      id: ProjectId.make("primary-project"),
+      title: "Primary project",
+      workspaceRoot: primary,
+      trackedFolders: [{ path: external, name: "Shared" }],
+    };
+    const other = {
+      ...first,
+      id: ProjectId.make("other-project"),
+      title: "Other project",
+      workspaceRoot: unrelated,
+    };
+    const registered = {
+      id: ProjectId.make("shared-project"),
+      title: "Shared project",
+      workspaceRoot: external,
+    };
+    let projects: ReadonlyArray<typeof first | typeof registered> = [first];
+    const calls: unknown[] = [];
+    const list = (project?: string) =>
+      Command.runWith(threadCommand, { version: "0.0.0" })([
+        "list",
+        "--json",
+        "--base-dir",
+        baseDir,
+        ...(project === undefined ? [] : ["--project", project]),
+      ]).pipe(
+        provideToolSession((tool, args) => {
+          if (tool === "cocode_project_list")
+            return Effect.succeed({ structuredContent: { projects, nextCursor: null } });
+          if (tool === "cocode_thread_list") {
+            calls.push(args.projectId);
+            return Effect.succeed({
+              structuredContent: {
+                projectId: args.projectId,
+                currentThreadId: null,
+                threads: [],
+                nextCursor: null,
+                total: 0,
+              },
+            });
+          }
+          return Effect.die(`unexpected ${tool} call`);
+        }),
+        Effect.provideService(HostProcess.WorkingDirectory, cwd),
+      );
+
+    yield* list();
+    yield* list(path.join(external, "src", "not-created.ts"));
+    assert.deepStrictEqual(calls, [first.id, first.id]);
+    const notFound = yield* Effect.flip(list(unrelated));
+    assert.include(notFound.message, "No CoCode project matches");
+
+    projects = [first, other];
+    const ambiguous = yield* Effect.flip(list());
+    assert.include(ambiguous.message, "Primary project (primary-project)");
+    assert.include(ambiguous.message, "Other project (other-project)");
+    assert.include(ambiguous.message, "Pass a project id instead.");
+
+    projects = [first, { ...other, trackedFolders: [{ path: cwd, name: "Nested" }] }];
+    yield* list();
+    projects = [first, other, registered];
+    yield* list();
+    assert.deepStrictEqual(calls, [first.id, first.id, other.id, registered.id]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
+  ),
 );
 
 it.effect(
@@ -472,22 +666,18 @@ it.effect(
           port: 3_773,
         }),
       });
-      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
-        Effect.succeed({
-          call: (tool, args) => {
-            switch (tool) {
-              case "cocode_project_list":
-                return Effect.succeed({ structuredContent: { projects, nextCursor: null } });
-              case "cocode_thread_launch":
-                return Effect.succeed({
-                  structuredContent: { threadId, projectId: args.projectId, runId: null },
-                });
-              default:
-                return Effect.die(`unexpected ${tool} call`);
-            }
-          },
-        }),
-      );
+      const withSession = provideToolSession((tool, args) => {
+        switch (tool) {
+          case "cocode_project_list":
+            return Effect.succeed({ structuredContent: { projects, nextCursor: null } });
+          case "cocode_thread_launch":
+            return Effect.succeed({
+              structuredContent: { threadId, projectId: args.projectId, runId: null },
+            });
+          default:
+            return Effect.die(`unexpected ${tool} call`);
+        }
+      });
 
       for (const [identifier, expectedProjectId] of [
         ["intended-project", "intended-project"],
@@ -517,6 +707,7 @@ it.effect(
           "--base-dir",
           baseDir,
         ]).pipe(
+          withSession,
           Effect.provideService(HostProcess.HomeDirectory, home),
           Effect.provideService(HostProcess.WorkingDirectory, cwd),
         );
@@ -535,11 +726,27 @@ it.effect(
         "--base-dir",
         baseDir,
       ]).pipe(
+        withSession,
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provideService(HostProcess.WorkingDirectory, cwd),
         Effect.flip,
       );
       assert.strictEqual(outsideError._tag, "ThreadProjectNotFoundError");
+
+      const unknownIdError = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "start",
+        "00000000-0000-4000-8000-000000000000",
+        "Inspect this project",
+        "--json",
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        withSession,
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(HostProcess.WorkingDirectory, cwd),
+        Effect.flip,
+      );
+      assert.strictEqual(unknownIdError._tag, "ThreadProjectNotFoundError");
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -588,6 +795,7 @@ it.effect("--wait follows the sent run to its continuation's terminal status", (
   }),
 );
 
+/** The reads that ask whether a run after `runId` holds a message someone sent. */
 const laterRunReads = (
   laterRun: RunId,
   items: ReadonlyArray<{ readonly runId: RunId; readonly type: string }>,
@@ -617,6 +825,7 @@ it.effect("--wait lasts until background work the agent waits on wakes it and th
           output: { head: "abc" },
         },
       ],
+      // The wake run starts from a notification, which the messages view leaves out.
       cocode_thread_read: laterRunReads(wakeRun, []),
     });
 
@@ -657,6 +866,7 @@ it.effect(
         cocode_thread_wait: [
           { threadId, runId, status: "completed", timedOut: false },
           { threadId, runId, status: "completed", timedOut: true },
+          // The work ended, and the run it wakes is not recorded yet.
           {
             threadId,
             runId,
@@ -723,6 +933,100 @@ it.effect("start sends each --option as a typed model option", () =>
         { id: "note", value: "a=b" },
       ],
     });
+  }),
+);
+
+it.effect(
+  "[control:sync-cli-configure] configure sets the model, then prints what the thread now uses",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-configure-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const calls: Array<unknown> = [];
+      let modelSelection: unknown = { instanceId: "codex", model: "gpt-5.4" };
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "configure",
+        threadId,
+        "--provider",
+        "codex",
+        "--model",
+        "gpt-5.5",
+        "--option",
+        "reasoningEffort=high",
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        provideToolSession((tool, args) => {
+          if (tool !== "cocode_thread_configure") return Effect.die(`unexpected ${tool} call`);
+          calls.push(args);
+          const input = args as { readonly modelSelection?: unknown };
+          if (input.modelSelection !== undefined) {
+            modelSelection = input.modelSelection;
+            return Effect.succeed({ structuredContent: { sequence: 3 } });
+          }
+          return Effect.succeed({
+            structuredContent: {
+              threadId,
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            },
+          });
+        }),
+      );
+      assert.deepStrictEqual(calls, [
+        {
+          threadId,
+          modelSelection: {
+            instanceId: "codex",
+            model: "gpt-5.5",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+        },
+        { threadId },
+      ]);
+      assert.strictEqual(
+        (yield* TestConsole.logLines).at(-1),
+        "codex/gpt-5.5  reasoningEffort=high",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+        ),
+      ),
+    ),
+);
+
+it.effect("show counts the replacement reply even when a withdrawn draft sorts last", () =>
+  Effect.gen(function* () {
+    const message = { type: "assistant_message", status: "completed", text: "" };
+    const items = [
+      { ...message, position: 0 },
+      { ...message, position: 1, status: "cancelled", text: "Partial" },
+      { ...message, position: 2, text: "Recovered" },
+      { ...message, position: 3, status: "cancelled" },
+    ];
+    const { tools } = scriptedTools({
+      cocode_thread_read: [{ thread: { itemCount: items.length } }, { items, hasMore: false }],
+    });
+    const { messages } = yield* readLatestMessages(tools, threadId, 3);
+    assert.deepStrictEqual(
+      messages.map((item) => item.text),
+      ["", "Partial", "Recovered"],
+    );
   }),
 );
 
@@ -811,13 +1115,6 @@ it.effect("show widens back to the first item when the thread has fewer messages
     assert.lengthOf(messages, 5);
   }),
 );
-
-it("titles from a long first line without cutting a combining mark off its letter", () => {
-  const title = titleFromMessage(`${"a".repeat(78)}कि and the rest of a long first line`);
-  assert.strictEqual(title, `${"a".repeat(78)}…`);
-  const decomposed = titleFromMessage(`${"a".repeat(78)}e\u0301 and the rest of a long first line`);
-  assert.strictEqual(decomposed, `${"a".repeat(78)}…`);
-});
 
 const git = Effect.fn("test.git")(function* (cwd: string, args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

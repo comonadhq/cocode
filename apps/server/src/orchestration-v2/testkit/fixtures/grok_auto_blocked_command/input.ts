@@ -1,4 +1,4 @@
-import type { OrchestratorFixtureInput } from "../shared.ts";
+import type { OrchestratorFixtureInput } from "../../../../../testkit/fixtures/shared.ts";
 
 export const GROK_AUTO_ROUTINE_MARKER = "grok-auto-routine-ok";
 /** The path never exists; removing a non-scratch home path reliably triggers Grok approval. */

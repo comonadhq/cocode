@@ -1,20 +1,22 @@
-// @effect-diagnostics nodeBuiltinImport:off - the guarded file read needs open
+// oxlint-disable effecttsgo/node-builtin-import -- the guarded file read needs open
 // flags (O_NOFOLLOW, O_NONBLOCK) the FileSystem service does not expose.
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import {
   type DefaultAppearancePreference,
   EnvironmentTheme,
+  type ServerSettingsError,
   EnvironmentThemeFile,
   EnvironmentThemeId,
-  type ServerSettingsError,
-  THEME_CSS_MAX_BYTES,
   environmentThemeFileHasColors,
   type PublishedThemeWallpaperRevision,
+  THEME_CSS_MAX_LENGTH,
   type ThemeWallpaperMimeType,
 } from "@cocode/contracts";
 import { fromJsonStringPretty } from "@cocode/shared/schemaJson";
-import { parseThemeCss } from "@cocode/shared/themeCss";
+import type { StoredSidebarRowLayout } from "@cocode/shared/sidebarRowLayout";
+import { themeCssLoadsRemoteFiles } from "@cocode/shared/themeCss";
 import {
   MOBILE_DEFAULT_THEME_ID,
   MOBILE_THEME_IDS,
@@ -31,7 +33,6 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -56,10 +57,17 @@ const isEnvironmentThemeId = Schema.is(EnvironmentThemeId);
 const THEME_FILE_SUFFIX = ".json";
 
 const MAX_THEME_FILES = 32;
-/** Shared with publishing so it cannot accept files the watcher skips. */
-export const MAX_THEME_FILE_BYTES = 2 * THEME_CSS_MAX_BYTES + 32 * 1024;
-const MAX_THEME_TOTAL_BYTES = 512 * 1024;
+/**
+ * Shared with publishing so it cannot accept files the watcher skips. Fits the longest CSS in any
+ * JSON encoding, at up to 6 bytes per character for a `\uXXXX` escape, plus the colors.
+ */
+export const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
+// Clients cache every published theme in localStorage, which holds about 5 MB per origin.
+const MAX_THEME_TOTAL_BYTES = 2 * 1024 * 1024;
 
+/** A theme's background is `<id>.<extension>` beside `<id>.json`; earlier extensions win. */
+const THEME_BACKGROUND_EXTENSIONS = ["webp", "png", "jpg", "jpeg"] as const;
+const MAX_THEME_BACKGROUND_BYTES = 16 * 1024 * 1024;
 const WALLPAPER_SUFFIXES: ReadonlyArray<readonly [string, ThemeWallpaperMimeType]> = [
   [".webp", "image/webp"],
   [".png", "image/png"],
@@ -75,6 +83,8 @@ interface PublishedThemes {
 const INVALID_ID =
   "is not a valid theme id. Use lowercase letters, digits, and hyphens, and not a built-in name.";
 const NOT_PUBLISHED = "could not be published. The themes directory may be full or not writable.";
+export const CSS_LOADS_FILES =
+  "has CSS that loads files. Remove @import, image-set(), and url() that is not data: or #id.";
 
 /** A theme the service will not publish or select. `problem` ends the sentence naming it. */
 export class EnvironmentThemeRefusedError extends Schema.TaggedError<EnvironmentThemeRefusedError>()(
@@ -101,7 +111,6 @@ export const acquireThemePublishLock = Effect.fn("EnvironmentTheme.acquirePublis
   themeId: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   yield* fs
     .makeDirectory(themesDir, { recursive: true })
     .pipe(
@@ -114,7 +123,7 @@ export const acquireThemePublishLock = Effect.fn("EnvironmentTheme.acquirePublis
     Effect.tryPromise({
       try: () =>
         lock(themesDir, {
-          lockfilePath: path.join(themesDir, ".cocode-theme-publish.lock"),
+          lockfilePath: NodePath.join(themesDir, ".cocode-theme-publish.lock"),
           stale: 60_000,
           onCompromised: () => {
             compromised = true;
@@ -136,17 +145,17 @@ export const acquireThemePublishLock = Effect.fn("EnvironmentTheme.acquirePublis
     Effect.suspend(() => (compromised ? Effect.void : rollback));
 });
 
-/** The settings write that makes a theme or mode the default failed. */
+/** The settings write that makes a theme, mode, or sidebar row layout the default failed. */
 export class EnvironmentThemeNotSelectedError extends Schema.TaggedError<EnvironmentThemeNotSelectedError>()(
   "EnvironmentThemeNotSelectedError",
   {
-    /** Absent when only the appearance was set. */
+    /** Absent when only the appearance or sidebar row layout was set. */
     themeId: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    const subject = this.themeId === undefined ? "The appearance" : `Theme "${this.themeId}"`;
+    const subject = this.themeId === undefined ? "The change" : `Theme "${this.themeId}"`;
     return `${subject} was not applied, because the settings could not be saved.`;
   }
 }
@@ -160,7 +169,8 @@ export class EnvironmentThemeService extends Context.Service<
     readonly read: (themeId?: string) => Effect.Effect<
       {
         readonly current: string;
-        /** Where theme files and their wallpaper images live. */
+        readonly sidebarRowLayout: StoredSidebarRowLayout;
+        /** Where theme files and their background images live. */
         readonly themesDir: string;
         readonly themes: ReadonlyArray<EnvironmentTheme>;
         readonly theme?: EnvironmentTheme;
@@ -169,18 +179,21 @@ export class EnvironmentThemeService extends Context.Service<
     >;
 
     /**
-     * Makes `themeId` the environment theme and `appearance` its mode, so connected clients
-     * switch to them. With `theme`, first publishes that file under the id, replacing one already
-     * there.
+     * Makes `themeId` the environment theme, `appearance` its mode, and `sidebarRowLayout` its
+     * sidebar row layout, so connected clients switch to them. With `theme`, first publishes that
+     * file under the id, replacing one already there. The layout must already be valid.
      */
     readonly apply: (
-      input:
+      input: (
         | {
             readonly themeId: string;
             readonly theme?: EnvironmentThemeFile | undefined;
-            readonly appearance?: Exclude<DefaultAppearancePreference, ""> | undefined;
           }
-        | { readonly appearance: Exclude<DefaultAppearancePreference, ""> },
+        | { readonly themeId?: undefined }
+      ) & {
+        readonly appearance?: Exclude<DefaultAppearancePreference, ""> | undefined;
+        readonly sidebarRowLayout?: StoredSidebarRowLayout | undefined;
+      },
     ) => Effect.Effect<void, EnvironmentThemeRefusedError | EnvironmentThemeNotSelectedError>;
 
     /** Subscribes before reading to retain changes during connection. */
@@ -243,11 +256,42 @@ export const readThemeFileGuarded = (
   }
 };
 
+/**
+ * The background image published beside `themeId`, if any. Symlinks and oversized files are
+ * skipped. `entries` lets a directory scan skip lookups for names it did not list.
+ */
+export function findThemeBackground(
+  themesDir: string,
+  themeId: string,
+  entries?: ReadonlySet<string>,
+): { readonly path: string; readonly revision: string } | null {
+  for (const extension of THEME_BACKGROUND_EXTENSIONS) {
+    const name = `${themeId}.${extension}`;
+    if (entries !== undefined && !entries.has(name)) continue;
+    // Native separators: the asset route refuses a path that differs from its canonical form.
+    const filePath = NodePath.join(themesDir, name);
+    let info: NodeFS.BigIntStats;
+    try {
+      info = NodeFS.lstatSync(filePath, { bigint: true });
+    } catch {
+      continue;
+    }
+    if (!info.isFile() || info.size > MAX_THEME_BACKGROUND_BYTES) continue;
+    return {
+      path: filePath,
+      revision: [info.ino, info.size, info.mtimeNs].map((part) => part.toString(36)).join("-"),
+    };
+  }
+  return null;
+}
+
 export const readPublishedThemes = Effect.fn(function* (
   themesDir: string,
-  wallpaperRevision?: (id: EnvironmentThemeId) => Effect.Effect<string | undefined>,
   /** Runs when the directory or a file it listed is gone, as when an ancestor moves mid-read. */
   onPathMissing: Effect.Effect<void> = Effect.void,
+  resolveWallpaperRevision?: (
+    themeId: EnvironmentThemeId,
+  ) => Effect.Effect<PublishedThemeWallpaperRevision | undefined>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const entries = yield* Effect.catch(fs.readDirectory(themesDir), (error) =>
@@ -301,10 +345,6 @@ export const readPublishedThemes = Effect.fn(function* (
       yield* Effect.logWarning("ignoring environment theme without colors", { path: filePath });
       continue;
     }
-    if (parseThemeCss(file) === null) {
-      yield* Effect.logWarning("ignoring environment theme with unsafe CSS", { path: filePath });
-      continue;
-    }
 
     totalBytes += Buffer.byteLength(raw);
     if (totalBytes > MAX_THEME_TOTAL_BYTES) {
@@ -315,11 +355,12 @@ export const readPublishedThemes = Effect.fn(function* (
       break;
     }
 
-    const revision = yield* wallpaperRevision?.(id) ?? Effect.undefined;
+    const wallpaperRevision =
+      resolveWallpaperRevision === undefined ? undefined : yield* resolveWallpaperRevision(id);
     themes.push({
       id,
-      ...(revision === undefined ? {} : { wallpaperRevision: revision }),
       ...file,
+      ...(wallpaperRevision === undefined ? {} : { wallpaperRevision }),
     });
   }
   if (listedFileMissing) yield* onPathMissing;
@@ -329,7 +370,6 @@ export const readPublishedThemes = Effect.fn(function* (
 const make = Effect.gen(function* () {
   const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const settings = yield* ServerSettings.ServerSettingsService;
   // Sequence numbers let subscribers drop queued events older than their initial snapshot.
   const changes = yield* PubSub.sliding<PublishedThemes>(1);
@@ -340,21 +380,28 @@ const make = Effect.gen(function* () {
   const watcherScope = yield* Scope.make("sequential");
   yield* Effect.addFinalizer(() => Scope.close(watcherScope, Exit.void));
 
-  type VerifiedWallpaper = Readonly<{ revision: string; valid: boolean }>;
-  let verifiedWallpapers = new Map<string, VerifiedWallpaper>();
+  let verifiedWallpapers = new Map<
+    string,
+    { readonly revision: PublishedThemeWallpaperRevision; readonly valid: boolean }
+  >();
+
   const refresh = refreshSemaphore.withPermits(1)(
     Effect.gen(function* () {
       const directory = yield* fs
         .realPath(environmentThemesDir)
         .pipe(Effect.orElseSucceed(() => null));
-      const verified = new Map<string, VerifiedWallpaper>();
+      const verified = new Map<
+        string,
+        { readonly revision: PublishedThemeWallpaperRevision; readonly valid: boolean }
+      >();
       const themes = yield* readPublishedThemes(
         environmentThemesDir,
-        (id) =>
+        Ref.set(pathMissing, true),
+        (themeId) =>
           Effect.gen(function* () {
             if (directory === null) return undefined;
             for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
-              const candidate = path.join(directory, `${id}${extension}`);
+              const candidate = NodePath.join(directory, `${themeId}${extension}`);
               const file = yield* openThemeWallpaperFile(candidate);
               if (file === null) continue;
               const previous = verifiedWallpapers.get(candidate);
@@ -367,7 +414,6 @@ const make = Effect.gen(function* () {
             }
             return undefined;
           }).pipe(Effect.scoped),
-        Ref.set(pathMissing, true),
       ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
       verifiedWallpapers = verified;
       // Compare the whole value so new fields cannot silently miss republishes.
@@ -426,6 +472,7 @@ const make = Effect.gen(function* () {
   const publishSemaphore = yield* Semaphore.make(1);
 
   /** Callers hold `publishSemaphore`. Succeeds with the effect that undoes this publish. */
+
   const publish = Effect.fnUntraced(function* (themeId: string, file: EnvironmentThemeFile) {
     if (UNPUBLISHABLE_THEME_IDS.has(themeId)) {
       return yield* new EnvironmentThemeRefusedError({ themeId, problem: INVALID_ID });
@@ -436,11 +483,10 @@ const make = Effect.gen(function* () {
         problem: "has no colors. Give canvas and accent, or at least one color role.",
       });
     }
-    if (parseThemeCss(file) === null) {
+    if (file.css !== undefined && themeCssLoadsRemoteFiles(file.css)) {
       return yield* new EnvironmentThemeRefusedError({
         themeId,
-        problem:
-          "has unsafe CSS. Use supported CSS rules without @import, image-set(), or external url() references.",
+        problem: CSS_LOADS_FILES,
       });
     }
     const contents = yield* encodeEnvironmentThemeFileJson(file).pipe(
@@ -457,9 +503,8 @@ const make = Effect.gen(function* () {
 
     const whileLocked = yield* acquireThemePublishLock(environmentThemesDir, themeId).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Path.Path, path),
     );
-    const destination = path.join(environmentThemesDir, `${themeId}${THEME_FILE_SUFFIX}`);
+    const destination = `${environmentThemesDir}/${themeId}${THEME_FILE_SUFFIX}`;
     // The watcher reads only .json names, so it never sees a half-written file.
     const staging = `${destination}.staging-${process.pid}`;
     // Exclusive create: a link left at the staging path is removed, never written through.
@@ -502,9 +547,8 @@ const make = Effect.gen(function* () {
   const apply: EnvironmentThemeService["Service"]["apply"] = Effect.fn(
     "EnvironmentThemeService.apply",
   )(function* (input) {
-    const themeId = "themeId" in input ? input.themeId : undefined;
+    const { themeId, appearance, sidebarRowLayout } = input;
     const theme = "theme" in input ? input.theme : undefined;
-    const { appearance } = input;
     if (themeId !== undefined && !isEnvironmentThemeId(themeId)) {
       return yield* new EnvironmentThemeRefusedError({ themeId, problem: INVALID_ID });
     }
@@ -520,6 +564,12 @@ const make = Effect.gen(function* () {
           ...(appearance === undefined
             ? {}
             : { defaultAppearance: appearance, defaultAppearanceSetAt: setAt }),
+          ...(sidebarRowLayout === undefined
+            ? {}
+            : {
+                defaultSidebarRowLayout: sidebarRowLayout,
+                defaultSidebarRowLayoutSetAt: setAt,
+              }),
         })
         .pipe(Effect.mapError((cause) => new EnvironmentThemeNotSelectedError({ themeId, cause })));
     });
@@ -549,9 +599,10 @@ const make = Effect.gen(function* () {
     "EnvironmentThemeService.read",
   )(function* (themeId) {
     const { themes } = yield* refresh;
-    const { defaultTheme } = yield* settings.getSettings;
+    const { defaultTheme, defaultSidebarRowLayout } = yield* settings.getSettings;
     const themesDir = environmentThemesDir;
-    if (themeId === undefined) return { current: defaultTheme, themesDir, themes };
+    const current = { current: defaultTheme, sidebarRowLayout: defaultSidebarRowLayout };
+    if (themeId === undefined) return { ...current, themesDir, themes };
     const theme = themes.find((candidate) => candidate.id === themeId);
     if (theme === undefined) {
       return yield* new EnvironmentThemeRefusedError({
@@ -560,7 +611,7 @@ const make = Effect.gen(function* () {
         known: themes.map(({ id }) => id),
       });
     }
-    return { current: defaultTheme, themesDir, themes, theme };
+    return { ...current, themesDir, themes, theme };
   });
 
   return {
@@ -577,7 +628,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => null));
       if (directory === null) return null;
       for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
-        const file = yield* openThemeWallpaperFile(path.join(directory, `${id}${extension}`));
+        const file = yield* openThemeWallpaperFile(NodePath.join(directory, `${id}${extension}`));
         if (file?.revision !== revision) continue;
         const image = yield* file.read;
         if (image?.mimeType === mimeType) return image.bytes;

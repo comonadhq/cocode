@@ -38,7 +38,9 @@ const SignalResult = Schema.Struct({
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 const jsonArgument = (text: string, what: string) =>
   decodeJson(text).pipe(
-    Effect.mapError(() => new ThreadUsageError({ detail: `${what} is not valid JSON.` })),
+    Effect.mapError(
+      (cause) => new ThreadUsageError({ detail: `${what} is not valid JSON.`, cause }),
+    ),
   );
 
 const runLine = (run: WorkflowRun) =>
@@ -120,11 +122,11 @@ const listCommand = Command.make("list", {
   ),
   limit: Flag.Int("limit").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
-    Flag.withDescription("Show 1 to 500 runs. Read the next page command on stderr."),
+    Flag.withDescription("List at most this many runs, 1 to 500. Says on stderr when more follow."),
     Flag.optional,
   ),
   before: Flag.String("before").pipe(
-    Flag.withDescription("Show older runs. Give the last run ID from the previous page."),
+    Flag.withDescription("Only runs listed after this run id: pass the last run of a page."),
     Flag.optional,
   ),
   json: jsonFlag,
@@ -148,7 +150,7 @@ const listCommand = Command.make("list", {
         );
         const last = runs.at(-1);
         if (more === true && last !== undefined) {
-          yield* Console.error(`Use --before ${last.runId} for the next page.`);
+          yield* Console.error(`More runs follow: pass --before ${last.runId} for the next page.`);
         }
         // A workflow skips what was never its to do, and that is most of what a trigger brings.
         const listed = Option.isSome(flags.status)

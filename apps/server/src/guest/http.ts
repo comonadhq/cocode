@@ -29,7 +29,6 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@cocode/shared/htmlRender";
 
-import { compactHistoryIds } from "../httpConditional.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
@@ -210,9 +209,19 @@ const streamRoute = HttpRouter.add(
     const compactTurnItems = params.get("compactTurnItems") === "1";
     const dedupeBodies = params.get("dedupeBodies") === "1";
     const compactIds = params.get("compactIds") === "1";
+    const textDeltas = params.get("textDeltas") === "1";
+    const compactItemBodies = params.get("compactItemBodies") === "1";
+    const pruneOffWindowMessages = params.get("pruneOffWindowMessages") === "1";
     const guestShares = yield* GuestShareService;
     return yield* guestShares
-      .stream(yield* sessionToken, { compactTurnItems, dedupeBodies, compactIds })
+      .stream(yield* sessionToken, {
+        compactTurnItems,
+        dedupeBodies,
+        compactIds,
+        textDeltas,
+        compactItemBodies,
+        pruneOffWindowMessages,
+      })
       .pipe(
         Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
         Effect.catchTags({ GuestShareAccessError: errorResponse }),
@@ -265,7 +274,7 @@ const itemRoute = HttpRouter.add(
     return yield* guestShares.item(yield* sessionToken, itemId).pipe(
       Effect.flatMap((result) =>
         encodeItem(result).pipe(
-          Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
+          Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),
         ),
       ),
       Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
@@ -282,12 +291,13 @@ const historyRoute = HttpRouter.add(
     const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
     const cursor = params.get("cursor");
     if (!cursor) return yield* badRequest;
-    const compactIds = compactHistoryIds(params, request.headers["accept-encoding"]);
+    const compactIds = params.get("compactIds") === "1";
+    const compactItemBodies = params.get("compactItemBodies") === "1";
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.history(yield* sessionToken, cursor).pipe(
+    return yield* guestShares.history(yield* sessionToken, cursor, { compactItemBodies }).pipe(
       Effect.flatMap((page) =>
-        encodeHistoryPage(compactIds ? { ...page, idTable: true } : page).pipe(
-          Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
+        encodeHistoryPage(compactIds ? { ...page, idTable: true as const } : page).pipe(
+          Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),
         ),
       ),
       Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),

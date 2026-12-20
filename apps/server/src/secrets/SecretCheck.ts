@@ -9,6 +9,10 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 export class SecretCheck extends Context.Service<
   SecretCheck,
   {
+    /**
+     * Reads one secret fresh for the Settings "check" button and never returns the value. A
+     * readable secret also rebuilds the provider instances that read it, from that same read.
+     */
     readonly check: (reference: SecretReference) => Effect.Effect<SecretSourceCheckResult>;
   }
 >()("cocode/secrets/SecretCheck") {}

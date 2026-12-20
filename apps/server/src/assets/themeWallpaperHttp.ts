@@ -87,6 +87,9 @@ export const layer = HttpApiBuilder.group(
                   HttpServerRequest.MaxBodySize,
                   ByteSize.bytes(THEME_WALLPAPER_MAX_BYTES),
                 ),
+                Effect.tapError((cause) =>
+                  Effect.logDebug("Rejected theme wallpaper upload body", { cause }),
+                ),
                 Effect.mapError(() => new ThemeWallpaperRejected({ reason: "invalid_image" })),
               );
               yield* store.put(session.subject, args.params.id, new Uint8Array(bytes));

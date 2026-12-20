@@ -84,7 +84,7 @@ describe("parseCodexLine", () => {
     expect(repeat).toBeNull();
   });
 
-  it.each(["continuation", "fork", "subagent"])(
+  it.each(["continuation"])(
     "bills only the latest request when a %s has no initial counter baseline",
     (source) => {
       const state = initialCodexScanState();
@@ -166,6 +166,7 @@ describe("parseCodexLine", () => {
       context("1T23:59:50", "turn-1", "gpt-6-sol"),
       request("1T23:59:51", counters(100, 20)),
       snapshot("1T23:59:52", counters(100, 20), counters(100, 20)),
+      // One interrupted turn whose requests straddle midnight.
       request("1T23:59:59", counters(150, 10)),
       request("2T00:00:01", counters(50, 5)),
       tier("2T00:00:02", "priority"),

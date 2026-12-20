@@ -1,10 +1,8 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { hostRequestCode } from "@cocode/shared/hostRequest";
 import * as RelayClient from "@cocode/shared/relayClient";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { Command, Flag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
@@ -41,11 +39,10 @@ export const hostRequestFlags = {
 const fail = (message: string) =>
   Effect.fail(new CliError.UserError({ cause: "host-request", userMessage: message }));
 
-const layerSigningKey = EnvironmentKeys.layer.pipe(Layer.provide(NodeCrypto.layer));
-
 const codeOf = (record: HostEnrollment.LocalHostRequest) =>
   hostRequestCode({ requestId: record.requestId, hostKeyThumbprint: record.hostKeyThumbprint });
 
+/** The structured result agents read. Never contains a secret or the full address. */
 const toJson = (record: HostEnrollment.LocalHostRequest, extra?: Record<string, unknown>) =>
   JSON.stringify(
     {
@@ -61,6 +58,7 @@ const toJson = (record: HostEnrollment.LocalHostRequest, extra?: Record<string, 
     2,
   );
 
+/** Makes sure something runs the enrollment poller after this command exits. */
 const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function* (
   baseDir: Option.Option<string>,
 ) {
@@ -87,6 +85,10 @@ const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function
   );
 });
 
+/**
+ * `cocode connect --for <email>`: files a request, makes sure the background server runs, and exits.
+ * The server links after approval, even across restarts.
+ */
 export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(function* (flags: {
   readonly baseDir: Option.Option<string>;
   readonly address: string;
@@ -96,6 +98,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
   yield* requireConnectAllowed;
   const address = flags.address.trim();
   if (!ADDRESS_PATTERN.test(address)) return yield* fail("Enter a valid email address.");
+  // An existing link stays. Unlinking first is an explicit choice.
   if (yield* HostEnrollment.isLinkedLocally) {
     return yield* Console.log(flags.json ? ALREADY_LINKED_JSON : ALREADY_LINKED);
   }
@@ -112,7 +115,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
     address,
     reported: yield* HostEnrollment.hostReported(packageJson.version),
   }).pipe(
-    Effect.provide(layerSigningKey),
+    Effect.provide(EnvironmentKeys.layer),
     Effect.catchTags({
       HostEnrollmentRefusedError: (error) => fail(error.message),
       HostEnrollmentUnavailableError: (error) => fail(error.message),
@@ -161,7 +164,7 @@ const describeStatus = (record: HostEnrollment.LocalHostRequest) => {
     case "rejected":
     case "expired":
     case "failed":
-      return `${record.status.charAt(0).toUpperCase()}${record.status.slice(1)}. ${
+      return `${record.status[0]!.toUpperCase()}${record.status.slice(1)}. ${
         record.lastError ?? "Run `cocode connect --for <email>` to ask again."
       }`;
   }
@@ -176,6 +179,7 @@ const requestStatusCommand = Command.make("status", {
     runCloudCommand(
       flags,
       Effect.gen(function* () {
+        // The background server keeps this record current. Only expiry is derived here.
         const saved = yield* requireRecord;
         const expired =
           HostEnrollment.isActiveHostRequestStatus(saved.status) &&
@@ -210,7 +214,7 @@ const requestCancelCommand = Command.make("cancel", {
         let next = record;
         if (HostEnrollment.isActiveHostRequestStatus(record.status)) {
           const status = yield* HostEnrollment.cancelHostRequest(record).pipe(
-            Effect.provide(layerSigningKey),
+            Effect.provide(EnvironmentKeys.layer),
             Effect.map((view) => view.status),
             Effect.catchTags({
               HostEnrollmentRefusedError: (error) =>
@@ -222,6 +226,7 @@ const requestCancelCommand = Command.make("cancel", {
               HostEnrollmentUnavailableError: (error) => fail(error.message),
             }),
           );
+          // A spent approval stays with the server, which finishes linking.
           if (status !== "linked") {
             next =
               (yield* HostEnrollment.updateHostRequestIfCurrent(record.requestId, { status })) ??

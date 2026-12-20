@@ -13,17 +13,21 @@ const UpdateMarker = Schema.fromJsonString(
 );
 const encodeUpdateMarker = Schema.encodeEffect(UpdateMarker);
 
+/**
+ * Makes SSH launches wait for the server that replaces this one instead of starting their own.
+ * The server writes it, so it also covers a boot service whose launcher predates its own lock.
+ */
 export const publish = Effect.fn("DesktopUpdateMarker.publish")(function* (markerFile: string) {
-  const fs = yield* FileSystem.FileSystem;
+  const fileSystem = yield* FileSystem.FileSystem;
   const startedAt = yield* Clock.currentTimeMillis;
   const contents = yield* encodeUpdateMarker({
     startedAt,
     expiresAt: startedAt + DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
   });
   yield* writeFileStringAtomically({ filePath: markerFile, contents });
-  return fs.readFileString(markerFile).pipe(
+  return fileSystem.readFileString(markerFile).pipe(
     Effect.flatMap((current) =>
-      current === contents ? fs.remove(markerFile, { force: true }) : Effect.void,
+      current === contents ? fileSystem.remove(markerFile, { force: true }) : Effect.void,
     ),
     Effect.ignore({ log: true }),
   );
@@ -32,6 +36,10 @@ export const publish = Effect.fn("DesktopUpdateMarker.publish")(function* (marke
 export class DesktopUpdateMarker extends Context.Service<
   DesktopUpdateMarker,
   {
+    /**
+     * Remaining SSH launch wait in ms, capped at this build's TTL.
+     * Read-only: a newer update may have just replaced the marker.
+     */
     readonly remainingWait: (markerFile: string) => Effect.Effect<Option.Option<number>>;
   }
 >()("cocode/desktopUpdate/DesktopUpdateMarker") {}
@@ -45,6 +53,7 @@ const make = Effect.gen(function* () {
     const marker = yield* fileSystem
       .readFileString(markerFile)
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(UpdateMarker)), Effect.option);
+    // Sampled after the read so a marker published mid-read is not seen as future-dated.
     const now = yield* Clock.currentTimeMillis;
     if (Option.isSome(marker)) {
       const { startedAt, expiresAt } = marker.value;

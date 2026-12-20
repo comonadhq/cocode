@@ -197,11 +197,14 @@ export function buildResourceTelemetryHistory(
   let previousSnapshotAtMs: number | undefined;
   const earliestSnapshotMs = snapshots[0]?.sampledAtUnixMs;
   const latestSnapshotMs = snapshots[snapshots.length - 1]?.sampledAtUnixMs;
+  // Native history sequences are contiguous unless samples were pruned (e.g. clock rollback).
   const hasSnapshotContinuity =
     snapshotsInWindow.length > 0 &&
     snapshots.every(
-      (snapshot, index) => index === 0 || snapshots[index - 1]?.sequence === snapshot.sequence - 1,
+      (snapshot, index) => index === 0 || snapshot.sequence === snapshots[index - 1]!.sequence + 1,
     );
+  // Snapshots omitting externalProcesses fall back to the current desktop snapshot, so historical
+  // classification can change across reads without advancing sinceTimestamp.
   const hasExplicitExternalProcesses = snapshots.every(
     (snapshot) => snapshot.externalProcesses !== undefined,
   );
@@ -339,11 +342,12 @@ export function buildResourceTelemetryHistory(
     }
   }
 
-  const sinceTimestamp = input.sinceTimestamp;
   const incrementalRequested =
-    sinceTimestamp !== undefined && sinceTimestamp >= windowStartMs && sinceTimestamp <= readAtMs;
+    input.sinceTimestamp !== undefined &&
+    input.sinceTimestamp >= windowStartMs &&
+    input.sinceTimestamp <= readAtMs;
   const tailStartMs = incrementalRequested
-    ? Math.max(windowStartMs, alignedBucketStart(sinceTimestamp, bucketMs))
+    ? Math.max(windowStartMs, alignedBucketStart(input.sinceTimestamp!, bucketMs))
     : windowStartMs;
   const fullBuckets = buildBuckets({
     samples: aggregateSamples,

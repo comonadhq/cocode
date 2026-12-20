@@ -21,6 +21,9 @@ const EVENT_OVERHEAD = 128;
 const isFull = (sizes: number[]) =>
   sizes.length >= MAX_PENDING_CHUNKS ||
   sizes.reduce((total, size) => total + size, 0) >= MAX_PENDING_BYTES;
+// Terminal output is small chunks, so its window also caps bytes (and stays 1-for-1 on Ack).
+// The other streams window by count only: sizing a multi-MB thread snapshot would serialize it twice.
+// One ACK round trip per chunk stalls sync on high-latency links.
 const COUNT_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
   WS_METHODS.subscribeServerConfig,
   ORCHESTRATION_V2_WS_METHODS.subscribeShell,
@@ -29,6 +32,8 @@ const COUNT_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
 
 const byteLengthOf = (value: unknown) => (typeof value === "string" ? Buffer.byteLength(value) : 0);
 
+// Charges every variable-size field a terminal event can carry, so the byte
+// budgets below cannot be bypassed by a large payload in an uncharged field.
 const queuedSize = (event: TerminalEvent | TerminalAttachStreamEvent) =>
   EVENT_OVERHEAD +
   ("threadId" in event ? byteLengthOf(event.threadId) + byteLengthOf(event.terminalId) : 0) +
@@ -46,9 +51,12 @@ const queuedSize = (event: TerminalEvent | TerminalAttachStreamEvent) =>
               byteLengthOf(event.snapshot.history) +
               byteLengthOf(event.snapshot.cwd) +
               byteLengthOf(event.snapshot.worktreePath) +
-              byteLengthOf(event.snapshot.label)
+              byteLengthOf(event.snapshot.label) +
+              byteLengthOf(event.snapshot.sessionGeneration)
             : 0);
 
+// Byte-windowed streams carry TerminalAttachStreamEvent, whose encoded form is the
+// event itself, so charge it like the output queue does instead of serializing twice.
 const chunkSize = (values: ReadonlyArray<unknown>) =>
   values.reduce<number>(
     (total, value) => total + queuedSize(value as TerminalAttachStreamEvent),
@@ -60,10 +68,15 @@ interface Window {
   readonly sizes: number[];
 }
 
+export interface OutputWindowOptions {
+  readonly ackWindow?: number;
+}
+
 export function withOutputWindow(
   protocol: RpcServer.Protocol["Service"],
-  options?: { readonly ackWindow: number },
+  options?: OutputWindowOptions,
 ): RpcServer.Protocol["Service"] {
+  // Keep at least two ack windows inside MAX_PENDING_CHUNKS so batching never stalls a stream.
   const ackWindow = Math.max(
     1,
     Math.min(Math.floor(options?.ackWindow ?? 1), Math.floor(MAX_PENDING_CHUNKS / 2)),
@@ -108,6 +121,7 @@ export function withOutputWindow(
             const window = windowFor(clientId, String(message.requestId));
             if (window) {
               const wasFull = isFull(window.sizes);
+              // Byte-windowed streams stay 1-for-1 on Ack so large chunks cannot over-credit the 64 KiB cap.
               window.sizes.splice(0, window.bytes ? 1 : ackWindow);
               if (!wasFull || isFull(window.sizes)) return Effect.void;
             }
@@ -141,6 +155,8 @@ export function withOutputWindow(
           if (window) {
             return pushAndAck(window);
           }
+          // When windowed Acks are negotiated, lazily count-window every stream so clients
+          // can batch Acks uniformly without stalling on unwindowed 1-chunk streams.
           if (ackWindow > 1) {
             return openWindow(clientId, requestId, false).pipe(Effect.flatMap(pushAndAck));
           }
@@ -151,9 +167,59 @@ export function withOutputWindow(
 }
 
 const MAX_QUEUED_OUTPUT = 8 * 1024 * 1024;
-// Output that follows an emission this closely waits and rides along in one batch,
-// so a PTY that delivers one line per callback (ConPTY) is not sent one frame per line.
-const OUTPUT_WINDOW_NANOS = 2_000_000n;
+// Output arriving within this window after an emission coalesces into one event, keeping
+// idle keystroke echo immediate while cutting per-chunk JSON framing during bursts.
+const OUTPUT_WINDOW_NANOS = 10_000_000n;
+
+function coalesceBatch<A extends TerminalEvent | TerminalAttachStreamEvent>(
+  batch: [A, ...A[]],
+): Arr.NonEmptyReadonlyArray<A> {
+  if (batch.length === 1) return batch;
+  const coalesced: A[] = [];
+  let index = 0;
+  while (index < batch.length) {
+    const first = batch[index]!;
+    if (first.type !== "output") {
+      coalesced.push(first);
+      index += 1;
+      continue;
+    }
+    let end = index + 1;
+    while (end < batch.length) {
+      const candidate = batch[end]!;
+      if (
+        candidate.type !== "output" ||
+        candidate.threadId !== first.threadId ||
+        candidate.terminalId !== first.terminalId
+      ) {
+        break;
+      }
+      end += 1;
+    }
+    if (end === index + 1) {
+      coalesced.push(first);
+    } else {
+      const chunks: string[] = [];
+      let sequence = first.sequence;
+      for (let cursor = index; cursor < end; cursor += 1) {
+        const entry = batch[cursor]!;
+        if (entry.type === "output") {
+          chunks.push(entry.data);
+          if (entry.sequence !== undefined) {
+            sequence = entry.sequence;
+          }
+        }
+      }
+      coalesced.push({
+        ...first,
+        data: chunks.join(""),
+        ...(sequence !== undefined ? { sequence } : {}),
+      } as A);
+    }
+    index = end;
+  }
+  return coalesced as [A, ...A[]];
+}
 
 type Listener<A> = (event: A) => Effect.Effect<void>;
 // Acquisition must register cleanup synchronously with installing the listener.
@@ -238,21 +304,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
         const batch: [A, ...A[]] = [take()];
         while (head < pending.length && bytes + sizes[head]! <= MAX_PENDING_BYTES) {
           bytes += sizes[head]!;
-          const next = take();
-          const previous = batch.at(-1);
-          if (
-            previous?.type === "output" &&
-            next.type === "output" &&
-            previous.threadId === next.threadId &&
-            previous.terminalId === next.terminalId &&
-            (previous.sequence === undefined
-              ? next.sequence === undefined
-              : next.sequence === previous.sequence + 1)
-          ) {
-            batch[batch.length - 1] = { ...next, data: previous.data + next.data };
-          } else {
-            batch.push(next);
-          }
+          batch.push(take());
         }
         queued -= bytes;
         if (head * 2 >= pending.length) {
@@ -260,7 +312,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
           sizes = sizes.slice(head);
           head = 0;
         }
-        return batch;
+        return coalesceBatch(batch);
       };
 
       const pull: Effect.Effect<Arr.NonEmptyReadonlyArray<A>, E | Cause.Done> = Effect.suspend(

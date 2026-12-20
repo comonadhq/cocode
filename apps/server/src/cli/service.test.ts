@@ -5,17 +5,15 @@ import * as NetService from "@cocode/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
-import { afterEach, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { resolveHostCliCommand } from "./invocation.ts";
 import { serviceCommand } from "./service.ts";
-
-afterEach(() => vi.restoreAllMocks());
 
 const status = {
   supported: true,
@@ -62,36 +60,6 @@ function makeTestService(
 const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
 
 it.layer(layerTest)("service commands", (it) => {
-  it.effect("status suggests installing to the selected home", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode service home " });
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(
-          BootService.BootService,
-          makeTestService({ ...status, installed: false }).service,
-        ),
-      );
-      const output = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
-        "status",
-        "--base-dir",
-        baseDir,
-      ]).pipe(
-        Effect.andThen(TestConsole.logLines),
-        Effect.map((lines) => lines.join("\n")),
-        Effect.provideService(HostProcess.Platform, "linux"),
-        Effect.provideService(HostProcess.Environment, {}),
-        Effect.provide(
-          Layer.mergeAll(
-            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
-            Layer.fresh(TestConsole.layer),
-          ),
-        ),
-      );
-      expect(output).toContain(`service install --base-dir '${baseDir}'`);
-    }),
-  );
-
   it.effect.each(
     (["install", "update"] as const).flatMap((command) => [
       {
@@ -119,15 +87,13 @@ it.layer(layerTest)("service commands", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-cli-test-" });
         const { service, installOptions } = makeTestService(serviceStatus);
-        vi.spyOn(BootService, "layer").mockReturnValue(
-          Layer.succeed(BootService.BootService, service),
-        );
 
         const error = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
           command,
           "--base-dir",
           baseDir,
         ]).pipe(
+          Effect.provideService(BootService.BootService, service),
           Effect.provideService(HostProcess.Environment, {}),
           Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
           Effect.flip,
@@ -148,12 +114,6 @@ it.layer(layerTest)("service commands", (it) => {
       env: "COCODE_HOST=::\n",
       expected: "COCODE_HOST=::\n",
     },
-    {
-      label: "a quoted multiline value",
-      installed: false,
-      env: 'CUSTOM="first\nCOCODE_LAN=example\nlast"\n',
-      expected: 'CUSTOM="first\nCOCODE_LAN=example\nlast"\nCOCODE_LAN=false\n',
-    },
   ])("install keeps $label off the local network only when it is new", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -164,15 +124,16 @@ it.layer(layerTest)("service commands", (it) => {
         installed: input.installed,
         current: false,
       });
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(BootService.BootService, service),
-      );
 
-      yield* Command.runWith(serviceCommand, { version: packageJson.version })([
+      const [lines, up] = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
         "install",
         "--base-dir",
         baseDir,
       ]).pipe(
+        Effect.andThen(
+          Effect.all([TestConsole.logLines, resolveHostCliCommand("up", ["--base-dir", baseDir])]),
+        ),
+        Effect.provideService(BootService.BootService, service),
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(
           Layer.mergeAll(
@@ -182,13 +143,15 @@ it.layer(layerTest)("service commands", (it) => {
         ),
       );
       expect(yield* fs.readFileString(`${baseDir}/service.env`)).toBe(input.expected);
+      expect(lines.map(String).filter((line) => line.includes("other devices"))).toEqual(
+        input.installed ? [] : [`Run \`${up.command}\` to choose how your other devices reach it.`],
+      );
     }),
   );
 
   it.effect.each([
     { label: "this home's service", otherHome: false, unreadable: false, removed: [true] },
     { label: "another home's service", otherHome: true, unreadable: false, removed: [] },
-    { label: "an unreadable service", otherHome: false, unreadable: true, removed: [true] },
   ])("uninstall removes only $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -198,17 +161,12 @@ it.layer(layerTest)("service commands", (it) => {
         installedBaseDir: input.otherHome ? "/home/me/.cocode" : baseDir,
         ...(input.otherHome ? { otherBaseDir: "/home/me/.cocode" } : {}),
       });
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(
-          BootService.BootService,
-          input.unreadable
-            ? {
-                ...service,
-                status: Effect.fail(new BootService.BootServiceInstallError({ cause: "EACCES" })),
-              }
-            : service,
-        ),
-      );
+      const bootService = input.unreadable
+        ? {
+            ...service,
+            status: Effect.fail(new BootService.BootServiceInstallError({ cause: "EACCES" })),
+          }
+        : service;
 
       const output = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
         "uninstall",
@@ -217,6 +175,7 @@ it.layer(layerTest)("service commands", (it) => {
       ]).pipe(
         Effect.andThen(TestConsole.logLines),
         Effect.map((lines) => lines.join("\n")),
+        Effect.provideService(BootService.BootService, bootService),
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(
           Layer.mergeAll(

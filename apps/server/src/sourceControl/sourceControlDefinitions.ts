@@ -7,7 +7,7 @@ export const isChangeRequestCloseCommand = (command: string) =>
     (definition) => definition.changeRequestCloseCommand?.test(command) === true,
   );
 
-// A quoted or bare shell word. An unclosed quote, as Codex's `/bin/zsh -lc "gh pr merge 19"`
+// A quoted or bare shell word. An unclosed quote, as `cd x && /bin/zsh -lc "gh pr merge 19"`
 // leaves after the match, runs to the end. A closed one right after `=` stays in that word and is
 // unquoted before matching, so `--id="19"` names 19 and `--subject="20"` names none, while the
 // wrapper's closing quote in `-lc "gh pr merge 19" > "log"` still ends the word `19`.
@@ -17,6 +17,8 @@ const SHELL_WORD =
 // hosts' close commands only Azure's selects one with a flag, so `--subject=2026` and
 // `--body=<pull request URL>` are option text.
 const NAMED_CHANGE_REQUEST = /^(?:--id=)?#?(\d+)$|^(?!-)\S*\/(?:pulls?|merge_requests)\/(\d+)\/?$/u;
+// Codex runs a command as `<shell> -lc <script>`, quoting the script in pieces such as
+// `"gh pr merge --body \"it's done"'!"'`, so the words are read from the script the shell gets.
 const SHELL_WRAPPER = /^\S+ -l?c ((?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')+)$/u;
 
 /**
@@ -44,6 +46,7 @@ export function changeRequestsClosedBy(input: string): ReadonlySet<number> | "an
       for (const { 0: fragment, 1: double, 2: single, 3: bare, index } of args.matchAll(
         SHELL_WORD,
       )) {
+        // The tail of a word such as `"Fix for "19` is not a whole word.
         const continues = index === end;
         end = index + fragment.length;
         if (continues) continue;

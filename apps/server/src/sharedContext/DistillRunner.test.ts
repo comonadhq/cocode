@@ -22,8 +22,8 @@ import {
   fromRunner,
   SharedContextProposalsEnvelope,
 } from "@cocode/provider-core/server/textGenerationOperations";
-import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
+import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -49,16 +49,26 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ServerConfig from "../config.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as DistillRunner from "./DistillRunner.ts";
 
 const decodeSource = Schema.decodeSync(SourceUnitManifest);
@@ -186,20 +196,63 @@ const provider = (changes: Record<string, unknown> = {}) =>
     ...changes,
   });
 
+const layerRealTextGeneration = TextGeneration.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ProviderInstanceRegistry.layerEmpty,
+      ProviderInstallationGate.layer,
+      Layer.effect(
+        SourceControlProviderRegistry.SourceControlProviderRegistry,
+        SourceControlProviderRegistry.makeWithProviders([]),
+      ).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            VcsDriverRegistry.layer.pipe(
+              Layer.provide(VcsProcess.layer),
+              Layer.provide(ProcessRunner.layer),
+            ),
+            TestSourceControlHost.layer(),
+          ),
+        ),
+      ),
+    ),
+  ),
+  Layer.provide(
+    Layer.mergeAll(
+      ServerSettings.layerTest(),
+      ServerConfig.layerTest(process.cwd(), { prefix: "cocode-distill-runner-" }),
+    ),
+  ),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
+);
+
+const layerRealTextGenerators = (
+  settings: DeepPartial<ServerSettingsValue> = {
+    textGenerationModelSelection: textGenerationModel,
+  },
+) =>
+  TextGenerators.layer.pipe(
+    Layer.provide(SecretResolver.layer),
+    Layer.provide(ServerSettings.layerTest(settings)),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-distill-runner-" })),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
+  );
+
 const registry = (snapshots: ReadonlyArray<ServerProvider>) =>
   Layer.effect(
     ProviderInstanceRegistry.ProviderInstanceRegistry,
     Effect.gen(function* () {
+      const baseTextGeneration = yield* TextGeneration.TextGeneration;
       const instances: ProviderInstance[] = [];
       for (const snapshot of snapshots) {
-        const adapter = yield* ProviderAdapter.ProviderAdapterV2.pipe(
-          Effect.provide(
-            Layer.mock(ProviderAdapter.ProviderAdapterV2)({
-              instanceId: snapshot.instanceId,
-              driver: snapshot.driver,
-            }),
-          ),
-        );
+        const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+          instanceId: snapshot.instanceId,
+          driver: snapshot.driver,
+          model: snapshot.models[0]?.slug ?? "gpt-5",
+          cwd: process.cwd(),
+          capabilities: ClaudeProviderCapabilities,
+          turns: [],
+        });
         instances.push({
           instanceId: snapshot.instanceId,
           driverKind: snapshot.driver,
@@ -207,15 +260,7 @@ const registry = (snapshots: ReadonlyArray<ServerProvider>) =>
           enabled: snapshot.enabled,
           displayName: snapshot.displayName,
           orchestrationAdapter: adapter,
-          textGeneration: TextGeneration.TextGeneration.of({
-            generateBranchName: () => Effect.die("unused"),
-            generateCommitMessage: () => Effect.die("unused"),
-            generatePrContent: () => Effect.die("unused"),
-            generateThreadTitle: () => Effect.die("unused"),
-            generateReviewGuide: () => Effect.die("unused"),
-            generateTranscriptionPostProcessing: () => Effect.die("unused"),
-            generateSharedContextProposals: () => Effect.die("unused"),
-          }),
+          textGeneration: baseTextGeneration,
           snapshot: {
             refreshUsage: () => Effect.void,
             getSnapshot: Effect.succeed(snapshot),
@@ -235,7 +280,7 @@ const registry = (snapshots: ReadonlyArray<ServerProvider>) =>
         subscribeChanges: Effect.die("unused"),
       });
     }),
-  );
+  ).pipe(Layer.provide(layerRealTextGeneration));
 
 const runnerLayer = (
   reply: (request: SharedContextProposalsInput) => Effect.Effect<unknown, TextGenerationError>,
@@ -246,41 +291,53 @@ const runnerLayer = (
 ) =>
   DistillRunner.layer.pipe(
     Layer.provide(
-      Layer.mock(TextGeneration.TextGeneration)({
-        generateSharedContextProposals: (request) =>
-          reply(request).pipe(
-            Effect.flatMap(decodeEnvelope),
-            Effect.catchTags({
-              SchemaError: (cause) =>
-                Effect.fail(
-                  new TextGenerationError({
-                    operation: "generateSharedContextProposals",
-                    detail: "Fixture returned invalid structured output.",
-                    cause,
-                  }),
-                ),
-            }),
-          ),
-      }),
+      Layer.effect(
+        TextGeneration.TextGeneration,
+        Effect.map(TextGeneration.TextGeneration, (base) =>
+          TextGeneration.TextGeneration.of({
+            ...base,
+            generateSharedContextProposals: (request) =>
+              reply(request).pipe(
+                Effect.flatMap(decodeEnvelope),
+                Effect.catchTags({
+                  SchemaError: (cause) =>
+                    Effect.fail(
+                      new TextGenerationError({
+                        operation: "generateSharedContextProposals",
+                        detail: "Fixture returned invalid structured output.",
+                        cause,
+                      }),
+                    ),
+                }),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provide(layerRealTextGeneration)),
     ),
     Layer.provide(registry(snapshots)),
     Layer.provide(
-      Layer.mock(TextGenerators.TextGenerators)({
-        runner: (id) =>
-          Effect.succeed(
-            id === apiGenerator || id === unreachableGenerator
-              ? () => Effect.die("Status cannot generate")
-              : undefined,
-          ),
-        listModels: ({ id }) =>
-          id === unreachableGenerator
-            ? Effect.fail(
-                new TextGeneratorError({ detail: "Offline Router rejected the API key." }),
-              )
-            : Effect.succeed({
-                models: id === apiGenerator ? [{ id: "some/model", name: "Some Model" }] : [],
-              }),
-      }),
+      Layer.effect(
+        TextGenerators.TextGenerators,
+        Effect.map(TextGenerators.TextGenerators, (base) =>
+          TextGenerators.TextGenerators.of({
+            ...base,
+            runner: (id) =>
+              Effect.succeed(
+                id === apiGenerator || id === unreachableGenerator
+                  ? () => Effect.die("Status cannot generate")
+                  : undefined,
+              ),
+            listModels: ({ id }) =>
+              id === unreachableGenerator
+                ? Effect.fail(
+                    new TextGeneratorError({ detail: "Offline Router rejected the API key." }),
+                  )
+                : Effect.succeed({
+                    models: id === apiGenerator ? [{ id: "some/model", name: "Some Model" }] : [],
+                  }),
+          }),
+        ),
+      ).pipe(Layer.provide(layerRealTextGenerators(settings))),
     ),
     Layer.provide(ServerSettings.layerTest(settings)),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -953,15 +1010,23 @@ describe("DistillRunner", () => {
         const viaAdapter = (rawReply: unknown) =>
           DistillRunner.layer.pipe(
             Layer.provide(
-              Layer.mock(TextGeneration.TextGeneration)({
-                generateSharedContextProposals: (request) =>
-                  fromRunner("AdapterFixture", (runRequest) =>
-                    decodeJsonReply(runRequest, "AdapterFixture", JSON.stringify(rawReply)),
-                  ).generateSharedContextProposals(request),
-              }),
+              Layer.effect(
+                TextGeneration.TextGeneration,
+                Effect.map(TextGeneration.TextGeneration, (base) =>
+                  TextGeneration.TextGeneration.of({
+                    ...base,
+                    generateSharedContextProposals: (request) =>
+                      fromRunner("AdapterFixture", (runRequest) =>
+                        decodeJsonReply(runRequest, "AdapterFixture", JSON.stringify(rawReply)),
+                      ).generateSharedContextProposals(request),
+                  }),
+                ),
+              ).pipe(Layer.provide(layerRealTextGeneration)),
             ),
             Layer.provide(registry([provider()])),
-            Layer.provide(Layer.mock(TextGenerators.TextGenerators)({})),
+            Layer.provide(
+              layerRealTextGenerators({ textGenerationModelSelection: textGenerationModel }),
+            ),
             Layer.provide(
               ServerSettings.layerTest({ textGenerationModelSelection: textGenerationModel }),
             ),

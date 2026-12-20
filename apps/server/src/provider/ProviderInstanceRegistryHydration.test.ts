@@ -76,7 +76,7 @@ describe("layerSettingsWatcher", () => {
       const mutator = Layer.succeed(ProviderInstanceRegistryMutator, {
         reconcile: () => Queue.offer(reconciled, undefined),
         reloadSecrets: () => Effect.sync(() => void reloads++),
-        rebuildMissingCli: () => Effect.void,
+        rebuild: () => Effect.void,
         applySecret: () => Effect.succeed([]),
       });
       yield* Layer.build(
@@ -84,6 +84,7 @@ describe("layerSettingsWatcher", () => {
       );
       return {
         reloads: () => reloads,
+        // Changes run one at a time, so the repeat's reconcile means the first one's reload decision is done.
         change: (settings: ServerSettings) =>
           Queue.offerAll(changes, [settings, settings]).pipe(
             Effect.andThen(Queue.take(reconciled)),
@@ -102,6 +103,7 @@ describe("layerSettingsWatcher", () => {
         yield* change(yield* settings.updateSettings({ secretProviders: provider("Personal") }));
         expect(reloads()).toBe(1);
 
+        // A label is not read by any vault, so renaming a provider retries nothing.
         yield* change(yield* settings.updateSettings({ secretProviders: provider("Renamed") }));
         expect(reloads()).toBe(1);
       }).pipe(Effect.scoped, Effect.provide(ServerSettingsService.layerTest())),

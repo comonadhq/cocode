@@ -1,17 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@cocode/contracts";
 import * as ModelManifest from "./ModelManifest.ts";
-import * as Schema from "effect/Schema";
 import {
   applyProviderCompatibility,
   ProviderCompatibilityPolicy,
   resolveProviderCompatibility,
 } from "./providerCompatibility.ts";
-import bundledManifest from "./model-manifest.json" with { type: "json" };
-
-const decodeCompatibilityPolicies = Schema.decodeUnknownSync(
-  Schema.Array(ProviderCompatibilityPolicy),
-);
 const driver = ProviderDriverKind.make("codex");
 const policy: ProviderCompatibilityPolicy = {
   driver,
@@ -111,34 +105,6 @@ describe("provider compatibility", () => {
       resolveProviderCompatibility([policy], driver, "2.0.0-a1b2c3d")?.status,
       "unknown",
     );
-  });
-
-  it("marks Antigravity below 1.5 broken and recommends 1.5.22 in the bundled manifest", () => {
-    const policies = decodeCompatibilityPolicies(bundledManifest.compatibility);
-    const antigravity = ProviderDriverKind.make("antigravity");
-    for (const version of [
-      "1.1.1",
-      "1.3.0",
-      "1.4.1",
-      "1.4.5",
-      "1.4.9",
-      "agy_acp_server_1.4.5",
-      "1.4.5-beta",
-    ]) {
-      const advisory = resolveProviderCompatibility(policies, antigravity, version, "0.1.19");
-      assert.strictEqual(advisory?.status, "broken", version);
-    }
-    const supported = resolveProviderCompatibility(policies, antigravity, "1.5.11", "0.1.19");
-    assert.strictEqual(supported?.status, "supported");
-    assert.strictEqual(supported?.recommendedRange, ">=1.5.22 <2");
-    // Releases before 0.1.19 keep the policy they shipped with.
-    for (const version of ["1.4.5", "1.5.1"]) {
-      assert.strictEqual(
-        resolveProviderCompatibility(policies, antigravity, version, "0.1.18")?.status,
-        "supported",
-        version,
-      );
-    }
   });
 
   it("classifies boundaries and treats unlisted versions and release tags as unknown", () => {

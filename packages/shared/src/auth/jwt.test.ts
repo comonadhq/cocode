@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- jose currentDate is a Date; the instant is the fixed test timestamp.
+// oxlint-disable effecttsgo/global-date -- jose currentDate is a Date; the instant is the fixed test timestamp.
 import { exportJWK, importJWK, SignJWT, type JWTVerifyGetKey } from "jose";
 import { describe, expect, it } from "vite-plus/test";
 

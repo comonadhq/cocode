@@ -57,6 +57,7 @@ function parseMachineInfoValue(raw: string, key: string): string | null {
     }
     const value = trimmed.slice(key.length + 1).trim();
     if (value.startsWith('"') && value.endsWith('"')) {
+      // systemd writes double-quoted values with \", \\, \` and \$ escaped.
       return normalizeLabel(value.slice(1, -1).replace(/\\(["\\`$])/g, "$1"));
     }
     if (value.startsWith("'") && value.endsWith("'")) {

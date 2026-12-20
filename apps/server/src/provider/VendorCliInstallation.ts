@@ -15,7 +15,6 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -42,11 +41,13 @@ export class VendorCliInstallationError extends Schema.TaggedError<VendorCliInst
   }
 }
 
+/** The CLI a finished install left on PATH. */
 export interface VendorCliExecutable {
   readonly executablePath: string;
   readonly version: string | null;
 }
 
+/** Another installer that takes over when the vendor script fails, as Antigravity's managed runtime does. */
 export interface VendorCliFallback {
   readonly start: Effect.Effect<ProviderInstallState, { readonly detail: string }>;
   readonly state: Effect.Effect<ProviderInstallState>;
@@ -56,7 +57,9 @@ export interface VendorCliFallback {
 
 export interface VendorCliInstallInput {
   readonly driver: VendorCliInstallDriver;
+  /** The provider instance's environment, with the vendor install folders on PATH. */
   readonly env: NodeJS.ProcessEnv;
+  /** Finds a usable CLI, or fails. It runs before the script too, so a usable CLI is never reinstalled. */
   readonly verify?: Effect.Effect<VendorCliExecutable, VendorCliInstallationError>;
   readonly fallback?: VendorCliFallback;
 }
@@ -87,6 +90,7 @@ const VERSION_PATTERN = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/u;
 
 const isTerminal = (state: ProviderInstallState) =>
   state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled";
+// The fallback fields a client acts on; a change to any of them makes a finished operation stale.
 const FALLBACK_SHOWN_FIELDS = [
   "operationId",
   "phase",
@@ -100,6 +104,7 @@ const sameEnvironment = (left: NodeJS.ProcessEnv, right: NodeJS.ProcessEnv) => {
 };
 
 export interface VendorCliInstallationOptions {
+  /** The program that runs a vendor command. Tests replace it; the server runs the vendor's script. */
   readonly scriptCommand?: (
     driver: VendorCliInstallDriver,
     platform: NodeJS.Platform,
@@ -155,10 +160,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     codex: yield* SubscriptionRef.make(idle("codex")),
     antigravity: yield* SubscriptionRef.make(idle("antigravity")),
   } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
+  // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
     VendorCliInstallDriver,
     { operationId: string; env: NodeJS.ProcessEnv; fiber: Fiber.Fiber<void> }
   >();
+  // Watches the fallback after an operation that had one, so a later change to it supersedes the result.
   const followers = new Map<VendorCliInstallDriver, Fiber.Fiber<void>>();
 
   const failure = (
@@ -174,6 +181,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
       ...(cause === undefined ? {} : { cause }),
     });
 
+  /** Default check: the CLI resolves by name on the instance's PATH and prints a version. */
   const probeBinary = Effect.fn("VendorCliInstallation.probeBinary")(function* (
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
@@ -218,6 +226,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     } satisfies VendorCliExecutable;
   });
 
+  /**
+   * Runs the vendor script to the end and returns its exit code. The script's output is read and
+   * dropped: install status reaches every subscriber, so it never carries script text.
+   */
   const runScript = Effect.fn("VendorCliInstallation.runScript")(function* (
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
@@ -228,8 +240,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         ChildProcess.make(script.command, script.args, {
           env,
           extendEnv: false,
+          // No TTY and no input: a script that asks a question reads end-of-file and stops.
           stdin: "ignore",
           cwd: home,
+          // Closing the scope (cancel, timeout, shutdown) stops the script's whole process group.
           forceKillAfter: "5 seconds",
         }),
       );
@@ -270,7 +284,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
       Effect.gen(function* () {
         const active = running.get(driver);
         const current = yield* SubscriptionRef.get(state);
+        // A published result frees the driver; the old fiber only has bookkeeping left.
         if (active !== undefined && !isTerminal(current)) {
+          // Each environment verifies on its own PATH, so another one cannot share this result.
           if (!sameEnvironment(active.env, input.env)) {
             return yield* failure(
               driver,
@@ -285,10 +301,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           SubscriptionRef.update(state, (value) =>
             value.operationId === operationId ? { ...value, ...patch } : value,
           );
+        // The fallback state this operation's result covers; any later change to it makes the
+        // result stale. Read before each terminal state is published, so no change is missed.
         let fallbackSeen: ProviderInstallState | undefined;
-        const settle = Effect.fn("VendorCliInstallation.settle")(function* (
-          patch: Partial<ProviderInstallState>,
-        ) {
+        const settle = Effect.fnUntraced(function* (patch: Partial<ProviderInstallState>) {
           if (input.fallback) fallbackSeen = yield* input.fallback.state;
           yield* update(patch);
         });
@@ -312,9 +328,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         if (stale !== undefined) yield* Fiber.interrupt(stale);
         yield* SubscriptionRef.set(state, next);
 
-        const runFallback = Effect.fn("VendorCliInstallation.runFallback")(function* (
-          fallback: VendorCliFallback,
-        ) {
+        // Mirrors the fallback's own operation into this one, so clients follow one operation id.
+        const runFallback = Effect.fnUntraced(function* (fallback: VendorCliFallback) {
           const mirror = (value: ProviderInstallState) => {
             fallbackSeen = value;
             return update({
@@ -329,8 +344,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
               message: value.message,
             });
           };
+          // Once the fallback has an operation, a cancel of this one always cancels it too.
           yield* Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
+              // Uninterruptible: the fallback forks its work before it returns the id cancel needs.
               const started = yield* fallback.start.pipe(
                 Effect.mapError((error) => failure(driver, "install", error.detail)),
               );
@@ -348,7 +365,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           );
         });
 
-        const followFallback = Effect.fn("VendorCliInstallation.followFallback")(function* (
+        // Once the fallback state changes (a new operation, a remove, an update check), this
+        // result is stale; going idle shows the fallback's own state again.
+        const followFallback = Effect.fnUntraced(function* (
           fallback: VendorCliFallback,
           seen: ProviderInstallState,
         ) {
@@ -377,6 +396,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
                   )
                 : undefined;
           if (scriptFailure === undefined) {
+            // Lookups remember a missing command for a while; the CLI exists now.
             (yield* CommandResolutionCache).clear();
             yield* update({ phase: "verifying", message: `Checking the new ${name} CLI.` });
             const installed = yield* verify.pipe(Effect.result);
@@ -394,22 +414,21 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* runFallback(input.fallback);
         });
 
+        // Uninterruptible outside `run`, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
           Effect.interruptible(run).pipe(
-            Effect.onExit((exit) =>
-              Exit.isFailure(exit)
-                ? settle(
-                    Cause.hasInterruptsOnly(exit.cause)
-                      ? { phase: "cancelled", message: "Installation cancelled." }
-                      : {
-                          phase: "failed",
-                          message: Option.match(Cause.findErrorOption(exit.cause), {
-                            onNone: () => `Could not install ${name}.`,
-                            onSome: (error) => error.detail,
-                          }),
-                        },
-                  )
-                : Effect.void,
+            Effect.onError((cause) =>
+              settle(
+                Cause.hasInterruptsOnly(cause)
+                  ? { phase: "cancelled", message: "Installation cancelled." }
+                  : {
+                      phase: "failed",
+                      message: Option.match(Cause.findErrorOption(cause), {
+                        onNone: () => `Could not install ${name}.`,
+                        onSome: (error) => error.detail,
+                      }),
+                    },
+              ),
             ),
             Effect.ignoreCause,
             Effect.ensuring(
@@ -445,6 +464,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     operationId: string,
   ) {
     const state = states[driver];
+    // Only this driver's operations: another driver's id never cancels its install.
     const active = running.get(driver);
     if (active?.operationId === operationId) {
       yield* Fiber.interrupt(active.fiber);

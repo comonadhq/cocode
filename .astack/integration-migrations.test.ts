@@ -142,7 +142,7 @@ const ROUND7_OPERATIONS = [
 ] as const;
 
 const ENTRY =
-  /^\s*\[\s*(?<id>\d+),\s*"(?<name>\w+)",\s*(?:Migration\d+|Effect\.andThen\(Migration\d+, \w+\)),?\s*\],$/gm;
+  /\[\s*(?<id>\d+),\s*"(?<name>\w+)",\s*(?:Migration\d+|Effect\.andThen\(Migration\d+, \w+\)|\(\)\s*=>\s*import\("\.\/Migrations\/\d+_\w+\.ts"\)|async\s*\(\)\s*=>\s*\{[\s\S]*?\n\s*\}),?\s*\],/g;
 
 function readRegistry(source: string) {
   return Array.from(source.matchAll(ENTRY), ({ groups }) => ({
@@ -213,8 +213,8 @@ describe("installed migration identities", () => {
     expect(registryProblems(registrySource)).toEqual([]);
 
     const overwritten = registrySource.replace(
-      '[79, "SharedContext", Migration0079]',
-      '[79, "DelegatedRecoveryIndexes", Migration0079]',
+      '[79, "SharedContext", () => import("./Migrations/079_SharedContext.ts")]',
+      '[79, "DelegatedRecoveryIndexes", () => import("./Migrations/079_SharedContext.ts")]',
     );
     expect(registryProblems(overwritten)).toEqual([
       "id 79 must stay SharedContext, found DelegatedRecoveryIndexes",
@@ -222,8 +222,8 @@ describe("installed migration identities", () => {
     ]);
 
     const renumbered = registrySource.replace(
-      '[80, "SharedContextCaptureHeaders", Migration0080],',
-      '[81, "SharedContextCaptureHeaders", Migration0081],',
+      /\[\s*80,\s*"SharedContextCaptureHeaders",\s*\(\)\s*=>\s*import\("\.\/Migrations\/080_SharedContextCaptureHeaders\.ts"\),?\s*\],/,
+      '[81, "SharedContextCaptureHeaders", () => import("./Migrations/081_RepairBooleanSettledOverride.ts")],',
     );
     expect(registryProblems(renumbered)).toEqual([
       "id 81 does not follow id 81",

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- standalone mock ACP agent reads fixture files synchronously.
 import * as NodeFS from "node:fs";
 
 import * as Effect from "effect/Effect";
@@ -2304,7 +2304,20 @@ const program = Effect.gen(function* () {
       : Effect.void,
   );
 
-  return yield* Effect.never;
+  // Exit when stdin closes so a parent that dies without killing us doesn't leave an orphan.
+  return yield* Effect.callback<void>((resume) => {
+    const done = () => resume(Effect.void);
+    if (process.stdin.readableEnded || process.stdin.destroyed) {
+      done();
+      return;
+    }
+    process.stdin.once("end", done);
+    process.stdin.once("close", done);
+    return Effect.sync(() => {
+      process.stdin.off("end", done);
+      process.stdin.off("close", done);
+    });
+  });
 }).pipe(
   Effect.provide(
     EffectAcpAgent.layerStdio(

@@ -4,11 +4,13 @@ import {
   AuthMcpClientAccess,
   AuthMcpClientRegistration,
   AuthMcpRegistrationError,
+  type EnvironmentCloudLinkStateResult,
   EnvironmentHttpApi,
   mcpClientScopes,
 } from "@cocode/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -16,7 +18,7 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
-import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as CloudLink from "../cloud/CloudLink.ts";
 import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
@@ -65,126 +67,158 @@ const forwardedAuthorization =
     );
   });
 
-export const layer = HttpApiBuilder.group(
-  EnvironmentHttpApi,
-  "mcpOAuth",
-  Effect.fnUntraced(function* (handlers) {
-    const oauth = yield* McpOAuth.McpOAuth;
-    const mcpClients = yield* McpClients.McpClients;
-    const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    const protectedResource = () =>
-      requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
+export type McpOAuthCloudLinkState = Pick<
+  EnvironmentCloudLinkStateResult,
+  "linked" | "linkRevoked" | "tunnelHostname"
+>;
 
-    return handlers
-      .handle("protectedResource", protectedResource)
-      .handle("mcpProtectedResource", protectedResource)
-      .handle("authorizationServer", () =>
-        requestUrls.pipe(Effect.map(McpOAuth.authorizationServerMetadata)),
-      )
-      .handleRaw("register", ({ request }) =>
-        request.text.pipe(
-          Effect.orDie,
-          Effect.flatMap(decodeClientRegistration),
-          Effect.mapError(
-            () =>
-              new AuthMcpRegistrationError({
-                error: "invalid_client_metadata",
-                error_description: "The client registration metadata is invalid.",
-              }),
-          ),
-          Effect.flatMap(oauth.register),
-          Effect.map((client) => ({
-            client_id: client.clientId,
-            client_name: client.name,
-            redirect_uris: client.redirectUris,
-            grant_types: client.peerLink
-              ? (["authorization_code"] as const)
-              : (["authorization_code", "refresh_token"] as const),
-            response_types: ["code" as const],
-            token_endpoint_auth_method: "none" as const,
-          })),
-          Effect.tap(() => noStore),
-        ),
-      )
-      .handleRaw("authorize", ({ request }) =>
-        Effect.gen(function* () {
-          const urls = yield* requestUrls;
-          const url = new URL(request.url, urls.issuer);
-          const authorizationRequest = yield* decodeAuthorizationRequest(
-            Object.fromEntries(url.searchParams),
-          ).pipe(Effect.orDie);
-          const authorization = yield* oauth
-            .authorizationPage({ urls, request: authorizationRequest })
-            .pipe(Effect.result);
-          const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
-          if (Result.isSuccess(authorization)) {
-            return HttpServerResponse.redirect(authorization.success, { headers });
-          }
-          const error = authorization.failure;
-          return error._tag === "McpOAuthPageError"
-            ? HttpServerResponse.text(renderErrorPage(error.description), {
-                status: 400,
-                contentType: "text/html; charset=utf-8",
-                headers: PAGE_HEADERS,
-              })
-            : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
-                headers,
-              });
-        }),
-      )
-      .handle("approval", ({ payload, request }) =>
-        Effect.gen(function* () {
-          const resolved = yield* forwardedAuthorization(oauth, payload);
-          if ("redirectTo" in resolved) return resolved;
-          const urls = yield* requestUrls;
-          const session = yield* oauth.approvingSession(request, resolved);
-          yield* noStore;
-          return {
-            clientName: resolved.client.name,
-            clientId: resolved.client.clientId,
-            redirectHost: new URL(resolved.redirectUri).host,
-            environmentHost: new URL(urls.issuer).host,
-            grantDays: Duration.toDays(McpClients.mcpGrantTtl(resolved.client.peerLink)),
-            ...(oauth.runtimeModeCeiling === undefined
-              ? {}
-              : { runtimeModeCeiling: oauth.runtimeModeCeiling }),
-            ...(session === undefined
-              ? {}
-              : {
-                  csrfToken: session.csrfToken,
-                  oneClickAccess: AuthMcpClientAccess.literals.filter((access) =>
-                    mcpClientScopes(access).every((scope) => session.scopes.includes(scope)),
-                  ),
+const layerWithOriginCheck = <E = never>(
+  ownsManagedOrigin: (origin: string) => Effect.Effect<boolean, E>,
+) =>
+  HttpApiBuilder.group(
+    EnvironmentHttpApi,
+    "mcpOAuth",
+    Effect.fnUntraced(function* (handlers) {
+      const oauth = yield* McpOAuth.McpOAuth;
+      const mcpClients = yield* McpClients.McpClients;
+      const protectedResource = () =>
+        requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
+
+      return handlers
+        .handle("protectedResource", protectedResource)
+        .handle("mcpProtectedResource", protectedResource)
+        .handle("authorizationServer", () =>
+          requestUrls.pipe(Effect.map(McpOAuth.authorizationServerMetadata)),
+        )
+        .handleRaw("register", ({ request }) =>
+          request.text.pipe(
+            Effect.orDie,
+            Effect.flatMap(decodeClientRegistration),
+            Effect.tapError((cause) =>
+              Effect.logDebug("Rejected invalid MCP OAuth client registration metadata", { cause }),
+            ),
+            Effect.mapError(
+              () =>
+                new AuthMcpRegistrationError({
+                  error: "invalid_client_metadata",
+                  error_description: "The client registration metadata is invalid.",
                 }),
-          };
-        }),
-      )
-      .handle("decision", ({ payload, request }) =>
-        Effect.gen(function* () {
-          const resolved = yield* forwardedAuthorization(oauth, payload.authorization);
-          if ("redirectTo" in resolved) return resolved;
-          yield* noStore;
-          const { decision } = payload;
-          if (decision._tag === "deny") return { redirectTo: oauth.deny(resolved) };
-          return yield* oauth.approve({ request, authorization: resolved, decision }).pipe(
-            Effect.map((redirectTo) => ({ redirectTo })),
-            Effect.mapError((error) => new AuthMcpApprovalError({ message: error.message })),
-          );
-        }),
-      )
-      .handle("token", ({ payload, request }) =>
-        Effect.gen(function* () {
-          yield* noStore;
-          return yield* oauth.exchangeCode({ request, urls: yield* requestUrls, token: payload });
-        }),
-      )
-      .handle("revoke", ({ payload }) =>
-        Effect.gen(function* () {
-          yield* noStore;
-          // RFC 7009 §2.2: an unknown or already revoked token gets the same 200 as a revoked one.
-          if (payload.token === undefined) return;
-          yield* mcpClients.revokeToken(Redacted.value(payload.token)).pipe(Effect.orDie);
-        }),
-      );
-  }),
+            ),
+            Effect.flatMap(oauth.register),
+            Effect.map((client) => ({
+              client_id: client.clientId,
+              client_name: client.name,
+              redirect_uris: client.redirectUris,
+              grant_types: client.peerLink
+                ? (["authorization_code"] as const)
+                : (["authorization_code", "refresh_token"] as const),
+              response_types: ["code" as const],
+              token_endpoint_auth_method: "none" as const,
+            })),
+            Effect.tap(() => noStore),
+          ),
+        )
+        .handleRaw("authorize", ({ request }) =>
+          Effect.gen(function* () {
+            const urls = yield* requestUrls;
+            const url = new URL(request.url, urls.issuer);
+            const authorizationRequest = yield* decodeAuthorizationRequest(
+              Object.fromEntries(url.searchParams),
+            ).pipe(Effect.orDie);
+            const authorization = yield* oauth
+              .authorizationPage({
+                urls,
+                request: authorizationRequest,
+                ownsManagedOrigin,
+              })
+              .pipe(Effect.result);
+            const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+            if (Result.isSuccess(authorization)) {
+              return HttpServerResponse.redirect(authorization.success, { headers });
+            }
+            const error = authorization.failure;
+            return error._tag === "McpOAuthPageError"
+              ? HttpServerResponse.text(renderErrorPage(error.description), {
+                  status: 400,
+                  contentType: "text/html; charset=utf-8",
+                  headers: PAGE_HEADERS,
+                })
+              : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
+                  headers,
+                });
+          }),
+        )
+        .handle("approval", ({ payload, request }) =>
+          Effect.gen(function* () {
+            const resolved = yield* forwardedAuthorization(oauth, payload);
+            if ("redirectTo" in resolved) return resolved;
+            const urls = yield* requestUrls;
+            const session = yield* oauth.approvingSession(request, resolved);
+            yield* noStore;
+            return {
+              clientName: resolved.client.name,
+              clientId: resolved.client.clientId,
+              redirectHost: new URL(resolved.redirectUri).host,
+              environmentHost: new URL(urls.issuer).host,
+              grantDays: Duration.toDays(McpClients.mcpGrantTtl(resolved.client.peerLink)),
+              ...(oauth.runtimeModeCeiling === undefined
+                ? {}
+                : { runtimeModeCeiling: oauth.runtimeModeCeiling }),
+              ...(session === undefined
+                ? {}
+                : {
+                    csrfToken: session.csrfToken,
+                    oneClickAccess: AuthMcpClientAccess.literals.filter((access) =>
+                      mcpClientScopes(access).every((scope) => session.scopes.includes(scope)),
+                    ),
+                  }),
+            };
+          }),
+        )
+        .handle("decision", ({ payload, request }) =>
+          Effect.gen(function* () {
+            const resolved = yield* forwardedAuthorization(oauth, payload.authorization);
+            if ("redirectTo" in resolved) return resolved;
+            yield* noStore;
+            const { decision } = payload;
+            if (decision._tag === "deny") return { redirectTo: oauth.deny(resolved) };
+            return yield* oauth.approve({ request, authorization: resolved, decision }).pipe(
+              Effect.map((redirectTo) => ({ redirectTo })),
+              Effect.mapError((error) => new AuthMcpApprovalError({ message: error.message })),
+            );
+          }),
+        )
+        .handle("token", ({ payload, request }) =>
+          Effect.gen(function* () {
+            yield* noStore;
+            return yield* oauth.exchangeCode({ request, urls: yield* requestUrls, token: payload });
+          }),
+        )
+        .handle("revoke", ({ payload }) =>
+          Effect.gen(function* () {
+            yield* noStore;
+            // RFC 7009 §2.2: an unknown or already revoked token gets the same 200 as a revoked one.
+            if (payload.token === undefined) return;
+            yield* mcpClients.revokeToken(Redacted.value(payload.token)).pipe(Effect.orDie);
+          }),
+        );
+    }),
+  );
+
+export const layerWithLinkState = <E = never>(
+  readLinkState: () => Effect.Effect<McpOAuthCloudLinkState, E>,
+) =>
+  layerWithOriginCheck((origin) =>
+    readLinkState().pipe(
+      Effect.map(
+        (state) =>
+          state.linked && !state.linkRevoked && state.tunnelHostname === new URL(origin).hostname,
+      ),
+    ),
+  );
+
+export const layer = Layer.unwrap(
+  Effect.map(CloudLink.CloudLink, (cloudLink) =>
+    layerWithOriginCheck((origin) => cloudLink.ownsManagedOrigin(origin)),
+  ),
 );

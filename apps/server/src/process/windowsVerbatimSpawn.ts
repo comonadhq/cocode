@@ -1,32 +1,30 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect's spawner has no windowsVerbatimArguments option.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's spawner has no windowsVerbatimArguments option.
 import * as NodeChildProcess from "node:child_process";
 
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-
-class DetachedSpawnError extends Schema.TaggedError<
-  DetachedSpawnError,
-  { readonly brand: unique symbol }
->()("DetachedSpawnError", { cause: Schema.Defect() }) {}
 
 export type WindowsVerbatimSpawner = (
   command: string,
   args: ReadonlyArray<string>,
 ) => Effect.Effect<void, Error>;
 
+/** Succeeds once a detached child has started and no longer holds this process open; fails if it cannot start. */
 export const awaitDetachedSpawn = (spawn: () => NodeChildProcess.ChildProcess) =>
-  Effect.callback<void, DetachedSpawnError>((resume) => {
+  Effect.callback<void, Error>((resume) => {
+    let child: NodeChildProcess.ChildProcess;
     try {
-      const child = spawn();
-      child.once("error", (cause) => resume(Effect.fail(new DetachedSpawnError({ cause }))));
-      child.once("spawn", () => {
-        child.unref();
-        resume(Effect.void);
-      });
-    } catch (cause) {
-      resume(Effect.fail(new DetachedSpawnError({ cause })));
+      child = spawn();
+    } catch (error) {
+      resume(Effect.fail(error instanceof Error ? error : new Cause.UnknownError(error)));
+      return;
     }
+    child.once("error", (error) => resume(Effect.fail(error)));
+    child.once("spawn", () => {
+      child.unref();
+      resume(Effect.void);
+    });
   });
 
 const spawnDetachedVerbatim: WindowsVerbatimSpawner = (command, args) =>

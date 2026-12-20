@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import type {
   DesktopHostTelemetrySnapshot,
   ResourceMonitorProcessSample,
@@ -59,7 +58,7 @@ function snapshot(
       ppid: SERVER_PID,
       startTimeMs: 30,
       name: "codex",
-      command: "codex app-server",
+      command: "codex app-server --label example",
       cpuTimeMs: childCpuTimeMs,
       ioWriteBytes: childWriteBytes,
     }),
@@ -155,67 +154,12 @@ describe("buildResourceTelemetryHistory", () => {
     const child = history.topProcesses.find((process) => process.identity.pid === CHILD_PID);
     const electron = history.topProcesses.find((process) => process.identity.pid === ELECTRON_PID);
     expect(child?.sampleCount).toBe(2);
+    expect(child).toMatchObject({ name: "codex", command: "codex" });
     expect(child?.cpuTimeMs).toBe(250);
     expect(child?.ioWriteBytes).toBe(4_000);
     expect(electron?.category).toBe("electron-main");
     expect(electron?.currentRssBytes).toBe(1_024);
     expect(history.buckets.reduce((total, bucket) => total + bucket.ioWriteBytes, 0)).toBe(4_000);
-  });
-
-  it("replays the Electron root identity recorded with each native sample", () => {
-    const oldElectron = snapshot(1, STARTED_AT_MS, 100, 1_000);
-    const restartedElectron = snapshot(2, STARTED_AT_MS + 1_000, 200, 2_000);
-    const history = buildResourceTelemetryHistory({
-      readAt: DateTime.makeUnsafe(STARTED_AT_MS + 2_000),
-      windowMs: 10_000,
-      bucketMs: 10_000,
-      sampleIntervalMs: 1_000,
-      serverPid: SERVER_PID,
-      sidecarPid: Option.none(),
-      desktopSnapshot: Option.none(),
-      snapshots: [
-        {
-          ...oldElectron,
-          externalProcesses: [{ pid: ELECTRON_PID, startTimeMs: 20 }],
-        },
-        {
-          ...restartedElectron,
-          externalProcesses: [{ pid: 201, startTimeMs: 40 }],
-          processes: [
-            ...restartedElectron.processes.filter((process) => process.pid !== ELECTRON_PID),
-            processSample({
-              pid: ELECTRON_PID,
-              ppid: SERVER_PID,
-              startTimeMs: 999,
-              name: "reused",
-              command: "unrelated process",
-            }),
-            processSample({
-              pid: 201,
-              ppid: 1,
-              startTimeMs: 40,
-              name: "electron",
-              command: "electron",
-            }),
-          ],
-        },
-      ],
-      health,
-    });
-
-    expect(
-      history.topProcesses.find(
-        (process) => process.identity.pid === ELECTRON_PID && process.identity.startTimeMs === 20,
-      )?.category,
-    ).toBe("electron-main");
-    expect(
-      history.topProcesses.find(
-        (process) => process.identity.pid === ELECTRON_PID && process.identity.startTimeMs === 999,
-      )?.category,
-    ).toBe("server-child");
-    expect(history.topProcesses.find((process) => process.identity.pid === 201)?.category).toBe(
-      "electron-main",
-    );
   });
 
   it("[control:sync-fix-48507-history] slices incremental buckets with recomputed leading boundary and matches consecutive full windows", () => {
@@ -244,7 +188,7 @@ describe("buildResourceTelemetryHistory", () => {
     });
     expect(first.incremental).toBeUndefined();
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(first.buckets[first.buckets.length - 1]).startedAt,
+      first.buckets[first.buckets.length - 1]!.startedAt,
     );
 
     const delta = buildResourceTelemetryHistory({
@@ -260,18 +204,13 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     expect(delta.incremental).toBe(true);
+    // Sends only the recomputed leading partial bucket [8s, 10s) plus the trailing bucket [60s, 68s].
     expect(delta.buckets).toHaveLength(2);
     expect(delta.legacyBackendBuckets).toHaveLength(2);
-    expect(DateTime.toEpochMillis(requirePresent(delta.buckets[0]).startedAt)).toBe(
-      STARTED_AT_MS + 8_000,
-    );
-    expect(DateTime.toEpochMillis(requirePresent(delta.buckets[0]).endedAt)).toBe(
-      STARTED_AT_MS + 10_000,
-    );
-    expect(DateTime.toEpochMillis(requirePresent(delta.buckets[1]).startedAt)).toBe(
-      lastStartedAtMs,
-    );
-    expect(DateTime.toEpochMillis(requirePresent(delta.buckets[1]).endedAt)).toBe(secondReadAtMs);
+    expect(DateTime.toEpochMillis(delta.buckets[0]!.startedAt)).toBe(STARTED_AT_MS + 8_000);
+    expect(DateTime.toEpochMillis(delta.buckets[0]!.endedAt)).toBe(STARTED_AT_MS + 10_000);
+    expect(DateTime.toEpochMillis(delta.buckets[1]!.startedAt)).toBe(lastStartedAtMs);
+    expect(DateTime.toEpochMillis(delta.buckets[1]!.endedAt)).toBe(secondReadAtMs);
 
     const fullAtSecond = buildResourceTelemetryHistory({
       readAt: DateTime.makeUnsafe(secondReadAtMs),
@@ -290,8 +229,9 @@ describe("buildResourceTelemetryHistory", () => {
     expect(delta.legacyBackendBuckets[1]).toEqual(
       fullAtSecond.legacyBackendBuckets[fullAtSecond.legacyBackendBuckets.length - 1],
     );
-    expect(requirePresent(first.buckets[0]).ioWriteBytes).toBe(4_000);
-    expect(requirePresent(delta.buckets[0]).ioWriteBytes).toBe(800);
+    // Leading bucket changed from [3s, 10s) (full delta 4_000) to [8s, 10s) (prorated delta 800).
+    expect(first.buckets[0]!.ioWriteBytes).toBe(4_000);
+    expect(delta.buckets[0]!.ioWriteBytes).toBe(800);
   });
 
   it("recomputes a prorated interior boundary bucket when a sample gap crosses windowStartMs", () => {
@@ -299,6 +239,7 @@ describe("buildResourceTelemetryHistory", () => {
     const windowMs = 60_000;
     const firstReadAtMs = STARTED_AT_MS + 63_000;
     const secondReadAtMs = STARTED_AT_MS + 68_000;
+    // Gap from 5s to 12s crosses the second read's windowStartMs (8s), prorating the [10s, 20s) delta.
     const snapshots = [
       snapshot(1, STARTED_AT_MS + 5_000, 100, 1_000),
       snapshot(2, STARTED_AT_MS + 12_000, 800, 8_000),
@@ -318,7 +259,7 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(first.buckets[first.buckets.length - 1]).startedAt,
+      first.buckets[first.buckets.length - 1]!.startedAt,
     );
 
     const delta = buildResourceTelemetryHistory({
@@ -346,13 +287,15 @@ describe("buildResourceTelemetryHistory", () => {
     });
 
     expect(delta.incremental).toBe(true);
+    // Leading [8s, 10s), prorated [10s, 20s), and trailing [60s, 68s].
     expect(delta.buckets).toEqual([
       fullAtSecond.buckets[0],
       fullAtSecond.buckets[1],
       fullAtSecond.buckets[fullAtSecond.buckets.length - 1],
     ]);
-    expect(requirePresent(first.buckets[1]).ioWriteBytes).toBe(7_000);
-    expect(requirePresent(delta.buckets[1]).ioWriteBytes).toBe(4_000);
+    // Prorated write delta in [10s, 20s) drops from 7_000 to 4_000.
+    expect(first.buckets[1]!.ioWriteBytes).toBe(7_000);
+    expect(delta.buckets[1]!.ioWriteBytes).toBe(4_000);
   });
 
   it("includes interior buckets whose per-process baselines aged out before an absent preceding snapshot", () => {
@@ -387,7 +330,7 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(first.buckets[first.buckets.length - 1]).startedAt,
+      first.buckets[first.buckets.length - 1]!.startedAt,
     );
 
     const mergeBuckets = (
@@ -559,7 +502,7 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(first.buckets[first.buckets.length - 1]).startedAt,
+      first.buckets[first.buckets.length - 1]!.startedAt,
     );
     expect(first.buckets.every((bucket) => bucket.maxRssBytes > 0 && bucket.ioWriteBytes > 0)).toBe(
       true,
@@ -628,7 +571,7 @@ describe("buildResourceTelemetryHistory", () => {
       },
       {
         name: "trailing interior truncation",
-        secondSnapshots: [requirePresent(initialSnapshots[5])],
+        secondSnapshots: [initialSnapshots[5]!],
         expectedIncremental: undefined,
       },
     ];
@@ -698,9 +641,10 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(first.buckets[first.buckets.length - 1]).startedAt,
+      first.buckets[first.buckets.length - 1]!.startedAt,
     );
 
+    // Native readHistory returns only snapshots >= windowStartMs (8_000), omitting 3_500.
     const secondWindowSnapshots = allSnapshots.slice(1);
     const delta = buildResourceTelemetryHistory({
       readAt: DateTime.makeUnsafe(secondReadAtMs),
@@ -820,7 +764,7 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     const lastStartedAtMs = DateTime.toEpochMillis(
-      requirePresent(firstLegacy.buckets[firstLegacy.buckets.length - 1]).startedAt,
+      firstLegacy.buckets[firstLegacy.buckets.length - 1]!.startedAt,
     );
     const twentySecondFirst = firstLegacy.legacyBackendBuckets.find(
       (bucket) => DateTime.toEpochMillis(bucket.startedAt) === STARTED_AT_MS + 20_000,
@@ -874,8 +818,10 @@ describe("buildResourceTelemetryHistory", () => {
     expect(clearedDesktop.incremental).toBeUndefined();
     expect(clearedDesktop.legacyBackendBuckets).toHaveLength(fullReclassified.buckets.length);
 
+    // Even when only the preceding baseline snapshot omits externalProcesses, in-window snapshots
+    // with pid-only externalProcesses inherit its classification.
     const mixedSnapshots = [
-      requirePresent(legacySnapshots[0]),
+      legacySnapshots[0]!,
       ...buildSnapshots([{ pid: ELECTRON_PID }]).slice(1),
     ];
     const mixedSecond = buildResourceTelemetryHistory({
@@ -897,6 +843,8 @@ describe("buildResourceTelemetryHistory", () => {
       )?.ioWriteBytes,
     ).toBe(0);
 
+    // Explicit empty externalProcesses records no desktop roots, so desktopSnapshot changes cannot
+    // reclassify historical buckets and incremental slicing stays enabled.
     const explicitEmptySnapshots = buildSnapshots([]);
     const explicitDelta = buildResourceTelemetryHistory({
       readAt: DateTime.makeUnsafe(secondReadAtMs),

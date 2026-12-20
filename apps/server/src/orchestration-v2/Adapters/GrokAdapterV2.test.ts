@@ -35,6 +35,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as TestProviderHost from "@cocode/provider-testing/TestProviderHost";
+import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ProcessRunner from "../../processRunner.ts";
 import * as ProjectStore from "../ProjectStore.ts";
 import { buildInitialGrokProviderSnapshot } from "@cocode/provider-grok/testing";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
@@ -44,6 +47,10 @@ import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSe
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as RuntimePolicy from "../RuntimePolicy.ts";
+import * as AgentSourceControlEnvironment from "../../sourceControl/AgentSourceControlEnvironment.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { acpPermissionDisposition } from "@cocode/provider-acp/server/clientPolicy";
@@ -59,7 +66,7 @@ import {
   makeAcpReplayRuntime,
   makeTurnInput,
   type AcpReplayTranscript,
-} from "./AcpAdapterV2.testkit.ts";
+} from "./AcpAdapter.testkit.ts";
 
 const LAUNCH_TEST_GROK_SETTINGS = Schema.decodeSync(GrokSettings)({
   binaryPath: "grok-launch-test",
@@ -88,7 +95,7 @@ function runtimePolicy(input: {
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
 }) {
-  return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: input.runtimeMode,
     interactionMode: "default",
     cwd: "/workspace",
@@ -146,16 +153,16 @@ describe("GrokAdapterV2 capabilities", () => {
           code: -32603,
           errorMessage: "Internal error",
         }),
-      ).class,
+      )?.class,
       "provider_error",
     );
     assert.equal(
-      flavor.promptFailure?.(new Error("Rate limit mentioned in an ordinary error")).class,
+      flavor.promptFailure?.(new Error("Rate limit mentioned in an ordinary error"))?.class,
       "provider_error",
     );
   });
 
-  it("terminalizes only foreground tools under the actual Grok flavor", () => {
+  it("[control:int-grok-foreground-boundary] terminalizes only foreground tools under the actual Grok flavor", () => {
     const flavor = makeGrokAcpAdapterFlavor(
       {
         makeRuntime: () => Effect.never,
@@ -273,15 +280,11 @@ describe("Grok launch permission mode", () => {
   const layerHost = TestProviderHost.layer().pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const layerTest = Layer.mergeAll(
-    NodeServices.layer,
-    NodeCrypto.layer,
-    IdAllocator.layer,
-    McpProviderSessions.layer,
-    layerHost,
+  const layerTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, layerHost).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
-  const launchArgs = (runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
+  const launchArgs = (runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy) =>
     Effect.gen(function* () {
       const launches: Array<ReadonlyArray<string>> = [];
       const childProcessSpawner = ChildProcessSpawner.make((command) => {
@@ -315,9 +318,9 @@ describe("Grok launch permission mode", () => {
 
   const policy = (
     runtimeMode: RuntimeMode,
-    override: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {},
+    override: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy> = {},
   ) =>
-    ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       runtimeMode,
       interactionMode: "default",
       cwd: process.cwd(),
@@ -377,24 +380,45 @@ describe("Grok launch permission mode", () => {
         Effect.provide(
           RuntimePolicy.layerFromProjectStore.pipe(
             Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(AgentSourceControlEnvironment.layerNone),
             Layer.provide(
-              Layer.mock(WorkspaceFolders.WorkspaceFolders)({
-                forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
-              }),
+              Layer.effect(
+                WorkspaceFolders.WorkspaceFolders,
+                Effect.map(WorkspaceFolders.WorkspaceFolders, (base) =>
+                  WorkspaceFolders.WorkspaceFolders.of({
+                    ...base,
+                    forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+                  }),
+                ),
+              ).pipe(
+                Layer.provide(WorkspaceFolders.layer),
+                Layer.provide(TaskFolderStore.layer),
+                Layer.provide(
+                  GitVcsDriver.layer.pipe(
+                    Layer.provide(VcsProcess.layer),
+                    Layer.provide(ProcessRunner.layer),
+                  ),
+                ),
+              ),
             ),
+            Layer.provide(ProjectStore.layer),
+            Layer.provide(SqlitePersistence.layerMemory),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-grok-launch-" })),
             Layer.provide(
-              Layer.mock(ProjectStore.ProjectStoreV2)({
-                get: () => Effect.die("the thread has a worktree"),
-              }),
+              Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (base) =>
+                  ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+                    ...base,
+                    getInstance: () =>
+                      Effect.succeed({
+                        snapshot: { getSnapshot: Effect.succeed(snapshot) },
+                      } as ProviderInstance),
+                  }),
+                ),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
             ),
-            Layer.provide(
-              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-                getInstance: () =>
-                  Effect.succeed({
-                    snapshot: { getSnapshot: Effect.succeed(snapshot) },
-                  } as ProviderInstance),
-              }),
-            ),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         ),
       );
@@ -410,12 +434,8 @@ describe("Grok ACP responses", () => {
   const layerHost = TestProviderHost.layer().pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const layerTest = Layer.mergeAll(
-    NodeServices.layer,
-    NodeCrypto.layer,
-    IdAllocator.layer,
-    McpProviderSessions.layer,
-    layerHost,
+  const layerTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, layerHost).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
   it.live.each([
@@ -530,7 +550,7 @@ describe("Grok ACP responses", () => {
           initializeMeta: GROK_ACP_INITIALIZE_META,
         }),
       });
-      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const policy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: workspace,
@@ -704,7 +724,7 @@ describe("Grok ACP responses", () => {
           initializeMeta: GROK_ACP_INITIALIZE_META,
         }),
       });
-      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const policy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: workspace,
@@ -904,7 +924,7 @@ describe("Grok ACP responses", () => {
           initializeMeta: GROK_ACP_INITIALIZE_META,
         }),
       });
-      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const policy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: workspace,

@@ -38,6 +38,8 @@ export const orchestrationEffectQueueWait = Metric.timer("cocode_orchestration_e
     "Time from an orchestration effect's temporal availability until claim, including same-thread blocking.",
 });
 
+// A failed batch (transport errors and 408/429/500/502/503/504 after 3 retries) is dropped with
+// every push for the next 60 s, logged only at Debug. Incremental exports it as a monotonic counter.
 export const otlpExportAttemptFailuresTotal = Metric.counter(
   "cocode_otlp_export_attempt_failures_total",
   {

@@ -1,5 +1,7 @@
 import type { ModelPreferences } from "@cocode/contracts/settings";
 import {
+  canDisableAgentMcpServer,
+  canDismissMcpSignIn,
   codexMcpToolApprovalKey,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -440,6 +442,8 @@ export function applyServerSettingsPatch(
     rememberCodexMcpToolApproval,
     revokeCodexMcpToolApprovals,
     setAgentMcpServerOff,
+    setAgentMcpServerDisabled,
+    setMcpSignInNoticeDismissed,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -548,16 +552,34 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
-  const disabled = next.disabledAgentMcpServers;
+  let dismissedMcpSignIns = next.dismissedMcpSignIns;
+  if (setMcpSignInNoticeDismissed !== undefined) {
+    const { server, dismissed } = setMcpSignInNoticeDismissed;
+    const names = new Set(dismissedMcpSignIns);
+    if (!dismissed) names.delete(server);
+    else if (canDismissMcpSignIn(current, server)) names.add(server);
+    dismissedMcpSignIns = [...names];
+  }
+  let disabledAgentMcpServers = next.disabledAgentMcpServers;
+  if (setAgentMcpServerOff !== undefined) {
+    const { name, off } = setAgentMcpServerOff;
+    if (disabledAgentMcpServers.includes(name) !== off) {
+      disabledAgentMcpServers = off
+        ? [...disabledAgentMcpServers, name]
+        : disabledAgentMcpServers.filter((entry) => entry !== name);
+    }
+  }
+  if (setAgentMcpServerDisabled !== undefined) {
+    const { server, disabled: off } = setAgentMcpServerDisabled;
+    const names = new Set(disabledAgentMcpServers);
+    if (!off) names.delete(server);
+    else if (canDisableAgentMcpServer(current, server)) names.add(server);
+    disabledAgentMcpServers = [...names];
+  }
   const nextWithReplacementsBase = {
     ...next,
-    disabledAgentMcpServers:
-      !setAgentMcpServerOff ||
-      disabled.includes(setAgentMcpServerOff.name) === setAgentMcpServerOff.off
-        ? disabled
-        : setAgentMcpServerOff.off
-          ? [...disabled, setAgentMcpServerOff.name]
-          : disabled.filter((name) => name !== setAgentMcpServerOff.name),
+    dismissedMcpSignIns,
+    disabledAgentMcpServers,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

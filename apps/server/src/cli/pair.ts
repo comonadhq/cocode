@@ -48,7 +48,7 @@ import {
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
-import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
+import { hostShellWord, resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
@@ -600,8 +600,12 @@ export const pairCommand = Command.make("pair", {
             privateNetworkOnly,
           });
         if (isLoopbackHost(new URL(pairingBaseUrl).hostname)) {
+          const upCommand = yield* resolveHostCliHint(
+            "up",
+            Option.filter(flags.baseDir, (dir) => dir.trim().length > 0),
+          );
           notes.push(
-            "This URL is only reachable from this machine. To reach it from your other devices, run `cocode up`, or re-run with --tailscale.",
+            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, or re-run with --tailscale.`,
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(

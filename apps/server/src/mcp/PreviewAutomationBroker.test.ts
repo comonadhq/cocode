@@ -131,6 +131,9 @@ it.effect("targets multiple tabs explicitly while retaining a default tab", () =
   }),
 );
 
+const reasonPrefix = `Error: ${"a".repeat(492)}`;
+const longReason = `${reasonPrefix}😀\n    at <anonymous>:1:7`;
+
 it.effect.each([
   {
     clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
@@ -147,32 +150,45 @@ it.effect.each([
     shown: true,
     message: new PreviewBrowserRootError().message,
   },
-])("preserves server browser failure guidance ($clientId)", ({ clientId, shown, message }) =>
-  Effect.gen(function* () {
-    const broker = yield* makeBroker;
-    const requests = requestsFrom(yield* broker.connect(makeHost({ clientId })));
-    yield* Stream.runForEach(requests, (request) =>
-      broker.respond({
-        clientId,
-        connectionId: request.connectionId,
-        requestId: request.requestId,
-        ok: false,
-        error: {
-          _tag: "PreviewAutomationExecutionError",
-          message,
-        },
-      }),
-    ).pipe(Effect.forkScoped);
-    yield* Effect.yieldNow;
-    const error = yield* broker
-      .invoke<void>({ scope, operation: "open", input: {} })
-      .pipe(Effect.flip);
-    expect(error._tag).toBe("PreviewAutomationExecutionError");
-    expect(error.message.includes(message)).toBe(shown);
-  }),
+  {
+    clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+    shown: true,
+    message: longReason,
+    displayedReason: reasonPrefix,
+  },
+])(
+  "preserves server browser failure guidance ($clientId)",
+  ({ clientId, shown, message, displayedReason }) =>
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const requests = requestsFrom(yield* broker.connect(makeHost({ clientId })));
+      yield* Stream.runForEach(requests, (request) =>
+        broker.respond({
+          clientId,
+          connectionId: request.connectionId,
+          requestId: request.requestId,
+          ok: false,
+          error: {
+            _tag: "PreviewAutomationExecutionError",
+            message,
+          },
+        }),
+      ).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      const error = yield* broker
+        .invoke<void>({ scope, operation: "open", input: {} })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("PreviewAutomationExecutionError");
+      expect(error.message.isWellFormed()).toBe(true);
+      expect(error.message.includes(displayedReason ?? message)).toBe(shown);
+      if (displayedReason !== undefined) expect(error).toMatchObject({ reason: displayedReason });
+    }),
 );
 
-it.effect("names the click target that matched nothing when the server browser times out", () =>
+it.effect.each([
+  { reason: 'No element matches ".definitely-no-such-cocode-target".' },
+  { reason: longReason, displayedReason: reasonPrefix },
+])("preserves the reason when the server browser times out", ({ reason, displayedReason }) =>
   Effect.gen(function* () {
     const broker = yield* makeBroker;
     const clientId = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
@@ -186,7 +202,7 @@ it.effect("names the click target that matched nothing when the server browser t
         error: {
           _tag: "PreviewAutomationTimeoutError",
           message: "No element matches the target.",
-          detail: { reason: 'No element matches ".definitely-no-such-cocode-target".' },
+          detail: { reason },
         },
       }),
     ).pipe(Effect.forkScoped);
@@ -201,8 +217,9 @@ it.effect("names the click target that matched nothing when the server browser t
       .pipe(Effect.flip);
 
     expect(error._tag).toBe("PreviewAutomationTimeoutError");
+    expect(error.message.isWellFormed()).toBe(true);
     expect(error.message).toBe(
-      'Preview automation click timed out after 15000ms. No element matches ".definitely-no-such-cocode-target".',
+      `Preview automation click timed out after 15000ms. ${displayedReason ?? reason}`,
     );
   }),
 );
@@ -555,6 +572,7 @@ it.effect(
         .invoke<string>({ scope: otherScope, operation: "waitFor", input: {}, timeoutMs: 40_000 })
         .pipe(Effect.result, Effect.forkScoped);
       const otherRequest = yield* Queue.take(delivered);
+      // The browser never answers this one, as when it waits behind the thread's own running action.
       const stalled = yield* broker
         .invoke<string>({ scope, operation: "evaluate", input: {} })
         .pipe(Effect.flip, Effect.forkScoped);
@@ -684,22 +702,6 @@ const connectTabHost = Effect.fn("connectTabHost")(function* (
   }).pipe(Effect.forkScoped);
   yield* Deferred.await(connected);
   return { routed, openTabs };
-});
-
-const openTwoTabs = Effect.fn("openTwoTabs")(function* (
-  broker: PreviewAutomationBroker.PreviewAutomationBroker["Service"],
-) {
-  const first = yield* broker.invoke<{ tabId: PreviewTabId }>({
-    scope,
-    operation: "open",
-    input: {},
-  });
-  const second = yield* broker.invoke<{ tabId: PreviewTabId }>({
-    scope,
-    operation: "open",
-    input: { reuseExistingTab: false },
-  });
-  return [first.tabId, second.tabId] as const;
 });
 
 it.effect("forgets a current tab that closed elsewhere instead of naming it", () =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PullRequestReviewGuideStop } from "@cocode/contracts";
+import { type PullRequestReviewGuideStop } from "@cocode/contracts";
 import type { ReviewGuideGenerationResult } from "@cocode/provider-core/server/textGeneration";
 
 import { normalizeReviewGuide, parseReviewGuideChange } from "./pullRequestReviewGuideNormalize.ts";
@@ -67,24 +67,14 @@ describe("parseReviewGuideChange", () => {
     expect(change.hunks.get("src/gone.ts")).toEqual({ new: [], old: [{ start: 1, end: 20 }] });
     expect(change.hunks.get("docs/readme.md")).toEqual({ new: [{ start: 3, end: 3 }], old: [] });
   });
+
+  it("[control:sync-patch-53062-e90162] reads a CRLF patch the same as an LF one", () => {
+    const crlf = parseReviewGuideChange("", patch.replaceAll("\n", "\r\n"));
+    expect(crlf.hunks).toEqual(change.hunks);
+  });
 });
 
 describe("normalizeReviewGuide", () => {
-  it("[control:sync-patch-53062-e90162] splits review excerpts across gaps in a Windows patch", () => {
-    const request = guide({
-      stops: [stop({ excerpts: [{ ...excerpt("src/a.ts", 42, 13), caption: "Boundary" }] })],
-    });
-    for (const input of [
-      change,
-      parseReviewGuideChange("src/a.ts\0", patch.replaceAll("\n", "\r\n")),
-    ]) {
-      expect(normalizeReviewGuide(request, input).stops[0]?.excerpts).toEqual([
-        { ...excerpt("src/a.ts", 13, 14), caption: "Boundary" },
-        excerpt("src/a.ts", 40, 42),
-      ]);
-    }
-  });
-
   it("clamps excerpts to changed lines, merges touching ones, and caps their length", () => {
     const result = normalizeReviewGuide(
       guide({
@@ -110,6 +100,30 @@ describe("normalizeReviewGuide", () => {
     ]);
     expect(result.stops[0]?.files).toEqual([{ path: "docs/readme.md" }]);
     expect(result.stops).toHaveLength(1);
+  });
+
+  it("keeps one row per file, taking the first note a repeat offers", () => {
+    const result = normalizeReviewGuide(
+      guide({
+        stops: [
+          stop({
+            files: [
+              { path: "docs/readme.md", note: " " },
+              { path: "src/gone.ts" },
+              { path: "docs/readme.md", note: "Explains the flag" },
+              { path: "docs/readme.md", note: "Later note" },
+            ],
+          }),
+          stop({ title: "Again", files: [{ path: "docs/readme.md" }] }),
+        ],
+      }),
+      change,
+    );
+    expect(result.stops.map((s) => s.files)).toEqual([
+      [{ path: "docs/readme.md", note: "Explains the flag" }, { path: "src/gone.ts" }],
+      [],
+      [{ path: "src/a.ts" }],
+    ]);
   });
 
   it("puts changed files the tour left out into a closing stop", () => {

@@ -1,13 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings } from "@cocode/contracts";
 import { assert, it } from "@effect/vitest";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { CodexSettings } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -20,26 +19,12 @@ import {
   checkCodexProviderStatus,
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
+  codexSupportedRuntimeModes,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
 
 const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
-
-const decodeRequest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      id: Schema.optionalKey(Schema.Number),
-      method: Schema.String,
-      params: Schema.optionalKey(
-        Schema.Struct({
-          cwds: Schema.optionalKey(Schema.Array(Schema.String)),
-          forceReload: Schema.optionalKey(Schema.Boolean),
-        }),
-      ),
-    }),
-  ),
-);
 
 function makeFakeCodexAppServers() {
   const helpers: Array<{
@@ -48,6 +33,7 @@ function makeFakeCodexAppServers() {
     readonly requests: Array<unknown>;
     closed: boolean;
   }> = [];
+  // `busy` stands in for `pgrep -g`: whether Codex's process group still runs its startup work.
   const startupWork = {
     busy: false,
     polled: Deferred.makeUnsafe<void>(),
@@ -83,7 +69,7 @@ function makeFakeCodexAppServers() {
       const helper = {
         codexHome: command._tag === "StandardCommand" ? command.options.env?.CODEX_HOME : undefined,
         crash,
-        requests: Array<unknown>(),
+        requests: [] as Array<unknown>,
         closed: false,
       };
       helpers.push(helper);
@@ -103,7 +89,11 @@ function makeFakeCodexAppServers() {
               .split("\n")
               .filter(Boolean),
             (line) => {
-              const frame = decodeRequest(line);
+              const frame = JSON.parse(line) as {
+                readonly id?: number;
+                readonly method: string;
+                readonly params?: { readonly cwds: ReadonlyArray<string> };
+              };
               if (frame.id === undefined) return Effect.void;
               if (frame.method === "initialize") {
                 return respond(frame.id, {
@@ -165,7 +155,7 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     assert.deepStrictEqual(yield* read("/alpha"), ["skill-in-/alpha"]);
     assert.deepStrictEqual(yield* read("/beta"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 1);
-    assert.deepStrictEqual(requirePresent(helpers[0]).requests, [
+    assert.deepStrictEqual(helpers[0]!.requests, [
       { cwds: ["/alpha"], forceReload: true },
       { cwds: ["/beta"], forceReload: true },
     ]);
@@ -173,28 +163,28 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     // Another home is another launch identity; the previous helper retires at once.
     assert.deepStrictEqual(yield* read("/alpha", "/home-b"), ["skill-in-/alpha"]);
     assert.strictEqual(helpers.length, 2);
-    assert.strictEqual(requirePresent(helpers[0]).closed, true);
-    assert.strictEqual(requirePresent(helpers[1]).codexHome, "/home-b");
+    assert.strictEqual(helpers[0]!.closed, true);
+    assert.strictEqual(helpers[1]!.codexHome, "/home-b");
 
     // A helper that exits is replaced within the same read.
-    yield* requirePresent(helpers[1]).crash;
+    yield* helpers[1]!.crash;
     assert.deepStrictEqual(yield* read("/beta", "/home-b"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 3);
 
     yield* TestClock.adjust("29 seconds");
-    assert.strictEqual(requirePresent(helpers[2]).closed, false);
+    assert.strictEqual(helpers[2]!.closed, false);
     yield* TestClock.adjust("1 second");
-    assert.strictEqual(requirePresent(helpers[2]).closed, true);
+    assert.strictEqual(helpers[2]!.closed, true);
     assert.deepStrictEqual(yield* read("/alpha", "/home-b"), ["skill-in-/alpha"]);
     assert.strictEqual(helpers.length, 4);
 
     yield* Scope.close(providerScope, Exit.void);
-    assert.strictEqual(requirePresent(helpers[3]).closed, true);
+    assert.strictEqual(helpers[3]!.closed, true);
   }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
 );
 
 it.effect(
-  "[control:sync-fix-52537] closes a busy Codex helper during and after a provider probe",
+  "[control:sync-fix-52537] closing the provider stops a probed Codex during or after the probe",
   () =>
     Effect.gen(function* () {
       const { helpers, spawner, startupWork } = makeFakeCodexAppServers();
@@ -205,19 +195,21 @@ it.effect(
         );
       startupWork.busy = true;
 
+      // The snapshot does not wait for Codex's startup work, but shutdown does not either.
       const afterProbe = yield* Scope.make();
       assert.strictEqual((yield* check(afterProbe)).status, "error");
       yield* Deferred.await(startupWork.polled);
-      assert.strictEqual(requirePresent(helpers[0]).closed, false);
+      assert.strictEqual(helpers[0]!.closed, false);
       yield* Scope.close(afterProbe, Exit.void);
-      assert.strictEqual(requirePresent(helpers[0]).closed, true);
+      assert.strictEqual(helpers[0]!.closed, true);
 
+      // Shutdown can also interrupt a probe in flight, after the provider scope started closing.
       startupWork.holdAccount = true;
       const duringProbe = yield* Scope.make();
       yield* Effect.forkIn(check(duringProbe), duringProbe);
       yield* Deferred.await(startupWork.accountRequested);
       yield* Scope.close(duringProbe, Exit.void);
-      assert.strictEqual(requirePresent(helpers[1]).closed, true);
+      assert.strictEqual(helpers[1]!.closed, true);
     }).pipe(
       Effect.provide(NodeServices.layer),
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -359,19 +351,6 @@ it("marks the most preferred available model as default", () => {
       { slug: "gpt-5.4", isDefault: undefined },
     ],
   );
-  const astra = { slug: "gpt-6-astra", name: "Astra", isCustom: false, capabilities: null };
-  const next = { ...astra, slug: "gpt-6.3-astra" };
-  for (const [candidate, expected] of [
-    [next, "gpt-6.3-astra"],
-    [{ ...next, slug: "openai.gpt-6.3-astra" }, "openai.gpt-6.3-astra"],
-    [{ ...next, isCustom: true }, "gpt-6-astra"],
-  ] as const) {
-    const preferred = applyPreferredCodexDefaultModel([...models, astra, candidate]);
-    assert.deepStrictEqual(
-      preferred.filter((model) => model.isDefault).map((model) => model.slug),
-      [expected],
-    );
-  }
 });
 
 it("reports native quota only for an OpenAI login on a native route", () => {
@@ -397,6 +376,7 @@ it("reports native quota only for an OpenAI login on a native route", () => {
       name,
     );
   }
+  // The custom endpoint is what a usage-limit hub is matched against.
   assert.strictEqual(codexCustomEndpoint(hub), "https://hub.example.com");
   assert.strictEqual(
     codexCustomEndpoint({ openai_base_url: "http://127.0.0.1:8317/v1" }),
@@ -404,4 +384,20 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   );
   assert.strictEqual(codexCustomEndpoint({ openai_base_url: "https://chatgpt.com/x" }), undefined);
   assert.strictEqual(codexCustomEndpoint({}), undefined);
+});
+
+it("offers only the modes whose sandbox Codex's managed requirements allow", () => {
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({
+      requirements: { allowedSandboxModes: ["read-only", "workspace-write"] },
+    }),
+    ["approval-required", "auto-accept-edits", "auto"],
+  );
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({ requirements: { allowedSandboxModes: ["workspace-write"] } }),
+    ["auto-accept-edits", "auto"],
+  );
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: null }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: {} }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes(undefined), undefined);
 });

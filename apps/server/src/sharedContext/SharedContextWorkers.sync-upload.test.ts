@@ -2940,12 +2940,18 @@ const backgroundWorker = () => {
       ),
     ),
     Layer.provide(
-      Layer.mock(EventStore.EventStoreV2)({
-        read: (input) =>
-          Stream.fromIterable(
-            events.filter((stored) => stored.sequence > (input?.afterSequence ?? 0)),
-          ),
-      }),
+      Layer.effect(
+        EventStore.EventStoreV2,
+        Effect.map(EventStore.EventStoreV2, (base) =>
+          EventStore.EventStoreV2.of({
+            ...base,
+            read: (input) =>
+              Stream.fromIterable(
+                events.filter((stored) => stored.sequence > (input?.afterSequence ?? 0)),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provide(EventStore.layer)),
     ),
   );
   const runFor = Effect.fn("test.runBackgroundTicks")(function* (seconds: number) {
@@ -3550,6 +3556,7 @@ it.effect(
     Effect.gen(function* () {
       const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
         .getEnvironmentId;
+      const baseRelay = yield* Client.SharedContextRelayClient;
       const store = yield* Store.SharedContextStore;
       const journalStore = yield* RoutineStore.SharedContextRoutineStore;
       const unit = yield* initializeRoutine;
@@ -3567,6 +3574,7 @@ it.effect(
         const recovered = yield* Deferred.make<void>();
 
         const remote = Client.SharedContextRelayClient.of({
+          ...baseRelay,
           connection: Effect.succeed(stamp),
           binding: () =>
             Effect.succeed(
@@ -3639,9 +3647,6 @@ it.effect(
               publications += 1;
               return publicationReceipt({ accountRevision: 2, replayed: false, items: [] });
             }),
-          pull: () => Effect.die("Unexpected pull"),
-          snapshot: () => Effect.die("Unexpected snapshot"),
-          stageChunk: () => Effect.die("Unexpected stageChunk"),
         });
 
         const pending = yield* Workers.routineOnce.pipe(
@@ -3697,6 +3702,7 @@ it.effect(
         const neverRelease = yield* Deferred.make<DistillRunner.DistillOutput>();
 
         const remote = Client.SharedContextRelayClient.of({
+          ...baseRelay,
           connection: Effect.succeed(stamp),
           binding: () =>
             Effect.succeed(
@@ -3768,9 +3774,6 @@ it.effect(
                 items: [{ index: 0, result: { _tag: "rejected", reason: "stale-claim" } }],
               });
             }),
-          pull: () => Effect.die("Unexpected pull"),
-          snapshot: () => Effect.die("Unexpected snapshot"),
-          stageChunk: () => Effect.die("Unexpected stageChunk"),
         });
 
         const pending = yield* Workers.routineOnce.pipe(
@@ -3848,6 +3851,7 @@ it.effect(
         const runId = includeRelayNow ? "run-skew-ahead-relay-now" : "run-skew-ahead-legacy";
 
         const skewedRemote = Client.SharedContextRelayClient.of({
+          ...baseRelay,
           connection: Effect.succeed(stamp),
           binding: () =>
             Effect.succeed(
@@ -3915,9 +3919,6 @@ it.effect(
               publishedCount += 1;
               return publicationReceipt({ accountRevision: 2, replayed: false, items: [] });
             }),
-          pull: () => Effect.die("Unexpected pull"),
-          snapshot: () => Effect.die("Unexpected snapshot"),
-          stageChunk: () => Effect.die("Unexpected stageChunk"),
         });
 
         const pending = yield* Workers.routineOnce.pipe(
@@ -3953,6 +3954,7 @@ it.effect(
         const neverRelease = yield* Deferred.make<DistillRunner.DistillOutput>();
 
         const behindRemote = Client.SharedContextRelayClient.of({
+          ...baseRelay,
           connection: Effect.succeed(stamp),
           binding: () =>
             Effect.succeed(
@@ -4017,9 +4019,6 @@ it.effect(
               }),
             ),
           publish: () => Effect.die("Expired skewed lease must not publish"),
-          pull: () => Effect.die("Unexpected pull"),
-          snapshot: () => Effect.die("Unexpected snapshot"),
-          stageChunk: () => Effect.die("Unexpected stageChunk"),
         });
 
         const pending = yield* Workers.routineOnce.pipe(

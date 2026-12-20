@@ -30,6 +30,8 @@ const COMPACT_STEP_LABELS: Record<DatabaseMaintenance.DatabaseCompactStep, strin
   checkpoint: "Flushing the write-ahead log",
 };
 
+// Holding the server lock refuses a server launched mid-repair, such as one started over SSH.
+// Lock only: acquireServerOwnership would also refuse the older service doctor just stopped.
 const lockServerHome = Effect.fn("runDoctor.lockServerHome")(function* (paths: {
   readonly dbPath: string;
   readonly serverRuntimeStatePath: string;
@@ -54,11 +56,12 @@ const lockServerHome = Effect.fn("runDoctor.lockServerHome")(function* (paths: {
   );
 });
 
+// The server only logs this and runs on defaults, which hides every custom provider.
 const reportSettingsFile = Effect.fn("runDoctor.reportSettingsFile")(function* () {
   const failure = yield* readServerSettingsFileFailure;
   if (Option.isNone(failure)) return;
   yield* Console.log(
-    `Settings file rejected: ${failure.value.settingsPath}\n  ${failure.value.reason} CoCode uses defaults until you fix this file.`,
+    `Settings file rejected: ${failure.value.settingsPath}\n  CoCode is using default settings and cannot save changes until this file is fixed:\n  ${failure.value.reason.replaceAll("\n", "\n  ")}`,
   );
 });
 
@@ -69,6 +72,7 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
   const databasePath = paths.dbPath;
   const maintenance = yield* DatabaseMaintenance.DatabaseMaintenance;
   const status = yield* maintenance.inspect(databasePath);
+  const incrementalVacuumEnabled = status.autoVacuum === 2;
   yield* Console.log(
     `Database: ${formatBytes(status.databaseBytes)}, ${formatBytes(status.reclaimableBytes)} reclaimable.`,
   );
@@ -83,24 +87,24 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
       );
     } else if (legacyRecords.projects > 0 || legacyRecords.threads > 0) {
       yield* Console.log(
-        `  Projects missing: ${legacyRecords.projects}. Threads missing: ${legacyRecords.threads}. Keep the old database for recovery.`,
+        `  The current database is missing legacy records. Projects missing: ${legacyRecords.projects}. Threads missing: ${legacyRecords.threads}. Keep the old database for recovery.`,
       );
     }
   }
   const repairs = [
-    ...(status.incrementalVacuumEnabled && status.reclaimableBytes === 0
+    ...(incrementalVacuumEnabled && status.reclaimableBytes === 0
       ? []
       : [
           {
             id: "database" as const,
             title: "Reclaim database space",
             description: `${
-              status.incrementalVacuumEnabled
+              incrementalVacuumEnabled
                 ? "Returns unused space to disk."
                 : "Returns unused space to disk and turns on automatic shrinking."
             }\n  Rewrites the whole ${formatBytes(status.databaseBytes)} database, which can take more than an hour on a large database or slow disk.\n  Pauses the background service, if installed, while it runs and may need temporary disk space.`,
             recommended:
-              !status.incrementalVacuumEnabled ||
+              !incrementalVacuumEnabled ||
               status.reclaimableBytes >= DATABASE_COMPACTION_RECOMMENDED_BYTES,
           },
         ]),
@@ -159,18 +163,11 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
     return;
   }
   if (selected.includes("database")) {
-    const shortfall = yield* DatabaseMaintenance.reclaimSpaceShortfall(
+    // Check free space before pausing the background service or pruning the event store.
+    yield* DatabaseMaintenance.checkReclaimSpace(
       databasePath,
       Math.max(0, status.databaseBytes - status.reclaimableBytes),
     );
-    if (shortfall !== null) {
-      return yield* new DatabaseMaintenance.DatabaseInsufficientSpaceError({
-        path: databasePath,
-        directory: shortfall.directory,
-        neededBytes: shortfall.neededBytes,
-        freeBytes: shortfall.freeBytes,
-      });
-    }
     const service = yield* BootService.BootService;
     yield* Console.log("\nReclaiming database space. Each step is shown as it starts.");
     const startedAt = yield* Clock.monotonicTimeNanos;
@@ -183,12 +180,12 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
     // Report the repair before restarting, which can fail independently.
     yield* service.withStopped(
       lockServerHome(paths).pipe(
-        Effect.andThen(maintenance.compact(databasePath, reportStep)),
+        Effect.andThen(maintenance.compact(databasePath, status, reportStep)),
         Effect.tap((result) =>
           Clock.monotonicTimeNanos.pipe(
             Effect.flatMap((now) =>
               Console.log(
-                `Done in ${formatElapsed(now - startedAt)}: ${formatBytes(result.beforeBytes)} -> ${formatBytes(result.afterBytes)}, ${result.deletedEventCount} superseded events removed.`,
+                `Done in ${formatElapsed(now - startedAt)}: ${formatBytes(result.beforeBytes)} -> ${formatBytes(result.afterBytes)}, ${result.deletedEventCount} superseded ${result.deletedEventCount === 1 ? "event" : "events"} removed.`,
               ),
             ),
           ),

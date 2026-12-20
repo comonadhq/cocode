@@ -23,6 +23,7 @@ export interface ClaudeSkillDispatch {
 export function planClaudeSkillDispatch(
   prompt: string,
   skills: ReadonlyMap<string, ClaudeSkillTarget>,
+  /** Mentions before this offset, such as inline handoff history, stay plain text. */
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
@@ -53,6 +54,7 @@ export function planClaudeSkillDispatch(
   promptWithInlineSlashes = `${promptWithInlineSlashes}${prompt.slice(cursor)}`.trimEnd();
 
   const trailing = prompt.slice(last.end);
+  // Claude splits slash command names on whitespace, so separate immediate punctuation from `/name`.
   const commandSeparator = trailing.length > 0 && !/^\s/.test(trailing) ? " " : "";
   return {
     leadingText:

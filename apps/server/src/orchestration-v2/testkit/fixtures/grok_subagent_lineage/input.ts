@@ -1,4 +1,4 @@
-import type { OrchestratorFixtureInput } from "../shared.ts";
+import type { OrchestratorFixtureInput } from "../../../../../testkit/fixtures/shared.ts";
 
 const GROK_SUBAGENT_LINEAGE_PROMPT = "audit this codebase";
 

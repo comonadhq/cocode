@@ -7,16 +7,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { makeCodexCliAuth } from "./CodexCliAuth.ts";
 
-const decodeRequest = Schema.decodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({ method: Schema.String, params: Schema.optional(Schema.Unknown) }),
-  ),
-);
 const instanceId = ProviderInstanceId.make("codex");
 const apiKey = "sk-test-secret-value";
 
@@ -68,7 +62,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
       text
         .trim()
         .split("\n")
-        .map((line) => decodeRequest(line)),
+        .map((line) => JSON.parse(line) as { method: string; params?: unknown }),
     ),
   );
   const pid = fileSystem.readFileString(`${log}.pid`).pipe(Effect.map(Number));
@@ -84,10 +78,9 @@ it.live("completes ChatGPT browser sign-in on the matching login notification", 
     const done = yield* h.phase("succeeded");
     assert.strictEqual(done.credentialOwner, "provider");
     assert.strictEqual(h.changed(), 1);
-    const requests = yield* h.requests;
-    const methods = requests.map((request) => request.method);
+    const methods = (yield* h.requests).map((request) => request.method);
     assert.deepEqual(methods.slice(1), ["initialized", "account/login/start", "account/read"]);
-    assert.deepEqual(requests[2], { method: "account/login/start", params: { type: "chatgpt" } });
+    assert.deepEqual((yield* h.requests)[2]!.params, { type: "chatgpt" });
   }).pipe(Effect.scoped, provide),
 );
 
@@ -135,8 +128,7 @@ it.live.each([
       const waiting = yield* h.phase("waiting");
       assert.deepEqual(waiting.interaction, interaction);
       const pid = yield* h.pid;
-      assert.isNotNull(started.flowId);
-      yield* h.controller.cancel("owner", started.flowId);
+      yield* h.controller.cancel("owner", started.flowId!);
       const cancel = (yield* h.requests).find(
         (request) => request.method === "account/login/cancel",
       );
@@ -168,11 +160,9 @@ it.live("signs in with an API key without exposing it on failure", () =>
         id: "apiKey",
         fields: [{ name: "apiKey", label: "OpenAI API key", secret: true }],
       });
-      assert.isNotNull(started.flowId);
-      assert.isDefined(h.controller.respond);
-      yield* h.controller.respond("owner", {
+      yield* h.controller.respond!("owner", {
         instanceId,
-        flowId: started.flowId,
+        flowId: started.flowId!,
         interactionId: "apiKey",
         response: { type: "credentials", values: { apiKey: ` ${apiKey} ` } },
       });

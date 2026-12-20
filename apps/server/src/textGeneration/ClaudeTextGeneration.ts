@@ -4,13 +4,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@cocode/contracts";
 import { imageMimeTypeFromBytes } from "@cocode/shared/image";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
-import { resolveClaudeThinkingPreference } from "../claudeModelOptions.ts";
 import { deepMerge } from "@cocode/shared/Struct";
 
 import * as TextGenerationOperations from "@cocode/provider-core/server/textGenerationOperations";
@@ -19,6 +19,7 @@ import {
   toJsonSchemaObject,
 } from "@cocode/provider-core/server/textGenerationUtils";
 import {
+  getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
 } from "@cocode/shared/model";
@@ -32,14 +33,12 @@ import {
   resolveClaudeModelSlug,
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
-import type { ResolveClaudeModelRoutes } from "../provider/ClaudeCodeModelRoutes.ts";
 import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
-  resolveClaudeHomePath,
 } from "../provider/Drivers/ClaudeHome.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
-import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 
@@ -84,22 +83,6 @@ const NO_SESSION_PERSISTENCE_REJECTED = `error: unknown option '${NO_SESSION_PER
 // Only a rejection of images as such marks a model text-only, not a size or count limit.
 const IMAGES_UNSUPPORTED =
   /image[^\n]*(?:not support|unsupported)|(?:not support|unsupported)[^\n]*image/i;
-
-const ClaudeTextGenerationRouting = Schema.Struct({
-  availableModels: Schema.optional(Schema.Array(Schema.String)),
-  availableModelsMatch: Schema.optional(Schema.Literals(["prefix", "exact"])),
-  env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  modelOverrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-});
-const decodeClaudeTextGenerationRouting = Schema.decodeUnknownEffect(ClaudeTextGenerationRouting);
-const ROUTING_ENV_PREFIXES = ["ANTHROPIC_", "AWS_", "CLOUD_ML_", "GOOGLE_", "VERTEX_"];
-const ROUTING_ENV_NAMES = new Set([
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-  "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
-  "MAX_THINKING_TOKENS",
-]);
 
 const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
@@ -146,14 +129,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   modelCatalog: Effect.Effect<ClaudeModelCatalog> = Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG),
-  routeModelCatalog: ResolveClaudeModelRoutes = Effect.succeed,
+  routeModelCatalog: (
+    catalog: ClaudeModelCatalog,
+    cwd: string,
+  ) => Effect.Effect<ClaudeModelCatalog> = Effect.succeed,
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
-  const settingsDirectory = yield* resolveClaudeHomePath(claudeSettings, claudeEnvironment);
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
   );
@@ -226,15 +211,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
-    jsonSchema,
     modelSelection,
     investigate,
-    onExcessProperty,
     attachments,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
-    S["DecodingServices"]
+    S["DecodingServices"] | Scope.Scope
   > {
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
     const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
@@ -247,14 +230,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           )
         : cwd;
-    const catalog = yield* scopedModelCatalog;
+    const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
     const resolvedModelSelection = {
       ...modelSelection,
       model: resolveClaudeModelSlug(catalog, modelSelection.model),
     };
     const jsonSchemaStr = yield* encodeJsonForOperation(
       operation,
-      toJsonSchemaObject(jsonSchema ?? outputSchemaJson),
+      toJsonSchemaObject(outputSchemaJson),
       "Failed to encode structured output schema.",
     );
     const caps = getClaudeCatalogModelCapabilities(catalog, resolvedModelSelection.model);
@@ -278,82 +261,33 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const thinkingDescriptor = findDescriptor("thinking");
     const fastModeDescriptor = findDescriptor("fastMode");
     // Only a chosen value; otherwise Claude Code's own default applies, as in chat turns.
-    const thinking = resolveClaudeThinkingPreference(
-      resolvedModelSelection,
-      catalog,
-      thinkingDescriptor?.type === "boolean",
-    );
+    const thinking =
+      thinkingDescriptor?.type === "boolean"
+        ? getModelSelectionBooleanOptionValue(resolvedModelSelection, "thinking")
+        : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
-    const sanitizeRouting = (raw: Record<string, unknown> | undefined) =>
-      decodeClaudeTextGenerationRouting(raw ?? {}).pipe(
-        Effect.map(({ env, ...routing }) => {
-          const routingEnv = Object.fromEntries(
-            Object.entries(env ?? {}).filter(
-              ([key]) =>
-                ROUTING_ENV_NAMES.has(key) ||
-                (ROUTING_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
-                  !/TELEMETRY|ANALYTICS/i.test(key)),
-            ),
-          );
-          return {
-            ...routing,
-            ...(Object.keys(routingEnv).length === 0 ? {} : { env: routingEnv }),
-          };
-        }),
-      );
-    const rawLaunchArgSettings = yield* readClaudeLaunchArgSettings({
+    const launchArgSettings = yield* readClaudeLaunchArgSettings({
       settings: claudeSettings,
       // The investigated checkout holds the change under review, not the user's files.
-      cwd: investigate?.projectCwd ?? settingsDirectory,
+      cwd: investigate?.projectCwd ?? cwd,
       fileSystem,
       path,
     }).pipe(
       Effect.mapError(
-        () =>
-          new TextGenerationError({
-            operation,
-            detail: "Could not read Claude instance routing settings.",
-          }),
+        (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
       ),
     );
-    const launchRouting = yield* sanitizeRouting(rawLaunchArgSettings).pipe(
-      Effect.mapError(
-        () =>
-          new TextGenerationError({
-            operation,
-            detail: "Could not read Claude instance routing settings.",
-          }),
-      ),
-    );
-    const rawUserSettings = investigate
-      ? yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        )
-      : undefined;
-    const userRouting =
-      rawUserSettings === undefined
-        ? undefined
-        : yield* sanitizeRouting(rawUserSettings).pipe(Effect.orElseSucceed(() => ({})));
-    const mergedSettings = investigate
-      ? investigationSettings(
-          {
-            ...userRouting,
-            ...(rawUserSettings?.permissions === undefined
-              ? {}
-              : { permissions: rawUserSettings.permissions }),
-          },
-          {
-            ...launchRouting,
-            ...(rawLaunchArgSettings?.permissions === undefined
-              ? {}
-              : { permissions: rawLaunchArgSettings.permissions }),
-          },
-        )
-      : launchRouting;
     const settings = {
-      ...mergedSettings,
+      ...(investigate
+        ? investigationSettings(
+            yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            ),
+            launchArgSettings,
+          )
+        : launchArgSettings),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -364,8 +298,17 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       settings,
       "Failed to encode Claude CLI settings.",
     );
-    const hasSettingsEnv =
-      Predicate.isObject(mergedSettings.env) && Object.keys(mergedSettings.env).length > 0;
+    // The user's settings can hold credentials; a file keeps them out of the process list.
+    const settingsArgument = investigate
+      ? yield* fileSystem
+          .makeTempFileScoped({ prefix: "cocode-claude-settings-", suffix: ".json" })
+          .pipe(
+            Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
+            Effect.mapError((cause) =>
+              normalizeCliError("claude", operation, cause, "Failed to write Claude CLI settings"),
+            ),
+          )
+      : settingsJson;
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
@@ -386,30 +329,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       noSessionPersistence: boolean,
       withImages: boolean,
     ) {
-      // The user's settings can hold credentials; a file keeps them out of the process list.
-      const settingsArgument =
-        investigate || hasSettingsEnv
-          ? yield* Effect.gen(function* () {
-              const directory = yield* fileSystem.makeTempDirectoryScoped({
-                prefix: "cocode-claude-settings-",
-              });
-              const settingsPath = path.join(directory, "settings.json");
-              yield* fileSystem.writeFileString(settingsPath, settingsJson, { mode: 0o600 });
-              return settingsPath;
-            }).pipe(
-              Effect.mapError(
-                () =>
-                  new TextGenerationError({
-                    operation,
-                    detail: "Could not prepare Claude instance routing settings.",
-                  }),
-              ),
-            )
-          : settingsJson;
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
-      const launchCatalog = yield* routeModelCatalog(catalog, workingDirectory, launchRouting);
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -420,7 +342,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--json-schema",
           jsonSchemaStr,
           "--model",
-          resolveClaudeCatalogApiModelId(launchCatalog, resolvedModelSelection),
+          apiModelId,
           ...(cliEffort ? ["--effort", cliEffort] : []),
           "--settings",
           settingsArgument,
@@ -554,7 +476,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ? output
       : output.findLast((message) => message.type === "result");
 
-    const decodeOutput = Schema.decodeEffect(outputSchemaJson, { onExcessProperty });
+    const decodeOutput = Schema.decodeEffect(outputSchemaJson);
     return yield* decodeOutput(envelope?.structured_output).pipe(
       Effect.catchTags({
         SchemaError: (cause) =>
@@ -569,7 +491,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner("ClaudeTextGeneration", runClaudeJson, {
-    enforcesOutputSchema: true,
-  });
+  return TextGenerationOperations.fromRunner(
+    "ClaudeTextGeneration",
+    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+      Effect.scoped(runClaudeJson(request)),
+    { enforcesOutputSchema: true },
+  );
 });

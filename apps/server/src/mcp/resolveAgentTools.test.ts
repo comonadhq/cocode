@@ -5,6 +5,7 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@cocode/contracts";
+import { isAgentMcpServerOff } from "@cocode/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
@@ -93,24 +94,15 @@ describe("listAgentTools", () => {
 });
 
 describe("resolveAgentTools", () => {
-  it("[control:sync-mcp-switch-52997] keeps environment, project and built-in servers out of the agent's disabled list", () => {
-    const off = {
-      ...settings,
-      disabledAgentMcpServers: [
-        "figma",
-        "docs",
-        "tracker",
-        "figma",
-        "github",
-        "cocode",
-        "cocode-direct",
-        "a.b",
-      ],
-    };
+  it("[control:sync-mcp-switch-52997] turns off only the agents' own servers, never one CoCode gives them", () => {
+    const off = { ...settings, disabledAgentMcpServers: ["figma", "docs", "tracker", "figma"] };
     const tools = resolveAgentTools(off, projectId);
     expect(tools.disabledAgentMcpServers).toEqual(["figma"]);
     expect(tools.servers.map((server) => server.name)).toEqual(["docs", "tracker"]);
+    // The notice and every project agree: a name CoCode defines in a project is never "turned off".
     expect(resolveAgentTools(off, null).disabledAgentMcpServers).toEqual(["figma"]);
-    expect(tools.fingerprint).not.toBe(resolveAgentTools(settings, projectId).fingerprint);
+    expect(["figma", "docs", "tracker"].filter((name) => isAgentMcpServerOff(off, name))).toEqual([
+      "figma",
+    ]);
   });
 });

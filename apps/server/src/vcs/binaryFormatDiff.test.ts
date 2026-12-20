@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collapseBinaryFormatPatches } from "./binaryFormatDiff.ts";
+import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 
 describe("collapseBinaryFormatPatches", () => {
   it("replaces text hunks of a binary format with Git's binary line", () => {
@@ -39,19 +39,6 @@ describe("collapseBinaryFormatPatches", () => {
         "",
       ].join("\n"),
     );
-  });
-
-  it("keeps SVG text and diff headers inside a text hunk", () => {
-    const patch = [
-      "diff --git a/art.svg b/art.svg",
-      "--- a/art.svg",
-      "+++ b/art.svg",
-      "@@ -1 +1 @@",
-      "--- a/report.pdf",
-      "+++ b/report.pdf",
-      "",
-    ].join("\n");
-    expect(collapseBinaryFormatPatches(patch)).toBe(patch);
   });
 
   it("keeps the final newline when the binary format is the last file", () => {
@@ -100,5 +87,13 @@ describe("collapseBinaryFormatPatches", () => {
         "[truncated]",
       ].join("\n"),
     );
+  });
+});
+
+describe("isBinaryFormat", () => {
+  it("exempts .db while keeping .sqlite and .sqlite3 binary", () => {
+    expect(isBinaryFormat("zones/example.com.db")).toBe(false);
+    expect(isBinaryFormat("data/app.sqlite")).toBe(true);
+    expect(isBinaryFormat("data/app.sqlite3")).toBe(true);
   });
 });

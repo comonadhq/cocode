@@ -71,6 +71,7 @@ const PreviewStatusTool = Tool.make("preview_status", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+// `url` already covers websites, so open only adds the dev-server target.
 const EnvironmentPortTarget = BrowserNavigationTarget.members[1];
 
 const PreviewOpenTool = browserTool(
@@ -212,7 +213,11 @@ const PreviewRecordingStartTool = safeBrowserTool(
   Tool.make("preview_recording_start", {
     description: "Start recording the chosen tab.",
     parameters: PreviewAutomationTabTargetInput,
-    success: Schema.Struct({ ...PreviewAutomationRecordingStatus.fields, ...presentationFields }),
+    success: Schema.Struct({
+      ...PreviewAutomationRecordingStatus.fields,
+      maxSizeBytes: Schema.Int,
+      ...presentationFields,
+    }),
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Start browser recording"),

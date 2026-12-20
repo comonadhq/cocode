@@ -529,6 +529,8 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
     ["Propose", "Proposing", "Proposed", "a shared-context change"],
     "shared-context-propose",
   ),
+  ask_questions: tool(["Ask", "Asking", "Asked", "questions"], "question-respond"),
+  draft_issue_memories: tool(["Draft", "Drafting", "Drafted", "issue memories"], "list-issues"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   tool_search: tool(["Search", "Searching", "Searched", "CoCode tools"], "tool-search"),
 } satisfies Record<string, CoCodeMcpToolDefinition>;

@@ -1,8 +1,3 @@
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import * as PreviewManager from "../preview/Manager.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -10,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
   EnvironmentId,
+  EventId,
   IssueTrackerKind,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -20,7 +16,12 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@cocode/contracts";
+import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
+import * as NetService from "@cocode/shared/Net";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -33,52 +34,67 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { TestClock } from "effect/testing";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpBody,
+  HttpClient,
+  HttpClientRequest,
+  HttpRouter,
+  HttpServer,
+} from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
-import * as ProjectService from "../project/ProjectService.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as Sqlite from "../persistence/Sqlite.ts";
-
+import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitManager from "../git/GitManager.ts";
+import * as ServerHttp from "../http.ts";
 import * as IssueMemoryService from "../issue/IssueMemoryService.ts";
 import * as IssueService from "../issue/IssueService.ts";
+import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
-import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { v2PullRequestThread } from "../../testkit/PullRequestFixtures.ts";
+import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
+import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
+import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as PreviewManager from "../preview/Manager.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
+import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
-import * as ServerConfig from "../config.ts";
-import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SharedContextRuntime from "../sharedContext/runtimeLayer.ts";
+import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import * as McpClientInput from "./McpClientInput.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
-import * as McpClientInput from "./McpClientInput.ts";
-import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
-import { IssuesToolkit } from "./toolkits/issues/tools.ts";
-import * as McpInvocationContext from "./McpInvocationContext.ts";
-import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
-import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
+import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
-import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { SharedContextToolkit } from "./toolkits/sharedContext/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -91,6 +107,115 @@ import {
 } from "@cocode/contracts/sharedContext";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
+const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");
+const layerEnvironment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
+  getEnvironmentId: Effect.succeed(environmentDescriptor.environmentId),
+  getDescriptor: Effect.succeed(environmentDescriptor),
+});
+const layerSessionRegistry = McpSessionRegistry.layer.pipe(
+  Layer.provide(layerEnvironment),
+  Layer.provide(NodeCrypto.layer),
+);
+
+const layerSessionRegistryResolve = (
+  resolve: McpSessionRegistry.McpSessionRegistry["Service"]["resolve"],
+) =>
+  Layer.effect(
+    McpSessionRegistry.McpSessionRegistry,
+    Effect.map(McpSessionRegistry.McpSessionRegistry, (base) =>
+      McpSessionRegistry.McpSessionRegistry.of({ ...base, resolve }),
+    ),
+  ).pipe(Layer.provide(layerSessionRegistry));
+
+const decodePrepareUploadBody = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    result: Schema.Struct({
+      structuredContent: Schema.Struct({ uploadUrl: Schema.String }),
+    }),
+  }),
+);
+
+const makeLayerMcpSupport = (prefix: string) =>
+  Layer.mergeAll(
+    OrchestratorMcpService.layer,
+    PreviewManager.layer,
+    PreviewAutomationBroker.layer,
+    DocumentText.layer,
+  ).pipe(
+    Layer.provideMerge(
+      McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix,
+        name: prefix,
+        environmentDescriptor,
+      }),
+    ),
+  );
+
+const layerLiveThreadShell = Layer.effect(
+  ThreadManagementService.ThreadManagementService,
+  Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+    ThreadManagementService.ThreadManagementService.of({
+      ...real,
+      getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+    }),
+  ),
+);
+
+const makeLayerPullRequestsSupport = (
+  prefix: string,
+  servesProject: PullRequestService.PullRequestService["Service"]["servesProject"],
+) => {
+  const layerSupport = makeLayerMcpSupport(prefix);
+  const layerPullRequests = PullRequestService.layer.pipe(
+    Layer.provide(PullRequestProviderRegistry.layer),
+    Layer.provide(PullRequestFilesViewed.layer),
+    Layer.provide(PullRequestReadCache.layer),
+    Layer.provide(SourceControlRateLimit.layer),
+  );
+  const layerPullRequestsOverride = Layer.effect(
+    PullRequestService.PullRequestService,
+    Effect.map(PullRequestService.PullRequestService, (real) =>
+      PullRequestService.PullRequestService.of({
+        ...real,
+        servesProject,
+      }),
+    ),
+  ).pipe(Layer.provide(layerPullRequests));
+  const layerGitManager = GitManager.layer.pipe(Layer.provide(layerPullRequestsOverride));
+  return Layer.mergeAll(
+    layerPullRequestsOverride,
+    PullRequestReviewGuideService.layer.pipe(
+      Layer.provide(PullRequestReviewGuides.layer),
+      Layer.provide(layerPullRequestsOverride),
+    ),
+    layerGitManager,
+    PullRequestSyncReactor.layer.pipe(
+      Layer.provide(layerGitManager),
+      Layer.provide(layerPullRequestsOverride),
+    ),
+    WorkspaceFolders.layer,
+  ).pipe(Layer.provideMerge(layerSupport));
+};
+
+const seedThread = (
+  eventSink: EventSink.EventSinkV2["Service"],
+  threadId: ThreadId,
+  projectId: ProjectId,
+) =>
+  eventSink.write({
+    events: [
+      {
+        id: EventId.make(`seed:${threadId}`),
+        type: "thread.created",
+        threadId,
+        occurredAt: DateTime.makeUnsafe(0),
+        payload: McpToolAccessTestkit.idleThreadProjection({
+          ...McpToolAccessTestkit.liveThreadShell(threadId),
+          projectId,
+        }).thread,
+      },
+    ],
+  });
 const threadId = ThreadId.make("thread-mcp-test");
 const alternateTabId = PreviewTabId.make("tab-mcp-alternate");
 const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -132,18 +257,9 @@ const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
   Layer.provide(
-    Layer.mergeAll(
-      Layer.mock(ProjectService.ProjectService)({}),
-      Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-      Layer.mock(PullRequestService.PullRequestService)({}),
-      Layer.mock(GitManager.GitManager)({}),
-      Layer.mock(Orchestrator.OrchestratorV2)({}),
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
-      ServerSettings.layerTest(),
-      NodeServices.layer,
-      NodeCrypto.layer,
-    ),
+    makeLayerPullRequestsSupport("cocode-mcp-pull-requests-test-", () => Effect.succeed(false)),
   ),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const snapshotResult = {
@@ -250,26 +366,8 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     }),
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(
-      Layer.mergeAll(
-        McpToolAccessTestkit.liveThreadsLayer,
-        Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
-        Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(PreviewManager.PreviewManager)({}),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-        Layer.mock(CoCodeProjectFileLoader.CoCodeProjectFileLoader)({}),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-        Layer.mock(ServerSettings.ServerSettingsService)({}),
-        Layer.mock(DocumentText.DocumentText)({}),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-http-server-test-" }),
-        NodeCrypto.layer,
-      ),
-    ),
+    Layer.provide(layerLiveThreadShell),
+    Layer.provide(makeLayerMcpSupport("cocode-mcp-http-server-test-")),
     Layer.provideMerge(NodeServices.layer),
   );
 };
@@ -651,7 +749,7 @@ it.effect(
       expect(linkTool?.tool.annotations?.idempotentHint).toBe(true);
       expect(linkTool?.tool.annotations?.openWorldHint).toBe(false);
       expect(linkTool?.tool.description).toContain("Link a PR to this thread");
-      expect(linkTool?.tool.description).toContain("settles the thread on merge");
+      expect(linkTool?.tool.description).toContain("link_pull_requests");
 
       const denied = yield* server
         .callTool({ name: "list_thread_pull_requests", arguments: {} })
@@ -777,19 +875,14 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const token = "providerTokenWithoutDots";
-        const scope: McpInvocationContext.McpInvocationScope = {
-          environmentId,
-          requestNamespace: "provider-session",
-          thread: {
-            threadId: ThreadId.make("thread-provider"),
-            providerSessionId: "provider-session",
-            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-          },
-          client: undefined,
+        const registryContext = yield* Layer.build(layerSessionRegistry);
+        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+        const issued = yield* registry.issue({
+          threadId: ThreadId.make("thread-provider"),
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
           capabilities: new Set(["orchestration"]),
-          issuedAt: 1,
-        };
+        });
+        const token = issued.config.authorizationHeader.slice("Bearer ".length);
         const AskToolkit = Toolkit.make(
           Tool.make("ask", {
             description: "Asks for approval.",
@@ -817,16 +910,7 @@ it.effect(
           ),
         ).pipe(
           Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (presented) =>
-                Effect.succeed(
-                  presented === token
-                    ? (scope as McpInvocationContext.McpThreadInvocationScope)
-                    : undefined,
-                ),
-            }),
-          ),
+          Layer.provide(Layer.succeedContext(registryContext)),
         );
         yield* HttpRouter.serve(layerServer, {
           disableListenLog: true,
@@ -942,14 +1026,13 @@ it.effect(
         ).pipe(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (presented) =>
-                Effect.succeed(
-                  presented === token
-                    ? (scope as McpInvocationContext.McpThreadInvocationScope)
-                    : undefined,
-                ),
-            }),
+            layerSessionRegistryResolve((presented) =>
+              Effect.succeed(
+                presented === token
+                  ? (scope as McpInvocationContext.McpThreadInvocationScope)
+                  : undefined,
+              ),
+            ),
           ),
         );
         yield* HttpRouter.serve(layerServer, {
@@ -1117,20 +1200,15 @@ it.effect(
 it.effect("admits provider and OAuth client credentials and points only clients at OAuth", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const providerToken = "providerTokenWithoutDots";
-      const clientToken = "client-payload.client-signature";
-      const providerScope: McpInvocationContext.McpInvocationScope = {
-        environmentId,
-        requestNamespace: "provider-session",
-        thread: {
-          threadId: ThreadId.make("thread-provider"),
-          providerSessionId: "provider-session",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-        client: undefined,
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const providerIssued = yield* registry.issue({
+        threadId: ThreadId.make("thread-provider"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
         capabilities: new Set(["orchestration"]),
-        issuedAt: 1,
-      };
+      });
+      const providerToken = providerIssued.config.authorizationHeader.slice("Bearer ".length);
+      const clientToken = "client-payload.client-signature";
       const clientScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "client:session-1",
@@ -1163,16 +1241,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         ),
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) =>
-              Effect.succeed(
-                token === providerToken
-                  ? (providerScope as McpInvocationContext.McpThreadInvocationScope)
-                  : undefined,
-              ),
-          }),
-        ),
+        Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
@@ -1232,7 +1301,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       );
       expect((yield* call(clientToken)).status).toBe(200);
       expect(seen.map((scope) => scope.requestNamespace)).toEqual([
-        "provider-session",
+        providerIssued.config.providerSessionId,
         "client:session-1",
       ]);
 
@@ -1287,13 +1356,12 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(Layer.empty).pipe(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: () =>
-                Effect.sync(() => {
-                  authenticationAttempts += 1;
-                  return undefined;
-                }),
-            }),
+            layerSessionRegistryResolve(() =>
+              Effect.sync(() => {
+                authenticationAttempts += 1;
+                return undefined;
+              }),
+            ),
           ),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
@@ -1400,11 +1468,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
     ),
     McpSessionRegistry.layer,
   ).pipe(
-    Layer.provideMerge(
-      Layer.mock(ServerEnvironment.ServerEnvironment)({
-        getEnvironmentId: Effect.succeed(environmentId),
-      }),
-    ),
+    Layer.provideMerge(layerEnvironment),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provide(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -1517,11 +1581,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: () => Effect.undefined,
-          }),
-        ),
+        Layer.provide(layerSessionRegistry),
         // Signs in the way an OAuth client such as a hosted ChatGPT app does.
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator)({
@@ -1586,13 +1646,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
               "application/json",
             ),
           });
-          const body = yield* Schema.decodeUnknownEffect(
-            Schema.Struct({
-              result: Schema.Struct({
-                structuredContent: Schema.Struct({ uploadUrl: Schema.String }),
-              }),
-            }),
-          )(yield* response.json);
+          const body = yield* decodePrepareUploadBody(yield* response.json);
           return body.result.structuredContent;
         });
 
@@ -1607,8 +1661,9 @@ it.effect("gives outside clients an upload URL on the origin their request reach
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("hides tools for links and refuses another environment while the beta is off", () =>
-  Effect.scoped(
+it.effect(
+  "hides tools for links and refuses another environment while policy turns links off",
+  () =>
     Effect.gen(function* () {
       const token = "linksToken";
       const scope: McpInvocationContext.McpThreadInvocationScope = {
@@ -1638,95 +1693,113 @@ it.effect("hides tools for links and refuses another environment while the beta 
           failureMode: "return",
         }),
       );
-      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
-      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
-      const serverLayer = McpHttpServer.layerMcpTransport(
-        McpHttpServer.toolkitRegistration(
-          LinksToolkit,
-          McpToolAccess.toLayer(LinksToolkit, {
-            links: McpToolAccess.reads(() => Effect.succeed({ links: 0 })),
-            where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
-          }),
-        ),
-      ).pipe(
-        Layer.provide(Layer.succeedContext(settingsContext)),
-        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (presented) => Effect.succeed(presented === token ? scope : undefined),
-          }),
-        ),
-      );
-      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
-        Layer.build,
-      );
-      const httpClient = yield* HttpClient.HttpClient;
-      const headers = {
-        accept: "application/json, text/event-stream",
-        authorization: `Bearer ${token}`,
-      };
-      const initialize = yield* httpClient.post("/mcp", {
-        headers,
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
-          "application/json",
-        ),
-      });
-      const rpc = (method: string, params: object) =>
-        httpClient
-          .post("/mcp", {
-            headers: {
-              ...headers,
-              "mcp-session-id": initialize.headers["mcp-session-id"]!,
-              "mcp-protocol-version": "2025-06-18",
-            },
-            body: HttpBody.text(
-              JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
-              "application/json",
-            ),
-          })
-          .pipe(Effect.flatMap((response) => response.json));
-      const listed = () =>
-        rpc("tools/list", {}).pipe(
-          Effect.map((body) =>
-            (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools.map(
-              (tool) => tool.name,
-            ),
-          ),
-        );
-      const ranIn = (where: EnvironmentId) =>
-        rpc("tools/call", { name: "where", arguments: { environmentId: where } }).pipe(
-          Effect.map(
-            (body) =>
-              (
-                body as {
-                  result: {
-                    isError?: boolean;
-                    structuredContent?: unknown;
-                    content: ReadonlyArray<{ text: string }>;
-                  };
-                }
-              ).result,
-          ),
-        );
       const elsewhere = EnvironmentId.make("environment-elsewhere");
+      const probe = (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const serverLayer = McpHttpServer.layerMcpTransport(
+              McpHttpServer.toolkitRegistration(
+                LinksToolkit,
+                McpToolAccess.toLayer(LinksToolkit, {
+                  links: McpToolAccess.reads(() => Effect.succeed({ links: 0 })),
+                  where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
+                }),
+              ),
+            ).pipe(
+              Layer.provide(settingsLayer),
+              Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+              Layer.provide(
+                layerSessionRegistryResolve((presented) =>
+                  Effect.succeed(presented === token ? scope : undefined),
+                ),
+              ),
+            );
+            yield* HttpRouter.serve(serverLayer, {
+              disableListenLog: true,
+              disableLogger: true,
+            }).pipe(Layer.build);
+            const httpClient = yield* HttpClient.HttpClient;
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: `Bearer ${token}`,
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const rpc = (method: string, params: object) =>
+              httpClient
+                .post("/mcp", {
+                  headers: {
+                    ...headers,
+                    "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                    "mcp-protocol-version": "2025-06-18",
+                  },
+                  body: HttpBody.text(
+                    JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                    "application/json",
+                  ),
+                })
+                .pipe(Effect.flatMap((response) => response.json));
+            const listed = yield* rpc("tools/list", {}).pipe(
+              Effect.map((body) =>
+                (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools.map(
+                  (tool) => tool.name,
+                ),
+              ),
+            );
+            const ranIn = (where: EnvironmentId) =>
+              rpc("tools/call", { name: "where", arguments: { environmentId: where } }).pipe(
+                Effect.map(
+                  (body) =>
+                    (
+                      body as {
+                        result: {
+                          isError?: boolean;
+                          structuredContent?: unknown;
+                          content: ReadonlyArray<{ text: string }>;
+                        };
+                      }
+                    ).result,
+                ),
+              );
+            return {
+              listed,
+              elsewhere: yield* ranIn(elsewhere),
+              here: yield* ranIn(environmentId),
+            };
+          }),
+        ).pipe(Effect.provide(NodeHttpServer.layerTest));
 
-      expect(yield* listed()).toEqual(["where"]);
-      expect(yield* ranIn(elsewhere)).toMatchObject({
+      const blocked = yield* probe(
+        ServerSettings.layerTest(
+          {},
+          {
+            organization: "Example Corp",
+            lockedSettings: [],
+            limits: { linkedEnvironments: false },
+          },
+        ),
+      );
+      expect(blocked.listed).toEqual(["where"]);
+      expect(blocked.elsewhere).toMatchObject({
         isError: true,
-        content: [{ text: expect.stringContaining("Linked environments is off on this machine") }],
+        content: [
+          { text: expect.stringContaining("Linked environments is turned off on this machine") },
+        ],
       });
-      expect((yield* ranIn(environmentId)).structuredContent).toEqual({ ranIn: "here" });
+      expect(blocked.here.structuredContent).toEqual({ ranIn: "here" });
 
-      yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
-      expect(yield* listed()).toEqual(["links", "where"]);
-      // On, the call goes on to the forwarding, which this server lacks.
-      expect(yield* ranIn(elsewhere)).toMatchObject({
+      const allowed = yield* probe(ServerSettings.layerTest());
+      expect(allowed.listed).toEqual(["links", "where"]);
+      expect(allowed.elsewhere).toMatchObject({
         isError: true,
         content: [{ text: expect.stringContaining("cannot reach linked environments") }],
       });
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect(
@@ -1734,56 +1807,34 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const scopeFor = (
-          token: string,
-          subagent: boolean,
-        ): McpInvocationContext.McpThreadInvocationScope => ({
-          environmentId,
-          requestNamespace: token,
-          thread: {
-            threadId: ThreadId.make(`thread-${token}`),
-            providerSessionId: token,
-            providerInstanceId: ProviderInstanceId.make("codex"),
-            subagent,
-          },
-          client: undefined,
-          capabilities: new Set(["pull-requests"]),
-          issuedAt: 1,
-        });
-        const scopes = new Map([
-          ["parentToken", scopeFor("parentToken", false)],
-          ["childToken", scopeFor("childToken", true)],
-          ["noForgeToken", scopeFor("noForgeToken", false)],
-        ]);
+        const registryContext = yield* Layer.build(layerSessionRegistry);
+        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+        const supportContext = yield* Layer.build(
+          makeLayerPullRequestsSupport("cocode-mcp-pr-list-", (projectId) =>
+            Effect.succeed(projectId !== "project-noForgeToken"),
+          ),
+        );
+        const eventSink = Context.get(supportContext, EventSink.EventSinkV2);
+        const issueFor = (name: string, subagent: boolean) =>
+          Effect.gen(function* () {
+            const tid = ThreadId.make(`thread-${name}`);
+            yield* seedThread(eventSink, tid, ProjectId.make(`project-${name}`));
+            const issued = yield* registry.issue({
+              threadId: tid,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              capabilities: new Set(["pull-requests"]),
+              subagent,
+            });
+            return issued.config.authorizationHeader.slice("Bearer ".length);
+          });
+        const parentToken = yield* issueFor("parentToken", false);
+        const childToken = yield* issueFor("childToken", true);
+        const noForgeToken = yield* issueFor("noForgeToken", false);
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) => Effect.succeed(scopes.get(token)),
-            }),
-          ),
-          Layer.provide(
-            Layer.mergeAll(
-              McpToolAccessTestkit.liveThreadsLayer,
-              Layer.mock(ProjectService.ProjectService)({}),
-              Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-              Layer.mock(PullRequestService.PullRequestService)({
-                servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
-              }),
-              Layer.mock(GitManager.GitManager)({}),
-              Layer.mock(Orchestrator.OrchestratorV2)({}),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                getThreadShell: (threadId) =>
-                  Effect.succeed({
-                    projectId: ProjectId.make(threadId.replace("thread-", "project-")),
-                  } as never),
-              }),
-              NodeServices.layer,
-              NodeCrypto.layer,
-            ),
-          ),
+          Layer.provide(Layer.succeedContext(registryContext)),
+          Layer.provide(Layer.succeedContext(supportContext)),
         );
         yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
           Layer.build,
@@ -1819,8 +1870,8 @@ it.effect(
             return body.result.tools.map((tool) => tool.name);
           });
 
-        const parentTools = yield* listedTools("parentToken");
-        const childTools = yield* listedTools("childToken");
+        const parentTools = yield* listedTools(parentToken);
+        const childTools = yield* listedTools(childToken);
         expect(parentTools).toEqual(
           expect.arrayContaining([
             "link_pull_request",
@@ -1840,7 +1891,7 @@ it.effect(
             "ci_rerun",
           ]),
         );
-        const noForgeTools = yield* listedTools("noForgeToken");
+        const noForgeTools = yield* listedTools(noForgeToken);
         expect(noForgeTools).toEqual(
           expect.arrayContaining(["link_pull_request", "watch_pull_request"]),
         );
@@ -1852,63 +1903,54 @@ it.effect(
 );
 
 // Claude retries an MCP request after 5 seconds and gives up on the server after 30.
-it.effect("admits an MCP request while the thread's forge lookup has not answered", () =>
+it.effect("waits on a thread's unanswered forge lookup once, not once per MCP request", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const lookupStarted = yield* Deferred.make<void>();
-      const scope: McpInvocationContext.McpThreadInvocationScope = {
-        environmentId,
-        requestNamespace: "hungForgeToken",
-        thread: {
-          threadId: ThreadId.make("thread-hungForge"),
-          providerSessionId: "hungForgeToken",
-          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-          subagent: false,
-        },
-        client: undefined,
+      const firstAnswer = yield* Deferred.make<boolean>();
+      let lookups = 0;
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      // A `gh auth token` stuck on the secret service never hands back an answer in time.
+      const supportContext = yield* Layer.build(
+        makeLayerPullRequestsSupport("cocode-mcp-pr-hung-", () =>
+          Effect.suspend(() => {
+            lookups += 1;
+            return lookups === 1
+              ? Deferred.succeed(lookupStarted, undefined).pipe(
+                  Effect.andThen(Deferred.await(firstAnswer)),
+                )
+              : Effect.succeed(false);
+          }),
+        ),
+      );
+      const eventSink = Context.get(supportContext, EventSink.EventSinkV2);
+      const hungThreadId = ThreadId.make("thread-hungForge");
+      yield* seedThread(eventSink, hungThreadId, ProjectId.make("project-1"));
+      const issued = yield* registry.issue({
+        threadId: hungThreadId,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
         capabilities: new Set(["pull-requests"]),
-        issuedAt: 1,
-      };
+        subagent: false,
+      });
+      const token = issued.config.authorizationHeader.slice("Bearer ".length);
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) => Effect.succeed(token === "hungForgeToken" ? scope : undefined),
-          }),
-        ),
-        Layer.provide(
-          Layer.mergeAll(
-            McpToolAccessTestkit.liveThreadsLayer,
-            Layer.mock(ProjectService.ProjectService)({}),
-            Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-            // A `gh auth token` stuck on the secret service never hands back an answer in time.
-            Layer.mock(PullRequestService.PullRequestService)({
-              servesProject: () =>
-                Deferred.succeed(lookupStarted, undefined).pipe(Effect.andThen(Effect.never)),
-            }),
-            Layer.mock(GitManager.GitManager)({}),
-            Layer.mock(Orchestrator.OrchestratorV2)({}),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getThreadShell: () =>
-                Effect.succeed({ projectId: ProjectId.make("project-1") } as never),
-            }),
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
+        Layer.provide(Layer.succeedContext(registryContext)),
+        Layer.provide(Layer.succeedContext(supportContext)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
       );
       const httpClient = yield* HttpClient.HttpClient;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+      };
       const initialize = yield* httpClient
         .post("/mcp", {
-          headers: {
-            accept: "application/json, text/event-stream",
-            authorization: "Bearer hungForgeToken",
-          },
+          headers,
           body: HttpBody.text(
             `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
             "application/json",
@@ -1917,8 +1959,42 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
         .pipe(Effect.forkChild);
       yield* Deferred.await(lookupStarted);
       yield* TestClock.adjust("1 second");
-      const response = yield* Fiber.join(initialize);
-      expect(response.status).toBe(200);
+      const initialized = yield* Fiber.join(initialize);
+      expect(initialized.status).toBe(200);
+      const listTools = httpClient
+        .post("/mcp", {
+          headers: {
+            ...headers,
+            "mcp-session-id": initialized.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+            "application/json",
+          ),
+        })
+        .pipe(
+          Effect.flatMap((response) => response.json),
+          Effect.map((body) =>
+            (
+              body as {
+                readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+              }
+            ).result.tools.map((tool) => tool.name),
+          ),
+        );
+
+      // The handshake's next request answers at once, with forge tools listed, while the
+      // lookup is still out.
+      expect(yield* listTools).toContain("pull_request_read");
+      expect(lookups).toBe(1);
+
+      // Once the cached answer expires, a new lookup gets its own wait.
+      yield* Deferred.succeed(firstAnswer, true);
+      yield* TestClock.adjust("1 millis");
+      yield* TestClock.adjust("61 seconds");
+      expect(yield* listTools).not.toContain("pull_request_read");
+      expect(lookups).toBe(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -1969,11 +2045,7 @@ it.effect(
         ).pipe(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: () => Effect.undefined,
-            }),
-          ),
+          Layer.provide(layerSessionRegistry),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
               authenticate: (request) =>
@@ -2071,27 +2143,20 @@ it.effect(
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const scopeFor = (
-        token: string,
-        subagent = false,
-      ): McpInvocationContext.McpThreadInvocationScope => ({
-        environmentId,
-        requestNamespace: token,
-        thread: {
-          threadId: ThreadId.make(`thread-${token}`),
-          providerSessionId: token,
-          providerInstanceId: ProviderInstanceId.make("copilot"),
-          subagent,
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration", "device"]),
-        issuedAt: 1,
-      });
-      const scopes = new Map([
-        ["deferringToken", scopeFor("deferringToken")],
-        ["proxyToken", scopeFor("proxyToken")],
-        ["otherToken", scopeFor("otherToken", true)],
-      ]);
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const issueFor = (name: string, subagent = false) =>
+        registry
+          .issue({
+            threadId: ThreadId.make(`thread-${name}`),
+            providerInstanceId: ProviderInstanceId.make("copilot"),
+            capabilities: new Set(["orchestration", "device"]),
+            subagent,
+          })
+          .pipe(Effect.map((issued) => issued.config.authorizationHeader.slice("Bearer ".length)));
+      const deferringToken = yield* issueFor("deferringToken");
+      const proxyToken = yield* issueFor("proxyToken");
+      const otherToken = yield* issueFor("otherToken", true);
       const externalScope = (linked: boolean): McpInvocationContext.McpInvocationScope => ({
         environmentId,
         requestNamespace: linked ? "client:linked" : "client:outside",
@@ -2154,39 +2219,11 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const pngBytes = new Uint8Array([
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
       ]);
-      const serverLayer = McpHttpServer.layerMcpTransport(
-        Layer.mergeAll(
-          McpHttpServer.toolkitRegistration(
-            OptionalToolkit,
-            McpToolAccess.toLayer(OptionalToolkit, {
-              delegate_task: readsAsCaller,
-              preview_open: readsAsCaller,
-              schedule_task: reads,
-              oversized_budget_tool: reads,
-              small_budget_tool: reads,
-              disabled_secret: reads,
-            }),
-          ),
-          McpHttpServer.layerDeviceToolkit,
-          McpHttpServer.layerToolSearch,
-        ),
-      ).pipe(
-        Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
-        Layer.provide(
-          Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-            authenticate: (request) =>
-              Effect.succeed(
-                request.headers.authorization === "Bearer outside.token"
-                  ? externalScope(false)
-                  : request.headers.authorization === "Bearer linked.token"
-                    ? externalScope(true)
-                    : undefined,
-              ),
-          }),
-        ),
-        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-        Layer.provide(
-          Layer.mock(DeviceService.DeviceService)({
+      const layerDevice = Layer.effect(
+        DeviceService.DeviceService,
+        Effect.map(DeviceService.DeviceService, (real) =>
+          DeviceService.DeviceService.of({
+            ...real,
             locateSession: () => Effect.succeedNone,
             sessionsForThread: (tid) =>
               Effect.succeed([
@@ -2213,13 +2250,40 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               }),
           }),
         ),
-        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-proxy-test-" })),
+      ).pipe(Layer.provide(DeviceService.layer.pipe(Layer.provide(NetService.layer))));
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        Layer.mergeAll(
+          McpHttpServer.toolkitRegistration(
+            OptionalToolkit,
+            McpToolAccess.toLayer(OptionalToolkit, {
+              delegate_task: readsAsCaller,
+              preview_open: readsAsCaller,
+              schedule_task: reads,
+              oversized_budget_tool: reads,
+              small_budget_tool: reads,
+              disabled_secret: reads,
+            }),
+          ),
+          McpHttpServer.layerDeviceToolkit,
+          McpHttpServer.layerToolSearch,
+        ),
+      ).pipe(
         Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) => Effect.succeed(scopes.get(token)),
+          Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+            authenticate: (request) =>
+              Effect.succeed(
+                request.headers.authorization === "Bearer outside.token"
+                  ? externalScope(false)
+                  : request.headers.authorization === "Bearer linked.token"
+                    ? externalScope(true)
+                    : undefined,
+              ),
           }),
         ),
+        Layer.provide(layerDevice),
+        Layer.provide(layerLiveThreadShell),
+        Layer.provide(makeLayerMcpSupport("cocode-mcp-proxy-test-")),
+        Layer.provide(Layer.succeedContext(registryContext)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -2296,10 +2360,10 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           };
         });
 
-      const deferring = yield* session("deferringToken", "deferred");
-      const proxying = yield* session("proxyToken", "deferred-proxy");
-      const other = yield* session("otherToken");
-      const direct = yield* session("otherToken", undefined, true);
+      const deferring = yield* session(deferringToken, "deferred");
+      const proxying = yield* session(proxyToken, "deferred-proxy");
+      const other = yield* session(otherToken);
+      const direct = yield* session(otherToken, undefined, true);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
       expect(yield* direct.listed).toEqual(["delegate_task"]);
@@ -2400,6 +2464,13 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(
         (yield* proxying.call("tool_call", { name: "schedule_task", arguments: {} })).result
           ?.structuredContent,
+      ).toEqual({ ok: true });
+      // Antigravity models copy agy's display-only toolSummary into the proxied arguments.
+      expect(
+        (yield* proxying.call("tool_call", {
+          name: "schedule_task",
+          arguments: { toolSummary: "Schedule a task" },
+        })).result?.structuredContent,
       ).toEqual({ ok: true });
       // Core tools such as delegate_task also work through tool_call if the agent evicts them.
       expect(
@@ -2504,37 +2575,47 @@ it.effect(
         }> = [];
         const recordedRetrievals: Array<string> = [];
 
-        const mockSharedContext = Layer.mock(SharedContext.SharedContext)({
-          retrieve: (scope, _query) => {
-            if (scope.thread?.providerSessionId === "webhookToken") {
-              return Effect.succeed({ kind: "context-unavailable", reason: "exposure-off" });
-            }
-            if (scope.thread?.providerSessionId === "detachedToken") {
-              return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
-            }
-            recordedRetrievals.push(scope.requestNamespace);
-            return Effect.succeed({ kind: "not-found" });
-          },
-          propose: (scope, command) => {
-            if (scope.thread?.providerSessionId === "webhookToken") {
-              return Effect.succeed({ kind: "unavailable", reason: "exposure-off" });
-            }
-            if (scope.thread?.providerSessionId === "detachedToken") {
-              return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
-            }
-            recordedProposals.push({ caller: scope.requestNamespace, command });
-            return Effect.succeed({
-              kind: "pending-user-decision",
-              requestId: ControlRequestId.make(`req-${recordedProposals.length}`),
-            });
-          },
-        });
+        const layerSharedContextSupport = makeLayerMcpSupport("cocode-mcp-sc-test-");
+        const layerRealSharedContext = SharedContextRuntime.layer.pipe(
+          Layer.provide(TextGenerators.layer),
+          Layer.provide(layerSharedContextSupport),
+        );
+        const mockSharedContext = Layer.effect(
+          SharedContext.SharedContext,
+          Effect.map(SharedContext.SharedContext, (base) =>
+            SharedContext.SharedContext.of({
+              ...base,
+              retrieve: (scope, _query) => {
+                if (scope.thread?.providerSessionId === "webhookToken") {
+                  return Effect.succeed({ kind: "context-unavailable", reason: "exposure-off" });
+                }
+                if (scope.thread?.providerSessionId === "detachedToken") {
+                  return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
+                }
+                recordedRetrievals.push(scope.requestNamespace);
+                return Effect.succeed({ kind: "not-found" });
+              },
+              propose: (scope, command) => {
+                if (scope.thread?.providerSessionId === "webhookToken") {
+                  return Effect.succeed({ kind: "unavailable", reason: "exposure-off" });
+                }
+                if (scope.thread?.providerSessionId === "detachedToken") {
+                  return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
+                }
+                recordedProposals.push({ caller: scope.requestNamespace, command });
+                return Effect.succeed({
+                  kind: "pending-user-decision",
+                  requestId: ControlRequestId.make(`req-${recordedProposals.length}`),
+                });
+              },
+            }),
+          ),
+        ).pipe(Layer.provide(layerRealSharedContext));
 
         const serverLayer = McpHttpServer.layerMcpTransport(
           Layer.mergeAll(McpHttpServer.layerSharedContextToolkit, McpHttpServer.layerToolSearch),
         ).pipe(
           Layer.provide(mockSharedContext),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
               authenticate: (request) =>
@@ -2548,13 +2629,10 @@ it.effect(
             }),
           ),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-sc-test-" })),
           Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) => Effect.succeed(threadScopes.get(token)),
-            }),
+            layerSessionRegistryResolve((token) => Effect.succeed(threadScopes.get(token))),
           ),
+          Layer.provide(layerSharedContextSupport),
           Layer.provide(
             Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
               getEnvironmentId: Effect.succeed(environmentId),
@@ -2866,34 +2944,22 @@ it.effect(
           issuedAt: 1,
         });
 
-        const serverLayer = McpHttpServer.layerMcpTransport(
-          Layer.mergeAll(
-            McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
-            McpHttpServer.layerToolSearch,
-          ),
-        ).pipe(
+        const layerIssueDraftSupport = makeLayerMcpSupport("cocode-mcp-issue-draft-");
+        const layerRealIssues = IssueService.layer.pipe(
           Layer.provide(
-            Layer.mock(IssueMemoryService.IssueMemoryService)({
-              draft: () =>
-                Effect.sync(() => {
-                  draftCalls += 1;
-                  return {
-                    _tag: "drafts",
-                    drafts: [{ statement: "Cache TTL is 60 seconds.", certainty: "clear" }],
-                    coverage: {
-                      comments: { read: 1, older: false },
-                      events: false,
-                      linkedPullRequests: false,
-                      internalNotes: false,
-                      linkedThreads: 0,
-                      truncated: null,
-                    },
-                  } as const;
-                }),
-            }),
+            Layer.succeed(
+              IssueTrackerRegistry.IssueTrackerRegistry,
+              IssueTrackerRegistry.fromTrackers([]),
+            ),
           ),
-          Layer.provide(
-            Layer.mock(IssueService.IssueService)({
+          Layer.provide(IssueTrackerBindings.layer),
+          Layer.provide(layerIssueDraftSupport),
+        );
+        const layerIssuesOverride = Layer.effect(
+          IssueService.IssueService,
+          Effect.map(IssueService.IssueService, (base) =>
+            IssueService.IssueService.of({
+              ...base,
               projectScope: (id) =>
                 Effect.succeed({
                   projectId: id,
@@ -2903,9 +2969,12 @@ it.effect(
                 }),
             }),
           ),
-          Layer.provide(Layer.mock(ThreadIssueService.ThreadIssueService)({})),
-          Layer.provide(
-            Layer.mock(Orchestrator.OrchestratorV2)({
+        ).pipe(Layer.provide(layerRealIssues));
+        const layerOrchestratorOverride = Layer.effect(
+          Orchestrator.OrchestratorV2,
+          Effect.map(Orchestrator.OrchestratorV2, (base) =>
+            Orchestrator.OrchestratorV2.of({
+              ...base,
               getThreadShell: (id) =>
                 Effect.succeed(
                   id === threadId
@@ -2933,9 +3002,44 @@ it.effect(
                 ),
             }),
           ),
-          Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
-          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+        ).pipe(Layer.provide(layerIssueDraftSupport));
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(
+            Layer.succeed(
+              IssueMemoryService.IssueMemoryService,
+              IssueMemoryService.IssueMemoryService.of({
+                draft: () =>
+                  Effect.sync(() => {
+                    draftCalls += 1;
+                    return {
+                      _tag: "drafts",
+                      drafts: [{ statement: "Cache TTL is 60 seconds.", certainty: "clear" }],
+                      coverage: {
+                        comments: { read: 1, older: false },
+                        events: false,
+                        linkedPullRequests: false,
+                        internalNotes: false,
+                        linkedThreads: 0,
+                        truncated: null,
+                      },
+                    } as const;
+                  }),
+              }),
+            ),
+          ),
+          Layer.provide(layerIssuesOverride),
+          Layer.provide(
+            ThreadIssueService.layer.pipe(
+              Layer.provide(layerIssuesOverride),
+              Layer.provide(layerIssueDraftSupport),
+            ),
+          ),
+          Layer.provide(layerOrchestratorOverride),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
               authenticate: (request) =>
@@ -2950,13 +3054,11 @@ it.effect(
           ),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
-            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-issue-draft-" }),
+            layerSessionRegistryResolve((token) =>
+              Effect.succeed(token === "threadToken" ? threadScope : undefined),
+            ),
           ),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) => Effect.succeed(token === "threadToken" ? threadScope : undefined),
-            }),
-          ),
+          Layer.provide(layerIssueDraftSupport),
           Layer.provide(
             Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
               getEnvironmentId: Effect.succeed(environmentId),

@@ -1,5 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -17,15 +18,20 @@ import {
   cliArchiveFileName,
   cliArchivePlatformKey,
   cliArchiveTarCommand,
+  cliReleaseChannelOf,
   cliReleaseDownloadBaseUrl,
+  cliReleaseIndexPageUrl,
+  type CliArchivePlatformKey,
   parseChecksums,
 } from "@cocode/shared/cliRelease";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as HttpObservability from "@cocode/shared/httpObservability";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@cocode/shared/windowsSystem";
 import {
+  compareExactServiceVersions,
   isExactServiceVersion,
   parseServiceState,
   SERVICE_LAUNCHER_CONTEXT_ENV,
@@ -35,6 +41,9 @@ import {
 const PINNED_RUNTIME_DIR = "runtime";
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);
 const PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT = Duration.minutes(1);
+// A trickling connection never stalls, so the stall bound alone let one bad path run at
+// 9-17 KB/s for 14 minutes. Under this rate across a window, the attempt reconnects and
+// resumes by Range, on a fresh path more often than not.
 const PINNED_RUNTIME_DOWNLOAD_RATE_WINDOW_MILLIS = Duration.toMillis(Duration.seconds(60));
 const PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW = 3 * 1024 * 1024;
 const TRICKLE_DESCRIPTION = "download stayed below the minimum throughput";
@@ -123,6 +132,9 @@ interface PinnedRuntimeInstallInput {
   readonly arch: string;
   readonly httpClient: HttpClient.HttpClient;
   readonly releaseBaseUrl?: string | undefined;
+  readonly githubToken?: string | undefined;
+  /** Reuse a cached runtime only while the release source still lists it, as a policy mirror does. */
+  readonly requirePublishedRelease?: boolean;
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }
 
@@ -140,6 +152,8 @@ const isTransientDownloadFailure = (
   return status !== undefined && (status >= 500 || status === 429 || status === 408);
 };
 
+// Each trickle reconnect keeps the bytes it held, so a genuinely slow link still finishes
+// instead of spending the retry budget meant for failures.
 const isTrickle = (error: HttpClientError.HttpClientError | Cause.TimeoutError): boolean =>
   error._tag !== "TimeoutError" &&
   error.reason._tag === "DecodeError" &&
@@ -157,6 +171,79 @@ const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8A
   return bytes;
 };
 
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const GITHUB_RELEASE_INDEX_MAX_PAGES = 10;
+
+const GithubReleaseIndex = Schema.Array(
+  Schema.Struct({
+    tag_name: Schema.String,
+    assets: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          url: Schema.String,
+        }),
+      ),
+    ),
+  }),
+);
+const decodeGithubReleaseIndex = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(GithubReleaseIndex),
+);
+
+const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_github_release_assets")(
+  function* (httpClient: HttpClient.HttpClient, version: string, githubToken: string) {
+    const tag = `v${version}`;
+    for (let page = 1; page <= GITHUB_RELEASE_INDEX_MAX_PAGES; page += 1) {
+      const url = cliReleaseIndexPageUrl(page);
+      const request = HttpClientRequest.get(url).pipe(
+        HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
+        HttpClientRequest.setHeader("Authorization", `Bearer ${githubToken}`),
+      );
+      const body = yield* httpClient.execute(request).pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap((response) => response.text),
+        Effect.timeout(PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT),
+        Effect.retry({ ...DOWNLOAD_RETRY, while: isTransientDownloadFailure }),
+        Effect.mapError(
+          (cause) =>
+            new PinnedRuntimeInstallError({
+              step:
+                cause._tag === "TimeoutError"
+                  ? "listing cocode releases (timed out)"
+                  : "listing cocode releases",
+              httpStatus:
+                HttpClientError.isHttpClientError(cause) && cause.reason._tag === "StatusCodeError"
+                  ? cause.reason.response.status
+                  : undefined,
+              downloadHost: URL.parse(
+                HttpClientError.isHttpClientError(cause) ? cause.request.url : url,
+              )?.host,
+              cause,
+            }),
+        ),
+      );
+      const releases = yield* decodeGithubReleaseIndex(body).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PinnedRuntimeInstallError({
+              step: "decoding the cocode release index",
+              cause,
+            }),
+        ),
+      );
+      const release = releases.find((candidate) => candidate.tag_name === tag);
+      if (release !== undefined) {
+        return new Map((release.assets ?? []).map((asset) => [asset.name, asset.url] as const));
+      }
+      if (releases.length === 0) break;
+    }
+    return yield* new PinnedRuntimeInstallError({
+      step: `finding cocode@${version} in GitHub releases`,
+    });
+  },
+);
+
 const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(function* (
   httpClient: HttpClient.HttpClient,
   url: string,
@@ -164,22 +251,26 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
   // Only a digest-checked asset resumes; anything else restarts at byte 0 on each retry.
   resume: boolean,
   onProgress?: (progress: PinnedRuntimeProgress) => void,
+  headers?: Readonly<Record<string, string>>,
 ) {
   // Bytes from earlier attempts outlive the retry so a stalled download resumes with Range.
   let chunks: Array<Uint8Array> = [];
   let received = 0;
+  // Bound stalls and unusable trickles while holding the install lock; a transfer that keeps
+  // receiving bytes at a usable rate finishes regardless of its total duration.
   return yield* Effect.suspend(() => {
     if (!resume) {
       chunks = [];
       received = 0;
     }
-    return httpClient.execute(
-      received > 0
-        ? HttpClientRequest.get(url).pipe(
-            HttpClientRequest.setHeader("range", `bytes=${received}-`),
-          )
-        : HttpClientRequest.get(url),
-    );
+    let request = HttpClientRequest.get(url);
+    if (headers !== undefined) {
+      request = HttpClientRequest.setHeaders(request, headers);
+    }
+    if (received > 0) {
+      request = HttpClientRequest.setHeader(request, "range", `bytes=${received}-`);
+    }
+    return httpClient.execute(request);
   }).pipe(
     // A resume answered 416 has nothing after the held bytes to send; the archive
     // checksum decides whether they are the whole file.
@@ -206,6 +297,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
             }),
           });
         }
+        // Reconnecting a trickle only helps when the held bytes carry over.
         const checkThroughput = resume && (contentRange !== null || received === 0);
         if (contentRange === null) {
           chunks = [];
@@ -217,6 +309,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
         const total = Number.isFinite(length) && length > 0 ? length : undefined;
         onProgress?.({ stage: "download", received, total });
         const attemptStart = received;
+        // The window starts at the first byte, so the retry backoff is not charged to the link.
         let windowStart: number | undefined;
         let windowBytes = 0;
         let slowWindow = false;
@@ -227,17 +320,20 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
           }),
           Stream.runForEach((chunk) =>
             Effect.gen(function* () {
-              if (chunk.byteLength === 0) return;
               chunks.push(chunk);
               received += chunk.byteLength;
               onProgress?.({ stage: "download", received, total });
-              if (!checkThroughput) return;
+              // Only a lengthless response can end on a chunk that closes a slow window
+              // with nothing left to send, so its verdict waits for the next byte.
               let trickled = slowWindow;
               slowWindow = false;
               const now = yield* Clock.currentTimeMillis;
               windowStart ??= now;
               windowBytes += chunk.byteLength;
-              if (now - windowStart >= PINNED_RUNTIME_DOWNLOAD_RATE_WINDOW_MILLIS) {
+              if (
+                checkThroughput &&
+                now - windowStart >= PINNED_RUNTIME_DOWNLOAD_RATE_WINDOW_MILLIS
+              ) {
                 const slow = windowBytes < PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW;
                 windowStart = now;
                 windowBytes = 0;
@@ -295,8 +391,49 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
           cause,
         }),
     ),
+    // A mirror's query can sign the download under any name, such as a token or signature.
+    HttpObservability.redactingEveryUrlParam,
   );
 });
+
+const fetchNamedReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_named_release_asset")(
+  function* (
+    input: PinnedRuntimeInstallInput,
+    fileName: string,
+    step: string,
+    resume: boolean,
+    releaseAssets: ReadonlyMap<string, string> | undefined,
+    onProgress?: (progress: PinnedRuntimeProgress) => void,
+  ) {
+    if (releaseAssets !== undefined) {
+      const assetUrl = releaseAssets.get(fileName);
+      if (assetUrl === undefined) {
+        return yield* new PinnedRuntimeInstallError({
+          step: `finding ${fileName} in the cocode release assets`,
+        });
+      }
+      const headers: Record<string, string> = { Accept: "application/octet-stream" };
+      if (input.githubToken !== undefined && URL.parse(assetUrl)?.origin === GITHUB_API_ORIGIN) {
+        headers["Authorization"] = `Bearer ${input.githubToken}`;
+      }
+      return yield* fetchReleaseAsset(
+        input.httpClient,
+        assetUrl,
+        step,
+        resume,
+        onProgress,
+        headers,
+      );
+    }
+    return yield* fetchReleaseAsset(
+      input.httpClient,
+      `${cliReleaseDownloadBaseUrl(input.version, input.releaseBaseUrl)}/${fileName}`,
+      step,
+      resume,
+      onProgress,
+    );
+  },
+);
 
 const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(function* (
   input: PinnedRuntimeInstallInput,
@@ -307,32 +444,14 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
       step: `selecting a cocode release archive for ${input.platform}-${input.arch}`,
     });
   }
-  const httpClient = input.httpClient;
-  const baseUrl = cliReleaseDownloadBaseUrl(input.version, input.releaseBaseUrl);
-  const fileName = cliArchiveFileName(input.version, platformKey);
-
   input.onProgress?.({ stage: "download", received: 0, total: undefined });
-  const checksums = parseChecksums(
-    new TextDecoder().decode(
-      yield* fetchReleaseAsset(
-        httpClient,
-        `${baseUrl}/${CLI_RELEASE_CHECKSUMS_FILE}`,
-        "downloading the cocode release checksums",
-        false,
-      ),
-    ),
-  );
-  const expected = checksums.get(fileName);
-  if (expected === undefined) {
-    return yield* new PinnedRuntimeInstallError({
-      step: `finding ${fileName} in the cocode release checksums`,
-    });
-  }
-  const archive = yield* fetchReleaseAsset(
-    httpClient,
-    `${baseUrl}/${fileName}`,
+  const { fileName, expected, releaseAssets } = yield* publishedArchive(input, platformKey);
+  const archive = yield* fetchNamedReleaseAsset(
+    input,
+    fileName,
     "downloading the cocode release archive",
     true,
+    releaseAssets,
     input.onProgress,
   );
   input.onProgress?.({ stage: "verify" });
@@ -389,6 +508,64 @@ const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(fun
   yield* fs.remove(archivePath, { force: true }).pipe(Effect.ignore);
 });
 
+/** The release's archive for this machine and its checksum; fails when the release lists none. */
+const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(function* (
+  input: PinnedRuntimeInstallInput,
+  platformKey: CliArchivePlatformKey,
+) {
+  const fileName = cliArchiveFileName(input.version, platformKey);
+  const canUseGithubApi = input.releaseBaseUrl === undefined && input.githubToken !== undefined;
+  let releaseAssets: ReadonlyMap<string, string> | undefined;
+  const fetchChecksumsFromApi = Effect.gen(function* () {
+    releaseAssets = yield* resolveGithubReleaseAssets(
+      input.httpClient,
+      input.version,
+      input.githubToken!,
+    );
+    return yield* fetchNamedReleaseAsset(
+      input,
+      CLI_RELEASE_CHECKSUMS_FILE,
+      "downloading the cocode release checksums",
+      false,
+      releaseAssets,
+    );
+  });
+  // Preview releases stay GitHub drafts, so their public download URLs always 404.
+  const checksumsBytes =
+    canUseGithubApi && cliReleaseChannelOf(input.version) === "preview"
+      ? yield* fetchChecksumsFromApi
+      : yield* fetchNamedReleaseAsset(
+          input,
+          CLI_RELEASE_CHECKSUMS_FILE,
+          "downloading the cocode release checksums",
+          false,
+          undefined,
+        ).pipe(
+          Effect.catchIf(
+            (error) => canUseGithubApi && isUnpublishedRelease(error),
+            () => fetchChecksumsFromApi,
+          ),
+        );
+  const checksums = parseChecksums(new TextDecoder().decode(checksumsBytes));
+  const expected = checksums.get(fileName);
+  if (expected === undefined) {
+    return yield* new PinnedRuntimeInstallError({
+      step: `finding ${fileName} in the cocode release checksums`,
+    });
+  }
+  return { fileName, expected, releaseAssets };
+});
+
+const isPinnedRuntimeInstallError = Schema.is(PinnedRuntimeInstallError);
+
+/** Whether an install failed because the release source does not publish the version for this machine. */
+export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInstallError =>
+  isPinnedRuntimeInstallError(error) &&
+  (error.step.startsWith("finding ") ||
+    (error.step.startsWith("downloading the cocode release") &&
+      HttpClientError.isHttpClientError(error.cause) &&
+      error.cause.response?.status === 404));
+
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
@@ -406,8 +583,27 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   const alreadyPinned =
     entryExists && Option.isSome(sentinel) && sentinel.value.trim() === input.version;
   if (alreadyPinned) {
+    if (input.requirePublishedRelease === true) {
+      const platformKey = cliArchivePlatformKey(input.platform, input.arch);
+      if (platformKey === undefined) {
+        return yield* new PinnedRuntimeInstallError({
+          step: `selecting a cocode release archive for ${input.platform}-${input.arch}`,
+        });
+      }
+      yield* publishedArchive(input, platformKey);
+    }
     input.onProgress?.({ stage: "cached" });
     yield* input.validate(paths);
+    // A cached runtime can be older than the prune grace period. Renew it under the install
+    // lock so a queued prune cannot remove it before the launcher records the handoff.
+    const now = DateTime.toDateUtc(yield* DateTime.now);
+    yield* fs
+      .utimes(paths.sentinelPath, now, now)
+      .pipe(
+        Effect.mapError(
+          (cause) => new PinnedRuntimeInstallError({ step: "reserving the cached runtime", cause }),
+        ),
+      );
     return paths;
   }
   if (versionDirExists) {
@@ -522,6 +718,10 @@ const PINNED_RUNTIME_PRUNE_GRACE = Duration.hours(1);
  */
 const PINNED_RUNTIME_LAUNCHERS_FILE = "launchers";
 
+/**
+ * Starts on a fresh line whatever the file ends with when the append lands: another process's
+ * append may have been cut short since this one read the file. Readers skip the blank lines.
+ */
 const launcherRecords = (launchers: ReadonlyArray<string>) =>
   `\n${launchers.map((launcher) => `${launcher}\n`).join("")}`;
 
@@ -534,6 +734,10 @@ export function launcherOwnsVersionsDir(
   return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+/**
+ * A launch agent's PATH names the runtime it was installed with, and a launcher started before an
+ * update keeps passing that on. Point it at this runtime so agent shells run this `cocode`.
+ */
 export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePathAtRuntime")(
   function* (baseDir: string, version: string) {
     const path = yield* Path.Path;
@@ -586,6 +790,10 @@ export const resolveLauncherPath = Effect.gen(function* () {
   return undefined;
 });
 
+/**
+ * `cocode update` repoints the launcher it was started through, which may be on neither PATH nor the
+ * default bin dir. Unrecorded, the next prune would remove the runtime it now points at.
+ */
 export const recordPinnedRuntimeLauncher = Effect.fn("cloud.pinned_runtime.record_launcher")(
   function* (input: { readonly baseDir: string; readonly launcher: string }) {
     const fs = yield* FileSystem.FileSystem;
@@ -595,6 +803,7 @@ export const recordPinnedRuntimeLauncher = Effect.fn("cloud.pinned_runtime.recor
       PINNED_RUNTIME_DIR,
       PINNED_RUNTIME_LAUNCHERS_FILE,
     );
+    // Prune may run in another process, such as the service, whose working directory differs.
     const launcher = path.resolve(input.launcher);
     const recorded = yield* fs.readFileString(launchersFile).pipe(Effect.orElseSucceed(() => ""));
     if (recorded.split(/\r?\n/).includes(launcher)) return;
@@ -609,51 +818,9 @@ export function isVersionExecutable(
   candidate: string,
 ): boolean {
   const relative = path.relative(versionsDir, path.resolve(candidate));
-  // On another Windows drive, relative() returns the absolute path, like `D:\cocode.exe`.
+  // On another Windows drive, relative() returns the absolute path, like `D:\t3.exe`.
   return !path.isAbsolute(relative) && /^(?!\.\.)[^\\/]+[\\/]cocode(?:\.exe)?$/i.test(relative);
 }
-
-const POSIX_LAUNCHER_PREFIX = "#!/bin/sh\nexec '";
-const POSIX_LAUNCHER_SUFFIX = '\' "$@"\n';
-
-export const posixLauncherScript = (executable: string): string =>
-  POSIX_LAUNCHER_PREFIX + executable.replaceAll("'", "'\\''") + POSIX_LAUNCHER_SUFFIX;
-
-const readGeneratedPosixLauncher = Effect.fn("cloud.pinned_runtime.read_generated_posix_launcher")(
-  function* (launcher: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const info = yield* fs.stat(launcher).pipe(Effect.option);
-    if (Option.isNone(info) || info.value.type !== "File" || info.value.size > 4096n) return;
-    const contents = yield* fs.readFileString(launcher).pipe(Effect.option);
-    if (
-      Option.isNone(contents) ||
-      !contents.value.startsWith(POSIX_LAUNCHER_PREFIX) ||
-      !contents.value.endsWith(POSIX_LAUNCHER_SUFFIX)
-    )
-      return;
-    const target = contents.value
-      .slice(POSIX_LAUNCHER_PREFIX.length, -POSIX_LAUNCHER_SUFFIX.length)
-      .replaceAll("'\\''", "'");
-    return target.startsWith("/") && posixLauncherScript(target) === contents.value
-      ? target
-      : undefined;
-  },
-);
-
-export const readPosixLauncher = Effect.fn("cloud.pinned_runtime.read_posix_launcher")(function* (
-  launcher: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const link = yield* fs.readLink(launcher).pipe(Effect.option);
-  const target = Option.isSome(link)
-    ? path.resolve(path.dirname(launcher), link.value)
-    : yield* readGeneratedPosixLauncher(launcher);
-  if (target !== undefined) {
-    const executable = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
-    return { target, executable };
-  }
-});
 
 export const ownsVersionExecutable = Effect.fn("cloud.pinned_runtime.owns_version_executable")(
   function* (versionsDir: string, executable: string) {
@@ -676,74 +843,129 @@ export const ownsVersionExecutable = Effect.fn("cloud.pinned_runtime.owns_versio
   },
 );
 
-export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_launchers")(
-  function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const environment = yield* HostProcess.Environment;
-    const home = yield* HostProcess.HomeDirectory;
-    const cwd = yield* HostProcess.WorkingDirectory;
-    const resolve = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
-    const direct = yield* readPosixLauncher(input.launchedAs);
-    const executable = direct?.executable ?? (yield* resolve(input.launchedAs));
-    const launchers: string[] = [];
-    if (executable === undefined || !(yield* ownsVersionExecutable(input.versionsDir, executable)))
-      return launchers;
-    if (direct !== undefined) launchers.push(input.launchedAs);
-    const recorded = yield* fs
-      .readFileString(path.join(path.dirname(input.versionsDir), PINNED_RUNTIME_LAUNCHERS_FILE))
-      .pipe(Effect.orElseSucceed(() => ""));
-    const searchPath = environment.PATH ?? "";
-    const candidates = new Set([
-      ...(searchPath.length === 0 ? [] : searchPath.split(":")).map((directory) =>
-        path.resolve(cwd, directory || ".", "cocode"),
-      ),
-      path.resolve(
-        environment.COCODE_INSTALL_BIN_DIR || path.join(home, ".local", "bin"),
-        "cocode",
-      ),
-      ...recorded.split(/\r?\n/).filter((file) => path.isAbsolute(file)),
-    ]);
-    for (const candidate of candidates) {
-      const script = yield* resolve(candidate);
-      if (script === undefined || script === executable || launchers.includes(script)) continue;
-      const info = yield* fs.stat(script).pipe(Effect.option);
-      if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
-      const target: string | undefined = yield* readGeneratedPosixLauncher(script);
-      if (target !== undefined && (yield* resolve(target)) === executable) launchers.push(script);
-    }
-    return launchers;
-  },
-);
-
-export const findPosixLauncher = (input: Parameters<typeof findPosixLaunchers>[0]) =>
-  findPosixLaunchers(input).pipe(Effect.map((launchers) => launchers[0]));
-
-export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
-  function* (input: {
-    readonly launcher: string;
-    readonly executable: string;
-    readonly exclusive?: boolean;
-  }) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({
-      directory: path.dirname(input.launcher),
-      prefix: ".cocode-launcher-",
-    });
-    const staged = path.join(directory, "cocode");
-    yield* fs.writeFileString(staged, posixLauncherScript(input.executable), { mode: 0o755 });
-    yield* input.exclusive ? fs.link(staged, input.launcher) : fs.rename(staged, input.launcher);
-  },
-  Effect.scoped,
-);
-
 /** The executable a `cocode.cmd` shim written by the install script or `cocode update` runs. */
 export const windowsShimTarget = (contents: string) => /^"([^"]+)"/m.exec(contents)?.[1];
 
 /** Like {@link windowsShimTarget}, but only for a shim exactly as written; never a user's wrapper. */
 export const generatedWindowsShimTarget = (contents: string) =>
   /^@echo off\r?\n"([^"]+)" %\*\s*$/.exec(contents)?.[1];
+
+/**
+ * The `cocode` script the install scripts and `cocode update` write on macOS and Linux. Exec by absolute
+ * path: through a symlink, argv0 is the link, and the Cursor SDK looks for its helpers beside it.
+ */
+export const posixLauncherScript = (executable: string) =>
+  `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
+
+/** The executable a script exactly as {@link posixLauncherScript} writes it runs; never a user's wrapper. */
+export const readPosixLauncherTarget = Effect.fn("cloud.pinned_runtime.read_posix_launcher")(
+  function* (launcher: string) {
+    const fs = yield* FileSystem.FileSystem;
+    // Stat first so a runtime binary found the same way is never read whole.
+    const info = yield* fs.stat(launcher).pipe(Effect.option);
+    if (Option.isNone(info) || info.value.type !== "File" || info.value.size > 4096n) {
+      return undefined;
+    }
+    const contents = yield* fs.readFileString(launcher).pipe(Effect.option);
+    if (Option.isNone(contents)) return undefined;
+    const quoted = /^#!\/bin\/sh\nexec '((?:[^']|'\\'')*)' "\$@"\n$/.exec(contents.value)?.[1];
+    return quoted?.replaceAll("'\\''", "'");
+  },
+);
+
+/**
+ * The `cocode` launchers that may have started this executable on macOS or Linux: the legacy symlink
+ * into this home's runtime/versions it was run through, if any, then, since a script execs the
+ * executable and argv0 names it, every unedited {@link posixLauncherScript} that runs it, PATH first.
+ */
+export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_launchers")(
+  function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const environment = yield* HostProcess.Environment;
+    const launchers: Array<string> = [];
+    const realPath = (file: string) =>
+      fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
+    const realVersionsDir = yield* realPath(input.versionsDir);
+    const linkTarget = yield* fs.readLink(input.launchedAs).pipe(Effect.option);
+    if (Option.isSome(linkTarget)) {
+      const resolved = path.resolve(path.dirname(input.launchedAs), linkTarget.value);
+      // The link and the CoCode home may name the same directory through different symlinks.
+      const realDir = yield* realPath(path.dirname(resolved));
+      const intoVersionsDir =
+        isVersionExecutable(path, input.versionsDir, resolved) ||
+        (realDir !== undefined &&
+          realVersionsDir !== undefined &&
+          isVersionExecutable(path, realVersionsDir, path.join(realDir, path.basename(resolved))));
+      if (!intoVersionsDir) return launchers;
+      launchers.push(input.launchedAs);
+    }
+    const executable = yield* realPath(input.launchedAs);
+    if (
+      executable === undefined ||
+      realVersionsDir === undefined ||
+      !isVersionExecutable(path, realVersionsDir, executable)
+    ) {
+      return launchers;
+    }
+    const recorded = yield* fs
+      .readFileString(path.join(path.dirname(input.versionsDir), "launchers"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const cwd = yield* HostProcess.WorkingDirectory;
+    const searchPath = environment["PATH"] ?? "";
+    const candidates = [
+      // PATH first, resolved like the shell does: it decides which cocode the user runs. An empty
+      // entry of a nonempty PATH is the working directory; an empty PATH searches nothing.
+      ...(searchPath.length === 0 ? [] : searchPath.split(":")).map((directory) =>
+        path.resolve(cwd, directory || ".", "cocode"),
+      ),
+      path.join(
+        environment["COCODE_INSTALL_BIN_DIR"] ||
+          path.join(yield* HostProcess.HomeDirectory, ".local", "bin"),
+        "cocode",
+      ),
+      ...recorded.split(/\r?\n/),
+    ].filter((candidate) => path.isAbsolute(candidate));
+    for (const candidate of candidates) {
+      // The script itself, so an alias that links to it keeps working.
+      const script = yield* realPath(candidate);
+      if (script === undefined || launchers.includes(script)) continue;
+      // Like the shell, pass over a script nobody can execute.
+      const info = yield* fs.stat(script).pipe(Effect.option);
+      if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
+      const target = yield* readPosixLauncherTarget(script);
+      if (target !== undefined && (yield* realPath(target)) === executable) launchers.push(script);
+    }
+    return launchers;
+  },
+);
+
+/** The first of {@link findPosixLaunchers}: the launcher a user most likely ran. */
+export const findPosixLauncher = (input: {
+  readonly launchedAs: string;
+  readonly versionsDir: string;
+}) => findPosixLaunchers(input).pipe(Effect.map((launchers) => launchers[0]));
+
+/** Writes {@link posixLauncherScript} at `launcher` in one rename, replacing a legacy symlink rather than writing through it. */
+export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
+  function* (input: {
+    readonly launcher: string;
+    readonly executable: string;
+    /** Fail instead of replacing a file that is there, even one created after the caller looked. */
+    readonly exclusive: boolean;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const staging = yield* fs.makeTempFileScoped({
+      directory: path.dirname(input.launcher),
+      prefix: ".cocode-",
+    });
+    yield* fs.writeFileString(staging, posixLauncherScript(input.executable));
+    yield* fs.chmod(staging, 0o755);
+    yield* input.exclusive ? fs.link(staging, input.launcher) : fs.rename(staging, input.launcher);
+  },
+  Effect.scoped,
+);
 
 /** Where the `cocode` launchers written by the install scripts and `cocode update` point. */
 const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targets")(function* (
@@ -775,20 +997,34 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
   const unrecorded: Array<string> = [];
   const targets: Array<string> = [];
   for (const launcher of [...recorded, ...found]) {
-    const target =
+    const resolved =
       platform === "win32"
         ? yield* fs.readFileString(launcher).pipe(
             Effect.map(windowsShimTarget),
+            // The shim may name the CoCode home through a junction; process lists name the real path.
+            Effect.flatMap((shimTarget) =>
+              shimTarget === undefined
+                ? Effect.undefined
+                : fs.realPath(shimTarget).pipe(Effect.orElseSucceed(() => shimTarget)),
+            ),
             Effect.orElseSucceed(() => undefined),
           )
-        : ((yield* readPosixLauncher(launcher))?.executable ??
-          (yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined))));
-    if (target === undefined) continue;
+        : // Fully resolved, through chained links and a symlinked CoCode home alike.
+          yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined));
+    if (resolved === undefined) continue;
+    const scriptTarget =
+      platform === "win32" ? undefined : yield* readPosixLauncherTarget(resolved);
+    const target =
+      scriptTarget === undefined
+        ? resolved
+        : yield* fs.realPath(scriptTarget).pipe(Effect.orElseSucceed(() => scriptTarget));
+    // A runtime's own entry, on the macOS service PATH or recorded by an earlier prune, is no launcher.
+    // It is named as `versions/<version>/cocode`, and neither it nor its directory is a link.
     const entryDir = path.dirname(path.resolve(launcher));
-    const parentPath = path.dirname(entryDir);
-    const parent = yield* fs.realPath(parentPath).pipe(Effect.orElseSucceed(() => parentPath));
+    const parent = path.dirname(entryDir);
     if (
       platform !== "win32" &&
+      scriptTarget === undefined &&
       (parent === versionsDir || parent === realVersionsDir) &&
       target === path.join(realVersionsDir, path.basename(entryDir), path.basename(launcher))
     ) {
@@ -854,6 +1090,7 @@ const runningExecutables = Effect.fn("cloud.pinned_runtime.running_executables")
 const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(function* (input: {
   readonly baseDir: string;
   readonly keep: ReadonlyArray<string>;
+  readonly preserveUpdateFor?: string;
   readonly references: ReadonlyArray<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -870,6 +1107,8 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
   const settledBefore =
     (yield* Clock.currentTimeMillis) - Duration.toMillis(PINNED_RUNTIME_PRUNE_GRACE);
   const completed: Array<string> = [];
+  // A staged update has no launcher record until the user requests installation.
+  let newest = input.preserveUpdateFor;
   for (const version of entries) {
     if (version.startsWith(PINNED_RUNTIME_STAGING_PREFIX)) {
       // A crashed or interrupted install leaves its staging directory behind.
@@ -894,15 +1133,22 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
       !isLink &&
       Option.isSome(sentinel) &&
       sentinel.value.trim() === version &&
-      completedAt !== undefined &&
-      completedAt < settledBefore
+      completedAt !== undefined
     ) {
-      completed.push(version);
+      if (completedAt < settledBefore) completed.push(version);
+      if (
+        newest !== undefined &&
+        cliReleaseChannelOf(version) === cliReleaseChannelOf(newest) &&
+        compareExactServiceVersions(version, newest) > 0
+      ) {
+        newest = version;
+      }
     }
   }
   if (completed.length === 0) return pruned;
 
   const keep = new Set(input.keep);
+  if (newest !== undefined) keep.add(newest);
   const stateText = yield* fs
     .readFileString(path.join(input.baseDir, PINNED_RUNTIME_DIR, SERVICE_STATE_FILE))
     .pipe(
@@ -972,6 +1218,7 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
 export const prunePinnedRuntimes = Effect.fn("cloud.pinned_runtime.prune")(function* (input: {
   readonly baseDir: string;
   readonly keep: ReadonlyArray<string>;
+  readonly preserveUpdateFor?: string;
   readonly references?: ReadonlyArray<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;

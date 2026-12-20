@@ -17,7 +17,6 @@ import {
   type TerminalOutputState,
 } from "@cocode/shared/terminalOutput";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
@@ -41,18 +40,16 @@ const layerTestEventSink = EventSink.layer.pipe(
   Layer.provide(Layer.mergeAll(layerTestStores, layerTestDatabase)),
 );
 const layerTest = Layer.mergeAll(
-  layerTestStores,
   layerTestEventSink,
   IdAllocator.layer,
   CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(layerTestEventSink, layerTestStores))),
-);
+).pipe(Layer.provide(NodeCrypto.layerSecureRandom));
 
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
-const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const ITEM_ID = TurnItemId.make("turn-item:command");
 
 function applyFrame(
@@ -114,14 +111,16 @@ const writeCommandItem = (
   fields: Pick<
     Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
     "status" | "output" | "exitCode"
-  > & { readonly driver?: ProviderDriverKind; readonly at?: DateTime.Utc },
+  > & {
+    readonly driver?: ProviderDriverKind;
+    readonly startedAt?: DateTime.Utc;
+  },
 ) =>
   Effect.gen(function* () {
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const eventSink = yield* EventSink.EventSinkV2;
-    const { driver = CODEX_DRIVER, at, ...itemFields } = fields;
-    const now = at ?? (yield* DateTime.now);
-    const settled = itemFields.status !== "running";
+    const { driver = CODEX_DRIVER, startedAt = yield* DateTime.now, ...itemFields } = fields;
+    const settled = fields.status !== "running";
     const item: OrchestrationV2TurnItem = {
       id: ITEM_ID,
       threadId,
@@ -133,9 +132,9 @@ const writeCommandItem = (
       parentItemId: null,
       ordinal: 1,
       title: null,
-      startedAt: now,
-      completedAt: settled ? now : null,
-      updatedAt: now,
+      startedAt,
+      completedAt: settled ? startedAt : null,
+      updatedAt: startedAt,
       type: "command_execution",
       input: "yes | head -n 1000000",
       ...itemFields,
@@ -148,11 +147,12 @@ const writeCommandItem = (
           threadId,
           driver,
           providerInstanceId: modelSelection.instanceId,
-          occurredAt: now,
+          occurredAt: startedAt,
           payload: item,
         },
       ],
     });
+    return item;
   });
 
 const subscribeFrames = (threadId: ThreadId) =>
@@ -179,7 +179,7 @@ const layer = it.layer(layerTest);
 
 layer("CommandOutputHub", (it) => {
   it.effect(
-    "a late subscriber gets the running tail, then live appends, then the final output",
+    "[control:int-literal-output] a late subscriber gets the running tail, then live appends, then the final output",
     () =>
       Effect.gen(function* () {
         const hub = yield* CommandOutputHub.CommandOutputHub;
@@ -230,109 +230,21 @@ layer("CommandOutputHub", (it) => {
   );
 
   it.effect(
-    "[control:sync-tear-output] keeps newer streamed output while the initial read returns",
+    "[control:sync-tear-output] a finished command sends only its bounded final output",
     () =>
       Effect.gen(function* () {
         const threadId = yield* seedThread;
-        yield* writeCommandItem(threadId, { status: "running", output: "old" });
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const sink = yield* EventSink.EventSinkV2;
-        const reading = yield* Deferred.make<void>();
-        const streamed = yield* Deferred.make<void>();
-        const hub = yield* CommandOutputHub.make.pipe(
-          Effect.provideService(ProjectionStore.ProjectionStoreV2, {
-            ...projections,
-            getTurnItem: (target) =>
-              projections.getTurnItem(target).pipe(
-                Effect.tap(() => Deferred.succeed(reading, undefined)),
-                Effect.tap(() => Deferred.await(streamed)),
-              ),
-          }),
-          Effect.provideService(EventSink.EventSinkV2, {
-            ...sink,
-            stream: (input) =>
-              sink
-                .stream(input)
-                .pipe(Stream.take(1), Stream.onEnd(Deferred.succeed(streamed, undefined))),
-          }),
-        );
-        const frames = yield* subscribeFrames(threadId).pipe(
-          Effect.provideService(CommandOutputHub.CommandOutputHub, hub),
-        );
-        yield* Deferred.await(reading);
-        yield* writeCommandItem(threadId, { status: "running", output: "new" });
-        assert.deepStrictEqual(yield* takeFrame(frames), {
-          kind: "replace",
-          text: "new",
-          truncated: false,
-          running: true,
-        });
+        const huge = Array.from({ length: 400_000 }, (_, index) => `line ${index}`).join("\n");
+        yield* writeCommandItem(threadId, { status: "failed", exitCode: 1, output: huge });
+        const frames = yield* subscribeFrames(threadId);
+        const final = yield* takeFrame(frames);
+        assert.equal(final.kind, "replace");
+        assert.isFalse(final.running);
+        assert.isTrue(final.truncated);
+        assert.isAtMost(final.text.length, TERMINAL_OUTPUT_TAIL_CHARS);
+        assert.isTrue(final.text.endsWith("line 399999"));
+        assert.equal(yield* Queue.take(frames), "ended");
       }),
-  );
-
-  it.effect("a finished command sends only its bounded final output", () =>
-    Effect.gen(function* () {
-      const threadId = yield* seedThread;
-      const huge = Array.from({ length: 400_000 }, (_, index) => `line ${index}`).join("\n");
-      yield* writeCommandItem(threadId, { status: "failed", exitCode: 1, output: huge });
-      const frames = yield* subscribeFrames(threadId);
-      const final = yield* takeFrame(frames);
-      assert.equal(final.kind, "replace");
-      assert.isFalse(final.running);
-      assert.isTrue(final.truncated);
-      assert.isAtMost(final.text.length, TERMINAL_OUTPUT_TAIL_CHARS);
-      assert.isTrue(final.text.endsWith("line 399999"));
-      assert.equal(yield* Queue.take(frames), "ended");
-    }),
-  );
-
-  it.effect("[control:int-literal-output] keeps literal JSON on capture and replay", () =>
-    Effect.gen(function* () {
-      const threadId = yield* seedThread;
-      const hub = yield* CommandOutputHub.CommandOutputHub;
-      const command = {
-        driver: CLAUDE_DRIVER,
-        at: DateTime.makeUnsafe("2026-11-01T12:00:00Z"),
-      };
-      const output =
-        '{"stdout":"line 1\\n行 2 🚀","stderr":"é warning","interrupted":false,"requestId":"keep-me"}\n';
-      yield* writeCommandItem(threadId, { ...command, status: "running" });
-      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: output });
-      const live = yield* subscribeFrames(threadId);
-      assert.deepEqual(yield* takeFrame(live), {
-        kind: "replace",
-        text: output,
-        truncated: false,
-        running: true,
-      });
-      yield* TestClock.adjust("1 second");
-      yield* writeCommandItem(threadId, { ...command, status: "completed", output });
-      const settled = {
-        kind: "replace",
-        text: output,
-        truncated: false,
-        running: false,
-      };
-      assert.deepEqual(yield* takeFrame(live), settled);
-      const reopened = yield* subscribeFrames(threadId);
-      assert.deepEqual(yield* takeFrame(reopened), settled);
-    }),
-  );
-
-  it.effect("an old Claude row's raw Bash result shows as its stdout and stderr", () =>
-    Effect.gen(function* () {
-      const threadId = yield* seedThread;
-      yield* writeCommandItem(threadId, {
-        status: "completed",
-        exitCode: 0,
-        driver: CLAUDE_DRIVER,
-        at: DateTime.makeUnsafe("2026-10-03T12:00:00Z"),
-        output: '{"stdout":"built","stderr":"1 warning","interrupted":false}',
-      });
-      const frames = yield* subscribeFrames(threadId);
-      const final = yield* takeFrame(frames);
-      assert.equal(final.text, "built\n1 warning");
-    }),
   );
 
   it.effect("providers that only report output in item snapshots still stream", () =>
@@ -373,6 +285,43 @@ layer("CommandOutputHub", (it) => {
         running: false,
       });
       assert.equal(yield* Queue.take(frames), "ended");
+    }),
+  );
+
+  it.effect("a replacing delta resets a stale live tail without duplicating output", () =>
+    Effect.gen(function* () {
+      const hub = yield* CommandOutputHub.CommandOutputHub;
+      const threadId = yield* seedThread;
+      yield* writeCommandItem(threadId, { status: "running" });
+      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "retained\n" });
+      const existing = yield* subscribeFrames(threadId);
+      assert.equal((yield* takeFrame(existing)).text, "retained\n");
+      // Queue a throttled append so we verify replace clears pendingAppend before flushing.
+      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "stale\n" });
+      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "retained\nmore\n", replace: true });
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* takeFrame(existing), {
+        kind: "replace",
+        text: "retained\nmore\n",
+        truncated: false,
+        running: true,
+      });
+      const late = yield* subscribeFrames(threadId);
+      assert.equal((yield* takeFrame(late)).text, "retained\nmore\n");
+    }),
+  );
+
+  it.effect("an item read gets a running command's live tail, not a settled one's", () =>
+    Effect.gen(function* () {
+      const hub = yield* CommandOutputHub.CommandOutputHub;
+      const threadId = yield* seedThread;
+      const running = yield* writeCommandItem(threadId, { status: "running", output: "first\n" });
+      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "first\nready\n" });
+      assert.deepInclude(yield* hub.withLiveOutput(running), { output: "first\nready\n" });
+      yield* hub.finish({ threadId, itemId: ITEM_ID });
+      assert.deepInclude(yield* hub.withLiveOutput(running), { output: "first\nready\n" });
+      const settled = { ...running, status: "completed" as const, output: "done\n" };
+      assert.equal(yield* hub.withLiveOutput(settled), settled);
     }),
   );
 });

@@ -1,4 +1,4 @@
-import type { OrchestratorFixtureInput } from "../shared.ts";
+import type { OrchestratorFixtureInput } from "../../../../../testkit/fixtures/shared.ts";
 
 export const GROK_MONITOR_TICKS = ["tick 1", "tick 2", "tick 3"] as const;
 

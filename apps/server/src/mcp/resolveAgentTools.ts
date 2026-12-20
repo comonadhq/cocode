@@ -12,8 +12,8 @@ import {
 } from "@cocode/contracts";
 import {
   applyThreadToolOverrides,
-  disabledAgentMcpServers,
   isSkillDisabled,
+  isCoCodeMcpServer,
 } from "@cocode/shared/agentTools";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 
@@ -37,25 +37,30 @@ export function resolveAgentTools(
     .filter(([, server]) => server.enabled)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  return agentTools(servers, effective.disabledSkills, disabledAgentMcpServers(settings));
+  // A server CoCode itself gives the agent has its own switch; the list only reaches the agent's own.
+  const agentServersOff = settings.disabledAgentMcpServers.filter(
+    (name) => !isCoCodeMcpServer(settings, name),
+  );
+  return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
-  disabledAgentMcpServers: ReadonlyArray<string> = [],
+  agentServersOff: ReadonlyArray<string> = [],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
-  const tools = {
-    servers,
-    disabledSkills,
-    ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
-  };
+  const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
     servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
       ? ""
-      : JSON.stringify(tools);
-  return { ...tools, fingerprint };
+      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers });
+  return {
+    servers,
+    disabledSkills,
+    ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
+    fingerprint,
+  };
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>

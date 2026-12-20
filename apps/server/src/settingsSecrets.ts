@@ -18,7 +18,6 @@ import {
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
-import { grokClient } from "@cocode/provider-grok/client";
 import { kiroClient } from "@cocode/provider-kiro/client";
 import { museClient } from "@cocode/provider-muse/client";
 import { openCodeClient } from "@cocode/provider-opencode/client";
@@ -36,15 +35,7 @@ const providerSecretFields = new Map([
   ["codex", secretSettingsFields(CodexSettings)],
   ["claudeAgent", secretSettingsFields(ClaudeSettings)],
   ["antigravity", secretSettingsFields(AntigravitySettings)],
-  ...[
-    cursorClient,
-    grokClient,
-    kiroClient,
-    museClient,
-    openCodeClient,
-    piClient,
-    acpRegistryClient,
-  ].map(
+  ...[cursorClient, kiroClient, museClient, openCodeClient, piClient, acpRegistryClient].map(
     (definition) =>
       [definition.driverKind, secretSettingsFields(definition.settingsSchema)] as const,
   ),
@@ -103,6 +94,7 @@ export function mapSettingsSecrets(
   return mapSecretFieldGroups(settings, mapFields, (instanceId, environment) =>
     environment.map((variable) => {
       const { valueRedacted: _omit, ...rest } = variable;
+      // A secret reference is not itself secret; storage sees the value cleared.
       const reference = typeof variable.value === "string" ? undefined : variable.value;
       const result = map({
         secretName: `provider-env-${encode(instanceId)}-${encode(variable.name)}`,
@@ -123,6 +115,10 @@ export function mapSettingsSecrets(
   );
 }
 
+/**
+ * Maps each value a secret field holds, literal or reference, with the secret name of its slot.
+ * Provider environment variables are left as they are.
+ */
 export function mapSettingsSecretValues(
   settings: ServerSettings,
   map: (value: SettingsSecretValue, secretName: string) => SettingsSecretValue,
@@ -261,6 +257,10 @@ function mapSecretFieldGroups(
   };
 }
 
+/**
+ * `next` with every secret reference to a secret provider that `current` has and `next` dropped
+ * unset: a credential field becomes empty, and a provider variable holding one is removed.
+ */
 export function withoutRemovedSecretProviderReferences(
   current: ServerSettings,
   next: ServerSettings,
@@ -287,19 +287,6 @@ export function withoutRemovedSecretProviderReferences(
   };
 }
 
-export function isKeptSettingsSecret(
-  next: SettingsSecretValue,
-  saved: SettingsSecretValue | undefined,
-): boolean {
-  return (
-    next === SECRET_REDACTED ||
-    (isSecretReference(next) &&
-      isSecretReference(saved) &&
-      next.provider === saved.provider &&
-      next.reference === saved.reference)
-  );
-}
-
 /** A URL in the form two spellings of one address share: `URL` normalization, no trailing slash on the path. */
 const destination = (url: unknown) => {
   if (typeof url !== "string" || !URL.canParse(url)) return url;
@@ -312,13 +299,6 @@ const destination = (url: unknown) => {
 const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([
   [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
 ]);
-
-export function isSameTextGeneratorEndpoint(
-  saved: TextGeneratorConfig,
-  next: TextGeneratorConfig,
-): boolean {
-  return saved.kind === next.kind && destination(saved.baseUrl) === destination(next.baseUrl);
-}
 
 /**
  * `next` with a kept secret cleared when the address it is sent to changed: a saved secret goes
@@ -378,17 +358,10 @@ export function withoutRedirectedSecrets(
       ]),
     ) as ServerSettings["usageLimitSources"],
     textGenerators: Object.fromEntries(
-      Object.entries(next.textGenerators).map(([id, generator]) => {
-        const saved = current.textGenerators[id as ProviderInstanceId];
-        return [
-          id,
-          saved !== undefined &&
-          !isSameTextGeneratorEndpoint(saved, generator) &&
-          isKeptSettingsSecret(generator.apiKey, saved.apiKey)
-            ? { ...generator, apiKey: "" }
-            : generator,
-        ];
-      }),
+      Object.entries(next.textGenerators).map(([id, generator]) => [
+        id,
+        rebound(generator, current.textGenerators[id as ProviderInstanceId], "apiKey", "baseUrl"),
+      ]),
     ) as ServerSettings["textGenerators"],
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),

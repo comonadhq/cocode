@@ -110,6 +110,19 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(RunFinalizationService, make);
 
+export function shouldRefreshPullRequestStatus(input: {
+  readonly refName: string | null;
+  readonly isDefaultRef: boolean;
+  readonly threadBranch: string | null;
+  readonly activeRunId: RunId | null;
+  readonly completedRunId: RunId;
+}): boolean {
+  if (input.refName === null || input.isDefaultRef) return false;
+  if (input.threadBranch !== input.refName) return false;
+  if (input.activeRunId !== null && input.activeRunId !== input.completedRunId) return false;
+  return true;
+}
+
 export const layerObserver = Layer.effect(
   RunFinalizationObserver,
   Effect.gen(function* () {
@@ -122,6 +135,8 @@ export const layerObserver = Layer.effect(
     const pullRequestLookups = yield* FiberMap.make<string>();
     const repositoryRefreshes = yield* FiberMap.make<ThreadId>();
     const identityRefreshes = yield* FiberMap.make<ProjectId>();
+    // A turn can add the first remote (`git remote add`, `gh repo create --push`), which the
+    // enrichment and resolver caches would otherwise keep reporting as missing for a minute.
     const refreshMissingRepositoryIdentity = Effect.fn(
       "RunFinalizationService.refreshMissingRepositoryIdentity",
     )(
@@ -173,12 +188,23 @@ export const layerObserver = Layer.effect(
           );
           const thread = yield* projections.getThreadShell(threadId);
           if (!thread) return;
+          // Forge discovery probes can take seconds; like the PR lookup, the next turn must not wait.
           yield* refreshMissingRepositoryIdentity(thread.projectId).pipe(
             FiberMap.run(identityRefreshes, thread.projectId),
           );
-          if (local.refName === null || local.isDefaultRef) return;
-          if (thread.branch !== local.refName) return;
-          if (thread.activeRunId !== null && thread.activeRunId !== runId) return;
+          if (
+            !shouldRefreshPullRequestStatus({
+              refName: local.refName,
+              isDefaultRef: local.isDefaultRef,
+              threadBranch: thread.branch,
+              activeRunId: thread.activeRunId,
+              completedRunId: runId,
+            })
+          ) {
+            return;
+          }
+          // The forge CLI can take minutes, so the next turn must not wait for it. A newer
+          // turn's lookup replaces a running one instead of queueing behind the cwd's lock.
           yield* vcsStatus.refreshPullRequestStatus(cwd).pipe(
             Effect.catch((error) =>
               Effect.logWarning("failed to refresh pull request status after run completion", {

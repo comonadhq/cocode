@@ -23,7 +23,6 @@ import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -40,9 +39,8 @@ import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 
 const layerGitWorkflow = (vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>) =>
-  GitWorkflow.layer.pipe(
+  GitWorkflow.layerGitOnly.pipe(
     Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(vcsProcess ?? VcsProcess.layer))),
-    Layer.provide(Layer.mock(GitManager.GitManager)({})),
   );
 
 const layerEnrichment = ProjectEnrichmentService.layer.pipe(
@@ -63,7 +61,6 @@ const layerRealGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
 
 interface HarnessOptions {
   readonly vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>;
-  readonly git?: typeof layerRealGit;
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
@@ -83,7 +80,7 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess)),
-    Layer.provideMerge(options?.git ?? layerRealGit),
+    Layer.provideMerge(layerRealGit),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
@@ -98,6 +95,7 @@ const withScratch = <A, E>(
     E,
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
+    | GitWorkflow.GitWorkflowService
     | NodeServices.NodeServices
     | Scope.Scope
   >,
@@ -225,65 +223,91 @@ it.effect("creates one Scratch project, even for concurrent first requests", () 
   ),
 );
 
-it.effect("[control:selected-latin-names] keeps Latin letters in scratch names", () =>
-  withScratch(() =>
-    Effect.gen(function* () {
-      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { projectId } = yield* scratch.ensureScratchProject;
-      const root = yield* requireRoot;
-      const text = "Convert these PNGs to WebP, please!";
-      const first = Option.getOrThrow(
-        yield* scratch.folderForThread({
-          projectId,
-          threadId: ThreadId.make("thread:a:0123456789abcdef"),
-          text,
-        }),
-      );
-      const second = Option.getOrThrow(
-        yield* scratch.folderForThread({
-          projectId,
-          threadId: ThreadId.make("thread:b:0123456789abcdef"),
-          text,
-        }),
-      );
+it.effect(
+  "[control:selected-latin-names] gives each Scratch thread its own folder, named from its message",
+  () =>
+    withScratch(() =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { projectId } = yield* scratch.ensureScratchProject;
+        const root = yield* requireRoot;
+        const text = "Convert these PNGs to WebP, please!";
+        const first = Option.getOrThrow(
+          yield* scratch.folderForThread({
+            projectId,
+            threadId: ThreadId.make("thread:a:0123456789abcdef"),
+            text,
+          }),
+        );
+        const second = Option.getOrThrow(
+          yield* scratch.folderForThread({
+            projectId,
+            threadId: ThreadId.make("thread:b:0123456789abcdef"),
+            text,
+          }),
+        );
 
-      const third = Option.getOrThrow(
-        yield* scratch.folderForThread({
-          projectId,
-          threadId: ThreadId.make("thread:b0123456789abcdef"),
-          text,
-        }),
-      );
+        const third = Option.getOrThrow(
+          yield* scratch.folderForThread({
+            projectId,
+            threadId: ThreadId.make("thread:b0123456789abcdef"),
+            text,
+          }),
+        );
 
-      assert.equal(new Set([first, second, third]).size, 3);
-      for (const folder of [first, second, third]) {
-        assert.equal(path.dirname(folder), root);
-        assert.match(path.basename(folder), /^\d{4}-\d{2}-\d{2}-convert-these-pngs-to-webp-/);
-        assert.isTrue(yield* fileSystem.exists(folder));
-      }
+        assert.equal(new Set([first, second, third]).size, 3);
+        for (const folder of [first, second, third]) {
+          assert.equal(path.dirname(folder), root);
+          assert.match(path.basename(folder), /^\d{4}-\d{2}-\d{2}-convert-these-pngs-to-webp-/);
+          assert.isTrue(yield* fileSystem.exists(folder));
+        }
 
-      const pasted = Option.getOrThrow(
-        yield* scratch.folderForThread({
-          projectId,
-          threadId: ThreadId.make("thread-pasted"),
-          text: `${"word ".repeat(10_000)}../../etc`,
-        }),
-      );
-      assert.equal(path.dirname(pasted), root);
-      assert.isAtMost(path.basename(pasted).length, 80);
+        const pasted = Option.getOrThrow(
+          yield* scratch.folderForThread({
+            projectId,
+            threadId: ThreadId.make("thread-pasted"),
+            text: `${"word ".repeat(10_000)}../../etc`,
+          }),
+        );
+        assert.equal(path.dirname(pasted), root);
+        assert.isAtMost(path.basename(pasted).length, 80);
 
-      const accented = Option.getOrThrow(
-        yield* scratch.folderForThread({
+        const accented = Option.getOrThrow(
+          yield* scratch.folderForThread({
+            projectId,
+            threadId: ThreadId.make("thread-diacritics"),
+            text: "tìm kiếm skill",
+          }),
+        );
+        assert.match(path.basename(accented), /^\d{4}-\d{2}-\d{2}-tim-kiem-skill-/);
+      }),
+    ),
+);
+
+it.effect(
+  "does not give a Scratch thread a folder inside a repository that contains the data folder",
+  () =>
+    withScratch(({ baseDir }) =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const gitWorkflow = yield* GitWorkflow.GitWorkflowService;
+        const { projectId } = yield* scratch.ensureScratchProject;
+        // Someone runs `git init` in a folder above the data folder, such as the home folder.
+        yield* git(baseDir, ["init", "--quiet"]);
+
+        const folder = yield* scratch.folderForThread({
           projectId,
-          threadId: ThreadId.make("thread-diacritics"),
-          text: "tìm kiếm skill",
-        }),
-      );
-      assert.match(path.basename(accented), /^\d{4}-\d{2}-\d{2}-tim-kiem-skill-/);
-    }),
-  ),
+          threadId: ThreadId.make("thread-after-home-git-init"),
+          text: "Summarize this",
+        });
+
+        if (Option.isSome(folder)) {
+          assert.notEqual(yield* gitWorkflow.repositoryRoot(folder.value), baseDir);
+        }
+      }),
+    ),
 );
 
 it.effect("leaves threads in other projects alone", () =>

@@ -12,15 +12,17 @@ import {
 import type * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { omitLocalVisibleTurnItems } from "@cocode/shared/orchestrationV2BoundedSnapshot";
 import { dedupeSnapshotBodies } from "@cocode/shared/orchestrationV2DedupedBodies";
 
+import { extendsPrefix } from "./assistantStreaming.ts";
+import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
 import {
   buildBoundedThreadProjection,
   type BoundedProjectionResult,
+  type DetachedPrompt,
 } from "./threadHistoryPaging.ts";
 import {
   capProjectionCheckpointFilesForWire,
@@ -45,8 +47,12 @@ export function threadReplayEncodedBytes(
 ): number {
   let total = 0;
   for (const item of items) {
-    const encoded = JSON.stringify(item);
-    total += Buffer.byteLength(encoded ?? "", "utf8");
+    if (item !== null && typeof item === "object") {
+      total += estimateSerializedBytes(item);
+    } else {
+      const encoded = JSON.stringify(item);
+      total += Buffer.byteLength(encoded ?? "", "utf8");
+    }
     if (total > limit) break;
   }
   return total;
@@ -76,6 +82,9 @@ export function boundedSnapshotResponseFields(input: {
     historyCursor: bounded.historyCursor,
     hasMoreHistory: bounded.hasMoreHistory,
     latestLocalTurnOrdinal: bounded.latestLocalTurnOrdinal,
+    ...(bounded.historyGapCursor === undefined
+      ? {}
+      : { historyGapCursor: bounded.historyGapCursor }),
     ...(compactProjection === null ? {} : { turnItemsOmitLocalVisible: true as const }),
     ...(input.compactIds ? { idTable: true as const } : {}),
   };
@@ -87,13 +96,15 @@ export function buildBoundedThreadStreamSnapshot(input: {
   readonly compactTurnItems?: boolean;
   readonly dedupeBodies?: boolean;
   readonly compactIds?: boolean;
-  readonly pruneOffWindowMessages?: boolean;
   readonly compactItemBodies?: boolean;
+  readonly pruneOffWindowMessages?: boolean;
+  readonly detachedPrompt?: DetachedPrompt | undefined;
 }): ThreadSnapshotStreamItem {
   const bounded = buildBoundedThreadProjection({
     snapshotSequence: input.snapshotSequence,
     projection: projectThreadProjectionForWire(input.projection),
     pruneOffWindowMessages: input.pruneOffWindowMessages === true,
+    detachedPrompt: input.detachedPrompt,
   });
   return {
     kind: "snapshot",
@@ -139,9 +150,85 @@ export function decideThreadResume(input: {
 
 const LIVE_TEXT_DELTA_MEMORY = 32;
 
-const sameConversationMessage = Schema.toEquivalence(OrchestrationV2ConversationMessage);
-const sameTurnItem = Schema.toEquivalence(OrchestrationV2TurnItem);
-const samePlanArtifact = Schema.toEquivalence(OrchestrationV2PlanArtifact);
+function deltaValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") {
+    return false;
+  }
+  if (DateTime.isDateTime(left) && DateTime.isDateTime(right)) {
+    return DateTime.toEpochMillis(left) === DateTime.toEpochMillis(right);
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    for (let index = 0; index < left.length; index++) {
+      if (!deltaValuesEqual(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const leftObj = left as Readonly<Record<string, unknown>>;
+  const rightObj = right as Readonly<Record<string, unknown>>;
+  let leftCount = 0;
+  for (const key in leftObj) {
+    if (!Object.hasOwn(leftObj, key)) continue;
+    leftCount++;
+    if (!Object.hasOwn(rightObj, key) || !deltaValuesEqual(leftObj[key], rightObj[key])) {
+      return false;
+    }
+  }
+  let rightCount = 0;
+  for (const key in rightObj) {
+    if (Object.hasOwn(rightObj, key)) rightCount++;
+  }
+  return leftCount === rightCount;
+}
+
+function sameRecordExcept(
+  left: object,
+  right: object,
+  ignore1: string,
+  ignore2?: string,
+  ignore3?: string,
+  ignore4?: string,
+  ignore5?: string,
+): boolean {
+  const leftObj = left as Readonly<Record<string, unknown>>;
+  const rightObj = right as Readonly<Record<string, unknown>>;
+  let leftCount = 0;
+  for (const key in leftObj) {
+    if (!Object.hasOwn(leftObj, key)) continue;
+    leftCount++;
+    if (
+      key === ignore1 ||
+      key === ignore2 ||
+      key === ignore3 ||
+      key === ignore4 ||
+      key === ignore5
+    ) {
+      continue;
+    }
+    if (!Object.hasOwn(rightObj, key) || !deltaValuesEqual(leftObj[key], rightObj[key])) {
+      return false;
+    }
+  }
+  let rightCount = 0;
+  for (const key in rightObj) {
+    if (!Object.hasOwn(rightObj, key)) continue;
+    rightCount++;
+    if (
+      key !== ignore1 &&
+      key !== ignore2 &&
+      key !== ignore3 &&
+      key !== ignore4 &&
+      key !== ignore5 &&
+      !Object.hasOwn(leftObj, key)
+    ) {
+      return false;
+    }
+  }
+  return leftCount === rightCount;
+}
 
 type StreamableTextTurnItem = Extract<
   OrchestrationV2TurnItem,
@@ -157,8 +244,7 @@ function rememberBounded<K, V>(memory: Map<K, V>, key: K, value: V): void {
   memory.delete(key);
   memory.set(key, value);
   if (memory.size > LIVE_TEXT_DELTA_MEMORY) {
-    const oldest = memory.keys().next();
-    if (!oldest.done) memory.delete(oldest.value);
+    memory.delete(memory.keys().next().value as K);
   }
 }
 
@@ -190,49 +276,29 @@ function sameTurnItemExceptStreamingFields(
   previous: StreamableTextTurnItem,
   next: StreamableTextTurnItem,
 ): boolean {
-  if (previous.type !== next.type || Object.keys(previous).length !== Object.keys(next).length) {
+  if (previous.type !== next.type) {
     return false;
   }
-  if (previous.type === "proposed_plan" && next.type === "proposed_plan") {
-    return sameTurnItem(
-      {
-        ...previous,
-        markdown: "",
-        updatedAt: previous.updatedAt,
-        streaming: next.streaming,
-        status: next.status,
-        completedAt: next.completedAt,
-      },
-      { ...next, markdown: "", updatedAt: previous.updatedAt },
+  if (previous.type === "proposed_plan") {
+    return sameRecordExcept(
+      previous,
+      next,
+      "markdown",
+      "updatedAt",
+      "streaming",
+      "status",
+      "completedAt",
     );
   }
-  if (previous.type === "assistant_message" && next.type === "assistant_message") {
-    return sameTurnItem(
-      {
-        ...previous,
-        text: "",
-        updatedAt: previous.updatedAt,
-        streaming: next.streaming,
-        status: next.status,
-        completedAt: next.completedAt,
-      },
-      { ...next, text: "", updatedAt: previous.updatedAt },
-    );
-  }
-  if (previous.type === "reasoning" && next.type === "reasoning") {
-    return sameTurnItem(
-      {
-        ...previous,
-        text: "",
-        updatedAt: previous.updatedAt,
-        streaming: next.streaming,
-        status: next.status,
-        completedAt: next.completedAt,
-      },
-      { ...next, text: "", updatedAt: previous.updatedAt },
-    );
-  }
-  return false;
+  return sameRecordExcept(
+    previous,
+    next,
+    "text",
+    "updatedAt",
+    "streaming",
+    "status",
+    "completedAt",
+  );
 }
 
 function matchMessageDelta(
@@ -247,13 +313,8 @@ function matchMessageDelta(
     !previous.streaming ||
     previous.id !== next.id ||
     previous.role !== next.role ||
-    next.text.length < previous.text.length ||
-    !next.text.startsWith(previous.text) ||
-    Object.keys(previous).length !== Object.keys(next).length ||
-    !sameConversationMessage(
-      { ...previous, text: "", updatedAt: previous.updatedAt, streaming: next.streaming },
-      { ...next, text: "", updatedAt: previous.updatedAt },
-    )
+    !extendsPrefix(next.text, previous.text) ||
+    !sameRecordExcept(previous, next, "text", "updatedAt", "streaming")
   ) {
     return null;
   }
@@ -302,8 +363,7 @@ function matchTurnItemDelta(
   const previousText = turnItemText(previous);
   const nextText = turnItemText(next);
   if (
-    nextText.length < previousText.length ||
-    !nextText.startsWith(previousText) ||
+    !extendsPrefix(nextText, previousText) ||
     !sameTurnItemExceptStreamingFields(previous, next)
   ) {
     return null;
@@ -329,10 +389,8 @@ function matchPlanDelta(
     previous === undefined ||
     !isStreamableProposedPlan(next) ||
     previous.status !== next.status ||
-    next.markdown.length < previous.markdown.length ||
-    !next.markdown.startsWith(previous.markdown) ||
-    Object.keys(previous).length !== Object.keys(next).length ||
-    !samePlanArtifact({ ...previous, markdown: "" }, { ...next, markdown: "" })
+    !extendsPrefix(next.markdown, previous.markdown) ||
+    !sameRecordExcept(previous, next, "markdown")
   ) {
     return null;
   }
@@ -391,7 +449,7 @@ function makeLiveTextDeltaBatchEncoder(): (
     for (const plan of snapshot.projection.plans) {
       if (isStreamableProposedPlan(plan)) rememberBounded(plans, plan.id, plan);
     }
-
+    // Snapshots can omit local visible turnItems and blank mirrored message text; mirror what the client restores.
     const seedTurnItem = (turnItem: OrchestrationV2TurnItem) => {
       if (
         !isStreamableTextTurnItem(turnItem) ||
@@ -422,8 +480,7 @@ function makeLiveTextDeltaBatchEncoder(): (
   return (items) => {
     const out: Array<OrchestrationV2ThreadStreamItem> = [];
     for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (item === undefined) continue;
+      const item = items[index]!;
       if (item.kind === "snapshot") {
         seedFromSnapshot(item);
         out.push(item);
@@ -603,6 +660,10 @@ function isNonEmpty<A>(items: ReadonlyArray<A>): items is Arr.NonEmptyReadonlyAr
   return items.length > 0;
 }
 
+/**
+ * Per-subscriber wire encoder: replaces append-only streaming text/reasoning/plan updates with
+ * compact `text-delta` items and fuses adjacent mirrored record+turn-item updates into one frame.
+ */
 export function withLiveTextDeltas<E, R>(
   stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
 ): Stream.Stream<OrchestrationV2ThreadStreamItem, E, R> {

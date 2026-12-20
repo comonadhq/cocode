@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -24,53 +23,42 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-const driver = ProviderDriverKind.make("codex");
-const unexpectedProviderCall = () => Effect.die(new Error("Unexpected provider call"));
 const adapter = {
   instanceId,
-  driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: (input) =>
     Effect.succeed({
       instanceId,
-      driver,
+      driver: ProviderDriverKind.make("codex"),
       providerSessionId: input.providerSessionId,
       providerSession: {
         id: input.providerSessionId,
-        driver,
+        driver: ProviderDriverKind.make("codex"),
         providerInstanceId: instanceId,
         status: "ready",
-        cwd: input.runtimePolicy.cwd ?? "/fixture",
+        cwd: input.runtimePolicy.cwd,
         model: modelSelection.model,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt: now,
         updatedAt: now,
         lastError: null,
       },
       events: Stream.never,
-      ensureThread: unexpectedProviderCall,
-      resumeThread: unexpectedProviderCall,
-      startTurn: unexpectedProviderCall,
-      steerTurn: unexpectedProviderCall,
-      interruptTurn: unexpectedProviderCall,
-      respondToRuntimeRequest: unexpectedProviderCall,
-      readThreadSnapshot: unexpectedProviderCall,
-      rollbackThread: unexpectedProviderCall,
-      forkThread: unexpectedProviderCall,
-    } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime),
-} satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+    } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
@@ -148,7 +136,7 @@ const seedRunningTurn = Effect.fn("seedRunningTurn")(function* (
       status: "ready",
       cwd: "/repo",
       model: modelSelection.model,
-      capabilities: CodexProviderCapabilitiesV2,
+      capabilities: CodexProviderCapabilities,
       createdAt: now,
       updatedAt: now,
       lastError: null,
@@ -390,6 +378,8 @@ it.effect(
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const seeded = yield* seedRunningTurn("secret-steer-dismiss", true);
 
+      // Queued messages, agent steers, and scheduled steers leave the pending card open;
+      // promoting the queued message to a user steer dismisses it immediately.
       const promotedCard = TurnItemId.make("turn-item:secret:promoted");
       yield* seeded.record("open:promoted", seeded.rootNodeId, promotedCard);
       assert.isNotNull(
@@ -432,11 +422,9 @@ it.effect(
       });
       assert.equal((yield* seeded.readCard(promotedCard))?.secretStatus, "pending");
 
-      const queuedRun = requirePresent(
-        (yield* orchestrator.getThreadProjection(seeded.threadId)).runs.find(
-          (run) => run.status === "queued",
-        ),
-      );
+      const queuedRun = (yield* orchestrator.getThreadProjection(seeded.threadId)).runs.find(
+        (run) => run.status === "queued",
+      )!;
       yield* orchestrator.dispatch({
         type: "queued-message.promote-to-steer",
         commandId: CommandId.make("promote-steer"),
@@ -447,6 +435,7 @@ it.effect(
       assert.equal((yield* seeded.readCard(promotedCard))?.secretStatus, "cancelled");
       assert.isNull((yield* orchestrator.getThreadShell(seeded.threadId))?.pendingRuntimeRequest);
 
+      // Direct active user steer dismisses the card and `awaitActiveSteerDelivery` waits until settled.
       const directCard = TurnItemId.make("turn-item:secret:direct");
       yield* seeded.record("open:direct", seeded.rootNodeId, directCard);
       yield* orchestrator.dispatch({
@@ -477,6 +466,7 @@ it.effect(
       yield* outbox.signalCancellations(cancelledIds);
       yield* Fiber.join(waiter);
 
+      // Interrupt-restart steer dismisses pending cards before the worker runs.
       const restartCard = TurnItemId.make("turn-item:secret:restart");
       yield* seeded.record("open:restart", seeded.rootNodeId, restartCard);
       yield* orchestrator.dispatch({
@@ -492,6 +482,7 @@ it.effect(
       });
       assert.equal((yield* seeded.readCard(restartCard))?.secretStatus, "cancelled");
 
+      // `run.interrupt` (Stop or interrupt-then-queue restart) also dismisses pending cards.
       const interrupted = yield* seedRunningTurn("secret-interrupt-dismiss");
       const interruptCard = TurnItemId.make("turn-item:secret:interrupt");
       yield* interrupted.record("open:interrupt", interrupted.rootNodeId, interruptCard);

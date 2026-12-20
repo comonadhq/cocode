@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - resolves the mock ACP agent script path relative to this test file.
+// oxlint-disable effecttsgo/node-builtin-import -- resolves the mock ACP agent script path relative to this test file.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
@@ -18,8 +18,14 @@ import {
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
 } from "@cocode/provider-grok/testing";
-import { execScriptSource, writeFakeCli } from "@cocode/provider-testing/fakeCli";
+import { writeFakeCli } from "@cocode/provider-testing/fakeCli";
 import { grokUsageResponseToLimits, readGrokAccount } from "@cocode/provider-grok/testing";
+
+const execScriptSource = (scriptPath: string): string =>
+  [
+    'import { pathToFileURL } from "node:url";',
+    `await import(pathToFileURL(${JSON.stringify(scriptPath)}).href);`,
+  ].join("\n");
 
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -261,7 +267,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
           "  process.exit(0);",
           "}",
           'if (process.argv[2] !== "agent") process.exit(1);',
-          ...(input.acp ? [execScriptSource({ scriptPath: mockAgentPath })] : ["process.exit(3);"]),
+          ...(input.acp ? [execScriptSource(mockAgentPath)] : ["process.exit(3);"]),
           "",
         ].join("\n"),
       });

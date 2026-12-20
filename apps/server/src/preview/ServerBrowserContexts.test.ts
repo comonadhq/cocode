@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Hands a real file on disk to a real desktop browser.
+// oxlint-disable effecttsgo/node-builtin-import -- Hands a real file on disk to a real desktop browser.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -14,17 +14,14 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 
-const launches = vi.hoisted(() => ({
+const launches = {
   launch: vi.fn<BrowserType["launch"]>(),
   persistent: vi.fn<BrowserType["launchPersistentContext"]>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
-}));
+};
 const launchChromium = chromium.launch.bind(chromium);
 const launchPersistentChromium = chromium.launchPersistentContext.bind(chromium);
-vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
-vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);
-vi.mock("node:fs/promises", () => ({ mkdir: launches.mkdir, rm: launches.rm }));
 
 const makeContext = () => {
   const events = new NodeEvents.EventEmitter();
@@ -67,7 +64,15 @@ const options = () =>
     profilesDir: "/test/profiles",
     executable: vi.fn(async () => "/test/chromium"),
     env: {},
-    chrome: { version: "157.0.8103.78", platform: "linux" },
+    chrome: { version: "157.0.8103.78", platform: "linux" as NodeJS.Platform },
+    browserType: {
+      launch: launches.launch,
+      launchPersistentContext: launches.persistent,
+    },
+    fs: {
+      mkdir: launches.mkdir,
+      rm: launches.rm,
+    },
   }) satisfies ConstructorParameters<typeof ServerBrowserContexts>[0];
 
 const withLauncher = () => {

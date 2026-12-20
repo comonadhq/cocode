@@ -380,7 +380,7 @@ export class ProviderResumeUnsupportedError extends Schema.TaggedError<
   providerThreadId: ProviderThreadId,
 }) {
   override get message(): string {
-    return "Send a new message to continue this conversation.";
+    return "This provider cannot resume without a new message. Send a message to continue.";
   }
 }
 
@@ -755,6 +755,8 @@ export interface ProviderAdapterForkThreadInput {
   readonly sourceProviderThread: OrchestrationV2ProviderThread;
   readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly providerTurnId?: ProviderTurnId;
+  /** The message that started the run `providerTurnId` belongs to. */
+  readonly message?: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "attachments">;
   readonly targetThreadId: ThreadId;
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;

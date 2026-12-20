@@ -1,11 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Shared with the standalone launcher, which has no Effect runtime.
-// @effect-diagnostics globalTimers:off -- Bounded cross-process lease acquisition in the standalone launcher.
-// @effect-diagnostics globalDate:off -- The standalone launcher has no Effect clock for its acquisition deadline.
+// oxlint-disable effecttsgo/node-builtin-import -- Shared with the standalone launcher, which has no Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Bounded cross-process lease acquisition in the standalone launcher.
+// oxlint-disable effecttsgo/global-date -- The standalone launcher has no Effect clock for its acquisition deadline.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+// Coarse boot time: a lease from an earlier boot is dead even when its PID is live again.
 const bootEpochSeconds = () => Math.round(Date.now() / 1000 - NodeOS.uptime());
 
 /** Serialize durable selection and unit writes, never manager stop/start commands. */
@@ -40,6 +41,7 @@ export async function acquireServiceSelectionLock(
     NodeFS.writeFileSync(NodePath.join(candidate, owner), "", { mode: 0o600 });
     while (true) {
       try {
+        // Publish the owner atomically; rename cannot replace another populated directory.
         NodeFS.renameSync(candidate, lock);
         return () => {
           NodeFS.unlinkSync(NodePath.join(lock, owner));
@@ -81,6 +83,7 @@ export async function acquireServiceSelectionLock(
           }
         }
         if (dead) {
+          // Remove only this dead owner's unique file, never a replacement owner's.
           try {
             NodeFS.unlinkSync(NodePath.join(lock, previous));
           } catch (error) {

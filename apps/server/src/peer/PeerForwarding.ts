@@ -24,7 +24,13 @@ import type * as Tool from "effect/ai/Tool";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { readCaller, unavailable, validateThreadWaitTimeoutMs } from "../mcp/threadAccess.ts";
+import {
+  DEFAULT_WAIT_TIMEOUT_MS,
+  MAX_WAIT_TIMEOUT_MS,
+  readCaller,
+  unavailable,
+  validateThreadWaitTimeoutMs,
+} from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -40,6 +46,10 @@ type Scope = McpInvocationContext.McpInvocationScope;
 export class PeerForwarding extends Context.Service<
   PeerForwarding,
   {
+    /**
+     * Runs `tool` in the linked environment `environmentId` with `params`. A
+     * `cocode_thread_wait` goes in pieces short enough to survive any route.
+     */
     readonly call: <T extends Tool.Any>(
       scope: Scope,
       tool: T,
@@ -58,10 +68,12 @@ export class PeerForwarding extends Context.Service<
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadInterruptInput,
     ) => Effect.Effect<OrchestratorMcpThreadInterruptResult, OrchestratorMcpFailure>;
+    /** `cocode_thread_wait` there, bounded like a local wait. */
     readonly waitForThread: (
       scope: Scope,
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadWaitInput,
+      questionCursor?: string,
     ) => Effect.Effect<OrchestratorMcpThreadWaitResult, OrchestratorMcpFailure>;
     /** The environments this one links to, as an agent sees them. */
     readonly links: (
@@ -70,11 +82,11 @@ export class PeerForwarding extends Context.Service<
   }
 >()("cocode/peer/PeerForwarding") {}
 
-/** What an agent hears when it names another machine while the beta is off here. */
+/** What an agent hears when it names another machine while a managed policy turns links off. */
 export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
-    "Linked environments is off on this machine, so no tool can act on another machine. Leave out environmentId to work here; the user can turn it on in Settings → Labs.",
+    "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
 const isRuntimeMode = Schema.is(RuntimeMode);
@@ -107,6 +119,12 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
 
+  /**
+   * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
+   * link's credential, so a caller that may not control threads here is refused here. Work a
+   * link started never uses this environment's links, since the peer would see this
+   * environment's session instead of that link, and its fence could not hold.
+   */
   const forwardingCaller = (scope: Scope) =>
     readCaller().pipe(
       Effect.tap((caller) => assertNotLinked(caller, "use this environment's links")),
@@ -125,6 +143,12 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     );
 
+  /**
+   * The linked environment refuses a mode above the link's access too, but as
+   * "broader than parent mode", which misleads when the parent here is broader.
+   * A read-only link refuses the launch there with its own capability error,
+   * and an expired one is left to say it expired.
+   */
   const assertWithinLinkAccess = Effect.fn("PeerForwarding.assertWithinLinkAccess")(function* (
     environmentId: EnvironmentId,
     requested: unknown,
@@ -149,6 +173,7 @@ const make = Effect.gen(function* () {
     success: Schema.Top,
     environmentId: EnvironmentId,
     params: unknown,
+    questionCursor?: string,
   ) {
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
@@ -166,6 +191,7 @@ const make = Effect.gen(function* () {
     if (typeof args.clientRequestId === "string") {
       args.clientRequestId = yield* scopedRequestId(scope.requestNamespace, args.clientRequestId);
     }
+    // So a message sent there names the thread that sent it, even to a client that cannot reach here.
     const sender =
       caller === undefined
         ? undefined
@@ -177,6 +203,7 @@ const make = Effect.gen(function* () {
     return yield* peers.call({
       environmentId,
       tool: toolName,
+      questionCursor,
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
@@ -208,25 +235,32 @@ const make = Effect.gen(function* () {
       input,
     );
 
-  const waitForThread: PeerForwarding["Service"]["waitForThread"] = Effect.fn(
-    "PeerForwarding.waitForThread",
-  )(function* (scope, environmentId, input) {
-    const timeoutMs = yield* validateThreadWaitTimeoutMs(input.timeoutMs);
-    return yield* forward<OrchestratorMcpThreadWaitResult>(
+  const waitForThread: PeerForwarding["Service"]["waitForThread"] = (
+    scope,
+    environmentId,
+    input,
+    questionCursor,
+  ) =>
+    forward<OrchestratorMcpThreadWaitResult>(
       scope,
       "cocode_thread_wait",
       OrchestratorMcpThreadWaitInput,
       OrchestratorMcpThreadWaitResult,
       environmentId,
-      { ...input, timeoutMs },
+      {
+        ...input,
+        timeoutMs: Math.min(
+          MAX_WAIT_TIMEOUT_MS,
+          Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
+        ),
+      },
+      questionCursor,
     );
-  });
 
-  // While the beta is off, agents start nothing over links. Tasks already running there keep
-  // following through readThread, waitForThread and interruptThread, so they still finish.
-  const requireEnabled = links.enabled.pipe(
-    Effect.flatMap((enabled) => (enabled ? Effect.void : Effect.fail(linkedEnvironmentsOff))),
-  );
+  // While a policy turns links off, agents start nothing over them. Tasks already running there
+  // keep following through readThread, waitForThread and interruptThread, so they still finish.
+  const requireEnabled =
+    links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);
 
   // Older peers page some cursorless reads forward; ask for the newest page, as a read here gets.
   const newestPage = (toolName: string, params: unknown) => {
@@ -247,10 +281,13 @@ const make = Effect.gen(function* () {
       Tool.Success<typeof tool>,
       OrchestratorMcpFailure
     > = tool.name === "cocode_thread_wait"
-      ? (waitForThread(
-          scope,
-          environmentId,
-          params as OrchestratorMcpThreadWaitInput,
+      ? (validateThreadWaitTimeoutMs((params as OrchestratorMcpThreadWaitInput).timeoutMs).pipe(
+          Effect.flatMap((timeoutMs) =>
+            waitForThread(scope, environmentId, {
+              ...(params as OrchestratorMcpThreadWaitInput),
+              timeoutMs,
+            }),
+          ),
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
       : newest === undefined
         ? forwardTool(params)

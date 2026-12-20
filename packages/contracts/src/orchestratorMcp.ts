@@ -620,6 +620,8 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   hasMore: Schema.Boolean,
   /** null when nothing is older than the page. Missing from peers that only read forward. */
   earlierPosition: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  /** How to read the rest of cut-off items; present only when an item has `textTruncated`. */
+  note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
 
@@ -852,7 +854,7 @@ export const OrchestratorMcpThreadImportResult = Schema.Struct({
 export type OrchestratorMcpThreadImportResult = typeof OrchestratorMcpThreadImportResult.Type;
 
 export const OrchestratorMcpThreadHandoffInput = Schema.Struct({
-  destinationEnvironmentId: Schema.optional(
+  environmentId: Schema.optional(
     EnvironmentId.annotate({
       description: "Suggested machine, linked or not. Omit to let the user pick.",
     }),

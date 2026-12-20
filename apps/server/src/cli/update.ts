@@ -26,6 +26,7 @@ import {
   launcherOwnsVersionsDir,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
+  PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
   findPosixLaunchers,
@@ -33,11 +34,7 @@ import {
   writePosixLauncher,
   windowsShimTarget,
 } from "../cloud/pinnedRuntime.ts";
-import {
-  compareExactServiceVersions,
-  isExactServiceVersion,
-  SERVICE_LAUNCHER_PROTOCOL,
-} from "../cloud/serviceProtocol.ts";
+import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
@@ -58,6 +55,7 @@ import { managedUpdateRefusal } from "../policy/managedUpdates.ts";
 
 export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpdateError", {
   reason: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     return this.reason;
@@ -90,7 +88,9 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
       .pipe(
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.flatMap((response) => response.text),
-        Effect.mapError(() => new CliUpdateError({ reason: "Could not list cocode releases." })),
+        Effect.mapError(
+          (cause) => new CliUpdateError({ reason: "Could not list cocode releases.", cause }),
+        ),
         Effect.timeoutOrElse({
           duration: RELEASE_INDEX_TIMEOUT,
           orElse: () =>
@@ -99,7 +99,11 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
       );
     const releases = yield* decodeReleaseIndex(body).pipe(
       Effect.mapError(
-        () => new CliUpdateError({ reason: "The cocode release index had an unexpected shape." }),
+        (cause) =>
+          new CliUpdateError({
+            reason: "The cocode release index had an unexpected shape.",
+            cause,
+          }),
       ),
     );
     const version = newestCliReleaseVersion(releases, channel);
@@ -109,6 +113,11 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
   return yield* new CliUpdateError({ reason: `No published ${channel} release was found.` });
 });
 
+/**
+ * Only a launcher that already points into this home's `runtime/versions` tree is touched; a
+ * plain copy of the executable, or a launcher for some other install, is left alone. It is
+ * recorded before it moves, so prune never meets a repointed launcher it does not know about.
+ */
 export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function* (input: {
   readonly launchedAs: string | undefined;
   readonly baseDir: string;
@@ -119,32 +128,43 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
   const platform = yield* HostProcess.Platform;
   if (input.launchedAs === undefined) return Option.none<string>();
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
-  const ownsTarget = (candidate: string) => launcherOwnsVersionsDir(path, versionsDir, candidate);
   const remember = (launcher: string) =>
     recordPinnedRuntimeLauncher({ baseDir: input.baseDir, launcher }).pipe(
       Effect.mapError(
-        () =>
-          new CliUpdateError({ reason: `Could not record the cocode launcher at ${launcher}.` }),
+        (cause) =>
+          new CliUpdateError({
+            reason: `Could not record the cocode launcher at ${launcher}.`,
+            cause,
+          }),
       ),
     );
 
   if (platform === "win32") {
+    // A shim written through the physical home still belongs to a home named through a junction.
+    const realVersionsDir = yield* fs
+      .realPath(versionsDir)
+      .pipe(Effect.orElseSucceed(() => versionsDir));
+    // So does a shim written through a junction to this home.
+    const ownsTarget = (candidate: string) =>
+      launcherOwnsVersionsDir(path, versionsDir, candidate) ||
+      launcherOwnsVersionsDir(path, realVersionsDir, candidate)
+        ? Effect.succeed(true)
+        : fs.realPath(candidate).pipe(
+            Effect.map((real) => launcherOwnsVersionsDir(path, realVersionsDir, real)),
+            Effect.orElseSucceed(() => false),
+          );
     const repointed: Array<string> = [];
     for (const shimPath of yield* findWindowsShims(input.launchedAs, versionsDir)) {
       const current = yield* fs.readFileString(shimPath).pipe(Effect.option);
       const quoted = Option.isSome(current) ? generatedWindowsShimTarget(current.value) : undefined;
-      if (
-        quoted === undefined ||
-        !ownsTarget(quoted) ||
-        path.resolve(quoted).toLowerCase() !== path.resolve(input.launchedAs).toLowerCase()
-      )
-        continue;
+      if (quoted === undefined || !(yield* ownsTarget(quoted))) continue;
       yield* remember(shimPath);
       yield* fs.writeFileString(shimPath, `@echo off\r\n"${input.targetEntryPath}" %*`).pipe(
         Effect.mapError(
-          () =>
+          (cause) =>
             new CliUpdateError({
               reason: `Could not rewrite the cocode launcher at ${shimPath}.`,
+              cause,
             }),
         ),
       );
@@ -159,10 +179,14 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
     yield* writePosixLauncher({
       launcher,
       executable: input.targetEntryPath,
+      exclusive: false,
     }).pipe(
       Effect.mapError(
-        () =>
-          new CliUpdateError({ reason: `Could not repoint the cocode launcher at ${launcher}.` }),
+        (cause) =>
+          new CliUpdateError({
+            reason: `Could not repoint the cocode launcher at ${launcher}.`,
+            cause,
+          }),
       ),
     );
   }
@@ -481,11 +505,19 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
         runtime,
         targetVersion,
         databasePath: input.databasePath,
-        launcherProtocol:
-          compareExactServiceVersions(targetVersion, currentVersion) < 0
-            ? 3
-            : SERVICE_LAUNCHER_PROTOCOL,
-      }),
+      }).pipe(
+        Effect.catchTags({
+          PinnedRuntimeInstallError: (error) =>
+            Effect.fail(
+              error.exitCode === undefined
+                ? error
+                : new PinnedRuntimePreflightBlockedError({
+                    version: targetVersion,
+                    reason: `cocode@${targetVersion} could not confirm it supports this database (its check exited with code ${error.exitCode}), so cocode did not switch to it.`,
+                  }),
+            ),
+        }),
+      ),
   }).pipe(
     Effect.ensuring(Effect.sync(progress.finish)),
     Effect.mapError((error) => {

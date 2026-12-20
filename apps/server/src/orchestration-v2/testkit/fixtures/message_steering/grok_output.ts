@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
@@ -13,7 +13,7 @@ import {
   MESSAGE_STEERING_INITIAL_PROMPT,
   MESSAGE_STEERING_STEER_PROMPT,
   projectionFor,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 
 export function assertGrokMessageSteeringOutput(
   result: OrchestratorV2ScenarioResult,

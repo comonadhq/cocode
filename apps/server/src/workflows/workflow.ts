@@ -281,7 +281,7 @@ export const step = Object.assign(
     code: Effect.Effect<A, E, InStep>,
   ): Effect.Effect<A, never, InRun> => {
     checkStepOptions(`step("${name}")`, options);
-    return Effect.orDie(stepAs(claim(name), name, options, code, (tried) => tried));
+    return Effect.orDie(stepAs(claim(name), name, options, code));
   },
   {
     /** As `step`, but a failure left after the retries comes back as `failed` with the reason. */
@@ -320,20 +320,24 @@ const stepAs = <A, I, X, E>(
   name: string,
   options: { readonly returns: Schema.Codec<A, I>; readonly retry?: StepRetry | undefined },
   code: Effect.Effect<X, E, InStep>,
-  settle: (tried: Effect.Effect<X, E | string>) => Effect.Effect<A, E | string>,
+  // What the step makes of its tries: by default their value, or their failure.
+  settle: (tried: Effect.Effect<X, E>) => Effect.Effect<A, E> = (tried) =>
+    tried as unknown as Effect.Effect<A, E>,
 ): Effect.Effect<A, StepFailed, InRun> =>
   Effect.flatMap(claimed, (run) => {
     const retry = options.retry ?? DEFAULT_RETRY;
     const resultCodec = Schema.toCodecJson(options.returns);
     const encodeResult = Schema.encodeEffect(resultCodec);
     // Made per try, so a retry numbers its signals from the start again and counts as an attempt.
+    // A step that dies is a failed try like any other, so `retry` runs it again.
     const execute = Effect.andThen(
       run.store.stepStarted(run.runId, name, "step"),
-      Effect.suspend(() => Effect.provideContext(code, run.forStep(name))).pipe(
-        Effect.catchCauseIf(
-          (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
-          (cause) => Effect.fail(text(Cause.squash(cause))),
-        ),
+      Effect.suspend(() => Effect.provideContext(code, run.forStep(name))),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasDies(cause) && !Cause.hasInterrupts(cause)
+          ? Effect.fail(Cause.squash(cause) as E)
+          : Effect.failCause(cause as Cause.Cause<E>),
       ),
     );
     return journaled(
@@ -1036,6 +1040,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "concurrency",
     "onEnd",
   ]);
+  // Checked here, as a codec that is missing fails the whole engine, not just this file.
   if (!Schema.isSchema(options.payload)) {
     throw new Error(
       `workflow("${name}") needs a \`payload\` schema, as in { payload: Schema.Struct({}) }.`,
@@ -1121,7 +1126,7 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
       });
       const currentRun = yield* store.run(runId);
       if (currentRun === undefined || currentRun.status === "cancelled") {
-        return { outcome: "stopped", value: null } satisfies typeof Outcome.Type;
+        return { outcome: "stopped" as const, value: null };
       }
       const input = (yield* Effect.orDie(decodePayload(payload.input))) as never;
       const body = definition.body(input, { id: runId });
@@ -1175,7 +1180,6 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
                   outcome: ended.outcome,
                   reason: ended.reason,
                 }),
-                (tried) => tried,
               ),
         ),
         Effect.provideService(

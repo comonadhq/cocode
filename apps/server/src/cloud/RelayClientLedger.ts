@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- record names must stay unique across server processes.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- record names must stay unique across server processes.
 import * as NodeCrypto from "node:crypto";
 
 import {

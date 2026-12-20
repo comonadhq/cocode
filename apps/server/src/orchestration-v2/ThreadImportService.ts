@@ -1,7 +1,6 @@
 import {
   CommandId,
   EventId,
-  isRuntimeModeAbove,
   threadMoveMessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
@@ -9,7 +8,6 @@ import {
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
   type ProviderInteractionMode,
-  ProviderInstanceId,
   ProjectId,
   type RunId,
   type RuntimeMode,
@@ -24,11 +22,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import * as ServerSettings from "../serverSettings.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
@@ -63,36 +59,18 @@ export class ThreadImportOtherLinkError extends Schema.TaggedError<ThreadImportO
   }
 }
 
-export class ThreadImportPolicyError extends Schema.TaggedError<ThreadImportPolicyError>()(
-  "ThreadImportPolicyError",
-  { organization: Schema.String, maximum: Schema.String },
-) {
-  override get message(): string {
-    return `${this.organization}'s policy limits imported threads to ${this.maximum}.`;
-  }
-}
-
-class ThreadImportProviderUnavailableError extends Schema.TaggedError<ThreadImportProviderUnavailableError>()(
-  "ThreadImportProviderUnavailableError",
-  { instanceId: ProviderInstanceId, cause: Schema.optional(Schema.Defect()) },
-) {
-  override get message(): string {
-    return `Provider ${this.instanceId} is unavailable on the destination.`;
-  }
-}
-
 export type ThreadImportError =
   | ThreadImportWriteError
   | ThreadImportOtherLinkError
-  | ThreadImportPolicyError
-  | ThreadImportProjectMismatchError
-  | ThreadImportProviderUnavailableError;
+  | ThreadImportProjectMismatchError;
 
 /** A checkout an import prepared for its thread. */
 export interface ImportedWorkspace {
   readonly worktreePath: string;
   readonly branch: string | null;
   readonly undo: Effect.Effect<void>;
+  /** Spends resources (such as a pending upload) only after the thread is durably written. */
+  readonly commit?: Effect.Effect<void>;
 }
 
 /**
@@ -105,37 +83,37 @@ export class ThreadImportService extends Context.Service<
   {
     readonly importThread: <E = never>(
       input: OrchestratorMcpThreadImportInput & {
+        readonly projectId: ProjectId;
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
         /** Prepares the thread's checkout, only when this import creates the thread. */
-        readonly workspace?: Effect.Effect<ImportedWorkspace, E>;
+        readonly workspace?: (threadId: ThreadId) => Effect.Effect<ImportedWorkspace, E>;
       },
     ) => Effect.Effect<OrchestratorMcpThreadImportResult, ThreadImportError | E>;
   }
 >()("cocode/orchestration-v2/ThreadImportService") {}
 
+/** The thread an import of `source` creates here, the same on every retry. */
+export const importedThreadId = (
+  crypto: Digest.Digest["Service"],
+  source: OrchestratorMcpThreadImportInput["source"],
+) =>
+  crypto
+    .digest(
+      Digest.sha256,
+      new TextEncoder().encode(`${source.environmentId}\n${source.threadId}\n${source.handoffId}`),
+    )
+    .pipe(
+      Effect.map((digest) => ThreadId.make(`thread:import:${Hex.encode(digest).slice(0, 32)}`)),
+      Effect.orDie,
+    );
+
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-  const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
-
-  /** The thread an import of `source` creates here, the same on every retry. */
-  const importedThreadId = (source: OrchestratorMcpThreadImportInput["source"]) =>
-    crypto
-      .digest(
-        Digest.sha256,
-        new TextEncoder().encode(
-          JSON.stringify([source.environmentId, source.threadId, source.handoffId]),
-        ),
-      )
-      .pipe(
-        Effect.map((digest) => ThreadId.make(`thread:import:${Hex.encode(digest).slice(0, 32)}`)),
-        Effect.orDie,
-      );
 
   const historyEvents = (
     threadId: ThreadId,
@@ -153,7 +131,7 @@ const make = Effect.gen(function* () {
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
   )(function* (input) {
-    const threadId = yield* importedThreadId(input.source);
+    const threadId = yield* importedThreadId(crypto, input.source);
     const created = yield* imports.withLock(
       threadId,
       Effect.gen(function* () {
@@ -161,34 +139,9 @@ const make = Effect.gen(function* () {
           .getThreadShell(threadId)
           .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
+        let workspace: ImportedWorkspace | undefined;
         if (existing === null) {
-          const maximum = managedPolicy?.limits?.maxRuntimeMode;
-          if (
-            managedPolicy !== undefined &&
-            maximum !== undefined &&
-            isRuntimeModeAbove(input.runtimeMode, maximum)
-          ) {
-            return yield* new ThreadImportPolicyError({
-              organization: managedPolicy.organization,
-              maximum,
-            });
-          }
-          if (input.continuationPrompt !== undefined) {
-            const instanceId = input.modelSelection.instanceId;
-            const enabled = yield* threads.isProviderInstanceEnabledForProject({
-              projectId: input.projectId,
-              instanceId,
-            });
-            if (!enabled) return yield* new ThreadImportProviderUnavailableError({ instanceId });
-            yield* adapters
-              .get(instanceId)
-              .pipe(
-                Effect.mapError(
-                  (cause) => new ThreadImportProviderUnavailableError({ instanceId, cause }),
-                ),
-              );
-          }
-          const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
+          workspace = input.workspace === undefined ? undefined : yield* input.workspace(threadId);
           const now = yield* DateTime.now;
           const thread: OrchestrationV2AppThread = {
             createdBy: "agent",
@@ -229,12 +182,7 @@ const make = Effect.gen(function* () {
             deletedAt: null,
           };
           landed = yield* sink
-            .commitCommand({
-              threadId,
-              commandId: CommandId.make(`command:thread-import:${threadId}:create`),
-              commandType: "thread.import",
-              acceptedAt: now,
-              effects: [],
+            .write({
               events: [
                 {
                   id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
@@ -248,21 +196,7 @@ const make = Effect.gen(function* () {
               ],
             })
             .pipe(
-              Effect.flatMap(({ committed }) =>
-                committed
-                  ? Effect.succeed(null)
-                  : threads.getThreadShell(threadId).pipe(
-                      Effect.tap(() => workspace?.undo ?? Effect.void),
-                      Effect.filterOrFail(
-                        (shell) => shell !== null,
-                        () =>
-                          new ThreadImportWriteError({
-                            threadId,
-                            cause: "The imported thread no longer exists.",
-                          }),
-                      ),
-                    ),
-              ),
+              Effect.as(null),
               // A concurrent retry may have written the same events first.
               Effect.catchCause((cause) =>
                 threads.getThreadShell(threadId).pipe(
@@ -279,7 +213,9 @@ const make = Effect.gen(function* () {
               Effect.onInterrupt(() =>
                 threads.getThreadShell(threadId).pipe(
                   Effect.flatMap((written) =>
-                    written === null ? (workspace?.undo ?? Effect.void) : Effect.void,
+                    written === null
+                      ? (workspace?.undo ?? Effect.void)
+                      : (workspace?.commit ?? Effect.void),
                   ),
                   // A lookup that fails says nothing about the write: keep the checkout.
                   Effect.ignore,
@@ -299,6 +235,9 @@ const make = Effect.gen(function* () {
           if (landed.linkOrigin?.sessionId !== input.linkOrigin?.sessionId) {
             return yield* new ThreadImportOtherLinkError({ threadId });
           }
+        }
+        if (workspace?.commit !== undefined) {
+          yield* workspace.commit;
         }
         return landed === null;
       }),

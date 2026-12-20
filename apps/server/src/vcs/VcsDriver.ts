@@ -9,14 +9,20 @@ import type {
   VcsRepositoryIdentity,
 } from "@cocode/contracts";
 import { CheckpointRef } from "@cocode/contracts";
+import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames";
 import * as VcsProcess from "./VcsProcess.ts";
+
+export const CHECKPOINT_REFS_PREFIX = ORCHESTRATION_CHECKPOINT_REFS_PREFIX;
 
 export interface VcsCaptureCheckpointInput {
   readonly cwd: string;
   readonly checkpointRef: CheckpointRef;
+  /** The checkpoint this one follows, so a turn that switched branches starts where it landed. */
   readonly previousCheckpointRef?: CheckpointRef;
   /** Folders below `cwd` (relative, `/`-separated) that other checkpoints own, such as nested clones. */
   readonly excludePaths?: ReadonlyArray<string>;
+  /** A slow first add can prepare blobs for a future snapshot without publishing a checkpoint. */
+  readonly onStagingTimeout?: (prepare: Effect.Effect<void, VcsError>) => void;
 }
 
 /**
@@ -90,6 +96,7 @@ export interface VcsDeleteCheckpointRefsInput {
 }
 
 export interface VcsCheckpointOps {
+  readonly prepareCheckpoint?: (cwd: string) => Effect.Effect<void>;
   /** The range from `previousCheckpointRef`, or null when there is none to compare with. */
   readonly captureCheckpoint: (
     input: VcsCaptureCheckpointInput,
@@ -112,6 +119,18 @@ export interface VcsCheckpointOps {
    */
   readonly copyCheckpointRef: (
     input: Omit<VcsListAuthoredPathsInput, "range">,
+  ) => Effect.Effect<boolean, VcsError>;
+  /**
+   * Names `fromCheckpointRef`'s commit `toCheckpointRef` too when a capture of the folder would
+   * record the files that commit holds, for the price of one status instead of staging them all.
+   * False, copying nothing, when a file, HEAD or a submodule changed, or when that cannot be told
+   * without a capture.
+   */
+  readonly copyCheckpointRefIfUnchanged: (
+    input: Omit<VcsListAuthoredPathsInput, "range"> & {
+      /** Folders below `cwd` left out, as in a capture. */
+      readonly excludePaths?: ReadonlyArray<string>;
+    },
   ) => Effect.Effect<boolean, VcsError>;
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,

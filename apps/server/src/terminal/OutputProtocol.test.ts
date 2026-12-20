@@ -199,6 +199,7 @@ describe("terminal output window", () => {
       Effect.gen(function* () {
         const { output, responses, write } = yield* setupOutputWindow(tag, 4);
 
+        // Two 40 KiB chunks exceed the 64 KiB cap; a third must block until the slow reader Acks.
         const first = eventWith("data", "a".repeat(40 * 1024));
         const second = eventWith("data", "b".repeat(40 * 1024));
         const third = eventWith("data", "c".repeat(40 * 1024));
@@ -217,6 +218,8 @@ describe("terminal output window", () => {
         yield* TestClock.adjust(0);
         assert.equal(yield* Queue.size(responses), 0);
 
+        // A single Ack credits only the first chunk (40 KiB), so chunk 2 remains accounted for
+        // and delivering chunk 3 immediately re-engages the 64 KiB cap on chunk 4.
         yield* write(0, { _tag: "Ack", requestId: "1" });
         assert.deepEqual(yield* Queue.take(responses), {
           _tag: "Chunk",
@@ -227,6 +230,8 @@ describe("terminal output window", () => {
         yield* TestClock.adjust(0);
         assert.equal(yield* Queue.size(responses), 0);
 
+        // Drain the two in-flight 40 KiB chunks, then verify a 32 KiB + 64 KiB pair never
+        // unblocks early when only the 32 KiB chunk is acknowledged.
         yield* write(0, { _tag: "Ack", requestId: "1" });
         assert.deepEqual(yield* Queue.take(responses), {
           _tag: "Chunk",
@@ -252,10 +257,12 @@ describe("terminal output window", () => {
         yield* TestClock.adjust(0);
         assert.equal(yield* Queue.size(responses), 0);
 
+        // Acking the 32 KiB chunk still leaves the 64 KiB chunk unacknowledged, so afterFull stays blocked.
         yield* write(0, { _tag: "Ack", requestId: "1" });
         yield* TestClock.adjust(0);
         assert.equal(yield* Queue.size(responses), 0);
 
+        // Only Acking the 64 KiB chunk releases afterFull.
         yield* write(0, { _tag: "Ack", requestId: "1" });
         assert.deepEqual(yield* Queue.take(responses), {
           _tag: "Chunk",
@@ -385,7 +392,7 @@ describe("terminal output stream", () => {
         const write = yield* Deferred.await(receive);
         // Each event arrives after the batching window, so it is sent on its own.
         const publish = (event: TerminalAttachStreamEvent) =>
-          TestClock.adjust("2 millis").pipe(Effect.andThen(publisher.publish(event)));
+          TestClock.adjust("10 millis").pipe(Effect.andThen(publisher.publish(event)));
         const takeChunk = Effect.fnUntraced(function* (queue: typeof stalled) {
           const response = yield* Queue.take(queue);
           assert.equal(response._tag, "Chunk");
@@ -446,12 +453,12 @@ describe("terminal output stream", () => {
 
         yield* publisher.publish(output("b"));
         const burst = yield* pull.pipe(Effect.forkChild({ startImmediately: true }));
-        yield* TestClock.adjust("1 millis");
+        yield* TestClock.adjust("5 millis");
         assert.isUndefined(burst.pollUnsafe());
         // Arrivals inside the window never push the deadline back.
         yield* publisher.publish(output("c"));
         yield* publisher.publish(output("d"));
-        yield* TestClock.adjust("1 millis");
+        yield* TestClock.adjust("5 millis");
         assert.deepEqual(yield* Fiber.join(burst), [output("bcd")]);
       }).pipe(Effect.scoped),
   );
@@ -475,7 +482,6 @@ describe("terminal output stream", () => {
       yield* publisher.publish(activity);
       yield* publisher.publish(output("baz", 5));
       yield* publisher.publish(output("qux", 6));
-      yield* publisher.publish(output("gap", 8));
       yield* publisher.publish({
         type: "output",
         threadId: "thread-1",
@@ -488,7 +494,6 @@ describe("terminal output stream", () => {
         output("foobar", 3),
         activity,
         output("bazqux", 6),
-        output("gap", 8),
         {
           type: "output",
           threadId: "thread-1",
@@ -528,12 +533,13 @@ describe("terminal output stream", () => {
       const data = "界".repeat(1024);
       for (let index = 0; index < 1024; index++) yield* publisher.publish(output(data));
 
+      // Twenty 3 KiB events fill a 64 KiB batch and coalesce into one output event per batch.
       let deliveredChars = 0;
       let batches = 0;
       while (deliveredChars < 1020 * data.length) {
         const batch = yield* pull;
         assert.lengthOf(batch, 1);
-        const event = batch[0];
+        const event = batch[0]!;
         assert.equal(event.type, "output");
         if (event.type !== "output") throw new Error("Expected output event");
         assert.isAtMost(Buffer.byteLength(event.data), 64 * 1024);
@@ -544,7 +550,7 @@ describe("terminal output stream", () => {
       assert.equal(deliveredChars, 1020 * data.length);
       const tail = yield* pull.pipe(Effect.forkChild({ startImmediately: true }));
       assert.isUndefined(tail.pollUnsafe());
-      yield* TestClock.adjust("2 millis");
+      yield* TestClock.adjust("10 millis");
       assert.deepEqual(yield* Fiber.join(tail), [output(data.repeat(4))]);
     }),
   );

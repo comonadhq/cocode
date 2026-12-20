@@ -1,25 +1,29 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- runs a local fixture upstream MCP HTTP server
 import * as NodeHttp from "node:http";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
   McpServerName,
+  MessageId,
   type OrchestrationV2DomainEvent,
+  ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   type ResolvedMcpServer,
   RunId,
   type ServerSettings as ServerSettingsValue,
   ThreadId,
-  TurnItemId,
 } from "@cocode/contracts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Scheduler from "effect/Scheduler";
@@ -33,8 +37,10 @@ import { FetchHttpClient, HttpRouter } from "effect/http";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -244,42 +250,119 @@ const registry = Layer.succeed(
   }),
 );
 
-const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
-  getThreadShell: (threadId) =>
-    Effect.succeed(
-      threadId === threadA || threadId === threadB
-        ? ({ projectId: null, toolOverrides: undefined } as never)
-        : null,
+const makeShared = () => {
+  const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
+  const layerStores = Layer.mergeAll(
+    layerDatabase,
+    EventStore.layer.pipe(Layer.provide(layerDatabase)),
+    ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
+  );
+  const layerEventSink = EventSink.layer.pipe(Layer.provideMerge(layerStores));
+  return Layer.mergeAll(
+    McpGateway.layer.pipe(
+      Layer.provideMerge(McpClientOAuth.layer),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-gateway-test-" })),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
     ),
-  getThreadRecords: () =>
-    Effect.succeed({
-      runs: [
-        {
-          id: RunId.make("run-a"),
-          status: "running",
-          rootNodeId: null,
-          providerThreadId: ProviderThreadId.make("provider-thread-a"),
-          providerInstanceId: claude,
-        },
-      ],
-    } as never),
-});
+    layerEventSink,
+    IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+  );
+};
 
-/** Events the relay writes to threads, such as its Sign in notices. */
-const written: Array<OrchestrationV2DomainEvent> = [];
-const eventSink = Layer.mock(EventSink.EventSinkV2)({
-  write: (input) =>
-    Effect.sync(() => {
-      written.push(...input.events);
-      return [];
-    }),
-});
-const ids = Layer.mock(IdAllocator.IdAllocatorV2)({
-  allocate: { event: () => Effect.succeed(EventId.make(`event-${written.length}`)) } as never,
-  derive: {
-    runSignalTurnItem: ({ runId, signal }: { runId: RunId; signal: string }) =>
-      TurnItemId.make(`${runId}:${signal}`),
-  } as never,
+const seedThreads = Effect.gen(function* () {
+  const sink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  const projectId = ProjectId.make("project:gateway-test");
+  const modelSelection = { instanceId: claude, model: "claude-test" };
+  const threadCreated = (threadId: ThreadId) => ({
+    id: EventId.make(`event:create:${threadId}`),
+    type: "thread.created" as const,
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: threadId,
+      projectId,
+      title: threadId,
+      providerInstanceId: claude,
+      modelSelection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      activeProviderThreadId: null,
+      lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  });
+  yield* sink.write({
+    commandId: CommandId.make("command:seed:gateway-threads"),
+    events: [
+      threadCreated(threadA),
+      threadCreated(threadB),
+      {
+        id: EventId.make("event:run:thread-a"),
+        type: "run.updated",
+        threadId: threadA,
+        runId: RunId.make("run-a"),
+        providerInstanceId: claude,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        occurredAt: now,
+        payload: {
+          id: RunId.make("run-a"),
+          threadId: threadA,
+          ordinal: 1,
+          providerInstanceId: claude,
+          modelSelection,
+          providerThreadId: ProviderThreadId.make("provider-thread-a"),
+          userMessageId: MessageId.make("message:thread-a"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      },
+      {
+        id: EventId.make("event:run:thread-b"),
+        type: "run.updated",
+        threadId: threadB,
+        runId: RunId.make("run-b"),
+        providerInstanceId: claude,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        occurredAt: now,
+        payload: {
+          id: RunId.make("run-b"),
+          threadId: threadB,
+          ordinal: 1,
+          providerInstanceId: claude,
+          modelSelection,
+          providerThreadId: ProviderThreadId.make("provider-thread-b"),
+          userMessageId: MessageId.make("message:thread-b"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      },
+    ],
+  });
 });
 
 it.effect(
@@ -287,23 +370,23 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const events: Array<OrchestrationV2DomainEvent> = [];
+      const services = yield* Layer.build(makeShared());
+      yield* seedThreads.pipe(Effect.provide(services));
+      const realSink = Context.get(services, EventSink.EventSinkV2);
       const settings = yield* ServerSettings.ServerSettingsService;
       const notices = yield* McpSignInNotices.McpSignInNotices.pipe(
         Effect.provide(
           McpSignInNotices.layer.pipe(
             Layer.provide(
-              Layer.mergeAll(
-                projections,
-                ids,
-                Layer.mock(EventSink.EventSinkV2)({
-                  write: (input) =>
-                    Effect.sync(() => {
-                      events.push(...input.events);
-                      return [];
-                    }),
-                }),
-              ),
+              Layer.succeed(EventSink.EventSinkV2, {
+                ...realSink,
+                write: (input) =>
+                  Effect.sync(() => {
+                    events.push(...input.events);
+                  }).pipe(Effect.andThen(realSink.write(input))),
+              }),
             ),
+            Layer.provide(Layer.succeedContext(services)),
           ),
         ),
       );
@@ -335,6 +418,7 @@ it.effect(
       assert.deepStrictEqual(current.dismissedMcpSignIns, ["other.logs"]);
       assert.deepStrictEqual(current.disabledAgentMcpServers, []);
     }).pipe(
+      Effect.scoped,
       Effect.provide(
         ServerSettings.layerTest({
           mcpServers: {
@@ -347,29 +431,25 @@ it.effect(
       ),
     ),
 );
-
-const shared = McpGateway.layer.pipe(
-  Layer.provideMerge(McpClientOAuth.layer),
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-gateway-test-" })),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
-);
-
 /** The relay as settings currently configure it: these servers, and the Labs switch. */
 const handlerFor = (
-  services: Context.Context<McpGateway.McpGateway | McpClientOAuth.McpClientOAuth>,
+  services: Context.Context<
+    | McpGateway.McpGateway
+    | McpClientOAuth.McpClientOAuth
+    | ProjectionStore.ProjectionStoreV2
+    | EventSink.EventSinkV2
+    | IdAllocator.IdAllocatorV2
+  >,
   options: { readonly enabled: boolean; readonly servers: ReadonlyArray<ResolvedMcpServer> },
 ) =>
   Effect.acquireRelease(
-    Effect.sync(() =>
-      HttpRouter.toWebHandler(
+    Effect.sync(() => {
+      const layerServices = Layer.succeedContext(services);
+      return HttpRouter.toWebHandler(
         McpGatewayHttp.layer.pipe(
-          Layer.provide(Layer.succeedContext(services)),
+          Layer.provide(layerServices),
           Layer.provide(registry),
-          Layer.provide(projections),
-          Layer.provide(
-            McpSignInNotices.layer.pipe(Layer.provide(Layer.mergeAll(projections, eventSink, ids))),
-          ),
+          Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
           Layer.provide(
             ServerSettings.ServerSettingsService.layerTest({
               mcpGatewayEnabled: options.enabled,
@@ -383,8 +463,8 @@ const handlerFor = (
           ),
         ),
         { disableLogger: true },
-      ),
-    ),
+      );
+    }),
     ({ dispose }) => Effect.promise(dispose),
   );
 
@@ -402,7 +482,8 @@ const signIn = Effect.fn("signIn")(function* (server: ResolvedMcpServer) {
 
 const setup = Effect.gen(function* () {
   const upstream = yield* mockUpstream;
-  const services = yield* Layer.build(shared);
+  const services = yield* Layer.build(makeShared());
+  yield* seedThreads.pipe(Effect.provide(services));
   const logs: ResolvedMcpServer = {
     name: "logs",
     transport: {
@@ -522,7 +603,24 @@ it.effect(
       Effect.provide(
         McpGateway.layer.pipe(
           Layer.provide(
-            Layer.mock(McpClientOAuth.McpClientOAuth)({ holdsToken: () => Effect.succeed(true) }),
+            Layer.effect(
+              McpClientOAuth.McpClientOAuth,
+              Effect.map(McpClientOAuth.McpClientOAuth, (base) =>
+                McpClientOAuth.McpClientOAuth.of({
+                  ...base,
+                  holdsToken: () => Effect.succeed(true),
+                }),
+              ),
+            ).pipe(
+              Layer.provide(McpClientOAuth.layer),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-gateway-oauth-" }),
+              ),
+              Layer.provide(
+                Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
+              ),
+            ),
           ),
         ),
       ),
@@ -805,24 +903,21 @@ it.live("keeps active relays open on unrelated settings saves and ends only affe
             ),
       }),
     );
-    const liveSettingsLayer = Layer.succeed(
+    const liveSettingsLayer = Layer.effect(
       ServerSettings.ServerSettingsService,
-      ServerSettings.ServerSettingsService.of({
-        managedPolicy: undefined,
-        start: Effect.void,
-        ready: Effect.void,
-        getSettings: Ref.get(currentRef),
-        updateSettings: () => Effect.die("unused"),
-        updateProviderInstance: () => Effect.die("unused"),
-        updateProjectMcpServer: () => Effect.die("unused"),
-        withSettingsSnapshot: (use) => Ref.get(currentRef).pipe(Effect.flatMap(use)),
-        streamChanges: Stream.fromPubSub(changes),
-        subscribeChanges: PubSub.subscribe(changes).pipe(
-          Effect.tap(() => Deferred.succeed(subscribed, undefined)),
-          Effect.map((sub) => Stream.fromSubscription(sub)),
-        ),
-      }),
-    );
+      Effect.map(ServerSettings.ServerSettingsService, (base) =>
+        ServerSettings.ServerSettingsService.of({
+          ...base,
+          getSettings: Ref.get(currentRef),
+          withSettingsSnapshot: (use) => Ref.get(currentRef).pipe(Effect.flatMap(use)),
+          streamChanges: Stream.fromPubSub(changes),
+          subscribeChanges: PubSub.subscribe(changes).pipe(
+            Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+            Effect.map((sub) => Stream.fromSubscription(sub)),
+          ),
+        }),
+      ),
+    ).pipe(Layer.provide(ServerSettings.layerTest()));
     const { handler } = yield* Effect.acquireRelease(
       Effect.sync(() =>
         HttpRouter.toWebHandler(
@@ -830,11 +925,8 @@ it.live("keeps active relays open on unrelated settings saves and ends only affe
             Layer.provide(observedGateway),
             Layer.provide(Layer.succeedContext(services)),
             Layer.provide(registry),
-            Layer.provide(projections),
             Layer.provide(
-              McpSignInNotices.layer.pipe(
-                Layer.provide(Layer.mergeAll(projections, eventSink, ids)),
-              ),
+              McpSignInNotices.layer.pipe(Layer.provide(Layer.succeedContext(services))),
             ),
             Layer.provide(liveSettingsLayer),
           ),
@@ -958,10 +1050,15 @@ it.live("ends routes and dispatches already waiting when the thread's route goes
 it.live("asks for a sign-in when a routed grant is lost, and recovers without a restart", () =>
   Effect.gen(function* () {
     const { route, services, upstream, servers, logs, gateway } = yield* setup;
+    const projections = Context.get(services, ProjectionStore.ProjectionStoreV2);
+    const notices = projections
+      .getThreadRecords(threadA, ["turnItems"])
+      .pipe(
+        Effect.map((records) => records.turnItems.filter((item) => item.type === "system_notice")),
+      );
     yield* route();
     const { handler } = yield* handlerFor(services, { enabled: true, servers });
     yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
-    written.length = 0;
     upstream.refused.add("first");
     upstream.refused.add("second");
 
@@ -969,7 +1066,7 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     // gateway tells the adapter, which shows the card.
     const startup = yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
     assert.strictEqual(startup.status, 401);
-    assert.deepStrictEqual(written, []);
+    assert.deepStrictEqual(yield* notices, []);
     assert.isTrue(yield* gateway.signInRequired(threadA, "logs"));
 
     // A call mid-turn has no adapter to report it, so the relay posts the card itself.
@@ -979,8 +1076,8 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
       headers: { "mcp-session-id": "upstream-session" },
     });
     assert.strictEqual(lost.status, 401);
-    const notice = written.find((event) => event.type === "turn-item.updated");
-    assert.deepInclude(notice?.type === "turn-item.updated" ? notice.payload : {}, {
+    const [notice] = yield* notices;
+    assert.deepInclude(notice ?? {}, {
       type: "system_notice",
       mcpSignIn: { server: "logs" },
     });

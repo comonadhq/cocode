@@ -40,7 +40,7 @@ import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -48,8 +48,8 @@ import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as OrchestratorScenario from "./testkit/OrchestratorScenario.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as OrchestratorScenario from "../../testkit/OrchestratorScenario.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -86,20 +86,20 @@ it.effect.each(
   Effect.gen(function* () {
     const deliveryUnconfirmed = timing === "before an unconfirmed reply";
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-    const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+    const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
     const steerEntered = yield* Deferred.make<void>();
     const rejectSteer = yield* Deferred.make<void>();
     let steerCalls = 0;
     const capabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         supportsActiveSteering: timing !== "without native steering",
         activeSteeringInterruptsTools: timing === "with interrupting native steering",
       },
     };
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -547,28 +547,28 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   steeringAcceptsAttachments = true,
   nativeGoals?: boolean,
   onSteer: (
-    turn: ProviderAdapter.ProviderAdapterV2SteerInput,
-  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error> = () => Effect.void,
-  extraAdapters: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]> = [],
+    turn: ProviderAdapter.ProviderAdapterSteerInput,
+  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterError> = () => Effect.void,
+  extraAdapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]> = [],
 ) {
   const driver = ProviderDriverKind.make(nativeGoals === undefined ? "codex" : "opencode");
   const cwd = yield* checkpointWorkspace(name);
-  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
   const steered: string[] = [];
   const steeredSelections: Array<ModelSelection | undefined> = [];
   const interrupted: ProviderTurnId[] = [];
   const capabilities = {
-    ...CodexProviderCapabilitiesV2,
+    ...CodexProviderCapabilities,
     turns: {
-      ...CodexProviderCapabilitiesV2.turns,
+      ...CodexProviderCapabilities.turns,
       supportsActiveSteering: canSteer,
       supportsSteeringByInterruptRestart: canRestart,
       activeSteeringAcceptsAttachments: steeringAcceptsAttachments,
       ...(nativeGoals === undefined ? {} : { supportsNativeGoals: nativeGoals }),
     },
   };
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilities),
@@ -577,7 +577,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const turnUpdated = (
-          turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+          turn: ProviderAdapter.ProviderAdapterTurnInput,
           status: "running" | "interrupted",
         ) =>
           Queue.offer(events, {
@@ -599,7 +599,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
               completedAt: status === "running" ? null : now,
             },
           });
-        const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        const startTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
             yield* turnUpdated(turn, "running");
@@ -2409,7 +2409,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
       Stream.runDrain,
       Effect.forkScoped,
     );
-  const finishTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+  const finishTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
     Effect.gen(function* () {
       const providerTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.find(
         (candidate) => candidate.runAttemptId === turn.attemptId,
@@ -2968,11 +2968,6 @@ it.effect.each([
   }),
 );
 
-const claudeSelection = {
-  instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-test",
-};
-
 it.effect.each([false, true])(
   "refuses a steer after Stop (provider turn ready: %s)",
   (providerTurnReady) =>
@@ -3404,148 +3399,150 @@ it.effect("restarts by stopping the running turn when the provider cannot interr
 );
 
 const sendModes = ["steer", "queue"] as const;
-it.effect.each(sendModes)("[control:sync-fix-50973] [control:sync-fix-53238] follows %s", (mode) =>
-  Effect.gen(function* () {
-    const name = "steer-retry-after-completion";
-    const { events, started, steered, layer, startFirstTurn } =
-      yield* nextTurnSelectionHarness(name);
-    yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-      const threadId = yield* startFirstTurn;
-      const input = {
-        projectId: ProjectId.make(`project:${name}`),
-        commandId: CommandId.make("steer"),
-        threadId,
-        messageId: MessageId.make("message:steer"),
-        text: "Please report the test result",
-        attachments: [],
-        mode,
-        createdBy: "agent",
-        creationSource: "mcp",
-      } as const;
-      const accepted = yield* threadManagement.sendToThread(input);
-      assert.equal(accepted.delivery, mode === "queue" ? "queued" : "steered");
-      assert.equal(accepted.read, mode === "queue" ? undefined : false);
-      const [active] = started;
-      assert.isDefined(active);
-      if (mode === "queue") {
-        yield* orchestrator.dispatch({
-          type: "queued-message.promote-to-steer",
-          commandId: CommandId.make("promote"),
+it.effect.each(sendModes)(
+  "[control:sync-fix-50973] [control:sync-fix-50973-wait] [control:sync-fix-53238] follows %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const name = "steer-retry-after-completion";
+      const { events, started, steered, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness(name);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = yield* startFirstTurn;
+        const input = {
+          projectId: ProjectId.make(`project:${name}`),
+          commandId: CommandId.make("steer"),
           threadId,
-          queuedRunId: accepted.run.id,
-          targetRunId: active.runId,
-        });
-      }
-      yield* worker.drain();
+          messageId: MessageId.make("message:steer"),
+          text: "Please report the test result",
+          attachments: [],
+          mode,
+          createdBy: "agent",
+          creationSource: "mcp",
+        } as const;
+        const accepted = yield* threadManagement.sendToThread(input);
+        assert.equal(accepted.delivery, mode === "queue" ? "queued" : "steered");
+        assert.equal(accepted.read, mode === "queue" ? undefined : false);
+        const [active] = started;
+        assert.isDefined(active);
+        if (mode === "queue") {
+          yield* orchestrator.dispatch({
+            type: "queued-message.promote-to-steer",
+            commandId: CommandId.make("promote"),
+            threadId,
+            queuedRunId: accepted.run.id,
+            targetRunId: active.runId,
+          });
+        }
+        yield* worker.drain();
 
-      if (mode === "steer") {
-        const read = yield* orchestrator.streamDomainEvents.pipe(
+        if (mode === "steer") {
+          const read = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "turn-item.updated" &&
+                event.payload.type === "user_message" &&
+                event.payload.messageId === input.messageId &&
+                event.payload.status === "completed",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* TestClock.adjust("1 second");
+          for (const status of ["pending", "completed"] as const) {
+            yield* Queue.offer(events, {
+              type: "steer.updated",
+              driver,
+              threadId,
+              runId: active.runId,
+              messageId: input.messageId,
+              status,
+            });
+          }
+          yield* Fiber.join(read);
+        }
+
+        const waiting = yield* orchestrator.streamDomainEvents.pipe(
           Stream.filter(
             (event) =>
-              event.type === "turn-item.updated" &&
-              event.payload.type === "user_message" &&
-              event.payload.messageId === input.messageId &&
+              event.type === "run.updated" &&
+              event.payload.id === active.runId &&
               event.payload.status === "completed",
           ),
           Stream.take(1),
           Stream.runDrain,
           Effect.forkScoped({ startImmediately: true }),
         );
-        yield* TestClock.adjust("1 second");
-        for (const status of ["pending", "completed"] as const) {
-          yield* Queue.offer(events, {
-            type: "steer.updated",
-            driver,
-            threadId,
-            runId: active.runId,
-            messageId: input.messageId,
-            status,
-          });
-        }
-        yield* Fiber.join(read);
-      }
-
-      const waiting = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === active.runId &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
-      yield* Queue.offer(events, {
-        type: "provider_turn.updated",
-        driver,
-        providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
-      });
-      yield* Queue.offer(events, {
-        type: "turn.terminal",
-        driver,
-        providerThreadId: turn.providerThreadId,
-        providerTurnId: turn.id,
-        runOrdinal: active.runOrdinal,
-        status: "completed",
-        failure: null,
-        threadDisposition: "reusable",
-      });
-      yield* Fiber.join(waiting);
-      yield* worker.drain();
-
-      if (mode === "queue") {
-        assert.lengthOf(started, 1);
-        assert.lengthOf(steered, 1);
-        const waited = yield* threadManagement.waitForThread({
-          projectId: input.projectId,
-          threadId,
-          runId: accepted.run.id,
-          timeoutMs: 1_000,
-          untilDelegatedWorkSettled: true,
+        const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver,
+          providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
         });
-        assert.equal(waited.run?.id, active.runId);
-        assert.equal(waited.resultRun?.id, active.runId);
-        return;
-      }
+        yield* Queue.offer(events, {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: turn.providerThreadId,
+          providerTurnId: turn.id,
+          runOrdinal: active.runOrdinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        yield* Fiber.join(waiting);
+        yield* worker.drain();
 
-      const replayed = yield* threadManagement.sendToThread(input);
-      assert.equal(replayed.dispatch.replayed, true);
-      assert.equal(replayed.delivery, accepted.delivery);
-      assert.equal(replayed.read, true);
-      assert.equal(replayed.message.id, accepted.message.id);
-      assert.equal(replayed.run.id, accepted.run.id);
-      assert.equal(replayed.run.status, "completed");
+        if (mode === "queue") {
+          assert.lengthOf(started, 1);
+          assert.lengthOf(steered, 1);
+          const waited = yield* threadManagement.waitForThread({
+            projectId: input.projectId,
+            threadId,
+            runId: accepted.run.id,
+            timeoutMs: 1_000,
+            untilDelegatedWorkSettled: true,
+          });
+          assert.equal(waited.run?.id, active.runId);
+          assert.equal(waited.resultRun?.id, active.runId);
+          return;
+        }
 
-      const fresh = yield* threadManagement
-        .sendToThread({
-          ...input,
-          commandId: CommandId.make("fresh-steer"),
-          messageId: MessageId.make("message:fresh-steer"),
-        })
-        .pipe(Effect.flip);
-      assert.equal(fresh._tag, "ThreadManagementNoSteerableRunError");
-      yield* worker.drain();
-      assert.deepEqual(steered, [
-        `[CoCode: this message came through CoCode's tools, not from the user typing in this chat.]\n\n${input.text}`,
-      ]);
-      assert.lengthOf(started, 1);
-    }).pipe(
-      Effect.provide(
-        ThreadManagementService.layer.pipe(
-          Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(
-            CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        const replayed = yield* threadManagement.sendToThread(input);
+        assert.equal(replayed.dispatch.replayed, true);
+        assert.equal(replayed.delivery, accepted.delivery);
+        assert.equal(replayed.read, true);
+        assert.equal(replayed.message.id, accepted.message.id);
+        assert.equal(replayed.run.id, accepted.run.id);
+        assert.equal(replayed.run.status, "completed");
+
+        const fresh = yield* threadManagement
+          .sendToThread({
+            ...input,
+            commandId: CommandId.make("fresh-steer"),
+            messageId: MessageId.make("message:fresh-steer"),
+          })
+          .pipe(Effect.flip);
+        assert.equal(fresh._tag, "ThreadManagementNoSteerableRunError");
+        yield* worker.drain();
+        assert.deepEqual(steered, [
+          `[CoCode: this message came through CoCode's tools, not from the user typing in this chat.]\n\n${input.text}`,
+        ]);
+        assert.lengthOf(started, 1);
+      }).pipe(
+        Effect.provide(
+          ThreadManagementService.layer.pipe(
+            Layer.provideMerge(layer),
+            Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(
+              CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+            ),
           ),
         ),
-      ),
-    );
-  }),
+      );
+    }),
 );
 
 it.effect("promoting a queued /context moves it first and does not steer", () =>

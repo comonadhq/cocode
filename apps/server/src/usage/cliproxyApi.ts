@@ -30,6 +30,7 @@ import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
 import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "@cocode/provider-core/server/usageLimits";
 
+/** A hub with its management key already read from wherever the setting keeps it. */
 export interface CliproxyHub {
   readonly url: UsageLimitSourceConfig["url"];
   readonly managementKey: string;
@@ -193,6 +194,7 @@ const creditRedeemRequestId = Effect.fn("CliproxyApi.creditRedeemRequestId")(fun
 });
 
 type AuthFile = typeof AuthFile.Type;
+/** Sends one upstream request with the account's token, as GET or as a JSON POST of `data`. */
 type HubCall = (
   url: string,
   data?: unknown,
@@ -296,6 +298,7 @@ const CODEX_HUB: HubProvider = {
 
 const GROK_CLI_VERSION = "1.0.77";
 
+// Keyed by the auth-files `provider`; accounts of any other provider are skipped.
 const HUB_PROVIDERS = new Map<string, HubProvider>([
   ["codex", CODEX_HUB],
   [
@@ -374,6 +377,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
     const url = yield* Effect.try({
       try: () => {
         const base = new URL(hub.url);
+        // Users often paste the hub's web panel URL, which ends in management.html.
         base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
         return new URL(`v0/management/${path}`, base).toString();
       },

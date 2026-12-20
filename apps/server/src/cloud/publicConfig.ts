@@ -14,9 +14,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-declare const __COCODE_BUILD_RELAY_URL__: string | undefined;
-declare const __COCODE_BUILD_SUPABASE_URL__: string | undefined;
-declare const __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__: string | undefined;
+import {
+  buildTimeRelayUrl,
+  buildTimeSupabasePublishableKey,
+  buildTimeSupabaseUrl,
+  hasCloudPublicConfig,
+} from "./hasCloudPublicConfig.ts";
 
 const CLOUD_CLI_OAUTH_LOOPBACK_PORT = 34338;
 const CLOUD_CLI_OAUTH_SCOPES = CONNECT_OAUTH_SCOPES;
@@ -36,22 +39,6 @@ function validateRelayUrl(value: string) {
     : Effect.succeed(relayUrl);
 }
 
-function readBuildTimeValue(value: string | undefined): string {
-  return typeof value === "undefined" ? "" : value.trim();
-}
-
-const buildTimeRelayUrl =
-  typeof __COCODE_BUILD_RELAY_URL__ === "undefined"
-    ? ""
-    : (normalizeSecureRelayUrl(__COCODE_BUILD_RELAY_URL__) ?? "");
-const buildTimeSupabaseUrl = readBuildTimeValue(
-  typeof __COCODE_BUILD_SUPABASE_URL__ === "undefined" ? undefined : __COCODE_BUILD_SUPABASE_URL__,
-);
-const buildTimeSupabasePublishableKey = readBuildTimeValue(
-  typeof __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__ === "undefined"
-    ? undefined
-    : __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__,
-);
 function makeRelayUrlConfig(fallback = buildTimeRelayUrl) {
   const runtimeConfig = Config.NonEmptyString("COCODE_RELAY_URL");
   return (fallback ? runtimeConfig.pipe(Config.withDefault(fallback)) : runtimeConfig).pipe(
@@ -147,8 +134,4 @@ export function makeCloudCliOAuthConfig({
 
 export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
 
-export const hasCloudPublicConfig = Boolean(
-  (normalizeSecureRelayUrl(process.env.COCODE_RELAY_URL ?? "") ?? buildTimeRelayUrl) &&
-  (process.env.COCODE_SUPABASE_URL?.trim() || buildTimeSupabaseUrl || DEFAULT_SUPABASE_URL) &&
-  (process.env.COCODE_SUPABASE_PUBLISHABLE_KEY?.trim() || buildTimeSupabasePublishableKey),
-);
+export { hasCloudPublicConfig };

@@ -6,6 +6,8 @@ import type {
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
+// Stored queue positions only order runs within one of these lanes; nothing keeps them comparable
+// across lanes, so each lane is ordered by itself.
 const LANES = ["completion", "notification", "message"] as const;
 
 function queueLane(
@@ -15,6 +17,7 @@ function queueLane(
   return message.notification === undefined ? "message" : "notification";
 }
 
+/** A delegated completion or wake notification: delivered in request order, never moved by hand. */
 export function isAutomaticCompletionRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
   run: OrchestrationV2Run,
@@ -27,22 +30,27 @@ export function isAutomaticCompletionRun(
 export function queuedRunsInDeliveryOrder(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ): ReadonlyArray<OrchestrationV2Run> {
+  const queued = projection.runs.filter((run) => run.status === "queued");
+  if (queued.length < 2) return queued;
+
+  const queuedIds = new Set(queued.map((run) => run.userMessageId));
   const laneByMessageId = new Map<MessageId, (typeof LANES)[number]>();
   for (const message of projection.messages) {
-    const lane = queueLane(message);
-    if (lane !== "message") laneByMessageId.set(message.id, lane);
+    if (queuedIds.has(message.id)) laneByMessageId.set(message.id, queueLane(message));
   }
-  const queued = projection.runs
-    .filter((run) => run.status === "queued")
-    .toSorted(
-      (left, right) =>
-        (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
-        left.ordinal - right.ordinal,
-    );
+  queued.sort(
+    (left, right) =>
+      (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
+      left.ordinal - right.ordinal,
+  );
+  const laneOf = (run: OrchestrationV2Run) => laneByMessageId.get(run.userMessageId) ?? "message";
+  if (queued.every((run) => laneOf(run) === "message")) return queued;
   const lanes = LANES.map((lane) => ({
-    runs: queued.filter((run) => (laneByMessageId.get(run.userMessageId) ?? "message") === lane),
+    runs: queued.filter((run) => laneOf(run) === lane),
     index: 0,
   }));
+  // Each lane keeps its queue order and the lanes interleave by request time, so no kind can
+  // hold another back while more of it keeps arriving.
   const ordered: Array<OrchestrationV2Run> = [];
   for (;;) {
     let next:

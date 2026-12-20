@@ -12,6 +12,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
+import { isOtherServerOnBaseDir } from "../serverOwnership.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DocumentText from "./DocumentText.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -26,7 +27,10 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const digest = yield* Digest.Digest;
     const fileSystem = yield* FileSystem.FileSystem;
-    const lifecycle = yield* Effect.serviceOption(ServerLifecycleEvents.ServerLifecycleEvents);
+    // Optional so standalone provider layers in tests probe at once.
+    const lifecycleEvents = yield* Effect.serviceOption(
+      ServerLifecycleEvents.ServerLifecycleEvents,
+    );
     // Optional so hosts built without the preview layer still construct.
     const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
     // Optional like the services above; without it the bundled policy still applies.
@@ -53,8 +57,15 @@ export const layer = Layer.effect(
         subscribe: serverSettings.subscribeChanges,
       },
       shouldRunBackgroundWork: backgroundPolicy.shouldRunScopeWork,
-      ...(Option.isSome(lifecycle) ? { awaitServerReady: lifecycle.value.awaitReady } : {}),
-      ...(Option.isSome(portDiscovery) ? { trackAgent: portDiscovery.value.trackAgent } : {}),
+      isBaseDirShared: Effect.sync(() => isOtherServerOnBaseDir(config.baseDir, config.stateDir)),
+      ...Option.match(lifecycleEvents, {
+        onNone: () => ({}),
+        onSome: (events) => ({ awaitServerReady: events.awaitReady }),
+      }),
+      ...Option.match(portDiscovery, {
+        onNone: () => ({}),
+        onSome: (discovery) => ({ trackAgent: discovery.trackAgent }),
+      }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),
       // DocumentText owns the path-resolution span.

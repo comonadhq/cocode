@@ -1,4 +1,4 @@
-import type { OrchestratorFixtureInput } from "../shared.ts";
+import type { OrchestratorFixtureInput } from "../../../../../testkit/fixtures/shared.ts";
 
 export const GROK_PROMPT_ERROR_PROMPT = "Respond with exactly: grok prompt error fixture";
 export const GROK_PROMPT_ERROR_FOLLOW_UP =

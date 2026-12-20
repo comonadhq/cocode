@@ -429,6 +429,7 @@ export interface SourceControlDefinition {
    * keeps work items per project. Null when the repository cannot be placed.
    */
   readonly issueScope?: (identity: IssueScopeIdentity) => string | null;
+  readonly issueHost?: (identity: ChangeRequestHostIdentity) => string;
   /**
    * The key of a remote's lower case `host/path`, `.git` suffix kept, for a host that spells it
    * apart from `normalizeGitRemoteUrl`: over SSH and the web, or with `.git` as part of the name.
@@ -784,6 +785,10 @@ export interface SourceControlDefinitionRegistry {
   ) => string | null;
   /** Where the project's issues live: the host's `issueScope`, else its repository. */
   readonly issueScope: (identity: IssueScopeIdentity | null | undefined) => string | null;
+  readonly issueHost: (
+    identity: ChangeRequestHostIdentity,
+    kind: SourceControlProviderKind,
+  ) => string;
   /**
    * Every repository whose issues are the project's own: its primary one, then the fork its
    * `origin` remote names when that is on the same host. Empty for a project with no host.
@@ -883,6 +888,14 @@ export function makeSourceControlDefinitionRegistry(
   ): string | Kind =>
     (kind === undefined ? undefined : byKind.get(kind)?.changeRequestHost?.(identity)) ??
     projectChangeRequestHost(identity, kind);
+  const issueHost = (identity: ChangeRequestHostIdentity, kind: SourceControlProviderKind) => {
+    const definition = byKind.get(kind);
+    return (
+      definition?.issueHost?.(identity) ??
+      definition?.changeRequestHost?.(identity) ??
+      projectChangeRequestHost(identity, kind)
+    );
+  };
   const sshRemotePort = (remoteUrl: string): string | null => {
     const trimmed = remoteUrl.trim();
     if (/^[^/:@]+@[^/:]+:.+/u.test(trimmed)) return "";
@@ -905,7 +918,7 @@ export function makeSourceControlDefinitionRegistry(
     }
     const scope = issueScope(identity);
     if (scope === null) return { bindings: [], newIssueDefault: { kind: "none" } };
-    const host = changeRequestHost(identity, tracker);
+    const host = issueHost(identity, tracker);
     const primary: IssueBinding = { tracker, host, scope };
     const origin = identity.origin;
     if (origin === undefined) {
@@ -1079,6 +1092,7 @@ export function makeSourceControlDefinitionRegistry(
     findByRepositoryKey: (key) => repositoryKeyOwner(key)?.definition,
     repositorySelector,
     issueScope,
+    issueHost,
     issueBindings,
     newIssueDefault,
     changeRequestHost,

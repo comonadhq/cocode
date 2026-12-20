@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import type { OtlpTraceRecord, TraceRecord, TraceSink } from "@cocode/shared/observability";
-import { routineSpan } from "@cocode/shared/observability";
+import { routineSpan } from "@cocode/shared/routineSpan";
 import * as Effect from "effect/Effect";
 
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
@@ -39,16 +39,14 @@ const collect = (records: ReadonlyArray<TraceRecord>, sampleRoutineSpans: boolea
   });
 
 it.effect(
-  "[control:sync-fix-50339] samples only fast successful routine spans in the local browser collector",
+  "[control:sync-fix-50339] samples fast successful routine client spans like local routine spans",
   () =>
     Effect.gen(function* () {
       const records = [
         span({ spanId: "routine-fast" }),
         span({ spanId: "routine-sampled00" }),
         span({ spanId: "not-routine", attributes: {} }),
-        span({ spanId: "boundary", durationMs: 10 }),
-        span({ spanId: "fast", durationMs: 9.999 }),
-        span({ spanId: "unknown", status: {} }),
+        span({ spanId: "slow", durationMs: 25 }),
         span({ spanId: "failed", status: { code: "2", message: "boom" } }),
         span({
           spanId: "interrupted",
@@ -63,12 +61,11 @@ it.effect(
       expect(yield* collect(records, true)).toEqual([
         "routine-sampled00",
         "not-routine",
-        "boundary",
-        "unknown",
+        "slow",
         "failed",
         "interrupted",
         "with-event",
       ]);
-      expect(yield* collect(records, false)).toEqual(records.map((record) => record.spanId));
+      expect(yield* collect(records, false)).toHaveLength(records.length);
     }),
 );

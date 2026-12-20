@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Git index stat data needs bigint lstat, which FileSystem lacks.
+// oxlint-disable effecttsgo/node-builtin-import -- Git index stat data needs bigint lstat, which FileSystem lacks.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
@@ -27,10 +27,6 @@ const UNUSED_REPOSITORY_MS = 30 * 24 * 60 * 60 * 1000;
 const ABANDONED_STAGING_MS = 24 * 60 * 60 * 1000;
 const ABANDONED_TRASH_MS = 10 * 60 * 1000;
 const STAT_BATCH = 512;
-
-const lstatWorktreePath = (root: string, relativePath: string) =>
-  NodeFSP.lstat(relativePath === "" ? root : `${root}/${relativePath}`, { bigint: true });
-
 const TREE_ID = /^[0-9a-f]{40}$/;
 // `<tree>-<fingerprint>`: checkouts of one tree under different settings never replace each other.
 const ENTRY_NAME = /^([0-9a-f]{40})-([0-9a-f]{16})$/;
@@ -52,7 +48,7 @@ const CACHE_INDEX_CONFIG = [
   "core.sparseCheckout=false",
   // Private builds must not run the repository's hooks.
   "core.hooksPath=/dev/null",
-  "checkout.workers=0",
+  "submodule.recurse=false",
 ].flatMap((setting) => ["-c", setting]);
 
 // How a case- and normalization-insensitive volume such as default APFS compares names.
@@ -288,12 +284,16 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
       try: async () => {
         const stats: Array<IndexEntryStat | undefined> = [];
         for (let start = 0; start < paths.length; start += STAT_BATCH) {
+          // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- one stat per tracked file; a fiber each is too slow here
           const batch = await Promise.all(
             paths.slice(start, start + STAT_BATCH).map((entryPath) =>
-              lstatWorktreePath(root, entryPath).then(indexEntryStat, (error) => {
-                if (error?.code === "ENOENT") return undefined;
-                throw error;
-              }),
+              NodeFSP.lstat(`${root}/${entryPath}`, { bigint: true }).then(
+                indexEntryStat,
+                (error) => {
+                  if (error?.code === "ENOENT") return undefined;
+                  throw error;
+                },
+              ),
             ),
           );
           stats.push(...batch);
@@ -337,9 +337,10 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
   ) {
     return yield* Effect.tryPromise({
       try: () =>
+        // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- one stat per tracked file; a fiber each is too slow here
         Promise.all(
           directories.map((directory) =>
-            lstatWorktreePath(root, directory).then(
+            NodeFSP.lstat(directory === "" ? root : `${root}/${directory}`, { bigint: true }).then(
               (stat) => String(stat.mtimeNs),
               () => "missing",
             ),
@@ -372,6 +373,7 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
     const root = path.join(entryDirectory, "files");
     yield* Effect.tryPromise({
       try: () =>
+        // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- one stat per tracked file; a fiber each is too slow here
         Promise.all(
           list.map((directory) =>
             NodeFSP.utimes(directory === "" ? root : `${root}/${directory}`, 1_000_000, 1_000_000),
@@ -613,6 +615,8 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
         `checkout.workers=${input.checkoutWorkers}`,
         "-c",
         "core.hooksPath=/dev/null",
+        "-c",
+        "submodule.recurse=false",
         "read-tree",
         "-m",
         "-u",
@@ -710,6 +714,7 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
     worktreePath: string,
     // From before the worktree was checked out, so a `clear` during the checkout also counts.
     generationAtStart: number,
+    checkoutWorkers: string,
   ) {
     if (!(yield* gitSupported)) return;
     const target = yield* describe(worktreePath, "HEAD");
@@ -745,9 +750,20 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
     const stagingIndex = path.join(staging, "index");
     yield* fileSystem.makeDirectory(staging);
     const withIndex = (args: ReadonlyArray<string>) =>
-      git("build", worktreePath, [...CACHE_INDEX_CONFIG, `--work-tree=${stagingFiles}`, ...args], {
-        GIT_INDEX_FILE: stagingIndex,
-      });
+      git(
+        "build",
+        worktreePath,
+        [
+          ...CACHE_INDEX_CONFIG,
+          "-c",
+          `checkout.workers=${checkoutWorkers}`,
+          `--work-tree=${stagingFiles}`,
+          ...args,
+        ],
+        {
+          GIT_INDEX_FILE: stagingIndex,
+        },
+      );
 
     yield* Effect.gen(function* () {
       let built = false;
@@ -823,11 +839,11 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
   });
 
   /** Caches the worktree's checkout in the background, so the next worktree can clone it. */
-  const schedule = (worktreePath: string, generationAtStart: number) =>
+  const schedule = (worktreePath: string, generationAtStart: number, checkoutWorkers: string) =>
     Effect.suspend(() => {
       if (pendingBuilds.has(worktreePath)) return Effect.void;
       pendingBuilds.add(worktreePath);
-      return build(worktreePath, generationAtStart).pipe(
+      return build(worktreePath, generationAtStart, checkoutWorkers).pipe(
         builds.withPermits(1),
         Effect.ignoreCause({ log: true }),
         Effect.ensuring(Effect.sync(() => pendingBuilds.delete(worktreePath))),

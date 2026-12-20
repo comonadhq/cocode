@@ -84,8 +84,16 @@ const make = Effect.gen(function* () {
           Effect.flatMap((detail) =>
             threadIssues.link({
               threadId: ThreadId.make(threadId),
-              projectId: detail.projectId,
-              issue: { kind: "url", url: detail.url },
+              ref: {
+                projectId: detail.projectId,
+                tracker: detail.tracker,
+                host: detail.host,
+                scope: detail.scope,
+                key: detail.key,
+              },
+              url: detail.url,
+              displayKey: detail.displayKey,
+              title: detail.title,
               source: "agent",
             }),
           ),
@@ -315,7 +323,16 @@ const make = Effect.gen(function* () {
         if (run.status !== "completed") {
           // Interrupted or cancelled is someone stopping it; the rest is the turn dying.
           const ending = run.status === "failed" ? ("failed" as const) : ("stopped" as const);
-          return { ending, detail: run.status, reply: "" };
+          const records = yield* threads
+            .getThreadRecords(threadId, ["turnItems"], {
+              turnItemRunId: run.id,
+              turnItemTypes: ["error"],
+            })
+            .pipe(Effect.option);
+          const error = Option.getOrUndefined(records)?.turnItems.findLast(
+            (item) => item.type === "error",
+          )?.failure.message;
+          return { ending, detail: error ? `${run.status}: ${error}` : run.status, reply: "" };
         }
         const records = yield* threads
           .getThreadRecords(threadId, ["messages", "turnItems", "providerTurns"], {

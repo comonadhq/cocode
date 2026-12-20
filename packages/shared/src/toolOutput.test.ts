@@ -27,7 +27,7 @@ describe("compactDynamicToolOutput", () => {
     }
   });
 
-  it("compacts CoCode MCP send_to_user and preview_recording_stop outputs", () => {
+  it("[control:nightly-delivered-message] compacts CoCode MCP send_to_user and preview_recording_stop outputs", () => {
     const output = JSON.stringify({ sentMessage: "Draft", message: "Shown to the user." });
     expect(compactCoCodeMcpToolOutput("cocode.send_to_user", output)).toEqual({
       sentMessage: "Draft",

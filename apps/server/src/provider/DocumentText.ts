@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the isolated parser process is an external runtime boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- the isolated parser process is an external runtime boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 import * as Cache from "effect/Cache";
@@ -7,9 +7,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import type { ChatAttachment } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { extractedTextPath, hasVersionedText } from "../attachmentPaths.ts";
+import { attachmentFileExtension, resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
 
 const extensions = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub", "ipynb"]);
 
@@ -29,8 +34,9 @@ export const resolveExtractedTextPath = Effect.fn("DocumentText.resolveExtracted
     const extension = path.split(".").at(-1)?.toLowerCase();
     if (!extension || !extensions.has(extension)) return;
     const fs = yield* FileSystem.FileSystem;
-    return yield* fs.exists(path + ".txt").pipe(
-      Effect.map((exists) => (exists ? path + ".txt" : undefined)),
+    const sidecar = extractedTextPath(path);
+    return yield* fs.exists(sidecar).pipe(
+      Effect.map((exists) => (exists ? sidecar : undefined)),
       Effect.orElseSucceed(() => undefined),
     );
   },
@@ -43,6 +49,33 @@ export class DocumentText extends Context.Service<
   }
 >()("cocode/provider/DocumentText") {}
 
+export const makeAttachmentTextPreparer = Effect.fn("DocumentText.makeAttachmentTextPreparer")(
+  function* () {
+    const storage = yield* Effect.all({
+      config: Effect.serviceOption(ServerConfig.ServerConfig),
+      documents: Effect.serviceOption(DocumentText),
+    }).pipe(Effect.map(Option.all));
+    return (attachments: readonly ChatAttachment[]) => {
+      if (Option.isNone(storage)) return Effect.void;
+      const { config, documents } = storage.value;
+      return Effect.forEach(
+        attachments,
+        (attachment) => {
+          if (
+            attachment.type !== "file" ||
+            !hasVersionedText(attachmentFileExtension(attachment.name))
+          ) {
+            return Effect.void;
+          }
+          const path = resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment });
+          return path ? documents.ensure(path) : Effect.void;
+        },
+        { discard: true },
+      );
+    };
+  },
+);
+
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const executable = yield* HostProcess.ExecutablePath;
@@ -52,6 +85,7 @@ const make = Effect.gen(function* () {
   // A large DOCX worker peaks near 270 MiB RSS, so two slots bound parser memory near 540 MiB.
   const lock = yield* Semaphore.make(2);
   const failed = new Map<string, number>();
+  // A cancelled extraction can still be publishing while its retry runs in the other slot.
   let attempt = 0;
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
   const entry = NodeURL.fileURLToPath(
@@ -59,7 +93,7 @@ const make = Effect.gen(function* () {
   );
   const extract = Effect.fn("DocumentText.extract")(function* (path: string) {
     const extension = path.split(".").at(-1)!.toLowerCase();
-    const sidecar = `${path}.txt`;
+    const sidecar = extractedTextPath(path);
     if (yield* fs.exists(sidecar)) return sidecar;
     if ((failed.get(path) ?? 0) > clock.currentTimeMillisUnsafe()) return;
     const info = yield* fs.stat(path);
@@ -113,7 +147,7 @@ const make = Effect.gen(function* () {
     function* (path: string) {
       const extension = path.split(".").at(-1)?.toLowerCase();
       if (!extension || !extensions.has(extension)) return;
-      const sidecar = `${path}.txt`;
+      const sidecar = extractedTextPath(path);
       if (yield* fs.exists(sidecar)) return sidecar;
       return yield* Cache.get(extracting, path);
     },

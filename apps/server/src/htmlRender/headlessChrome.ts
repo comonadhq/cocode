@@ -544,6 +544,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     return { load, screenshot, consoleMessages, close };
   });
 
+  // Each capture opens one page per browser, so this note belongs to that page alone.
   const fakeIpNote = (): ReadonlyArray<ConsoleMessage> =>
     [...proxy.fakeIpHosts].map(([host, address]) => ({
       level: "warning",

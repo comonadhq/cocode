@@ -1,3 +1,6 @@
+// Mock `codex app-server` for Codex CLI sign-in tests. It ignores its arguments, appends each
+// request to $COCODEX_LOGIN_LOG, writes its PID to $COCODEX_LOGIN_LOG.pid, and follows
+// $COCODEX_LOGIN_SCENARIO: "complete" (default), "hang", "deviceCodeDisabled", "rejectApiKey".
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
 
@@ -8,6 +11,7 @@ NodeFS.writeFileSync(`${log}.pid`, String(process.pid));
 let signedIn = false;
 const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const complete = (loginId) => {
+  // A completion for another login comes first; the client must ignore it.
   write({
     method: "account/login/completed",
     params: { loginId: "other-login", success: false, error: "x" },

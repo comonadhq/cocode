@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- probe the native launcher without a project cwd.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- probes `env -C` support once with execFile, memoized in a plain Promise
 import * as NodeChildProcess from "node:child_process";
 
 const ENV = "/usr/bin/env";

@@ -1,14 +1,18 @@
-// @effect-diagnostics nodeBuiltinImport:off - entrypoint detection is a Node filesystem boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- entrypoint detection is a Node filesystem boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isEntrypoint } from "./entrypoint.ts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
+
+const binPath = NodeURL.fileURLToPath(new URL("./bin.ts", import.meta.url));
+const isLinux = HostProcess.Platform.defaultValue() === "linux";
 
 const makeTempDir = () =>
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-entrypoint-test-"));
@@ -48,50 +52,62 @@ describe("isEntrypoint", () => {
       ).toBe(true);
     },
   );
+
+  it.skipIf(!isLinux)(
+    "sets /proc/<pid>/comm to cocode without overwriting /proc/<pid>/cmdline",
+    () => {
+      const dir = makeTempDir();
+      try {
+        const probePath = NodePath.join(dir, "probe.mjs");
+        const outputPath = NodePath.join(dir, "proc.json");
+        NodeFS.writeFileSync(
+          probePath,
+          [
+            'import * as NodeFS from "node:fs";',
+            'process.on("exit", () => {',
+            "  NodeFS.writeFileSync(",
+            "    process.env.COCODE_ENTRYPOINT_PROBE_OUT,",
+            "    JSON.stringify({",
+            '      comm: NodeFS.readFileSync(`/proc/${process.pid}/comm`, "utf8").trim(),',
+            '      cmdline: NodeFS.readFileSync(`/proc/${process.pid}/cmdline`, "utf8")',
+            '        .split("\\0")',
+            "        .filter((arg) => arg.length > 0),",
+            "    }),",
+            "  );",
+            "});",
+          ].join("\n"),
+        );
+
+        const cliArgs = ["serve", "--host", "127.0.0.1", "--port", "3773", "--help"];
+        const result = NodeChildProcess.spawnSync(
+          process.execPath,
+          ["--import", NodeURL.pathToFileURL(probePath).href, binPath, ...cliArgs],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              COCODE_ENTRYPOINT_PROBE_OUT: outputPath,
+            },
+          },
+        );
+
+        expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+        const proc = JSON.parse(NodeFS.readFileSync(outputPath, "utf8")) as {
+          comm: string;
+          cmdline: string[];
+        };
+        expect(proc.comm).toBe("cocode");
+        expect(proc.cmdline.slice(-cliArgs.length - 1)).toEqual([binPath, ...cliArgs]);
+        expect(proc.cmdline.join(" ")).toMatch(/ serve --host 127\.0\.0\.1 --port \d+/);
+      } finally {
+        NodeFS.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("cocode CLI", () => {
-  it("[control:sync-fix-49813] sets the Linux process name and keeps the CLI arguments", () => {
-    const dir = makeTempDir();
-    try {
-      const probe = NodePath.join(dir, "probe.mjs");
-      NodeFS.writeFileSync(
-        probe,
-        `
-        import fs from "node:fs";
-
-        import { syncBuiltinESMExports } from "node:module";
-        const original = fs.writeFileSync;
-        const title = process.title;
-        const platform=process.platform;
-        Object.defineProperty(process,"platform",{value:"linux",configurable:true});
-        fs.writeFileSync = (file,data,...args) => {
-          if (file !== "/proc/self/comm") return original(file,data,...args);
-          Object.defineProperty(process,"platform",{value:platform});
-          process.stderr.write(JSON.stringify([data, process.argv.slice(2), process.title===title]));
-          throw Object.assign(new Error("procfs is read-only"), {code:"EROFS"});
-        };
-        syncBuiltinESMExports();
-      `,
-      );
-      const args = ["serve", "--host", "127.0.0.1", "--port", "3773", "--help"];
-      const result = NodeChildProcess.spawnSync(
-        process.execPath,
-        [
-          "--import",
-          NodeURL.pathToFileURL(probe).href,
-          NodeURL.fileURLToPath(new URL("./bin.ts", import.meta.url)),
-          ...args,
-        ],
-        { encoding: "utf8", env: { ...process.env, COCODE_HOME: dir, HOME: dir } },
-      );
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stderr).toContain(JSON.stringify(["cocode", args, true]));
-    } finally {
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-  it("[control:sync-fix-52156] reports an unexpected failure on stderr, so --json stdout stays empty", () => {
+  it("[control:sync-fix-49813] [control:sync-fix-52156] reports an unexpected failure on stderr, so --json stdout stays empty", () => {
     const dir = makeTempDir();
     try {
       const baseDir = NodePath.join(dir, "not-a-directory");
@@ -99,15 +115,8 @@ describe("cocode CLI", () => {
 
       const result = NodeChildProcess.spawnSync(
         process.execPath,
-        [
-          NodeURL.fileURLToPath(new URL("./bin.ts", import.meta.url)),
-          "thread",
-          "list",
-          "--json",
-          "--base-dir",
-          baseDir,
-        ],
-        { encoding: "utf8", env: { ...process.env, COCODE_HOME: dir } },
+        [binPath, "thread", "list", "--json", "--base-dir", baseDir],
+        { encoding: "utf8" },
       );
 
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(1);

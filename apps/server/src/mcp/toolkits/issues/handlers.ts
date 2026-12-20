@@ -1,13 +1,17 @@
 import {
   IssueOperationError,
   OrchestratorMcpFailure,
+  threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
+  type OrchestrationV2ThreadShell,
   type ProjectId,
   type ThreadId,
   type ThreadIssueLink,
 } from "@cocode/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
@@ -16,10 +20,12 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
+  IssueLinkFailedError,
   IssueProjectRequiredError,
   IssuesToolkit,
   IssueTargetIncompleteError,
   type IssueTargetInput,
+  IssueThreadNotFoundError,
   IssueThreadRequiredError,
   type ListThreadIssuesResult,
 } from "./tools.ts";
@@ -29,12 +35,16 @@ interface ResolvedTarget extends IssueRef {
   readonly host: string;
   readonly url: string | null;
   readonly writable: boolean;
+  /** Present when resolving the URL already read the issue. */
   readonly issue?: IssueDetail;
 }
 
-function listThreadIssues(issues: ReadonlyArray<ThreadIssueLink>): ListThreadIssuesResult {
+/** What the tools report from a thread shell; exported so the shape is testable without a layer. */
+function listThreadIssues(
+  thread: Pick<OrchestrationV2ThreadShell, "issues">,
+): ListThreadIssuesResult {
   return {
-    issues: issues.map((link) => ({
+    issues: (thread.issues ?? []).map((link) => ({
       projectId: link.projectId,
       tracker: link.tracker,
       host: link.host,
@@ -65,31 +75,20 @@ const make = Effect.gen(function* () {
         );
   });
 
-  const threadIdFor = Effect.fn("IssuesToolkit.threadIdFor")(function* (
+  const requireThread = Effect.fn("IssuesToolkit.requireThread")(function* (
     requested: ThreadId | undefined,
   ) {
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const threadId = requested ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new IssueThreadRequiredError();
-    return threadId;
-  });
-
-  const threadIssueTarget = Effect.fn("IssuesToolkit.threadIssueTarget")(function* (
-    input: IssueTargetInput & { readonly threadId?: ThreadId | undefined },
-  ) {
-    const threadId = yield* threadIdFor(input.threadId);
-    const target = { threadId, projectId: input.projectId };
-    if (input.url !== undefined) {
-      return {
-        ...target,
-        issue: { kind: "url", url: input.url },
-      } satisfies ThreadIssueService.ThreadIssueTarget;
+    const thread = yield* engine.getThreadShell(threadId).pipe(
+      Effect.map(Option.fromNullishOr),
+      Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
+    );
+    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
+      return yield* new IssueThreadNotFoundError({ threadId });
     }
-    if (input.key === undefined) return yield* new IssueTargetIncompleteError();
-    return {
-      ...target,
-      issue: { kind: "key", key: input.key },
-    } satisfies ThreadIssueService.ThreadIssueTarget;
+    return thread.value;
   });
 
   /** Where a key-only reference is read: the named project's tracker, or the caller's thread's. */
@@ -128,14 +127,26 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Turns whichever shape the agent passed into one reference. A URL resolves through whichever
+   * project here is a checkout of its repository; a key is completed with the named project's
+   * binding, or the caller's thread's project.
+   */
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
-    options?: { readonly restrictToProjectId?: ProjectId },
+    options?: { readonly restrictToProjectId?: ProjectId | undefined },
   ) {
     yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
-      const preferred = input.projectId ?? (yield* callerThread())?.projectId;
-      const resolved = yield* issues.resolveUrl(input.url, preferred, options);
+      const preferred =
+        options?.restrictToProjectId ?? input.projectId ?? (yield* callerThread())?.projectId;
+      const resolved = yield* issues.resolveUrl(
+        input.url,
+        preferred,
+        options?.restrictToProjectId === undefined
+          ? undefined
+          : { restrictToProjectId: options.restrictToProjectId },
+      );
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
@@ -153,7 +164,7 @@ const make = Effect.gen(function* () {
       });
       return {
         ...scope,
-        key: input.key,
+        key: input.key.trim().toUpperCase(),
         url: null,
         writable: true,
       } satisfies ResolvedTarget;
@@ -161,7 +172,8 @@ const make = Effect.gen(function* () {
     const scope = yield* requireProjectScope(input.projectId, { key: input.key });
     return {
       ...scope,
-      key: input.key,
+      // Every tracker's keys are numbers or case-insensitive like ENG-7; links store them canonical.
+      key: input.key.trim().toUpperCase(),
       url: null,
       writable: true,
     } satisfies ResolvedTarget;
@@ -187,6 +199,12 @@ const make = Effect.gen(function* () {
 
   const readIssue = (target: ResolvedTarget) =>
     target.issue === undefined ? issues.detail(refOf(target)) : Effect.succeed(target.issue);
+
+  /** A link needs the issue's URL, which a key-only reference does not carry; one read fills it. */
+  const linkFailure = <E>(cause: Cause.Cause<E>) =>
+    Cause.hasInterruptsOnly(cause)
+      ? Effect.failCause(cause as Cause.Cause<never>)
+      : Effect.fail(new IssueLinkFailedError({ cause }));
 
   /** A tool that changes `threadId`, or the caller's own thread when it is omitted. */
   const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
@@ -302,18 +320,86 @@ const make = Effect.gen(function* () {
       }),
     ),
     link_issue: writesThread((input) =>
-      threadIssueTarget(input).pipe(
-        Effect.flatMap((target) => threadIssues.link({ ...target, source: "agent" })),
-      ),
+      Effect.gen(function* () {
+        const thread = yield* requireThread(input.threadId);
+        const projectId = input.projectId ?? thread.projectId;
+        const target: ResolvedTarget = yield* resolveTarget({ ...input, projectId });
+        // A project that only lent its tracker to read the issue does not own the link: the
+        // asked-for project's issues would never show it.
+        if (!target.writable && target.projectId !== projectId) {
+          return yield* new IssueOperationError({
+            operation: "link",
+            detail: `Project ${projectId} has no ${target.host} issue tracker for ${target.scope}.`,
+          });
+        }
+        // Reading the issue proves it exists and names it for the thread's row.
+        const issue = target.issue ?? (yield* issues.linkMetadata(refOf(target)));
+        const url = target.url ?? issue.url;
+        const { alreadyLinked } = yield* threadIssues
+          .link({
+            threadId: thread.id,
+            ref: refOf(target),
+            url,
+            displayKey: issue.displayKey,
+            title: issue.title,
+            source: "agent",
+          })
+          .pipe(Effect.catchCause(linkFailure));
+        return { ...identityOf(target), url, alreadyLinked };
+      }),
     ),
     unlink_issue: writesThread((input) =>
-      threadIssueTarget(input).pipe(Effect.flatMap(threadIssues.unlink)),
+      Effect.gen(function* () {
+        const thread = yield* requireThread(input.threadId);
+        const stored = thread.issues ?? [];
+        const scoped =
+          input.projectId === undefined
+            ? stored
+            : stored.filter((link) => link.projectId === input.projectId);
+        let matches: ReadonlyArray<ThreadIssueLink>;
+        if (input.url !== undefined) {
+          matches = scoped.filter((link) => link.url === input.url);
+        } else if (input.key !== undefined) {
+          const normalizedKey = input.key.trim().toLowerCase();
+          matches = scoped.filter((link) => link.key.trim().toLowerCase() === normalizedKey);
+        } else {
+          return yield* new IssueTargetIncompleteError();
+        }
+        if (matches.length > 1) {
+          return yield* new IssueOperationError({
+            operation: "unlinkIssue",
+            detail: `Multiple linked issues match ${input.url ?? input.key}. Pass a projectId or URL to disambiguate.`,
+          });
+        }
+        if (matches.length === 1) {
+          const matched = matches[0]!;
+          const { wasLinked } = yield* threadIssues
+            .unlink({ threadId: thread.id, key: matched })
+            .pipe(Effect.catchCause(linkFailure));
+          return {
+            projectId: matched.projectId,
+            tracker: matched.tracker,
+            host: matched.host,
+            scope: matched.scope,
+            key: matched.key,
+            url: matched.url,
+            wasLinked,
+          };
+        }
+        const target = yield* resolveTarget({
+          ...input,
+          projectId: input.projectId ?? thread.projectId,
+        });
+        const existing = stored.find((link) => threadIssueKeysEqual(link, target));
+        if (existing === undefined) return { ...identityOf(target), wasLinked: false };
+        const { wasLinked } = yield* threadIssues
+          .unlink({ threadId: thread.id, key: target })
+          .pipe(Effect.catchCause(linkFailure));
+        return { ...identityOf(target), url: existing.url, wasLinked };
+      }),
     ),
     list_thread_issues: McpToolAccess.reads((input) =>
-      threadIdFor(input.threadId).pipe(
-        Effect.flatMap(threadIssues.list),
-        Effect.map(listThreadIssues),
-      ),
+      requireThread(input.threadId).pipe(Effect.map(listThreadIssues)),
     ),
     draft_issue_memories: McpToolAccess.readsAsCaller((input) =>
       Effect.gen(function* () {

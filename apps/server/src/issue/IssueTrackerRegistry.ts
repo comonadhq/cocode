@@ -1,5 +1,3 @@
-import type { HttpClient } from "effect/http";
-import type { IssueTrackerHost } from "@cocode/source-control-core/server/IssueTrackerHost";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -32,25 +30,15 @@ export function fromTrackers(
   trackers: ReadonlyArray<IssueTrackerApi>,
 ): IssueTrackerRegistry["Service"] {
   const byKind = new Map(trackers.map((tracker) => [tracker.kind, tracker]));
-  const standalone = trackers.filter(isStandaloneIssueTracker);
   return {
     get: (kind) => Effect.succeed(byKind.get(kind) ?? null),
-    standalone: Effect.succeed(standalone),
-    standaloneKinds: standalone.map((tracker) => tracker.kind),
+    standalone: Effect.succeed(trackers.filter(isStandaloneIssueTracker)),
+    standaloneKinds: trackers.filter(isStandaloneIssueTracker).map((tracker) => tracker.kind),
   };
 }
 
 /** Trackers that are not a git host's own. Each signs requests with a credential from Settings. */
-const STANDALONE_TRACKERS = new Map<
-  IssueTrackerKind,
-  () => Promise<{
-    readonly make: Effect.Effect<
-      StandaloneIssueTrackerApi,
-      never,
-      IssueTrackerHost | HttpClient.HttpClient
-    >;
-  }>
->([
+const STANDALONE_TRACKERS = new Map([
   [IssueTrackerKind.make("linear"), () => import("@cocode/issue-tracker-linear/server/driver")],
   [IssueTrackerKind.make("jira"), () => import("@cocode/issue-tracker-jira/server/driver")],
 ]);
@@ -59,13 +47,11 @@ const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
   const standaloneKinds = [...STANDALONE_TRACKERS.keys()];
   const trackers = yield* Cache.makeWith(
-    (kind: IssueTrackerKind) => {
-      const load = STANDALONE_TRACKERS.get(kind);
-      if (load === undefined) return Effect.die(new Error(`Unregistered tracker ${kind}`));
-      return Effect.promise(load).pipe(Effect.flatMap((module) => module.make));
-    },
+    (kind: IssueTrackerKind) =>
+      Effect.promise(STANDALONE_TRACKERS.get(kind)!).pipe(Effect.flatMap((module) => module.make)),
     {
       capacity: Number.POSITIVE_INFINITY,
+      // A failed import is retried by the next request instead of lasting until restart.
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
     },
   );

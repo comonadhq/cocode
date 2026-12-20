@@ -59,15 +59,17 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
         END
       ORDER BY "updatedAt" DESC, id ASC
     `.pipe(NodeSqliteClient.readOnly);
-    const threads = rows
-      .filter((row) => threadPullRequestKeysEqual(row, key))
-      .map(({ id, projectId, title, archivedAt, settled }) => ({
-        id,
-        projectId,
-        title,
-        archivedAt,
-        settled: settled === 1,
-      }));
+    // Links stored before a forge's key canonicalization widened can name one pull request twice.
+    const matching = new Map(
+      rows.filter((row) => threadPullRequestKeysEqual(row, key)).map((row) => [row.id, row]),
+    );
+    const threads = [...matching.values()].map(({ id, projectId, title, archivedAt, settled }) => ({
+      id,
+      projectId,
+      title,
+      archivedAt,
+      settled: settled === 1,
+    }));
     return yield* decodeLinkedThreads({ threads });
   },
   Effect.mapError(
@@ -80,6 +82,7 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
   ),
 );
 
+// Mirrors the rows and filters of `listLinkedPullRequestThreads` and `listLinkedIssueThreads`.
 function linkedKeys(thread: OrchestrationV2AppThread): ReadonlyArray<string> {
   if (thread.deletedAt !== null || thread.lineage.sideChat === true) return [];
   return [
@@ -103,8 +106,15 @@ function linkedThreadsView(
   ]);
 }
 
+/**
+ * Tells how a domain event changed `pullRequests.linkedThreads` and `issues.linkedThreads`
+ * answers, so readers can refresh on change instead of polling. `reordered` means activity on a linked thread, or on one whose links
+ * are unknown since a restart, which can reorder answers. A thread's first full event after a
+ * restart counts as a change, since its earlier links are unknown.
+ */
 export function makeLinkedThreadsChangeDetector() {
   const views = new Map<ThreadId, string | null>();
+  // Last activity of each thread with visible links.
   const activeAt = new Map<ThreadId, number>();
   const active = (threadId: ThreadId, at: DateTime.Utc): boolean => {
     const previous = activeAt.get(threadId);
@@ -115,6 +125,8 @@ export function makeLinkedThreadsChangeDetector() {
     return true;
   };
   return (event: OrchestrationV2DomainEvent): "changed" | "reordered" | null => {
+    // The projection stamps every non-thread event as the thread's activity. A thread not seen
+    // since startup may be linked already, since history is not replayed.
     if (!event.type.startsWith("thread.")) {
       if (!views.has(event.threadId)) return "reordered";
       return active(event.threadId, event.occurredAt) ? "reordered" : null;

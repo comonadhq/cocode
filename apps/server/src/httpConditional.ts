@@ -1,44 +1,36 @@
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import { HttpServerResponse } from "effect/http";
-
-export function compactHistoryIds(
-  params: URLSearchParams,
-  acceptEncoding: string | undefined,
+export function matchesIfNoneMatch(
+  ifNoneMatch: string | undefined,
+  etag: string | undefined,
 ): boolean {
-  return (
-    params.get("compactIds") === "1" &&
-    (!acceptEncoding || acceptEncoding.trim().toLowerCase() === "identity")
-  );
-}
-export function matchesIfNoneMatch(value: string | undefined, etag: string | undefined): boolean {
-  if (value === undefined) return false;
-  if (value.trim() === "*") return true;
-  if (!etag) return false;
-  const target = etag.replace(/^W\//i, "");
-  for (const item of value.matchAll(/(?:^|,)\s*(?:W\/)?("[^"]*")\s*(?=,|$)/gi)) {
-    if (item[1] === target) return true;
+  if (ifNoneMatch === undefined || etag === undefined) return false;
+  const target = etag.trim().replace(/^W\//i, "");
+  if (target.length === 0) return false;
+  if (ifNoneMatch.trim() === "*") return true;
+  for (const [, tag] of ifNoneMatch.matchAll(/(?:^|,)[ \t]*(?:W\/)?("[^"]*")[ \t]*(?=,|$)/gi)) {
+    if (tag === target) return true;
   }
   return false;
 }
 
-export const conditionalBytes = Effect.fn("conditionalBytes")(function* (
-  body: Uint8Array,
-  options: {
-    readonly headers: Readonly<Record<string, string>>;
-    readonly ifNoneMatch: string | undefined;
-    readonly prefix: string;
-    readonly head?: boolean;
-  },
-) {
-  const digest = yield* Digest.Digest;
-  const hash = yield* digest.digestHex(Digest.sha256, body);
-  const etag = `W/"${options.prefix}-${hash.slice(0, 32)}"`;
-  const headers = { ...options.headers, etag, vary: "Accept-Encoding" };
-  if (matchesIfNoneMatch(options.ifNoneMatch, etag))
-    return HttpServerResponse.empty({ status: 304, headers });
-  if (options.head)
-    return HttpServerResponse.stream(Stream.empty, { headers, contentLength: body.byteLength });
-  return HttpServerResponse.uint8Array(body, { headers });
-});
+export function matchesConditionalHeaders(input: {
+  readonly ifNoneMatch?: string | undefined;
+  readonly ifModifiedSince?: string | undefined;
+  readonly etag?: string | undefined;
+  readonly lastModified?: string | undefined;
+}): boolean {
+  // RFC 9110 §13.1.3: If-None-Match takes precedence over If-Modified-Since.
+  if (input.ifNoneMatch !== undefined) {
+    return matchesIfNoneMatch(input.ifNoneMatch, input.etag);
+  }
+  if (input.ifModifiedSince === undefined || input.lastModified === undefined) {
+    return false;
+  }
+  const modifiedAt = Date.parse(input.lastModified);
+  const since = Date.parse(input.ifModifiedSince);
+  return Number.isFinite(modifiedAt) && Number.isFinite(since) && modifiedAt <= since;
+}
+
+export function weakFileEtag(size: bigint, mtimeMs: bigint | number, prefix = ""): string {
+  const mtimeHex = (typeof mtimeMs === "bigint" ? mtimeMs : Math.trunc(mtimeMs)).toString(16);
+  return `W/"${prefix}${size.toString(16)}-${mtimeHex}"`;
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- standalone Node replay script reads transcript files and stdio directly.
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
 

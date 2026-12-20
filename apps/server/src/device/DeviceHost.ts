@@ -112,6 +112,7 @@ export interface DeviceOperations {
       readonly detail: string | undefined;
       /** Some Android virtual devices could not be listed; the rest are. */
       readonly androidDiscoveryIncomplete?: boolean;
+      /** Platforms that could not be listed; their last known devices stay listed. */
       readonly incompletePlatforms?: ReadonlyArray<DevicePlatform>;
     },
     DeviceOperationError
@@ -166,6 +167,7 @@ export interface DeviceHostReady {
     options?: {
       readonly timeoutMs?: number;
       readonly stdin?: string;
+      /** Local output cap; SSH output is not capped. */
       readonly maxOutputBytes?: number;
     },
   ) => Effect.Effect<{ readonly stdout: string; readonly stderr: string; readonly code: number }>;

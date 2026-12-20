@@ -80,7 +80,7 @@ export function makeLocalBinaryProbeCache<T = string>(input: {
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly toPersisted?: (value: T) => string | null;
-  readonly fromPersisted: (version: string) => T;
+  readonly fromPersisted?: (version: string) => T;
   readonly shouldRetry?: (value: T | null) => boolean;
   readonly retryAfterMs?: number;
   readonly launcherTtlMs?: number;
@@ -90,7 +90,7 @@ export function makeLocalBinaryProbeCache<T = string>(input: {
   const launcherTtlMs = input.launcherTtlMs ?? DEFAULT_LAUNCHER_TTL_MS;
   const toPersisted =
     input.toPersisted ?? ((value: T) => (typeof value === "string" ? value : null));
-
+  const fromPersisted = input.fromPersisted ?? ((version: string) => version as unknown as T);
   const cache = new Map<
     string,
     { readonly fingerprint: string; readonly value: T | null; readonly expiresAt: number | null }
@@ -102,7 +102,7 @@ export function makeLocalBinaryProbeCache<T = string>(input: {
       Effect.flatMap(decodePersistedLocalProbe),
       Effect.map((record) =>
         record.executablePath === executablePath && record.fingerprint === fingerprint
-          ? input.fromPersisted(record.version)
+          ? fromPersisted(record.version)
           : null,
       ),
       Effect.orElseSucceed(() => null),
@@ -137,6 +137,7 @@ export function makeLocalBinaryProbeCache<T = string>(input: {
         return value;
       }
       const persistedVersion = value !== null && persists ? toPersisted(value) : null;
+      // Only successful probes persist, so a slow or failed one is retried on the next start.
       if (persistedVersion !== null) {
         yield* fs.makeDirectory(path.dirname(probePath), { recursive: true }).pipe(
           Effect.andThen(

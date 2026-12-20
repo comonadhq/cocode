@@ -1,3 +1,5 @@
+import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
+
 import {
   type CommandId,
   type ProviderUserInputAnswers,
@@ -8,11 +10,12 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@cocode/contracts";
+import { INDEFINITE_SNOOZE_UNTIL } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { graphemeCutIndex } from "@cocode/shared/String";
 import { modelSelectionCommandType } from "@cocode/shared/model";
+import { topOfPinnedRunOrderKey } from "@cocode/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -26,16 +29,35 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
-import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 import { localSharedHistoryOutcome } from "../localSharedHistory.ts";
 
-function queueEntry(
+const MARK = /^\p{M}/u;
+
+// Keep whole grapheme clusters within the code point limit so a flag or joined emoji is never cut.
+export function cutQueuedText(text: string, limit: number) {
+  const starts: number[] = [];
+  let count = 0;
+  for (const { index, segment } of graphemeSegmenter().segment(text)) {
+    count += Array.from(segment).length;
+    if (count > limit) {
+      // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
+      let end = index;
+      while (end > 0 && MARK.test(text.slice(end, end + 2))) end = starts.pop() ?? 0;
+      return { text: text.slice(0, end), truncated: true };
+    }
+    starts.push(index);
+  }
+  return { text, truncated: false };
+}
+
+export function queueEntry(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
   runId: RunId,
   limit: number,
@@ -44,18 +66,6 @@ function queueEntry(
   const message = projection.messages.find((message) => message.id === run?.userMessageId);
   if (run === undefined || message === undefined) return undefined;
   return { queuedRunId: run.id, ...cutQueuedText(message.text, limit) };
-}
-
-export function cutQueuedText(text: string, limit: number) {
-  const characters: string[] = [];
-  for (const character of text) {
-    characters.push(character);
-    if (characters.length > limit) {
-      const end = graphemeCutIndex(characters, limit);
-      return { text: characters.slice(0, end).join(""), truncated: true };
-    }
-  }
-  return { text, truncated: false };
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
@@ -66,6 +76,20 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
     .dispatch(command({ commandId: yield* newCommandId(), threadId: projection.thread.id }))
     .pipe(Effect.mapError(dispatchFailure));
   return { sequence: result.sequence };
+});
+
+/**
+ * Places an agent pin at the top of the Pinned section, as a client pin is placed.
+ * Without a key the sidebar sorts the pin below every keyed pin. Ordering is
+ * best effort: if the index cannot be read, the pin still lands, keyless.
+ */
+const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "listActiveShellIndex">,
+) {
+  const index = yield* threads.listActiveShellIndex().pipe(Effect.orElseSucceed(() => null));
+  if (index === null) return undefined;
+  const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
+  return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
 });
 
 const decodeQuotedQuestionId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
@@ -80,6 +104,12 @@ function unwrapQuotedQuestionId(key: string, questionIds: ReadonlySet<string>): 
   return questionIds.has(stripped) ? stripped : undefined;
 }
 
+/**
+ * Some MCP tool-call harnesses (such as Antigravity/Gemini) wrap non-identifier object keys
+ * like `"0"` or full-sentence question IDs in literal double quotes (`"\"0\""`).
+ * When a key does not match a pending question ID directly, unwrap one pair of quotes if doing so
+ * unambiguously matches a question ID not already answered directly.
+ */
 export function normalizeAnswerKeys(
   answers: ProviderUserInputAnswers,
   questionIds: ReadonlySet<string>,
@@ -151,6 +181,7 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+// The tool is hidden while the setting is off. A call that still arrives is refused here too.
 const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   Effect.flatMap((scope) =>
     scope.threadGroups === true
@@ -166,9 +197,6 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
 );
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
-  send_to_user: McpToolAccess.actsAsCaller(({ message }) =>
-    Effect.succeed({ sentMessage: message, message: "Shown in this thread." }),
-  ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
@@ -195,7 +223,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           : {
               link: McpInvocationContext.threadLinkFor(scope, threadId),
             }),
-        lastRunStatus: task.lastRunStatus,
+        lastRunStatus:
+          task.lastRunStatus === "succeeded" && (task.lastRunQueued || task.lastRunInProgress)
+            ? "running"
+            : task.lastRunStatus,
+        ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
         lastRunError: task.lastRunError,
         runCount: task.runCount,
         nextRunAt: task.nextRunAt,
@@ -236,82 +268,45 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         };
       }),
     ),
-    McpToolAccess.either(
-      (input) => input.action === "handoff",
-      McpToolAccess.actsAsCaller((input) =>
+    McpToolAccess.writesThreads(
+      (input) => [input.threadId, input.targetThreadId],
+      (input) =>
         Effect.gen(function* () {
-          const scope = yield* McpInvocationContext.McpInvocationContext;
-          if (input.threadId !== undefined && input.threadId !== scope.thread?.threadId) {
-            return yield* new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message: "Ask to move only your own thread.",
-            });
-          }
-          const handoff = yield* ThreadHandoff.ThreadHandoff;
-          const suggestion = yield* handoff
-            .propose(scope, {
-              environmentId: input.destinationEnvironmentId,
-              projectId: input.projectId,
-              continuationPrompt: input.continuationPrompt,
-            })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorMcpFailure({
-                    code: error.reason === "failed" ? "orchestration_error" : "invalid_request",
-                    message: error.message,
-                  }),
-              ),
-            );
-          return {
-            state: "proposed" as const,
-            environmentId: suggestion.environmentId ?? null,
-            label: suggestion.label ?? null,
-            message:
-              "The user can accept or decline in this thread. End your turn when the work is safe to leave.",
-          };
-        }),
-      ),
-      McpToolAccess.writesThreads(
-        (input) => [input.threadId, input.targetThreadId],
-        (input) =>
-          Effect.gen(function* () {
-            const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
-            const { threads, projection } = yield* readThread(input.threadId);
-            const commandId = yield* newCommandId();
-            if (input.action === "merge_back") {
-              const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
-              yield* readThread(targetThreadId);
-              const result = yield* threads
-                .dispatch({
-                  type: "thread.merge_back",
-                  commandId,
-                  sourceThreadId: projection.thread.id,
-                  targetThreadId,
-                  sourcePoint,
-                  createdBy: "agent",
-                  creationSource: "mcp",
-                })
-                .pipe(Effect.mapError(dispatchFailure));
-              return { sequence: result.sequence, targetThreadId };
-            }
-            const targetThreadId = ThreadId.make(`${commandId}:fork`);
-            const title = firstLineTitle(input.title);
+          const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
+          const { threads, projection } = yield* readThread(input.threadId);
+          const commandId = yield* newCommandId();
+          if (input.action === "merge_back") {
+            const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
+            yield* readThread(targetThreadId);
             const result = yield* threads
               .dispatch({
-                type: "thread.fork",
+                type: "thread.merge_back",
                 commandId,
                 sourceThreadId: projection.thread.id,
                 targetThreadId,
                 sourcePoint,
-                ...(title === undefined ? {} : { title }),
                 createdBy: "agent",
                 creationSource: "mcp",
               })
               .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence, targetThreadId };
-          }),
-      ),
+          }
+          const targetThreadId = ThreadId.make(`${commandId}:fork`);
+          const title = firstLineTitle(input.title);
+          const result = yield* threads
+            .dispatch({
+              type: "thread.fork",
+              commandId,
+              sourceThreadId: projection.thread.id,
+              targetThreadId,
+              sourcePoint,
+              ...(title === undefined ? {} : { title }),
+              createdBy: "agent",
+              creationSource: "mcp",
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence, targetThreadId };
+        }),
     ),
   ),
   cocode_thread_configure: McpToolAccess.either(
@@ -523,13 +518,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       let command: OrchestrationV2Command;
       switch (input.action) {
         case "snooze":
-          if (input.snoozedUntil === undefined) {
-            return yield* new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message: "snooze requires snoozedUntil.",
-            });
-          }
-          command = { ...common, type: "thread.snooze", snoozedUntil: input.snoozedUntil };
+          command = {
+            ...common,
+            type: "thread.snooze",
+            snoozedUntil: input.snoozedUntil ?? INDEFINITE_SNOOZE_UNTIL,
+          };
           break;
         case "unsnooze":
         case "unsettle":
@@ -538,6 +531,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;
+        case "pin": {
+          // Always send a key, as the client does: the reducer ignores it for a
+          // thread that is already pinned, and a projection read before this
+          // command can be stale if an unpin commits in between.
+          const orderKey = yield* topOfPinnedRunKey(threads);
+          command = { ...common, type: "thread.pin", ...(orderKey ? { orderKey } : {}) };
+          break;
+        }
         default:
           command = { ...common, type: `thread.${input.action}` };
       }
@@ -560,17 +561,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           message: "group requires `group` with an id and name.",
         });
       }
+      // Repeating a call, or renaming the thread's own group, is safe. Moving is the user's call.
       if (input.action === "group" && current !== null && current.id !== input.group?.id) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: `Thread is already in the group "${current.name}" (${current.id}). Use ungroup first to move it.`,
         });
       }
+      const icon =
+        input.group?.icon ?? (current?.id === input.group?.id ? current?.icon : undefined);
       const result = yield* threads
         .dispatch(
           input.action === "group" && input.group
-            ? { ...common, type: "thread.group.set", group: input.group, expectedGroup: current }
-            : { ...common, type: "thread.group.set", group: null, expectedGroup: current },
+            ? {
+                ...common,
+                type: "thread.group.set",
+                group: { ...input.group, ...(icon ? { icon } : {}) },
+                expectedGroup: current,
+              }
+            : { ...common, type: "thread.group.set", group: null },
         )
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };

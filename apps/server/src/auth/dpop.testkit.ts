@@ -1,19 +1,16 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync or sign.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync or sign.
 import * as NodeCrypto from "node:crypto";
-import * as Schema from "effect/Schema";
 
 import {
   computeDpopAccessTokenHash,
   computeDpopJwkThumbprint,
-  DpopPublicJwk,
+  type DpopPublicJwk,
 } from "@cocode/shared/dpop";
-
-const decodeDpopPublicJwk = Schema.decodeUnknownSync(DpopPublicJwk);
 
 /** A client's DPoP key, signing proofs the way a browser or the mobile app does. */
 export const makeDpopKey = () => {
   const { privateKey, publicKey } = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const publicJwk = decodeDpopPublicJwk(publicKey.export({ format: "jwk" }));
+  const publicJwk = publicKey.export({ format: "jwk" }) as DpopPublicJwk;
   let proofCount = 0;
   return {
     thumbprint: computeDpopJwkThumbprint(publicJwk),

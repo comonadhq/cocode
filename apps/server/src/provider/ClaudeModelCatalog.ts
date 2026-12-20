@@ -32,6 +32,7 @@ export interface ClaudeCatalogModel {
   readonly model: ServerProviderModel;
   readonly runtime: ClaudeCodeProfile;
   readonly compatibility: ClaudeCodeCompatibility;
+  /** What to send Claude Code instead of the slug, from its own model list. */
   readonly apiModel?: string;
 }
 
@@ -191,6 +192,15 @@ export function claudeReportedModels(
     ),
   );
   const known = new Set([...catalogIds, ...customIds]);
+  // A family row's target can also be listed on its own with a modelPicker label.
+  const labels = new Map<string, string>();
+  for (const info of reported) {
+    const value = info.value.trim();
+    const id = stripClaudeContextWindowSuffix(value).toLowerCase();
+    const label = info.displayName.trim();
+    if (CLAUDE_CODE_FAMILY_ALIASES.has(id) || !label || label === value || labels.has(id)) continue;
+    labels.set(id, label);
+  }
   let hasNonCatalogModels = false;
   const models: Array<ServerProviderModel> = [];
   for (const info of reported) {
@@ -211,6 +221,7 @@ export function claudeReportedModels(
     if (reportsGatewayModel && !CLAUDE_CODE_FAMILY_ALIASES.has(valueId)) {
       hasNonCatalogModels = true;
     }
+    // Claude Code lists a model that ANTHROPIC_DEFAULT_*_MODEL names only as the family rows.
     const routedModel =
       CLAUDE_CODE_FAMILY_ALIASES.has(valueId) &&
       resolvedId !== "" &&
@@ -225,7 +236,7 @@ export function claudeReportedModels(
     const efforts = info.supportsEffort ? (info.supportedEffortLevels ?? []) : [];
     models.push({
       slug: routedModel ?? slug,
-      name: routedModel ?? (info.displayName.trim() || slug),
+      name: routedModel ? (labels.get(resolvedId) ?? routedModel) : info.displayName.trim() || slug,
       isCustom: false,
       capabilities: {
         optionDescriptors: efforts.length
@@ -262,6 +273,8 @@ export function resolveClaudeCatalogModel(
   );
 }
 
+// Cloud backends decorate first-party ids: Bedrock adds a region prefix and a
+// version ("us.anthropic.claude-opus-4-6-v1"), Vertex adds "@<date>".
 function stripClaudeBackendDecoration(wireModel: string): string {
   return wireModel
     .replace(/^(?:[a-z-]+\.)?anthropic\./, "")
@@ -269,6 +282,12 @@ function stripClaudeBackendDecoration(wireModel: string): string {
     .replace(/@[^@]*$/, "");
 }
 
+/**
+ * On Bedrock, Vertex and similar backends Claude Code does not accept the first-party slug: it
+ * either sends it verbatim or, when `availableModels` excludes it, silently runs the default
+ * model instead. Its model list names the id that does work, often a family alias that
+ * `ANTHROPIC_DEFAULT_*_MODEL` points at a backend id.
+ */
 export function withClaudeCodeModelRoutes(
   catalog: ClaudeModelCatalog,
   reportedModels: ReadonlyArray<Pick<ClaudeModelInfo, "value" | "resolvedModel">>,
@@ -279,9 +298,7 @@ export function withClaudeCodeModelRoutes(
     const wireModel = stripClaudeContextWindowSuffix(reported.resolvedModel ?? reported.value);
     const firstPartyModel = stripClaudeBackendDecoration(wireModel);
     if (firstPartyModel === wireModel) continue;
-    const entry =
-      resolveClaudeCatalogModel(catalog, firstPartyModel) ??
-      resolveClaudeCatalogModel(catalog, firstPartyModel.replace(/-\d{8}$/, ""));
+    const entry = resolveClaudeCatalogModel(catalog, firstPartyModel);
     if (!entry || apiModels.has(entry.model.slug)) continue;
     apiModels.set(entry.model.slug, stripClaudeContextWindowSuffix(reported.value));
   }
@@ -418,6 +435,7 @@ export function scopeClaudeUpgradeMessageToChannel<
   return message === undefined ? provider : { ...provider, message };
 }
 
+/** Claude Code's effort levels, lowest first. */
 export const CLAUDE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ClaudeEffortLevel = (typeof CLAUDE_EFFORT_LEVELS)[number];
 
@@ -425,6 +443,7 @@ function claudeEffortRank(level: string | undefined): number {
   return CLAUDE_EFFORT_LEVELS.indexOf(level as ClaudeEffortLevel);
 }
 
+/** One settings source's effort caps, with `modelSettings` keys as the user wrote them. */
 export interface ClaudeEffortCapSource {
   readonly maxEffortLevel?: ClaudeEffortLevel;
   readonly modelMaxEffortLevels?: ReadonlyMap<string, ClaudeEffortLevel>;
@@ -438,6 +457,12 @@ const CLAUDE_CODE_FAMILY_ALIASES: ReadonlySet<string> = new Set([
   "fable",
 ]);
 
+/**
+ * Names the model a `modelSettings` key caps the way Claude Code does, which is narrower than the
+ * catalog's aliases: only a family alias (optionally `[1m]`) resolves as an alias, and any other key
+ * names the most specific model id it contains, so `claude-opus-5-5-20260101` and Bedrock ids match
+ * while `claude-opus-5.5` matches nothing.
+ */
 function resolveClaudeModelSettingsKey(
   catalog: ClaudeModelCatalog,
   key: string,
@@ -459,6 +484,7 @@ function resolveClaudeModelSettingsKey(
   return match;
 }
 
+/** Keys `modelSettings` caps by canonical slug, keeping the lowest cap when several keys name one model. */
 function resolveClaudeModelMaxEffortLevels(
   catalog: ClaudeModelCatalog,
   levels: ReadonlyMap<string, ClaudeEffortLevel> | undefined,
@@ -473,6 +499,11 @@ function resolveClaudeModelMaxEffortLevels(
   return resolved;
 }
 
+/**
+ * Claude Code clamps efforts above `maxEffortLevel` to the model's highest level under it, so
+ * such options are relabelled, not removed, keeping stored selections valid. Per-model caps
+ * replace their own source's top-level cap and `max` means none; across sources the lowest wins.
+ */
 export function capClaudeCatalogEffort(
   catalog: ClaudeModelCatalog,
   models: ReadonlyArray<ServerProviderModel>,
@@ -484,6 +515,7 @@ export function capClaudeCatalogEffort(
     modelMaxEffortLevels: resolveClaudeModelMaxEffortLevels(catalog, source.modelMaxEffortLevels),
   }));
   return models.map((model) => {
+    // Custom model labels are user-authored, so they are left alone.
     if (model.isCustom || !model.capabilities?.optionDescriptors) return model;
     const modelMaxEffortLevel = resolvedSources.reduce<ClaudeEffortLevel | undefined>(
       (lowest, source) => {

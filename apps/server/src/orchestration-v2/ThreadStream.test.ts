@@ -18,6 +18,7 @@ import {
   TurnItemId,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
@@ -406,7 +407,7 @@ describe("compact bounded snapshots", () => {
       expect(restoredSubagent.result?.length).toBeGreaterThan(0);
       expect(restoredSubagent.result?.length).toBeLessThanOrEqual(320);
     }
-
+    // Checkpoints present in `projection.checkpoints` restore complete files and strip `filesTotal`/`filesOmitted`.
     expect(restoredCheckpoint).toMatchObject({
       type: "checkpoint",
       files: checkpointFiles,
@@ -562,11 +563,7 @@ describe("withLiveTextDeltas", () => {
 
   const eventItem = (
     sequence: number,
-    event: (
-      | { readonly type: "message.updated"; readonly payload: OrchestrationV2ConversationMessage }
-      | { readonly type: "turn-item.updated"; readonly payload: OrchestrationV2TurnItem }
-      | { readonly type: "plan.updated"; readonly payload: OrchestrationV2PlanArtifact }
-    ) & {
+    event: Omit<OrchestrationV2DomainEvent, "id" | "threadId" | "occurredAt"> & {
       readonly occurredAt?: DateTime.Utc;
     },
   ): Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> => ({
@@ -577,7 +574,7 @@ describe("withLiveTextDeltas", () => {
       threadId: THREAD_ID,
       occurredAt: event.occurredAt ?? NOW,
       ...event,
-    },
+    } as OrchestrationV2DomainEvent,
   });
 
   const chunkedStream = (
@@ -684,6 +681,7 @@ describe("withLiveTextDeltas", () => {
         const batches: Array<ReadonlyArray<OrchestrationV2ThreadStreamItem>> = [];
         let sequence = 1;
 
+        // 15 chunks of streaming reasoning (~1.4 KB).
         let reasoningText = "";
         for (let index = 0; index < 15; index += 1) {
           const chunk = `Reasoning step ${index}: inspecting module boundaries and streaming delta invariants.\n`;
@@ -704,6 +702,7 @@ describe("withLiveTextDeltas", () => {
           ]);
         }
 
+        // Interleaved tool call between reasoning and assistant reply.
         const toolAt = atMs(800);
         batches.push([
           eventItem(sequence++, {
@@ -731,6 +730,7 @@ describe("withLiveTextDeltas", () => {
           }),
         ]);
 
+        // 50 chunks of paired assistant message + turn-item (>10 KB).
         let replyText = "";
         for (let index = 0; index < 50; index += 1) {
           const chunk =
@@ -759,6 +759,7 @@ describe("withLiveTextDeltas", () => {
           ]);
         }
 
+        // 10 chunks of paired proposed_plan updates, ending with status transition.
         let planText = "";
         for (let index = 0; index < 10; index += 1) {
           planText += `- Step ${index}: verify contract codec, server encoder, and client reducer alignment.\n`;
@@ -826,6 +827,7 @@ describe("withLiveTextDeltas", () => {
         const t4 = atMs(200);
         const t5 = atMs(250);
         const batches: Array<ReadonlyArray<OrchestrationV2ThreadStreamItem>> = [
+          // Initial chunk.
           [
             eventItem(1, {
               type: "message.updated",
@@ -838,6 +840,7 @@ describe("withLiveTextDeltas", () => {
               payload: replyItemPayload("Hello", { phase: "commentary" }),
             }),
           ],
+          // Non-prefix rewrite (e.g. provider corrected earlier text).
           [
             eventItem(3, {
               type: "message.updated",
@@ -850,6 +853,7 @@ describe("withLiveTextDeltas", () => {
               payload: replyItemPayload("Hi there", { phase: "commentary", updatedAt: t1 }),
             }),
           ],
+          // Normal append resumes delta encoding after fallback, with distinct message/item timestamps.
           [
             eventItem(5, {
               type: "message.updated",
@@ -862,6 +866,7 @@ describe("withLiveTextDeltas", () => {
               payload: replyItemPayload("Hi there!", { phase: "commentary", updatedAt: t2 }),
             }),
           ],
+          // Phase metadata change on turn-item forces turn-item fallback while message still deltas.
           [
             eventItem(7, {
               type: "message.updated",
@@ -874,6 +879,7 @@ describe("withLiveTextDeltas", () => {
               payload: replyItemPayload("Hi there! More", { phase: "final_answer", updatedAt: t4 }),
             }),
           ],
+          // Terminal interrupted status: message completes via done:true, turn-item falls back with deduped text.
           [
             eventItem(9, {
               type: "message.updated",
@@ -907,6 +913,8 @@ describe("withLiveTextDeltas", () => {
           applyWireStream(initial, legacyWire.decoded),
         );
 
+        // Seq 3-4 fell back to full events; seq 5-6 fused into one text-delta; seq 9 used done:true;
+        // seq 10 fell back to a deduped full turn-item event.
         expect(
           deltaItems.map((item) => [item.kind, "sequence" in item ? item.sequence : null]),
         ).toEqual([
@@ -988,6 +996,7 @@ describe("withLiveTextDeltas", () => {
             }),
           ],
           [resetSnapshot],
+          // After reset snapshot clears the tracker, same entity ids must ship full, never delta.
           [
             eventItem(21, {
               type: "message.updated",
@@ -1014,6 +1023,7 @@ describe("withLiveTextDeltas", () => {
         );
         expect(legacyResetIndex).toBeGreaterThan(0);
         expect(deltaResetIndex).toBeGreaterThan(0);
+        // Compare before the replacement snapshot so a wrong reply or reasoning suffix cannot be masked.
         expect(
           applyWireStream(emptyProjection(), deltaWire.decoded.slice(0, deltaResetIndex)),
         ).toEqual(
@@ -1049,6 +1059,8 @@ describe("withLiveTextDeltas", () => {
             }),
           ]);
         }
+        // Item 0 was evicted from the 32-entry LRU -> must fall back to full event.
+        // Item 35 is still in the LRU -> emits text-delta.
         batches.push([
           eventItem(sequence++, {
             type: "turn-item.updated",

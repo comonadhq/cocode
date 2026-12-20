@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
@@ -13,7 +13,7 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   TODO_LIST_PROMPT,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 
 export function assertTodoListGrokOutput(
   result: OrchestratorV2ScenarioResult,

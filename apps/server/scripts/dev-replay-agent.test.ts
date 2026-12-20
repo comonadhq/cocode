@@ -1,49 +1,91 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
-
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
+import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@cocode/contracts";
+import * as AcpRegistryRuntimeCoordinator from "@cocode/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
+import * as AcpRegistrySupport from "@cocode/provider-acp-registry/server/AcpRegistrySupport";
+import { AcpRegistryDriver } from "@cocode/provider-acp-registry/server/driver";
+import { makeAcpRegistryAdapter } from "@cocode/provider-acp-registry/testing";
+import * as AdapterHarness from "@cocode/provider-testing/adapterHarness";
+import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
-import { parseQuestionRound } from "@cocode/shared/questionRound";
+import * as DocumentText from "../src/provider/DocumentText.ts";
 
-import { parseReplayTurns, SCENARIOS } from "./dev-replay-agent.ts";
+// The v2 scenarios exist to show subagents and background work in a dev server, which only
+// the real adapter decides; this runs the agent process through it.
+const layer = Layer.mergeAll(
+  DocumentText.layer,
+  AcpRegistryRuntimeCoordinator.layer,
+  AcpRegistrySupport.layerFromHost.pipe(Layer.provide(FetchHttpClient.layer)),
+).pipe(Layer.provideMerge(AdapterHarness.testLayer()));
 
-describe("dev replay agent", () => {
-  it("question-round ends turn 1 with a three-question round and turn 2 with none", () => {
-    const isAgentMessageChunk = Schema.is(
-      Schema.Struct({
-        update: Schema.Struct({
-          sessionUpdate: Schema.Literal("agent_message_chunk"),
-          content: Schema.Struct({ text: Schema.String }),
-        }),
-      }),
-    );
-    const turns = SCENARIOS.filter(({ id }) => id === "question-round").flatMap(({ file }) =>
-      parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8")),
-    );
-    const rounds = turns.map((turn) =>
-      parseQuestionRound(
-        turn.frames
-          .flatMap(({ frame }) =>
-            isAgentMessageChunk(frame.params) ? [frame.params.update.content.text] : [],
-          )
-          .join(""),
-      ),
-    );
-    expect(rounds).toHaveLength(2);
-    const [first, second] = rounds;
-    expect(
-      first?.questions.map(({ label, recommended, options }) => ({
-        label,
-        recommended,
-        letters: options.map(({ letter }) => letter),
-      })),
-    ).toEqual([
-      { label: "Q1", recommended: "a", letters: ["a", "b"] },
-      { label: "Q2", recommended: "a", letters: ["a", "b"] },
-      { label: "Q3", recommended: "a", letters: ["a", "b", "c"] },
-    ]);
-    expect(first?.hasDefaults).toBe(true);
-    expect(second).toBeNull();
+const decodeSettings = Schema.decodeEffect(AcpRegistryDriver.configSchema);
+
+const openReplayV2 = Effect.fn("openReplayV2")(function* (scenario: string) {
+  const path = yield* Path.Path;
+  const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+    prefix: "cocode-dev-replay-",
   });
+  const instanceId = ProviderInstanceId.make("devReplayV2");
+  const settings = yield* decodeSettings({
+    source: "local",
+    commandPath: process.execPath,
+    commandArgs: [
+      yield* path.fromFileUrl(new URL("./dev-replay-agent.ts", import.meta.url)),
+      "--acp-v2",
+    ],
+  });
+  const adapter = yield* makeAcpRegistryAdapter({
+    selfInvocation: yield* resolveSelfInvocation(),
+    instanceId,
+    settings,
+    environment: { COCODE_DEV_REPLAY_MAX_DELAY_MS: "20" },
+    continuationRequests: { offer: () => Effect.void },
+  });
+  const harness = yield* AdapterHarness.open(adapter, {
+    threadId: ThreadId.make(`thread-dev-replay-${scenario}`),
+    providerSessionId: ProviderSessionId.make(`session-dev-replay-${scenario}`),
+    modelSelection: { instanceId, model: scenario },
+    runtimeMode: "full-access",
+    cwd,
+  });
+  return { harness, thread: yield* harness.ensureThread() };
+});
+
+describe("dev-replay-agent --acp-v2", () => {
+  it.live("shows subagents, one of them outliving the turn", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openReplayV2("subagents");
+      assert.equal((yield* thread.turn("Split the review")).terminal.status, "completed");
+      const statuses = harness.subagents().map((subagent) => subagent.status);
+      assert.lengthOf(statuses, 5);
+      assert.isTrue(statuses.includes("running"));
+      yield* harness.awaitEventOf("subagent.updated", () =>
+        harness.subagents().every((subagent) => subagent.status === "completed"),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.live("leaves a background shell pending after the turn until it exits", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openReplayV2("background-shell");
+      assert.equal((yield* thread.turn("Start the dev server")).terminal.status, "completed");
+      const pending = yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        (event) => (event.providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
+      );
+      assert.equal(
+        pending.providerThread.pendingBackgroundTasks?.[0]?.description,
+        "pnpm dev --port 4173",
+      );
+      yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        (event) => event.providerThread.pendingBackgroundTasks?.length === 0,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
 });

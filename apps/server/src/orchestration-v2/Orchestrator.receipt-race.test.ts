@@ -31,14 +31,14 @@ import * as Statement from "effect/sql/Statement";
 import { vi } from "vite-plus/test";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 it.effect.each(["model selection", "no-op"] as const)(
   "a command id racing across two threads accepts only its owner for %s [control:int-command-receipt-owner]",
@@ -47,11 +47,11 @@ it.effect.each(["model selection", "no-op"] as const)(
       const capabilityGate = yield* Ref.make(Effect.void);
       const instanceId = ProviderInstanceId.make("codex");
       const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-      const adapter = ProviderAdapter.ProviderAdapterV2.of({
+      const adapter = ProviderAdapter.ProviderAdapter.of({
         instanceId,
         driver: ProviderDriverKind.make("codex"),
         getCapabilities: () =>
-          Ref.get(capabilityGate).pipe(Effect.flatten, Effect.as(CodexProviderCapabilitiesV2)),
+          Ref.get(capabilityGate).pipe(Effect.flatten, Effect.as(CodexProviderCapabilities)),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: () => Effect.die("This metadata test must not start a provider"),
       });
@@ -193,10 +193,10 @@ it.effect(
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), "receipt-prune-race.sqlite");
       const instanceId = ProviderInstanceId.make("codex");
       const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-      const adapter = ProviderAdapter.ProviderAdapterV2.of({
+      const adapter = ProviderAdapter.ProviderAdapter.of({
         instanceId,
         driver: ProviderDriverKind.make("codex"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: () => Effect.die("This replay test must not start a provider"),
       });

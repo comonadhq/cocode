@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
@@ -9,7 +9,7 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   backgroundNotifications,
   projectionFor,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 import { GROK_BACKGROUND_BASH_PROMPT, GROK_BACKGROUND_BASH_TICKS } from "./input.ts";
 
 // Grok ACKs background shells with BackgroundTaskStarted, then streams output until x.ai/task_completed.

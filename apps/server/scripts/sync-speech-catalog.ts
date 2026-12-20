@@ -1,12 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off - standalone catalog generation uses synchronous Node I/O.
-// @effect-diagnostics globalConsole:off - standalone maintenance command output.
+// oxlint-disable effecttsgo/node-builtin-import -- standalone catalog generation uses synchronous Node I/O.
+// oxlint-disable effecttsgo/global-console -- standalone maintenance command output.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
 import { catalog } from "@handy-computer/models";
-import * as Schema from "effect/Schema";
 import { format } from "vite-plus/fmt";
+import * as Schema from "effect/Schema";
 
 import manifest from "../package.json" with { type: "json" };
 import { renderSpeechCatalog } from "./speech-catalog.ts";
@@ -34,7 +34,7 @@ const policy = await format(
   "speechRecommendationPolicy.json",
   JSON.stringify({ ...methodology, fastMaxWaitSeconds: fastCpuMaxWaitSeconds }),
 );
-if (policy.errors.length > 0) throw new Error("Could not format the speech recommendation policy.");
+if (policy.errors.length > 0) throw new Error("Could not format speech recommendation policy.");
 if (process.argv.includes("--check")) {
   if (
     NodeFS.readFileSync(target, "utf8") !== expected ||

@@ -43,7 +43,7 @@ import { parseGrepOutput } from "@cocode/shared/grepOutput";
 import { isAbsolutePath, resolveWorkspaceFilePath } from "@cocode/shared/path";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
-import { modelSelectionsEqual, SLASH_COMMAND_PATTERN } from "@cocode/shared/model";
+import { modelSelectionsEqual, SLASH_COMMAND_PATTERN, trimMessageText } from "@cocode/shared/model";
 import { looksLikeInterimNarration } from "@cocode/shared/orchestrationV2Timeline";
 import { type SelfInvocation, selfInvocationArgs } from "@cocode/shared/nodeRuntime";
 import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
@@ -12634,7 +12634,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             !isNativeSlashCommand &&
             (compactionMarker !== undefined ||
               (yield* Ref.get(promptRuntimeInstructions)).get(sessionId) !== runtimeInstructions);
-          const promptText = flavor.buildAttachmentPrompt ? text.trim() : text;
+          const promptText = flavor.buildAttachmentPrompt ? trimMessageText(text) : text;
           const prompt: Array<EffectAcpSchema.ContentBlock> =
             promptText.length > 0 ? [{ type: "text", text: promptText }] : [];
           prompt.push(...attachmentBlocks);

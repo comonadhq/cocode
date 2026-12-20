@@ -9,6 +9,11 @@ import { OtlpSerialization } from "effect/observability";
 
 import { otlpExportAttemptFailuresTotal } from "./Metrics.ts";
 
+/**
+ * Re-provides the HttpClient and OtlpSerialization one OTLP exporter uses, counting its failed
+ * attempts on the metrics channel. The exporter applies `filterStatusOk` and its retries outside
+ * this client, so a non-2xx arrives here as a response and each retry is counted.
+ */
 export const layer = (signal: OtlpSignal) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -17,6 +22,7 @@ export const layer = (signal: OtlpSignal) =>
       const serialization = yield* OtlpSerialization.OtlpSerialization;
       const failures = (reason: string) =>
         Metric.withAttributes(otlpExportAttemptFailuresTotal, { signal, reason });
+      // Encoding runs synchronously inside the exporter, before any request exists.
       const counted =
         <A>(encode: (data: A) => HttpBody.HttpBody) =>
         (data: A) => {

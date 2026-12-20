@@ -1,61 +1,57 @@
-export function removeWorktreeContents(worktreePath: string, adminDir: string) {
-  const fs = process.getBuiltinModule("node:fs");
-  const path = process.getBuiltinModule("node:path");
-  const gitFile = path.join(worktreePath, ".git");
-  if (
-    !path.isAbsolute(worktreePath) ||
-    !path.isAbsolute(adminDir) ||
-    path.basename(path.dirname(adminDir)) !== "worktrees" ||
-    !fs.lstatSync(worktreePath).isDirectory() ||
-    !fs.lstatSync(gitFile).isFile()
-  )
-    throw new Error("Expected a linked worktree.");
-  const registration = fs.readFileSync(gitFile, "utf8").replace(/\r?\n$/, "");
-  const backlink = fs.readFileSync(path.join(adminDir, "gitdir"), "utf8").replace(/\r?\n$/, "");
-  if (
-    !registration.startsWith("gitdir: ") ||
-    fs.realpathSync(path.resolve(worktreePath, registration.slice(8))) !==
-      fs.realpathSync(adminDir) ||
-    fs.realpathSync(path.resolve(adminDir, backlink)) !== fs.realpathSync(gitFile)
-  )
-    throw new Error("The linked worktree changed during removal.");
-  const moveTree = (from: string, to: string, restoring: boolean) => {
-    const mode = fs.lstatSync(from).mode;
-    const target = fs.lstatSync(to, { throwIfNoEntry: false });
-    if (target && !target.isDirectory()) throw new Error(`Cannot restore directory '${to}'.`);
-    if (!target) fs.mkdirSync(to);
+// oxlint-disable effecttsgo/node-builtin-import -- isolated CLI worker; no server runtime is loaded here.
+import type * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+/**
+ * Removes a worktree's folder, or leaves it as it was. Deleting in place cannot be undone when
+ * it stops partway, so every file is first moved into a folder beside the worktree and each
+ * emptied directory removed. A file that cannot move, or a directory a running process keeps
+ * writing into, stops that, and everything moves back. Only a folder that is gone is deleted.
+ */
+export function removeWorktreeContents(worktreePath: string) {
+  // Electron's `node:fs` never unlinks `.asar` files; `original-fs` is its unpatched fs.
+  const fs =
+    (process.getBuiltinModule("original-fs") as typeof NodeFS | undefined) ??
+    process.getBuiltinModule("node:fs");
+  // Links move as links, so nothing outside the tree is followed. `from` goes only once empty.
+  const movedLinks: string[] = [];
+  const moveTree = (from: string, to: string) => {
+    const { mode } = fs.statSync(from);
+    // Moving back, a directory that was never removed is already there and keeps its mode.
+    const created = fs.mkdirSync(to, { recursive: true }) !== undefined;
     const entries = fs.readdirSync(from, { withFileTypes: true });
-    const order = restoring ? -1 : 1;
-    entries.sort((a, b) => order * (Number(a.name === ".git") - Number(b.name === ".git")));
+    // `.git` moves last, so a worktree whose move was killed is still one.
+    entries.sort((a, b) => Number(a.name === ".git") - Number(b.name === ".git"));
     for (const entry of entries) {
-      const source = path.join(from, entry.name);
-      const destination = path.join(to, entry.name);
-      if (entry.isDirectory()) {
-        moveTree(source, destination, restoring);
-      } else {
-        if (restoring && fs.lstatSync(destination, { throwIfNoEntry: false })) {
-          throw new Error(`Cannot overwrite a new file at '${destination}'.`);
-        }
-        fs.renameSync(source, destination);
+      const source = NodePath.join(from, entry.name);
+      const target = NodePath.join(to, entry.name);
+      if (entry.isDirectory()) moveTree(source, target);
+      else {
+        fs.renameSync(source, target);
+        if (entry.isSymbolicLink()) movedLinks.push(target);
       }
     }
-    if (!target) fs.chmodSync(to, mode);
+    if (created) fs.chmodSync(to, mode);
     fs.rmdirSync(from);
   };
-
-  const staged = fs.mkdtempSync(path.join(path.dirname(worktreePath), ".cocode-removing-"));
+  // Beside the worktree, so the moves stay on its filesystem.
+  const aside = fs.mkdtempSync(`${worktreePath}.removing-`);
   try {
-    moveTree(worktreePath, staged, false);
+    moveTree(worktreePath, aside);
   } catch (cause) {
     try {
-      moveTree(staged, worktreePath, true);
+      moveTree(aside, worktreePath);
     } catch (restoreCause) {
-      const failure = cause instanceof Error ? cause.message : String(cause);
-      throw new Error(`${failure}. Recover remaining files from '${staged}'.`, {
-        cause: restoreCause,
+      // oxlint-disable-next-line eslint/preserve-caught-error -- the AggregateError below carries both this error and the original
+      throw new Error(`could not put back the files moved to '${aside}'`, {
+        cause: new AggregateError([cause, restoreCause]),
       });
     }
     throw cause;
   }
-  fs.rmSync(staged, { recursive: true });
+  // A link into the worktree, such as a junction Next.js keeps in `.next`, now points nowhere.
+  // Electron 44's rmSync on Windows returns without deleting anything from a tree that holds one.
+  for (const link of movedLinks) fs.unlinkSync(link);
+  fs.rmSync(aside, { recursive: true, force: true, maxRetries: 3 });
+  if (fs.existsSync(aside)) throw new Error(`'${aside}' is still there after deleting it`);
 }

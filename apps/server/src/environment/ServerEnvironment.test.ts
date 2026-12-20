@@ -347,23 +347,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       const baseDir = yield* fs.makeTempDirectoryScoped();
       const probes = yield* Queue.unbounded<string>();
       const release = yield* Deferred.make<void>();
-      const layerRunner = Layer.mock(ProcessRunner.ProcessRunner)({
-        run: ({ command }) =>
-          Effect.gen(function* () {
-            yield* Queue.offer(probes, command);
-            yield* Deferred.await(release);
-            return {
-              stdout: command === "scutil" ? "Fixture Mac" : '"product-name" = <"MacBook Air">',
-              stderr: "",
-              code: ChildProcessSpawner.ExitCode(0),
-              timedOut: false,
-              stdoutTruncated: false,
-              stderrTruncated: false,
-              stdoutInvalidUtf8: false,
-              stderrInvalidUtf8: false,
-            };
-          }),
-      });
+      const layerRunner = Layer.succeed(
+        ProcessRunner.ProcessRunner,
+        ProcessRunner.ProcessRunner.of({
+          run: ({ command }) =>
+            Effect.gen(function* () {
+              yield* Queue.offer(probes, command);
+              yield* Deferred.await(release);
+              return {
+                stdout: command === "scutil" ? "Fixture Mac" : '"product-name" = <"MacBook Air">',
+                stderr: "",
+                code: ChildProcessSpawner.ExitCode(0),
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              };
+            }),
+        }),
+      );
 
       yield* Effect.gen(function* () {
         const environment = yield* ServerEnvironment.ServerEnvironment;

@@ -8,10 +8,10 @@ import {
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
+  type ManagedPolicySummary,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -26,7 +26,6 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -59,9 +58,15 @@ interface RouteServices {
   readonly clients: McpClients.McpClients["Service"];
 }
 
+const notLinked: McpOAuthHttp.McpOAuthCloudLinkState = {
+  linked: false,
+};
+const decodeAuthorizationRequest = Schema.decodeEffect(AuthMcpAuthorizationRequest);
+
 const makeLayerRoutes = (
   capture: (services: RouteServices) => void,
-  managedOrigin: string | null,
+  linkState: McpOAuthHttp.McpOAuthCloudLinkState,
+  policy?: ManagedPolicySummary,
 ) =>
   Layer.mergeAll(
     Layer.effectDiscard(
@@ -75,20 +80,15 @@ const makeLayerRoutes = (
     HttpApiBuilder.layer(AuthTestApi).pipe(
       Layer.provide(AuthHttp.layer),
       Layer.provide(
-        McpOAuthHttp.layer.pipe(
+        McpOAuthHttp.layerWithLinkState(() => Effect.succeed(linkState)).pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(
-            Layer.mock(CloudLink.CloudLink)({
-              ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
-            }),
-          ),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
   ).pipe(
-    Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+    Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provideMerge(layerAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
@@ -97,7 +97,6 @@ const makeLayerRoutes = (
         Layer.provideMerge(Etag.layerWeak),
       ),
     ),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -126,20 +125,24 @@ const withRoutes = <A, E>(
     clients: McpClients.McpClients["Service"],
     settings: ServerSettings.ServerSettingsService["Service"],
   ) => Effect.Effect<A, E>,
-  managedOrigin: string | null = null,
+  linkState: McpOAuthHttp.McpOAuthCloudLinkState = notLinked,
+  policy?: ManagedPolicySummary,
 ) =>
   Effect.gen(function* () {
-    const random = yield* SecureRandom.SecureRandom;
-    const context = Context.make(SecureRandom.SecureRandom, random);
+    const clock = yield* Clock.Clock;
     let routeServices = Option.none<RouteServices>();
-    const layerRoutes = makeLayerRoutes((services) => {
-      routeServices = Option.some(services);
-    }, managedOrigin);
+    const layerRoutes = makeLayerRoutes(
+      (services) => {
+        routeServices = Option.some(services);
+      },
+      linkState,
+      policy,
+    ).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
         Effect.gen(function* () {
-          const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
+          const handler: Handler = (request) => Effect.promise(() => web.handler(request));
           yield* handler(at("/.well-known/oauth-authorization-server"));
           return yield* Option.match(routeServices, {
             onNone: () => Effect.die("The routes started without their auth services."),
@@ -148,7 +151,7 @@ const withRoutes = <A, E>(
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>);
 
@@ -341,41 +344,62 @@ it.live(
     ),
 );
 
-it.live(
+it.effect(
   "[control:sync-fix-53062-links] shows a peer link lifetime only while links are enabled",
   () =>
-    withRoutes((handler, _auth, _clients, settings) =>
-      Effect.gen(function* () {
-        const clientId = yield* handler(
-          at("/oauth/mcp/register", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: encodeJson({
-              client_name: "Studio Mac",
-              redirect_uris: [REDIRECT],
-              software_id: MCP_PEER_LINK_SOFTWARE_ID,
+    Effect.gen(function* () {
+      yield* withRoutes((handler) =>
+        Effect.gen(function* () {
+          const clientId = yield* handler(
+            at("/oauth/mcp/register", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: encodeJson({
+                client_name: "Studio Mac",
+                redirect_uris: [REDIRECT],
+                software_id: MCP_PEER_LINK_SOFTWARE_ID,
+              }),
             }),
+          ).pipe(
+            Effect.flatMap(json<{ client_id: string }>),
+            Effect.map((body) => body.client_id),
+          );
+          const details = yield* handler(
+            postJson("/oauth/mcp/approval", authorizeParams(clientId)),
+          ).pipe(Effect.flatMap(json<Record<string, unknown>>));
+          expect(details).toEqual({
+            clientName: "Studio Mac",
+            clientId,
+            redirectHost: "localhost:51234",
+            environmentHost: "box.example.ts.net",
+            grantDays: 30,
+          });
+        }),
+      );
+      yield* withRoutes(
+        (handler) =>
+          Effect.gen(function* () {
+            const disabled = yield* handler(
+              at("/oauth/mcp/register", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: encodeJson({
+                  client_name: "Studio Mac",
+                  redirect_uris: [REDIRECT],
+                  software_id: MCP_PEER_LINK_SOFTWARE_ID,
+                }),
+              }),
+            );
+            expect(disabled.status).toBe(400);
           }),
-        ).pipe(
-          Effect.flatMap(json<{ client_id: string }>),
-          Effect.map((body) => body.client_id),
-        );
-        const details = yield* handler(
-          postJson("/oauth/mcp/approval", authorizeParams(clientId)),
-        ).pipe(Effect.flatMap(json<Record<string, unknown>>));
-        expect(details).toEqual({
-          clientName: "Studio Mac",
-          clientId,
-          redirectHost: "localhost:51234",
-          environmentHost: "box.example.ts.net",
-          grantDays: 30,
-        });
-        yield* settings.updateSettings({ linkedEnvironmentsEnabled: false });
-        expect((yield* settings.getSettings).linkedEnvironmentsEnabled).toBe(false);
-        const disabled = yield* handler(postJson("/oauth/mcp/approval", authorizeParams(clientId)));
-        expect(disabled.status).toBe(400);
-      }),
-    ),
+        notLinked,
+        {
+          organization: "Example Corp",
+          lockedSettings: [],
+          limits: { linkedEnvironments: false },
+        },
+      );
+    }),
 );
 
 it.live(
@@ -405,7 +429,7 @@ it.live(
     ),
 );
 
-it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
+it.effect("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -537,7 +561,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
   ),
 );
 
-it.live("accepts six redirect URIs in a signed OAuth registration", () =>
+it.effect("accepts six redirect URIs in a signed OAuth registration", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const callback = "https://oauth.example.test/callback";
@@ -689,9 +713,6 @@ const layerSlowSigning = Layer.effect(
 );
 
 const layerOAuthWithSlowSigning = McpOAuth.layer.pipe(
-  Layer.provide(
-    Layer.mock(CloudLink.CloudLink)({ ownsManagedOrigin: () => Effect.succeed(false) }),
-  ),
   Layer.provideMerge(McpClients.layer.pipe(Layer.provide(layerSlowSigning))),
   Layer.provide(ServerSettings.layerTest()),
   Layer.provideMerge(EnvironmentAuth.layer),
@@ -823,7 +844,7 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
   ),
 );
 
-it.live("issues no session for a sign-in approved before all other sessions were revoked", () =>
+it.effect("issues no session for a sign-in approved before all other sessions were revoked", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -861,7 +882,7 @@ it.live("issues no session for a sign-in approved before all other sessions were
   ),
 );
 
-it.live("rejects a wrong PKCE verifier and spends the code", () =>
+it.effect("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -894,7 +915,7 @@ it.live("rejects a wrong PKCE verifier and spends the code", () =>
   ),
 );
 
-it.live(
+it.effect(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
     withRoutes((handler, auth, clients) =>
@@ -971,7 +992,7 @@ it.live(
     ),
 );
 
-it.live("an app approval code approves only an app sign-in, at its own level", () =>
+it.effect("an app approval code approves only an app sign-in, at its own level", () =>
   withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -1055,7 +1076,50 @@ it.live("an app approval code approves only an app sign-in, at its own level", (
   ),
 );
 
-it.live("one-click approves only access the browser session holds the scopes for", () =>
+it.effect(
+  "sends an app sign-in on the linked tunnel to the hosted app, and a link to its own page",
+  () =>
+    Effect.gen(function* () {
+      const handoff = (tunnelHostname: string, peerLink = false) =>
+        withRoutes(
+          (handler) =>
+            Effect.gen(function* () {
+              const registered = yield* handler(
+                at("/oauth/mcp/register", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: encodeJson({
+                    client_name: "Agent",
+                    redirect_uris: [REDIRECT],
+                    token_endpoint_auth_method: "none",
+                    ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
+                  }),
+                }),
+              ).pipe(Effect.flatMap(json<{ client_id: string }>));
+              const query = new URLSearchParams(
+                authorizeParams(registered.client_id, "http://localhost:51234/callback"),
+              );
+              const response = yield* handler(at(`/oauth/mcp/authorize?${query}`));
+              return { location: response.headers.get("location")!, query: query.toString() };
+            }),
+          { ...notLinked, linked: true, tunnelHostname },
+        );
+
+      const onTunnel = yield* handoff("box.example.ts.net");
+      const hosted = new URL(onTunnel.location);
+      expect(`${hosted.origin}${hosted.pathname}`).toBe("https://code.comonad.co.uk/approve-agent");
+      expect(hosted.searchParams.get("environment")).toEqual(expect.any(String));
+      hosted.searchParams.delete("environment");
+      expect(hosted.searchParams.toString()).toBe(onTunnel.query);
+
+      const elsewhere = yield* handoff("other.cocoderelay.com");
+      expect(elsewhere.location).toBe(`/connect-agent?${elsewhere.query}`);
+      const peerLink = yield* handoff("box.example.ts.net", true);
+      expect(peerLink.location).toBe(`/connect-agent?${peerLink.query}`);
+    }),
+);
+
+it.effect("one-click approves only access the browser session holds the scopes for", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -1199,22 +1263,18 @@ it.effect(
             ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
           });
           const params = authorizeParams(client.clientId);
-          const request = yield* Schema.decodeEffect(AuthMcpAuthorizationRequest)(params);
+          const request = yield* decodeAuthorizationRequest(params);
           const location = yield* oauth.authorizationPage({
             urls: { issuer: ORIGIN, resource: `${ORIGIN}/mcp` },
             request,
+            ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
           });
           return { location, query: new URLSearchParams(params).toString() };
         }).pipe(
           Effect.provide(
             McpOAuth.layer.pipe(
               Layer.provide(layerAuth),
-              Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
-              Layer.provide(
-                Layer.mock(CloudLink.CloudLink)({
-                  ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
-                }),
-              ),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
             ),
           ),

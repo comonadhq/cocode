@@ -4,7 +4,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { migrationManifest } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, migrationManifest } from "./Migrations.ts";
 import { databaseMigrationHead } from "./databaseMigrationHead.ts";
 
 it.effect("does not create a database while reading its migration head", () =>
@@ -13,7 +13,7 @@ it.effect("does not create a database while reading its migration head", () =>
     const directory = yield* fs.makeTempDirectoryScoped();
     const filename = `${directory}/missing.sqlite`;
 
-    assert.isUndefined(databaseMigrationHead(filename));
+    assert.strictEqual(databaseMigrationHead(filename), BUILD_MIGRATION_HEAD);
     assert.isFalse(yield* fs.exists(filename));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

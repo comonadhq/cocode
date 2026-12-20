@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -13,7 +14,8 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { afterEach, vi } from "vite-plus/test";
+import { vi } from "vite-plus/test";
+import type { ManagedUpdatesPolicy } from "@cocode/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -42,7 +44,53 @@ const unrelatedLsof = ProcessRunner.ProcessRunner.of({
     }),
 });
 
-afterEach(() => vi.restoreAllMocks());
+const emptyBootServiceLayer = (input: { readonly baseDir: string; readonly logsDir: string }) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-service-home-" });
+      const runner = ProcessRunner.ProcessRunner.of({
+        run: (command) =>
+          command.command === "busctl"
+            ? Effect.succeed({
+                stdout: "",
+                stderr: "",
+                code: ChildProcessSpawner.ExitCode(1),
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              })
+            : Effect.die(`unexpected boot service command: ${command.command}`),
+      });
+      return BootService.layer({
+        baseDir: input.baseDir,
+        logsDir: input.logsDir,
+        cliVersion: "0.0.0",
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ProcessRunner.ProcessRunner, runner),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("unexpected boot service http request")),
+            ),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.UserId, 1000),
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: homeDir } })),
+          ),
+        ),
+      );
+    }),
+  );
+
+const unusedProcessRunnerLayer = Layer.succeed(
+  ProcessRunner.ProcessRunner,
+  ProcessRunner.ProcessRunner.of({
+    run: () => Effect.die("unexpected process run"),
+  }),
+);
 
 it.effect("pages the hosted release feed until the requested channel is found", () =>
   Effect.gen(function* () {
@@ -65,6 +113,45 @@ it.effect("pages the hosted release feed until the requested channel is found", 
     assert.deepStrictEqual(pages, ["1", "2"]);
   }),
 );
+
+it.layer(NodeServices.layer)("cocode update under a managed policy", (it) => {
+  const runWithPolicy = (
+    updates: ManagedUpdatesPolicy,
+    input: { readonly channel?: "stable" | "nightly"; readonly requestedVersion?: string } = {},
+    httpClient = HttpClient.make(() => Effect.die("unexpected release lookup")),
+  ) =>
+    runUpdate({
+      baseDir: "/unused",
+      logsDir: "/unused",
+      databasePath: "/unused",
+      serverRuntimeStatePath: "/unused",
+      channel: input.channel,
+      requestedVersion: input.requestedVersion,
+      allowDowngrade: false,
+      assumeYes: true,
+    }).pipe(
+      Effect.flip,
+      Effect.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates },
+          }),
+          emptyBootServiceLayer({ baseDir: "/unused", logsDir: "/unused" }),
+          unusedProcessRunnerLayer,
+          Layer.succeed(HttpClient.HttpClient, httpClient),
+        ),
+      ),
+    );
+
+  it.effect("refuses to update when updates are off", () =>
+    Effect.gen(function* () {
+      const error = yield* runWithPolicy({ mode: "off" });
+      assert.equal(error.message, "Example Corp manages CoCode updates.");
+    }),
+  );
+});
 
 it.layer(NodeServices.layer)("cocode update launcher", (it) => {
   it.effect("repoints a POSIX wrapper found from the running executable", () =>
@@ -203,6 +290,65 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       }
       assert.equal(yield* fs.readFileString(wrapper), wrapped);
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "repoints a Windows launcher written through the physical path of a linked home",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const physicalHome = path.join(root, "physical");
+        const linkedHome = path.join(root, "linked");
+        const physicalVersions = path.join(physicalHome, "runtime", "versions");
+        yield* fs.makeDirectory(physicalVersions, { recursive: true });
+        yield* fs.symlink(physicalHome, linkedHome);
+        const launchedAs = path.join(physicalVersions, "1.0.0", "cocode.exe");
+        const targetEntryPath = path.join(linkedHome, "runtime", "versions", "2.0.0", "cocode.exe");
+        const shim = path.join(root, "bin", "cocode.cmd");
+        yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
+        yield* fs.writeFileString(shim, `@echo off\r\n"${launchedAs}" %*`);
+
+        const repointed = yield* repointLauncher({
+          launchedAs,
+          baseDir: linkedHome,
+          targetEntryPath,
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: path.dirname(shim) }));
+
+        assert.equal(Option.getOrUndefined(repointed), shim);
+        assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${targetEntryPath}" %*`);
+      }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "repoints a Windows launcher that names the home through a link",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const physicalHome = path.join(root, "physical");
+        const linkedHome = path.join(root, "linked");
+        const physicalVersions = path.join(physicalHome, "runtime", "versions");
+        yield* fs.makeDirectory(path.join(physicalVersions, "1.0.0"), { recursive: true });
+        yield* fs.writeFileString(path.join(physicalVersions, "1.0.0", "cocode.exe"), "");
+        yield* fs.symlink(physicalHome, linkedHome);
+        const launchedAs = path.join(linkedHome, "runtime", "versions", "1.0.0", "cocode.exe");
+        const targetEntryPath = path.join(physicalVersions, "2.0.0", "cocode.exe");
+        const shim = path.join(root, "bin", "cocode.cmd");
+        yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
+        yield* fs.writeFileString(shim, `@echo off\r\n"${launchedAs}" %*`);
+
+        const repointed = yield* repointLauncher({
+          launchedAs,
+          baseDir: physicalHome,
+          targetEntryPath,
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: path.dirname(shim) }));
+
+        assert.equal(Option.getOrUndefined(repointed), shim);
+        assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${targetEntryPath}" %*`);
+      }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -495,20 +641,31 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
       yield* fs.writeFileString(runtime.sentinelPath, `${version}\n`);
       const unitPath = path.join(baseDir, "cocode.service");
       const logPath = path.join(baseDir, "boot-service.log");
-      const service = Layer.mock(BootService.BootService, {
-        status: Effect.succeed<BootService.BootServiceStatus>({
-          supported: true,
-          installed: true,
-          current: false,
-          installedVersion: version,
-          installedBaseDir: baseDir,
-          problems: ["restart-pending"],
-          unitPath,
-          logPath,
+      const base = yield* BootService.BootService.pipe(
+        Effect.provide(emptyBootServiceLayer({ baseDir, logsDir: baseDir })),
+      );
+      const service = Layer.succeed(
+        BootService.BootService,
+        BootService.BootService.of({
+          ...base,
+          status: Effect.succeed<BootService.BootServiceStatus>({
+            supported: true,
+            installed: true,
+            current: false,
+            installedVersion: version,
+            installedBaseDir: baseDir,
+            problems: ["restart-pending"],
+            unitPath,
+            logPath,
+          }),
+          install: () =>
+            Effect.succeed({ program: [runtime.entryPath], baseDir, unitPath, logPath }),
         }),
-        install: () => Effect.succeed({ program: [runtime.entryPath], baseDir, unitPath, logPath }),
-      });
-      vi.spyOn(BootService, "layer").mockReturnValue(service);
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(BootService, "layer").mockReturnValue(service)),
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
       const runner = ProcessRunner.ProcessRunner.of({
         run: (input) =>
           input.args?.includes("__service-preflight") === true
@@ -619,15 +776,22 @@ it.layer(NodeServices.layer)("cocode update preflight", (it) => {
               }),
             ),
         });
-        const service = Layer.mock(BootService.BootService, {
-          status: Effect.succeed<BootService.BootServiceStatus>({
-            supported: true,
-            installed: false,
-            current: false,
-            unitPath: path.join(baseDir, "cocode.service"),
-            logPath: path.join(baseDir, "cocode.log"),
+        const base = yield* BootService.BootService.pipe(
+          Effect.provide(emptyBootServiceLayer({ baseDir, logsDir: baseDir })),
+        );
+        const service = Layer.succeed(
+          BootService.BootService,
+          BootService.BootService.of({
+            ...base,
+            status: Effect.succeed<BootService.BootServiceStatus>({
+              supported: true,
+              installed: false,
+              current: false,
+              unitPath: path.join(baseDir, "cocode.service"),
+              logPath: path.join(baseDir, "cocode.log"),
+            }),
           }),
-        });
+        );
 
         const result = yield* runUpdate({
           baseDir,

@@ -28,6 +28,7 @@ import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SecretCheck from "./SecretCheck.ts";
 
 const FAKE_KIND = SecretProviderKind.make("fake");
@@ -52,6 +53,11 @@ const providerSnapshot = (instanceId: ProviderInstanceId): ServerProvider => ({
   skills: [],
 });
 
+/**
+ * A server whose `dependent` instance reads `dependentReads` and `unrelated` reads `other`, all
+ * through the real resolver, instance registry and provider registry. `vault` answers each read of
+ * a reference with the next queued value, repeating the last one, after `beforeRead`.
+ */
 const setup = Effect.fn("SecretCheckTest.setup")(function* (
   vault: Map<string, Array<string | undefined>>,
   dependentReads: ReadonlyArray<SecretReference> = [wanted],
@@ -158,6 +164,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
       [unrelated]: instanceConfig([other]),
     },
   }).pipe(Effect.provide(resolverContext));
+  // Secrets are read after startup, so wait for the change that applies them.
   const changes = yield* registry.subscribeChanges;
   yield* PubSub.take(changes);
 
@@ -182,6 +189,7 @@ const layerTest = Layer.mergeAll(
   ServerConfig.layerTest(process.cwd(), { prefix: "cocode-secret-check-" }),
   ModelManifest.layerTest,
   ProviderLatestVersions.layer,
+  ServerSettings.layerTest(),
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
@@ -207,6 +215,7 @@ it.layer(layerTest)("SecretCheck", (it) => {
         const createdBefore = server.created.length;
         const readsBefore = server.reads.length;
 
+        // Unlocked for the check's own read only: any second read would fail again.
         vault.set(wanted.reference, ["wanted-key", undefined]);
         const result = yield* server.secretCheck.check(wanted);
 

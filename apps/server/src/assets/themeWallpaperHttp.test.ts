@@ -62,7 +62,7 @@ it.effect(
           Layer.provide(ThemeWallpaperHttp.layer),
           Layer.provide(fixtureAuth),
           Layer.provide(Layer.mergeAll(ThemeWallpaperStore.layer, EnvironmentTheme.layer)),
-          Layer.provide(Layer.mock(ServerSettingsService)({})),
+          Layer.provide(ServerSettingsService.layerTest()),
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wallpaper-http-" })),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           Layer.provide(HttpServer.layerServices),

@@ -82,6 +82,7 @@ describe("withSocketHeartbeat", () => {
         yield* TestClock.adjust("5 seconds");
         assert.deepStrictEqual(written, ["frame-1", "frame-2", "frame-3", SOCKET_HEARTBEAT_FRAME]);
 
+        // Write at +10s, then delay the next idle sleep by +30s: should emit a single heartbeat on wake, not a burst.
         yield* TestClock.adjust("10 seconds");
         yield* writer.write("frame-4");
         extraSleepDelayMs = 30_000;

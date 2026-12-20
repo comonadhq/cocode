@@ -1,3 +1,5 @@
+import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
+
 import {
   type McpServerConfig,
   type McpServerProjectOverride,
@@ -7,7 +9,6 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@cocode/contracts";
-import { graphemeCutIndex } from "@cocode/shared/String";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -22,6 +23,25 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
+const MARK = /^\p{M}/u;
+
+// Keep whole grapheme clusters within the code point limit so a flag or joined emoji is never cut.
+function cutInstructions(text: string, limit: number) {
+  const starts: number[] = [];
+  let count = 0;
+  for (const { index, segment } of graphemeSegmenter().segment(text)) {
+    count += Array.from(segment).length;
+    if (count > limit) {
+      // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
+      let end = index;
+      while (end > 0 && MARK.test(text.slice(end, end + 2))) end = starts.pop() ?? 0;
+      return { text: text.slice(0, end), truncated: true };
+    }
+    starts.push(index);
+  }
+  return { text, truncated: false };
+}
+
 export function preferences(settings: ServerSettings) {
   const {
     defaultThreadEnvMode,
@@ -30,10 +50,7 @@ export function preferences(settings: ServerSettings) {
     backgroundActivity,
     sourceControlWritingStyle,
   } = settings;
-  const characters = Array.from(sourceControlWritingStyle.customInstructions);
-  const limit = 4000;
-  const truncated = characters.length > limit;
-  const end = truncated ? graphemeCutIndex(characters, limit) : characters.length;
+  const { text, truncated } = cutInstructions(sourceControlWritingStyle.customInstructions, 4000);
   return {
     defaultThreadEnvMode,
     newWorktreesStartFromOrigin,
@@ -41,9 +58,7 @@ export function preferences(settings: ServerSettings) {
     backgroundActivity: { profile: backgroundActivity.profile },
     sourceControlWritingStyle: {
       ...sourceControlWritingStyle,
-      customInstructions: truncated
-        ? characters.slice(0, end).join("")
-        : sourceControlWritingStyle.customInstructions,
+      customInstructions: text,
       truncated,
     },
   };

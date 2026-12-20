@@ -18,27 +18,23 @@ export const resolveThreadTitleLinks = Effect.fn("resolveThreadTitleLinks")(func
     NonNullable<Effect.Success<ReturnType<typeof providers.resolveLink>>>
   >();
   yield* Effect.gen(function* () {
-    for (const match of input.message.matchAll(/https:\/\/[^\s<>"')\]`]+/gi)) {
-      const end = scriptPunctuationAfterAscii(match[0]);
+    for (const match of input.message.matchAll(/https:\/\/[^\s<>|"')\]`]+/gi)) {
+      // `new URL` reads a full-width dot in the host as a dot and `\` as `/`, so scan only after the host.
       const hostEnd = match[0].slice("https://".length).search(/[/\\?#]/);
-      const cut = hostEnd >= 0 && end > hostEnd + "https://".length;
-      const candidate = (cut ? match[0].slice(0, end) : match[0]).replace(/[.,:;!?*]+$/, "");
-
+      const afterHost = hostEnd >= 0 ? hostEnd + "https://".length : -1;
+      const end = afterHost >= 0 ? scriptPunctuationAfterAscii(match[0].slice(afterHost)) : -1;
+      const cut = end > 0 ? match[0].slice(0, afterHost + end) : match[0];
+      const candidate = cut.replace(/[.,:;!?*]+$/, "");
       if (!URL.canParse(candidate)) continue;
       const url = new URL(candidate);
       url.hash = "";
       url.search = "";
       if (seen.has(url.href)) continue;
       seen.add(url.href);
+      // Resolving loads the host's driver on first use, which must not hold up or fail the title.
       const lookup = yield* providers
         .resolveLink({ cwd: input.cwd, url })
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logDebug("Could not load the title link driver", cause).pipe(
-              Effect.as(undefined),
-            ),
-          ),
-        );
+        .pipe(Effect.catchCause(() => Effect.undefined));
       if (!lookup) continue;
       links.set(url.href, lookup);
       if (links.size === 2) break;

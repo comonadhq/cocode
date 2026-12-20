@@ -24,13 +24,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as IssueMemoryService from "./IssueMemoryService.ts";
 import * as IssueService from "./IssueService.ts";
+import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const decodeIssueDetail = Schema.decodeUnknownSync(IssueDetail);
 const decodeIssueComment = Schema.decodeUnknownSync(IssueComment);
@@ -249,28 +252,76 @@ function makeTestLayer(options: {
   readonly settingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>;
   readonly generateSharedContextProposals?: TextGeneration.TextGeneration["Service"]["generateSharedContextProposals"];
 }) {
+  const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+    prefix: "cocode-issue-memory-test-",
+    name: "issue-memory",
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+  });
+  const layerIssueService = Layer.effect(
+    IssueService.IssueService,
+    Effect.map(IssueService.IssueService, (base) =>
+      IssueService.IssueService.of({
+        ...base,
+        detail: options.detail,
+        comments: options.comments ?? (() => Effect.succeed({ comments: [], nextCursor: null })),
+      }),
+    ),
+  ).pipe(
+    Layer.provide(
+      IssueService.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            IssueTrackerRegistry.IssueTrackerRegistry,
+            IssueTrackerRegistry.fromTrackers([]),
+          ),
+        ),
+        Layer.provide(IssueTrackerBindings.layer),
+        Layer.provide(layerBase),
+      ),
+    ),
+  );
+  const layerThreadIssueService = Layer.effect(
+    ThreadIssueService.ThreadIssueService,
+    Effect.map(ThreadIssueService.ThreadIssueService, (base) =>
+      ThreadIssueService.ThreadIssueService.of({
+        ...base,
+        linkedThreads: options.linkedThreads ?? (() => Effect.succeed({ threads: [] })),
+      }),
+    ),
+  ).pipe(
+    Layer.provide(
+      ThreadIssueService.layer.pipe(Layer.provide(layerIssueService), Layer.provide(layerBase)),
+    ),
+  );
+  const layerOrchestrator = Layer.effect(
+    Orchestrator.OrchestratorV2,
+    Effect.map(Orchestrator.OrchestratorV2, (base) =>
+      Orchestrator.OrchestratorV2.of({
+        ...base,
+        getThreadSnapshot: options.getThreadSnapshot ?? (() => Effect.die("unused")),
+      }),
+    ),
+  ).pipe(Layer.provide(layerBase));
+  const layerTextGeneration = Layer.effect(
+    TextGeneration.TextGeneration,
+    Effect.map(TextGeneration.TextGeneration, (base) =>
+      TextGeneration.TextGeneration.of({
+        ...base,
+        generateSharedContextProposals:
+          options.generateSharedContextProposals ?? (() => Effect.succeed({ candidates: [] })),
+      }),
+    ),
+  ).pipe(Layer.provide(layerBase));
   return IssueMemoryService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
         options.settingsLayer ?? ServerSettings.layerTest(options.settings ?? {}),
-        Layer.mock(IssueService.IssueService)({
-          detail: options.detail,
-          comments: options.comments ?? (() => Effect.succeed({ comments: [], nextCursor: null })),
-        }),
-        Layer.mock(ThreadIssueService.ThreadIssueService)({
-          linkedThreads: options.linkedThreads ?? (() => Effect.succeed({ threads: [] })),
-        }),
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadSnapshot: options.getThreadSnapshot ?? (() => Effect.die("unused")),
-        }),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed(options.providers ?? [makeReadyProvider()]),
-        }),
-        Layer.mock(TextGeneration.TextGeneration)({
-          generateSharedContextProposals:
-            options.generateSharedContextProposals ?? (() => Effect.succeed({ candidates: [] })),
-        }),
+        layerIssueService,
+        layerThreadIssueService,
+        layerOrchestrator,
+        ProviderRegistryMock.layer(options.providers ?? [makeReadyProvider()]),
+        layerTextGeneration,
       ),
     ),
   );
@@ -581,23 +632,29 @@ describe("IssueMemoryService", () => {
 
         const disabledSelectedGeneratorLayer = makeTestLayer({
           detail: () => Effect.succeed(makeDetail()),
-          settingsLayer: Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed({
-              ...DEFAULT_SERVER_SETTINGS,
-              textGenerationModelSelection: {
-                instanceId: ProviderInstanceId.make("gen-disabled"),
-                model: "small",
-              },
-              textGenerators: {
-                "gen-disabled": {
-                  kind: "openaiCompatible",
-                  baseUrl: "https://llm.example/v1",
-                  apiKey: "",
-                  enabled: false,
-                },
-              },
-            }),
-          }),
+          settingsLayer: Layer.effect(
+            ServerSettings.ServerSettingsService,
+            Effect.map(ServerSettings.ServerSettingsService, (base) =>
+              ServerSettings.ServerSettingsService.of({
+                ...base,
+                getSettings: Effect.succeed({
+                  ...DEFAULT_SERVER_SETTINGS,
+                  textGenerationModelSelection: {
+                    instanceId: ProviderInstanceId.make("gen-disabled"),
+                    model: "small",
+                  },
+                  textGenerators: {
+                    "gen-disabled": {
+                      kind: "openaiCompatible",
+                      baseUrl: "https://llm.example/v1",
+                      apiKey: "",
+                      enabled: false,
+                    },
+                  },
+                }),
+              }),
+            ),
+          ).pipe(Layer.provide(ServerSettings.layerTest()), Layer.orDie),
           providers: [makeReadyProvider()],
           generateSharedContextProposals: () => {
             noModelCalls += 1;

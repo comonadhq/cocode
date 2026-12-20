@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- writes a temporary mock ACP script and resolves its path on disk.
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
@@ -18,8 +18,24 @@ import { GrokSettings } from "@cocode/provider-grok/settings";
 import * as ServerConfig from "../config.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import { makeGrokTextGeneration } from "@cocode/provider-grok/testing";
-import { execScriptSource, writeFakeCli } from "@cocode/provider-testing/fakeCli";
+import { writeFakeCli } from "@cocode/provider-testing/fakeCli";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
+
+const execScriptSource = (options: {
+  readonly scriptPath: string;
+  readonly expectedArgs?: ReadonlyArray<string>;
+}): string =>
+  [
+    'import { pathToFileURL } from "node:url";',
+    "const args = process.argv.slice(2);",
+    `const expected = ${JSON.stringify(options.expectedArgs ?? [])};`,
+    "if (expected.some((value, index) => args[index] !== value)) {",
+    '  process.stderr.write(`unexpected args: ${args.join(" ")}\\n`);',
+    "  process.exit(11);",
+    "}",
+    `await import(pathToFileURL(${JSON.stringify(options.scriptPath)}).href);`,
+    "",
+  ].join("\n");
 
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const mockAgentPath = NodePath.join(__dirname, "../provider/testFixtures/grok-text-mock-agent.mjs");

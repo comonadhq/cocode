@@ -1,5 +1,4 @@
 import { assert, it } from "@effect/vitest";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   type ModelSelection,
   NodeId,
@@ -7,6 +6,7 @@ import {
   RunAttemptId,
   MessageId,
   EventId,
+  IssueTrackerKind,
   TurnItemId,
   type OrchestrationV2Run,
   type OrchestrationV2AppThread,
@@ -20,7 +20,7 @@ import * as DateTime from "effect/DateTime";
 import {
   delegatedTaskProgress,
   subagentResultForRun,
-  withExecutedModelNote,
+  makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@cocode/provider-core/server/subagentProjection";
@@ -28,7 +28,6 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 
 const parentThreadId = ThreadId.make("thread:subagent-snoozed-parent");
 const parentProviderInstanceId = ProviderInstanceId.make("codex");
-const childProviderInstanceId = ProviderInstanceId.make("claude");
 const parentModelSelection = {
   instanceId: parentProviderInstanceId,
   model: "gpt-5.4",
@@ -98,6 +97,39 @@ function taskFixture() {
   };
   return { projection: { ...projection, runs: [run] }, run };
 }
+
+it("starts a subagent child with none of the parent's issue links", () => {
+  const parent: OrchestrationV2AppThread = {
+    ...makeParentThread(),
+    issues: [
+      {
+        tracker: IssueTrackerKind.make("github"),
+        host: "github.com",
+        scope: "acme/widgets",
+        key: "42",
+        projectId: ProjectId.make("project:subagent-snooze"),
+        url: "https://github.com/acme/widgets/issues/42",
+        source: "agent",
+        linkedAt: "2026-07-24T09:01:00.000Z",
+        displayKey: "#42",
+        title: "Parent's issue",
+      },
+    ],
+  };
+  const child = makeSubagentChildThread({
+    parentThread: parent,
+    childThreadId: ThreadId.make("thread:subagent-child"),
+    parentNodeId: NodeId.make("node:delegated-task"),
+    activeProviderThreadId: null,
+    providerInstanceId: parentProviderInstanceId,
+    modelSelection: parentModelSelection,
+    title: "Child",
+    now: childCreatedAt,
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  assert.deepStrictEqual(child.issues ?? [], []);
+});
 
 it("[control:sync-text-50471] truncates long subagent titles at a grapheme boundary", () => {
   const title = subagentThreadTitle({
@@ -318,7 +350,7 @@ it("keeps the report when a run queued behind it ends without assistant text", (
     };
     const progress = delegatedTaskProgress(child);
     assert.equal(progress.state, "result_available");
-    assert.equal(subagentResultForRun(child, requirePresent(progress.resultRun)).text, "REPORT-OK");
+    assert.equal(subagentResultForRun(child, progress.resultRun!).text, "REPORT-OK");
     // Another task's run, or one that did not complete, keeps its own outcome.
     for (const other of [
       { ...queued, delegatedTaskId: NodeId.make("follow-up") },
@@ -413,13 +445,43 @@ it("orders a task's assistant messages by turn item, not by timestamps", () => {
   );
 });
 
-it("[control:sync-fix-53097] keeps the requested model when the transcript adds a thinking level", () => {
-  const model = "gemini-4-neon";
-  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"]) {
-    assert.equal(withExecutedModelNote("PONG", model, model + "-" + level), "PONG");
-  }
+it("[control:sync-fix-53097] adds no model note when Antigravity reports the requested model with its thinking level", () => {
+  const { projection, run } = taskFixture();
+  const antigravityRun: OrchestrationV2Run = {
+    ...run,
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    modelSelection: { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-4-neon" },
+  };
+  const report = makeSubagentConversationArtifacts({
+    messageId: MessageId.make("report"),
+    turnItemId: TurnItemId.make("report"),
+    threadId: parentThreadId,
+    rootNodeId: NodeId.make("root"),
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    role: "assistant",
+    text: "PONG",
+    ordinal: 1,
+    now: childCreatedAt,
+  });
+  // agy's transcript names the model with its thinking level appended.
+  const reported = {
+    runAttemptId: antigravityRun.activeAttemptId,
+    ordinal: 1,
+    model: "gemini-4-neon-high",
+  };
   assert.equal(
-    withExecutedModelNote("PONG", model, "gemini-4-neon-pro-high"),
-    "Requested model gemini-4-neon; the provider reported running gemini-4-neon-pro-high.\n\nPONG",
+    subagentResultForRun(
+      {
+        ...projection,
+        runs: [antigravityRun],
+        messages: [{ ...report.message, runId: antigravityRun.id }],
+        turnItems: [{ ...report.turnItem, runId: antigravityRun.id }],
+        providerTurns: [reported as never],
+      },
+      antigravityRun,
+    ).text,
+    "PONG",
   );
 });

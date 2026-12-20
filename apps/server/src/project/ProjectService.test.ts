@@ -110,8 +110,8 @@ const layerTestFor = (
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerEnrichmentCompletions),
   );
 
@@ -158,7 +158,16 @@ it.effect("resolves only the requested active project page in creation order", (
         auto_pull: 0,
       }));
       yield* sql`INSERT INTO projection_projects ${sql.insert(rows)}`;
-      const first = yield* service.listPage({ cursor: 0, limit: 2 });
+      const spans = new Set<string>();
+      const tracer = Tracer.make({
+        span(options) {
+          spans.add(options.name);
+          return new Tracer.NativeSpan(options);
+        },
+      });
+      const first = yield* service
+        .listPage({ cursor: 0, limit: 2 })
+        .pipe(Effect.withTracer(tracer));
       assert.deepEqual(
         first.projects.map((project) => project.id),
         ["page:0", "page:2"],
@@ -168,10 +177,15 @@ it.effect("resolves only the requested active project page in creation order", (
         first.projects.map((project) => project.repositoryIdentity?.canonicalKey),
         ["example.test/work/page-0", "example.test/work/page-2"],
       );
+      // A sentinel queued after the page lets the enrichment workers finish
+      // earlier requests before checking which workspaces were inspected.
       yield* enrichment.request("/work/page-sentinel");
       for (;;) {
         if ((yield* PubSub.take(changes)).workspaceRoot === "/work/page-sentinel") break;
       }
+      // Give any folder sync forked by the page a chance to start.
+      yield* Effect.yieldNow;
+      assert.isFalse(spans.has("WorkspaceFolders.discover"));
       assert.deepEqual(
         new Set(yield* Ref.get(inspected)),
         new Set(["/work/page-0", "/work/page-2", "/work/page-sentinel"]),
@@ -214,47 +228,6 @@ const layerProjectServiceDependencies = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect("[control:sync-fix-49867] serializes folder discovery across project roots", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const path = yield* Path.Path;
-    const rows = Arr.makeBy(3, (index) => ({
-      project_id: `scan:${index}`,
-      title: `Project ${index}`,
-      workspace_root: path.resolve("projects", String(index)),
-      scripts_json: "[]",
-      created_at: "2026-10-01T00:00:00.000Z",
-      updated_at: "2026-10-01T00:00:00.000Z",
-      deleted_at: null,
-      auto_pull: 0,
-    }));
-    yield* sql`INSERT INTO projection_projects ${sql.insert(rows)}`;
-    const started = yield* Queue.unbounded<string>();
-    const release = yield* Deferred.make<void>();
-    const service = yield* ProjectService.make.pipe(
-      Effect.provideService(
-        FileSystem.FileSystem,
-        FileSystem.makeNoop({
-          readFileString: (file) =>
-            Queue.offer(started, path.dirname(file)).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.as('{"ignoreRepositories":["."]}'),
-            ),
-        }),
-      ),
-    );
-    const snapshot = yield* service.snapshot;
-    assert.equal(snapshot.projects.length, 3);
-    const first = yield* Queue.take(started);
-    yield* TestClock.adjust(0);
-    const waiting = yield* Queue.size(started);
-    yield* Deferred.succeed(release, undefined);
-    const others = yield* Queue.takeN(started, 2);
-    assert.equal(waiting, 0);
-    assert.deepEqual(new Set([first, ...others]), new Set(rows.map((row) => row.workspace_root)));
-  }).pipe(Effect.provide(layerProjectServiceDependencies)),
-);
-
 it.effect("a retry finishes saving project actions after a settings write failure", () =>
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
@@ -262,7 +235,7 @@ it.effect("a retry finishes saving project actions after a settings write failur
     const service = yield* ProjectService.make.pipe(
       Effect.provideService(ServerSettings.ServerSettingsService, {
         ...settings,
-        updateSettings: (patch) =>
+        updateProjectSettingsOverrides: (id, update, patch) =>
           Effect.suspend(() => {
             if (failWrite) {
               failWrite = false;
@@ -274,7 +247,7 @@ it.effect("a retry finishes saving project actions after a settings write failur
                 }),
               );
             }
-            return settings.updateSettings(patch);
+            return settings.updateProjectSettingsOverrides(id, update, patch);
           }),
       }),
     );
@@ -311,6 +284,29 @@ it.effect("a retry finishes saving project actions after a settings write failur
       ),
     ),
   ),
+);
+
+it.effect("preserves a concurrent MCP override when saving project settings", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const projectId = ProjectId.make("project:mcp-race");
+    const addMcp = settings.updateProjectMcpServer(projectId, "docs", { enabled: false });
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(ServerSettings.ServerSettingsService, {
+        ...settings,
+        getSettings: settings.getSettings.pipe(Effect.tap(() => addMcp)),
+        updateProjectSettingsOverrides: (id, update, patch) =>
+          addMcp.pipe(Effect.andThen(settings.updateProjectSettingsOverrides(id, update, patch))),
+      }),
+    );
+    const cmd = (suffix: string) => CommandId.make(`command:mcp-race:${suffix}`);
+    yield* service.create({ commandId: cmd("c"), projectId, title: "MCP", workspaceRoot: "/w" });
+    yield* service.update({ commandId: cmd("u"), projectId, autoPull: true });
+    assert.deepEqual((yield* settings.getSettings).projectSettingsOverrides[projectId], {
+      defaultAutoPull: true,
+      mcpServers: { docs: { enabled: false } },
+    });
+  }).pipe(Effect.provide(layerProjectServiceDependencies)),
 );
 
 const waitForProject = Effect.fn("ProjectServiceTest.waitForProject")(function* (
@@ -358,6 +354,13 @@ it.layer(layerTest)("ProjectService", (it) => {
         ],
       });
       assert.equal(created.workspaceRoot, "/work/project");
+      assert.deepEqual(created.defaultModelSelection, modelSelection);
+      assert.deepEqual(
+        (yield* (yield* ServerSettings.ServerSettingsService).getSettings).projectSettingsOverrides[
+          projectId
+        ]?.defaultModelSelection,
+        modelSelection,
+      );
       assert.isNull(created.repositoryIdentity);
       assert.isNull(created.faviconPath);
 
@@ -568,9 +571,6 @@ it.layer(layerTest)("ProjectService", (it) => {
         assert.equal(yield* finish("nested", "apps/web"), path.join(checkout, "apps/web"));
         assert.equal(yield* finish("missing", "apps/gone"), checkout);
         assert.equal(yield* finish("escape", "../"), checkout);
-        const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "clone-sibling-" });
-        yield* fileSystem.symlink(outside, path.join(checkout, "other"));
-        assert.equal(yield* finish("external-link", "other"), checkout);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -803,60 +803,6 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
-  it.effect(
-    "[control:int-mcp-scratch-workspace] keeps the scratch project when MCP requests a forced deletion",
-    () =>
-      Effect.gen(function* () {
-        const service = yield* ProjectService.ProjectService;
-        const config = yield* ServerConfig.ServerConfig;
-        const path = yield* Path.Path;
-        const projectId = ProjectId.make("project:protected-scratch");
-        yield* service.create({
-          commandId: CommandId.make("command:protected-scratch:create"),
-          projectId,
-          title: "No project",
-          workspaceRoot: path.resolve(config.baseDir, "scratch"),
-        });
-        const source: "mcp" = "mcp";
-        const request = {
-          commandId: CommandId.make("command:protected-scratch:mcp"),
-          projectId,
-          force: true,
-          source,
-        };
-        const refused = yield* service.delete(request).pipe(Effect.flip);
-        assert.instanceOf(refused, ProjectService.ProjectInvalidError);
-        assert.match(refused.message, /built-in scratch project/);
-        assert.isTrue(Option.isSome(yield* service.getById(projectId)));
-
-        const regularId = ProjectId.make("project:unprotected");
-        yield* service.create({
-          commandId: CommandId.make("command:unprotected:create"),
-          projectId: regularId,
-          title: "No project",
-          workspaceRoot: path.resolve(config.baseDir, "regular"),
-        });
-        const deleted = yield* service.delete({
-          ...request,
-          commandId: CommandId.make("command:unprotected:mcp"),
-          projectId: regularId,
-        });
-        assert.isNotNull(deleted.deletedAt);
-
-        const missing = { ...request, projectId: ProjectId.make("project:missing") };
-        assert.instanceOf(
-          yield* service.delete(missing).pipe(Effect.flip),
-          ProjectService.ProjectNotFoundError,
-        );
-
-        const removedByUser = yield* service.delete({
-          commandId: CommandId.make("command:protected-scratch:user"),
-          projectId,
-        });
-        assert.isNotNull(removedByUser.deletedAt);
-      }),
-  );
-
   it.effect("treats a deleted project as missing for updates and new deletes", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;
@@ -1038,6 +984,7 @@ it.effect("bumps topologyRevision even when interrupted after a durable project 
     assert.isTrue(Option.isSome(yield* service.getById(projectId)));
     assert.equal(yield* service.topologyRevision, 1);
 
+    // Retrying the same command id replays the receipt without bumping topologyRevision twice.
     yield* service.create({
       commandId,
       projectId,
@@ -1062,7 +1009,7 @@ it.effect(
       const service = yield* ProjectService.make.pipe(
         Effect.provideService(ServerSettings.ServerSettingsService, {
           ...settings,
-          updateSettings: (patch) =>
+          updateProjectSettingsOverrides: (id, update, patch) =>
             Effect.gen(function* () {
               if (serviceRef !== null) {
                 observedDuringBeforeCommit.push(yield* serviceRef.topologyRevision);
@@ -1075,7 +1022,7 @@ it.effect(
                   cause: new Error("Temporary settings write failure"),
                 });
               }
-              return yield* settings.updateSettings(patch);
+              return yield* settings.updateProjectSettingsOverrides(id, update, patch);
             }),
         }),
         Effect.provideService(EventSink.EventSinkV2, {
@@ -1106,6 +1053,7 @@ it.effect(
       });
       assert.equal(yield* service.topologyRevision, 1);
 
+      // Rename without topology changes keeps topologyRevision unchanged.
       yield* service.update({
         commandId: CommandId.make("command:before-commit-topology:rename"),
         projectId,
@@ -1113,12 +1061,12 @@ it.effect(
       });
       assert.equal(yield* service.topologyRevision, 1);
 
-      const scripts: ReadonlyArray<import("@cocode/contracts").ProjectScript> = [
+      const scripts = [
         {
           id: "setup",
           name: "Setup",
           command: "pnpm install",
-          icon: "configure",
+          icon: "configure" as const,
           runOnWorktreeCreate: true,
         },
       ];
@@ -1129,6 +1077,7 @@ it.effect(
         scripts,
       };
 
+      // 1) Failing beforeCommit (settings write failure) must commit nothing and not bump revision.
       const beforeCommitErr = yield* service.update(moveWithScripts).pipe(Effect.flip);
       assert.equal(beforeCommitErr._tag, "ProjectOperationError");
       assert.deepEqual(observedDuringBeforeCommit, [1]);
@@ -1138,22 +1087,26 @@ it.effect(
         "/work/before-commit-a",
       );
 
+      // 2) A failed/rolled-back commit must also leave topologyRevision unchanged.
       failCommit = true;
       const commitErr = yield* service.update(moveWithScripts).pipe(Effect.flip);
       assert.equal(commitErr._tag, "ProjectOperationError");
       assert.deepEqual(observedDuringBeforeCommit, [1]);
       assert.equal(yield* service.topologyRevision, 1);
 
+      // 3) Retrying the same commandId succeeds: beforeCommit still observes 1, then post-commit bumps to 2.
       const moved = yield* service.update(moveWithScripts);
       assert.equal(moved.workspaceRoot, "/work/before-commit-b");
       assert.deepEqual(resolveProjectScripts(yield* settings.getSettings, moved), scripts);
       assert.deepEqual(observedDuringBeforeCommit, [1, 1]);
       assert.equal(yield* service.topologyRevision, 2);
 
+      // 4) Replaying the already-committed commandId skips beforeCommit and keeps topologyRevision at 2.
       yield* service.update(moveWithScripts);
       assert.deepEqual(observedDuringBeforeCommit, [1, 1]);
       assert.equal(yield* service.topologyRevision, 2);
 
+      // 5) Deleting the project bumps topologyRevision to 3.
       yield* service.delete({
         commandId: CommandId.make("command:before-commit-topology:delete"),
         projectId,

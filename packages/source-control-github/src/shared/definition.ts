@@ -9,6 +9,7 @@ import {
   parseChangeRequestPath,
   parseIssuePath,
   parseCommitPath,
+  parseGitRemoteHost,
   repositoryUrlFromPagePath,
   projectChangeRequestHost,
   remoteWebOrigin,
@@ -106,6 +107,11 @@ export const definition = defineSourceControl({
   // project's host vouches for it as a GitHub Enterprise Server.
   parseIssueUrl: (url, known) =>
     known || isGitHubHost(url.hostname) ? parseIssuePath(url, ISSUE_PATH) : null,
+  issueHost: (identity) => {
+    const host = projectChangeRequestHost(identity, KIND);
+    const remote = identity?.locator && parseGitRemoteHost(identity.locator.remoteUrl);
+    return remote?.hostname === host ? remote.host : host;
+  },
   repositoryUrlFromPage: (url) =>
     isGitHubHost(url.hostname) ? repositoryUrlFromPagePath(url, REPOSITORY_PAGE_PATH) : null,
   // GitHub writes every bare reference through `/issues/`, including pull requests.

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- log maintenance runs in plain Promises over node:fs handles and Dirents; names hash with sha256
 /** Native and canonical views share write state to avoid races on the same thread file. */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -36,6 +36,7 @@ const DEFAULT_MAX_AGE_MS = 14 * DAY_MS;
 const DEFAULT_RETENTION_CHECK_INTERVAL_MS = 5 * 60 * 1_000;
 const FLUSH_THRESHOLD_BYTES = MEBIBYTE;
 const FLUSH_THRESHOLD_RECORDS = 512;
+// Leave room for arrivals while the scheduled flush waits for the writer.
 const MAX_BUFFERED_BYTES = 2 * FLUSH_THRESHOLD_BYTES;
 const MAX_BUFFERED_RECORDS = 2 * FLUSH_THRESHOLD_RECORDS;
 const MAX_RECORD_CHARACTERS = 64 * 1024;
@@ -163,6 +164,7 @@ function resolveThreadSegment(raw: string | null | undefined): string {
   if (typeof raw !== "string") return GLOBAL_THREAD_SEGMENT;
   const normalized = toSafeThreadAttachmentSegment(raw);
   if (normalized === null) return GLOBAL_THREAD_SEGMENT;
+  // Delegated thread ids share a prefix longer than the segment, so ids that may be cut get a hash.
   if (raw.length <= ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS) return normalized;
   const hash = NodeCrypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
   return `${normalized}-${hash}`;
@@ -749,6 +751,7 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
     }
   }, Effect.uninterruptible);
 
+  // Detach only after acquiring the writer so at most one batch waits behind the active append.
   const flushPending = writer.withPermit(
     Effect.gen(function* () {
       const batch = pending;
@@ -759,6 +762,41 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
       }
     }),
   );
+
+  const enqueue = Effect.fnUntraced(function* (record: PendingRecord) {
+    if (resolved.batchWindowMs === 0) {
+      yield* writer.withPermit(Effect.suspend(() => (closed ? Effect.void : flush([record]))));
+      return;
+    }
+    if (closed) return;
+
+    const scheduleFlush = pending === undefined;
+    const batch = (pending ??= {
+      records: [],
+      bytes: 0,
+      dropped: 0,
+      flushRequested: Latch.makeUnsafe(),
+    });
+    if (
+      batch.records.length >= MAX_BUFFERED_RECORDS ||
+      batch.bytes + record.bytes > MAX_BUFFERED_BYTES
+    ) {
+      batch.dropped++;
+      return;
+    }
+    batch.records.push(record);
+    batch.bytes += record.bytes;
+    if (batch.records.length >= FLUSH_THRESHOLD_RECORDS || batch.bytes >= FLUSH_THRESHOLD_BYTES) {
+      yield* batch.flushRequested.open;
+    }
+    if (scheduleFlush) {
+      yield* batch.flushRequested.await.pipe(
+        Effect.timeoutOption(resolved.batchWindowMs),
+        Effect.andThen(flushPending),
+        Effect.forkIn(timerScope, { startImmediately: true }),
+      );
+    }
+  }, Effect.uninterruptible);
 
   const stopAccepting = (drain: Effect.Effect<void>) =>
     Effect.suspend(() => {
@@ -791,40 +829,8 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
       const line = `[${observedAt}] ${resolveStreamLabel(stream)}: ${payload}\n`;
       const bytes = Buffer.byteLength(line);
       const threadSegment = resolveThreadSegment(threadId);
-      const record = { stream, threadSegment, line, bytes };
-      if (resolved.batchWindowMs === 0) {
-        yield* writer.withPermit(Effect.suspend(() => (closed ? Effect.void : flush([record]))));
-        return;
-      }
-      if (closed) return;
-
-      const scheduleFlush = pending === undefined;
-      const batch = (pending ??= {
-        records: [],
-        bytes: 0,
-        dropped: 0,
-        flushRequested: Latch.makeUnsafe(),
-      });
-      if (
-        batch.records.length >= MAX_BUFFERED_RECORDS ||
-        batch.bytes + record.bytes > MAX_BUFFERED_BYTES
-      ) {
-        batch.dropped++;
-        return;
-      }
-      batch.records.push(record);
-      batch.bytes += record.bytes;
-      if (batch.records.length >= FLUSH_THRESHOLD_RECORDS || batch.bytes >= FLUSH_THRESHOLD_BYTES) {
-        yield* batch.flushRequested.open;
-      }
-      if (scheduleFlush) {
-        yield* batch.flushRequested.await.pipe(
-          Effect.timeoutOption(resolved.batchWindowMs),
-          Effect.andThen(flushPending),
-          Effect.forkIn(timerScope, { startImmediately: true }),
-        );
-      }
-    }, Effect.uninterruptible);
+      yield* enqueue({ stream, threadSegment, line, bytes });
+    });
 
     const view = {
       filePath,

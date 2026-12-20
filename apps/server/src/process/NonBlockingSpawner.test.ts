@@ -1,8 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - the spawner's checks are node:fs/promises calls, which the test spies on.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
-import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,8 +9,6 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
-
-vi.mock("node:fs/promises", { spy: true });
 
 const hostPath = process.env.PATH;
 
@@ -33,29 +28,8 @@ const outcome = (command: ChildProcess.Command) =>
     ),
   );
 
-it.live("[control:sync-fix-52399] returns a spawn error when a script interpreter is missing", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-    const script = `${root}/orphan`;
-    using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
-    for (const [interpreter, reason] of [
-      [`${root}/missing-interpreter`, "NotFound"],
-      ["./missing", "NotFound"],
-      [root, "PermissionDenied"],
-    ]) {
-      yield* fs.writeFileString(script, `#!\t${interpreter} -u\n`, { mode: 0o755 });
-      const result = yield* outcome(ChildProcess.make(script, [], { cwd: root })).pipe(
-        Effect.provide(wrapped),
-        Effect.provideService(HostProcess.Platform, "linux"),
-      );
-      expect(result).toMatchObject({ reason });
-    }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpawner", () => {
-  it.live("gives callers what the native spawner gives them", () =>
+  it.live("[control:sync-fix-52399] gives callers what the native spawner gives them", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
@@ -73,9 +47,30 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
         yield* fileSystem.writeFileString(`${root}/${file}`, `#!/bin/sh\necho ${file} "$@"\n`);
         yield* fileSystem.chmod(`${root}/${file}`, mode);
       }
+      yield* fileSystem.writeFileString(`${root}/orphan`, `#!${root}/missing-interpreter\n`);
+      yield* fileSystem.chmod(`${root}/orphan`, 0o755);
       yield* fileSystem.makeDirectory(`${root}/target/subdir`);
+      yield* fileSystem.makeDirectory(`${root}/dironly/tool`, { recursive: true });
+      yield* fileSystem.makeDirectory(`${root}/no-exec`);
+      yield* fileSystem.chmod(`${root}/no-exec`, 0o600);
       yield* fileSystem.symlink(`${root}/target/subdir`, `${root}/link`);
       const PATH = `${root}/stale:${root}/fresh`;
+      const directory = ChildProcess.make(`${root}/dironly/tool`, []);
+      // Kernels refuse to exec a directory with EACCES, which the spawner mirrors, or with
+      // EISDIR, which no access check can predict.
+      const directoryOutcome = yield* outcome(directory).pipe(Effect.provide(NodeServices.layer));
+      const directoryCases =
+        "reason" in directoryOutcome && directoryOutcome.reason === "PermissionDenied"
+          ? {
+              "a directory in PATH": ChildProcess.make("tool", [], {
+                env: { PATH: `${root}/dironly` },
+              }),
+              "a directory before an executable in PATH": ChildProcess.make("tool", [], {
+                env: { PATH: `${root}/dironly:${root}/fresh` },
+              }),
+              "an explicit path to a directory": directory,
+            }
+          : {};
 
       const commands = {
         "enters the cwd": ChildProcess.make("pwd", ["-P"], { cwd: root }),
@@ -124,6 +119,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
         "a non-executable command": ChildProcess.make("tool", [], {
           env: { PATH: `${root}/stale` },
         }),
+        "a script whose interpreter is missing": ChildProcess.make(`${root}/orphan`, []),
         "a missing explicit path": ChildProcess.make("./missing", [], { cwd: root }),
         "a non-executable explicit path": ChildProcess.make(`${root}/stale/tool`, []),
         "a missing cwd": ChildProcess.make("true", [], { cwd: `${root}/missing` }),
@@ -131,6 +127,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
         "a cwd through a missing directory": ChildProcess.make("true", [], {
           cwd: `${root}/missing/..`,
         }),
+        "a regular file cwd": ChildProcess.make("true", [], { cwd: `${root}/fresh/tool` }),
+        "an unsearchable cwd": ChildProcess.make("true", [], { cwd: `${root}/no-exec` }),
+        ...directoryCases,
       };
       for (const [name, command] of Object.entries(commands)) {
         const native = yield* outcome(command).pipe(Effect.provide(NodeServices.layer));

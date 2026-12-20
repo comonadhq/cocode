@@ -24,18 +24,9 @@ export interface CompiledClaudeModelSelection {
   readonly effort: string | undefined;
   readonly promptEffort: string | undefined;
   readonly settings: Readonly<Record<string, boolean>>;
+  /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
   readonly queryIdentity: string;
-}
-
-export function resolveClaudeThinkingPreference(
-  selection: ModelSelection,
-  catalog: ClaudeModelCatalog,
-  supportsThinking: boolean,
-): boolean | undefined {
-  return supportsThinking || resolveClaudeCatalogModel(catalog, selection.model) === undefined
-    ? getModelSelectionBooleanOptionValue(selection, "thinking")
-    : undefined;
 }
 
 export function compileClaudeModelSelection(
@@ -55,7 +46,11 @@ export function compileClaudeModelSelection(
   const fastMode = supportsBoolean("fastMode")
     ? (getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false)
     : undefined;
-  const thinking = resolveClaudeThinkingPreference(selection, catalog, supportsBoolean("thinking"));
+  const inCatalog = resolveClaudeCatalogModel(catalog, selection.model) !== undefined;
+  const thinking =
+    !inCatalog || supportsBoolean("thinking")
+      ? getModelSelectionBooleanOptionValue(selection, "thinking")
+      : undefined;
   const ultracode = descriptors.find((descriptor) => descriptor.id === "ultracode")?.currentValue;
   const settings = {
     ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
@@ -64,6 +59,7 @@ export function compileClaudeModelSelection(
   };
   const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
   const promptEffort = resolvePromptInjectedEffort(capabilities, rawEffort) ?? undefined;
+  // An alias the catalog routes a built-in model to is Claude Code's own and is not pinned.
   const pinnedAlias =
     CLAUDE_CODE_MODEL_ALIASES.has(apiModelId) &&
     resolveClaudeModelSlug(catalog, selection.model) === apiModelId
