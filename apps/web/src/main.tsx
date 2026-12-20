@@ -9,13 +9,12 @@ import { trackKeyboardLayout } from "@cocode/shared/keyboardLayout";
 import { hasCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
-import { AppRoot } from "./AppRoot";
+import { AppRoot, MainRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 import { takeWebAuthReturn } from "./auth/googleSignIn";
 import { requiresSignInGate } from "./auth/signInGate";
-import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
@@ -56,13 +55,13 @@ export const startup = Promise.all([
       reactRootErrorHandlers,
     ).render(
       <React.StrictMode>
-        <AppAtomRegistryProvider>
-          {ManagedAuthShell ? (
-            <ManagedAuthShell authReturn={authReturn}>{app}</ManagedAuthShell>
-          ) : requiresSignInGate(window.location.hostname, isElectron) ? null : (
-            app
-          )}
-        </AppAtomRegistryProvider>
+        <MainRoot
+          ManagedAuthShell={ManagedAuthShell}
+          authReturn={authReturn}
+          failClosed={requiresSignInGate(window.location.hostname, isElectron)}
+        >
+          {app}
+        </MainRoot>
       </React.StrictMode>,
     );
   })

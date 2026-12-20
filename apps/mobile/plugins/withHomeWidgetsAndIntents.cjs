@@ -13,6 +13,7 @@ const {
 } = require("expo/config-plugins");
 
 const WIDGET_TARGET_NAME = "ExpoWidgetsTarget";
+const MIN_WIDGET_DEPLOYMENT_TARGET = "18.0";
 const TEMPLATE_ROOT = path.join(__dirname, "home-widgets-ios");
 
 const WIDGET_SWIFT_FILES = [
@@ -294,6 +295,50 @@ function resolveGroupRelativePath(group, folderName, relativePath) {
   return path.posix.join(folderName, relativePath);
 }
 
+function parseVersionTuple(value) {
+  return String(value || "")
+    .split(".")
+    .map((part) => Number.parseInt(part, 10))
+    .map((part) => (Number.isFinite(part) ? part : 0));
+}
+
+function compareVersions(left, right) {
+  const a = parseVersionTuple(left);
+  const b = parseVersionTuple(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const diff = (a[index] || 0) - (b[index] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function getTargetBuildConfigurations(xcodeProject, target) {
+  const configLists = stripComments(xcodeProject.hash.project.objects.XCConfigurationList);
+  const buildConfigs = stripComments(xcodeProject.hash.project.objects.XCBuildConfiguration);
+  const list = configLists[target.buildConfigurationList];
+  if (!list) return [];
+  return (list.buildConfigurations || []).map((entry) => buildConfigs[entry.value]).filter(Boolean);
+}
+
+function syncWidgetDeploymentTarget(xcodeProject, { appTarget, widgetTarget }) {
+  const appDeploymentTarget = getTargetBuildConfigurations(xcodeProject, appTarget)
+    .map((config) => unquote(String(config.buildSettings?.IPHONEOS_DEPLOYMENT_TARGET ?? "")))
+    .find((version) => version.length > 0);
+  const desired =
+    appDeploymentTarget && compareVersions(appDeploymentTarget, MIN_WIDGET_DEPLOYMENT_TARGET) >= 0
+      ? appDeploymentTarget
+      : MIN_WIDGET_DEPLOYMENT_TARGET;
+
+  for (const config of getTargetBuildConfigurations(xcodeProject, widgetTarget)) {
+    config.buildSettings = config.buildSettings || {};
+    const current = unquote(String(config.buildSettings.IPHONEOS_DEPLOYMENT_TARGET ?? ""));
+    if (!current || compareVersions(current, desired) < 0) {
+      config.buildSettings.IPHONEOS_DEPLOYMENT_TARGET = desired;
+    }
+  }
+}
+
 function wireXcodeProjectSources(
   xcodeProject,
   { projectName, widgetTargetName = WIDGET_TARGET_NAME },
@@ -344,6 +389,11 @@ function wireXcodeProjectSources(
       filePath,
     });
   }
+
+  syncWidgetDeploymentTarget(xcodeProject, {
+    appTarget: appTargetEntry.target,
+    widgetTarget: widgetTargetEntry.target,
+  });
 }
 
 function withHomeWidgetsAndIntents(config, props = {}) {

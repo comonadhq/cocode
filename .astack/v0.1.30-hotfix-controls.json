@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "specs": [".astack/v0.1.30-hotfix-contract.md"],
+  "tests": [
+    "apps/web/src/auth/AuthProvider.browser.test.tsx",
+    "apps/mobile/plugins/withHomeWidgetsAndIntents.test.ts",
+    "apps/mobile/src/components/ui/WelcomeIntro.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "HF30-WEB-ROOT",
+      "controls": [
+        "hotfix-v0130-web-electron-root",
+        "hotfix-v0130-web-browser-root",
+        "hotfix-v0130-web-fail-closed"
+      ]
+    },
+    {
+      "criterion": "HF30-IOS-BUILD",
+      "controls": [
+        "v17-expo-widgets-plugin",
+        "hotfix-v0130-ios-widget-target",
+        "hotfix-v0130-ios-assets"
+      ]
+    }
+  ]
+}
