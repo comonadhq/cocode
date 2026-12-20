@@ -1,5 +1,5 @@
 import "~/index.css";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
+
 import { EnvironmentId } from "@cocode/contracts";
 import type {
   PreviewStreamControl,
@@ -13,8 +13,8 @@ import { act, fakeTimers, render } from "../../test/render";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn<(target: unknown, handlers: PreviewStreamEvents) => unknown>(),
-  setFrameCap: vi.fn<(width: number, height: number) => boolean>(),
   setPaused: vi.fn<(paused: boolean) => void>(),
+  setFrameCap: vi.fn<(maxWidth: number, maxHeight: number) => boolean>(),
   stopClient: vi.fn<() => void>(),
   sent: [] as PreviewStreamInput[],
   access: { url: "ws://preview.test", token: "test" },
@@ -40,13 +40,13 @@ import { ServerBrowserSurface } from "./ServerBrowserSurface";
 function setup() {
   mocks.sent.length = 0;
   mocks.painted = null;
-  mocks.setFrameCap.mockReset().mockReturnValue(true);
   mocks.setPaused.mockReset();
+  mocks.setFrameCap.mockReset().mockReturnValue(true);
   mocks.stopClient.mockReset();
   mocks.createClient.mockReset().mockImplementation(() => ({
     send: (input: PreviewStreamInput) => mocks.sent.push(input),
-    setFrameCap: mocks.setFrameCap,
     setPaused: mocks.setPaused,
+    setFrameCap: mocks.setFrameCap,
     stop: mocks.stopClient,
   }));
 }
@@ -122,6 +122,28 @@ describe("ServerBrowserSurface clipboard commands", () => {
   });
 });
 
+describe("ServerBrowserSurface page copies without the async clipboard", () => {
+  it("[control:sync-fix-52379] [control:sync-fix-52822-panel] puts text the page copied on the clipboard over plain http", async () => {
+    setup();
+    const { screen } = await renderSurface("you");
+    await using _screen = screen;
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    // Insecure origins (a LAN or tailnet address over plain http) have no async clipboard.
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    using _restore = {
+      [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard"),
+    };
+    const copied: string[] = [];
+    using _execCommand = vi.spyOn(document, "execCommand").mockImplementation(() => {
+      copied.push((document.activeElement as HTMLTextAreaElement).value);
+      return true;
+    });
+
+    await act(() => handlers.onClipboard?.("copied from the page"));
+    await vi.waitFor(() => expect(copied).toEqual(["copied from the page"]));
+  });
+});
+
 describe("ServerBrowserSurface frames", () => {
   it("reports a connected stream that never delivers a frame until one arrives", async () => {
     setup();
@@ -155,6 +177,7 @@ describe("ServerBrowserSurface frames", () => {
     await act(() => mocks.painted?.());
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
+
   it("[control:sync-fix-48490-hide] pauses frame streaming while document.hidden is true without detaching the viewer", async () => {
     setup();
     let hidden = false;
@@ -179,7 +202,7 @@ describe("ServerBrowserSurface frames", () => {
     expect(mocks.stopClient).not.toHaveBeenCalled();
 
     using _timers = fakeTimers();
-    const handlers = requirePresent(mocks.createClient.mock.calls.at(-1))[1];
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
     await act(() => handlers.onConnectedChange(true));
 
     hidden = true;
@@ -189,6 +212,7 @@ describe("ServerBrowserSurface frames", () => {
     expect(mocks.stopClient).not.toHaveBeenCalled();
     expect(mocks.setPaused).toHaveBeenLastCalledWith(true);
 
+    // Pausing while hidden must not report stalled frames.
     await act(() => vi.advanceTimersByTime(15_000));
     expect(onNoFrames).not.toHaveBeenCalled();
 
@@ -199,6 +223,7 @@ describe("ServerBrowserSurface frames", () => {
     expect(mocks.createClient).toHaveBeenCalledTimes(1);
     expect(mocks.setPaused).toHaveBeenLastCalledWith(false);
 
+    // Once resumed without a painted frame, the no-frame timeout arms again.
     await act(() => vi.advanceTimersByTime(10_000));
     expect(onNoFrames).toHaveBeenCalledOnce();
   });
@@ -211,8 +236,9 @@ describe("ServerBrowserSurface frames", () => {
     await using _screen = screen;
     canvas.width = 400;
     canvas.height = 300;
+    // Synthetic pointers have no active pointer id to capture.
     canvas.setPointerCapture = () => undefined;
-    const handlers = requirePresent(mocks.createClient.mock.calls.at(-1))[1];
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
     await act(() => {
       mocks.painted?.();
       handlers.onViewport({ width: 400, height: 300 });
@@ -275,16 +301,17 @@ describe("ServerBrowserSurface frames", () => {
     const moveIndex = sentAtPause.findIndex(
       (entry) => entry.type === "mouse" && entry.action === "move",
     );
-    const moveBeforePause = sentAtPause[moveIndex];
-    if (moveBeforePause?.type !== "mouse") throw new Error("Missing pointer move");
+    const moveBeforePause = sentAtPause[moveIndex] as
+      | Extract<PreviewStreamInput, { type: "mouse" }>
+      | undefined;
     expect(moveBeforePause).toBeDefined();
-    expect(moveBeforePause.x).not.toBe(downEvent?.x);
+    expect(moveBeforePause?.x).not.toBe(downEvent?.x);
     const mouseUpIndex = sentAtPause.findIndex(
       (entry) =>
         entry.type === "mouse" &&
         entry.action === "up" &&
-        entry.x === moveBeforePause.x &&
-        entry.y === moveBeforePause.y &&
+        entry.x === moveBeforePause?.x &&
+        entry.y === moveBeforePause?.y &&
         entry.button === "left" &&
         entry.buttons === 0 &&
         entry.clickCount === 1 &&
@@ -302,6 +329,7 @@ describe("ServerBrowserSurface frames", () => {
       },
     ]);
 
+    // Returning and releasing the physical button after hiding must not emit a duplicate mouse-up.
     mocks.sent.length = 0;
     hidden = false;
     await act(() => {
@@ -319,6 +347,7 @@ describe("ServerBrowserSurface frames", () => {
     );
     expect(mocks.sent).toEqual([]);
 
+    // Chorded presses release every held button before pausing.
     sentAtPause = [];
     canvas.dispatchEvent(
       new PointerEvent("pointerdown", {
@@ -348,8 +377,8 @@ describe("ServerBrowserSurface frames", () => {
       {
         type: "mouse",
         action: "up",
-        x: moveBeforePause.x,
-        y: moveBeforePause.y,
+        x: moveBeforePause!.x,
+        y: moveBeforePause!.y,
         button: "left",
         buttons: 2,
         clickCount: 1,
@@ -358,8 +387,8 @@ describe("ServerBrowserSurface frames", () => {
       {
         type: "mouse",
         action: "up",
-        x: moveBeforePause.x,
-        y: moveBeforePause.y,
+        x: moveBeforePause!.x,
+        y: moveBeforePause!.y,
         button: "right",
         buttons: 0,
         clickCount: 1,
@@ -381,13 +410,13 @@ describe("ServerBrowserSurface frames", () => {
       authChallengeId: "auth-1",
     };
     const emitControl = async (dialog: PreviewStreamControl["dialog"]) => {
-      const handlers = requirePresent(mocks.createClient.mock.calls.at(-1))[1];
+      const handlers = mocks.createClient.mock.calls.at(-1)![1];
       await act(() =>
         handlers.onControl?.({ canOperate: true, controller: "you", generation: 1, dialog }),
       );
     };
     const reconnect = async () => {
-      const handlers = requirePresent(mocks.createClient.mock.calls.at(-1))[1];
+      const handlers = mocks.createClient.mock.calls.at(-1)![1];
       await act(() => handlers.onConnectedChange(false));
       await act(() => handlers.onConnectedChange(true));
     };
@@ -396,20 +425,18 @@ describe("ServerBrowserSurface frames", () => {
     await userEvent.fill(screen.getByRole("textbox", { name: "Username" }), "alice");
     await userEvent.fill(screen.getByLabelText("Password"), "s3cr3t");
 
+    // Reconnecting while the same auth challenge is still open keeps the draft.
     await reconnect();
     await emitControl(authDialog);
     await expect.element(screen.getByRole("textbox", { name: "Username" })).toHaveValue("alice");
     await expect.element(screen.getByLabelText("Password")).toHaveValue("s3cr3t");
 
-    await emitControl({ ...authDialog, authChallengeId: "auth-2" });
-    await expect.element(screen.getByRole("textbox", { name: "Username" })).toHaveValue("");
-    await expect.element(screen.getByLabelText("Password")).toHaveValue("");
-    await userEvent.fill(screen.getByRole("textbox", { name: "Username" }), "bob");
-    await userEvent.fill(screen.getByLabelText("Password"), "sample");
+    // A different auth challenge resets both username and password.
     await emitControl({ ...authDialog, dialogId: "dialog-auth-2", authChallengeId: "auth-2" });
     await expect.element(screen.getByRole("textbox", { name: "Username" })).toHaveValue("");
     await expect.element(screen.getByLabelText("Password")).toHaveValue("");
 
+    // JS prompt drafts survive reconnects only for the same dialogId.
     const promptDialog = {
       dialogId: "dialog-prompt-1",
       type: "prompt",
@@ -428,12 +455,15 @@ describe("ServerBrowserSurface frames", () => {
       .element(screen.getByRole("textbox", { name: "Dialog response" }))
       .toHaveValue("draft-token");
 
+    // A second prompt with identical message/defaultValue but a new dialogId must NOT inherit the old draft.
     await reconnect();
     await emitControl({ ...promptDialog, dialogId: "dialog-prompt-2" });
     await expect
       .element(screen.getByRole("textbox", { name: "Dialog response" }))
       .toHaveValue("initial");
 
+    // A prompt without a dialog instance ID never inherits an earlier draft across reconnects,
+    // but keeps its draft when control state re-emits on the same connection for an older server.
     const legacyPrompt = { type: "prompt", message: "Enter token", defaultValue: "initial" };
     await userEvent.fill(screen.getByRole("textbox", { name: "Dialog response" }), "draft-two");
     await reconnect();
@@ -462,53 +492,53 @@ describe("ServerBrowserSurface frames", () => {
   });
 });
 
+async function growPanel(screen: Awaited<ReturnType<typeof renderSurface>>["screen"]) {
+  // Created after the surface's observer, so it is told of the new size after the surface.
+  let observed = 0;
+  const observer = new ResizeObserver(() => observed++);
+  observer.observe(screen.container.querySelector("canvas")!.parentElement!);
+  await vi.waitFor(() => expect(observed).toBe(1));
+  screen.container.style.width = "800px";
+  screen.container.style.height = "600px";
+  await vi.waitFor(() => expect(observed).toBe(2));
+  observer.disconnect();
+  await act(() => vi.advanceTimersByTime(1_000));
+}
+
 describe("ServerBrowserSurface frame cap", () => {
-  it.each([true, false])(
-    "[control:sync-fix-52822-panel] resizes with server support %s",
-    async (supported) => {
-      setup();
-      mocks.setFrameCap.mockReturnValue(supported);
-      const { screen, canvas } = await renderSurface("you");
-      await using _screen = screen;
-      expect(mocks.createClient).toHaveBeenCalledOnce();
-      const panel = canvas.parentElement;
-      if (!panel) throw new Error("Missing canvas panel");
-      panel.style.cssText = "width:800px;height:600px;flex:none";
-      const width = Math.round(window.devicePixelRatio * 800);
-      const height = Math.round(window.devicePixelRatio * 600);
-      await vi.waitFor(() => expect(mocks.setFrameCap).toHaveBeenCalledWith(width, height));
-      if (supported) {
-        expect(mocks.stopClient).not.toHaveBeenCalled();
-        expect(mocks.createClient).toHaveBeenCalledOnce();
-      } else {
-        await vi.waitFor(() => expect(mocks.createClient).toHaveBeenCalledTimes(2));
-        expect(mocks.stopClient).toHaveBeenCalledOnce();
-        expect(mocks.createClient.mock.calls[1]?.[0]).toMatchObject({
-          maxWidth: width,
-          maxHeight: height,
-        });
-      }
-    },
-  );
-});
+  it("keeps its stream connection, and the control it holds, when the panel grows", async () => {
+    setup();
+    using _timers = fakeTimers({ shouldAdvanceTime: true });
+    const { screen } = await renderSurface("you");
+    await using _screen = screen;
+    await act(() => vi.advanceTimersByTime(1_000));
+    expect(mocks.createClient).toHaveBeenCalledOnce();
 
-it("[control:sync-fix-52379] copies page text without the async clipboard", async () => {
-  setup();
-  const { screen } = await renderSurface("you");
-  await using _screen = screen;
-  const handlers = mocks.createClient.mock.calls.at(-1)?.[1];
-  if (!handlers) throw new Error("No preview client");
+    await growPanel(screen);
 
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-  using _restore = { [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard") };
-  const copied: string[] = [];
-  using command = vi.spyOn(document, "execCommand").mockImplementation(() => {
-    const target = document.activeElement;
-    if (target instanceof HTMLTextAreaElement) copied.push(target.value);
-    return true;
+    expect(mocks.stopClient).not.toHaveBeenCalled();
+    expect(mocks.createClient).toHaveBeenCalledOnce();
+    expect(mocks.setFrameCap).toHaveBeenCalledOnce();
   });
 
-  await act(() => handlers.onClipboard?.("copied from the page"));
-  await vi.waitFor(() => expect(copied).toEqual(["copied from the page"]));
-  expect(command).toHaveBeenCalledWith("copy");
+  it("reconnects with the larger cap when the server cannot change it in place", async () => {
+    setup();
+    mocks.setFrameCap.mockReturnValue(false);
+    using _timers = fakeTimers({ shouldAdvanceTime: true });
+    const { screen } = await renderSurface("you");
+    await using _screen = screen;
+    await act(() => vi.advanceTimersByTime(1_000));
+    expect(mocks.createClient).toHaveBeenCalledOnce();
+
+    await growPanel(screen);
+
+    expect(mocks.stopClient).toHaveBeenCalledOnce();
+    expect(mocks.createClient).toHaveBeenCalledTimes(2);
+    const [[first], [second]] = mocks.createClient.mock.calls as unknown as [
+      [{ maxWidth: number; maxHeight: number }],
+      [{ maxWidth: number; maxHeight: number }],
+    ];
+    expect(second.maxWidth).toBeGreaterThan(first.maxWidth);
+    expect(second.maxHeight).toBeGreaterThan(first.maxHeight);
+  });
 });

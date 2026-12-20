@@ -43,6 +43,7 @@ describe("optimistic user messages", () => {
     let state = applyOptimisticUserMessagesAction(emptyOptimisticUserMessages(threadA), threadA, [
       message("m1"),
       message("m2", "blob:two"),
+      // A draft image restored after a reload previews from a data URL, not a blob.
       message("m3", "data:image/png;base64,AA==", "blob:three"),
     ]);
     state = reconcileOptimisticUserMessages(state, threadA, ids("m1", "m2", "m3"));

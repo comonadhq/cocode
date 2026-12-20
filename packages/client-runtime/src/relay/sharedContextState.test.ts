@@ -1306,52 +1306,49 @@ describe("shared context account state", () => {
           ],
           ["payload too large", () => new Response(null, { status: 413 }), failed],
         ] as const;
-        const outcomes = [];
-        for (const [name, recordIdsAnswer] of rows) {
-          outcomes.push(
-            yield* Effect.gen(function* () {
-              const sent: Array<AccountQuery["_tag"]> = [];
-              const fetchFn = ((_url, init) => {
-                const { query } = decodeEnvelope(String(init?.body));
-                sent.push(query._tag);
-                switch (query._tag) {
-                  case "overview":
-                    return Promise.resolve(Response.json(encodeResult(overviewResult)));
-                  case "import-grants":
-                    return Promise.resolve(Response.json(encodeResult(noGrants)));
-                  case "records":
-                    return Promise.resolve(
-                      Response.json(
-                        encodeResult(recordsOf([contesting("review-a", "memory-off-page")])),
-                      ),
-                    );
-                  default:
-                    return Promise.resolve(recordIdsAnswer());
-                }
-              }) satisfies typeof globalThis.fetch;
-              const registry = AtomRegistry.make();
-              yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-              const manager = accountManager(yield* httpRelay(fetchFn));
-              const session = accountSession();
-              registry.set(managedRelaySessionAtom, session);
-              const unmount = registry.mount(defaultPageAtom(manager));
-              yield* Effect.addFinalizer(() => Effect.sync(unmount));
-              const settled = yield* viewWhere(
-                registry,
-                manager,
-                (view): view is Extract<SharedContextPageView, { kind: "ready" | "failed" }> =>
-                  settledPage(view) || (view.kind === "failed" && !view.retrying),
-              );
-              return [
-                name,
-                sent.toSorted(),
-                settled.kind === "ready"
-                  ? [settled.refreshError, shownIds(settled), contestedIds(settled)]
-                  : [settled.kind, settled.message],
-              ];
-            }).pipe(Effect.scoped),
-          );
-        }
+        const outcomes = yield* Effect.forEach(rows, ([name, recordIdsAnswer]) =>
+          Effect.gen(function* () {
+            const sent: Array<AccountQuery["_tag"]> = [];
+            const fetchFn = ((_url, init) => {
+              const { query } = decodeEnvelope(String(init?.body));
+              sent.push(query._tag);
+              switch (query._tag) {
+                case "overview":
+                  return Promise.resolve(Response.json(encodeResult(overviewResult)));
+                case "import-grants":
+                  return Promise.resolve(Response.json(encodeResult(noGrants)));
+                case "records":
+                  return Promise.resolve(
+                    Response.json(
+                      encodeResult(recordsOf([contesting("review-a", "memory-off-page")])),
+                    ),
+                  );
+                default:
+                  return Promise.resolve(recordIdsAnswer());
+              }
+            }) satisfies typeof globalThis.fetch;
+            const registry = AtomRegistry.make();
+            yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+            const manager = accountManager(yield* httpRelay(fetchFn));
+            const session = accountSession();
+            registry.set(managedRelaySessionAtom, session);
+            const unmount = registry.mount(defaultPageAtom(manager));
+            yield* Effect.addFinalizer(() => Effect.sync(unmount));
+            const settled = yield* viewWhere(
+              registry,
+              manager,
+              (view): view is Extract<SharedContextPageView, { kind: "ready" | "failed" }> =>
+                settledPage(view) || (view.kind === "failed" && !view.retrying),
+            );
+            return [
+              name,
+              sent.toSorted(),
+              settled.kind === "ready"
+                ? [settled.refreshError, shownIds(settled), contestedIds(settled)]
+                : [settled.kind, settled.message],
+            ];
+          }).pipe(Effect.scoped),
+        );
         expect(outcomes).toEqual(
           rows.map(([name, , view]) => [name, ["overview", "record-ids", "records"], view]),
         );

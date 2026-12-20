@@ -1,4 +1,5 @@
 import { BRAND_HOST, BRAND_HOSTED_APP_URL } from "@cocode/shared/brand";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { ReactElement } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -25,8 +26,8 @@ interface GoogleSignInView {
   readonly pending: boolean;
 }
 
-const LINKED_ACCOUNT = "Use the Google account linked to your CoCode account.";
-const CONTINUE = "Continue with Google";
+const LINKED_ACCOUNT = msg("Use the Google account linked to your CoCode account.");
+const CONTINUE = msg("Continue with Google");
 
 function googleSignInView(status: GoogleSignInStatus): GoogleSignInView {
   switch (status.kind) {
@@ -34,16 +35,21 @@ function googleSignInView(status: GoogleSignInStatus): GoogleSignInView {
     case "failed":
       return { description: LINKED_ACCOUNT, action: CONTINUE, pending: false };
     case "redirecting":
-      return { description: LINKED_ACCOUNT, action: "Opening Google…", pending: true };
+      return { description: LINKED_ACCOUNT, action: msg("Opening Google…"), pending: true };
     case "waiting-for-browser":
       return {
-        description:
+        description: msg(
           "Finish signing in in your browser. If no browser window opened, continue with Google again. Google blocks sign-in inside CoCode, so if CoCode is your default browser, choose another default browser first.",
+        ),
         action: CONTINUE,
         pending: false,
       };
     case "completing":
-      return { description: "Finishing Google sign-in.", action: "Signing in…", pending: true };
+      return {
+        description: msg("Finishing Google sign-in."),
+        action: msg("Signing in…"),
+        pending: true,
+      };
   }
 }
 
@@ -54,10 +60,12 @@ function GoogleSignIn({
   readonly status: GoogleSignInStatus;
   readonly onContinue: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const view = googleSignInView(status);
   return (
     <>
-      <StandalonePageHeader title="Sign in to CoCode" description={view.description} />
+      <StandalonePageHeader title={gt`Sign in to CoCode`} description={m(view.description)} />
       <div className="mt-6 space-y-4">
         {status.kind === "failed" ? (
           <Alert variant="error">
@@ -65,7 +73,7 @@ function GoogleSignIn({
           </Alert>
         ) : null}
         <Button disabled={view.pending} onClick={onContinue}>
-          {view.action}
+          {m(view.action)}
         </Button>
       </div>
     </>
@@ -73,19 +81,20 @@ function GoogleSignIn({
 }
 
 function SignInElsewhere() {
+  const gt = useGT();
   return (
     <StandalonePageHeader
-      title="Sign in to CoCode"
+      title={gt`Sign in to CoCode`}
       description={
-        <>
+        <T>
           Sign in at{" "}
           <InlineButton
             render={<a href={BRAND_HOSTED_APP_URL} target="_blank" rel="noreferrer noopener" />}
           >
-            {BRAND_HOST}
+            <Var>{BRAND_HOST}</Var>
           </InlineButton>{" "}
           or in the desktop app.
-        </>
+        </T>
       }
     />
   );

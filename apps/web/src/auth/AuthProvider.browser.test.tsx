@@ -1,102 +1,115 @@
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import {
   AuthRetryableFetchError,
+  GoTrueClient,
   type AuthChangeEvent,
   type AuthError,
   type Session,
   type SignInWithOAuthCredentials,
 } from "@supabase/supabase-js";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../test/render";
 import "~/index.css";
-
-type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
-
-interface FakeSupabaseAuth {
-  storedSession: Session | null;
-  sessionError: AuthError | null;
-  getSessionOverride:
-    | (() => Promise<{
-        readonly data: { readonly session: Session | null };
-        readonly error: AuthError | null;
-      }>)
-    | null;
-  listener: AuthListener | null;
-  relayEnvironmentRemovals: number;
-  removalRegistries: Array<unknown>;
-}
-
-const fakeAuth = vi.hoisted((): FakeSupabaseAuth => ({
-  storedSession: null,
-  sessionError: null,
-  getSessionOverride: null,
-  listener: null,
-  relayEnvironmentRemovals: 0,
-  removalRegistries: [],
-}));
-
-vi.mock("@supabase/supabase-js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
-  createClient: () => ({
-    auth: {
-      getSession: () =>
-        fakeAuth.getSessionOverride
-          ? fakeAuth.getSessionOverride()
-          : Promise.resolve({
-              data: { session: fakeAuth.storedSession },
-              error: fakeAuth.sessionError,
-            }),
-      signInWithOAuth: async (credentials: SignInWithOAuthCredentials) => ({
-        data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
-        error: null,
-      }),
-      onAuthStateChange: (listener: AuthListener) => {
-        fakeAuth.listener = listener;
-        return { data: { subscription: { unsubscribe: () => {} } } };
-      },
-    },
-  }),
-}));
-vi.mock(import("../cloud/publicConfig"), () => ({
-  resolveCloudPublicConfig: () => ({
-    supabaseUrl: "https://supabase.test",
-    supabasePublishableKey: "publishable-key",
-    relayUrl: null,
-  }),
-}));
-vi.mock("../connection/catalog", async () => {
-  const Effect = await import("effect/Effect");
-  return {
-    environmentCatalog: {
-      removeRelayEnvironments: {
-        label: "remove relay environments",
-        run: (registry: unknown) =>
-          Effect.sync(() => {
-            fakeAuth.relayEnvironmentRemovals += 1;
-            fakeAuth.removalRegistries.push(registry);
-          }),
-      },
-    },
-  };
-});
-vi.mock("../lib/runtime", async () => {
-  const Exit = await import("effect/Exit");
-  return { runtime: { runPromiseExit: async () => Exit.void } };
-});
-
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
+import { environmentCatalog } from "../connection/catalog";
+import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AuthProvider, requestSignInDialog, useAuth } from "./AuthProvider";
 
+type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
+type SessionResult = {
+  readonly data: { readonly session: Session | null };
+  readonly error: AuthError | null;
+};
+
+let clientSeq = 0;
+
 function setup(storedSession: Session | null, sessionError: AuthError | null = null) {
-  fakeAuth.storedSession = storedSession;
-  fakeAuth.sessionError = sessionError;
-  fakeAuth.getSessionOverride = null;
-  fakeAuth.listener = null;
-  fakeAuth.relayEnvironmentRemovals = 0;
-  fakeAuth.removalRegistries = [];
+  let currentSession = storedSession;
+  let currentError = sessionError;
+  let getSessionOverride: (() => Promise<SessionResult>) | null = null;
+  let listener: AuthListener | null = null;
+  let relayEnvironmentRemovals = 0;
+  const removalRegistries: Array<unknown> = [];
+
+  const stack = new DisposableStack();
+  vi.stubEnv("VITE_COCODE_SUPABASE_URL", `https://supabase-auth-${++clientSeq}.test`);
+  vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+  vi.stubEnv("VITE_COCODE_RELAY_URL", "");
+  stack.defer(() => void vi.unstubAllEnvs());
+
+  stack.use(vi.spyOn(GoTrueClient.prototype, "initialize").mockResolvedValue({ error: null }));
+  stack.use(vi.spyOn(GoTrueClient.prototype, "startAutoRefresh").mockResolvedValue(undefined));
+  stack.use(
+    vi.spyOn(GoTrueClient.prototype, "getSession").mockImplementation(
+      () =>
+        (getSessionOverride
+          ? getSessionOverride()
+          : Promise.resolve({
+              data: { session: currentSession },
+              error: currentError,
+            })) as ReturnType<GoTrueClient["getSession"]>,
+    ),
+  );
+  stack.use(
+    vi
+      .spyOn(GoTrueClient.prototype, "signInWithOAuth")
+      .mockImplementation(async (credentials: SignInWithOAuthCredentials) => ({
+        data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
+        error: null,
+      })),
+  );
+  stack.use(
+    vi.spyOn(GoTrueClient.prototype, "onAuthStateChange").mockImplementation((cb) => {
+      listener = cb;
+      return {
+        data: {
+          subscription: {
+            id: "test-sub",
+            callback: cb,
+            unsubscribe: () => {},
+          },
+        },
+      };
+    }),
+  );
+  stack.use(
+    vi.spyOn(environmentCatalog.removeRelayEnvironments, "run").mockImplementation((registry) =>
+      Effect.sync(() => {
+        relayEnvironmentRemovals += 1;
+        removalRegistries.push(registry);
+      }),
+    ),
+  );
+  stack.use(vi.spyOn(runtime, "runPromiseExit").mockResolvedValue(Exit.void as never));
+
+  return {
+    set storedSession(value: Session | null) {
+      currentSession = value;
+    },
+    set sessionError(value: AuthError | null) {
+      currentError = value;
+    },
+    set getSessionOverride(value: (() => Promise<SessionResult>) | null) {
+      getSessionOverride = value;
+    },
+    get relayEnvironmentRemovals() {
+      return relayEnvironmentRemovals;
+    },
+    get removalRegistries() {
+      return removalRegistries;
+    },
+    async emitAuthChange(event: AuthChangeEvent, session: Session | null) {
+      if (listener === null) throw new Error("AuthProvider did not subscribe to auth changes");
+      const active = listener;
+      await act(() => active(event, session));
+    },
+    [Symbol.dispose]: () => stack.dispose(),
+  };
 }
 
 function sessionFor(email: string): Session {
@@ -114,12 +127,6 @@ function sessionFor(email: string): Session {
       created_at: "2026-11-01T00:00:00Z",
     },
   };
-}
-
-async function emitAuthChange(event: AuthChangeEvent, session: Session | null) {
-  const { listener } = fakeAuth;
-  if (listener === null) throw new Error("AuthProvider did not subscribe to auth changes");
-  await act(() => listener(event, session));
 }
 
 function SignedInEmail() {
@@ -162,7 +169,7 @@ function sessionStorageScope(): Disposable {
 
 describe("AuthProvider sign-in dialog", () => {
   it("closes when a session arrives from another tab and stays closed after a later sign-out", async () => {
-    setup(null);
+    using auth = setup(null);
     await using screen = await render(
       <AuthProvider>
         <SignedInEmail />
@@ -171,17 +178,17 @@ describe("AuthProvider sign-in dialog", () => {
     await act(() => requestSignInDialog());
     await expect.element(signInDialog()).toBeVisible();
 
-    await emitAuthChange("SIGNED_IN", sessionFor("other-tab@example.com"));
+    await auth.emitAuthChange("SIGNED_IN", sessionFor("other-tab@example.com"));
     await expect.element(screen.getByText("other-tab@example.com")).toBeVisible();
     await expect.element(signInDialog()).not.toBeInTheDocument();
 
-    await emitAuthChange("SIGNED_OUT", null);
+    await auth.emitAuthChange("SIGNED_OUT", null);
     await expect.element(screen.getByText("Signed out")).toBeVisible();
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
   it("stays open over an existing session until a new session arrives", async () => {
-    setup(sessionFor("current@example.com"));
+    using auth = setup(sessionFor("current@example.com"));
     await using screen = await render(
       <AuthProvider>
         <SignedInEmail />
@@ -192,12 +199,12 @@ describe("AuthProvider sign-in dialog", () => {
     await act(() => requestSignInDialog());
     await expect.element(signInDialog()).toBeVisible();
 
-    await emitAuthChange("SIGNED_IN", sessionFor("fresh@example.com"));
+    await auth.emitAuthChange("SIGNED_IN", sessionFor("fresh@example.com"));
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
   it("holds the Google button while it opens Google and re-enables it when Back restores the page", async () => {
-    setup(null);
+    using _auth = setup(null);
     await using _screen = await render(
       <AuthProvider>
         <SignedInEmail />
@@ -220,7 +227,7 @@ describe("AuthProvider sign-in dialog", () => {
   });
 
   it("shows a refused Google account with an enabled retry, and clears it after a close", async () => {
-    setup(null);
+    using _auth = setup(null);
     await using _screen = await render(
       <AuthProvider authReturn={{ kind: "error", message: NOT_LINKED }}>
         <SignedInEmail />
@@ -242,7 +249,7 @@ describe("AuthProvider sign-in dialog", () => {
   });
 
   it("ignores a desktop auth callback until this app opens Google, even after a close", async () => {
-    setup(null);
+    using _auth = setup(null);
     using desktop = stubDesktopAuthBridge();
     await using _screen = await render(
       <AuthProvider>
@@ -282,41 +289,36 @@ describe("AuthProvider Connect environment cleanup", () => {
   }
 
   it("keeps Connect environments when the auth service is unreachable at launch", async () => {
-    setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+    using auth = setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
     await using _screen = await renderWithManagedRelay();
-    await emitAuthChange("INITIAL_SESSION", null);
+    await auth.emitAuthChange("INITIAL_SESSION", null);
 
-    await emitAuthChange("TOKEN_REFRESHED", sessionFor("offline@example.com"));
+    await auth.emitAuthChange("TOKEN_REFRESHED", sessionFor("offline@example.com"));
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("offline@example.com"),
     );
-    expect(fakeAuth.relayEnvironmentRemovals).toBe(0);
+    expect(auth.relayEnvironmentRemovals).toBe(0);
   });
 
   it("removes Connect environments on the app registry at a launch confirmed as signed out", async () => {
-    setup(null);
+    using auth = setup(null);
     await using _screen = await renderWithManagedRelay();
-    await emitAuthChange("INITIAL_SESSION", null);
+    await auth.emitAuthChange("INITIAL_SESSION", null);
 
-    await vi.waitFor(() => expect(fakeAuth.relayEnvironmentRemovals).toBe(1));
-    expect(fakeAuth.removalRegistries).toEqual([appAtomRegistry]);
+    await vi.waitFor(() => expect(auth.relayEnvironmentRemovals).toBe(1));
+    expect(auth.removalRegistries).toEqual([appAtomRegistry]);
   });
 
   it("keeps a session that arrives before an earlier getSession read settles", async () => {
-    setup(null);
-    let resolveInitialRead:
-      | ((value: {
-          readonly data: { readonly session: Session | null };
-          readonly error: AuthError | null;
-        }) => void)
-      | null = null;
-    fakeAuth.getSessionOverride = () =>
+    using auth = setup(null);
+    let resolveInitialRead: ((value: SessionResult) => void) | null = null;
+    auth.getSessionOverride = () =>
       new Promise((resolve) => {
         resolveInitialRead = resolve;
       });
     await using _screen = await renderWithManagedRelay();
 
-    await emitAuthChange("SIGNED_IN", sessionFor("arrived@example.com"));
+    await auth.emitAuthChange("SIGNED_IN", sessionFor("arrived@example.com"));
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("arrived@example.com"),
     );
@@ -333,13 +335,13 @@ describe("AuthProvider Connect environment cleanup", () => {
   });
 
   it("retries an unconfirmed session read when the browser returns online", async () => {
-    setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+    using auth = setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
     await using _screen = await renderWithManagedRelay();
-    await emitAuthChange("INITIAL_SESSION", null);
+    await auth.emitAuthChange("INITIAL_SESSION", null);
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
-    fakeAuth.storedSession = sessionFor("recovered@example.com");
-    fakeAuth.sessionError = null;
+    auth.storedSession = sessionFor("recovered@example.com");
+    auth.sessionError = null;
     await act(() => {
       window.dispatchEvent(new Event("online"));
     });
@@ -347,6 +349,6 @@ describe("AuthProvider Connect environment cleanup", () => {
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("recovered@example.com"),
     );
-    expect(fakeAuth.relayEnvironmentRemovals).toBe(0);
+    expect(auth.relayEnvironmentRemovals).toBe(0);
   });
 });

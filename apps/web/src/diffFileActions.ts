@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@cocode/contracts";
+import { joinPath } from "@cocode/shared/fileLinks";
 import {
   isAbsolutePath,
   isWindowsAbsolutePath,
@@ -7,13 +8,13 @@ import {
 } from "@cocode/shared/path";
 
 import { useRightPanelStore } from "./rightPanelStore";
-import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 
 interface OpenDiffFilePrimaryActionInput {
   readonly threadRef: ScopedThreadRef | null;
   readonly filePath: string;
   readonly activeCwd: string | undefined;
   readonly repositoryRoot?: string | undefined;
+  /** Opens a path as written: a diff names files, so `report.txt:12` is not a line link. */
   readonly openInEditor: (targetPath: string, options: { readonly exactPath: true }) => void;
 }
 
@@ -25,6 +26,8 @@ function normalizedRelativePathSegments(
     return null;
   }
 
+  // On POSIX a backslash is part of a file name; Windows treats it as a separator
+  // (tool-call patches can name files with either), so reject ".." either way.
   const parts = filePath.split(/[\\/]/);
   if (parts.includes("..")) return null;
   const segments = (windowsRoot ? parts : filePath.split("/")).filter(
@@ -58,9 +61,9 @@ export function resolveDiffPathForWorkspace(input: {
   readonly workspaceRoot: string | undefined;
   readonly repositoryRoot: string | undefined;
 }): string | null {
-  const windowsRoot =
-    (input.workspaceRoot !== undefined && isWindowsAbsolutePath(input.workspaceRoot)) ||
-    (input.repositoryRoot !== undefined && isWindowsAbsolutePath(input.repositoryRoot));
+  const windowsRoot = [input.workspaceRoot, input.repositoryRoot].some(
+    (root) => root !== undefined && isWindowsAbsolutePath(root),
+  );
   // Claude and ACP tool-call diffs name files by absolute path.
   if (isAbsolutePath(input.filePath)) {
     const relativePath = workspaceRelativeFilePath(input.filePath, input.workspaceRoot);
@@ -94,6 +97,10 @@ export function resolveDiffPathForWorkspace(input: {
   return relativeSegments.length > 0 ? relativeSegments.join("/") : null;
 }
 
+export function joinDiffFilePath(cwd: string, relativePath: string): string {
+  return joinPath(cwd, relativePath, isWindowsAbsolutePath(cwd) ? "\\" : "/");
+}
+
 export function openDiffFilePrimaryAction({
   threadRef,
   filePath,
@@ -113,8 +120,7 @@ export function openDiffFilePrimaryAction({
     return;
   }
 
-  openInEditor(
-    activeCwd ? resolvePathLinkTarget(workspaceFilePath, activeCwd) : workspaceFilePath,
-    { exactPath: true },
-  );
+  openInEditor(activeCwd ? joinDiffFilePath(activeCwd, workspaceFilePath) : workspaceFilePath, {
+    exactPath: true,
+  });
 }

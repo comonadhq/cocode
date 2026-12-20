@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the rendered launcher in a real shell.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the rendered launcher in a real shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -67,20 +67,19 @@ const fakeAppImage = (canMount = true, app = REPORTER) => {
   return { root, image, appImage, shim };
 };
 
-// Stays up after a signal until the test lets it finish, like a server shutting down. A group
-// signal and the launcher's forwarded one can both arrive; a re-run trap would read stdin's EOF.
-const SLOW_SERVER = [
-  "#!/bin/sh",
-  'trap \'trap "" TERM HUP; echo stopping >&3; read go; echo "stopped $go" >&3; exit 7\' TERM HUP',
-  "echo ready",
-  "while :; do sleep 0.05; done",
-  "",
-].join("\n");
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-// The launcher mounts only under setsid, which stock macOS and Windows lack; there it extracts instead.
 const hasSetsid = NodeChildProcess.spawnSync("setsid", ["true"]).status === 0;
 
 describe("renderCliShim", () => {
+  // The server skips its compile cache only under APPIMAGE; each mount path is new.
   it("tells the CLI it runs from the mounted AppImage", () => {
     const { appImage, shim } = fakeAppImage();
     const result = run(shim, ["--version"]);
@@ -88,6 +87,56 @@ describe("renderCliShim", () => {
     expect(result.stdout).toContain(`appimage=${appImage}`);
     const closedStdin = NodeChildProcess.spawnSync("sh", ["-c", '"$0" --version <&-', shim]);
     expect(closedStdin.status).toBe(3);
+  });
+
+  // AppImageLauncher's binfmt-bypass runs the runtime as a child, and a caller that ignores HUP
+  // leaves both ignoring it on top of the TERM the shim ignores.
+  it.skipIf(!hasSetsid)("tears down the whole mounter session on exit", () => {
+    const root = tempRoot();
+    const image = NodePath.join(root, "image");
+    // The CLI empties the mount, as the server's files leave it once the image is unmounted.
+    writeExecutable(NodePath.join(image, "cocode"), '#!/bin/sh\nrm -f "$0"\nexit 3\n');
+    const runtime = NodePath.join(root, "runtime");
+    writeExecutable(
+      runtime,
+      [
+        "#!/bin/sh",
+        "trap '' HUP TERM",
+        `echo $$ >'${root}/runtime.pid'`,
+        `echo '${image}'`,
+        "while :; do sleep 60; done",
+        "",
+      ].join("\n"),
+    );
+    const appImage = NodePath.join(root, "CoCode.AppImage");
+    writeExecutable(
+      appImage,
+      [
+        "#!/bin/sh",
+        '[ "$1" = --appimage-mount ] || exit 9',
+        "trap '' HUP",
+        `echo $$ >'${root}/wrapper.pid'`,
+        `'${runtime}' &`,
+        "wait",
+        "",
+      ].join("\n"),
+    );
+    const shim = writeShim(root, { kind: "appimage", appImage, executableName: "cocode" });
+    const pids: Array<number> = [];
+    try {
+      expect(run(shim, ["--version"]).status).toBe(3);
+      for (const name of ["wrapper.pid", "runtime.pid"]) {
+        pids.push(Number(NodeFS.readFileSync(NodePath.join(root, name), "utf8")));
+      }
+      expect(pids.filter(isAlive)).toEqual([]);
+      expect(NodeFS.existsSync(image)).toBe(false);
+    } finally {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+    }
   });
 
   it("keeps the install's CoCode home under sudo, unless one is set", () => {

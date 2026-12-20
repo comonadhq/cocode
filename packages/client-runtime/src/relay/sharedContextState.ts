@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { msg } from "gt-i18n";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
 import {
   ManagedRelayClient,
@@ -242,6 +243,7 @@ export class SharedContextSessionError extends Schema.TaggedError<SharedContextS
   "SharedContextSessionError",
   {
     reason: Schema.Literals(["sign-in-required", "session-changed", "unexpected-response"]),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message() {
@@ -273,7 +275,9 @@ const userToken = Effect.fn("SharedContextAccount.userToken")(function* (
   const token = yield* session.readClerkToken();
   if (token === null) return yield* new SharedContextSessionError({ reason: "sign-in-required" });
   const claims = yield* decodeRelayJwt(token).pipe(
-    Effect.mapError(() => new SharedContextSessionError({ reason: "sign-in-required" })),
+    Effect.mapError(
+      (cause) => new SharedContextSessionError({ reason: "sign-in-required", cause }),
+    ),
   );
   if (
     claims.sub !== session.accountId ||
@@ -668,7 +672,7 @@ const initialPartitionState = (): PartitionState => ({
 
 const failureMessage = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
-  return error instanceof Error ? error.message : "Could not load shared context. Try again.";
+  return error instanceof Error ? error.message : msg("Could not load shared context. Try again.");
 };
 
 const currentFailure = (result: AsyncResult.AsyncResult<unknown, unknown>): string | null =>

@@ -1,11 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
 import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@cocode/contracts";
+import { formatCount } from "@cocode/shared/usageFormat";
+import { useGT, useLocale, plural, part } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
-import type { MouseEvent } from "react";
+import { memo, type MouseEvent } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
+import { useThreadIssueLinks } from "~/state/entities";
 import { useLinkedIssueDetail } from "~/state/issues";
+import { environmentPresentations } from "~/state/presentation";
 import { textDirection } from "~/textDirection";
 import { setThreadDetailsExpanded, useThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
 
@@ -19,7 +24,10 @@ import {
   PULL_REQUEST_ROW_NUMBER_CLASS,
   PullRequestRowLines,
 } from "../pullRequest/PullRequestListRow";
-import { PullRequestActorLabel } from "../pullRequest/pullRequestPresentation";
+import {
+  PullRequestActorAvatar,
+  PullRequestActorLabel,
+} from "../pullRequest/pullRequestPresentation";
 import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import { preloadIssueDetailPanel } from "./rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -37,7 +45,13 @@ function LinkedIssueRow({
   mountScope: "thread-details" | "linked-items" | "sidebar-tooltip";
   onOpen: (() => void) | undefined;
 }) {
-  const configs = useServerConfigs();
+  const gt = useGT();
+  const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
+  const offersIssues = useAtomValue(
+    environmentPresentations.serverConfigsAtom,
+    (configs) => configs.get(threadRef.environmentId)?.environment.capabilities.issues === true,
+  );
   const detail = useLinkedIssueDetail(threadRef.environmentId, link, mountScope);
   const trackerPresentation = issueTrackerPresentation(link.tracker);
   const state = detail === null ? null : issueStatePresentation(detail.state);
@@ -47,13 +61,13 @@ function LinkedIssueRow({
     href: link.url,
     target: "_blank",
     rel: "noopener noreferrer",
-    "aria-label": `Issue ${link.displayKey}: ${title}`,
+    "aria-label": gt`Issue ${{ key: link.displayKey }}: ${{ title }}`,
     onPointerEnter: preloadIssueDetailPanel,
     onFocus: preloadIssueDetailPanel,
     onClick: (event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (configs.get(threadRef.environmentId)?.environment.capabilities.issues !== true) return;
+      if (!offersIssues) return;
       event.preventDefault();
       useRightPanelStore.getState().openIssue(threadRef, link);
       onOpen?.();
@@ -71,12 +85,54 @@ function LinkedIssueRow({
     detail !== null && detail.commentCount > 0 ? (
       <span
         role="img"
-        aria-label={`${detail.commentCount} ${detail.commentCount === 1 ? "comment" : "comments"}`}
+        aria-label={gt`${plural(
+          { count: detail.commentCount },
+          {
+            one: part`${{ count: detail.commentCount }} comment`,
+            other: part`${{ count: detail.commentCount }} comments`,
+          },
+        )}`}
         className="inline-flex shrink-0 items-center gap-0.5 tabular-nums"
       >
         <MessageSquareIcon aria-hidden className="size-3" />
-        <span aria-hidden>{detail.commentCount}</span>
+        <span aria-hidden>{formatCount(detail.commentCount, formattingLocale)}</span>
       </span>
+    ) : null;
+  const assignedActors = detail?.assignees ?? [];
+  const [firstAssignee] = assignedActors;
+  const assigneeLabel = firstAssignee
+    ? gt`Assignees: ${{
+        names: new Intl.ListFormat(locale).format(
+          assignedActors.map((assignee) => assignee.name || assignee.login),
+        ),
+      }}`
+    : undefined;
+  const assignees = firstAssignee ? (
+    <SharedTooltipTrigger
+      render={
+        <span role="img" aria-label={assigneeLabel} className="flex shrink-0 items-center gap-1" />
+      }
+      label={assigneeLabel}
+      disabled={mountScope === "sidebar-tooltip"}
+    >
+      <span className="flex items-center -space-x-1">
+        {assignedActors.slice(0, 3).map((assignee) => (
+          <PullRequestActorAvatar
+            key={assignee.login}
+            actor={assignee}
+            className="ring-1 ring-background"
+          />
+        ))}
+      </span>
+      {assignedActors.length > 3 ? <span aria-hidden>+{assignedActors.length - 3}</span> : null}
+    </SharedTooltipTrigger>
+  ) : null;
+  const status =
+    assignees || comments ? (
+      <>
+        {assignees}
+        {comments}
+      </>
     ) : null;
   const trackerIcon = (
     <trackerPresentation.Icon
@@ -91,7 +147,7 @@ function LinkedIssueRow({
       <PullRequestRowLines
         number={<span className={PULL_REQUEST_ROW_NUMBER_CLASS}>{link.displayKey}</span>}
         title={title}
-        status={comments}
+        status={status}
         meta={
           <>
             {detail?.author ? (
@@ -131,7 +187,7 @@ function LinkedIssueRow({
           {link.displayKey}
         </span>
         {trackerIcon}
-        {comments}
+        {status}
       </div>
     </div>
   ) : (
@@ -163,7 +219,8 @@ export function ThreadDetailsIssueRows({
   const expanded = useThreadDetailsExpanded(compact ? threadRef : null, "issues");
   const row = (link: ThreadIssueLink) => (
     <LinkedIssueRow
-      key={threadIssueKeyOf(link)}
+      // Legacy threads can hold one issue under two key spellings until it is unlinked.
+      key={`${threadIssueKeyOf(link)}\u0000${link.key}`}
       link={link}
       threadRef={threadRef}
       compact={compact}
@@ -190,7 +247,13 @@ export function ThreadDetailsIssueRows({
   );
 }
 
-export function ThreadDetailsThreadIssueRows({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const links = useQuietThreadShell(threadRef)?.issues ?? [];
-  return <ThreadDetailsIssueRows links={links} threadRef={threadRef} />;
-}
+// Panel parents re-render on every shell and config change; only the issue links matter here.
+export const ThreadDetailsThreadIssueRows = memo(
+  function ThreadDetailsThreadIssueRows({ threadRef }: { threadRef: ScopedThreadRef }) {
+    const links = useThreadIssueLinks(threadRef);
+    return <ThreadDetailsIssueRows links={links} threadRef={threadRef} />;
+  },
+  (previous, next) =>
+    previous.threadRef.environmentId === next.threadRef.environmentId &&
+    previous.threadRef.threadId === next.threadRef.threadId,
+);

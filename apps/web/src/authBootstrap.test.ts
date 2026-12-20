@@ -20,7 +20,7 @@ type TestWindow = {
     state: unknown;
     replaceState: (_data: unknown, _unused: string, url?: string) => void;
   };
-  desktopBridge?: Pick<DesktopBridge, "getLocalEnvironmentBootstraps">;
+  desktopBridge?: DesktopBridge;
 };
 
 const LOOPBACK_AUTH = {
@@ -156,7 +156,7 @@ describe("resolveInitialServerAuthGateState", () => {
           bootstrapToken: "desktop-bootstrap-token",
         },
       ],
-    };
+    } as unknown as DesktopBridge;
 
     const { resolveInitialServerAuthGateState } = await import("./environments/primary");
 
@@ -202,7 +202,7 @@ describe("resolveInitialServerAuthGateState", () => {
           bootstrapToken: "desktop-bootstrap-token",
         },
       ],
-    };
+    } as unknown as DesktopBridge;
 
     const { resolveInitialServerAuthGateState } = await import("./environments/primary");
 

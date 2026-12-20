@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
   sideThreadComposer,
@@ -10,7 +11,7 @@ import {
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
-  subagentCardPreview,
+  subagentDetailPreview,
   summarizeSubagentStatuses,
 } from "@cocode/client-runtime/state/subagent-display";
 import {
@@ -30,11 +31,12 @@ import {
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ServerProvider,
-  ThreadId,
+  type ThreadId,
 } from "@cocode/contracts";
 import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
   BotIcon,
@@ -62,7 +64,10 @@ import {
   useReopenedRemoteTasks,
   useServerConfigs,
 } from "~/state/entities";
-import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
+import {
+  useEnvironmentConnected,
+  useEnvironmentProvidersIgnoringCheckedAt,
+} from "~/state/environments";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
@@ -72,7 +77,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { useOpenThreadFamily } from "../../hooks/useOpenThreadFamily";
+import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
@@ -80,7 +85,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
-import { AgentElapsed } from "./AgentElapsed";
+import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
@@ -105,8 +110,9 @@ interface PanelCtxValue {
     "projectId" | "worktreePath" | "branch"
   > | null;
   readonly currentProject: ReturnType<typeof useProjects>[number] | undefined;
-  readonly projects: ReadonlyArray<ReturnType<typeof useProjects>[number]>;
+  readonly projectsById: ReadonlyMap<string, ReturnType<typeof useProjects>[number]>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByInstanceId: ReadonlyMap<string, ServerProvider>;
   readonly providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly workflowMemberDescendants: ReadonlyMap<
@@ -123,12 +129,6 @@ interface PanelCtxValue {
 
 const PanelCtx = createContext<PanelCtxValue | null>(null);
 
-function usePanelContext() {
-  const ctx = use(PanelCtx);
-  if (ctx === null) throw new Error("A subagent row needs its panel context.");
-  return ctx;
-}
-
 function nonEmptyTitle(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : null;
@@ -137,9 +137,11 @@ function nonEmptyTitle(value: string | null | undefined): string | null {
 function formatCompactPreview(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const cleaned = raw
-    .replace(/^Requested model [^;\n]+;\s*the provider reported running [^.\n]+\.\s*/i, "")
+    .replace(/^Requested model [^;\n]+;\s*the provider reported running [^\n]+?\.(?=\s|$)\s*/i, "")
+    .replace(/\[([^\]]+)\]\([^)\s]*(?:\)|$)/g, "$1")
+    .replace(/[*`#]+/g, "")
     .trim();
-  return cleaned || raw;
+  return subagentCardDetail(cleaned.length > 0 ? cleaned : raw);
 }
 
 function focusOpenedPanelThread(parentRef: ScopedThreadRef, childThreadId: ThreadId) {
@@ -192,9 +194,11 @@ function SubagentRowTrailing(props: {
   readonly attention?: string | null;
   readonly timing: ReturnType<typeof toSubagentElapsedInput>;
 }) {
+  const m = useMessages();
   const failed = props.status === "failed";
   const hasElapsed = deriveSubagentElapsedMs(props.timing, 0) !== null;
-  const showLabel = props.active || failed || Boolean(props.attention) || !hasElapsed;
+  const showLabel =
+    props.active || failed || props.status === "waiting" || Boolean(props.attention) || !hasElapsed;
   return (
     <span
       className={cn(
@@ -208,7 +212,7 @@ function SubagentRowTrailing(props: {
     >
       {showLabel ? (
         <span className={props.attention ? "font-medium" : undefined}>
-          {props.attention ?? threadRelationshipStatusLabel(props.status)}
+          {props.attention ?? threadRelationshipStatusLabel(props.status, m)}
         </span>
       ) : null}
       {hasElapsed ? (
@@ -245,7 +249,10 @@ function SubagentRowLayout(props: {
       {props.avatar}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-sm font-medium text-foreground">
+          <span
+            className="min-w-0 truncate text-sm font-medium text-foreground"
+            dir={textDirection(props.title)}
+          >
             {props.title}
           </span>
           {props.titleBadge}
@@ -342,13 +349,14 @@ function RemoteSubagentRow(props: {
     readonly remoteChild: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
   };
 }) {
-  const ctx = usePanelContext();
+  const ctx = use(PanelCtx)!;
+  const gt = useGT();
   const trigger = useSideThreadTrigger();
   const { row, subagent } = props;
   const { remoteChild } = subagent;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childShell = useQuietThreadShell(childRef);
-  const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
+  const connected = useEnvironmentConnected(remoteChild.environmentId);
   const titles = useEnvironmentQuery(
     connected && childShell === null
       ? orchestrationEnvironment.threadTitles({
@@ -361,13 +369,13 @@ function RemoteSubagentRow(props: {
     nonEmptyTitle(childShell?.title) ??
       nonEmptyTitle(titles.data?.[childRef.threadId]) ??
       nonEmptyTitle(subagent.title) ??
-      "Subagent",
+      gt`Subagent`,
   );
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
-  const preview = formatCompactPreview(subagentCardPreview(subagent));
+  const preview = formatCompactPreview(subagentDetailPreview(subagent));
 
   return (
     <li className="list-none">
@@ -385,7 +393,11 @@ function RemoteSubagentRow(props: {
         }
         title={title}
         titleBadge={
-          <span className="shrink-0 text-2xs text-muted-foreground">on {remoteChild.label}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground">
+            <T>
+              on <Var>{remoteChild.label}</Var>
+            </T>
+          </span>
         }
         trailing={
           <SubagentRowTrailing
@@ -413,8 +425,8 @@ function RemoteSubagentRow(props: {
             <span className="block font-medium">{title}</span>
             <span className="block text-muted-foreground">
               {opener?.mode === "linked"
-                ? `Read the thread on ${remoteChild.label}`
-                : `Open on ${remoteChild.label}`}
+                ? gt`Read the thread on ${{ label: remoteChild.label }}`
+                : gt`Open on ${{ label: remoteChild.label }}`}
             </span>
           </TooltipPopup>
         }
@@ -427,7 +439,9 @@ function SubagentRowItem(props: {
   readonly row: ThreadSubagentOverviewRow;
   readonly depthOverride?: number;
 }) {
-  const ctx = usePanelContext();
+  const ctx = use(PanelCtx)!;
+  const gt = useGT();
+  const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { row } = props;
   const { subagent, rawSubagent, childShell, childThreadId, workflowGroup, status, active } = row;
@@ -448,24 +462,31 @@ function SubagentRowItem(props: {
       nonEmptyTitle(childShell?.title) ??
       nonEmptyTitle(subagent?.title) ??
       (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
-      "Subagent",
+      gt`Subagent`,
   );
   const childSelection =
     subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
   const providerInstanceId =
     childSelection?.instanceId ?? subagent?.providerInstanceId ?? childShell?.providerInstanceId;
-  const provider = ctx.providers?.find((entry) => entry.instanceId === providerInstanceId);
+  const provider =
+    providerInstanceId !== undefined
+      ? ctx.providersByInstanceId.get(providerInstanceId)
+      : undefined;
   const driver = provider?.driver ?? subagent?.driver;
-  const childProject = ctx.projects.find((project) => project.id === childShell?.projectId);
-  const metadata = resolveSubagentMetadata({
-    model: subagent?.model ?? null,
-    modelSelection: childSelection ?? childShell?.modelSelection,
-    provider,
-    parentThread: ctx.currentThread,
-    childThread: childShell,
-    parentProject: ctx.currentProject,
-    childProject,
-  });
+  const childProject =
+    childShell?.projectId !== undefined ? ctx.projectsById.get(childShell.projectId) : undefined;
+  const metadata = resolveSubagentMetadata(
+    {
+      model: subagent?.model ?? null,
+      modelSelection: childSelection ?? (subagent?.model ? undefined : childShell?.modelSelection),
+      provider,
+      parentThread: ctx.currentThread,
+      childThread: childShell,
+      parentProject: ctx.currentProject,
+      childProject,
+    },
+    m,
+  );
   const modelLabel = metadata.modelSlug !== null ? metadata.modelLabel : null;
   const branchLabel =
     childShell?.branch && childShell.branch !== ctx.currentThread?.branch
@@ -475,18 +496,20 @@ function SubagentRowItem(props: {
   const attentionKind = childShell === null ? null : subagentRequest(childShell);
   const attention =
     attentionKind === "approval"
-      ? "Needs approval"
+      ? gt`Needs approval`
       : attentionKind === "user_input"
-        ? "Needs input"
+        ? gt`Needs input`
         : null;
   const preview = formatCompactPreview(
-    (subagent ? subagentCardPreview(subagent) : null) ??
+    (subagent ? subagentDetailPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
-        ? subagentCardDetail(childShell.latestVisibleMessage.text)
+        ? childShell.latestVisibleMessage.text
         : null),
   );
   const timing = toSubagentElapsedInput(row);
   const hasElapsed = deriveSubagentElapsedMs(timing, 0) !== null;
+  // A parked agent is idle but alive; only its label and hover read as waiting.
+  const shownStatus = status === "idle" && rawSubagent?.parked === true ? "waiting" : status;
   const stopTarget = resolvePanelSubagentStopTarget({
     subagent: rawSubagent ?? subagent,
     childThreadId,
@@ -509,8 +532,7 @@ function SubagentRowItem(props: {
   const renderWorkflowMembers = (members: ReadonlyArray<RuntimeSubagent>) => (
     <ul className="m-0 list-none p-0">
       {members.map((member) => {
-        const memberThreadId =
-          member.childThreadId === null ? null : ThreadId.make(member.childThreadId);
+        const memberThreadId = member.childThreadId as ThreadId | null;
         const memberFailed = member.status === "failed";
         const detail = subagentCardDetail(
           isTerminalSubagentStatus(member.status)
@@ -539,10 +561,15 @@ function SubagentRowItem(props: {
                 titleBadge={openDot(memberThreadId)}
                 trailing={
                   <span className={memberFailed ? "text-destructive" : "text-muted-foreground"}>
-                    {member.startedAt ? (
-                      <AgentElapsed agent={member} compact />
+                    {member.cached ? (
+                      <span className="sr-only">
+                        {threadRelationshipStatusLabel(member.status, m)}
+                      </span>
+                    ) : null}
+                    {member.cached || member.startedAt ? (
+                      <WorkflowMemberElapsed member={member} compact />
                     ) : (
-                      threadRelationshipStatusLabel(member.status)
+                      threadRelationshipStatusLabel(member.status, m)
                     )}
                   </span>
                 }
@@ -571,7 +598,7 @@ function SubagentRowItem(props: {
                         provider={provider}
                         providers={ctx.providers}
                         driver={driver}
-                        elapsed={<AgentElapsed agent={member} />}
+                        elapsed={<WorkflowMemberElapsed member={member} />}
                         status={member.status}
                         result={member.result ?? member.error}
                         progress={member.progress}
@@ -634,7 +661,7 @@ function SubagentRowItem(props: {
         }
         trailing={
           <SubagentRowTrailing
-            status={status}
+            status={shownStatus}
             active={active}
             attention={attention}
             timing={timing}
@@ -678,7 +705,7 @@ function SubagentRowItem(props: {
                 providers={ctx.providers}
                 driver={driver}
                 elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
-                status={status}
+                status={shownStatus}
                 result={subagent.result}
                 progress={subagent.progress}
                 parentThread={ctx.currentThread ?? undefined}
@@ -691,7 +718,7 @@ function SubagentRowItem(props: {
             <TooltipPopup side="left">
               <span className="block font-medium">{title}</span>
               <span className="block text-muted-foreground">
-                {attention ?? threadRelationshipStatusLabel(status)}
+                {attention ?? threadRelationshipStatusLabel(shownStatus, m)}
               </span>
             </TooltipPopup>
           )
@@ -702,7 +729,9 @@ function SubagentRowItem(props: {
               variant="ghost"
               size="icon-micro"
               aria-expanded={workflowExpanded}
-              aria-label={workflowExpanded ? `Collapse ${title}` : `Expand ${title}`}
+              aria-label={
+                workflowExpanded ? gt`Collapse ${{ label: title }}` : gt`Expand ${{ label: title }}`
+              }
               onClick={(event) => {
                 event.stopPropagation();
                 setWorkflowExpanded((value) => !value);
@@ -722,11 +751,15 @@ function SubagentRowItem(props: {
                 <RowActionButton
                   label={
                     stopTarget.kind === "workflow"
-                      ? "Stop entire workflow"
-                      : `Stop subagent ${title}`
+                      ? gt`Stop entire workflow`
+                      : gt`Stop subagent ${{ threadTitle: title }}`
                   }
                   tooltip={
-                    stopTarget.kind === "workflow" ? "Stop entire workflow" : "Stop subagent"
+                    stopTarget.kind === "workflow" ? (
+                      <T>Stop entire workflow</T>
+                    ) : (
+                      <T>Stop subagent</T>
+                    )
                   }
                   disabled={ctx.stoppingId !== null}
                   onClick={() => ctx.stopTarget(stopKey, stopTarget)}
@@ -740,7 +773,7 @@ function SubagentRowItem(props: {
               ) : null}
               {childThreadId !== null ? (
                 <RowActionButton
-                  label="Open in main view"
+                  label={gt`Open in main view`}
                   onClick={() => ctx.openInMain(childThreadId)}
                 >
                   <ArrowUpRightIcon aria-hidden className="size-3.5" />
@@ -795,10 +828,17 @@ function SubagentRowItem(props: {
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const configs = useServerConfigs();
   if (configs.get(threadRef.environmentId) === undefined) return null;
-  return <EnabledThreadSubagentsPanel threadRef={threadRef} />;
+  return (
+    <EnabledThreadSubagentsPanel
+      key={`${threadRef.environmentId}:${threadRef.threadId}`}
+      threadRef={threadRef}
+    />
+  );
 }
 
 function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
 
@@ -809,17 +849,15 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const currentShell = useQuietThreadShell(threadRef);
   const descendantShells = useDescendantSubagentShells(threadRef);
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
   const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef);
   const openSurfaces = useRightPanelStore(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
-  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
-    reportFailure: false,
-  });
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn);
+  const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateWorkflow = useAtomValue(
     orchestrationEnvironment.stopWorkflow.permissionAtom(environmentId),
@@ -833,9 +871,19 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shells: descendantShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
+    childShellsComplete: familyReadState === "settled",
+    resolve: m,
   });
 
-  const projects = allProjects.filter((project) => project.environmentId === environmentId);
+  const projectsById = new Map<string, ReturnType<typeof useProjects>[number]>();
+  for (const project of allProjects) {
+    if (project.environmentId === environmentId) projectsById.set(project.id, project);
+  }
+  const providers = providersByEnvironment.get(environmentId);
+  const providersByInstanceId = new Map<string, ServerProvider>();
+  for (const provider of providers ?? []) {
+    providersByInstanceId.set(provider.instanceId, provider);
+  }
   const openInMain = (targetThreadId: ThreadId) => {
     if (targetThreadId === threadId) return;
     void navigate({
@@ -854,7 +902,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: target.kind === "workflow" ? "Could not stop workflow" : "Could not stop subagent",
+        title:
+          target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
       });
     }
   };
@@ -871,13 +920,19 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         {loadingEmpty ? (
           <>
             <Spinner size="sm" />
-            <p className="text-xs text-muted-foreground">Loading…</p>
+            <p className="text-xs text-muted-foreground">
+              <T>Loading…</T>
+            </p>
           </>
         ) : (
           <>
             <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
             <p className="text-sm font-medium">
-              {familyReadState === "failed" ? "Could not load subagents" : "No subagents yet"}
+              {familyReadState === "failed" ? (
+                <T>Could not load subagents</T>
+              ) : (
+                <T>No subagents yet</T>
+              )}
             </p>
             {familyReadState === "failed" ? (
               <Button
@@ -885,7 +940,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                 variant="outline"
                 onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
               >
-                Retry
+                <T>Retry</T>
               </Button>
             ) : null}
           </>
@@ -900,9 +955,13 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         value={{
           threadRef,
           currentThread,
-          currentProject: projects.find((project) => project.id === currentThread?.projectId),
-          projects,
-          providers: providersByEnvironment.get(environmentId),
+          currentProject:
+            currentThread?.projectId !== undefined
+              ? projectsById.get(currentThread.projectId)
+              : undefined,
+          projectsById,
+          providers,
+          providersByInstanceId,
           providersByEnvironment,
           openSurfaceIds: new Set(openSurfaces.map((surface) => surface.id)),
           workflowMemberDescendants: overview.workflowMemberDescendants,
@@ -929,20 +988,22 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
           <ScrollArea scrollFade className="min-h-0 flex-1">
             <div className="flex flex-col p-1.5">
-              <ul aria-label="Subagents" className="m-0 flex list-none flex-col p-0">
+              <ul aria-label={gt`Subagents`} className="m-0 flex list-none flex-col p-0">
                 {overview.rows.map((row) => (
                   <SubagentRowItem key={row.key} row={row} />
                 ))}
               </ul>
               {familyReadState === "failed" ? (
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
-                  <span className="min-w-0 truncate">Could not load subagents</span>
+                  <span className="min-w-0 truncate">
+                    <T>Could not load subagents</T>
+                  </span>
                   <Button
                     size="xs"
                     variant="outline"
                     onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
                   >
-                    Retry
+                    <T>Retry</T>
                   </Button>
                 </div>
               ) : null}
@@ -951,9 +1012,15 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
           <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
             <span className="min-w-0 truncate tabular-nums">
-              {summarizeSubagentStatuses(overview.statuses)}
+              {summarizeSubagentStatuses(overview.statuses, m)}
               {" · "}
-              {overview.totalCount} {overview.totalCount === 1 ? "subagent" : "subagents"}
+              {gt`${plural(
+                { count: overview.totalCount },
+                {
+                  one: part`${{ count: overview.totalCount }} subagent`,
+                  other: part`${{ count: overview.totalCount }} subagents`,
+                },
+              )}`}
             </span>
           </footer>
         </div>

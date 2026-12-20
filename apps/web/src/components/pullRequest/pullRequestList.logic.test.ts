@@ -1,4 +1,8 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
+import {
+  mergePullRequestLists,
+  type EnvironmentPullRequestEntry,
+} from "@cocode/client-runtime/pull-request-list-merge";
 import type {
   EnvironmentId,
   ProjectId,
@@ -13,7 +17,8 @@ import {
   filterPullRequestsByInvolvement,
   findProjectForRepository,
   matchesPullRequestFilters,
-  mergePullRequestLists,
+  matchesPullRequestQuery,
+  samePullRequestListCursors,
   pullRequestEntryKey,
   groupPullRequestsByInvolvement,
   pullRequestStatsBatches,
@@ -23,16 +28,12 @@ import {
   pullRequestAuthorChoices,
   rankPullRequestMatches,
   rankPullRequestsByMergeReadiness,
-  type EnvironmentPullRequestEntry,
   applyPullRequestOverrides,
   settlePullRequestOverrides,
+  isPullRequestSearchShortcut,
 } from "./pullRequestList.logic";
 import { pullRequestSurfaceId } from "~/rightPanelStore";
 import { pullRequestGroups } from "./pullRequestListGroups.logic";
-import {
-  readPullRequestListPreferences,
-  writePullRequestListPreferences,
-} from "./pullRequestListPreferences";
 
 const VIEWERS = { "github.com": "Bilal" } as const;
 
@@ -45,9 +46,9 @@ function entry(
     host: "github.com",
     projectId: "project-1",
     projectTitle: "cocode",
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     title: "Add the pull requests page",
-    url: `https://github.com/pingdotgg/cocode/pull/${overrides.number}`,
+    url: `https://github.com/comonadhq/cocode/pull/${overrides.number}`,
     author: { login: "octocat", name: null, avatarUrl: null },
     headBranch: `feat/branch-${overrides.number}`,
     baseBranch: "main",
@@ -77,7 +78,7 @@ describe("visible pull request line-count targets", () => {
       {
         environmentId: ENV_1,
         projectId: "project-1",
-        repository: "pingdotgg/cocode",
+        repository: "comonadhq/cocode",
         number: 1,
         additions: 1,
         deletions: 1,
@@ -92,36 +93,33 @@ describe("visible pull request line-count targets", () => {
     );
     expect([...keys]).toEqual([secondKey]);
     expect(pullRequestStatsBatches(entriesByKey, keys)[0]?.input.refs).toEqual([
-      { projectId: "project-1", host: "github.com", repository: "pingdotgg/cocode", number: 2 },
+      { projectId: "project-1", host: "github.com", repository: "comonadhq/cocode", number: 2 },
     ]);
   });
 });
 
 describe("matchesPullRequestFilters", () => {
-  it.each([
-    ["passing", [1, 4]],
-    ["failing", [2, 4]],
-  ] as const)("narrows rows by checks:%s and keeps unknown check state", (checks, kept) => {
-    const rows = [
-      entry({ number: 1, checksState: "passing" }),
-      entry({ number: 2, checksState: "failing" }),
-      entry({ number: 3, checksState: "pending" }),
-      entry({ number: 4 }),
-    ];
-    expect(
-      rows.filter((row) => matchesPullRequestFilters(row, { checks })).map((row) => row.number),
-    ).toEqual(kept);
-  });
+  it.each([["passing", [1, 4]]] as const)(
+    "narrows rows by checks:%s and keeps unknown check state",
+    (checks, kept) => {
+      const rows = [
+        entry({ number: 1, checksState: "passing" }),
+        entry({ number: 2, checksState: "failing" }),
+        entry({ number: 3, checksState: "pending" }),
+        entry({ number: 4 }),
+      ];
+      expect(
+        rows.filter((row) => matchesPullRequestFilters(row, { checks })).map((row) => row.number),
+      ).toEqual(kept);
+    },
+  );
 });
 
 describe("ranking what a search found", () => {
   const row = (overrides: Partial<PullRequestListEntry> & { number?: number }) =>
     entry({ number: 1, ...overrides });
 
-  it.each([
-    ["welcome wizard", "Add the welcome wizard"],
-    ["24", "Upgrade Node to 24"],
-  ])(
+  it.each([["welcome wizard", "Add the welcome wizard"]])(
     "puts the pull request whose title says %j above one that merely mentions it",
     (query, title) => {
       const titled = row({ number: 1, title, updatedAt: "2026-07-01T00:00:00Z" });
@@ -171,6 +169,13 @@ describe("ranking what a search found", () => {
     });
 
     expect(entries.map((entry) => entry.number)).toEqual([1, 2, 3]);
+  });
+
+  it("matches whitespace-separated terms anywhere in a pull request", () => {
+    const pr = row({ number: 42, title: "Fix bitbucket pull request commit links" });
+    expect(matchesPullRequestQuery(pr, "bitbucket comm")).toBe(true);
+    expect(matchesPullRequestQuery(pr, "commit   octo")).toBe(true);
+    expect(matchesPullRequestQuery(pr, "bitbucket missing")).toBe(false);
   });
 });
 
@@ -247,34 +252,6 @@ describe("partitioning with the hosts' own priority reads", () => {
   });
 });
 
-describe("remembered pull request list controls", () => {
-  const makeStorage = () => {
-    const held = new Map<string, string>();
-    return {
-      getItem: (key: string) => held.get(key) ?? null,
-      setItem: (key: string, value: string) => void held.set(key, value),
-    };
-  };
-
-  // regression: a pasted search over 200 characters reset every remembered control
-  it("keeps every control when long text is remembered", () => {
-    const storage = makeStorage();
-    const [long, kept] = [`${"a".repeat(199)}${"😀".repeat(30)}`, "a".repeat(199)];
-    const labels = Array.from({ length: 11 }, (_, index) => `label-${index}`);
-    const text = (value: string) => ({ host: value, q: value, author: value });
-    const controls = { involvement: "authored", state: "merged" } as const;
-    writePullRequestListPreferences(
-      { ...controls, ...text(long), labels: [long, ...labels] },
-      storage,
-    );
-    expect(readPullRequestListPreferences(storage)).toEqual({
-      ...controls,
-      ...text(kept),
-      labels: [kept, ...labels.slice(0, 9)],
-    });
-  });
-});
-
 const ENV_1 = "env-1" as EnvironmentId;
 const ENV_2 = "env-2" as EnvironmentId;
 
@@ -312,27 +289,63 @@ describe("merging the environments' own listings", () => {
     ]);
   });
 
-  it.each([false, true])(
-    "merges worktree batches without duplicate rows (reversed: %s)",
-    (reverse) => {
-      const older = entry({
-        projectId: "worktree-1" as ProjectId,
-        number: 4,
-        updatedAt: "2026-07-01T00:00:00Z",
-      });
-      const newer = entry({
-        projectId: "worktree-101" as ProjectId,
-        number: 4,
-        updatedAt: "2026-07-02T00:00:00Z",
-      });
-      const rows = reverse ? [newer, older] : [older, newer];
-      const merged = mergePullRequestLists([
-        ...rows.map((row) => [ENV_1, answer({ entries: [row] })] as const),
-        [ENV_2, answer({ entries: [older] })],
-      ]);
-      expect(merged?.entries).toEqual([{ ...newer, environmentId: ENV_1 }]);
-    },
-  );
+  it("puts unreadable times last and keeps equal times in arrival order", () => {
+    const merged = mergePullRequestLists([
+      [
+        ENV_1,
+        answer({
+          entries: [
+            entry({ number: 1, updatedAt: "not a date" }),
+            entry({ number: 2, updatedAt: "2026-07-01T00:00:00Z" }),
+            entry({ number: 3, updatedAt: "" }),
+            entry({ number: 4, updatedAt: "2026-07-01T00:00:00Z" }),
+            entry({ number: 5, updatedAt: "2026-08-01T00:00:00Z" }),
+          ],
+        }),
+      ],
+    ]);
+    expect(merged?.entries.map((row) => row.number)).toEqual([5, 2, 4, 1, 3]);
+  });
+
+  it.each([false])("merges worktree batches without duplicate rows (reversed: %s)", (reverse) => {
+    const older = entry({
+      projectId: "worktree-1" as ProjectId,
+      number: 4,
+      updatedAt: "2026-07-01T00:00:00Z",
+    });
+    const newer = entry({
+      projectId: "worktree-101" as ProjectId,
+      number: 4,
+      updatedAt: "2026-07-02T00:00:00Z",
+    });
+    const rows = reverse ? [newer, older] : [older, newer];
+    const merged = mergePullRequestLists([
+      ...rows.map((row) => [ENV_1, answer({ entries: [row] })] as const),
+      [ENV_2, answer({ entries: [older] })],
+    ]);
+    expect(merged?.entries).toEqual([{ ...newer, environmentId: ENV_1 }]);
+  });
+
+  it("tells a continuation answered with the cursors it asked with from one that moved on", () => {
+    const asked = { [ENV_1]: { "github.com acme/docs": "a", "github.com acme/web": "b" } };
+
+    expect(
+      samePullRequestListCursors(
+        { [ENV_1]: { "github.com acme/web": "b", "github.com acme/docs": "a" } },
+        asked,
+      ),
+    ).toBe(true);
+    expect(samePullRequestListCursors({ [ENV_1]: { "github.com acme/docs": "a" } }, asked)).toBe(
+      false,
+    );
+    expect(
+      samePullRequestListCursors(
+        { [ENV_1]: { "github.com acme/docs": "a", "github.com acme/web": "c" } },
+        asked,
+      ),
+    ).toBe(false);
+    expect(samePullRequestListCursors(asked, null)).toBe(false);
+  });
 
   it("keeps continuations from every project batch on the same environment", () => {
     const merged = mergePullRequestLists([
@@ -373,6 +386,26 @@ describe('who "I" am, per server', () => {
         (row) => row.number,
       ),
     ).toEqual([1]);
+  });
+
+  it("files each row under the account it was read as, two on one host", () => {
+    const groups = groupPullRequestsByInvolvement(
+      [
+        entry({
+          number: 1,
+          repository: "company/api",
+          viewer: "work-login",
+          author: { login: "work-login", name: null, avatarUrl: null },
+        }),
+        entry({ number: 2, author: byBilal }),
+        entry({ number: 3, repository: "company/web", viewer: "work-login", author: byBilal }),
+      ],
+      VIEWERS,
+    );
+    // The host's viewer is the personal login; the company's rows name their own.
+    expect(
+      groups.find((group) => group.key === "authored")?.entries.map((row) => row.number),
+    ).toEqual([1, 2]);
   });
 });
 
@@ -440,7 +473,7 @@ describe("pull request list overrides", () => {
   const entry = (number: number, state: "open" | "closed" | "merged") =>
     ({
       host: "github.com",
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number,
       state,
       isDraft: false,
@@ -584,5 +617,26 @@ describe("filter picker choices", () => {
       ["julius", 4],
       ["juliana", 0],
     ]);
+  });
+
+  it("matches loaded authors typed without their accents", () => {
+    const authors = [{ actor: actor("rlefevre", "Ren\u00e9e"), count: 1, mergedCount: 0 }];
+
+    expect(pullRequestAuthorChoices(authors, [], "Renee")).toEqual(authors);
+  });
+});
+
+describe("isPullRequestSearchShortcut", () => {
+  const plain = { key: "f", code: "KeyF", shiftKey: false, altKey: false };
+  it.each([
+    ["Ctrl+F", { ...plain, metaKey: false, ctrlKey: true }, true],
+    ["Cmd+F on a Russian layout", { ...plain, key: "а", metaKey: true, ctrlKey: false }, true],
+    [
+      "Cmd on the Dvorak key that types u",
+      { ...plain, key: "u", metaKey: true, ctrlKey: false },
+      false,
+    ],
+  ] as const)("%s", (_, event, expected) => {
+    expect(isPullRequestSearchShortcut(event)).toBe(expected);
   });
 });

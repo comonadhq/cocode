@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { act, render } from "../../../test/render";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -93,6 +92,7 @@ function Probe(props: {
 async function renderSettings(
   keybindings: ResolvedKeybindingsConfig,
   scope: "project" | "environment" = "project",
+  scripts: readonly ProjectScript[] = [lint],
 ) {
   let settings: ProjectScriptSettings | undefined;
   const screen = await render(
@@ -102,12 +102,10 @@ async function renderSettings(
           environmentId,
           settings: {
             ...DEFAULT_SERVER_SETTINGS,
-            defaultProjectScripts: scope === "environment" ? [lint] : [],
+            defaultProjectScripts: scope === "environment" ? scripts : [],
           },
           keybindings,
-          ...(scope === "project"
-            ? { project: { id: ProjectId.make("project"), scripts: [lint] } }
-            : {}),
+          ...(scope === "project" ? { project: { id: ProjectId.make("project"), scripts } } : {}),
         },
       ]}
       onResult={(next) => (settings = next)}
@@ -164,7 +162,7 @@ describe("useProjectScriptSettings", () => {
     },
   );
 
-  it.each(["delete", "reset"])(
+  it.each(["delete", "reset"] as const)(
     "[control:sync-script-reset-52594] removes the shortcut once when %s clears the action from every checkout",
     async (change) => {
       setup();
@@ -195,12 +193,8 @@ describe("useProjectScriptSettings", () => {
 
       await act(async () => {
         await (change === "delete"
-          ? requirePresent(hook).persist(
-              (current) => current.filter(({ id }) => id !== lint.id),
-              lint.id,
-              null,
-            )
-          : requirePresent(hook).persist(() => null));
+          ? hook!.persist((current) => current.filter(({ id }) => id !== lint.id), lint.id, null)
+          : hook!.persist(() => null));
       });
 
       expect(commands.updateSettings).toHaveBeenCalledTimes(2);

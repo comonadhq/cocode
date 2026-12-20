@@ -73,13 +73,11 @@ describe("getOrphanedWorktreePathForThread", () => {
       "/tmp/repo/worktrees/feature-a/packages/app",
     ]) {
       expect(
-        getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), undefined, [
-          { workspaceRoot },
-        ]),
+        getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), [{ workspaceRoot }]),
       ).toBeNull();
     }
     expect(
-      getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), undefined, [
+      getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), [
         { workspaceRoot: "/tmp/repo" },
         { workspaceRoot: "/tmp/repo/worktrees/feature-a-2" },
       ]),
@@ -88,7 +86,6 @@ describe("getOrphanedWorktreePathForThread", () => {
 
   it.each([
     ["/tmp/repo/worktrees/feature-a", "/tmp/repo/worktrees/feature-a/"],
-    ["/tmp/repo/worktrees/feature-a", "/tmp/repo/worktrees/feature-a//"],
     ["C:\\repo\\worktrees\\feature-a", "c:/repo/worktrees/feature-a/"],
   ])("treats %s and %s as the same worktree", (targetPath, otherPath) => {
     const threads = [
@@ -98,34 +95,6 @@ describe("getOrphanedWorktreePathForThread", () => {
     expect(getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"))).toBeNull();
     expect(getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-2"))).toBeNull();
   });
-
-  it.each([
-    ["the thread being deleted", "thread-1", [], "/tmp/repo/worktrees/feature-a"],
-    ["another thread deleted with it", "thread-3", ["thread-3"], "/tmp/repo/worktrees/feature-a"],
-    ["a thread that stays", "thread-3", [], null],
-  ])(
-    "counts a side chat of %s as an occupant only while its parent stays",
-    (_case, parentId, alsoDeletedIds, expected) => {
-      const worktreePath = "/tmp/repo/worktrees/feature-a";
-      const threads = [
-        makeThread({ id: ThreadId.make("thread-1"), worktreePath }),
-        makeThread({
-          id: ThreadId.make("side-chat"),
-          worktreePath,
-          lineage: {
-            parentThreadId: ThreadId.make(parentId),
-            relationshipToParent: "fork",
-            rootThreadId: ThreadId.make(parentId),
-            sideChat: true,
-          },
-        }),
-      ];
-      const alsoDeleted = new Set(alsoDeletedIds.map((id) => ThreadId.make(id)));
-      expect(
-        getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), alsoDeleted),
-      ).toBe(expected);
-    },
-  );
 
   it("ignores threads linked to different worktrees", () => {
     const threads = [

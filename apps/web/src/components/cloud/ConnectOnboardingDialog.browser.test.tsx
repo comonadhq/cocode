@@ -1,159 +1,359 @@
+import {
+  AVAILABLE_CONNECTION_STATE,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  PrimaryConnectionRegistration,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import * as ConnectionDriver from "../../../../../packages/client-runtime/src/connection/driver.ts";
+import {
+  AuthAccessWriteScope,
+  AuthRelayConfigureScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
+  AuthSettingsWriteScope,
+  AuthStandardClientScopes,
+  EnvironmentId,
+  ServerConfig,
+} from "@cocode/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { GoTrueClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { fakeDriver } from "../../../test/fakeEnvironment";
 import { act, render } from "../../../test/render";
+import { AuthProvider } from "../../auth/AuthProvider";
+import { CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY } from "../../cloud/connectOnboarding";
+import { linkEnvironment, updateEnvironmentPreferences } from "../../cloud/linkEnvironmentAtoms";
+import { environmentCatalog } from "../../connection/catalog";
+import * as ConnectionPlatform from "../../connection/platform";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import * as Runtime from "../../lib/runtime";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { relayEnvironmentDiscovery } from "../../state/relay";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { ConnectOnboardingDialog } from "./ConnectOnboardingDialog";
 
 type SaveOutcome = "saved" | "failed";
+type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 
-const state = vi.hoisted(() => ({
-  signedIn: false,
-  authListeners: new Set<() => void>(),
-  advertisesApproval: true,
-  lockedSettings: Array<string>(),
-  saveOutcomes: Array<SaveOutcome>(),
-  events: Array<string>(),
-}));
+const primaryId = EnvironmentId.make("primary");
+let clientSeq = 0;
 
-vi.mock("../../auth/AuthProvider", async () => {
-  const { useSyncExternalStore } = await import("react");
-  const subscribe = (listener: () => void) => {
-    state.authListeners.add(listener);
-    return () => state.authListeners.delete(listener);
-  };
-  return {
-    useAuth: () => {
-      const signedIn = useSyncExternalStore(subscribe, () => state.signedIn);
-      return { isLoaded: true, isSignedIn: signedIn, userId: signedIn ? "user-1" : null };
-    },
-  };
-});
-vi.mock("~/cloud/publicConfig", async (importOriginal) => ({
-  ...(await importOriginal()),
-  hasCloudPublicConfig: () => true,
-}));
-vi.mock("~/hostedPairing", async (importOriginal) => ({
-  ...(await importOriginal()),
-  isHostedStaticApp: () => false,
-}));
-vi.mock("~/cloud/useCloudLinkController", () => ({
-  useCloudLinkController: () => ({
-    linkState: {
-      target: { environmentId: "primary" },
-      data: {
-        linked: false,
-        cloudUserId: null,
-        relayUrl: null,
-        relayIssuer: null,
-        publishAgentActivity: false,
-      },
-      error: null,
-      isPending: false,
-      refresh: () => {},
-    },
-    operationError: null,
-    tunnelLimit: null,
-    reconcileCloudState: async (desired: { managedTunnel: boolean; publish: boolean }) => {
-      state.events.push(`publish tunnel=${desired.managedTunnel} activity=${desired.publish}`);
-      return true;
-    },
-  }),
-}));
-vi.mock("../clerk/CoCodeConnectAccountPages", () => ({
-  useCoCodeConnectAccountPage: () => ({ open: null, portals: null }),
-}));
-vi.mock("./CloudEnvironmentConnectList", () => ({
-  CloudEnvironmentConnectRows: () => null,
-}));
-vi.mock("~/hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal()),
-  useUpdatePrimarySettings:
-    () =>
-    (
-      patch: { requireConnectDeviceApproval?: boolean },
-      options?: { onSaved?: () => void; onFailed?: () => void },
-    ) => {
-      const outcome = state.saveOutcomes.shift() ?? "failed";
-      state.events.push(`save approval=${patch.requireConnectDeviceApproval} ${outcome}`);
-      queueMicrotask(() => (outcome === "saved" ? options?.onSaved?.() : options?.onFailed?.()));
-    },
-}));
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal()),
-  useEnvironments: () => ({ environments: [], isReady: true }),
-  usePrimaryEnvironmentId: () => "primary",
-  usePrimaryEnvironment: () => ({
-    environmentId: "primary",
-    serverConfig: {
-      environment: { capabilities: { connectDeviceApproval: state.advertisesApproval } },
-      settings: { requireConnectDeviceApproval: false },
-    },
-  }),
-}));
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal()),
-  useServerConfigs: () =>
-    new Map([
-      [
-        "primary",
-        { managedPolicy: { organization: "Example Corp", lockedSettings: state.lockedSettings } },
-      ],
-    ]),
-}));
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
-  const { AsyncResult, Atom } = await import("effect/reactivity");
-  const signedIn = Atom.make(AsyncResult.success({ authenticated: true }));
-  return {
-    ...actual,
-    environmentSession: { ...actual.environmentSession, sessionStateAtom: () => signedIn },
-    useEnvironmentScope: () => true,
-    useEnvironmentCanConfigureRelay: () => true,
-    readEnvironmentScope: () => true,
-    readEnvironmentCanConfigureRelay: () => true,
-  };
-});
+const signedInSession: Session = {
+  access_token: "access-token",
+  refresh_token: "refresh-token",
+  expires_in: 3600,
+  token_type: "bearer",
+  user: {
+    id: "user-1",
+    email: "user@example.com",
+    aud: "authenticated",
+    app_metadata: {},
+    user_metadata: {},
+    created_at: "2026-11-01T00:00:00Z",
+  },
+};
 
-import { ConnectOnboardingDialog } from "./ConnectOnboardingDialog";
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
+function makeConfig(advertisesApproval: boolean, lockedSettings: ReadonlyArray<string>) {
+  return decodeServerConfig({
+    environment: {
+      environmentId: primaryId,
+      label: "Primary",
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "1.0.0",
+      orchestrationProtocolVersion: 2,
+      capabilities: { connectDeviceApproval: advertisesApproval },
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: ["one-time-token"],
+      sessionMethods: ["browser-session-cookie"],
+      sessionCookieName: "cocode_session",
+    },
+    cwd: "/workspace/primary",
+    keybindingsConfigPath: "/workspace/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/workspace/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: { requireConnectDeviceApproval: false },
+    managedPolicy: { organization: "Example Corp", lockedSettings },
+  });
+}
 
 function setup(input: {
   advertisesApproval: boolean;
   saveOutcomes: Array<SaveOutcome>;
   lockedSettings?: Array<string>;
 }) {
-  state.signedIn = false;
-  state.advertisesApproval = input.advertisesApproval;
-  state.lockedSettings = input.lockedSettings ?? [];
-  state.saveOutcomes = input.saveOutcomes;
-  state.events = [];
-}
+  const stack = new DisposableStack();
+  const events: Array<string> = [];
+  const outcomes = [...input.saveOutcomes];
+  let currentSession: Session | null = null;
+  let authListener: AuthListener | null = null;
 
-async function renderAfterSignIn() {
-  const screen = await render(<ConnectOnboardingDialog />);
-  await vi.waitFor(() => expect(state.authListeners.size).toBeGreaterThan(0));
-  await act(() => {
-    state.signedIn = true;
-    for (const listener of state.authListeners) listener();
+  window.localStorage.removeItem(CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY);
+  stack.defer(() => window.localStorage.removeItem(CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY));
+
+  vi.stubEnv("VITE_COCODE_SUPABASE_URL", `https://supabase-onboarding-${++clientSeq}.test`);
+  vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+  vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay-onboarding.test");
+  stack.defer(() => void vi.unstubAllEnvs());
+
+  stack.use(vi.spyOn(GoTrueClient.prototype, "initialize").mockResolvedValue({ error: null }));
+  stack.use(vi.spyOn(GoTrueClient.prototype, "startAutoRefresh").mockResolvedValue(undefined));
+  stack.use(
+    vi.spyOn(GoTrueClient.prototype, "onAuthStateChange").mockImplementation((cb) => {
+      authListener = cb;
+      return { data: { subscription: { id: "sub", callback: cb, unsubscribe: () => {} } } };
+    }),
+  );
+  stack.use(
+    vi
+      .spyOn(GoTrueClient.prototype, "getSession")
+      .mockImplementation(async () =>
+        currentSession
+          ? { data: { session: currentSession }, error: null }
+          : { data: { session: null }, error: null },
+      ),
+  );
+
+  const realFetch = globalThis.fetch;
+  stack.use(
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (req, init) => {
+      const url = new URL(req instanceof Request ? req.url : String(req), window.location.href);
+      if (url.origin === window.location.origin && url.pathname === "/api/auth/session") {
+        return Response.json({
+          authenticated: true,
+          scopes: [
+            ...AuthStandardClientScopes,
+            AuthRelayReadScope,
+            AuthRelayWriteScope,
+            AuthRelayConfigureScope,
+            AuthAccessWriteScope,
+            AuthSettingsWriteScope,
+          ],
+          auth: config.auth,
+          sessionMethod: "browser-session-cookie",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        });
+      }
+      if (url.origin === window.location.origin && url.pathname === "/api/connect/link-state") {
+        return Response.json({
+          linked: false,
+          cloudUserId: null,
+          relayUrl: null,
+          relayIssuer: null,
+          publishAgentActivity: false,
+        });
+      }
+      return realFetch(req, init);
+    }),
+  );
+
+  const config = makeConfig(input.advertisesApproval, input.lockedSettings ?? []);
+  const target = new PrimaryConnectionTarget({
+    environmentId: primaryId,
+    label: "Primary",
+    httpBaseUrl: window.location.origin,
+    wsBaseUrl: window.location.origin.replace(/^http/, "ws"),
   });
-  return screen;
+  const entry: ConnectionCatalogEntry = { target, profile: Option.none(), enabled: true };
+  const driver = {
+    ...fakeDriver,
+    preflight: () => Effect.succeed<ConnectionDriver.RoutePreflight>("ready"),
+    connect: (catalogEntry: ConnectionCatalogEntry) =>
+      fakeDriver.connect(catalogEntry).pipe(
+        Effect.map((lease) => ({
+          ...lease,
+          prepared: { ...lease.prepared, environmentId: primaryId },
+        })),
+      ),
+  };
+  const layerPlatform = ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer));
+  const layerRegistry = EnvironmentRegistry.layer.pipe(
+    Layer.provideMerge(Layer.succeed(ConnectionDriver.ConnectionDriver, driver)),
+    Layer.provideMerge(layerPlatform),
+    Layer.provideMerge(Runtime.layer),
+  );
+  const testConnectionLayer = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const envRegistry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      yield* envRegistry.start;
+      yield* envRegistry.reconcilePlatform([new PrimaryConnectionRegistration({ target })]);
+      yield* envRegistry.run(
+        primaryId,
+        Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+          Stream.concat(
+            Stream.fromEffect(SubscriptionRef.get(supervisor.prepared)),
+            SubscriptionRef.changes(supervisor.prepared),
+          ).pipe(Stream.filter(Option.isSome), Stream.runHead),
+        ),
+      );
+    }),
+  ).pipe(Layer.provideMerge(layerRegistry));
+
+  const skip = { skipInitialRun: true } as const;
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(connectionAtomRuntime.layer, testConnectionLayer as never),
+      Atom.initialValue(
+        environmentCatalog.catalogAtom,
+        AsyncResult.success({ isReady: true, entries: new Map([[primaryId, entry]]) }),
+        skip,
+      ),
+      Atom.initialValue(environmentCatalog.networkStatusAtom, AsyncResult.success("online"), skip),
+      Atom.initialValue(
+        environmentCatalog.stateAtom(primaryId),
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, desired: true, phase: "connected" }),
+        skip,
+      ),
+      Atom.initialValue(
+        serverEnvironment.configProjection({ environmentId: primaryId, input: {} }),
+        AsyncResult.success({
+          config,
+          latestEvent: { version: 1, type: "snapshot", config },
+          source: "live",
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.initialConfigAtom(primaryId),
+        AsyncResult.success(Option.some(config)),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.sessionStateAtom(primaryId),
+        AsyncResult.success({
+          authenticated: true,
+          scopes: [
+            ...AuthStandardClientScopes,
+            AuthRelayReadScope,
+            AuthRelayWriteScope,
+            AuthRelayConfigureScope,
+            AuthAccessWriteScope,
+            AuthSettingsWriteScope,
+          ],
+          auth: config.auth,
+          sessionMethod: "browser-session-cookie",
+          expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        relayEnvironmentDiscovery.stateAtom,
+        AsyncResult.success({
+          environments: new Map(),
+          listed: true,
+          refreshing: false,
+          offline: false,
+          error: Option.none(),
+        }),
+        skip,
+      ),
+    ],
+  });
+  stack.defer(() => registry.dispose());
+  stack.use(vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => registry.get(atom)));
+  stack.use(
+    vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => registry.refresh(atom)),
+  );
+
+  stack.use(
+    vi.spyOn(serverEnvironment.updateSettings, "run").mockImplementation((_reg, req) =>
+      Effect.suspend(() => {
+        const outcome = outcomes.shift() ?? "failed";
+        events.push(`save approval=${req.input.patch.requireConnectDeviceApproval} ${outcome}`);
+        return outcome === "saved"
+          ? Effect.succeed({
+              ...config.settings,
+              requireConnectDeviceApproval: req.input.patch.requireConnectDeviceApproval ?? false,
+            })
+          : Effect.fail(new Error("Save failed") as never);
+      }),
+    ),
+  );
+  let lastManagedTunnel = false;
+  stack.use(
+    vi.spyOn(linkEnvironment, "run").mockImplementation((_reg, req) =>
+      Effect.sync(() => {
+        lastManagedTunnel = req.mode !== "publish_only";
+      }),
+    ),
+  );
+  stack.use(
+    vi.spyOn(updateEnvironmentPreferences, "run").mockImplementation((_reg, req) =>
+      Effect.sync(() => {
+        events.push(`publish tunnel=${lastManagedTunnel} activity=${req.publishAgentActivity}`);
+        return {
+          linked: true,
+          cloudUserId: "user-1",
+          relayUrl: "https://relay-onboarding.test",
+          relayIssuer: "https://relay-onboarding.test",
+          managedTunnelActive: lastManagedTunnel,
+          publishAgentActivity: req.publishAgentActivity,
+        };
+      }),
+    ),
+  );
+  stack.use(vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void));
+
+  return {
+    events,
+    async renderAfterSignIn() {
+      const screen = await render(
+        <RegistryContext.Provider value={registry}>
+          <AuthProvider>
+            <ConnectOnboardingDialog />
+          </AuthProvider>
+        </RegistryContext.Provider>,
+      );
+      await vi.waitFor(() => expect(authListener).not.toBeNull());
+      currentSession = signedInSession;
+      await act(() => authListener?.("SIGNED_IN", signedInSession));
+      return screen;
+    },
+    [Symbol.dispose]: () => stack.dispose(),
+  };
 }
 
 describe("ConnectOnboardingDialog", () => {
   it("[control:auth-connect-onboarding-approval] saves device approval before it publishes, and a failed save publishes nothing", async () => {
-    setup({ advertisesApproval: true, saveOutcomes: ["failed", "saved"] });
-    await using _screen = await renderAfterSignIn();
+    using fixture = setup({ advertisesApproval: true, saveOutcomes: ["failed", "saved"] });
+    await using _screen = await fixture.renderAfterSignIn();
     const approval = page.getByRole("switch", { name: "Require approval for new devices" });
     await expect.element(approval).not.toBeChecked();
 
     await userEvent.click(approval);
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
-    await vi.waitFor(() => expect(state.events).toEqual(["save approval=true failed"]));
+    await vi.waitFor(() => expect(fixture.events).toEqual(["save approval=true failed"]));
     await expect.element(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     await vi.waitFor(() =>
-      expect(state.events).toEqual([
+      expect(fixture.events).toEqual([
         "save approval=true failed",
         "save approval=true saved",
         "publish tunnel=true activity=true",
@@ -162,12 +362,12 @@ describe("ConnectOnboardingDialog", () => {
   });
 
   it("keeps device approval read-only with the reason when the policy locks it", async () => {
-    setup({
+    using fixture = setup({
       advertisesApproval: true,
       saveOutcomes: [],
       lockedSettings: ["requireConnectDeviceApproval"],
     });
-    await using _screen = await renderAfterSignIn();
+    await using _screen = await fixture.renderAfterSignIn();
     const approval = page.getByRole("switch", { name: "Require approval for new devices" });
     await expect.element(approval).toBeInTheDocument();
     expect(approval.element().closest("[inert]")).not.toBeNull();
@@ -177,8 +377,8 @@ describe("ConnectOnboardingDialog", () => {
   });
 
   it("offers device approval only on a host that advertises it", async () => {
-    setup({ advertisesApproval: false, saveOutcomes: [] });
-    await using _screen = await renderAfterSignIn();
+    using fixture = setup({ advertisesApproval: false, saveOutcomes: [] });
+    await using _screen = await fixture.renderAfterSignIn();
 
     await expect
       .element(page.getByRole("switch", { name: "Publish this environment" }))

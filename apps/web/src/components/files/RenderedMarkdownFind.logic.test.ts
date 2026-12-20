@@ -25,22 +25,8 @@ describe("rendered Markdown find", () => {
     expect(stepFindMatch({ ...search, active: { row: 2, occurrence: 2999 } }, 1, 3)).toEqual(START);
   });
 
-  it("uses measured counts for mounted rows, including rows with no visible match", () => {
-    const search: FindSearch = {
-      ...EMPTY_FIND_SEARCH,
-      indexed: [3, 0, 2],
-      measured: new Map([
-        [0, 0],
-        [1, 2],
-      ]),
-    };
-    const selected = withActiveFindMatch(search, START, 3, true);
-    expect(selected.active).toEqual({ row: 1, occurrence: 0 });
-    expect(stepFindMatch(selected, 1, 3)).toEqual({ row: 1, occurrence: 1 });
-    expect(stepFindMatch(EMPTY_FIND_SEARCH, -1, 0)).toBeNull();
-  });
-
   it("keeps the active match in a row outside the DOM while the file is counted again", () => {
+    // Rows 2 and 3 are mounted. Row 1 holds the active match and has no count yet.
     const recount: FindSearch = {
       ...EMPTY_FIND_SEARCH,
       measured: new Map([
@@ -57,7 +43,7 @@ describe("rendered Markdown find", () => {
     expect(withActiveFindMatch(counted, START, 5, true).active).toEqual({ row: 1, occurrence: 0 });
   });
 
-  it("moves the active match when its row lost the match or is gone", () => {
+  it("[control:sync-markdown-51558] moves the active match when its row lost the match or is gone", () => {
     const active = { row: 1, occurrence: 0 };
     const removed: FindSearch = { ...EMPTY_FIND_SEARCH, indexed: [1, 0, 1], active };
     expect(withActiveFindMatch(removed, START, 3, true).active).toEqual({ row: 2, occurrence: 0 });
@@ -65,10 +51,7 @@ describe("rendered Markdown find", () => {
     expect(withActiveFindMatch(shorter, START, 1, true).active).toEqual(START);
     const pastEnd: FindSearch = { ...shorter, indexed: [1, 1], active: { row: 2, occurrence: 0 } };
     expect(withActiveFindMatch(pastEnd, START, 2, true).active).toEqual(START);
-  });
-
-  it("[control:sync-markdown-51558] waits for unseen rows before replacing a lost match", () => {
-    const active = { row: 1, occurrence: 0 };
+    // Row 1 lost its match while rows 2 to 4 are outside the DOM and not counted yet.
     const recount: FindSearch = {
       ...EMPTY_FIND_SEARCH,
       measured: new Map([

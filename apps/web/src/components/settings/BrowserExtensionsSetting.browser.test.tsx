@@ -1,20 +1,102 @@
-import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
 import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import {
+  AuthAdministrativeClientScopes,
   EnvironmentId,
   ServerConfig,
+  type ClientSettings,
+  type DesktopBridge,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
 } from "@cocode/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { RegistryContext } from "@effect/atom-react";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
-import { ensureClientSettingsHydrated } from "../../hooks/useSettings";
-import type { EnvironmentPresentation } from "../../state/environments";
+
+const state = {
+  extensions: [] as InstalledBrowserExtension[],
+  listExtensions: vi.fn(),
+  stageExtension: vi.fn(),
+  installExtension: vi.fn(),
+  setExtensionEnabled: vi.fn(),
+  uninstallExtension: vi.fn(),
+  updateExtension: vi.fn(),
+  pickExtensionSource: vi.fn(),
+};
+
+let storedClientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
+Object.defineProperty(window, "desktopBridge", {
+  configurable: true,
+  writable: true,
+  value: {
+    getAppBranding: () => null,
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+    getSystemLocale: () => null,
+    getPreferredSystemLanguages: () => [],
+    getWindowZoomFactor: () => 1,
+    getClientPlatform: () => "darwin",
+    getClientSettings: async () => storedClientSettings,
+    setClientSettings: async (next: ClientSettings) => {
+      storedClientSettings = next;
+    },
+    preview: {
+      listExtensions: (...args: unknown[]) => state.listExtensions(...args),
+      stageExtension: (...args: unknown[]) => state.stageExtension(...args),
+      installExtension: (...args: unknown[]) => state.installExtension(...args),
+      setExtensionEnabled: (...args: unknown[]) => state.setExtensionEnabled(...args),
+      uninstallExtension: (...args: unknown[]) => state.uninstallExtension(...args),
+      updateExtension: (...args: unknown[]) => state.updateExtension(...args),
+      pickExtensionSource: (...args: unknown[]) => state.pickExtensionSource(...args),
+      captureScreenshot: async () => ({
+        kind: "screenshot",
+        dataUrl: "",
+        mimeType: "image/png",
+        width: 1,
+        height: 1,
+      }),
+      recording: {
+        startScreencast: async () => undefined,
+      },
+    },
+  } as unknown as DesktopBridge,
+});
+
+const [
+  { render },
+  { environmentCatalog },
+  { connectionAtomRuntime },
+  { ensureClientSettingsHydrated },
+  { appAtomRegistry },
+  { serverEnvironment },
+  { environmentSession },
+  { environmentShell },
+  { BrowserExtensionsSetting },
+  { SettingsScopeProvider },
+] = await Promise.all([
+  import("../../../test/render"),
+  import("../../connection/catalog"),
+  import("../../connection/runtime"),
+  import("../../hooks/useSettings"),
+  import("../../rpc/atomRegistry"),
+  import("../../state/server"),
+  import("../../state/session"),
+  import("../../state/shell"),
+  import("./BrowserExtensionsSetting"),
+  import("./SettingsScopeContext"),
+]);
 
 const environmentId = EnvironmentId.make("ext-settings");
 const baseConfig = Schema.decodeSync(ServerConfig)({
@@ -46,77 +128,6 @@ const baseConfig = Schema.decodeSync(ServerConfig)({
   },
   settings: {},
 });
-
-const state = {
-  config: baseConfig,
-  extensions: [] as InstalledBrowserExtension[],
-  listExtensions: vi.fn(),
-  stageExtension: vi.fn(),
-  installExtension: vi.fn(),
-  setExtensionEnabled: vi.fn(),
-  uninstallExtension: vi.fn(),
-  updateExtension: vi.fn(),
-  pickExtensionSource: vi.fn(),
-};
-
-const makeEnvironment = (): EnvironmentPresentation => ({
-  environmentId,
-  label: "Desk",
-  displayUrl: "http://localhost:12345",
-  relayManaged: false,
-  pinned: false,
-  entry: {
-    target: new PrimaryConnectionTarget({
-      environmentId,
-      label: "Desk",
-      httpBaseUrl: "http://localhost:12345",
-      wsBaseUrl: "ws://localhost:12345/ws",
-    }),
-    profile: Option.none(),
-    enabled: true,
-  },
-  connection: { phase: "connected", error: null, traceId: null },
-  refusedRouteIds: [],
-  serverConfig: state.config,
-});
-
-vi.mock(import("../../env"), async (original) => ({ ...(await original()), isElectron: true }));
-vi.mock(import("../../state/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironments: () => ({
-    isReady: true,
-    networkStatus: "online" as const,
-    environments: [makeEnvironment()],
-    presentationById: new Map(),
-  }),
-  usePrimaryEnvironmentId: () => environmentId,
-  usePrimaryEnvironment: () => makeEnvironment(),
-  readEnvironment: () => makeEnvironment(),
-}));
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  useEnvironmentScope: () => true,
-  useEnvironmentsWithScope: () => new Set([environmentId]),
-}));
-vi.mock(import("../../state/entities"), async (original) => ({
-  ...(await original()),
-  useProjects: () => [],
-  useServerConfigs: () => new Map([[environmentId, state.config]]),
-}));
-vi.mock(import("../preview/previewBridge"), () => ({
-  previewBridge: {
-    listExtensions: (...args: unknown[]) => state.listExtensions(...args),
-    stageExtension: (...args: unknown[]) => state.stageExtension(...args),
-    installExtension: (...args: unknown[]) => state.installExtension(...args),
-    setExtensionEnabled: (...args: unknown[]) => state.setExtensionEnabled(...args),
-    uninstallExtension: (...args: unknown[]) => state.uninstallExtension(...args),
-    updateExtension: (...args: unknown[]) => state.updateExtension(...args),
-    pickExtensionSource: (...args: unknown[]) => state.pickExtensionSource(...args),
-  } as never,
-}));
-
-import { BrowserExtensionsSetting } from "./BrowserExtensionsSetting";
-import { SettingsScopeProvider } from "./SettingsScopeContext";
 
 const EXT_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -154,7 +165,7 @@ const INSTALLED_V1: InstalledBrowserExtension = {
 };
 
 function setup(config: ServerConfig = baseConfig) {
-  state.config = config;
+  const stack = new DisposableStack();
   state.extensions = [];
   state.listExtensions.mockReset().mockImplementation(async () => ({
     extensions: [...state.extensions],
@@ -198,15 +209,112 @@ function setup(config: ServerConfig = baseConfig) {
   state.uninstallExtension.mockReset().mockImplementation(async () => {
     state.extensions = [];
   });
+
+  const target = new PrimaryConnectionTarget({
+    environmentId,
+    label: "Desk",
+    httpBaseUrl: "http://localhost:12345",
+    wsBaseUrl: "ws://localhost:12345/ws",
+  });
+  const entry: ConnectionCatalogEntry = { target, profile: Option.none(), enabled: true };
+  const skip = { skipInitialRun: true } as const;
+  const sessionAtom = environmentSession.sessionStateAtom(environmentId);
+  const configAtom = serverEnvironment.configProjection({ environmentId, input: {} });
+  const initialConfigAtom = environmentSession.initialConfigAtom(environmentId);
+  const shellAtom = environmentShell.stateAtom(environmentId);
+
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(connectionAtomRuntime, AsyncResult.success(Context.empty()) as never, skip),
+      Atom.initialValue(
+        environmentCatalog.catalogAtom,
+        AsyncResult.success({ isReady: true, entries: new Map([[environmentId, entry]]) }),
+        skip,
+      ),
+      Atom.initialValue(environmentCatalog.networkStatusAtom, AsyncResult.success("online"), skip),
+      Atom.initialValue(
+        environmentCatalog.stateAtom(environmentId),
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, desired: true, phase: "connected" }),
+        skip,
+      ),
+      Atom.initialValue(
+        configAtom,
+        AsyncResult.success({
+          config,
+          latestEvent: { version: 1, type: "snapshot", config },
+          source: "live",
+        }),
+        skip,
+      ),
+      Atom.initialValue(initialConfigAtom, AsyncResult.success(Option.some(config)), skip),
+      Atom.initialValue(
+        environmentSession.preparedConnectionAtom(environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.transportSessionAtom(environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        sessionAtom,
+        AsyncResult.success({
+          authenticated: true,
+          scopes: [...AuthAdministrativeClientScopes],
+          auth: config.auth,
+          sessionMethod: "browser-session-cookie",
+          expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        shellAtom,
+        AsyncResult.success({
+          status: "live",
+          snapshot: Option.some({
+            schemaVersion: 1,
+            snapshotSequence: 1,
+            projects: [],
+            threads: [],
+            archivedThreads: [],
+          }),
+          error: Option.none(),
+          generation: 1,
+          removedAt: new Map(),
+        }),
+        skip,
+      ),
+    ],
+  });
+  stack.defer(() => registry.dispose());
+  stack.defer(registry.mount(sessionAtom));
+  stack.defer(registry.mount(configAtom));
+  stack.defer(registry.mount(initialConfigAtom));
+  stack.defer(registry.mount(shellAtom));
+  stack.use(vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => registry.get(atom)));
+  stack.use(
+    vi.spyOn(appAtomRegistry, "set").mockImplementation((atom, value) => registry.set(atom, value)),
+  );
+  stack.use(
+    vi.spyOn(appAtomRegistry, "update").mockImplementation((atom, f) => registry.update(atom, f)),
+  );
+  stack.use(
+    vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => registry.refresh(atom)),
+  );
+
+  return { registry, [Symbol.dispose]: () => stack.dispose() };
 }
 
 it("[control:b04-web-ui] stages, confirms permissions, toggles, approves permission-expanding updates, and removes an extension", async () => {
-  setup();
+  using fixture = setup();
   await ensureClientSettingsHydrated();
   await using screen = await render(
-    <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
-      <BrowserExtensionsSetting />
-    </SettingsScopeProvider>,
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
+        <BrowserExtensionsSetting />
+      </SettingsScopeProvider>
+    </RegistryContext.Provider>,
     { router: "/settings/browser" },
   );
 
@@ -260,7 +368,7 @@ it("[control:b04-web-ui] stages, confirms permissions, toggles, approves permiss
 });
 
 it("disables extension installation and shows the managed policy reason when denied", async () => {
-  setup({
+  using fixture = setup({
     ...baseConfig,
     managedPolicy: {
       organization: "Example Corp",
@@ -270,9 +378,11 @@ it("disables extension installation and shows the managed policy reason when den
   });
   await ensureClientSettingsHydrated();
   await using screen = await render(
-    <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
-      <BrowserExtensionsSetting />
-    </SettingsScopeProvider>,
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
+        <BrowserExtensionsSetting />
+      </SettingsScopeProvider>
+    </RegistryContext.Provider>,
     { router: "/settings/browser" },
   );
 

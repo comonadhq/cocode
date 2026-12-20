@@ -23,6 +23,7 @@ import type {
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Atom } from "effect/reactivity";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
@@ -300,7 +301,10 @@ export async function approveImport(
   ports: ImportApprovalPorts,
 ): Promise<{ readonly queued: boolean; readonly message: string }> {
   const current = () => ports.isCurrent();
-  const stale = { queued: false, message: "Your account changed. Open the import preview again." };
+  const stale = {
+    queued: false,
+    message: msg("Your account changed. Open the import preview again."),
+  };
   if (!current()) return stale;
   const command = importControl(input);
   if (Result.isFailure(command)) return { queued: false, message: command.failure.message };
@@ -310,7 +314,7 @@ export async function approveImport(
   if (receipt.value.outcome._tag === "rejected")
     return { queued: false, message: receiptMessage(receipt.value) };
   if (command.success._tag !== "authorize-import")
-    return { queued: false, message: "This import selection is unavailable." };
+    return { queued: false, message: msg("This import selection is unavailable.") };
   const grants = await ports.query({
     _tag: "import-grants",
     environmentId: input.environmentId,
@@ -327,12 +331,14 @@ export async function approveImport(
   if (grant === null)
     return {
       queued: false,
-      message: "Approval saved, but the matching import is unavailable. Refresh and try again.",
+      message: msg(
+        "Approval saved, but the matching import is unavailable. Refresh and try again.",
+      ),
     };
   if (grant.state === "uploaded")
     return {
       queued: false,
-      message: "This approval was already processed. Open a new preview to import again.",
+      message: msg("This approval was already processed. Open a new preview to import again."),
     };
   const result = await ports.enqueue({
     previewId: input.preview.previewId,
@@ -351,17 +357,27 @@ export function enqueueOutcome(result: SharedContextEnqueueImportResult): {
     case "queued":
       return {
         queued: true,
-        message: `${result.units} ${result.units === 1 ? "item" : "items"} queued for upload.`,
+        message: mSource(
+          msg`${plural(
+            { count: result.units },
+            {
+              one: part`${{ count: result.units }} item`,
+              other: part`${{ count: result.units }} items`,
+            },
+          )} queued for upload.`,
+        ),
       };
     case "new-preview-required":
       return {
         queued: false,
-        message: "This preview is no longer available. Review a new preview before importing.",
+        message: msg("This preview is no longer available. Review a new preview before importing."),
       };
     case "unavailable":
       return {
         queued: false,
-        message: `The import was not queued. ${UNAVAILABLE_REASONS[result.reason]}`,
+        message: mSource(
+          msg`The import was not queued. ${{ reason: UNAVAILABLE_REASONS[result.reason] }}`,
+        ),
       };
     default: {
       const unhandled: never = result;
@@ -375,5 +391,7 @@ function requestFailure(result: {
   readonly cause: import("effect/Cause").Cause<unknown>;
 }): string {
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error ? error.message : "The import request could not finish. Try again.";
+  return error instanceof Error
+    ? error.message
+    : msg("The import request could not finish. Try again.");
 }

@@ -6,11 +6,15 @@ import {
 } from "react";
 import { readFilePreviewSize } from "@cocode/client-runtime/file-preview";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
+import { resolveEventKeys } from "@cocode/shared/keybindingMatching";
 
+import { T, useGT, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Spinner } from "~/components/ui/spinner";
 import { Button } from "~/components/ui/button";
 import { Toggle } from "~/components/ui/toggle";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -69,10 +73,14 @@ export function FileSurfaceAction(props: {
   readonly label: string;
   readonly pressed?: boolean;
   readonly disabled?: boolean;
+  /** Keeps a disabled button focusable, so pressing it does not drop keyboard focus. */
+  readonly focusableWhenDisabled?: boolean;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }) {
   const pressed = props.pressed;
+  const disabled = props.disabled ?? false;
+  const focusable = disabled && props.focusableWhenDisabled === true;
   return (
     <SharedTooltipTrigger
       render={
@@ -80,8 +88,9 @@ export function FileSurfaceAction(props: {
           <Button
             type="button"
             className="shrink-0"
-            disabled={props.disabled ?? false}
-            onClick={props.onPress}
+            disabled={disabled && !focusable}
+            aria-disabled={focusable || undefined}
+            onClick={focusable ? undefined : props.onPress}
             aria-label={props.label}
             variant="ghost"
             size="icon-sm"
@@ -119,10 +128,11 @@ export function FileSurfaceNotice(props: { readonly children: ReactNode }) {
 }
 
 export function FileSurfaceLoading(props: { readonly className?: string }) {
+  const gt = useGT();
   return (
     <div
       role="status"
-      aria-label="Loading file"
+      aria-label={gt`Loading file`}
       className={cn(
         "flex min-h-0 flex-1 items-center justify-center text-muted-foreground",
         props.className,
@@ -139,6 +149,8 @@ interface FileDownloadSize {
 }
 
 function FilePreviewDownloadSize({ src, sizeBytes }: FileDownloadSize) {
+  const messages = useMessages();
+  const locale = useFormattingLocale();
   const [headerSize, setHeaderSize] = useState<number>();
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Read missing file metadata without downloading the body.
   useEffect(() => {
@@ -151,7 +163,9 @@ function FilePreviewDownloadSize({ src, sizeBytes }: FileDownloadSize) {
   }, [src, sizeBytes]);
   const size = (sizeBytes || headerSize) ?? 0;
   return size > 0 ? (
-    <p className="text-muted-foreground tabular-nums">{formatAttachmentSize(size)}</p>
+    <p className="text-muted-foreground tabular-nums">
+      {formatAttachmentSize(size, messages, locale)}
+    </p>
   ) : null;
 }
 
@@ -178,7 +192,7 @@ export function FileSurfaceFailure(props: {
         <div className="flex items-center gap-1">
           {action ? (
             <Button type="button" size="xs" variant="outline" onClick={action}>
-              {props.onLoadAnyway ? "Load anyway" : "Try again"}
+              {props.onLoadAnyway ? <T>Load anyway</T> : <T>Try again</T>}
             </Button>
           ) : null}
           {props.actions}
@@ -193,11 +207,11 @@ export function isScopedSelectAllEvent(event: ReactKeyboardEvent<HTMLElement>) {
   const mac = isMacPlatform(navigator.platform);
   // React bubbles keys from portaled children (the image dialog) through this surface.
   return (
-    event.key.toLowerCase() === "a" &&
     (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
     !event.shiftKey &&
     !event.altKey &&
-    event.target instanceof Node &&
+    resolveEventKeys(event).has("a") &&
+    isElementOfAnyWindow(event.target) &&
     event.currentTarget.contains(event.target)
   );
 }
@@ -208,8 +222,7 @@ export function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLE
   const origin = event.nativeEvent.composedPath()[0];
   if (
     !isScopedSelectAllEvent(event) ||
-    origin instanceof HTMLInputElement ||
-    origin instanceof HTMLTextAreaElement
+    (origin && isElementOfAnyWindow(origin) && origin.matches("input, textarea"))
   ) {
     return;
   }

@@ -13,6 +13,7 @@ import {
   type QuestionRoundPick,
   type QuestionRoundQuestion,
 } from "@cocode/shared/questionRound";
+import { T, useGT } from "gt-react";
 import {
   createContext,
   use,
@@ -78,6 +79,7 @@ type QuestionRoundSheetProps = { readonly round: QuestionRound } & (
 
 export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
   const { round } = props;
+  const gt = useGT();
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const draftTarget = use(QuestionRoundComposerContext);
@@ -114,7 +116,7 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
     <div
       ref={sheetRef}
       role="group"
-      aria-label="Answer sheet"
+      aria-label={gt`Answer sheet`}
       aria-busy={props.request?.isResponding}
       data-question-round-sheet=""
       className="mt-3 rounded-xl border bg-card text-card-foreground"
@@ -127,7 +129,9 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
       <div className="flex items-baseline justify-between gap-3 border-b px-3 py-2.5">
         <span className="text-sm font-semibold">{questionRoundHeading(round)}</span>
         {round.questions.some((question) => question.recommended !== null) ? (
-          <span className="text-xs text-muted-foreground">Recommended picks are on</span>
+          <span className="text-xs text-muted-foreground">
+            <T>Recommended picks are on</T>
+          </span>
         ) : null}
       </div>
       {round.questions.map((question, index) => (
@@ -143,7 +147,9 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
       <div className="flex flex-col gap-2 px-3 pt-2.5 pb-3">
         {props.request !== undefined && props.request.defaults.length > 0 ? (
           <div className="text-xs text-muted-foreground">
-            <p>These defaults apply when you send:</p>
+            <p>
+              <T>These defaults apply when you send:</T>
+            </p>
             <ul className="list-disc ps-4">
               {Array.from(new Set(props.request.defaults)).map((value) => (
                 <li key={value}>{value}</li>
@@ -153,7 +159,7 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
         ) : null}
         <div className="flex items-baseline gap-2.5 rounded-lg border bg-muted px-2.5 py-2">
           <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Reply
+            <T>Reply</T>
           </span>
           {reply.kind === "ready" ? (
             <span className="min-w-0 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
@@ -168,8 +174,8 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
         <div className="flex items-center gap-2.5">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">
             {props.request === undefined
-              ? "With text in the composer, this button adds the reply there instead of sending."
-              : "Send these answers to the agent."}
+              ? gt`With text in the composer, this button adds the reply there instead of sending.`
+              : gt`Send these answers to the agent.`}
           </p>
           <span className="pointer-coarse:hidden">
             <Kbd>{SEND_SHORTCUT_LABEL}</Kbd>
@@ -181,7 +187,7 @@ export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
             onClick={send}
           >
             {props.request?.isResponding
-              ? "Sending..."
+              ? gt`Sending...`
               : questionRoundSendLabel(reply, replyAppends)}
           </Button>
         </div>
@@ -203,6 +209,7 @@ function QuestionRoundRow({
   readonly onOwnText: (text: string) => void;
   readonly onMove: (step: 1 | -1) => void;
 }) {
+  const gt = useGT();
   const choice = answerChoice(answer);
   const labelled = question.label !== "";
 
@@ -244,12 +251,16 @@ function QuestionRoundRow({
         {question.options.map((option) => {
           const recommended = option.letter === question.recommended;
           const picked = choice === option.letter;
+          const optionDetail =
+            option.description === undefined
+              ? `${option.letter}. ${option.text}`
+              : `${option.letter}. ${option.text}. ${option.description}`;
           return (
             <QuestionRoundChoice
               key={option.letter}
               choice={option.letter}
               picked={picked}
-              label={`${option.letter}. ${option.text}${option.description === undefined ? "" : `. ${option.description}`}${recommended ? ", recommended" : ""}`}
+              label={recommended ? gt`${{ option: optionDetail }}, recommended` : optionDetail}
               onPick={() => onPick({ kind: "option", letter: option.letter })}
             >
               <Badge size="sm" variant={picked ? "default" : "secondary"}>
@@ -265,7 +276,7 @@ function QuestionRoundRow({
               </span>
               {recommended ? (
                 <Badge size="sm" variant="info">
-                  Rec
+                  <T>Rec</T>
                 </Badge>
               ) : null}
             </QuestionRoundChoice>
@@ -274,18 +285,20 @@ function QuestionRoundRow({
         <QuestionRoundChoice
           choice={OTHER_CHOICE}
           picked={choice === OTHER_CHOICE}
-          label="Other"
+          label={gt`Other`}
           onPick={() => onPick({ kind: "own" })}
         >
-          <span className="ps-1">Other</span>
+          <span className="ps-1">
+            <T>Other</T>
+          </span>
         </QuestionRoundChoice>
       </div>
       <div className="h-9 sm:h-8">
         {answer?.kind === "own" ? (
           <Input
             autoFocus
-            aria-label={labelled ? `Own answer for ${question.label}` : "Own answer"}
-            placeholder="Your own answer"
+            aria-label={labelled ? gt`Own answer for ${{ label: question.label }}` : gt`Own answer`}
+            placeholder={gt`Your own answer`}
             autoComplete="off"
             value={answer.text}
             onValueChange={onOwnText}

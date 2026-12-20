@@ -1,3 +1,5 @@
+import { useMessages, msg } from "gt-react";
+
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -22,6 +24,7 @@ import {
   composerFileDedupKey,
   composerFileMatchesReattachMarker,
   composerFileNeedsReattach,
+  terminalContextDedupKey,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { type PendingUserInput } from "../../session-logic";
@@ -43,13 +46,13 @@ import { assetEnvironment } from "~/state/assets";
 import { copiedComposerAttachmentFile } from "~/lib/copiedComposerAttachments";
 import {
   countQuestionAttachments,
+  holdQuestionAttachmentPreparation,
   questionAttachmentDraftId,
-  reserveQuestionAttachmentDownload,
 } from "../../questionAttachments";
 import {
   collectInlineContextIds,
   formatInlineContextReference,
-} from "../../lib/composerContextReferences";
+} from "@cocode/client-runtime/composer-editor/inline-context-references";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -74,7 +77,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { countPreparingComposerImages } from "./preparingComposerImages";
+import { countPreparingComposerImages, invalidatePendingSubmit } from "./preparingComposerImages";
 import type { QueuedAttachmentContextBinding } from "./composerContextUndo";
 import { matchRestorableQueuedAttachment } from "./queuedMessageEdit";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -84,15 +87,9 @@ const isUnreachable = Schema.is(
   Schema.Union([ConnectionTransientError, ConnectionBlockedError, EnvironmentRpcUnavailableError]),
 );
 
-async function downloadAttachmentBlob(
-  url: string,
-  ownerSignal?: AbortSignal,
-): Promise<Blob | null> {
-  const timeout = AbortSignal.timeout(60_000);
+async function downloadAttachmentBlob(url: string): Promise<Blob | null> {
   try {
-    const response = await fetch(url, {
-      signal: ownerSignal ? AbortSignal.any([ownerSignal, timeout]) : timeout,
-    });
+    const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
     return response.ok ? await response.blob() : null;
   } catch {
     return null;
@@ -119,10 +116,13 @@ export function useComposerContextImport(input: {
   readonly addComposerFilesToDraft: (
     files: ComposerFileAttachment[],
     options?: { readonly allowDuplicates?: boolean },
-  ) => string[];
+  ) => {
+    readonly committedIds: ReadonlyArray<string>;
+  };
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
+  const m = useStableCallback(useMessages());
   const {
     environmentId,
     linkedEnvironments,
@@ -195,6 +195,7 @@ export function useComposerContextImport(input: {
         !composerFileNeedsReattach(file) &&
         composerFileDedupKey(file) === composerFileDedupKey(attachment),
     ) ?? [];
+  // Name, type and size can match an edited copy; only these prove it is the pasted file.
   const isSameFile = (
     held: ComposerFileAttachment,
     file: File | undefined,
@@ -208,22 +209,15 @@ export function useComposerContextImport(input: {
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
     sourceEnvironmentId: EnvironmentId,
-    importTargetKey: string,
-    reservation: ReturnType<typeof reserveQuestionAttachmentDownload> | null,
+    questionPreparation: ReturnType<typeof holdQuestionAttachmentPreparation> | null,
+    fail: (reason: string) => void,
   ) => {
-    const fail = (reason: string) => {
-      toastManager.add({
-        type: "error",
-        title: `Couldn't bring ${record.name} into this message`,
-        description: `${reason} Remove the chip or attach the file again.`,
-      });
-    };
     const copiedFile = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
     let file = copiedFile;
     if (!file) {
       const sourceConnection = readPreparedConnection(sourceEnvironmentId);
       if (!sourceConnection) {
-        fail("The environment it came from is not connected.");
+        fail(m(msg("The environment it came from is not connected.")));
         return;
       }
       const result = await createAssetUrl({
@@ -234,20 +228,18 @@ export function useComposerContextImport(input: {
         result._tag === "Success"
           ? resolveAssetUrl(sourceConnection.httpBaseUrl, result.value.relativeUrl)
           : null;
-      if (reservation?.signal.aborted) return;
       if (!url) {
         const cause = result._tag === "Failure" ? Cause.squash(result.cause) : null;
         fail(
           isUnreachable(cause)
-            ? "The environment it came from is not reachable right now."
-            : "The original attachment is no longer available.",
+            ? m(msg("The environment it came from is not reachable right now."))
+            : m(msg("The original attachment is no longer available.")),
         );
         return;
       }
-      const blob = await downloadAttachmentBlob(url, reservation?.signal);
-      if (reservation?.signal.aborted) return;
+      const blob = await downloadAttachmentBlob(url);
       if (!blob) {
-        fail("Downloading it from the source failed.");
+        fail(m(msg("Downloading it from the source failed.")));
         return;
       }
       file = new File([blob], record.name, { type: record.mimeType || blob.type });
@@ -267,7 +259,8 @@ export function useComposerContextImport(input: {
           }
         : null;
     const ownsAttachment = () => {
-      if (reservation) return !reservation.signal.aborted;
+      // Resolving the question or setting its attachments aside ends the slot this holds.
+      if (questionPreparation) return questionPreparation.owns();
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
@@ -288,9 +281,12 @@ export function useComposerContextImport(input: {
       getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
         (annotation) => annotation.id === localId,
       ) ?? false;
-    const candidates = reservation || allowDuplicates || stagedImage ? [] : heldFiles(metadata);
+    // The draft would drop a repeat of an attachment it holds; point the chip at that one.
+    // A question answer keeps its chips outside the draft prompt, so it keeps the error.
+    const candidates =
+      questionPreparation || allowDuplicates || stagedImage ? [] : heldFiles(metadata);
     let held: ComposerImageAttachment | ComposerFileAttachment | undefined;
-    if (stagedImage && !reservation && !allowDuplicates) {
+    if (stagedImage && !questionPreparation && !allowDuplicates) {
       held = getComposerDraft(attachmentDraftTarget)?.images.find(
         (image) => composerImageDedupKey(image) === composerImageDedupKey(stagedImage),
       );
@@ -309,6 +305,7 @@ export function useComposerContextImport(input: {
       }
     }
     if (compared) {
+      // The paste has inserted its chip by now; the user may have removed it or the held file.
       if (!ownsAttachment()) return;
       if (held && !getComposerDraft(attachmentDraftTarget)?.files.some((f) => f.id === held?.id))
         held = undefined;
@@ -335,31 +332,28 @@ export function useComposerContextImport(input: {
           composerFileNeedsReattach(candidate) &&
           composerFileMatchesReattachMarker(candidate, metadata),
       );
-    if (
-      !replacesFileMarker &&
-      (pendingThreadImportsRef.current.get(importTargetKey) ?? 0) > 0 &&
-      countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS
-    ) {
-      fail("The attachment limit has been reached.");
+    if (!replacesFileMarker && countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      fail(m(msg("The attachment limit has been reached.")));
       return;
     }
-    reservation?.release();
+    questionPreparation?.release();
     if (stagedImage) {
       const image = { ...stagedImage, previewUrl: URL.createObjectURL(file) };
       const accepted = addComposerDraftImages(attachmentDraftTarget, [image], { allowDuplicates });
       if (!accepted.includes(localId)) {
-        fail("The draft rejected this attachment (duplicate or attachment limit reached).");
+        fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
         return;
       }
       await useComposerDraftStore
         .getState()
         .appendPersistedAttachments(attachmentDraftTarget, [image], serialized);
     } else {
-      const accepted = addComposerFilesToDraft([{ type: "file", id: localId, ...metadata, file }], {
-        allowDuplicates: heldDifferentBytes,
-      });
-      if (!accepted.includes(localId))
-        fail("The draft rejected this attachment (duplicate or attachment limit reached).");
+      const { committedIds } = addComposerFilesToDraft(
+        [{ type: "file", id: localId, ...metadata, file }],
+        { allowDuplicates: heldDifferentBytes },
+      );
+      if (!committedIds.includes(localId))
+        fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     }
   };
   const importAttachmentRecord = async (
@@ -373,20 +367,24 @@ export function useComposerContextImport(input: {
     const importTargetKey = attachmentTargetKey;
     pendingDraftWork.begin(importTargetKey);
     const releaseRequests = questionRequests ? appAtomRegistry.mount(questionRequests) : undefined;
-    const reservation = questionAttachmentTarget
-      ? reserveQuestionAttachmentDownload(questionAttachmentTarget)
+    const questionPreparation = questionAttachmentTarget
+      ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
       : null;
-    await runAttachmentImport(
-      record,
-      localId,
-      sourceEnvironmentId,
-      importTargetKey,
-      reservation,
-    ).finally(() => {
-      reservation?.release();
-      releaseRequests?.();
-      pendingDraftWork.end(importTargetKey);
-    });
+    const fail = (reason: string) => {
+      invalidatePendingSubmit(attachmentTargetKey);
+      toastManager.add({
+        type: "error",
+        title: m(msg`Couldn't bring ${{ name: record.name }} into this message`),
+        description: m(msg`${{ reason }} Remove the chip or attach the file again.`),
+      });
+    };
+    await runAttachmentImport(record, localId, sourceEnvironmentId, questionPreparation, fail)
+      .catch(() => fail(m(msg("Downloading it from the source failed."))))
+      .finally(() => {
+        questionPreparation?.release();
+        releaseRequests?.();
+        pendingDraftWork.end(importTargetKey);
+      });
   };
   const importContextRecords = (
     records: ReadonlyArray<ComposerContextRecord>,
@@ -408,6 +406,7 @@ export function useComposerContextImport(input: {
     for (const candidate of orderedRecords) {
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
       // when the draft already holds the same payload; a colliding but different record is
+      // re-minted under a fresh id so both survive the paste. Threads resolve below.
       const record = asKnownContextRecord(candidate);
       if (!record) continue;
       // A reminted annotation needs its screenshot under the new annotation id.
@@ -465,7 +464,12 @@ export function useComposerContextImport(input: {
           addComposerDraftTerminalContexts(composerDraftTarget, [draft], {
             appendReference: false,
           });
-          rewritten.set(record.contextId, terminalContextReference(draft).contextId);
+          // The store drops an excerpt the draft already holds; point the chip at the held one.
+          const dedupKey = terminalContextDedupKey(draft);
+          const kept = getComposerDraft(composerDraftTarget)?.terminalContexts.find(
+            (entry) => terminalContextDedupKey(entry) === dedupKey,
+          );
+          rewritten.set(record.contextId, terminalContextReference(kept ?? draft).contextId);
           break;
         }
         case "review-comment": {
@@ -549,17 +553,17 @@ export function useComposerContextImport(input: {
             break;
           }
           if (sourceEnvironmentId === null) break;
+          // A cached file is added before its chip is inserted, too early to repoint the chip.
+          // Only the very same file or upload is known to match here; the import compares bytes.
           const copied = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
           const held =
-            record.kind !== "file" || questionAttachmentTarget !== null
-              ? undefined
-              : heldFiles(
+            record.kind === "file"
+              ? heldFiles(
                   copied
                     ? { name: record.name, mimeType: copied.type, sizeBytes: copied.size }
                     : record,
-                ).find((candidate) =>
-                  isSameFile(candidate, copied, record.attachmentId, sourceEnvironmentId),
-                );
+                ).find((file) => isSameFile(file, copied, record.attachmentId, sourceEnvironmentId))
+              : undefined;
           if (held) {
             rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, held.id));
             break;

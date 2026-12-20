@@ -1,39 +1,84 @@
+import { GoTrueClient, type Session } from "@supabase/supabase-js";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
+import { AuthProvider } from "../../auth/AuthProvider";
 import { render, type Screen } from "../../../test/render";
-
-const state = vi.hoisted(() => ({
-  submitDeviceDecision: vi.fn(),
-  requestSignInDialog: vi.fn(),
-  isSignedIn: true,
-}));
-
-vi.mock(import("../../auth/AuthProvider"), () => ({
-  requestSignInDialog: state.requestSignInDialog,
-  useAuth: () => ({
-    getToken: async () => "access",
-    getSession: async () =>
-      state.isSignedIn ? { accessToken: "access", refreshToken: "refresh", expiresIn: 3600 } : null,
-    isLoaded: true,
-    isSignedIn: state.isSignedIn,
-    authConfirmed: true,
-    userId: "user",
-    email: null,
-    signOut: async () => {},
-  }),
-}));
-vi.mock(import("../../cloud/connectCliAuth"), async (original) => ({
-  ...(await original()),
-  submitDeviceDecision: state.submitDeviceDecision,
-}));
-
 import { DeviceAuthSurface } from "./DeviceAuthSurface";
 
-function setup({ isSignedIn = true } = {}) {
-  state.submitDeviceDecision.mockReset().mockResolvedValue({ ok: true });
-  state.requestSignInDialog.mockReset();
-  state.isSignedIn = isSignedIn;
+const RELAY_ORIGIN = "https://relay-device.test";
+let clientSeq = 0;
+
+const signedInSession: Session = {
+  access_token: "access",
+  refresh_token: "refresh",
+  expires_in: 3600,
+  token_type: "bearer",
+  user: {
+    id: "user",
+    email: "user@example.com",
+    aud: "authenticated",
+    app_metadata: {},
+    user_metadata: {},
+    created_at: "2026-11-01T00:00:00Z",
+  },
+};
+
+function setup({
+  isSignedIn = true,
+  relayResponse = () => Response.json({}, { status: 200 }),
+}: {
+  readonly isSignedIn?: boolean;
+  readonly relayResponse?: () => Response;
+} = {}) {
+  const stack = new DisposableStack();
+  vi.stubEnv("VITE_COCODE_SUPABASE_URL", `https://supabase-device-${++clientSeq}.test`);
+  vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+  vi.stubEnv("VITE_COCODE_RELAY_URL", RELAY_ORIGIN);
+  stack.defer(() => void vi.unstubAllEnvs());
+
+  stack.use(vi.spyOn(GoTrueClient.prototype, "initialize").mockResolvedValue({ error: null }));
+  stack.use(vi.spyOn(GoTrueClient.prototype, "startAutoRefresh").mockResolvedValue(undefined));
+  stack.use(
+    vi.spyOn(GoTrueClient.prototype, "onAuthStateChange").mockImplementation((cb) => ({
+      data: { subscription: { id: "sub", callback: cb, unsubscribe: () => {} } },
+    })),
+  );
+  stack.use(
+    vi
+      .spyOn(GoTrueClient.prototype, "getSession")
+      .mockResolvedValue(
+        isSignedIn
+          ? { data: { session: signedInSession }, error: null }
+          : { data: { session: null }, error: null },
+      ),
+  );
+
+  const realFetch = globalThis.fetch;
+  let decisionCalls = 0;
+  stack.use(
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.href,
+      );
+      if (url.origin !== RELAY_ORIGIN) return realFetch(input, init);
+      decisionCalls += 1;
+      return relayResponse();
+    }),
+  );
+
+  return {
+    get decisionCalls() {
+      return decisionCalls;
+    },
+    ui: (
+      <AuthProvider>
+        <DeviceAuthSurface />
+      </AuthProvider>
+    ),
+    [Symbol.dispose]: () => stack.dispose(),
+  };
 }
 
 async function enterCode(screen: Screen) {
@@ -41,8 +86,8 @@ async function enterCode(screen: Screen) {
 }
 
 it("replaces the form with the done card after Approve", async () => {
-  setup();
-  await using screen = await render(<DeviceAuthSurface />);
+  using fixture = setup();
+  await using screen = await render(fixture.ui);
   await enterCode(screen);
 
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -53,8 +98,8 @@ it("replaces the form with the done card after Approve", async () => {
 });
 
 it("shows the denied card after Deny, and Use another code returns to the form", async () => {
-  setup();
-  await using screen = await render(<DeviceAuthSurface />);
+  using fixture = setup();
+  await using screen = await render(fixture.ui);
   await enterCode(screen);
 
   await userEvent.click(screen.getByRole("button", { name: "Deny" }));
@@ -69,9 +114,10 @@ it("shows the denied card after Deny, and Use another code returns to the form",
 });
 
 it("returns to the idle form with no reason when the code is edited after a rejection", async () => {
-  setup();
-  state.submitDeviceDecision.mockResolvedValue({ ok: false, reason: "not_accepted" });
-  await using screen = await render(<DeviceAuthSurface />);
+  using fixture = setup({
+    relayResponse: () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+  });
+  await using screen = await render(fixture.ui);
   await enterCode(screen);
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   await expect.element(screen.getByRole("alert")).toBeVisible();
@@ -83,27 +129,30 @@ it("returns to the idle form with no reason when the code is edited after a reje
 });
 
 it("offers Sign in when the relay ends the session", async () => {
-  setup();
-  state.submitDeviceDecision.mockResolvedValue({ ok: false, reason: "sign_in" });
-  await using screen = await render(<DeviceAuthSurface />);
+  using fixture = setup({
+    relayResponse: () => Response.json({}, { status: 401 }),
+  });
+  await using screen = await render(fixture.ui);
   await enterCode(screen);
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
 
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-  expect(state.requestSignInDialog).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
 it("asks a signed-out user to sign in, and Approve opens sign-in with no error", async () => {
-  setup({ isSignedIn: false });
-  await using screen = await render(<DeviceAuthSurface />);
+  using fixture = setup({ isSignedIn: false });
+  await using screen = await render(fixture.ui);
   await enterCode(screen);
   await expect.element(screen.getByText("Sign in to approve this terminal.")).toBeVisible();
 
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-  await vi.waitFor(() => expect(state.requestSignInDialog).toHaveBeenCalledTimes(1));
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   expect(screen.getByRole("alert").all()).toHaveLength(0);
-  expect(state.submitDeviceDecision).not.toHaveBeenCalled();
+  expect(fixture.decisionCalls).toBe(0);
 });

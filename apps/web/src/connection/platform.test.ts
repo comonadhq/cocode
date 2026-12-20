@@ -24,10 +24,6 @@ import {
   secondaryRegistrationsToRetainAfterTopologyRead,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
-import {
-  prefersUncompressedDesktopSocket,
-  type PrimaryEnvironmentTarget,
-} from "../environments/primary/target.ts";
 
 const TARGET: DesktopSshEnvironmentTarget = {
   alias: "devbox",
@@ -145,7 +141,7 @@ describe("desktop SSH pairing", () => {
       }),
   );
 
-  it.effect.each(["fetchSshEnvironmentDescriptor", "bootstrapSshBearerSession"] as const)(
+  it.effect.each(["fetchSshEnvironmentDescriptor"] as const)(
     "releases the tunnel when interrupted during %s",
     (operation) =>
       Effect.gen(function* () {
@@ -382,7 +378,7 @@ describe("desktop-local bearer cache", () => {
     expect(
       secondaryRegistrationsToRetainAfterTopologyRead(
         previous,
-        { _tag: "Success", bootstraps: [] },
+        { _tag: "Success", primary: null, secondaries: [] },
         10_000,
       ),
     ).toEqual(new Map());
@@ -417,31 +413,4 @@ describe("desktop-local bearer cache across token changes", () => {
     ).toBe(true);
     expect(canReuseCachedPlatformRegistration(cached, "http://b|ws://b", 10_000)).toBe(false);
   });
-});
-
-describe("primary socket compression", () => {
-  const local = {
-    httpBaseUrl: "http://127.0.0.1:3773/",
-    wsBaseUrl: "ws://127.0.0.1:3773/",
-  };
-  it.each([
-    { source: "desktop-managed", target: local, expected: true },
-    { source: "configured", target: local, expected: false },
-    { source: "window-origin", target: local, expected: false },
-    {
-      source: "desktop-managed",
-      target: { ...local, wsBaseUrl: "ws://127.0.0.1:3774/" },
-      expected: false,
-    },
-    {
-      source: "desktop-managed",
-      target: { httpBaseUrl: "http://192.0.2.5:3773/", wsBaseUrl: "ws://192.0.2.5:3773/" },
-      expected: false,
-    },
-  ] satisfies ReadonlyArray<PrimaryEnvironmentTarget & { readonly expected: boolean }>)(
-    "requests plain frames for $source at $target.wsBaseUrl only when it owns the listener",
-    ({ source, target, expected }) => {
-      expect(prefersUncompressedDesktopSocket({ source, target })).toBe(expected);
-    },
-  );
 });

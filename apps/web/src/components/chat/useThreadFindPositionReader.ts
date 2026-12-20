@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useLayoutEffect } from "react";
 import type { RunId } from "@cocode/contracts";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
@@ -39,6 +40,7 @@ export function useThreadFindPositionReader({
   readonly rows: MessagesTimelineRow[];
   readonly contentInsetEndAdjustment: number;
 }) {
+  const m = useMessages();
   // Layout effect so a find opened right after a thread switch reads this viewport.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- attaches the timeline viewport's position reader to the thread find registry
   useLayoutEffect(() => {
@@ -46,20 +48,24 @@ export function useThreadFindPositionReader({
     const read: ThreadFindPositionReader = (query) => {
       const foldRunIds =
         findFoldRunIds ??
-        timelineTurnFoldRunIdsByEntryId({
-          timelineEntries,
-          latestRun,
-          runningRunId,
-          isWorking,
-          runlessWorkActive,
-          toolCallVisibility,
-        });
+        timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId,
+            isWorking,
+            runlessWorkActive,
+            toolCallVisibility,
+          },
+          m,
+        );
       const entryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
       return readThreadFindPosition(
         timelineViewportElement,
         query,
         (rowId) => {
           const rowIndex = rows.findIndex((row) => row.id === rowId);
+          // Folds keep some plans and replies visible below them, so the earliest entry wins.
           const earlier = (a: TimelineEntry | undefined, b: TimelineEntry) =>
             a && timelineEntries.indexOf(a) < timelineEntries.indexOf(b) ? a : b;
           let folded: TimelineEntry | undefined;
@@ -96,6 +102,7 @@ export function useThreadFindPositionReader({
     return attachThreadFindTimeline({ threadKey, readPosition: read, navigate });
   }, [
     contentInsetEndAdjustment,
+    m,
     findFoldRunIds,
     isWorking,
     navigate,

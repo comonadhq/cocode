@@ -37,6 +37,7 @@ export function presentationFace(family: string, bold: boolean, italic: boolean)
   );
 }
 
+/** The face Excel's cells draw a family with when it is missing: its metric-compatible or bundled face, if any. */
 export function sheetFace(family: string, bold: boolean, italic: boolean) {
   return (
     resolveMetricCompatFace(family, bold, italic) ??

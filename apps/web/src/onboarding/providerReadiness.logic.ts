@@ -23,7 +23,7 @@ function quoteProviderBinary(
   ) {
     return binaryPath;
   }
-  if (platform === "windows") return `& '${binaryPath.replaceAll("'", "''")}'`;
+  if (platform === "windows") return `& '${binaryPath.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
   if (platform === "darwin" || platform === "linux") {
     if (binaryPath.startsWith("~/") || binaryPath.startsWith("~\\")) {
       return `~/'${binaryPath.slice(2).replaceAll("'", `'"'"'`)}'`;
@@ -44,6 +44,7 @@ export function getOnboardingProviderState(provider: ServerProvider | undefined)
   return "attention";
 }
 
+/** The terminal sign-in command for Claude Code and Codex; other agents have none. */
 export function resolveOnboardingProviderLoginCommand(
   provider: ServerProvider,
   settings: ServerSettings,

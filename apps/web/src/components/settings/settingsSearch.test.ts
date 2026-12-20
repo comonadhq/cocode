@@ -5,6 +5,7 @@ import { makeProviderSettingsSchema, SourceControlProviderKind } from "@cocode/c
 import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@cocode/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
+import { mSource, type Msg } from "gt-react";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -13,6 +14,8 @@ import {
   movedSettingsPath,
   searchSettings,
   settingsNavGroups,
+  SETTINGS_NAV_LABELS,
+  SETTINGS_SECTION_LABELS,
   sourceControlHostSearchItems,
   sourceControlHostSettingsSearchId,
   type SettingsSearchItem,
@@ -97,8 +100,8 @@ describe("searchSettings", () => {
       expect(setting?.id).toBe("storage-worktrees");
       expect(
         scoreSearchTerms(foldSearchQuery(`"${title}"`), [
-          setting?.title ?? "",
-          ...(setting?.searchTerms ?? []),
+          setting ? mSource(setting.title) : "",
+          ...(setting?.searchTerms ?? []).map((term) => mSource(term)),
         ])?.strong,
       ).toBe(true);
     }
@@ -114,6 +117,29 @@ describe("searchSettings", () => {
       id: "usage-limits-show-used",
       to: "/settings/general",
     });
+    const spanish = (message: string | Msg) =>
+      message === "Word wrap" ? "Ajuste de línea" : mSource(message);
+    expect(searchSettings("ajuste", ITEMS, spanish).map((item) => item.id)).toEqual(["word-wrap"]);
+    const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
+      { id: "commit-style", title: "Commit style", to: "/settings/source-control" },
+    ];
+    for (const [section, nav] of [
+      ["Versionshantering och ärenden", "Versioner och ärenden"],
+      ["Page title", "Navigation: localized suffix"],
+    ] as const) {
+      const translate = (message: string | Msg) =>
+        message === SETTINGS_NAV_LABELS["/settings/source-control"]
+          ? nav
+          : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
+            ? section
+            : mSource(message);
+      for (const query of [section, nav]) {
+        expect(
+          searchSettings(query, sourceControlItems, translate).map((item) => item.id),
+          query,
+        ).toEqual(["commit-style"]);
+      }
+    }
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",
@@ -133,7 +159,7 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = new Set(settingsNavGroups(enabled).flatMap((group) => group.paths));
+      const navPaths = new Set(settingsNavGroups(enabled, true).flatMap((group) => group.paths));
       const searchPaths = searchSettings(
         "1password",
         filterAvailableSettingsSearchItems({
@@ -143,16 +169,27 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.has("/settings/secrets")).toBe(enabled);
       expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
-      expect(navPaths.has("/settings/tools")).toBe(true);
-      expect(navPaths.has("/settings/mcp")).toBe(true);
     }
-    const mcpResults = searchSettings(
-      "mcp servers",
-      filterAvailableSettingsSearchItems(availability),
-    );
-    expect(
-      mcpResults.some((item) => item.id === "mcp-servers" && item.to === "/settings/tools"),
-    ).toBe(true);
+  });
+
+  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
+    for (const enabled of [false, true]) {
+      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
+      const searchPaths = searchSettings(
+        "mcp",
+        filterAvailableSettingsSearchItems({
+          hasCloudPublicConfig: false,
+          hasEnvironment: true,
+          hasProviderSettingsEnvironment: true,
+          canManageLocalBackend: false,
+          isWslSettingsRowVisible: false,
+          hasThreadAutoSettlement: false,
+          hasMcpGatewayEnvironment: enabled,
+        }),
+      ).map((item) => item.to);
+      expect(navPaths.includes("/settings/tools")).toBe(enabled);
+      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+    }
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -257,7 +294,13 @@ describe("settings search targets", () => {
       targets
         .filter(({ scope }) => isSettingsSearchScopeAvailable(scope, "project"))
         .map(({ id }) => id),
-    ).toEqual(["thread-popout-windows"]);
+    ).toEqual([
+      "boring-sidebar",
+      "thread-group-tint",
+      "boring-sidebar-multiline",
+      "broadcast-mode",
+      "thread-popout-windows",
+    ]);
     expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
       true,
     );
@@ -362,7 +405,7 @@ describe("source control host search items", () => {
 
   it("lists a host by its label, its keywords, and its settings fields", () => {
     const items = sourceControlHostSearchItems([UNKNOWN_SOURCE_CONTROL_CLIENT, definition]);
-    expect(items.map((item) => item.title)).toEqual(["Example credentials"]);
+    expect(items.map((item) => mSource(item.title))).toEqual(["Example credentials"]);
     expect(searchSettings("sample apitoken", items).map((item) => item.id)).toEqual([
       sourceControlHostSettingsSearchId("example"),
     ]);
@@ -382,7 +425,7 @@ describe("source control host search items", () => {
         },
       },
     ]);
-    expect(items.map((item) => item.title)).toEqual(["Example accounts and token"]);
+    expect(items.map((item) => mSource(item.title))).toEqual(["Example accounts and token"]);
     expect(searchSettings("ex switch accounts", items)).toHaveLength(1);
   });
 });

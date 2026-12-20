@@ -1,26 +1,27 @@
-import { foldSearchText } from "@cocode/shared/path";
+import { foldLatinLowercase } from "@cocode/shared/path";
 import {
   displayedPlanMarkdown,
+  planCodeFenceOpenAfterLine,
   proposedPlanTitle,
   proposedPlanTitleMarkdown,
 } from "@cocode/shared/proposedPlanText";
+import { mSource, msg } from "gt-react";
+
+import type { MessageResolver } from "./i18n/messages";
 
 export function buildCollapsedProposedPlanPreviewMarkdown(
   planMarkdown: string,
   options?: {
     maxLines?: number;
   },
+  resolve: MessageResolver = mSource,
 ): string {
   const maxLines = options?.maxLines ?? 8;
   const { markdown, separatorLine } = displayedPlanMarkdown(planMarkdown);
-  const lines = markdown
-    .trimEnd()
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd());
+  const lines = markdown.split(/\r?\n/);
   const previewLines: string[] = [];
   let visibleLineCount = 0;
   let hasMoreContent = false;
-  let openFence: { marker: string; indent: string } | null = null;
 
   for (const [index, line] of lines.entries()) {
     const isVisibleLine = index !== separatorLine && line.trim().length > 0;
@@ -32,20 +33,6 @@ export function buildCollapsedProposedPlanPreviewMarkdown(
     if (isVisibleLine) {
       visibleLineCount += 1;
     }
-    const match = /^( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
-    const fence = match?.[2] ?? match?.[3];
-    if (match === null || fence === undefined) {
-      continue;
-    }
-    if (openFence === null) {
-      openFence = { marker: fence, indent: match[1] ?? "" };
-    } else if (
-      fence[0] === openFence.marker[0] &&
-      fence.length >= openFence.marker.length &&
-      line.trim() === fence
-    ) {
-      openFence = null;
-    }
   }
 
   while (previewLines.length > 0 && previewLines.at(-1)?.trim().length === 0) {
@@ -53,20 +40,21 @@ export function buildCollapsedProposedPlanPreviewMarkdown(
   }
 
   if (previewLines.length === 0) {
-    return proposedPlanTitleMarkdown(planMarkdown) ?? "Plan preview unavailable.";
-  }
-
-  if (openFence !== null) {
-    previewLines.push(openFence.indent + openFence.marker);
+    return proposedPlanTitleMarkdown(planMarkdown) ?? resolve(msg("Plan preview unavailable."));
   }
 
   if (hasMoreContent) {
+    if (previewLines.some((line) => line.includes("```") || line.includes("~~~"))) {
+      const closingFence = planCodeFenceOpenAfterLine(markdown, previewLines.length - 1);
+      if (closingFence !== null) previewLines.push(closingFence);
+    }
     previewLines.push("", "...");
   }
 
   return previewLines.join("\n");
 }
 
+// Leaves room for ".md" and a browser's " (1)" within a 255-byte file name limit.
 const MAX_PLAN_FILE_SEGMENT_BYTES = 240;
 
 function truncateUtf8(input: string, maxBytes: number): string {
@@ -82,11 +70,13 @@ function truncateUtf8(input: string, maxBytes: number): string {
 }
 
 function sanitizePlanFileSegment(input: string): string {
-  const slug = foldSearchText(input)
+  const slug = foldLatinLowercase(input)
     .replace(/[`'".,!?()[\]{}\p{Cf}\p{Me}\p{Variation_Selector}]+/gu, "")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
     .replace(/^-+/, "");
   const sanitized = truncateUtf8(slug, MAX_PLAN_FILE_SEGMENT_BYTES).replace(/-+$/, "");
+  // Windows reserves device names even when followed by .md.
+  if (/^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])$/.test(sanitized)) return `${sanitized}-plan`;
   return sanitized.length > 0 ? sanitized : "plan";
 }
 

@@ -3,10 +3,13 @@ import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
-import { shouldTypeToFocusComposer } from "./composerFocusRedirect";
+import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { useChatShortcuts } from "./useChatShortcuts";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
 
@@ -131,35 +134,109 @@ it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles:
   },
 );
 
-it("[control:sync-fix-50222] reserves only the visible option digits before the composer takes a key", async () => {
-  const composerKeys: string[] = [];
-  const onToggleOption = vi.fn(() => true);
-  await using screen = await render(
+function PanelWithChatShortcuts({
+  composerKeys,
+  onToggleOption,
+}: {
+  composerKeys: string[];
+  onToggleOption: (questionId: string, optionValue: string) => boolean;
+}) {
+  useChatShortcuts({
+    enabled: true,
+    keybindings: [],
+    scriptKeybindings: [],
+    getShortcutContext: () => ({
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+      modelPickerOpen: false,
+    }),
+    threadFindActive: false,
+    composerRef: {
+      current: {
+        insertTextAtEnd: (key: string) => {
+          composerKeys.push(key);
+          return true;
+        },
+      } as Partial<ChatComposerHandle> as ChatComposerHandle,
+    },
+    branchToolbarRef: { current: null },
+    closeThreadFind: () => {},
+    commands: {},
+    fallback: () => undefined,
+  });
+  return (
     <>
-      <div
-        tabIndex={0}
-        aria-label="Timeline"
-        onKeyDownCapture={(event) => {
-          if (shouldTypeToFocusComposer(event.nativeEvent)) {
-            composerKeys.push(event.key);
-            event.preventDefault();
-          }
-        }}
-      >
+      <div tabIndex={0} aria-label="Timeline">
         Timeline
       </div>
       {panel(onToggleOption)}
-    </>,
+    </>
+  );
+}
+
+it("[control:sync-fix-50222] lets active option digits answer the question before type-to-focus types into the composer", async () => {
+  const composerKeys: string[] = [];
+  const onToggleOption = vi.fn(() => true);
+  await using screen = await render(
+    <PanelWithChatShortcuts composerKeys={composerKeys} onToggleOption={onToggleOption} />,
   );
   await expect.element(screen.getByText("Incremental")).toBeVisible();
+
   await userEvent.click(screen.getByLabelText("Timeline"));
   await userEvent.keyboard("12a");
 
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a"]);
+
   await userEvent.click(screen.getByTitle("Hide the question and its options"));
   await userEvent.click(screen.getByLabelText("Timeline"));
   await userEvent.keyboard("1");
+
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a", "1"]);
+});
+
+it("shows the next question from the top after the previous one was scrolled", async () => {
+  const tallQuestion = (index: number) => ({
+    id: `tall-${index}`,
+    header: `Topic ${index + 1}`,
+    question: `Question ${index + 1} text`,
+    options: Array.from({ length: 12 }, (_, option) => ({
+      label: `Option ${index + 1}.${option + 1}`,
+      description: "A description long enough to make the card taller than its scroll area.",
+    })),
+    multiSelect: false,
+  });
+  const tallPrompt: PendingUserInput = { ...prompt, questions: [tallQuestion(0), tallQuestion(1)] };
+  const tallPanel = (questionIndex: number) => (
+    <div style={{ height: 400 }}>
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[tallPrompt]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={questionIndex}
+        onToggleOption={vi.fn(() => true)}
+        onAdvance={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    </div>
+  );
+  await using screen = await render(tallPanel(0));
+  await expect.element(screen.getByText("Question 1 text")).toBeVisible();
+  const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+  viewport.scrollTop = viewport.scrollHeight;
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+
+  await screen.rerender(tallPanel(1));
+  await expect.element(screen.getByText("Question 2 text")).toBeInTheDocument();
+
+  const current = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  expect(current.scrollTop).toBe(0);
 });

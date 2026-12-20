@@ -1,5 +1,6 @@
 import type { EnvironmentId, SecretReference, UnifiedSettings } from "@cocode/contracts";
 import { parseUrl } from "@cocode/shared/url";
+import { T, useGT, Var } from "gt-react";
 import { useId, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -34,6 +35,7 @@ export function AddUsageLimitSourceDialog({
   readonly kind?: "cliproxy" | "http";
   readonly sources: UnifiedSettings["usageLimitSources"];
 }) {
+  const gt = useGT();
   const formId = useId();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const [label, setLabel] = useState("");
@@ -89,11 +91,20 @@ export function AddUsageLimitSourceDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{http ? "Add an HTTP quota source" : "Add a CLIProxyAPI hub"}</DialogTitle>
+          <DialogTitle>
+            {http ? <T>Add an HTTP quota source</T> : <T>Add a CLIProxyAPI hub</T>}
+          </DialogTitle>
           <DialogDescription>
-            {http
-              ? `Read quotas from an endpoint on ${environmentLabel}.`
-              : `Show the quota of every Codex, Claude, and Grok account the hub pools, next to the providers on ${environmentLabel}. The key stays on that server.`}
+            {http ? (
+              <T>
+                Read quotas from an endpoint on <Var>{environmentLabel}</Var>.
+              </T>
+            ) : (
+              <T>
+                Show the quota of every Codex, Claude, and Grok account the hub pools, next to the
+                providers on <Var>{environmentLabel}</Var>. The key stays on that server.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -106,7 +117,9 @@ export function AddUsageLimitSourceDialog({
             }}
           >
             <div className="grid gap-1.5">
-              <Label htmlFor="usage-source-url">{http ? "Endpoint URL" : "Hub URL"}</Label>
+              <Label htmlFor="usage-source-url">
+                {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
+              </Label>
               <Input
                 id="usage-source-url"
                 placeholder="https://hub.example.ts.net:8318"
@@ -117,11 +130,11 @@ export function AddUsageLimitSourceDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="usage-source-key">
-                {http ? "Bearer token (optional)" : "Management key"}
+                {http ? <T>Bearer token (optional)</T> : <T>Management key</T>}
               </Label>
               <SecretSourceInput
                 id="usage-source-key"
-                aria-label={http ? "Bearer token (optional)" : "Management key"}
+                aria-label={http ? gt`Bearer token (optional)` : gt`Management key`}
                 value={keyDraft}
                 sources={secretSources}
                 environmentId={environmentId}
@@ -131,10 +144,13 @@ export function AddUsageLimitSourceDialog({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="usage-source-label">Label (optional)</Label>
+              <Label htmlFor="usage-source-label">
+                <T>Label (optional)</T>
+              </Label>
               <Input
                 id="usage-source-label"
-                placeholder="Defaults to the hub's host name"
+                dir="auto"
+                placeholder={gt`Defaults to the hub's host name`}
                 value={label}
                 onChange={(event) => setLabel(event.target.value)}
               />
@@ -149,10 +165,10 @@ export function AddUsageLimitSourceDialog({
               onOpenChange(false);
             }}
           >
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button type="submit" form={formId} disabled={!canSave}>
-            {http ? "Add source" : "Add hub"}
+            {http ? <T>Add source</T> : <T>Add hub</T>}
           </Button>
         </DialogFooter>
       </DialogPopup>

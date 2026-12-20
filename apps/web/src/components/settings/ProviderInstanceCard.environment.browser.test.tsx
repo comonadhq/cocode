@@ -78,6 +78,7 @@ describe("ProviderEnvironmentSection external settings writes", () => {
       "UNPUBLISHED_ONE",
     );
 
+    // The stored secret comes back redacted, so the rows reseed without matching the echo.
     await screen.rerender(
       <ProviderEnvironmentSection
         environment={[{ name: "STORE_ME", value: "", sensitive: true, valueRedacted: true }]}

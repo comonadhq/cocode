@@ -11,6 +11,7 @@ import type {
   SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
+import { mSource, msg } from "gt-i18n";
 import type { CachedCheck } from "../sharedContextAccountCache.ts";
 import type { EnvironmentAccess, Intent } from "../sharedContextFlow.ts";
 import {
@@ -265,15 +266,15 @@ const accountData = (
 const inactiveStatus = (account: AccountSurfaceView): Status => {
   switch (account.kind) {
     case "signed-out":
-      return { label: "Sign in to use shared context", tone: "neutral" };
+      return { label: msg("Sign in to use shared context"), tone: "neutral" };
     case "loading":
-      return { label: "Loading shared context…", tone: "neutral" };
+      return { label: msg("Loading shared context…"), tone: "neutral" };
     case "failed":
-      return { label: "Shared context unavailable", tone: "error" };
+      return { label: msg("Shared context unavailable"), tone: "error" };
     case "disabled":
-      return { label: "Shared context off", tone: "neutral" };
+      return { label: msg("Shared context off"), tone: "neutral" };
     case "ready":
-      return { label: "Shared context on", tone: "success" };
+      return { label: msg("Shared context on"), tone: "success" };
     default: {
       const unhandled: never = account;
       return unhandled;
@@ -304,7 +305,7 @@ export const threadControls = (input: {
   const guestShare = isGuestShareActive(input.thread.guestShareExpiresAt, input.now);
   const guestNotice = guestShare === "active" ? THREAD_CAPTURE_COPY.guest : null;
   const manage = {
-    label: "Manage shared context",
+    label: msg("Manage shared context"),
     focus: { view: "devices" as const, section: "destinations" as const },
   };
   if (input.account.kind !== "ready") {
@@ -315,7 +316,10 @@ export const threadControls = (input: {
       guestShare,
       guestNotice,
       history: null,
-      manage: { label: "Manage shared context", focus: { view: "overview", section: "summary" } },
+      manage: {
+        label: msg("Manage shared context"),
+        focus: { view: "overview", section: "summary" },
+      },
     };
   }
   const overview = accountOverview(input.account);
@@ -346,34 +350,34 @@ export const threadControls = (input: {
 
   const status: Status =
     link === undefined
-      ? { label: "Project not linked", tone: "neutral" }
+      ? { label: msg("Project not linked"), tone: "neutral" }
       : envBinding?.state !== "bound"
-        ? { label: "Environment needs relink", tone: "warning" }
+        ? { label: msg("Environment needs relink"), tone: "warning" }
         : overview.controls.capturePaused
           ? {
               label:
                 captureState.kind === "off"
-                  ? "Thread excluded · account capture paused"
-                  : "Account capture paused",
+                  ? msg("Thread excluded · account capture paused")
+                  : msg("Account capture paused"),
               tone: "warning",
             }
           : !link.captureEnabled
             ? {
                 label:
                   captureState.kind === "off"
-                    ? "Thread excluded · project capture off"
-                    : "Project capture off",
+                    ? msg("Thread excluded · project capture off")
+                    : msg("Project capture off"),
                 tone: "neutral",
               }
             : captureState.kind === "off"
               ? {
                   label:
                     captureState.local === "confirmed"
-                      ? "Capture off for this thread"
-                      : "Upload paused · confirming on environment",
+                      ? msg("Capture off for this thread")
+                      : msg("Upload paused · confirming on environment"),
                   tone: "warning",
                 }
-              : { label: "Capture on", tone: "success" };
+              : { label: msg("Capture on"), tone: "success" };
 
   const captureNote =
     captureState.kind === "off"
@@ -432,7 +436,7 @@ export const threadControls = (input: {
 
   const history: RowAction = named("Delete thread shared history", {
     kind: "delete",
-    label: "Delete thread history",
+    label: msg("Delete thread history"),
     scope: {
       _tag: "thread-history",
       environmentId: input.thread.environmentId,
@@ -488,10 +492,11 @@ export const projectControls = (input: {
         ? named(
             `Create shared project for ${place}`,
             formAction("Create shared project", {
-              title: "Create a shared project",
-              description:
+              title: msg("Create a shared project"),
+              description: msg(
                 "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts.",
-              submitLabel: "Create project",
+              ),
+              submitLabel: msg("Create project"),
               fields: [field("name", "Name", input.localProjectName ?? "")],
               command: (values) => ({ _tag: "create-shared-project", name: values.name }),
             }),
@@ -499,9 +504,11 @@ export const projectControls = (input: {
         : named(
             `Link ${place} to shared context`,
             formAction("Link project", {
-              title: "Link project to shared context",
-              description: "Choose a shared project. Capture and sharing stay separate controls.",
-              submitLabel: "Link project",
+              title: msg("Link project to shared context"),
+              description: msg(
+                "Choose a shared project. Capture and sharing stay separate controls.",
+              ),
+              submitLabel: msg("Link project"),
               fields: [
                 choice(
                   "shared",
@@ -524,7 +531,7 @@ export const projectControls = (input: {
           );
     return {
       status: {
-        label: canLink ? "Not linked" : "Environment not linked",
+        label: canLink ? msg("Not linked") : msg("Environment not linked"),
         tone: "neutral",
       },
       link: linkAction,
@@ -543,14 +550,14 @@ export const projectControls = (input: {
   );
   const paused = overview.controls.capturePaused;
   const status: Status = !link.captureEnabled
-    ? { label: "Capture off", tone: "neutral" }
+    ? { label: msg("Capture off"), tone: "neutral" }
     : paused
-      ? { label: "Paused for the whole account", tone: "warning" }
+      ? { label: msg("Paused for the whole account"), tone: "warning" }
       : envBinding?.state === "relink-required"
-        ? { label: "Stopped · environment needs relink", tone: "warning" }
+        ? { label: msg("Stopped · environment needs relink"), tone: "warning" }
         : envBinding?.state === "revoked"
-          ? { label: "Stopped · environment no longer linked", tone: "warning" }
-          : { label: "Capture on", tone: "success" };
+          ? { label: msg("Stopped · environment no longer linked"), tone: "warning" }
+          : { label: msg("Capture on"), tone: "success" };
 
   const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
   const capture: Toggle = {
@@ -588,11 +595,11 @@ export const projectControls = (input: {
     topic: {
       label:
         selected === null
-          ? "Topic: automatic (matches branch)"
-          : `Topic: ${topicLabel(data, selected) ?? "a chosen topic"}`,
+          ? msg("Topic: automatic (matches branch)")
+          : mSource(msg`Topic: ${{ topic: topicLabel(data, selected) ?? msg("a chosen topic") }}`),
       choose: named(`Choose topic for ${place}`, {
         kind: "work-scope",
-        label: "Choose topic",
+        label: msg("Choose topic"),
         link,
         after: null,
       }),
@@ -643,7 +650,7 @@ export const environmentControls = (input: {
 
   if (binding === undefined) {
     return {
-      status: { label: "Not linked to your account", tone: "neutral" },
+      status: { label: msg("Not linked to your account"), tone: "neutral" },
       sync: { kind: "unknown" },
       check: input.check,
       clearHeld: null,
@@ -665,18 +672,18 @@ export const environmentControls = (input: {
 
   const status: Status =
     binding.state === "revoked"
-      ? { label: "Revoked", tone: "warning" }
+      ? { label: msg("Revoked"), tone: "warning" }
       : binding.state === "relink-required"
-        ? { label: "Needs relink", tone: "warning" }
+        ? { label: msg("Needs relink"), tone: "warning" }
         : sync.kind === "held"
-          ? { label: "Sync held", tone: "warning" }
+          ? { label: msg("Sync held"), tone: "warning" }
           : sync.kind === "unreachable"
-            ? { label: "Cannot reach account", tone: "warning" }
+            ? { label: msg("Cannot reach account"), tone: "warning" }
             : sync.kind === "behind"
-              ? { label: "Syncing", tone: "info" }
+              ? { label: msg("Syncing"), tone: "info" }
               : sync.kind === "current"
-                ? { label: "In sync", tone: "success" }
-                : { label: "Linked", tone: "neutral" };
+                ? { label: msg("In sync"), tone: "success" }
+                : { label: msg("Linked"), tone: "neutral" };
 
   const heldStatus =
     matchingCheck?.outcome.kind === "ok" &&
@@ -692,7 +699,7 @@ export const environmentControls = (input: {
           name: `Clear held local data on ${input.environment.name}`,
           intent: {
             kind: "clear-held" as const,
-            label: "Clear held local data",
+            label: msg("Clear held local data"),
             environmentId: input.environment.environmentId,
             name: input.environment.name,
             accountId: heldStatus.accountId,
@@ -763,8 +770,8 @@ export const paletteCommands = (account: AccountSurfaceView): ReadonlyArray<Pale
     id: `shared-context:open:${view}`,
     label:
       view === "overview"
-        ? "Open Shared context"
-        : `Open Shared context: ${PAGE_VIEWS[view].title}`,
+        ? msg("Open Shared context")
+        : mSource(msg`Open Shared context: ${{ title: PAGE_VIEWS[view].title }}`),
     intent: { kind: "open", view },
   }));
   if (account.kind !== "ready") return openCommands;
@@ -775,12 +782,12 @@ export const paletteCommands = (account: AccountSurfaceView): ReadonlyArray<Pale
     ...openCommands,
     {
       id: "shared-context:add-memory",
-      label: "Shared context: Add memory",
+      label: msg("Shared context: Add memory"),
       intent: formAction("Add memory", memoryForm({ kind: "new" }, data)),
     },
     {
       id: "shared-context:toggle-capture",
-      label: paused ? "Shared context: Resume capture" : "Shared context: Pause capture",
+      label: paused ? msg("Shared context: Resume capture") : msg("Shared context: Pause capture"),
       intent: control(
         paused ? "Resume capture" : "Pause capture",
         { _tag: "set-capture", target: { _tag: "account" }, enabled: paused },
@@ -789,7 +796,7 @@ export const paletteCommands = (account: AccountSurfaceView): ReadonlyArray<Pale
     },
     {
       id: "shared-context:run-day-dream",
-      label: "Shared context: Run Day dream now",
+      label: msg("Shared context: Run Day dream now"),
       intent: control("Run Day dream now", { _tag: "request-run-now", purpose: "day-dream" }),
     },
   ];

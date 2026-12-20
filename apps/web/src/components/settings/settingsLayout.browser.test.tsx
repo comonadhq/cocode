@@ -1,42 +1,120 @@
-import type { ManagedPolicySummary } from "@cocode/contracts";
-import { expect, it, vi } from "vite-plus/test";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ServerConfig, type ManagedPolicySummary } from "@cocode/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-
-const state = vi.hoisted(() => ({
-  configs: new Map<string, { managedPolicy: ManagedPolicySummary }>(),
-}));
-
-vi.mock("../../state/environments", async (importOriginal) => ({
-  ...(await importOriginal()),
-  usePrimaryEnvironmentId: () => "primary",
-}));
-vi.mock("../../state/entities", async (importOriginal) => ({
-  ...(await importOriginal()),
-  useServerConfigs: () => state.configs,
-}));
-
+import { environmentCatalog } from "../../connection/catalog";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { SettingsRow } from "./settingsLayout";
 
-function setup(lockedSettings: ReadonlyArray<string> | null) {
-  state.configs = new Map(
-    lockedSettings === null
-      ? []
-      : [["primary", { managedPolicy: { organization: "Example Corp", lockedSettings } }]],
-  );
+const primaryId = EnvironmentId.make("primary");
+const baseConfig = Schema.decodeSync(ServerConfig)({
+  environment: {
+    environmentId: primaryId,
+    label: "Primary",
+    platform: { os: "linux", arch: "x64" },
+    serverVersion: "1.0.0",
+    orchestrationProtocolVersion: 2,
+    capabilities: {},
+  },
+  auth: {
+    policy: "loopback-browser",
+    bootstrapMethods: ["one-time-token"],
+    sessionMethods: ["browser-session-cookie"],
+    sessionCookieName: "cocode_session",
+  },
+  cwd: "/workspace/primary",
+  keybindingsConfigPath: "/workspace/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [],
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "/workspace/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+  },
+  settings: {},
+});
+
+const primaryEntry: ConnectionCatalogEntry = {
+  target: new PrimaryConnectionTarget({
+    environmentId: primaryId,
+    label: "Primary",
+    httpBaseUrl: "http://localhost:12345",
+    wsBaseUrl: "ws://localhost:12345/ws",
+  }),
+  profile: Option.none(),
+  enabled: true,
+};
+
+function createRegistry(lockedSettings: ReadonlyArray<string> | null) {
+  const policy: ManagedPolicySummary | undefined =
+    lockedSettings === null ? undefined : { organization: "Example Corp", lockedSettings };
+  const config: ServerConfig | null =
+    policy === undefined ? null : { ...baseConfig, managedPolicy: policy };
+  const skip = { skipInitialRun: true } as const;
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(
+        environmentCatalog.catalogAtom,
+        AsyncResult.success({ isReady: true, entries: new Map([[primaryId, primaryEntry]]) }),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentCatalog.stateAtom(primaryId),
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, desired: true, phase: "connected" }),
+        skip,
+      ),
+      Atom.initialValue(
+        serverEnvironment.configProjection({ environmentId: primaryId, input: {} }),
+        config === null
+          ? AsyncResult.initial()
+          : AsyncResult.success({
+              config,
+              latestEvent: { version: 1, type: "snapshot", config },
+              source: "live",
+            }),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.initialConfigAtom(primaryId),
+        AsyncResult.success(Option.fromNullishOr(config)),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.sessionStateAtom(primaryId),
+        AsyncResult.initial(),
+        skip,
+      ),
+    ],
+  });
+  return { registry, [Symbol.dispose]: () => registry.dispose() };
 }
 
 it("[control:policy-web-locked-setting] shows a setting the policy locks inert with the reason and no reset", async () => {
-  setup(["storageCleanup.browserArtifactsAfterDays"]);
+  using fixture = createRegistry(["storageCleanup.browserArtifactsAfterDays"]);
   await using screen = await render(
-    <SettingsRow
-      title="Delete old browser artifacts"
-      managedPaths={["storageCleanup.browserArtifactsAfterDays"]}
-      resetAction={<button type="button">Reset</button>}
-      control={<button type="button">Change</button>}
-    />,
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsRow
+        title="Delete old browser artifacts"
+        managedPaths={["storageCleanup.browserArtifactsAfterDays"]}
+        resetAction={<button type="button">Reset</button>}
+        control={<button type="button">Change</button>}
+      />
+    </RegistryContext.Provider>,
   );
   expect(screen.getByText("Change").element().closest("[inert]")).not.toBeNull();
   await expect.element(screen.getByText("Reset")).not.toBeInTheDocument();
@@ -45,14 +123,16 @@ it("[control:policy-web-locked-setting] shows a setting the policy locks inert w
 });
 
 it("leaves an unmanaged control usable", async () => {
-  setup(null);
+  using fixture = createRegistry(null);
   await using screen = await render(
-    <SettingsRow
-      title="Delete old browser artifacts"
-      managedPaths={["storageCleanup.browserArtifactsAfterDays"]}
-      resetAction={<button type="button">Reset</button>}
-      control={<button type="button">Change</button>}
-    />,
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsRow
+        title="Delete old browser artifacts"
+        managedPaths={["storageCleanup.browserArtifactsAfterDays"]}
+        resetAction={<button type="button">Reset</button>}
+        control={<button type="button">Change</button>}
+      />
+    </RegistryContext.Provider>,
   );
   await expect.element(screen.getByRole("button", { name: "Change" })).toBeEnabled();
   await expect.element(screen.getByRole("button", { name: "Reset" })).toBeVisible();

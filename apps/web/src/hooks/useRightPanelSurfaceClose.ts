@@ -4,19 +4,21 @@ import {
   AuthTerminalOperateScope,
   type ScopedThreadRef,
 } from "@cocode/contracts";
-import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
-import { getTerminalLabel } from "@cocode/shared/terminalLabels";
+import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { getTerminalLabel } from "@cocode/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import { useMessages } from "gt-react";
+
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
-import { setActivePreviewTab, useThreadPreviewState } from "../previewStateStore";
+import { readThreadPreviewState, setActivePreviewTab } from "../previewStateStore";
 import {
-  withoutConversationSurfaces,
+  selectActiveRightPanelSurface,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -37,6 +39,7 @@ export function useRightPanelSurfaceClose(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly terminalLabelsById: ReadonlyMap<string, string>;
 }) {
+  const m = useMessages();
   const { threadRef, terminalLabelsById } = input;
   const view = useOwnerWindow();
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
@@ -45,22 +48,18 @@ export function useRightPanelSurfaceClose(input: {
     threadRef?.environmentId ?? null,
     AuthPreviewOperateScope,
   );
-  const previewState = useThreadPreviewState(threadRef);
   const terminalActions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
-  const storedPanel = useRightPanelStore((state) =>
-    selectThreadRightPanelState(state.byThreadKey, threadRef),
+  const surfaces = useRightPanelStore(
+    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
-  const visiblePanel = (panel: typeof storedPanel) =>
-    view === window ? panel : withoutConversationSurfaces(panel);
-  const { surfaces } = visiblePanel(storedPanel);
 
   const releaseSurfaceResources = (ref: ScopedThreadRef, surface: RightPanelSurface) => {
     // Without preview access, server state remains until an authorized close or restart.
     if (canOperatePreview && surface.kind === "preview" && surface.resourceId) {
       void closePreviewSession({
         closePreview,
-        snapshot: previewState.sessions[surface.resourceId] ?? null,
+        snapshot: readThreadPreviewState(ref).sessions[surface.resourceId] ?? null,
         tabId: surface.resourceId,
         threadRef: ref,
       });
@@ -90,16 +89,7 @@ export function useRightPanelSurfaceClose(input: {
         input: { threadId: surface.threadId, onlyIfUnused: true },
       }).then(async (result) => {
         if (result._tag !== "Success" || !(await waitForThreadShellRemoval(sideChatRef))) return;
-        const closedViews = useClosedViewStore.getState();
-        for (const entry of closedViews.entries) {
-          if (
-            entry.kind === "panel-tab" &&
-            entry.surface.id === surface.id &&
-            scopedThreadKey(entry.threadRef) === scopedThreadKey(ref)
-          ) {
-            closedViews.remove(entry.id);
-          }
-        }
+        useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: ref, surface });
       });
     }
   };
@@ -107,7 +97,12 @@ export function useRightPanelSurfaceClose(input: {
     toClose: readonly RightPanelSurface[],
     closeSurfaces: () => void,
   ) => {
-    const message = agentControlledBrowserCloseConfirmation(toClose, previewState.desktopByTabId);
+    if (!threadRef) return;
+    const message = agentControlledBrowserCloseConfirmation(
+      toClose,
+      readThreadPreviewState(threadRef).desktopByTabId,
+      m,
+    );
     if (!message) {
       closeSurfaces();
       return;
@@ -124,9 +119,7 @@ export function useRightPanelSurfaceClose(input: {
   const finishClose = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     const store = useRightPanelStore.getState();
-    const { activeSurfaceId, surfaces } = visiblePanel(
-      selectThreadRightPanelState(store.byThreadKey, threadRef),
-    );
+    const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
     const openIds = new Set(surfaces.map((surface) => surface.id));
     const closingSurfaces = toClose.filter((surface) => openIds.has(surface.id));
     if (closingSurfaces.length === 0) return;
@@ -142,19 +135,17 @@ export function useRightPanelSurfaceClose(input: {
     for (const surface of releaseOrder) {
       releaseSurfaceResources(threadRef, surface);
     }
-    const next = visiblePanel(
-      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef),
+    const nextActiveSurface = selectActiveRightPanelSurface(
+      useRightPanelStore.getState().byThreadKey,
+      threadRef,
     );
-    const nextActiveSurface = next.isOpen
-      ? next.surfaces.find((surface) => surface.id === next.activeSurfaceId)
-      : null;
     if (nextActiveSurface?.kind === "preview" && nextActiveSurface.resourceId) {
       setActivePreviewTab(threadRef, nextActiveSurface.resourceId);
     }
     focusPanelTerminalAfterClose(threadRef, activeSurfaceId);
   };
   const labelFor = (terminalId: string) =>
-    terminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId);
+    terminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
   const closeSurfaces = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     closeAfterAgentBrowserConfirmation(toClose, () => {

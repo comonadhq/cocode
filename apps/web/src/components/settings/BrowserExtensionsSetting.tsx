@@ -26,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { mSource, msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { FolderOpenIcon, PackagePlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -33,6 +34,7 @@ import { mergeBrowserProfiles, useBrowserDefaults } from "~/browser/browserDefau
 import { resolveEnvironmentOptionLabel } from "~/components/BranchToolbar.logic";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { isElectron } from "~/env";
+import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useServerConfigs } from "~/state/entities";
 import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
@@ -115,10 +117,10 @@ const browserProfileListsAtom = environmentAtomList(
 );
 
 const SOURCE_LABELS: Readonly<Record<BrowserExtensionSourceKind, string>> = {
-  "chrome-web-store": "Web Store",
+  "chrome-web-store": msg("Web Store"),
   crx: "CRX",
   zip: "ZIP",
-  unpacked: "Unpacked",
+  unpacked: msg("Unpacked"),
 };
 
 function extractCauseMessage(cause: unknown): string {
@@ -130,11 +132,11 @@ function extractCauseMessage(cause: unknown): string {
   return String(cause);
 }
 
-function formatExtensionError(cause: unknown): string {
+function formatExtensionError(cause: unknown, resolve: MessageResolver = mSource): string {
   const raw = extractCauseMessage(cause);
   const ipcStripped = raw.replace(/^Error invoking remote method '[^']+':\s*/, "");
   const taggedStripped = ipcStripped.replace(/^[A-Za-z]+Error:\s*/, "");
-  return taggedStripped.trim() || "The extension operation failed.";
+  return taggedStripped.trim() || resolve(msg("The extension operation failed."));
 }
 
 function uniquePermissions(
@@ -153,29 +155,38 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function runBridgeCall<A>(call: () => Promise<A>): Promise<OpResult<A>> {
+async function runBridgeCall<A>(
+  call: () => Promise<A>,
+  resolve: MessageResolver = mSource,
+): Promise<OpResult<A>> {
   try {
     return { ok: true, value: await call() };
   } catch (cause) {
-    return { ok: false, message: formatExtensionError(cause) };
+    return { ok: false, message: formatExtensionError(cause, resolve) };
   }
 }
 
 async function runServerCommand<A, E>(
   call: () => Promise<AtomCommandResult<A, E>>,
+  resolve: MessageResolver = mSource,
 ): Promise<OpResult<A>> {
   try {
     const result = await call();
     if (result._tag === "Failure") {
-      return { ok: false, message: formatExtensionError(squashAtomCommandFailure(result)) };
+      return {
+        ok: false,
+        message: formatExtensionError(squashAtomCommandFailure(result), resolve),
+      };
     }
     return { ok: true, value: result.value };
   } catch (cause) {
-    return { ok: false, message: formatExtensionError(cause) };
+    return { ok: false, message: formatExtensionError(cause, resolve) };
   }
 }
 
 export function BrowserExtensionsSetting() {
+  const gt = useGT();
+  const m = useMessages();
   const { environment: scopedEnvironment } = useSettingsScope();
   const { environments } = useEnvironments();
   const serverConfigs = useServerConfigs();
@@ -214,7 +225,10 @@ export function BrowserExtensionsSetting() {
         key: `desktop:${candidate.environmentId}`,
         kind: "desktop",
         environmentId: candidate.environmentId,
-        label: environments.length > 1 ? `Desktop · ${envLabel}` : "Desktop browser",
+        label:
+          environments.length > 1
+            ? gt`Desktop · ${{ environment: envLabel }}`
+            : gt`Desktop browser`,
       });
     }
   }
@@ -235,7 +249,9 @@ export function BrowserExtensionsSetting() {
       kind: "server",
       environmentId: candidate.environmentId,
       label:
-        isElectron || environments.length > 1 ? `Server browser · ${envLabel}` : "Server browser",
+        isElectron || environments.length > 1
+          ? gt`Server browser · ${{ environment: envLabel }}`
+          : gt`Server browser`,
     });
   }
 
@@ -254,7 +270,7 @@ export function BrowserExtensionsSetting() {
     findBrowserProfile(availableProfiles, DEFAULT_BROWSER_PROFILE_ID) ??
     availableProfiles[0];
   const profileId = activeProfile?.id ?? DEFAULT_BROWSER_PROFILE_ID;
-  const profileName = activeProfile?.name ?? "Default";
+  const profileName = activeProfile?.name ?? gt`Default`;
 
   const targetPolicy = useManagedPolicy(activeTarget?.environmentId);
   const policyDenial =
@@ -315,8 +331,8 @@ export function BrowserExtensionsSetting() {
     AsyncResult.isWaiting(listResult);
   const listError = AsyncResult.isFailure(listResult)
     ? activeTarget?.kind === "desktop"
-      ? formatExtensionError(Cause.squash(listResult.cause))
-      : formatEnvironmentQueryError(listResult.cause)
+      ? formatExtensionError(Cause.squash(listResult.cause), m)
+      : formatEnvironmentQueryError(listResult.cause, m)
     : null;
 
   const selectionLocked = busyAction !== null || pendingConfirmation !== null;
@@ -335,16 +351,20 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       outcome =
         bridge === null
-          ? { ok: false, message: "The desktop preview bridge is unavailable." }
-          : await runBridgeCall(() =>
-              bridge.stageExtension({ environmentId: target.environmentId, profileId, source }),
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.stageExtension({ environmentId: target.environmentId, profileId, source }),
+              m,
             );
     } else {
-      outcome = await runServerCommand(() =>
-        runStageServerExtension({
-          environmentId: target.environmentId,
-          input: { profileId, source },
-        }),
+      outcome = await runServerCommand(
+        () =>
+          runStageServerExtension({
+            environmentId: target.environmentId,
+            input: { profileId, source },
+          }),
+        m,
       );
     }
     setBusyAction(null);
@@ -366,7 +386,7 @@ export function BrowserExtensionsSetting() {
     const trimmed = storeInput.trim();
     if (trimmed === "") return;
     if (parseChromeWebStoreInput(trimmed) === null) {
-      setActionError("Enter a Chrome Web Store URL or 32-character extension ID.");
+      setActionError(gt`Enter a Chrome Web Store URL or 32-character extension ID.`);
       return;
     }
     void stageSource(activeTarget, { kind: "chrome-web-store", storeInput: trimmed });
@@ -378,7 +398,7 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       setActionError(null);
       setBusyAction("pick");
-      const picked = await runBridgeCall(() => bridge.pickExtensionSource("archive"));
+      const picked = await runBridgeCall(() => bridge.pickExtensionSource("archive"), m);
       setBusyAction(null);
       if (!picked.ok) {
         setActionError(picked.message);
@@ -395,19 +415,20 @@ export function BrowserExtensionsSetting() {
   const handleArchiveFileSelected = async (file: File | undefined) => {
     if (file === undefined || activeTarget === null) return;
     if (file.size > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES) {
-      setActionError("Extension archives must be 25 MB or smaller.");
+      setActionError(gt`Extension archives must be 25 MB or smaller.`);
       return;
     }
     const lowerName = file.name.toLowerCase();
     const format = lowerName.endsWith(".crx") ? "crx" : lowerName.endsWith(".zip") ? "zip" : null;
     if (format === null) {
-      setActionError("Select a .crx or .zip extension archive.");
+      setActionError(gt`Select a .crx or .zip extension archive.`);
       return;
     }
     setActionError(null);
     setBusyAction("stage");
-    const encoded = await runBridgeCall(async () =>
-      bytesToBase64(new Uint8Array(await file.arrayBuffer())),
+    const encoded = await runBridgeCall(
+      async () => bytesToBase64(new Uint8Array(await file.arrayBuffer())),
+      m,
     );
     if (!encoded.ok) {
       setActionError(encoded.message);
@@ -427,7 +448,7 @@ export function BrowserExtensionsSetting() {
     const bridge = previewBridge;
     setActionError(null);
     setBusyAction("pick");
-    const picked = await runBridgeCall(() => bridge.pickExtensionSource("unpacked"));
+    const picked = await runBridgeCall(() => bridge.pickExtensionSource("unpacked"), m);
     setBusyAction(null);
     if (!picked.ok) {
       setActionError(picked.message);
@@ -455,20 +476,24 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       outcome =
         bridge === null
-          ? { ok: false, message: "The desktop preview bridge is unavailable." }
-          : await runBridgeCall(() =>
-              bridge.installExtension({
-                environmentId: current.target.environmentId,
-                profileId: current.profileId,
-                stagingToken: current.staged.stagingToken,
-              }),
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.installExtension({
+                  environmentId: current.target.environmentId,
+                  profileId: current.profileId,
+                  stagingToken: current.staged.stagingToken,
+                }),
+              m,
             );
     } else {
-      outcome = await runServerCommand(() =>
-        runInstallServerExtension({
-          environmentId: current.target.environmentId,
-          input: { profileId: current.profileId, stagingToken: current.staged.stagingToken },
-        }),
+      outcome = await runServerCommand(
+        () =>
+          runInstallServerExtension({
+            environmentId: current.target.environmentId,
+            input: { profileId: current.profileId, stagingToken: current.staged.stagingToken },
+          }),
+        m,
       );
     }
     setBusyAction(null);
@@ -480,8 +505,8 @@ export function BrowserExtensionsSetting() {
       type: "success",
       title:
         current.mode === "update"
-          ? `Updated ${current.staged.name} to ${current.staged.version}`
-          : `Installed ${current.staged.name}`,
+          ? gt`Updated ${{ name: current.staged.name }} to ${{ version: current.staged.version }}`
+          : gt`Installed ${{ name: current.staged.name }}`,
     });
     if (current.mode === "install") {
       setStoreInput("");
@@ -500,21 +525,25 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       outcome =
         bridge === null
-          ? { ok: false, message: "The desktop preview bridge is unavailable." }
-          : await runBridgeCall(() =>
-              bridge.setExtensionEnabled({
-                environmentId: activeTarget.environmentId,
-                profileId,
-                extensionId: extension.extensionId,
-                enabled,
-              }),
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.setExtensionEnabled({
+                  environmentId: activeTarget.environmentId,
+                  profileId,
+                  extensionId: extension.extensionId,
+                  enabled,
+                }),
+              m,
             );
     } else {
-      outcome = await runServerCommand(() =>
-        runSetServerExtensionEnabled({
-          environmentId: activeTarget.environmentId,
-          input: { profileId, extensionId: extension.extensionId, enabled },
-        }),
+      outcome = await runServerCommand(
+        () =>
+          runSetServerExtensionEnabled({
+            environmentId: activeTarget.environmentId,
+            input: { profileId, extensionId: extension.extensionId, enabled },
+          }),
+        m,
       );
     }
     setBusyAction(null);
@@ -535,20 +564,24 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       outcome =
         bridge === null
-          ? { ok: false, message: "The desktop preview bridge is unavailable." }
-          : await runBridgeCall(() =>
-              bridge.updateExtension({
-                environmentId: activeTarget.environmentId,
-                profileId,
-                extensionId: extension.extensionId,
-              }),
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.updateExtension({
+                  environmentId: activeTarget.environmentId,
+                  profileId,
+                  extensionId: extension.extensionId,
+                }),
+              m,
             );
     } else {
-      outcome = await runServerCommand(() =>
-        runUpdateServerExtension({
-          environmentId: activeTarget.environmentId,
-          input: { profileId, extensionId: extension.extensionId },
-        }),
+      outcome = await runServerCommand(
+        () =>
+          runUpdateServerExtension({
+            environmentId: activeTarget.environmentId,
+            input: { profileId, extensionId: extension.extensionId },
+          }),
+        m,
       );
     }
     setBusyAction(null);
@@ -560,12 +593,12 @@ export function BrowserExtensionsSetting() {
     if (updateResult.status === "up-to-date") {
       toastManager.add({
         type: "info",
-        title: `${extension.name} is up to date`,
+        title: gt`${{ name: extension.name }} is up to date`,
       });
     } else if (updateResult.status === "updated") {
       toastManager.add({
         type: "success",
-        title: `Updated ${updateResult.extension.name} to ${updateResult.extension.version}`,
+        title: gt`Updated ${{ name: updateResult.extension.name }} to ${{ version: updateResult.extension.version }}`,
       });
       refreshActiveList();
     } else {
@@ -588,20 +621,24 @@ export function BrowserExtensionsSetting() {
       const bridge = previewBridge;
       outcome =
         bridge === null
-          ? { ok: false, message: "The desktop preview bridge is unavailable." }
-          : await runBridgeCall(() =>
-              bridge.uninstallExtension({
-                environmentId: activeTarget.environmentId,
-                profileId,
-                extensionId: extension.extensionId,
-              }),
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.uninstallExtension({
+                  environmentId: activeTarget.environmentId,
+                  profileId,
+                  extensionId: extension.extensionId,
+                }),
+              m,
             );
     } else {
-      outcome = await runServerCommand(() =>
-        runUninstallServerExtension({
-          environmentId: activeTarget.environmentId,
-          input: { profileId, extensionId: extension.extensionId },
-        }),
+      outcome = await runServerCommand(
+        () =>
+          runUninstallServerExtension({
+            environmentId: activeTarget.environmentId,
+            input: { profileId, extensionId: extension.extensionId },
+          }),
+        m,
       );
     }
     setBusyAction(null);
@@ -609,7 +646,7 @@ export function BrowserExtensionsSetting() {
       setActionError(outcome.message);
       return;
     }
-    toastManager.add({ type: "success", title: `Removed ${extension.name}` });
+    toastManager.add({ type: "success", title: gt`Removed ${{ name: extension.name }}` });
     refreshActiveList();
   };
 
@@ -631,13 +668,13 @@ export function BrowserExtensionsSetting() {
   return (
     <SettingsRow
       {...searchableSetting("browser-extensions")}
-      description="Install Manifest V3 extensions per persistent profile. Incognito profiles never load extensions."
+      description={gt`Install Manifest V3 extensions per persistent profile. Incognito profiles never load extensions.`}
       status={
         policyDenial ??
         (activeTarget?.kind === "server" && !canWriteServer
-          ? "This connection does not have permission to manage browser extensions."
+          ? gt`This connection does not have permission to manage browser extensions.`
           : activeTarget === null
-            ? "Connect to a desktop app or a server with browser extension support."
+            ? gt`Connect to a desktop app or a server with browser extension support.`
             : undefined)
       }
       control={
@@ -653,7 +690,7 @@ export function BrowserExtensionsSetting() {
                 }
               }}
             >
-              <SelectTrigger size="sm" aria-label="Browser extension runtime">
+              <SelectTrigger size="sm" aria-label={gt`Browser extension runtime`}>
                 <SelectValue>
                   {(value: string | null) =>
                     targets.find((candidate) => candidate.key === value)?.label ??
@@ -680,12 +717,12 @@ export function BrowserExtensionsSetting() {
               }
             }}
           >
-            <SelectTrigger size="sm" aria-label="Extension profile">
+            <SelectTrigger size="sm" aria-label={gt`Extension profile`}>
               <SelectValue>
                 {(value: string | null) =>
                   (value !== null
                     ? findBrowserProfile(availableProfiles, value)?.name
-                    : undefined) ?? "Default"
+                    : undefined) ?? gt`Default`
                 }
               </SelectValue>
             </SelectTrigger>
@@ -706,8 +743,8 @@ export function BrowserExtensionsSetting() {
             <Input
               nativeInput
               size="sm"
-              aria-label="Chrome Web Store URL or ID"
-              placeholder="Chrome Web Store URL or extension ID"
+              aria-label={gt`Chrome Web Store URL or ID`}
+              placeholder={gt`Chrome Web Store URL or extension ID`}
               disabled={mutationsBlocked}
               value={storeInput}
               onChange={(event) => setStoreInput(event.target.value)}
@@ -725,7 +762,7 @@ export function BrowserExtensionsSetting() {
             disabled={mutationsBlocked || storeInput.trim() === ""}
             onClick={handleWebStoreSubmit}
           >
-            {busyAction === "stage" ? "Checking…" : "Review & install"}
+            {busyAction === "stage" ? gt`Checking…` : gt`Review & install`}
           </Button>
           <Button
             size="sm"
@@ -734,7 +771,7 @@ export function BrowserExtensionsSetting() {
             onClick={() => void handlePickArchive()}
           >
             <PackagePlusIcon />
-            Add CRX / ZIP
+            <T>Add CRX / ZIP</T>
           </Button>
           {activeTarget?.kind === "desktop" ? (
             <Button
@@ -744,7 +781,7 @@ export function BrowserExtensionsSetting() {
               onClick={() => void handlePickUnpackedDesktop()}
             >
               <FolderOpenIcon />
-              Load unpacked
+              <T>Load unpacked</T>
             </Button>
           ) : null}
           <input
@@ -752,7 +789,7 @@ export function BrowserExtensionsSetting() {
             type="file"
             accept=".crx,.zip"
             className="hidden"
-            aria-label="Upload extension archive"
+            aria-label={gt`Upload extension archive`}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
@@ -767,8 +804,8 @@ export function BrowserExtensionsSetting() {
               <Input
                 nativeInput
                 size="sm"
-                aria-label="Server unpacked extension path"
-                placeholder="Unpacked extension directory on server"
+                aria-label={gt`Server unpacked extension path`}
+                placeholder={gt`Unpacked extension directory on server`}
                 disabled={mutationsBlocked}
                 value={unpackedPathInput}
                 onChange={(event) => setUnpackedPathInput(event.target.value)}
@@ -787,7 +824,7 @@ export function BrowserExtensionsSetting() {
               onClick={handleStageServerUnpacked}
             >
               <FolderOpenIcon />
-              Load unpacked
+              <T>Load unpacked</T>
             </Button>
           </div>
         ) : null}
@@ -806,10 +843,14 @@ export function BrowserExtensionsSetting() {
 
         <div className="overflow-hidden rounded-lg border border-border/60">
           {listLoading && extensions.length === 0 ? (
-            <div className="px-3 py-2.5 text-xs text-muted-foreground">Loading extensions…</div>
+            <div className="px-3 py-2.5 text-xs text-muted-foreground">
+              <T>Loading extensions…</T>
+            </div>
           ) : extensions.length === 0 ? (
             <div className="px-3 py-2.5 text-xs text-muted-foreground">
-              No extensions installed in {profileName}.
+              <T>
+                No extensions installed in <Var>{profileName}</Var>.
+              </T>
             </div>
           ) : (
             extensions.map((extension, index) => {
@@ -832,19 +873,25 @@ export function BrowserExtensionsSetting() {
                         v{extension.version}
                       </Badge>
                       <Badge size="sm" variant="secondary">
-                        {SOURCE_LABELS[extension.sourceKind]}
+                        {m(SOURCE_LABELS[extension.sourceKind])}
                       </Badge>
                       {extension.loadError ? (
                         <Badge size="sm" variant="error">
-                          Load error
+                          <T>Load error</T>
                         </Badge>
                       ) : null}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {extension.description ? `${extension.description} · ` : ""}
                       {permissionCount === 0
-                        ? "No extra permissions"
-                        : `${permissionCount} ${permissionCount === 1 ? "permission" : "permissions"}`}
+                        ? gt`No extra permissions`
+                        : gt`${plural(
+                            { count: permissionCount },
+                            {
+                              one: part`${{ count: permissionCount }} permission`,
+                              other: part`${{ count: permissionCount }} permissions`,
+                            },
+                          )}`}
                     </p>
                     {extension.loadError ? (
                       <p className="text-xs text-destructive">{extension.loadError}</p>
@@ -856,17 +903,19 @@ export function BrowserExtensionsSetting() {
                         size="sm"
                         variant="outline"
                         disabled={mutationsBlocked}
-                        aria-label={`Check updates for ${extension.name}`}
+                        aria-label={gt`Check updates for ${{ name: extension.name }}`}
                         onClick={() => void handleCheckUpdate(extension)}
                       >
                         <RefreshCwIcon />
-                        {busyAction === `update:${extension.extensionId}` ? "Checking…" : "Update"}
+                        {busyAction === `update:${extension.extensionId}`
+                          ? gt`Checking…`
+                          : gt`Update`}
                       </Button>
                     ) : null}
                     <Switch
                       checked={extension.enabled}
                       disabled={mutationsBlocked}
-                      aria-label={`Enable ${extension.name}`}
+                      aria-label={gt`Enable ${{ name: extension.name }}`}
                       onCheckedChange={(checked) =>
                         void handleToggleEnabled(extension, Boolean(checked))
                       }
@@ -875,7 +924,7 @@ export function BrowserExtensionsSetting() {
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={mutationsBlocked}
-                      aria-label={`Remove ${extension.name}`}
+                      aria-label={gt`Remove ${{ name: extension.name }}`}
                       onClick={() => void handleUninstall(extension)}
                     >
                       <Trash2Icon />
@@ -901,22 +950,28 @@ export function BrowserExtensionsSetting() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingConfirmation?.mode === "update"
-                ? `Approve permissions for ${pendingConfirmation.staged.name}?`
-                : `Install ${pendingConfirmation?.staged.name ?? "extension"}?`}
+                ? gt`Approve permissions for ${{ name: pendingConfirmation.staged.name }}?`
+                : pendingConfirmation !== null
+                  ? gt`Install ${{ name: pendingConfirmation.staged.name }}?`
+                  : gt`Install extension?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingConfirmation?.mode === "update"
-                ? `Version ${pendingConfirmation.staged.version} requests additional permissions.`
-                : `Version ${pendingConfirmation?.staged.version ?? ""} (${pendingConfirmation ? SOURCE_LABELS[pendingConfirmation.staged.sourceKind] : ""}) will load in ${pendingConfirmation?.profileName ?? "Default"}.`}
+                ? gt`Version ${{ version: pendingConfirmation.staged.version }} requests additional permissions.`
+                : gt`Version ${{ version: pendingConfirmation?.staged.version ?? "" }} (${{ source: pendingConfirmation ? m(SOURCE_LABELS[pendingConfirmation.staged.sourceKind]) : "" }}) will load in ${{ profile: pendingConfirmation?.profileName ?? gt`Default` }}.`}
             </AlertDialogDescription>
             {pendingConfirmation !== null ? (
               <div className="mt-2 space-y-2 text-left text-xs">
                 <p className="font-mono text-muted-foreground">
-                  ID: {pendingConfirmation.staged.extensionId}
+                  <T>
+                    ID: <Var>{pendingConfirmation.staged.extensionId}</Var>
+                  </T>
                 </p>
                 {pendingConfirmation.mode === "update" && expandedList.length > 0 ? (
                   <div className="space-y-1 rounded-md border border-border/60 p-2.5">
-                    <p className="font-medium text-foreground">New permissions requested</p>
+                    <p className="font-medium text-foreground">
+                      <T>New permissions requested</T>
+                    </p>
                     <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
                       {expandedList.map((permission) => (
                         <li key={permission} className="font-mono">
@@ -927,9 +982,13 @@ export function BrowserExtensionsSetting() {
                   </div>
                 ) : null}
                 <div className="space-y-1 rounded-md border border-border/60 p-2.5">
-                  <p className="font-medium text-foreground">Requested permissions</p>
+                  <p className="font-medium text-foreground">
+                    <T>Requested permissions</T>
+                  </p>
                   {requestedList.length === 0 ? (
-                    <p className="text-muted-foreground">None declared in manifest.json.</p>
+                    <p className="text-muted-foreground">
+                      <T>None declared in manifest.json.</T>
+                    </p>
                   ) : (
                     <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
                       {requestedList.map((permission) => (
@@ -953,16 +1012,16 @@ export function BrowserExtensionsSetting() {
               disabled={busyAction === "confirm"}
               render={<Button variant="outline" disabled={busyAction === "confirm"} />}
             >
-              Cancel
+              <T>Cancel</T>
             </AlertDialogClose>
             <Button disabled={busyAction === "confirm"} onClick={() => void handleConfirmPending()}>
               {busyAction === "confirm"
                 ? pendingConfirmation?.mode === "update"
-                  ? "Updating…"
-                  : "Installing…"
+                  ? gt`Updating…`
+                  : gt`Installing…`
                 : pendingConfirmation?.mode === "update"
-                  ? "Approve & update"
-                  : "Install extension"}
+                  ? gt`Approve & update`
+                  : gt`Install extension`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

@@ -11,12 +11,11 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeUtil from "node:util";
 
-// Desktop only depends on gt-i18n, so the gt CLI hides `generate` there; its script adds it back.
 // The gt CLI runs through Node because the `.bin/gt` shim is a shell script Windows cannot spawn.
 const generators = {
   "apps/web": ["node_modules/gt/bin/main.js", "generate"],
   "apps/mobile": ["node_modules/gt/bin/main.js", "generate"],
-  "apps/desktop": ["scripts/i18n-generate.mjs"],
+  "apps/desktop": ["node_modules/gt/bin/main.js", "generate"],
 };
 
 const Catalog = Schema.Record(Schema.String, Schema.Unknown);

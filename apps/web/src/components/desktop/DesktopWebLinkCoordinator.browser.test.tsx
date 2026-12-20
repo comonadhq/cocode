@@ -11,7 +11,6 @@ const state = vi.hoisted(() => ({
   routeParams: {} as Record<string, string>,
   preview: vi.fn(),
   openLink: vi.fn(async () => undefined),
-  push: vi.fn(),
   navigate: vi.fn(async (): Promise<void> => undefined),
   openScratchProject: vi.fn(async () => null),
   confirm: vi.fn(async (_message: string) => true),
@@ -25,8 +24,8 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => state.navigate) as never,
   useRouter: (() => ({
-    history: { push: state.push },
     navigate: state.navigate,
+    subscribe: () => () => undefined,
     state: { matches: [{ params: state.routeParams }] },
   })) as never,
 }));
@@ -276,13 +275,4 @@ it("does not spend the pairing token when the user declines", async () => {
   await vi.waitFor(() => expect(state.connectPairing).toHaveBeenCalled());
   expect(state.confirm).toHaveBeenCalledTimes(2);
   expect(state.connectPairing).toHaveBeenCalledExactlyOnceWith({ pairingUrl: otherPairingUrl });
-});
-
-it("[control:sync-fix-53458-desktop] passes the original prompt query to history", async () => {
-  setup();
-  await using _coordinator = await mount("cocode://new?prompt=%22review%22");
-  await vi.waitFor(() =>
-    expect(state.push.mock.calls.length + state.navigate.mock.calls.length).toBe(1),
-  );
-  expect(state.push).toHaveBeenCalledExactlyOnceWith("/new?prompt=%22review%22");
 });

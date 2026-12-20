@@ -1,12 +1,10 @@
-import { isDeletedWithThreads, type ThreadId } from "@cocode/contracts";
 import { isSameOrInsideProjectPath } from "@cocode/shared/path";
 
 import type { Project, ThreadShell } from "./types";
 
 export function getOrphanedWorktreePathForThread(
-  threads: ReadonlyArray<Pick<ThreadShell, "id" | "worktreePath" | "lineage">>,
+  threads: ReadonlyArray<Pick<ThreadShell, "id" | "worktreePath">>,
   threadId: ThreadShell["id"],
-  alsoDeletedThreadIds: ReadonlySet<ThreadId> = new Set(),
   projects: ReadonlyArray<Pick<Project, "workspaceRoot">> = [],
 ): string | null {
   const targetThread = threads.find((thread) => thread.id === threadId);
@@ -19,11 +17,12 @@ export function getOrphanedWorktreePathForThread(
     return null;
   }
 
-  const deletedThreadIds = new Set([threadId, ...alsoDeletedThreadIds]);
+  // Confirming deletion force-removes the folder, including any project or
+  // other thread's checkout inside it.
   const isShared =
     threads.some(
       (thread) =>
-        !isDeletedWithThreads(thread, deletedThreadIds) &&
+        thread.id !== threadId &&
         thread.worktreePath !== null &&
         isSameOrInsideProjectPath(targetWorktreePath, thread.worktreePath),
     ) ||

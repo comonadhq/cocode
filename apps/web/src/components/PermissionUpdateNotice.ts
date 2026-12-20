@@ -1,9 +1,11 @@
 import { sessionHasLegacyPermissions, type EnvironmentId } from "@cocode/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { msg } from "gt-react";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentSession } from "../state/session";
@@ -24,6 +26,7 @@ const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
   }),
 ).pipe(Atom.withLabel("web-legacy-permission-environments"));
 
+/** Environments not yet known to have scoped permissions; any other shown notice is withdrawn. */
 const unscopedEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.environmentIdsAtom).filter((environmentId) => {
     const session = get(environmentSession.sessionStateAtom(environmentId));
@@ -40,6 +43,7 @@ const dismissalKey = (environmentId: EnvironmentId) =>
 function showPermissionNotice(
   router: AnyRouter,
   { environmentId, label }: LegacyPermissionEnvironment,
+  m: MessageResolver,
 ) {
   const key = dismissalKey(environmentId);
   let withdrawn = false;
@@ -54,13 +58,16 @@ function showPermissionNotice(
     toastManager.close(id);
   };
   const id = toastManager.add({
-    title: `Permissions have changed for ${label}`,
-    description:
-      "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
+    title: m(msg`Permissions have changed for ${{ label }}`),
+    description: m(
+      msg(
+        "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
+      ),
+    ),
     timeout: 0,
     onClose: persistDismissal,
     actionProps: {
-      children: "Open Sharing & access",
+      children: m(msg("Open Sharing & access")),
       onClick: () => {
         dismiss();
         void router.navigate({ to: "/settings/access" });
@@ -68,7 +75,7 @@ function showPermissionNotice(
     },
     data: {
       actionLayout: "stacked-end",
-      secondaryActionProps: { children: "Dismiss", onClick: dismiss },
+      secondaryActionProps: { children: m(msg("Dismiss")), onClick: dismiss },
       secondaryActionVariant: "ghost",
     },
   });
@@ -78,7 +85,11 @@ function showPermissionNotice(
   };
 }
 
-export function startPermissionUpdateNotices(router: AnyRouter): () => void {
+/**
+ * Asks once per environment, until dismissed, to re-pair a connection that predates scoped
+ * permissions. Removing it, or pairing it again with scoped permissions, withdraws its notice.
+ */
+export function startPermissionUpdateNotices(router: AnyRouter, m: MessageResolver): () => void {
   const shown = new Map<EnvironmentId, () => void>();
   const stopShowing = appAtomRegistry.subscribe(
     legacyPermissionEnvironmentsAtom,
@@ -89,7 +100,7 @@ export function startPermissionUpdateNotices(router: AnyRouter): () => void {
           if (getLocalStorageItem(dismissalKey(environment.environmentId), Schema.Boolean))
             continue;
         } catch {}
-        shown.set(environment.environmentId, showPermissionNotice(router, environment));
+        shown.set(environment.environmentId, showPermissionNotice(router, environment, m));
       }
     },
     { immediate: true },
@@ -104,7 +115,6 @@ export function startPermissionUpdateNotices(router: AnyRouter): () => void {
         withdraw();
       }
     },
-    { immediate: true },
   );
   return () => {
     stopShowing();

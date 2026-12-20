@@ -9,6 +9,7 @@ import {
   preferredMicrophoneId,
   rememberMicrophones,
 } from "./microphoneOrder";
+import { getMessages, msg } from "gt-react";
 
 export type BrowserMicrophone = Pick<MediaDeviceInfo, "deviceId" | "label">;
 
@@ -21,12 +22,14 @@ export async function listAudioInputs(): Promise<BrowserMicrophone[]> {
 }
 
 export async function listBrowserMicrophones(): Promise<BrowserMicrophone[]> {
+  const m = await getMessages();
   return (await listAudioInputs()).map(({ deviceId, label }, index) => ({
     deviceId,
-    label: label || `Microphone ${index + 1}`,
+    label: label || m(msg`Microphone ${{ number: index + 1 }}`),
   }));
 }
 
+/** Applies a change to the saved order. Skipped before hydration so defaults never replace a saved order. */
 export function updateMicrophoneOrder(
   change: (order: ReadonlyArray<MicrophoneEntry>) => ReadonlyArray<MicrophoneEntry>,
 ): ReadonlyArray<MicrophoneEntry> {
@@ -37,6 +40,7 @@ export function updateMicrophoneOrder(
   return next;
 }
 
+/** Remembers newly seen microphones and returns the device id to record from, empty for System default. */
 export async function chooseRecordingMicrophone(): Promise<string> {
   // Rejects where the browser has no media devices, such as plain HTTP.
   const devices = await listAudioInputs().catch(() => []);

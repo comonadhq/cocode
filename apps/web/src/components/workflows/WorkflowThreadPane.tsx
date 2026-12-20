@@ -71,7 +71,7 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
   if (poppedOut) return <PoppedOutThreadState threadRef={threadRef} />;
   return shell === null ? (
     <p className="p-3 text-xs text-muted-foreground" role="status">
-      {snapshotLoaded ? gt("This thread is no longer there.") : gt("Loading the thread…")}
+      {snapshotLoaded ? gt`This thread is no longer there.` : gt`Loading the thread…`}
     </p>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.

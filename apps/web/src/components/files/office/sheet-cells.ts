@@ -9,6 +9,11 @@ import {
   type Selection,
 } from "@betteroffice/xlsx/headless";
 
+/** Signed numeric display text can bypass TSV formula escaping for a known numeric cell. */
+export function isSignedNumberDisplay(text: string): boolean {
+  return /^[-+][\d\s.,%\p{Sc}]+(?:e[-+]\d+)?$/iu.test(text);
+}
+
 /** The sheet's last cell, zero-based: row 1,048,576 in column XFD. */
 export const lastCell = { row: 1048575, col: 16383 };
 
@@ -114,8 +119,8 @@ export function coverMerges(range: CellRange, merges: readonly CellRange[]): Cel
 /**
  * Moves a selection around merged cells like Excel: a range steps past merged cells (see `stepRange`); a collapsed
  * move into one selects its first cell unless that cell is hidden, and a step that stays inside the merged cell it
- * started from steps past it. `extend` is false for Ctrl/Cmd moves, which jump: they keep the engine's range and
- * leave a range on the first cell of the merged cell they land in.
+ * started from steps past it. `extend` is false for Ctrl/Cmd jumps (Arrow, Home, and select-all): they keep the
+ * engine's range and land on the first cell of the merged cell they reach.
  */
 export function settleMerges(
   previous: Selection,
@@ -130,11 +135,7 @@ export function settleMerges(
 
   if (!merge) return next;
 
-  if (
-    sameCell(previous.anchor, next.focus) ||
-    (!extend && !collapsed(previous)) ||
-    !contains(merge, previous.focus)
-  )
+  if (sameCell(previous.anchor, next.focus) || !extend || !contains(merge, previous.focus))
     return selectionAt(mergeFocus(next.focus, merge, hidden));
 
   const cell = {
@@ -153,6 +154,7 @@ export function settleMerges(
   return selectionAt(mergeFocus(cell, landed, hidden));
 }
 
+/** Extends a selection to a cell, as a drag or Shift+click does; a cell in the anchor's merged cell selects just it. */
 export function extendSelection(from: Selection, cell: CellAddr, merges: readonly CellRange[]) {
   return sameMerge(from.anchor, cell, merges) ? selectionAt(from.anchor) : extendTo(from, cell);
 }
@@ -231,10 +233,11 @@ export function skipHidden(
   selection: Selection,
   hidden: HiddenSpans,
   merges: readonly CellRange[],
+  bounds: CellAddr = lastCell,
 ): Selection {
   const focus = {
-    row: clear(from.row, selection.focus.row, hidden.rows, lastCell.row),
-    col: clear(from.col, selection.focus.col, hidden.columns, lastCell.col),
+    row: clear(from.row, selection.focus.row, hidden.rows, bounds.row),
+    col: clear(from.col, selection.focus.col, hidden.columns, bounds.col),
   };
 
   if (focus.row === selection.focus.row && focus.col === selection.focus.col) return selection;

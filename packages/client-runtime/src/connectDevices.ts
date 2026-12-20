@@ -1,4 +1,6 @@
 import type { AuthClientMetadata, AuthConnectDevice, AuthPairingLink } from "@cocode/contracts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ConnectDeviceActionState =
   | { readonly kind: "available" }
@@ -29,24 +31,30 @@ export type ConnectDeviceRow =
 
 export type ConnectDeviceRevokeChoice = "revoke" | "revoke-and-require-approval";
 
-export function connectDeviceName({
-  client,
-}: {
-  readonly client?: AuthClientMetadata | undefined;
-}): string {
-  return client?.label ?? client?.os ?? client?.browser ?? "this device";
+export function connectDeviceName(
+  {
+    client,
+  }: {
+    readonly client?: AuthClientMetadata | undefined;
+  },
+  resolve: M = mSource,
+): string {
+  return client?.label ?? client?.os ?? client?.browser ?? resolve(msg("this device"));
 }
 
 /** A device can describe itself as anything, so approvers trust the code, not this text. */
-export function describeConnectDeviceClient({
-  client,
-}: {
-  readonly client?: AuthClientMetadata | undefined;
-}): string {
+export function describeConnectDeviceClient(
+  {
+    client,
+  }: {
+    readonly client?: AuthClientMetadata | undefined;
+  },
+  resolve: M = mSource,
+): string {
   const parts = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
     (value): value is string => value !== undefined,
   );
-  return parts.length > 0 ? [...new Set(parts)].join(" · ") : "Unknown device";
+  return parts.length > 0 ? [...new Set(parts)].join(" · ") : resolve(msg("Unknown device"));
 }
 
 export function connectDeviceRows(input: {

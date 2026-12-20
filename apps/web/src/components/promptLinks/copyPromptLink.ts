@@ -1,4 +1,4 @@
-import { trimMessageText } from "@cocode/shared/model";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { promptLinkSourceControl } from "@cocode/client-runtime/prompt-links";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
@@ -11,10 +11,12 @@ import {
   repositoryGroupingKeyOf,
   type ServerProvider,
 } from "@cocode/contracts";
+import { trimMessageText } from "@cocode/shared/model";
 import {
   buildNewThreadLink,
   PROMPT_LINK_MAX_PROMPT_LENGTH,
   type PromptLinkRepository,
+  sanitizeLinkedPrompt,
 } from "@cocode/shared/promptLinks";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
@@ -23,6 +25,7 @@ import { configuredHostedAppUrl } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { getMessages, msg } from "gt-react";
 
 /** A shareable link to a prompt on the hosted app, or null when the prompt cannot fit in one. */
 export function promptLinkFor(
@@ -34,7 +37,8 @@ export function promptLinkFor(
   },
 ): string | null {
   const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : trimMessageText(prompt);
-  if (trimmed.length === 0 || trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
+  if (trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
+  if (sanitizeLinkedPrompt(trimmed).text.length === 0) return null;
   return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
 }
 
@@ -76,14 +80,15 @@ export function composerPromptLink(input: {
 }
 
 export async function copyPromptLink(link: string): Promise<void> {
+  const m = await getMessages();
   try {
     await writeTextToClipboard(link);
   } catch (error) {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not copy the prompt link",
-        description: error instanceof Error ? error.message : "An error occurred.",
+        title: m(msg("Could not copy the prompt link")),
+        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
       }),
     );
   }

@@ -1,18 +1,22 @@
 import { use } from "react";
+import { useMessages } from "gt-react";
 import { FileDiff } from "@pierre/diffs/react";
-import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
+import {
+  isUserAuthoredReviewComment,
+  resolveReviewCommentSectionTitle,
+} from "@cocode/shared/reviewCommentFormat";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
   DIFF_SURFACE_THEME_UNSAFE_CSS,
   getRenderablePatch,
-  resolveDiffThemeName,
+  useDiffThemeName,
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
-import { reviewCommentSectionTitle } from "@cocode/shared/reviewCommentFormat";
+import { reviewCommentRangeText, reviewCommentSectionText } from "~/lib/composerContextRecords";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import {
   buildReviewCommentRenderablePatch,
@@ -28,11 +32,13 @@ export default function UserMessageReviewCommentCard({
 }: {
   comment: ReviewCommentContext;
 }) {
+  const m = useMessages();
   const renderedAppearance = useRenderedAppearance();
+  const diffThemeName = useDiffThemeName(renderedAppearance);
   const ctx = use(TimelineRowCtx);
-  const fenceLanguage = comment.fenceLanguage ?? "diff";
   const patch = buildReviewCommentRenderablePatch(comment);
-  const renderablePatch = getRenderablePatch(patch, `review-comment:${comment.id}`);
+  const renderablePatch = getRenderablePatch(patch, `review-comment:${comment.id}`, undefined, m);
+  const sectionTitle = resolveReviewCommentSectionTitle(comment);
 
   return (
     <div className="space-y-2 rounded-lg border border-border/70 bg-background/70 p-3">
@@ -41,25 +47,26 @@ export default function UserMessageReviewCommentCard({
           {formatWorkspaceRelativePath(comment.filePath, ctx.workspaceRoot)}
         </div>
         <div className="text-2xs text-muted-foreground">
-          {reviewCommentSectionTitle(comment)} · {comment.rangeLabel}
+          {reviewCommentSectionText(sectionTitle, m)} ·{" "}
+          {reviewCommentRangeText(comment.rangeLabel, m)}
         </div>
       </div>
       {comment.text.length > 0 && (
         <div className="wrap-break-word text-sm">
           <ChatMarkdown
             text={comment.text}
-            extensions={isUserAuthoredReviewComment(comment) ? USER_MESSAGE_MARKDOWN : undefined}
             cwd={ctx.markdownCwd}
             threadRef={ctx.threadRef ?? undefined}
             skills={ctx.skills}
             parseRawHtml={false}
             lineBreaks
+            extensions={isUserAuthoredReviewComment(comment) ? USER_MESSAGE_MARKDOWN : undefined}
           />
         </div>
       )}
       {patch.length === 0 && comment.diff.trim().length > 0 && (
         <ChatMarkdown
-          text={formatReviewCommentFence(fenceLanguage, comment.diff)}
+          text={formatReviewCommentFence(comment.fenceLanguage ?? "diff", comment.diff)}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           skills={ctx.skills}
@@ -75,10 +82,10 @@ export default function UserMessageReviewCommentCard({
               options={{
                 collapsed: false,
                 diffStyle: "unified",
-                theme: resolveDiffThemeName(renderedAppearance),
+                theme: diffThemeName,
                 themeType: renderedAppearance,
-                unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
                 preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
               }}
             />
           ))}

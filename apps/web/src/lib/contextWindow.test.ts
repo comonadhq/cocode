@@ -22,7 +22,7 @@ const compactionEntry = (providerThreadId: string | null) =>
       threadId: "thread-1" as never,
       runId: null,
       nodeId: null,
-      providerThreadId: providerThreadId === null ? null : ProviderThreadId.make(providerThreadId),
+      providerThreadId: providerThreadId as never,
       providerTurnId: null,
       nativeItemRef: null,
       parentItemId: null,
@@ -103,10 +103,7 @@ describe("live provider-turn usage (#8144)", () => {
     expect(snapshot?.remainingTokens).toBe(158_000);
     expect(snapshot?.usedPercentage).toBe(21);
     expect(snapshot?.autoCompactThreshold).toBe(150_000);
-    expect(formatContextWindowCompactionMessage(snapshot?.autoCompactThreshold, "de-DE")).toBe(
-      "Compacts automatically at about 150.000 tokens.",
-    );
-    expect(formatContextWindowCompactionMessage(snapshot?.autoCompactThreshold, "en-US")).toBe(
+    expect(formatContextWindowCompactionMessage(snapshot?.autoCompactThreshold)).toBe(
       "Compacts automatically at about 150,000 tokens.",
     );
   });
@@ -192,9 +189,15 @@ describe("formatContextWindowTokens", () => {
     ).toEqual(["1.1k", "1.2k", "1.2k", "10k", "999k", "1m", "10m"]);
   });
 
-  it("uses the formatting locale's decimal separator for fractional values", () => {
+  it("uses the formatting locale's decimal separator and digits", () => {
     expect(
       [1_500, 12_000, 1_500_000].map((value) => formatContextWindowTokens(value, "de")),
     ).toEqual(["1,5k", "12k", "1,5m"]);
+    const fa = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1, useGrouping: false });
+    expect([null, 500, 200_000].map((value) => formatContextWindowTokens(value, "fa-IR"))).toEqual([
+      fa.format(0),
+      fa.format(500),
+      `${fa.format(200)}k`,
+    ]);
   });
 });

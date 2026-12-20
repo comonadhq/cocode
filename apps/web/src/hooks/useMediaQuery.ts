@@ -62,6 +62,7 @@ export type MediaQueryInput = {
   pointer?: "coarse" | "fine";
 };
 
+/** Matches against the window that shows the caller, so a thread pop-out follows its own size. */
 export function useMediaQuery(query: BreakpointQuery | MediaQueryInput | (string & {})): boolean {
   const mediaQuery = parseQuery(query);
   const view = use(OwnerWindowContext) ?? (typeof window === "undefined" ? null : window);

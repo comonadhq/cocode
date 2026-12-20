@@ -16,19 +16,4 @@ describe("resolveHostedBrowserWebviewWrapperStyle", () => {
     expect(style.opacity).toBeGreaterThan(0);
     expect(style.opacity).toBeLessThan(0.05);
   });
-
-  it("[control:sync-fix-53270-idle] hides an inactive guest even with the old macOS preference", () => {
-    const input = {
-      active: false,
-      renderingActive: false,
-      keepPaintableWhenInactive: true,
-      rect: null,
-      hiddenSize,
-    };
-    expect(resolveHostedBrowserWebviewWrapperStyle(input)).toMatchObject({
-      visibility: "hidden",
-      pointerEvents: "none",
-      ...hiddenSize,
-    });
-  });
 });

@@ -4,13 +4,15 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { Dialog, DialogPopup } from "../ui/dialog";
-import { ComposerStashMenu } from "./ComposerStashMenu";
+import { ComposerStashMenu, stashEntrySnippet } from "./ComposerStashMenu";
 
 function Composer({
   dialog = false,
+  disabled = false,
   initialOpen = true,
 }: {
   dialog?: boolean;
+  disabled?: boolean;
   initialOpen?: boolean;
 }) {
   const composerFormRef = useRef<HTMLFormElement>(null);
@@ -28,10 +30,21 @@ function Composer({
   const [dialogOpen, setDialogOpen] = useState(dialog);
   const [answer, setAnswer] = useState<string | null>(null);
   return (
-    <>
+    <div
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      <div tabIndex={-1} role="region" aria-label="Message timeline">
+        <button type="button">Fork from this response</button>
+      </div>
       <form ref={composerFormRef}>
         <textarea
           aria-label="Message"
+          disabled={disabled}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
@@ -45,6 +58,7 @@ function Composer({
         type="button"
         data-prompt-stash-badge="true"
         aria-label={`Stashed prompts: ${entries.length}. Open stash.`}
+        onPointerDown={(event) => event.preventDefault()}
         onClick={() => setOpen((current) => !current)}
       >
         Open stash
@@ -71,7 +85,7 @@ function Composer({
           <input aria-label="Search commands" />
         </DialogPopup>
       </Dialog>
-    </>
+    </div>
   );
 }
 
@@ -119,4 +133,17 @@ it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Bac
 
   await press("{Meta>}{Backspace}{/Meta}");
   await expect.element(stash()).not.toBeInTheDocument();
+});
+
+it("keeps a stashed Arabic prompt right-to-left when it holds a tilde-fenced code block", () => {
+  const snippet = stashEntrySnippet({
+    id: "arabic",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    prompt:
+      "تحقق:\n~~~\nconst total = items.map(x => x.price).filter(Boolean);\nconsole.log(total)\n~~~\nهل يعمل؟",
+    attachments: [],
+    droppedImageNames: [],
+  });
+  expect(snippet.text).toMatch(/^تحقق: ~~~ const total/);
+  expect(snippet.direction).toBe("rtl");
 });

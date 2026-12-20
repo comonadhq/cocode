@@ -117,6 +117,7 @@ export function coalesceReentrantCalls(run: () => void): () => void {
 }
 
 const EXPANDED_DIRECTORIES_STORAGE_KEY = "cocode.fileTreeExpandedDirectories";
+// Roots are kept most recent first and capped so worktrees that come and go do not grow storage.
 const MAX_STORED_ROOTS = 20;
 // Every restored folder is listed when the panel mounts, so a root keeps the folders nearest it.
 const MAX_STORED_PATHS_PER_ROOT = 100;
@@ -135,10 +136,11 @@ function readStoredExpandedDirectories() {
 
 function nearestToRoot(paths: readonly string[]): readonly string[] {
   if (paths.length <= MAX_STORED_PATHS_PER_ROOT) return paths;
-  const depth = (path: string) => path.split("/").length;
   return paths
-    .toSorted((left, right) => depth(left) - depth(right))
-    .slice(0, MAX_STORED_PATHS_PER_ROOT);
+    .map((path) => ({ path, depth: path.split("/").length }))
+    .sort((left, right) => left.depth - right.depth)
+    .slice(0, MAX_STORED_PATHS_PER_ROOT)
+    .map(({ path }) => path);
 }
 
 export function readExpandedDirectories(root: string): readonly string[] {

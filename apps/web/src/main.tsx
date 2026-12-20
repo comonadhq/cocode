@@ -1,15 +1,17 @@
+import "./i18n/initializeI18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
 import "@fontsource-variable/inter";
 import "./index.css";
 
-import { trackKeyboardLayout } from "./keyboardLayout";
+import { trackKeyboardLayout } from "@cocode/shared/keyboardLayout";
 import { hasCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
+import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 import { takeWebAuthReturn } from "./auth/googleSignIn";
 import { requiresSignInGate } from "./auth/signInGate";
@@ -31,9 +33,20 @@ const managedAuthShellModule = hasCloudPublicConfig()
     : import("./components/clerk/BrowserManagedAuthShell")
   : null;
 
+const initialRouteLoad = router.load();
+if (isElectron) {
+  // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
+  const chatRoute = router.routesById["/_chat"];
+  const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
+  if (matchedRoutes.includes(chatRoute)) {
+    void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
+  }
+}
+
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  router.load(),
+  // Chained so settings have usually hydrated; English resolves without a chunk load.
+  initialRouteLoad.then(whenLocaleReady),
 ])
   .then(([ManagedAuthShell]) => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.

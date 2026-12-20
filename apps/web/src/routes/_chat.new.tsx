@@ -1,20 +1,25 @@
 import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import { createFileRoute } from "@tanstack/react-router";
-import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { useRawLocationSearch } from "../components/promptLinks/useRawLocationSearch";
+import { T, useMessages } from "gt-react";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";
+import { useRawLocationSearch } from "../components/promptLinks/useRawLocationSearch";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
+import { useFormattingLocale } from "../i18n/I18nProvider";
 
 function NewThreadLinkRoute() {
   const search = useRawLocationSearch();
-  const parsed = parseNewThreadLink(search, useFormattingLocale());
+  const resolve = useMessages();
+  const locale = useFormattingLocale();
+  const parsed = parseNewThreadLink(search, resolve, { locale });
   if (!parsed.ok) {
     return (
       <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
         <Empty className="flex-1">
           <EmptyHeader className="max-w-md">
-            <EmptyTitle>Could not open the link</EmptyTitle>
+            <EmptyTitle>
+              <T>Could not open the link</T>
+            </EmptyTitle>
             <EmptyDescription>{parsed.error}</EmptyDescription>
           </EmptyHeader>
         </Empty>

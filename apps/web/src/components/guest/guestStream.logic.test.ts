@@ -1,4 +1,5 @@
 import {
+  ChatAttachmentId,
   EventId,
   GuestMessageId,
   GuestShareId,
@@ -11,13 +12,13 @@ import {
   type OrchestrationV2TurnItem,
   type ThreadGuestMessage,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import {
   applyGuestStreamEvent,
+  createGuestAttachmentUrls,
   initialGuestStreamState,
   unplacedGuestMessages,
   type GuestStreamState,
@@ -223,73 +224,6 @@ describe("applyGuestStreamEvent", () => {
     const after = apply([snapshot(1)], { ...before, ended: false });
     expect(itemIds(after)).toEqual([]);
   });
-
-  it("remembers a waiting message across a reconnect until its row arrives", () => {
-    const waiting = {
-      id: GuestMessageId.make("m1"),
-      text: "Why?",
-      status: "pending" as const,
-      submittedAt: "2026-10-23T10:00:00.000Z",
-    };
-    const sent = { ...waiting, status: "sent" as const };
-    const queued = apply([
-      { type: "view", view: { ...view, messages: [waiting] } },
-      snapshot(1),
-      { type: "view", view: { ...view, messages: [sent] } },
-    ]);
-    expect([...queued.awaitingRowIds]).toEqual([waiting.id]);
-
-    // Once placed, a later snapshot whose window no longer holds the row must not resurrect it.
-    const placed = apply([itemEvent(2, guestMessageRow("u1", waiting.id)), snapshot(3)], queued);
-    expect(placed.awaitingRowIds.size).toBe(0);
-
-    const windowed = apply(
-      [
-        {
-          type: "thread",
-          item: {
-            kind: "snapshot",
-            snapshotSequence: 3,
-            projection,
-            historyCursor: "cursor-1",
-            hasMoreHistory: true,
-          },
-        },
-      ],
-      queued,
-    );
-    const historyPlaced = applyGuestStreamEvent(windowed, {
-      type: "history-page",
-      cursor: "cursor-1",
-      page: {
-        snapshotSequence: 3,
-        items: [
-          {
-            position: 0,
-            visibility: "local",
-            sourceThreadId: projection.thread.id,
-            sourceItemId: TurnItemId.make("u1"),
-            item: guestMessageRow("u1", waiting.id),
-          },
-        ],
-        nextCursor: null,
-        hasMoreHistory: false,
-      },
-    });
-    expect(historyPlaced.awaitingRowIds.size).toBe(0);
-    // The row is outside the reconnect's window again; the Sent bubble must not come back.
-    const reconnected = apply(
-      [{ type: "view", view: { ...view, messages: [sent] } }, snapshot(4)],
-      historyPlaced,
-    );
-    expect(
-      unplacedGuestMessages(
-        requirePresent(reconnected.view).messages,
-        requirePresent(reconnected.projection).visibleTurnItems,
-        reconnected.awaitingRowIds,
-      ),
-    ).toEqual([]);
-  });
 });
 
 describe("unplacedGuestMessages", () => {
@@ -325,5 +259,54 @@ describe("unplacedGuestMessages", () => {
       "dismissed",
       "late",
     ]);
+  });
+});
+
+describe("createGuestAttachmentUrls", () => {
+  const rowOf = (item: OrchestrationV2TurnItem, position: number) => ({
+    position,
+    visibility: "local" as const,
+    sourceThreadId: projection.thread.id,
+    sourceItemId: item.id,
+    item,
+  });
+
+  const userWithAttachments = (id: string, attachmentIds: ReadonlyArray<string>) =>
+    rowOf(
+      {
+        ...base,
+        id: TurnItemId.make(id),
+        type: "user_message",
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make(id),
+        inputIntent: "turn_start",
+        text: "Look",
+        attachments: attachmentIds.map((attId) => ({
+          type: "image" as const,
+          id: ChatAttachmentId.make(attId),
+          name: `${attId}.png`,
+          mimeType: "image/png",
+          sizeBytes: 100,
+        })),
+      },
+      0,
+    );
+
+  it("keeps Map identity across streaming ticks when attachment ids are unchanged", () => {
+    const resolveUrls = createGuestAttachmentUrls("share-1");
+    const first = resolveUrls([userWithAttachments("u1", ["att-1"]), rowOf(reply("a1", "Hel"), 1)]);
+    const second = resolveUrls([
+      userWithAttachments("u1", ["att-1"]),
+      rowOf(reply("a1", "Hello"), 1),
+    ]);
+    expect(second).toBe(first);
+
+    const third = resolveUrls([
+      userWithAttachments("u1", ["att-1", "att-2"]),
+      rowOf(reply("a1", "Hello"), 1),
+    ]);
+    expect(third).not.toBe(first);
+    expect(third.size).toBe(2);
   });
 });

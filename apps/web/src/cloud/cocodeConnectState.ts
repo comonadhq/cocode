@@ -1,7 +1,4 @@
-import type {
-  EnvironmentCloudLinkStateResult,
-  EnvironmentConnectReachability,
-} from "@cocode/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@cocode/contracts";
 import type {
   RelayManagedEndpoint,
   RelayManagedEndpointProviderKind,
@@ -82,43 +79,4 @@ export function resolveCoCodeConnectTurnOn(input: {
   return input.linkableHere && input.cloudConfigured && input.canReadRelay && input.canWriteRelay
     ? { kind: "here" }
     : { kind: "on-host" };
-}
-
-/**
- * What a failed check request leaves: `prior` is the link state from before it, `latest` a read
- * after it (null when unread). The server may still have checked, so a result newer than `prior`
- * counts. Otherwise only a later server check does; with nothing read at all, only a retry does.
- */
-export function afterFailedCheck(
-  prior: EnvironmentCloudLinkStateResult | null,
-  latest: EnvironmentCloudLinkStateResult | null,
-): { readonly result: EnvironmentConnectReachability | null; readonly since: string | null } {
-  const fresh = latest?.reachability;
-  const known = prior?.reachability;
-  if (
-    fresh !== undefined &&
-    prior !== null &&
-    (known === undefined || fresh.checkedAt > known.checkedAt)
-  ) {
-    return { result: fresh, since: fresh.checkedAt };
-  }
-  const baseline = latest ?? prior;
-  return {
-    result: null,
-    since: baseline === null ? null : (baseline.reachability?.checkedAt ?? ""),
-  };
-}
-
-export function environmentDiscoveryActivity(input: {
-  readonly onboarding: boolean;
-  readonly refreshWhileEmpty: boolean;
-  readonly offline: boolean;
-  readonly visible: boolean;
-  readonly firstListComplete: boolean;
-}) {
-  const emptyAndOnline = !input.visible && !input.offline;
-  return {
-    poll: emptyAndOnline && (input.onboarding || input.refreshWhileEmpty),
-    waiting: emptyAndOnline && input.onboarding && !input.firstListComplete,
-  };
 }

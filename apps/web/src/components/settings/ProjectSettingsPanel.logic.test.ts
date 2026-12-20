@@ -72,8 +72,9 @@ describe("scopeProjectSettingsGroup", () => {
     expect(group).toMatchObject(local);
   });
 
-  it("[control:sync-fix-51520] names a scope of renamed checkouts after its own members", () => {
-    for (const count of [1, 2]) {
+  it.each([1, 2])(
+    "[control:sync-fix-51520] names a scope of %i renamed checkouts after its own members",
+    (count) => {
       const local = makeProject(localEnvironmentId, { title: "My App", hasCustomTitle: true });
       const remotes = Array.from({ length: count }, (_, index) =>
         makeProject(remoteEnvironmentId, {
@@ -91,8 +92,8 @@ describe("scopeProjectSettingsGroup", () => {
       expect(group.displayName).toBe("owner/repo");
       expect(scopeProjectSettingsGroup(group, members).displayName).toBe("Remote App");
       expect(scopeProjectSettingsGroup(group, group.memberProjects).displayName).toBe("owner/repo");
-    }
-  });
+    },
+  );
 });
 
 describe("project removal confirmation", () => {
@@ -120,23 +121,35 @@ describe("project removal confirmation", () => {
       hasOtherMembers: false,
       displayName: "Repo",
       threads: [
-        { environmentId: local.environmentId, projectId: local.id, lineage: listed },
+        { id: parentId, environmentId: local.environmentId, projectId: local.id, lineage: listed },
         {
+          id: ThreadId.make("subagent"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "subagent" },
         },
         {
+          id: ThreadId.make("side-chat"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "fork", sideChat: true },
         },
-        { environmentId: remote.environmentId, projectId: remote.id, lineage: listed },
+        {
+          id: ThreadId.make("remote"),
+          environmentId: remote.environmentId,
+          projectId: remote.id,
+          lineage: listed,
+        },
       ],
+      snapshotSequence: (environmentId) => (environmentId === local.environmentId ? 7 : undefined),
     });
     expect(plan.projectThreads).toHaveLength(3);
+    expect(plan.confirmedThreads(local)).toEqual({
+      expectedThreadIds: [parentId, ThreadId.make("subagent"), ThreadId.make("side-chat")],
+      snapshotSequence: 7,
+    });
     expect(plan.confirmationMessage).toBe(
-      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from CoCode. Provider sessions are kept.\nLocal deletion does not remove shared history. Manage any shared copy in Settings > Shared context.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
+      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from CoCode. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nLocal deletion does not remove shared history. Manage any shared copy in Settings > Shared context.\nThis action cannot be undone.',
     );
   });
 });

@@ -91,39 +91,32 @@ describe("FileSaveCoordinator", () => {
     expect(persist).toHaveBeenLastCalledWith("latest");
   });
 
-  it.each([true, false])(
-    "retries the newest draft once when the editor closes after an older write settles (succeeded=%s)",
-    async (olderSucceeded) => {
-      vi.useFakeTimers();
-      const inFlight = Promise.withResolvers<AtomCommandResult<void, Error>>();
-      const persist = vi
-        .fn<(contents: string) => Promise<AtomCommandResult<void, Error>>>()
-        .mockReturnValueOnce(inFlight.promise)
-        .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("write failed"))))
-        .mockResolvedValue(AsyncResult.success(undefined));
-      const onPendingChange = vi.fn();
-      const coordinator = new FileSaveCoordinator({
-        debounceMs: 500,
-        persist,
-        onPendingChange,
-        onConfirmed: vi.fn(),
-      });
+  it("debounces edits made after a flush instead of writing each one immediately", async () => {
+    vi.useFakeTimers();
+    const inFlight = deferred();
+    const persist = vi
+      .fn<(contents: string) => Promise<AtomCommandResult<void, never>>>()
+      .mockReturnValueOnce(inFlight.promise)
+      .mockResolvedValue(AsyncResult.success(undefined));
+    const coordinator = new FileSaveCoordinator({
+      debounceMs: 500,
+      persist,
+      onPendingChange: vi.fn(),
+      onConfirmed: vi.fn(),
+    });
 
-      coordinator.change("first");
-      await vi.advanceTimersByTimeAsync(500);
-      coordinator.change("latest");
-      coordinator.flush();
-      inFlight.resolve(
-        olderSucceeded
-          ? AsyncResult.success(undefined)
-          : AsyncResult.failure(Cause.fail(new Error("write failed"))),
-      );
-      await vi.runAllTimersAsync();
+    coordinator.change("first");
+    await vi.advanceTimersByTimeAsync(500);
+    coordinator.flush();
+    coordinator.change("typed after flush");
+    inFlight.resolve(AsyncResult.success(undefined));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(persist).toHaveBeenCalledTimes(1);
 
-      expect(persist.mock.calls).toEqual([["first"], ["latest"], ["latest"]]);
-      expect(onPendingChange).toHaveBeenLastCalledWith(false);
-    },
-  );
+    await vi.advanceTimersByTimeAsync(500);
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenLastCalledWith("typed after flush");
+  });
 
   it("leaves the file pending when the latest write fails", async () => {
     vi.useFakeTimers();

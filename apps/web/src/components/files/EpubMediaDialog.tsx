@@ -1,12 +1,13 @@
+import { useGT } from "gt-react";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 
 const localBlob = (src: string | null) => (src?.startsWith("blob:") ? src : undefined);
 
 export function EpubMediaDialog(props: {
-  readonly title: string;
   readonly media: HTMLMediaElement;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const media = props.media;
   const src = localBlob(media.getAttribute("src"));
   const sources = Array.from(media.querySelectorAll("source"), (source) => (
@@ -27,7 +28,10 @@ export function EpubMediaDialog(props: {
     />
   ));
   const isVideo = media.localName === "video";
-  const title = props.title;
+  const title =
+    media.title.trim() ||
+    media.getAttribute("aria-label")?.trim() ||
+    (isVideo ? gt`Video preview` : gt`Audio preview`);
   return (
     <Dialog
       open

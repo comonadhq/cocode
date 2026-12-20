@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
 
+/** Restores thread focus as soon as the composer mounts. */
 export function useFocusComposerOnThreadOpen(
   threadRef: ScopedThreadRef | null,
   root: HTMLElement | null,
@@ -16,6 +17,7 @@ export function useFocusComposerOnThreadOpen(
     return restoreFocusOnThreadEnter(threadRef, {
       root,
       focusComposer: () => {
+        // Keep focus on a sidebar rename input or the draft project picker trigger.
         const active = root.ownerDocument.activeElement;
         if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
         focusComposer();

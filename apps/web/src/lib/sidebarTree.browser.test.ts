@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { contextMenuSourceOf } from "../contextMenuSource";
 import { installSidebarTree } from "./sidebarTree";
 
 function setup() {
@@ -80,29 +79,7 @@ describe("sidebar keyboard navigation", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("[control:sidebar-keyboard-source] reports keyboard source on Shift+F10", () => {
-    using tree = setup();
-    tree.row("first");
-    const selected = tree.row("selected");
-    const contextMenu = vi.fn((event: MouseEvent) => event.preventDefault());
-    selected.addEventListener("contextmenu", contextMenu);
-    tree.install();
-    selected.focus();
-    expect(press(selected, "F10", { shiftKey: true }).defaultPrevented).toBe(true);
-    expect(contextMenu).not.toHaveBeenCalled();
-    selected.dispatchEvent(
-      new KeyboardEvent("keyup", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
-    );
-    expect(contextMenu).toHaveBeenCalledOnce();
-    const [keyboardEvent] = contextMenu.mock.lastCall ?? [];
-    expect(keyboardEvent && contextMenuSourceOf(keyboardEvent)).toBe("keyboard");
-    selected.dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, button: 2 }));
-    const [pointerEvent] = contextMenu.mock.lastCall ?? [];
-    expect(pointerEvent && contextMenuSourceOf(pointerEvent)).toBe("mouse");
-    expect(document.activeElement).toBe(selected);
-  });
-
-  it("does not pull focus back after a click outside the rows", async () => {
+  it("[control:sidebar-keyboard-source] does not pull focus back after a click outside the rows", async () => {
     using tree = setup();
     const first = tree.row("first");
     tree.install();
@@ -117,6 +94,7 @@ describe("sidebar keyboard navigation", () => {
       first.focus();
       await userEvent.click(target);
       expect(document.activeElement).toBe(document.body);
+      // A status change re-renders the list while the user works elsewhere.
       tree.row(`second-${target.tagName}`);
       // The list's mutation observer callback is queued ahead of this continuation.
       await Promise.resolve();

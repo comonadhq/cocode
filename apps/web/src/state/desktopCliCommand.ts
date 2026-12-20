@@ -4,6 +4,9 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { msg } from "gt-react";
+
+import { markedTextEnglish, type MarkedText } from "@cocode/client-runtime/errors";
 
 type DesktopCliCommandBridge = DesktopBridge["cliCommand"];
 
@@ -12,7 +15,11 @@ class DesktopCliCommandUnavailableError extends Schema.TaggedError<DesktopCliCom
   {},
 ) {
   override get message(): string {
-    return "The cocode command is unavailable.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("The cocode command is unavailable.")];
   }
 }
 
@@ -21,7 +28,11 @@ class DesktopCliCommandLoadError extends Schema.TaggedError<DesktopCliCommandLoa
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Failed to load the cocode command state.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Failed to load the cocode command state.")];
   }
 }
 

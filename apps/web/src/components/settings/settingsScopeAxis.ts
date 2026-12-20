@@ -112,6 +112,7 @@ export function selectProjectAxis(search: SettingsScopeSearch, value: string): S
   return next;
 }
 
+/** Empty unless the selection spans several checkouts of one environment, which only this axis can split. */
 export function settingsScopeCheckoutChoices(
   group: SidebarProjectSnapshot,
   search: Pick<SettingsScopeSearch, "machine" | "checkout">,
@@ -140,6 +141,7 @@ export function selectCheckoutAxis(
     : rest;
 }
 
+/** Repeated folder names fall back to the full path so the closed menu still identifies the checkout. */
 export function settingsScopeCheckoutLabel(
   checkout: ScopeCheckout,
   checkouts: readonly ScopeCheckout[],

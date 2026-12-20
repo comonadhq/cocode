@@ -5,9 +5,11 @@ import {
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { threadContextRecord } from "@cocode/shared/composerContextReferences";
+import {
+  environmentContextRecord,
+  threadContextRecord,
+} from "@cocode/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   DraftId,
@@ -16,7 +18,7 @@ import {
   type ComposerImageAttachment,
 } from "../../composerDraftStore";
 import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
-import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
+import { responseContextRecord } from "../../lib/composerContextRecords";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./queuedMessageEdit";
 
 const environmentId = EnvironmentId.make("remote-environment");
@@ -78,25 +80,25 @@ describe("queued message file edits", () => {
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   });
 
-  it.each([
-    { images: [], label: "file-only" },
-    { images: [image], label: "mixed" },
-  ])("preserves a generic file in a $label save", async ({ images }) => {
-    const attachments = await prepareQueuedEditAttachments({
-      existingAttachments: [],
-      images,
-      files: [file],
-      uploadFiles: async () => [uploadedFile],
-      readImage: async () => "data:image/png;base64,aW1hZ2U=",
-    });
-    expect(attachments.at(-1)).toEqual(uploadedFile);
-    expect(attachments.length).toBe(images.length + 1);
-    if (images.length > 0)
-      expect(attachments[0]).toMatchObject({
-        type: "image",
-        dataUrl: "data:image/png;base64,aW1hZ2U=",
+  it.each([{ images: [image], label: "mixed" }])(
+    "preserves a generic file in a $label save",
+    async ({ images }) => {
+      const attachments = await prepareQueuedEditAttachments({
+        existingAttachments: [],
+        images,
+        files: [file],
+        uploadFiles: async () => [uploadedFile],
+        readImage: async () => "data:image/png;base64,aW1hZ2U=",
       });
-  });
+      expect(attachments.at(-1)).toEqual(uploadedFile);
+      expect(attachments.length).toBe(images.length + 1);
+      if (images.length > 0)
+        expect(attachments[0]).toMatchObject({
+          type: "image",
+          dataUrl: "data:image/png;base64,aW1hZ2U=",
+        });
+    },
+  );
 
   it("keeps the mentions and reply of a kept edit in the thread draft", () => {
     const store = useComposerDraftStore.getState();
@@ -109,7 +111,7 @@ describe("queued message file edits", () => {
     store.addThreadContexts(editTarget, [thread]);
     store.addEnvironmentContexts(editTarget, [machine]);
     store.setReplyTo(editTarget, reply);
-    const editedPrompt = requirePresent(store.getComposerDraft(editTarget)).prompt;
+    const editedPrompt = store.getComposerDraft(editTarget)!.prompt;
     expect(recoverQueuedMessageEdit(originalMessage)).toBe("kept");
     expect(store.getComposerDraft(editTarget)).toBeNull();
     expect(store.getComposerDraft(threadTarget)).toMatchObject({

@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
@@ -39,7 +38,8 @@ describe("MediaVideoPlayer", () => {
         </StrictMode>,
       );
       await vi.waitFor(() => expect(paused).toHaveBeenCalledTimes(1));
-      const requestId = requirePresent(paused.mock.calls[0]?.[0].networkId);
+      const requestId = paused.mock.calls[0]![0].networkId;
+      expect(requestId).toBeDefined();
       await expectVideoSrc(screen, "/pending-video.mp4");
       await screen.unmount();
       await vi.waitFor(() =>

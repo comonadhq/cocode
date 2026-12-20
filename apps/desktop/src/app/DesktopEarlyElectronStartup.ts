@@ -1,9 +1,3 @@
-import {
-  BRAND_LINUX_DESKTOP_ENTRY,
-  BRAND_LINUX_DESKTOP_ENTRY_DEV,
-  BRAND_LINUX_WM_CLASS,
-  BRAND_LINUX_WM_CLASS_DEV,
-} from "@cocode/shared/brand";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,13 +26,12 @@ type EarlyLinuxElectronOptionsInput = EarlyDesktopSettingsInput;
 
 export interface EarlyLinuxElectronOptions {
   readonly isDevelopment: boolean;
-  readonly linuxWmClass: string;
   readonly linuxDesktopEntryName: string;
   readonly passwordStore: LinuxPasswordStoreSwitch | null;
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? BRAND_LINUX_DESKTOP_ENTRY_DEV : BRAND_LINUX_DESKTOP_ENTRY;
+  isDevelopment ? "uk.co.comonad.cocode.Development.desktop" : "uk.co.comonad.cocode.desktop";
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
@@ -88,6 +81,9 @@ export function resolveEarlyLinuxPasswordStorePreference(
 }
 
 const WAYLAND_COLOR_MANAGER_FEATURE = "WaylandWpColorManagerV1";
+// Chromium 152 copies a whole font file into shared memory for every variable-font instance
+// it serves (Noto CJK collections are 30-55 MiB each); the legacy font path shares the file.
+const FONT_DATA_SERVICE_FEATURE = "FontDataServiceLinux";
 
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
@@ -136,13 +132,20 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   readonly disableFeatures: string | null;
   readonly readHyprctlVersionJson: () => string;
 }): string | null {
-  if (input.ozonePlatform !== "wayland" || !isHyprlandSession(input.env)) return null;
-  if (featureListNames(input.enableFeatures).includes(WAYLAND_COLOR_MANAGER_FEATURE)) return null;
-  if (featureListNames(input.disableFeatures).includes(WAYLAND_COLOR_MANAGER_FEATURE)) return null;
-  if (!hasBrokenColorManager(input.readHyprctlVersionJson)) return null;
-  return input.disableFeatures === null
-    ? WAYLAND_COLOR_MANAGER_FEATURE
-    : `${input.disableFeatures},${WAYLAND_COLOR_MANAGER_FEATURE}`;
+  const enabled = featureListNames(input.enableFeatures);
+  const disabled = featureListNames(input.disableFeatures);
+  const additions = [
+    FONT_DATA_SERVICE_FEATURE,
+    ...(input.ozonePlatform === "wayland" &&
+    isHyprlandSession(input.env) &&
+    hasBrokenColorManager(input.readHyprctlVersionJson)
+      ? [WAYLAND_COLOR_MANAGER_FEATURE]
+      : []),
+  ].filter((feature) => !enabled.includes(feature) && !disabled.includes(feature));
+  if (additions.length === 0) return null;
+  return [...(input.disableFeatures === null ? [] : [input.disableFeatures]), ...additions].join(
+    ",",
+  );
 }
 
 export function resolveEarlyLinuxElectronOptions(
@@ -152,7 +155,6 @@ export function resolveEarlyLinuxElectronOptions(
   const isDevelopment = isDevelopmentEnvironment(input.env);
   return {
     isDevelopment,
-    linuxWmClass: isDevelopment ? BRAND_LINUX_WM_CLASS_DEV : BRAND_LINUX_WM_CLASS,
     linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment),
     passwordStore: resolveLinuxPasswordStoreSwitch({
       preference,

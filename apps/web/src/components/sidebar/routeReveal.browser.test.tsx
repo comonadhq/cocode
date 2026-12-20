@@ -160,8 +160,7 @@ describe("useActiveRowReveal", () => {
       await vi.waitFor(() => expect(getClientRects).toHaveBeenCalled());
       expect(sheetReveal.pendingKey).toBe("thread-190");
 
-      const wrapper = sheetScreen.getByTestId("sheet-wrapper").element();
-      if (!(wrapper instanceof HTMLElement)) throw new Error("The sidebar wrapper must be HTML.");
+      const wrapper = sheetScreen.getByTestId("sheet-wrapper").element() as HTMLElement;
       wrapper.style.display = "";
       await expect.element(sheetScreen.getByText("thread-190", { exact: true })).toBeInViewport();
       expect(sheetReveal.pendingKey).toBeNull();

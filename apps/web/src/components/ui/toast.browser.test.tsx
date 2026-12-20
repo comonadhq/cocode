@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { ToastProvider, toastManager } from "./toast";
+import { AnchoredToastProvider, ToastProvider, toastManager } from "./toast";
 
 describe("toastManager", () => {
   it("shows a toast added before any provider mounted", async () => {
@@ -12,20 +12,34 @@ describe("toastManager", () => {
 
     await expect.element(page.getByText("Raised before the first render")).toBeVisible();
   });
-  it("shows the full recovery instructions when an error requests it", async () => {
-    const longDescription = "This machine refused the link. ".repeat(8).trim();
-    const whole = `${longDescription} Turn on Linked environments on that machine.`;
-    toastManager.add({ type: "error", title: "Clamped error", description: longDescription });
+
+  it("clamps a long error description unless the toast asks for all of it", async () => {
+    const clamped = "Clamped: the peer said no. ".repeat(8);
+    const whole = "Whole: the peer said no. ".repeat(8);
+    toastManager.add({ type: "error", title: "Clamped error", description: clamped });
     toastManager.add({
       type: "error",
       title: "Whole error",
       description: whole,
       data: { fullDescription: true },
     });
+
     await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
-    await expect
-      .element(page.getByText(longDescription, { exact: true }))
-      .toHaveClass("line-clamp-4");
-    await expect.element(page.getByText(whole, { exact: true })).not.toHaveClass("line-clamp-4");
+
+    await expect.element(page.getByText(clamped.trim())).toHaveClass("line-clamp-4");
+    await expect.element(page.getByText(whole.trim())).not.toHaveClass("line-clamp-4");
+  });
+
+  it("keeps the empty anchored toast viewport out of the accessibility tree", async () => {
+    await using _screen = await render(<AnchoredToastProvider>{null}</AnchoredToastProvider>);
+
+    const anchoredViewport = document.querySelector("[data-slot=toast-viewport-anchored]");
+    expect(anchoredViewport).toHaveAttribute("aria-live", "polite");
+    expect(anchoredViewport).not.toHaveAttribute("tabindex");
+    expect(anchoredViewport).toHaveProperty("onclick", null);
+    expect(document.querySelector("[data-slot=toast-portal-anchored]")).toHaveAttribute(
+      "role",
+      "none",
+    );
   });
 });

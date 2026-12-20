@@ -1,18 +1,20 @@
 import type { OrchestrationV2PlanStep } from "@cocode/contracts";
 import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
+import { textDirection } from "~/textDirection";
 import { cn } from "../../lib/utils";
-import { formatDuration } from "@cocode/shared/orchestrationTiming";
+import { formatDuration } from "@cocode/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const STATUS_LABEL = {
-  pending: "Pending",
-  running: "Running",
-  completed: "Completed",
-} satisfies Record<OrchestrationV2PlanStep["status"], string>;
+  pending: msg({ context: "task step that has not started" })`Pending`,
+  running: msg("Running"),
+  completed: msg("Completed"),
+} satisfies Record<OrchestrationV2PlanStep["status"], string | Msg>;
 
 /** The agent's latest task list; collapsed, or in a short card, it keeps only the current step. */
 export function ThreadDetailsTasks({
@@ -22,6 +24,8 @@ export function ThreadDetailsTasks({
   readonly plan: TaskListPlan;
   readonly compact: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const current =
@@ -39,16 +43,21 @@ export function ThreadDetailsTasks({
   );
 
   if (compact) {
+    const label = current?.text ?? gt`All done`;
     return (
       <ThreadDetailsSection
         headingId="thread-details-tasks-heading"
-        title="Tasks"
+        title={gt`Tasks`}
         showHeading={false}
+        data-thread-details-compact-rows
       >
         <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
-          <span className="shrink-0 text-muted-foreground">Tasks</span>
-          <span className="min-w-0 flex-1 truncate text-foreground/80">
-            {current?.text ?? "All done"}
+          <span className="shrink-0 text-muted-foreground">{gt`Tasks`}</span>
+          <span
+            className="min-w-0 flex-1 truncate text-left text-foreground/80"
+            dir={textDirection(label)}
+          >
+            {label}
           </span>
           {count}
         </div>
@@ -59,7 +68,7 @@ export function ThreadDetailsTasks({
   return (
     <ThreadDetailsSection
       headingId="thread-details-tasks-heading"
-      title="Tasks"
+      title={gt`Tasks`}
       actions={
         <Button
           variant="ghost-muted"
@@ -67,8 +76,8 @@ export function ThreadDetailsTasks({
           aria-expanded={expanded}
           aria-label={
             expanded
-              ? `Collapse tasks, ${done} of ${plan.steps.length} completed`
-              : `Expand tasks, ${done} of ${plan.steps.length} completed`
+              ? gt`Collapse tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
+              : gt`Expand tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
           }
           onClick={() => setExpanded((value) => !value)}
         >
@@ -82,7 +91,7 @@ export function ThreadDetailsTasks({
     >
       <ul data-thread-details-task-list className="flex max-h-48 flex-col overflow-y-auto text-xs">
         {!expanded && !current ? (
-          <li className="px-2.5 py-1 text-muted-foreground/60">All done</li>
+          <li className="px-2.5 py-1 text-muted-foreground/60">{gt`All done`}</li>
         ) : null}
         {(expanded ? plan.steps : current ? [current] : []).map((step) => (
           <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
@@ -115,12 +124,12 @@ export function ThreadDetailsTasks({
                     : "text-muted-foreground",
               )}
             >
-              <span className="sr-only">{STATUS_LABEL[step.status]}: </span>
+              <span className="sr-only">{m(STATUS_LABEL[step.status])}: </span>
               {step.text}
             </span>
             {step.durationMs !== undefined ? (
               <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
-                {formatDuration(step.durationMs)}
+                {formatDuration(step.durationMs, m)}
               </span>
             ) : null}
           </li>

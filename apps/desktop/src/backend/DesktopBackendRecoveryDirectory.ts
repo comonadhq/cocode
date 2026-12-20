@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Main and the standalone recovery worker share these ownership checks.
+// oxlint-disable effecttsgo/node-builtin-import -- Main and the standalone recovery worker share these ownership checks.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
@@ -29,9 +29,8 @@ export function recoveryDirectory(appDataDirectory: string) {
         await using dir = await NodeFSP.opendir(directoryPath, { bufferSize: 1 });
         return (await dir.read()) === null;
       } catch (error) {
-        return (
-          typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
-        );
+        // Defer every anomaly (permissions, symlink, I/O error) to the isolated recovery worker.
+        return (error as NodeJS.ErrnoException)?.code === "ENOENT";
       }
     },
   };

@@ -5,17 +5,23 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { msg } from "gt-react";
 
-const WSL_SEARCH_STALE_TIME_MS = 30_000;
+import { markedTextEnglish, type MarkedText } from "@cocode/client-runtime/errors";
 
 type DesktopWslStateBridge = Pick<DesktopBridge, "getWslState">;
+const WSL_SEARCH_STALE_TIME_MS = 30_000;
 
 class DesktopWslStateUnavailableError extends Schema.TaggedError<DesktopWslStateUnavailableError>()(
   "DesktopWslStateUnavailableError",
   {},
 ) {
   override get message(): string {
-    return "Desktop WSL state is unavailable.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Desktop WSL state is unavailable.")];
   }
 }
 
@@ -24,7 +30,11 @@ class DesktopWslStateLoadError extends Schema.TaggedError<DesktopWslStateLoadErr
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Failed to load WSL state.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Failed to load WSL state.")];
   }
 }
 

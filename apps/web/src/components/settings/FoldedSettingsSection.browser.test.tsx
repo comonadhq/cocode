@@ -5,13 +5,10 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 
-const state = vi.hoisted(() => {
-  const store: { searchTargetId: string | null; listeners: Set<() => void> } = {
-    searchTargetId: null,
-    listeners: new Set<() => void>(),
-  };
-  return store;
-});
+const state = vi.hoisted(() => ({
+  searchTargetId: null as string | null,
+  listeners: new Set<() => void>(),
+}));
 
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),

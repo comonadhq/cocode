@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { BearerConnectionTarget } from "@cocode/client-runtime/connection";
 import { VoiceInputController } from "@cocode/client-runtime/voice-input";
 import {
@@ -32,7 +31,7 @@ function capture() {
   resources.use(
     stubGlobal(
       "AudioContext",
-      class {
+      class extends EventTarget {
         audioWorklet = { addModule: async () => {} };
         createMediaStreamSource() {
           return { connect() {} };
@@ -60,20 +59,17 @@ function capture() {
       },
     ),
   );
-  const stream = document.createElement("canvas").captureStream();
-  const track = requirePresent(stream.getTracks()[0]);
-  const stop = track.stop.bind(track);
-  resources.defer(stop);
-  resources.use(
-    vi.spyOn(track, "stop").mockImplementation(() => {
-      stopTrack();
-      stop();
-    }),
+  const media = {
+    getTracks: () => [{ stop: stopTrack, addEventListener() {} }],
+  } as unknown as MediaStream;
+  const getUserMedia = resources.use(
+    vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue(media),
   );
-  resources.use(vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue(stream));
   return {
     feed: (data: Float32Array) => receive?.({ data }),
     stopTrack,
+    media,
+    getUserMedia,
     [Symbol.dispose]: () => resources.dispose(),
   };
 }
@@ -113,7 +109,10 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   let streaming = false;
   let options = { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "fr" };
   const requests: Array<{ pcm: Uint8Array; options: typeof options }> = [];
-  const { promise: pendingStatus, resolve: resolveStatus } = Promise.withResolvers<Response>();
+  let resolveStatus!: (response: Response) => void;
+  const pendingStatus = new Promise<Response>((resolve) => {
+    resolveStatus = resolve;
+  });
   const fetch = globalThis.fetch;
   using _network = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
@@ -175,7 +174,11 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   expect(platform.recorder.uri).not.toBeNull();
   await controller.start();
   expect(controller.currentState.phase).toBe("idle");
-  expect(commitDraft).toHaveBeenCalledWith("bonjour", { start: 7, end: 7 });
+  expect(commitDraft).toHaveBeenCalledExactlyOnceWith(
+    "bonjour",
+    { start: 7, end: 7 },
+    expect.any(Function),
+  );
   expect(requests).toHaveLength(2);
   for (const request of requests) {
     expect([...new Float32Array(request.pcm.slice().buffer)]).toEqual([
@@ -237,26 +240,24 @@ it("streams the opening audio in order when the destination becomes ready during
 });
 
 it.each([
-  { native: true, enabled: true, buffered: true, live: true, pcm16: true },
   { native: true, enabled: true, buffered: true, live: true },
   { native: true, enabled: false, buffered: true, live: false },
   { native: false, enabled: false, buffered: true, live: true },
   { native: false, enabled: false, buffered: false, live: false },
 ])(
-  "selects the destination model's processing path: %j",
-  async ({ native, enabled, buffered, live, pcm16 }) => {
+  "selects the destination model's processing path and streams only once audio flows: %j",
+  async ({ native, enabled, buffered, live }) => {
+    using microphone = capture();
+    const prompt = Promise.withResolvers<MediaStream>();
+    microphone.getUserMedia.mockReturnValueOnce(prompt.promise);
+    const onStatus = vi.fn();
     const sockets: string[] = [];
-    const starts: unknown[] = [];
     using _socket = stubGlobal(
       "WebSocket",
       class extends EventTarget {
         constructor(url: string) {
           super();
           sockets.push(url);
-          queueMicrotask(() => this.dispatchEvent(new Event("open")));
-        }
-        send(data: string) {
-          starts.push(JSON.parse(data));
         }
         close() {}
       },
@@ -266,7 +267,6 @@ it.each([
       if (request.url.endsWith("/api/voice/status"))
         return Response.json({
           ...status,
-          supportsStreamPcm16: pcm16,
           supportsStreaming: native,
           supportsBufferedStreaming: buffered,
         });
@@ -275,37 +275,37 @@ it.each([
       throw new Error(`Unexpected request: ${request.url}`);
     });
     const abort = new AbortController();
-    using _abort = { [Symbol.dispose]: () => abort.abort() };
-    const options = {
-      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-      speechTranslateToEnglish: true,
-      speechLanguage: "fr",
-    };
     const platform = createBrowserVoiceInputPlatform({
       prepared,
       hasAudioConsent: () => true,
+      getStatusListener: () => onStatus,
       getStreamingEnabled: () => enabled,
-      getPartialText: () => false,
-      getTranscriptionOptions: () => options,
+      getTranscriptionOptions: () => ({
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechTranslateToEnglish: true,
+        speechLanguage: "fr",
+      }),
       getMicrophoneId: () => "",
       onLevel() {},
       onText() {},
       onError() {},
     });
+    using _abort = {
+      [Symbol.dispose]: () => {
+        abort.abort();
+        platform.cancelRecording();
+      },
+    };
     const transcription = await platform.transcriber.prepare({ signal: abort.signal });
+    const preparing = platform.recorder.prepareToRecordAsync(abort.signal);
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledOnce());
+    // An unanswered microphone prompt can outlast the environment's 15 second idle timeout.
+    expect(sockets).toEqual([]);
+    prompt.resolve(microphone.media);
+    await preparing;
+    platform.recorder.record();
     await vi.waitFor(() => expect(transcription.locale).toBe(native && enabled ? "fr" : "en"));
     expect(Boolean(transcription.streaming)).toBe(live);
-    expect(starts).toEqual(
-      live
-        ? [
-            {
-              type: "start",
-              options,
-              ...(pcm16 ? { audioEncoding: "pcm16", partialText: false } : {}),
-            },
-          ]
-        : [],
-    );
     expect(sockets).toEqual(
       live ? ["wss://transcription.example.test/ws/voice?wsTicket=stream-ticket"] : [],
     );

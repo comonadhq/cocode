@@ -1,19 +1,16 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import type { ScopedThreadRef } from "@cocode/contracts";
 
-import {
-  selectThreadRightPanelState,
-  useRightPanelStore,
-  withoutConversationSurfaces,
-} from "../rightPanelStore";
-import { threadPopoutWindow } from "../threadPopoutStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
 
+/** `doc` is the window to ask about: each thread pop-out has its own focus. */
 export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOwner | null {
   const activeElement = doc.activeElement;
-  if (!activeElement?.isConnected) return null;
+  if (!(activeElement instanceof HTMLElement)) return null;
+  if (!activeElement.isConnected) return null;
   const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
   if (owner === "drawer" || owner === "right-panel") return owner;
   return null;
@@ -42,28 +39,25 @@ interface TerminalFocusTarget {
 
 const focusTargets = new Set<TerminalFocusTarget>();
 const lastThreadFocus = new Map<string, "composer" | { terminalId: string }>();
-interface WindowFocus {
-  pending: { readonly threadKey: string; readonly terminalId: string } | null;
-  enteredThreadKey: string | null;
-  navigationRequestThreadKey: string | null;
-}
-
-const mainFocus: WindowFocus = {
-  pending: null,
-  enteredThreadKey: null,
-  navigationRequestThreadKey: null,
-};
-const popoutFocus = new WeakMap<Window, WindowFocus>();
+// One request at a time: the newest terminal the user asked for wins, so an
+// older request never fires later and steals focus.
+let pendingFocus: { readonly threadKey: string; readonly terminalId: string } | null = null;
+// The thread ChatView currently shows, and the thread a navigating handler
+// asked to focus a terminal in. The mark outlives `pendingFocus`: the new
+// thread's viewports mount and consume the handler's request in the commit's
+// layout phase, before ChatView's thread-enter effect runs.
+let enteredThreadKey: string | null = null;
+// Drawer visibility reruns reuse the root; a remounted chat must not inherit parked requests.
 const lastEnteredThreadByRoot = new WeakMap<HTMLElement, string>();
+let navigationRequestThreadKey: string | null = null;
+const reentryTargets = new Set<{
+  readonly threadKey: string;
+  readonly doc: Document;
+  readonly restore: () => void;
+}>();
 
-function focusFor(threadRef: ScopedThreadRef): WindowFocus {
-  const view = threadPopoutWindow(threadRef);
-  if (!view) return mainFocus;
-  const existing = popoutFocus.get(view);
-  if (existing) return existing;
-  const focus = { pending: null, enteredThreadKey: null, navigationRequestThreadKey: null };
-  popoutFocus.set(view, focus);
-  return focus;
+function isPending(threadKey: string, terminalId: string): boolean {
+  return pendingFocus?.threadKey === threadKey && pendingFocus.terminalId === terminalId;
 }
 
 function focusMountedTarget(threadKey: string, terminalId: string): boolean {
@@ -86,9 +80,7 @@ function focusMountedTarget(threadKey: string, terminalId: string): boolean {
  */
 export function focusTerminal(threadRef: ScopedThreadRef, terminalId: string): void {
   const threadKey = scopedThreadKey(threadRef);
-  focusFor(threadRef).pending = focusMountedTarget(threadKey, terminalId)
-    ? null
-    : { threadKey, terminalId };
+  pendingFocus = focusMountedTarget(threadKey, terminalId) ? null : { threadKey, terminalId };
 }
 
 /**
@@ -104,13 +96,12 @@ export function focusActiveDrawerTerminal(threadRef: ScopedThreadRef): void {
   else cancelTerminalFocus(threadRef);
 }
 
-function visiblePanel(threadRef: ScopedThreadRef) {
-  const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
-  return threadPopoutWindow(threadRef) ? withoutConversationSurfaces(state) : state;
-}
-
+/** Focuses the active terminal of the right panel when it shows a terminal surface. */
 export function focusActivePanelTerminal(threadRef: ScopedThreadRef): void {
-  const { isOpen, activeSurfaceId, surfaces } = visiblePanel(threadRef);
+  const { isOpen, activeSurfaceId, surfaces } = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    threadRef,
+  );
   const surface = isOpen ? surfaces.find((candidate) => candidate.id === activeSurfaceId) : null;
   if (surface?.kind === "terminal") focusTerminal(threadRef, surface.activeTerminalId);
 }
@@ -123,7 +114,10 @@ export function focusPanelTerminalAfterClose(
   threadRef: ScopedThreadRef,
   previousActiveSurfaceId: string | null,
 ): void {
-  const { activeSurfaceId } = visiblePanel(threadRef);
+  const { activeSurfaceId } = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    threadRef,
+  );
   if (activeSurfaceId !== previousActiveSurfaceId) focusActivePanelTerminal(threadRef);
 }
 
@@ -134,26 +128,24 @@ export function focusPanelTerminalAfterClose(
  */
 export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId: string): void {
   const threadKey = scopedThreadKey(threadRef);
-  const focus = focusFor(threadRef);
-  focus.navigationRequestThreadKey = threadKey === focus.enteredThreadKey ? null : threadKey;
+  navigationRequestThreadKey = threadKey === enteredThreadKey ? null : threadKey;
   focusTerminal(threadRef, terminalId);
 }
 
+/** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
 export function restoreFocusOnThreadEnter(
   threadRef: ScopedThreadRef,
   content: { readonly root: HTMLElement; readonly focusComposer: () => void },
 ): () => void {
   const threadKey = scopedThreadKey(threadRef);
-  const focus = focusFor(threadRef);
   const requestedByHandler =
-    focus.navigationRequestThreadKey === threadKey ||
+    navigationRequestThreadKey === threadKey ||
     (lastEnteredThreadByRoot.get(content.root) === threadKey &&
-      focus.pending?.threadKey === threadKey);
-  if (!requestedByHandler) focus.pending = null;
+      pendingFocus?.threadKey === threadKey);
+  if (!requestedByHandler) pendingFocus = null;
   lastEnteredThreadByRoot.set(content.root, threadKey);
-  focus.navigationRequestThreadKey = null;
-  focus.enteredThreadKey = threadKey;
-  const previous = lastThreadFocus.get(threadKey);
+  navigationRequestThreadKey = null;
+  enteredThreadKey = threadKey;
   const isTerminalElement = (element: Element) =>
     element.closest("[data-terminal-owner]") !== null ||
     Array.from(focusTargets).some((target) => target.element?.contains(element));
@@ -173,44 +165,44 @@ export function restoreFocusOnThreadEnter(
   };
   const onFocusIn = () => {
     remember();
-    if (focus.pending?.threadKey !== threadKey) return;
+    if (pendingFocus?.threadKey !== threadKey) return;
     const element = content.root.ownerDocument.activeElement;
     if (
       element &&
       content.root.contains(element) &&
       element.closest('[data-workspace-area="composer"]')
     ) {
-      focus.pending = null;
+      pendingFocus = null;
     }
   };
-  const OwnerElement = content.root.ownerDocument.defaultView?.Element;
   const onPointerDown = (event: Event) => {
-    if (focus.pending?.threadKey !== threadKey) return;
-    if (OwnerElement === undefined || !(event.target instanceof OwnerElement)) return;
-    if (!isTerminalElement(event.target)) focus.pending = null;
+    if (pendingFocus?.threadKey !== threadKey) return;
+    if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
+    if (!isTerminalElement(event.target)) pendingFocus = null;
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (focus.pending?.threadKey !== threadKey) return;
-    if (OwnerElement === undefined || !(event.target instanceof OwnerElement)) return;
-    const { key } = event;
+  const onKeyDown = (event: Event) => {
+    if (pendingFocus?.threadKey !== threadKey) return;
+    if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
+    const key = "key" in event && typeof event.key === "string" ? event.key : "";
     if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
     if (
       (key === "Tab" && !isTerminalElement(event.target)) ||
       (content.root.contains(event.target) &&
         event.target.closest('[data-workspace-area="composer"]'))
     ) {
-      focus.pending = null;
+      pendingFocus = null;
     }
   };
   content.root.ownerDocument.addEventListener("focusin", onFocusIn);
   content.root.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   content.root.ownerDocument.addEventListener("keydown", onKeyDown, true);
-  if (!requestedByHandler) {
+  const restore = () => {
+    const previous = lastThreadFocus.get(threadKey);
     const drawer = selectThreadTerminalUiState(
       useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
       threadRef,
     );
-    const panel = visiblePanel(threadRef);
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
     const panelTerminal = panel.isOpen
       ? panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId)
       : null;
@@ -229,20 +221,36 @@ export function restoreFocusOnThreadEnter(
     } else if (drawer.terminalOpen && drawer.activeTerminalId) {
       focusTerminal(threadRef, drawer.activeTerminalId);
     } else content.focusComposer();
-  }
+  };
   if (requestedByHandler) remember();
+  else restore();
+  const reentry = { threadKey, doc: content.root.ownerDocument, restore };
+  reentryTargets.add(reentry);
   return () => {
+    reentryTargets.delete(reentry);
     content.root.ownerDocument.removeEventListener("focusin", onFocusIn);
     content.root.ownerDocument.removeEventListener("pointerdown", onPointerDown, true);
     content.root.ownerDocument.removeEventListener("keydown", onKeyDown, true);
     // A handler navigating elsewhere marks its target before this cleanup runs.
-    if (focus.enteredThreadKey === threadKey) focus.enteredThreadKey = null;
+    if (enteredThreadKey === threadKey) enteredThreadKey = null;
   };
 }
 
+/**
+ * Navigating to the thread a window already shows changes no route state, so
+ * thread entry never reruns; this restores its focus as entry would have.
+ */
+export function restoreFocusOnThreadReenter(threadRef: ScopedThreadRef, doc: Document): void {
+  const threadKey = scopedThreadKey(threadRef);
+  for (const target of reentryTargets) {
+    if (target.threadKey !== threadKey || target.doc !== doc) continue;
+    cancelTerminalFocus(threadRef);
+    target.restore();
+  }
+}
+
 function cancelTerminalFocus(threadRef: ScopedThreadRef): void {
-  const focus = focusFor(threadRef);
-  if (focus.pending?.threadKey === scopedThreadKey(threadRef)) focus.pending = null;
+  if (pendingFocus?.threadKey === scopedThreadKey(threadRef)) pendingFocus = null;
 }
 
 /**
@@ -252,19 +260,16 @@ function cancelTerminalFocus(threadRef: ScopedThreadRef): void {
  */
 export function consumePendingTerminalFocus(threadRef: ScopedThreadRef, terminalId: string): void {
   const threadKey = scopedThreadKey(threadRef);
-  const focus = focusFor(threadRef);
-  if (
-    focus.pending?.threadKey === threadKey &&
-    focus.pending.terminalId === terminalId &&
-    focusMountedTarget(threadKey, terminalId)
-  ) {
-    focus.pending = null;
+  if (isPending(threadKey, terminalId) && focusMountedTarget(threadKey, terminalId)) {
+    pendingFocus = null;
   }
 }
 
 export function registerTerminalFocusTarget(target: TerminalFocusTarget): () => void {
   focusTargets.add(target);
-  consumePendingTerminalFocus(target.threadRef, target.terminalId);
+  if (isPending(scopedThreadKey(target.threadRef), target.terminalId) && target.focus()) {
+    pendingFocus = null;
+  }
   return () => {
     focusTargets.delete(target);
   };

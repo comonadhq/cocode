@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- client-runtime tests do not depend on @effect/platform-node.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- client-runtime tests do not depend on @effect/platform-node.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";

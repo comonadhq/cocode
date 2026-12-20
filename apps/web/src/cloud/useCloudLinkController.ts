@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "../auth/AuthProvider";
-import { findErrorTraceId } from "@cocode/client-runtime/errors";
+import { findErrorTraceId, thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@cocode/contracts";
 import { ManagedRelay } from "@cocode/client-runtime/relay";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
+import { useMessages, msg } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
 import { stackedThreadToast } from "../components/ui/toastHelpers";
@@ -51,6 +52,7 @@ function tunnelLimitFromLinkFailure(cause: unknown): number | null {
 }
 
 export function useCloudLinkController(environmentId: EnvironmentId | null) {
+  const m = useMessages();
   const { getToken, isSignedIn } = useAuth();
   const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -74,19 +76,19 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
 
   const reportUpdateFailure = (cause: unknown, reason?: string) => {
     const message =
-      cause instanceof Error ? cause.message : "Could not update CoCode Connect access.";
+      thrownErrorMessage(cause, m) ?? m(msg("Could not update CoCode Connect access."));
     const traceId = findErrorTraceId(cause);
     console.error("[cocode-connect] Could not update CoCode Connect", { message, traceId, cause });
-    setOperationError(traceId ? `${message} Trace ID: ${traceId}` : message);
+    setOperationError(traceId ? m(msg`${{ message }} Trace ID: ${{ traceId }}`) : message);
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not update CoCode Connect",
-        description: reason ?? relayFailureReason(cause) ?? message,
+        title: m(msg("Could not update CoCode Connect")),
+        description: reason ?? relayFailureReason(cause, m) ?? message,
         ...(traceId
           ? {
               actionProps: {
-                children: "Copy trace ID",
+                children: m(msg("Copy trace ID")),
                 onClick: () => void navigator.clipboard?.writeText(traceId),
               },
               actionVariant: "outline",
@@ -116,7 +118,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     setTunnelLimit(null);
     const target = cloudLinkState.target;
     if (!target) {
-      reportUpdateFailure(new Error("Choose an environment first."));
+      reportUpdateFailure(new Error(m(msg("Choose an environment first."))));
       return false;
     }
     const environmentId = target.environmentId;
@@ -126,7 +128,9 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
         !readEnvironmentScope(environmentId, AuthRelayWriteScope)
       ) {
         reportUpdateFailure(
-          new Error("This connection needs permission to view and manage CoCode Connect settings."),
+          new Error(
+            m(msg("This connection needs permission to view and manage CoCode Connect settings.")),
+          ),
         );
         return false;
       }
@@ -136,7 +140,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       const state = readCachedCloudLinkState(target);
       if (state === null) {
         reportUpdateFailure(
-          new Error("Wait until the current CoCode Connect settings can be read."),
+          new Error(m(msg("Wait until the current CoCode Connect settings can be read."))),
         );
       }
       return state;
@@ -164,7 +168,11 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
           reportUpdateFailure(
             cause,
             relayKeptLink
-              ? "Disconnected here, but CoCode Connect still lists it. Remove it in Account."
+              ? m(
+                  msg(
+                    "Disconnected here, but CoCode Connect still lists it. Remove it in Account.",
+                  ),
+                )
               : undefined,
           );
         }
@@ -181,14 +189,18 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       }
       const clerkToken = tokenResult.value;
       if (!clerkToken) {
-        reportUpdateFailure(new Error("Sign in to CoCode Connect before enabling this."));
+        reportUpdateFailure(new Error(m(msg("Sign in to CoCode Connect before enabling this."))));
         return false;
       }
       if (cloudChangeReplacesLink(currentLinkState, relayProviderKind, desired)) {
         if (!readEnvironmentCanConfigureRelay(environmentId)) {
           reportUpdateFailure(
             new Error(
-              "This connection needs the relay configuration permission to configure CoCode Connect.",
+              m(
+                msg(
+                  "This connection needs the relay configuration permission to configure CoCode Connect.",
+                ),
+              ),
             ),
           );
           return false;

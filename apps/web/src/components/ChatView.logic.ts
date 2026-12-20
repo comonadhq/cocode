@@ -1,6 +1,8 @@
 import { toServerClock } from "@cocode/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
 import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
+import { mSource, getMessages, msg, plural, part } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import {
   findProviderHandoffAtRewindBoundary,
   type OrchestrationV2ProviderTurn,
@@ -13,11 +15,6 @@ import {
 import { findRevertCheckpoint } from "@cocode/client-runtime/state/thread-checkpoints";
 import { turnChanges } from "@cocode/client-runtime/state/thread-repositories";
 import { COMPACT_COMMAND_PATTERN } from "@cocode/client-runtime/state/context-window";
-import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
-import {
-  latestUnheldRun,
-  usageLimitRunPresentedAsLatest,
-} from "@cocode/shared/orchestrationV2ThreadError";
 import * as Option from "effect/Option";
 import type { SetStateAction } from "react";
 import {
@@ -26,7 +23,11 @@ import {
   trimMessageText,
 } from "@cocode/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
-import { sanitizeThreadErrorMessage } from "@cocode/client-runtime/errors";
+import {
+  translatableError,
+  sanitizeThreadErrorMessage,
+  thrownErrorMessage,
+} from "@cocode/client-runtime/errors";
 import type { EnvironmentThread, ThreadStructure } from "@cocode/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -73,7 +74,9 @@ import {
 import { presentThreadShell } from "@cocode/client-runtime/state/shell";
 import {
   type ChatMessage,
+  isFileAttachment,
   isImageAttachment,
+  isVideoAttachment,
   type SessionPhase,
   type Thread,
   type TurnDiffSummary,
@@ -97,7 +100,7 @@ import {
   formatInlineContextReference,
   removeInlineContextReference,
   stripInlineContextReferences,
-} from "~/lib/composerContextReferences";
+} from "@cocode/client-runtime/composer-editor/inline-context-references";
 import {
   previewAnnotationContextLabel,
   reviewCommentContextLabel,
@@ -125,15 +128,10 @@ export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 10;
 
 export const ENVIRONMENT_RECONNECT_WARNING_GRACE_MS = 2_000;
 
-export function threadLinkOriginLabel(
-  original: string | null | undefined,
-  current: string | null | undefined,
-) {
-  return original == null ? null : (current ?? original);
-}
 export function agentControlledBrowserCloseConfirmation(
   surfaces: readonly RightPanelSurface[],
   desktopByTabId: Readonly<Record<string, Pick<DesktopPreviewOverlay, "controller"> | undefined>>,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const activeBrowserCount = surfaces.filter(
     (surface) =>
@@ -144,13 +142,29 @@ export function agentControlledBrowserCloseConfirmation(
   if (activeBrowserCount === 0) return null;
   if (activeBrowserCount === 1) {
     return [
-      "Close browser while the agent is using it?",
-      "The agent is actively controlling this browser. Closing it may interrupt the current browser action.",
+      resolve(msg("Close browser while the agent is using it?")),
+      resolve(
+        msg(
+          "The agent is actively controlling this browser. Closing it may interrupt the current browser action.",
+        ),
+      ),
     ].join("\n");
   }
   return [
-    `Close ${activeBrowserCount} browsers while the agent is using them?`,
-    "The agent is actively controlling these browsers. Closing them may interrupt the current browser actions.",
+    resolve(
+      msg`${plural(
+        { count: activeBrowserCount },
+        {
+          one: part`Close ${{ count: activeBrowserCount }} browsers while the agent is using them?`,
+          other: part`Close ${{ count: activeBrowserCount }} browsers while the agent is using them?`,
+        },
+      )}`,
+    ),
+    resolve(
+      msg(
+        "The agent is actively controlling these browsers. Closing them may interrupt the current browser actions.",
+      ),
+    ),
   ].join("\n");
 }
 
@@ -337,7 +351,11 @@ export function shouldReleaseTimelineAnchorForToolActivity(input: {
   });
 }
 
-export { resolveVisibleWorktreeSetup } from "@cocode/client-runtime/worktree-setup";
+export {
+  holdWorktreeSetupSnapshot,
+  resolveVisibleWorktreeSetup,
+  type HeldWorktreeSetup,
+} from "@cocode/client-runtime/worktree-setup";
 
 export function resolveWorktreeSetupProgress(input: {
   threadId: ThreadId;
@@ -491,12 +509,13 @@ export function buildLocalDraftThread(
   threadId: ThreadId,
   draftThread: DraftThreadState,
   fallbackModelSelection: ModelSelection,
+  resolve: MessageResolver = mSource,
 ): Thread {
   const timestamp = DateTime.makeUnsafe(draftThread.createdAt);
   return presentThreadShell(draftThread.environmentId, {
     id: threadId,
     projectId: draftThread.projectId,
-    title: "New thread",
+    title: resolve(msg("New thread")),
     providerInstanceId: fallbackModelSelection.instanceId,
     modelSelection: fallbackModelSelection,
     runtimeMode: draftThread.runtimeMode,
@@ -588,26 +607,27 @@ export function getAntigravitySendBlockReason(
     | null
     | undefined,
   model: string,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (provider?.driver !== "antigravity") return null;
   if (!provider.installed) {
-    return "Install Antigravity in provider settings before sending.";
+    return resolve(msg("Install Antigravity in provider settings before sending."));
   }
   if (provider.auth.status === "unauthenticated") {
-    return "Sign in to Antigravity in provider settings before sending.";
+    return resolve(msg("Sign in to Antigravity in provider settings before sending."));
   }
   const slug = model.trim();
-  if (slug.length === 0) return "Choose an Antigravity model before sending.";
+  if (slug.length === 0) return resolve(msg("Choose an Antigravity model before sending."));
   if (provider.auth.status === "unknown") return null;
   if (provider.models.length === 0) {
-    return "Refresh Antigravity models in provider settings before sending.";
+    return resolve(msg("Refresh Antigravity models in provider settings before sending."));
   }
   if (
     provider.status === "ready" &&
     slug !== ANTIGRAVITY_DEFAULT_MODEL &&
     !provider.models.some((entry) => entry.slug === slug || entry.aliases?.includes(slug))
   ) {
-    return "That Antigravity model is no longer available. Choose another model.";
+    return resolve(msg("That Antigravity model is no longer available. Choose another model."));
   }
   return null;
 }
@@ -677,7 +697,10 @@ export async function resolveFileAttachmentUrl(input: {
   });
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
   const url = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
-  if (url === null) throw new Error("The environment returned an invalid attachment URL.");
+  if (url === null)
+    throw new Error(
+      (await getMessages())(msg("The environment returned an invalid attachment URL.")),
+    );
   return url;
 }
 
@@ -689,8 +712,9 @@ export async function prepareRevertedMessageAttachments(input: {
 }): Promise<File[]> {
   return Promise.all(
     (input.message.attachments ?? []).map(async (attachment) => {
+      const m = await getMessages();
       if (attachment.type !== "image" && attachment.type !== "file") {
-        throw new Error("This message has an attachment that cannot be restored.");
+        throw new Error(m(msg("This message has an attachment that cannot be restored.")));
       }
       const result = await input.createAssetUrl({
         environmentId: input.environmentId,
@@ -705,9 +729,11 @@ export async function prepareRevertedMessageAttachments(input: {
       });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       const url = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
-      if (url === null) throw new Error("The environment returned an invalid attachment URL.");
+      if (url === null)
+        throw new Error(m(msg("The environment returned an invalid attachment URL.")));
       const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new Error(`Could not restore attachment: ${attachment.name}`);
+      if (!response.ok)
+        throw new Error(m(msg`Could not restore attachment: ${{ name: attachment.name }}`));
       const file = new File([await response.blob()], attachment.name, {
         type: attachment.mimeType,
       });
@@ -734,7 +760,12 @@ export function collectUserMessageBlobPreviewUrls(message: ChatMessage): string[
   }
   const previewUrls: string[] = [];
   for (const attachment of message.attachments) {
-    if (!isImageAttachment(attachment)) continue;
+    if (
+      !isImageAttachment(attachment) &&
+      !(isFileAttachment(attachment) && isVideoAttachment(attachment))
+    ) {
+      continue;
+    }
     if (!attachment.previewUrl || !attachment.previewUrl.startsWith("blob:")) continue;
     previewUrls.push(attachment.previewUrl);
   }
@@ -812,19 +843,50 @@ export function deriveComposerSendState(options: {
 export function buildExpiredTerminalContextToastCopy(
   expiredTerminalContextCount: number,
   variant: "omitted" | "empty",
+  resolve: MessageResolver = mSource,
 ): { title: string; description: string } {
   const count = Math.max(1, Math.floor(expiredTerminalContextCount));
-  const noun = count === 1 ? "Expired terminal context" : "Expired terminal contexts";
-  const pronoun = count === 1 ? "it" : "them";
   if (variant === "empty") {
     return {
-      title: `${noun} won't be sent`,
-      description: `Remove ${pronoun} or re-add ${pronoun} to include terminal output.`,
+      title: resolve(
+        msg`${plural(
+          { count },
+          {
+            "=1": "Expired terminal context won't be sent",
+            other: "Expired terminal contexts won't be sent",
+          },
+        )}`,
+      ),
+      description: resolve(
+        msg`${plural(
+          { count },
+          {
+            "=1": "Remove it or re-add it to include terminal output.",
+            other: "Remove them or re-add them to include terminal output.",
+          },
+        )}`,
+      ),
     };
   }
   return {
-    title: `${noun} omitted from message`,
-    description: `Re-add ${pronoun} if you want that terminal output included.`,
+    title: resolve(
+      msg`${plural(
+        { count },
+        {
+          "=1": "Expired terminal context omitted from message",
+          other: "Expired terminal contexts omitted from message",
+        },
+      )}`,
+    ),
+    description: resolve(
+      msg`${plural(
+        { count },
+        {
+          "=1": "Re-add it if you want that terminal output included.",
+          other: "Re-add them if you want that terminal output included.",
+        },
+      )}`,
+    ),
   };
 }
 
@@ -913,13 +975,16 @@ export function deriveLockedProvider(input: {
   return narrowedThreadProvider ?? narrowedSelectedProvider ?? null;
 }
 
-export function getStartedThreadModelChangeBlockReason(input: {
-  hasStartedSession: boolean;
-  supportsProviderSwitchingViaHandoff?: boolean;
-  currentModelSelection: ModelSelection;
-  currentProviderInstanceId?: ModelSelection["instanceId"] | null | undefined;
-  nextModelSelection: ModelSelection;
-}): { title: string; description: string } | null {
+export function getStartedThreadModelChangeBlockReason(
+  input: {
+    hasStartedSession: boolean;
+    supportsProviderSwitchingViaHandoff?: boolean;
+    currentModelSelection: ModelSelection;
+    currentProviderInstanceId?: ModelSelection["instanceId"] | null | undefined;
+    nextModelSelection: ModelSelection;
+  },
+  resolve: MessageResolver = mSource,
+): { title: string; description: string } | null {
   if (!input.hasStartedSession) {
     return null;
   }
@@ -934,8 +999,10 @@ export function getStartedThreadModelChangeBlockReason(input: {
     return null;
   }
   return {
-    title: "Start a new chat to switch providers",
-    description: "This thread does not support switching providers after it has started.",
+    title: resolve(msg("Start a new chat to switch providers")),
+    description: resolve(
+      msg("This thread does not support switching providers after it has started."),
+    ),
   };
 }
 
@@ -967,7 +1034,9 @@ export async function waitForRevertedMessage(
     return latest === undefined || run.ordinal > latest.ordinal ? run : latest;
   }, undefined);
   if (witness === undefined) {
-    throw new Error("The thread has changed. Select a message to rewind again.");
+    throw new Error(
+      (await getMessages())(msg("The thread has changed. Select a message to rewind again.")),
+    );
   }
   return new Promise<ReadonlyArray<string>>((resolve, reject) => {
     let settled = false;
@@ -1010,7 +1079,7 @@ export async function waitForRevertedMessage(
     };
     unsubscribe = appAtomRegistry.subscribe(threadAtom, inspect);
     timeout = globalThis.setTimeout(() => {
-      finish(new Error("Timed out waiting for the thread to rewind."));
+      finish(translatableError(msg("Timed out waiting for the thread to rewind.")));
     }, timeoutMs);
     Promise.resolve()
       .then(revert)
@@ -1078,17 +1147,22 @@ export function deriveCommittedServerUserMessageIds(
   );
 }
 
+/**
+ * The server checks the full history, but the first page of an
+ * agent-started thread or a long turn can hold no user message.
+ */
 export function hasCompactableConversation(input: {
   readonly visibleTurnItems: ReadonlyArray<ThreadStructureRow>;
-  readonly storedConversation: boolean | undefined;
+  readonly hasMoreHistory: boolean;
+  readonly latestUserMessageAt: string | null;
 }): boolean {
   return (
-    input.storedConversation === true ||
     input.visibleTurnItems.some(
       ({ item }) =>
         item.type === "user_message" &&
         (item.text.trim().toLowerCase() !== "/compact" || item.attachments.length > 0),
-    )
+    ) ||
+    (input.hasMoreHistory && input.latestUserMessageAt !== null)
   );
 }
 
@@ -1111,6 +1185,7 @@ export function hasServerAcknowledgedLocalDispatch(input: {
   const latestUserMessageChanged =
     input.localDispatch.latestUserMessageId !== (input.latestUserMessageId ?? null);
   if (input.phase === "connecting" || derivePhase(input.runtime ?? null) === "connecting") {
+    // A message queued behind other work, such as an idle compaction the shell hides, has landed.
     return input.runtime?.status === "queued" && latestUserMessageChanged;
   }
 
@@ -1149,6 +1224,10 @@ export function hasServerAcknowledgedLocalDispatch(input: {
   );
 }
 
+// Window return puts the caret in the composer unless focus or a selection is deliberate: another
+// text field, a terminal, an open dialog, menu, or popup, a region, timeline, or sidebar row reached
+// from the keyboard, a region with its own keys (aria-keyshortcuts), or selected text the composer
+// would clear. A plain focused button or a clicked row yields to the composer.
 export function shouldRefocusComposerOnWindowFocus(
   activeElement:
     | (Pick<Element, "tagName" | "closest" | "getAttribute"> & { isContentEditable?: boolean })
@@ -1243,8 +1322,8 @@ export type LocalThreadErrorEntry = {
   readonly at: number;
 };
 
-export function chatActionErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "An error occurred.";
+export function chatActionErrorMessage(error: unknown, resolve: MessageResolver = mSource): string {
+  return thrownErrorMessage(error, resolve) ?? resolve(msg("An error occurred."));
 }
 
 /** A local copy of the runtime's error shares the runtime's key, so one dismissal covers both. */
@@ -1355,14 +1434,17 @@ export function makeModelDisabledReason(
     Parameters<typeof getStartedThreadModelChangeBlockReason>[0],
     "nextModelSelection"
   > | null,
+  resolve: MessageResolver = mSource,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
     if (!context) return null;
-    const reason = getStartedThreadModelChangeBlockReason({
-      ...context,
-      nextModelSelection: { instanceId, model },
-    });
-    return reason ? `${reason.description} Start a new thread to use this model.` : null;
+    const reason = getStartedThreadModelChangeBlockReason(
+      { ...context, nextModelSelection: { instanceId, model } },
+      resolve,
+    );
+    return reason
+      ? resolve(msg`${{ reason: reason.description }} Start a new thread to use this model.`)
+      : null;
   };
 }
 
@@ -1377,6 +1459,7 @@ export interface ComposerSendContents {
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  /** The response the message replies to. `prompt` already leads with its reference. */
   readonly replyTo: ResponseContextRecord | null;
 }
 
@@ -1409,6 +1492,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     environmentContexts: [...contents.environmentContexts],
     replyTo: contents.replyTo,
     messageText,
+    /** What a failed send puts back in the composer: the reply returns above it, not in the text. */
     draftText: contents.replyTo
       ? removeInlineContextReference(messageText, contents.replyTo.contextId).prompt.trimStart()
       : messageText,
@@ -1442,8 +1526,7 @@ export function planComposerTurn(input: {
   readonly sendEnvMode: DraftThreadEnvMode;
   readonly worktreePath: string | null;
   readonly activeThreadBranch: string | null;
-  /** False for a plain folder that tracks repositories: each starts from its own default branch. */
-  readonly projectIsGitRepo: boolean;
+  readonly projectIsGitRepo: boolean | undefined;
   /** For such a plain folder: the branch its repositories start from where they have it. */
   readonly plainProjectBaseBranch?: string | undefined;
   /** The server launches a No project worktree request at its root, so it needs no base. */
@@ -1452,6 +1535,7 @@ export function planComposerTurn(input: {
   readonly keepFullHistory: boolean;
   readonly phase: SessionPhase;
   readonly dispatchMode: ComposerDispatchMode;
+  /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
 }) {
   const isFirstMessage =
@@ -1475,15 +1559,16 @@ export function planComposerTurn(input: {
     // fall back to local execution when branch selection is missing.
     missingWorktreeBaseBranch:
       shouldCreateWorktree &&
-      input.projectIsGitRepo &&
+      input.projectIsGitRepo === true &&
       !input.activeThreadBranch &&
       !input.isScratchProject,
-    // The launch schema requires a base ref; `HEAD` leaves each repository on its default branch.
+    // Omit the base while repository detection is pending. `HEAD` uses each repository’s default branch.
     baseBranchForWorktree: !shouldCreateWorktree
       ? null
-      : input.projectIsGitRepo
-        ? input.activeThreadBranch
-        : input.plainProjectBaseBranch || "HEAD",
+      : input.projectIsGitRepo === false
+        ? input.plainProjectBaseBranch || "HEAD"
+        : (input.activeThreadBranch ??
+          (input.projectIsGitRepo === undefined && !input.isScratchProject ? undefined : null)),
     compactBeforeSend,
     turnDispatchMode:
       compactBeforeSend || (input.sendQueuesBehindSetup && dispatchMode !== "steer")
@@ -1492,7 +1577,7 @@ export function planComposerTurn(input: {
     shouldQueueBehindActiveRun:
       compactBeforeSend ||
       input.sendQueuesBehindSetup ||
-      (input.phase === "running" && dispatchMode === "queue"),
+      ((input.phase === "running" || input.phase === "connecting") && dispatchMode === "queue"),
   };
 }
 
@@ -1540,13 +1625,20 @@ export function optimisticMessageAttachments(
           mimeType: attachment.mimeType,
           sizeBytes: attachment.sizeBytes,
           downloadable: false,
+          // The send path tracks and revokes this blob with the image previews.
+          ...(attachment.file && isVideoAttachment(attachment) && typeof URL !== "undefined"
+            ? { previewUrl: URL.createObjectURL(attachment.file) }
+            : {}),
           ...(attachment.source ? { source: attachment.source } : {}),
         },
   );
 }
 
-export function deriveComposerSendTitle(snapshot: ComposerSendSnapshot) {
-  const terminalLabels = terminalContextDisplayLabels(snapshot.terminalContexts);
+export function deriveComposerSendTitle(
+  snapshot: ComposerSendSnapshot,
+  resolve: MessageResolver = mSource,
+) {
+  const terminalLabels = terminalContextDisplayLabels(snapshot.terminalContexts, resolve);
   const text = replaceComposerContextReferences(snapshot.messageText, (reference) => {
     const label = terminalLabels.get(reference.contextId);
     return reference.kind === "terminal" && label !== undefined
@@ -1557,10 +1649,19 @@ export function deriveComposerSendTitle(snapshot: ComposerSendSnapshot) {
   const previewAnnotation = snapshot.previewAnnotations[0];
   const fallbackLabels = [
     terminalLabels.values().next().value,
-    reviewComment ? `Review: ${reviewCommentContextLabel(reviewComment)}` : undefined,
-    previewAnnotation ? previewAnnotationContextLabel(previewAnnotation) : undefined,
+    reviewComment
+      ? resolve(
+          msg({
+            context: "title seed for a new thread started from a review comment",
+          })`Review: ${{ label: reviewCommentContextLabel(reviewComment, resolve) }}`,
+        )
+      : undefined,
+    previewAnnotation ? previewAnnotationContextLabel(previewAnnotation, resolve) : undefined,
   ];
-  return deriveThreadTitleSeed({ text, attachments: snapshot.attachments, fallbackLabels });
+  return deriveThreadTitleSeed(
+    { text, attachments: snapshot.attachments, fallbackLabels },
+    resolve,
+  );
 }
 
 /**
@@ -1616,50 +1717,12 @@ export function presentThreadShellFromProjection(
   };
 }
 
-const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running"]);
-
-export function deriveThreadPendingBackgroundTasks(projection: ThreadStructure | null) {
-  if (projection === null) return [];
-  const sessionError =
-    projection.providerSessions.findLast(
-      (session) => session.providerInstanceId === projection.thread.providerInstanceId,
-    )?.lastError ?? null;
-  const liveRunIds = new Set(
-    projection.runs.filter((run) => LIVE_RUN_STATUSES.has(run.status)).map((run) => run.id),
-  );
-  const foregroundTaskIds = new Set<string>();
-  for (const item of projection.turnItems) {
-    if (item.runId === null || !liveRunIds.has(item.runId)) continue;
-    if (item.nativeItemRef?.nativeId) foregroundTaskIds.add(item.nativeItemRef.nativeId);
-  }
-  const latestRun =
-    usageLimitRunPresentedAsLatest(projection.runs, projection.turnItems, sessionError) ??
-    latestUnheldRun(projection.runs.filter((run) => !liveRunIds.has(run.id)));
-  return [
-    ...derivePendingBackgroundWork({
-      latestRun,
-      providerThreads: projection.providerThreads.map((thread) => ({
-        ...thread,
-        pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter(
-          (task) => !foregroundTaskIds.has(task.taskId),
-        ),
-      })),
-      turnItems: projection.turnItems.filter(
-        (item) => item.runId === null || !liveRunIds.has(item.runId),
-      ),
-      activeProviderThreadId: projection.thread.activeProviderThreadId,
-      hasActiveRun: false,
-      runs: projection.runs,
-      pullRequests: projection.thread.pullRequests,
-    }),
-  ];
-}
-
 export function hasThreadStartCheckpoint(
   projection: ThreadStructure | null,
   hasMoreHistory: boolean,
 ) {
   if (!projection || !findRevertCheckpoint(projection, 0)) return false;
+  // The current fork's marker separates the paged parent prefix from all local runs.
   return (
     !hasMoreHistory ||
     projection.visibleTurnItems.some(
@@ -1671,6 +1734,7 @@ export function hasThreadStartCheckpoint(
   );
 }
 
+/** A visible predecessor pins a rewind through its provider turn or the first destination handoff. */
 export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | null) {
   const available = new Map<RunId | null, number>();
   const providerThread = projection?.providerThreads.find(
@@ -1725,6 +1789,7 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
   return available;
 }
 
+/** An imported native session is bound before it has messages or runs, and its cwd is fixed. */
 export function isThreadEnvironmentLocked(input: {
   readonly messageCount: number;
   readonly hasRuntime: boolean;

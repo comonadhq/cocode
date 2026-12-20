@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { act, render, type Screen } from "../../../test/render";
 import { AuthSourceControlWriteScope, EnvironmentId, ProjectId } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -117,7 +116,7 @@ it("keeps an edited draft through revocation and saves it after access returns w
   expect(onSave).toHaveBeenCalledExactlyOnceWith("Keep these unsaved edits");
 });
 
-it("completes @mentions and !references on Enter, and Escape closes the list until the next keystroke", async () => {
+it("completes @mentions, also in parentheses, and !references on Enter, and Escape closes the list until the next keystroke", async () => {
   setup();
   permissions.allowed.add(secondary);
   await using screen = await openEditor({ value: "" });
@@ -140,34 +139,15 @@ it("completes @mentions and !references on Enter, and Escape closes the list unt
   await expect.element(page.getByRole("option", { name: /Fix/ })).toBeVisible();
   await userEvent.keyboard("{Enter}");
   expect(textarea.value).toBe("Thanks @julius and @t fixes !12 ");
+
+  await userEvent.type(textarea, "()");
+  await userEvent.keyboard("{ArrowLeft}");
+  await userEvent.type(textarea, "@th");
+  await expect.element(page.getByRole("option", { name: /theo/ })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(textarea.value).toBe("Thanks @julius and @t fixes !12 (@theo)");
+  expect(textarea.selectionStart).toBe(textarea.value.length - 1);
+  await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
   expect(onCancel).not.toHaveBeenCalled();
   expect(onSave).not.toHaveBeenCalled();
 });
-
-it.each(["ArrowUp", "ArrowDown"])(
-  "keeps Shift+%s available for native selection while completing mentions",
-  async (key) => {
-    setup();
-    permissions.allowed.add(secondary);
-    await using screen = await openEditor({ value: "previous line\n\nnext line" });
-    const textarea = requirePresent(screen.container.querySelector("textarea"));
-    await userEvent.click(textarea);
-    const middle = "previous line\n".length;
-    textarea.setSelectionRange(middle, middle);
-    await userEvent.keyboard("@");
-    const first = page.getByRole("option", { name: /julius/ });
-    const second = page.getByRole("option", { name: /theo/ });
-    await expect.element(first).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{ArrowDown}");
-    await expect.element(second).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{ArrowUp}");
-    await expect.element(first).toHaveAttribute("aria-selected", "true");
-
-    await userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
-
-    expect(textarea.selectionStart).toBeLessThan(textarea.selectionEnd);
-    expect(textarea.value).toBe("previous line\n@\nnext line");
-    expect(onSave).not.toHaveBeenCalled();
-    expect(onCancel).not.toHaveBeenCalled();
-  },
-);

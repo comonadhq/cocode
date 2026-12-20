@@ -1,10 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@cocode/contracts";
+import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
+import "../index.css";
 
 const state = vi.hoisted(() => ({
   favicon: undefined as Atom.Atom<string | null> | undefined,
@@ -12,12 +14,15 @@ const state = vi.hoisted(() => ({
   refresh: (() => {}) as () => void,
 }));
 vi.mock(import("../state/assets"), () => ({
-  projectFaviconUrlAtom: (target: { readonly cwd: string }) => {
-    const byCwd = state.faviconByCwd.get(target.cwd);
-    if (byCwd) return byCwd;
-    if (!state.favicon) throw new Error("Favicon resource not configured");
-    return state.favicon;
-  },
+  projectFaviconUrlAtom: Object.assign(
+    (target: { readonly cwd: string }) => {
+      const byCwd = state.faviconByCwd.get(target.cwd);
+      if (byCwd) return byCwd;
+      if (!state.favicon) throw new Error("Favicon resource not configured");
+      return state.favicon;
+    },
+    { refresh: { label: "project-favicon-url:refresh", run: () => Effect.void } },
+  ),
   refreshProjectFaviconUrl: () => state.refresh(),
 }));
 

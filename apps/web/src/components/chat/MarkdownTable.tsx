@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useRef, type ComponentProps } from "react";
 
@@ -7,7 +8,7 @@ import {
   serializeTableElementToCsv,
   serializeTableElementToHtml,
   serializeTableElementToMarkdown,
-} from "../../markdown-clipboard";
+} from "@cocode/shared/markdownClipboard";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
@@ -27,6 +28,7 @@ const renderTablePng = (table: HTMLTableElement) =>
   import("./tablePng").then((module) => module.renderTablePng(table));
 
 export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
+  const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const {
     copyToClipboard,
@@ -37,7 +39,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     onError: (cause, format) =>
       reportMarkdownActionFailure({ operation: "copy-table", format }, cause),
   });
-  const copyLabel = copied ? "Copied" : "Copy table";
+  const copyLabel = copied ? gt`Copied` : gt`Copy table`;
   // Insecure origins (plain http over a LAN or tailnet) have no async clipboard for images.
   const canCopyPng =
     typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
@@ -94,11 +96,23 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
             {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
           </SharedTooltipTrigger>
           <MenuPopup align="end">
-            <MenuItem onClick={() => handleCopy("markdown")}>Copy as Markdown</MenuItem>
-            <MenuItem onClick={() => handleCopy("csv")}>Copy as CSV</MenuItem>
-            <MenuItem onClick={() => handleCopy("html")}>Copy as HTML</MenuItem>
-            <MenuItem onClick={handleCopyForChat}>Copy for chat apps</MenuItem>
-            {canCopyPng ? <MenuItem onClick={handleCopyPng}>Copy as PNG</MenuItem> : null}
+            <MenuItem onClick={() => handleCopy("markdown")}>
+              <T>Copy as Markdown</T>
+            </MenuItem>
+            <MenuItem onClick={() => handleCopy("csv")}>
+              <T>Copy as CSV</T>
+            </MenuItem>
+            <MenuItem onClick={() => handleCopy("html")}>
+              <T>Copy as HTML</T>
+            </MenuItem>
+            <MenuItem onClick={handleCopyForChat}>
+              <T>Copy for chat apps</T>
+            </MenuItem>
+            {canCopyPng ? (
+              <MenuItem onClick={handleCopyPng}>
+                <T>Copy as PNG</T>
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       </div>

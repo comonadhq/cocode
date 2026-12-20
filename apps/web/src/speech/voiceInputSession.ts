@@ -1,9 +1,12 @@
 import {
   postProcessEnvironmentTranscript,
   VoiceInputController,
+  resolveVoiceInputState,
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
+  type VoiceRecordingHandler,
+  type VoiceInputFailure,
   type VoiceInputState,
 } from "@cocode/client-runtime/voice-input";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
@@ -18,24 +21,26 @@ import type {
   SpeechStreamText,
   SpeechTranscriptionOptions,
 } from "@cocode/contracts";
-import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentInternalError,
-} from "@cocode/contracts";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@cocode/contracts";
 import { resolveSpeechVocabulary } from "@cocode/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
-import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
 } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
-import { bindAudioGrant, readCleanupGrant } from "./voiceConsent";
+import {
+  bindAudioGrant,
+  readCleanupGrant,
+  readRawAudioChoice,
+  useRawAudioChoice,
+} from "./voiceConsent";
+import { getMessages, msg, useMessages } from "gt-react";
+import { translatableError } from "@cocode/client-runtime/errors";
 
 const isEnvironmentInternalError = Schema.is(EnvironmentInternalError);
 
@@ -46,6 +51,7 @@ type DraftInput = {
   readonly selection: { readonly start: number; readonly end: number };
 };
 
+/** What a recording needs from its editor, read once when it starts. */
 export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
@@ -58,13 +64,15 @@ export type VoiceRecordingContext = {
 };
 
 export type VoiceInputTarget = {
-  readonly isAvailable: () => boolean;
+  readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
-
+  /** Names the draft in the indicator shown while its editor is off screen. */
   readonly label: string | null;
-
+  /** A target that can outlive its editor (a thread draft) keeps recording when the owner changes. */
   readonly persistent: boolean;
   readonly open: (() => void) | null;
+  readonly waitForDraft?: VoiceInputControllerDependencies["waitForDraft"];
+  readonly waitForSubmission?: VoiceInputControllerDependencies["waitForDraft"];
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
   readonly readContext: () => VoiceRecordingContext;
@@ -73,25 +81,30 @@ export type VoiceInputTarget = {
 export type VoiceInputSessionSnapshot = {
   readonly state: VoiceInputState;
   readonly target: VoiceInputTarget | null;
-
+  /** Wall-clock start of the current recording, so every view shows the same elapsed time. */
+  readonly recordingStartedAt: number | null;
+  /** The draft already held text when this recording began, so its meter must not cover it. */
   readonly draftHadText: boolean;
+  readonly sendPending: boolean;
 };
 
 export type VoiceInputSessionActivity = {
   readonly level: number;
+  /** Counts levels received, so a meter redraws its scrolling history even when the level repeats. */
   readonly levels: number;
   readonly preview: SpeechStreamText | null;
 };
 
 type SessionKey = {
-  /** Null is Apple Speech, which transcribes on this Mac without an environment. */
+  /** Apple Speech and attachment-only sessions don't need an environment. */
   readonly prepared: PreparedConnection | null;
-  readonly grantId: string;
+  readonly grantId: string | null;
   readonly cloudProvider: CloudSpeechProvider | undefined;
   readonly cloudModel: CloudSpeechModelId | undefined;
 };
 
 const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, levels: 0, preview: null };
+/** More levels than any meter draws at once, newest last. */
 const VOICE_LEVEL_HISTORY = 512;
 export const SILENT_LEVEL_HISTORY: Float32Array = new Float32Array(VOICE_LEVEL_HISTORY);
 
@@ -107,10 +120,13 @@ function cleanupContext({ text, selection }: DraftInput): DraftInput {
   };
 }
 
+/**
+ * The browser has one microphone, so every editor shares one dictation per destination. The
+ * recording belongs to the target that started it, not to whichever editor is mounted now.
+ */
 export class VoiceInputSession {
   readonly key: SessionKey;
   private readonly controller: VoiceInputController;
-  private readonly canSendAudio: () => boolean;
   private target: VoiceInputTarget | null = null;
   private pendingSubmission: {
     readonly ownerKey: string;
@@ -120,36 +136,31 @@ export class VoiceInputSession {
   private snapshot: VoiceInputSessionSnapshot = {
     state: IDLE_VOICE_STATE,
     target: null,
+    recordingStartedAt: null,
     draftHadText: false,
+    sendPending: false,
   };
   private activity = SILENT_ACTIVITY;
+  // Kept here, not in a meter, so a meter that remounts (a thread switch) draws the same recording.
   private readonly levelHistory = new Float32Array(VOICE_LEVEL_HISTORY);
   private readonly listeners = new Set<() => void>();
   private readonly activityListeners = new Set<() => void>();
+  private readonly levelListeners = new Set<() => void>();
   private disposed = false;
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
 
   constructor(key: SessionKey) {
     this.key = key;
-    const hasConsent = bindAudioGrant(key.grantId);
-    const environmentId = key.prepared?.environmentId ?? null;
-    this.canSendAudio = () =>
-      hasConsent() &&
-      this.target?.isAvailable() === true &&
-      (key.prepared === null ||
-        (environmentId !== null &&
-          readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) &&
-          readPreparedConnection(environmentId) === key.prepared));
+    const hasAudioConsent = key.grantId ? bindAudioGrant(key.grantId) : () => false;
     let recordingPreferences:
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly cleanupGrant: string | null;
           readonly cleanupPrepared: PreparedConnection | null;
-          readonly environmentId: EnvironmentId;
         }
       | undefined;
     const platformInput = {
-      hasAudioConsent: this.canSendAudio,
+      hasAudioConsent,
       getStatusListener: () => this.onSpeechStatus,
       getStreamingEnabled: () =>
         this.target?.readContext().clientSettings.speechStreaming ??
@@ -157,7 +168,7 @@ export class VoiceInputSession {
       getPartialText: () => this.target?.readContext().partialText ?? true,
       getTranscriptionOptions: (): SpeechTranscriptionOptions => {
         const context = this.target?.readContext();
-        if (!context) throw new Error("Voice input has no draft to record into.");
+        if (!context) throw translatableError(msg("Voice input has no draft to record into."));
         const settings = context.clientSettings;
         const cleanupGrant = context.cleanup ? readCleanupGrant() : null;
         const cleanupEnabled = cleanupGrant !== null;
@@ -170,7 +181,6 @@ export class VoiceInputSession {
         recordingPreferences = {
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
-          environmentId: context.environmentId,
           cleanup: cleanupEnabled
             ? {
                 speechCustomWords,
@@ -193,10 +203,11 @@ export class VoiceInputSession {
       onLevel: (level: number) => {
         this.levelHistory.copyWithin(0, 1);
         this.levelHistory[VOICE_LEVEL_HISTORY - 1] = level;
+        for (const listener of this.levelListeners) listener();
         this.publishActivity({ ...this.activity, level, levels: this.activity.levels + 1 });
       },
-      onError: (message: string) => {
-        if (!this.disposed) void this.controller.interruptRecording(message, null);
+      onError: (failure: VoiceInputFailure) => {
+        if (!this.disposed) void this.controller.interruptRecording(failure);
       },
     };
     const platform = key.prepared
@@ -217,28 +228,22 @@ export class VoiceInputSession {
       const preferences = recordingPreferences;
       if (
         !preferences?.cleanup ||
-        !this.canSendAudio() ||
+        !hasAudioConsent() ||
         preferences.cleanupGrant !== readCleanupGrant() ||
         this.target?.ownerKey !== options.draft.ownerKey
       )
         return null;
       if (!preferences.cleanupPrepared)
         return Promise.reject(
-          new Error("The draft's environment is unavailable for transcript cleanup."),
+          translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
-      const canSendCleanup = () =>
-        this.canSendAudio() &&
-        preferences.cleanupGrant === readCleanupGrant() &&
-        readEnvironmentScope(preferences.environmentId, AuthOrchestrationOperateScope) &&
-        readPreparedConnection(preferences.environmentId) === preferences.cleanupPrepared;
-      if (!canSendCleanup()) return null;
       return runEnvironmentSpeech(
         postProcessEnvironmentTranscript(
           preferences.cleanupPrepared,
           transcript,
           cleanupContext(options.draft),
           preferences.cleanup,
-          canSendCleanup,
+          () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
         ),
         options,
       ).then((result) => result.text);
@@ -246,20 +251,44 @@ export class VoiceInputSession {
     this.controller = new VoiceInputController({
       retryFailedRecording: true,
       recorder: platform.recorder,
-      getTranscriber: () => platform.transcriber,
-      requestPermission: async () => ({ granted: this.canSendAudio(), canAskAgain: true }),
+      canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
+      getRecordingHandler: () => {
+        const target = this.target;
+        const attach = target?.attachRecording;
+        if (!target || !attach) return null;
+        return async (uri, options) => {
+          await attach(uri, options);
+          const waiting = this.pendingSubmission && target.waitForSubmission?.(options.signal);
+          if (waiting) await waiting;
+          if (!options.signal.aborted && this.pendingSubmission?.ownerKey === target.ownerKey) {
+            const draft = target.readDraft();
+            if (draft) this.pendingSubmission.text = draft.text;
+          }
+        };
+      },
+      getTranscriber: () => (key.grantId ? platform.transcriber : null),
+      requestPermission: async () => ({ granted: true, canAskAgain: true }),
       configureRecording: async () => undefined,
       releaseRecording: async () => platform.cancelRecording(),
       deleteRecording: platform.deleteRecording,
       postProcess,
-      onPostProcessingError: (error) => {
-        const added = "The original transcript was added.";
+      onPostProcessingError: async (error) => {
+        const m = await getMessages();
+        const added = m(msg("The original transcript was added."));
         const detail = isEnvironmentInternalError(error) ? error.detail : undefined;
         toastManager.add({
           type: "warning",
-          title: "Transcript cleanup failed",
+          title: m(msg("Transcript cleanup failed")),
           description: detail ? `${detail} ${added}` : added,
         });
+      },
+      waitForDraft: (signal) => {
+        const target = this.target;
+        const waiting = this.pendingSubmission && target?.waitForSubmission?.(signal);
+        if (!waiting) return target?.waitForDraft?.(signal);
+        return waiting.then(() =>
+          signal.aborted ? undefined : this.target?.waitForDraft?.(signal),
+        );
       },
       readDraft: (): VoiceDraftSnapshot | null => {
         const target = this.target;
@@ -275,8 +304,17 @@ export class VoiceInputSession {
       },
       onStateChange: (state) => {
         if (this.disposed) return;
-        if (state.phase === "idle") this.target = null;
-        this.publish({ ...this.snapshot, state, target: this.target });
+        const recordingStartedAt =
+          state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
+        this.publish({
+          ...this.snapshot,
+          state,
+          recordingStartedAt,
+          sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
+        });
+        if (this.target?.attachRecording) {
+          for (const listener of registryListeners) listener();
+        }
         if (state.phase !== "recording" && state.phase !== "transcribing")
           this.publishActivity(SILENT_ACTIVITY);
         if (state.phase === "error") {
@@ -312,8 +350,15 @@ export class VoiceInputSession {
     return () => this.activityListeners.delete(listener);
   };
 
+  /** Notifies as each level joins the history, so a meter can draw it without a React render. */
+  readonly subscribeLevel = (listener: () => void): (() => void) => {
+    this.levelListeners.add(listener);
+    return () => this.levelListeners.delete(listener);
+  };
+
   readonly getActivity = (): VoiceInputSessionActivity => this.activity;
 
+  /** The recording's levels so far, mutated in place as each one arrives. */
   readonly getLevelHistory = (): Float32Array => this.levelHistory;
 
   /** Starts recording into `target`, or does nothing while another draft holds the microphone. */
@@ -321,33 +366,30 @@ export class VoiceInputSession {
     target: VoiceInputTarget,
     onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
   ): Promise<void> {
-    if (this.disposed || !target.isAvailable()) return Promise.resolve();
+    if (this.disposed) return Promise.resolve();
     const busyElsewhere =
       voiceInputBlocksSubmission(this.controller.currentState) &&
       this.target?.ownerKey !== target.ownerKey;
     if (busyElsewhere) return Promise.resolve();
-    const previous = this.target;
     this.pendingSubmission = null;
     this.target = target;
-    if (!this.canSendAudio()) {
-      this.target = previous;
-      return Promise.resolve();
-    }
     this.onSpeechStatus = onSpeechStatus;
     this.levelHistory.fill(0);
+    for (const listener of this.levelListeners) listener();
     this.publishActivity(SILENT_ACTIVITY);
     const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
     this.publish({ ...this.snapshot, target, draftHadText });
     return this.controller.start();
   }
 
+  /** A newly mounted editor for the recording's draft replaces the target that started it. */
   adopt(target: VoiceInputTarget): void {
     if (this.disposed || this.target?.ownerKey !== target.ownerKey) return;
     this.target = target;
     this.publish({ ...this.snapshot, target });
   }
 
-  /** Queues a submission to run once the active dictation commits its transcript. */
+  /** Only a successful transcript or recording attachment releases the queued send. */
   queueSubmission(ownerKey: string, submit: (text: string) => void): boolean {
     if (
       this.disposed ||
@@ -357,6 +399,7 @@ export class VoiceInputSession {
       return false;
     }
     this.pendingSubmission = { ownerKey, submit };
+    this.publish({ ...this.snapshot, sendPending: true });
     if (this.controller.currentState.phase === "recording") {
       void this.controller.stop();
     }
@@ -364,10 +407,6 @@ export class VoiceInputSession {
   }
 
   stop(): Promise<void> {
-    if (!this.canSendAudio()) {
-      this.controller.cancel();
-      return Promise.resolve();
-    }
     return this.controller.stop();
   }
 
@@ -380,6 +419,7 @@ export class VoiceInputSession {
     this.controller.skipPostProcessing();
   }
 
+  /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
   ownerChanged(ownerKey: string): void {
     if (this.target?.ownerKey !== ownerKey) return;
     if (this.target.persistent && this.target.readDraft() !== null) return;
@@ -415,6 +455,13 @@ export class VoiceInputSession {
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
 
+export function hasActiveVoiceInput(ownerKey: string): boolean {
+  for (const session of sessions.keys()) {
+    if (session.ownerKey === ownerKey && voiceInputBlocksSubmission(session.state)) return true;
+  }
+  return false;
+}
+
 export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boolean): boolean {
   for (const session of sessions.keys()) {
     if (
@@ -442,6 +489,7 @@ function findSession(key: SessionKey): VoiceInputSession | null {
   return null;
 }
 
+/** Every holder of a destination shares one session; the last release disposes it. */
 function retainVoiceInputSession(key: SessionKey): () => void {
   const session = findSession(key) ?? new VoiceInputSession(key);
   sessions.set(session, (sessions.get(session) ?? 0) + 1);
@@ -466,55 +514,79 @@ function subscribeRegistry(listener: () => void): () => void {
   return () => registryListeners.delete(listener);
 }
 
+// A raw recording and its error belong to the draft until it finishes or is dismissed.
+function activeRecording() {
+  for (const session of sessions.keys()) {
+    if (session.getSnapshot().target?.attachRecording && session.state.phase !== "idle")
+      return session;
+  }
+  return null;
+}
+
 export function useRetainedVoiceInputSession(input: {
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
   readonly onDevice?: boolean | undefined;
   readonly cloudProvider?: CloudSpeechProvider | undefined;
   readonly cloudModel?: CloudSpeechModelId | undefined;
-}): VoiceInputSession | null {
-  const { grantId, cloudProvider, cloudModel } = input;
+}) {
+  const [rawAudio] = useRawAudioChoice();
+  const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- retain raw capture independently of changes to the transcription destination
+  useEffect(() => (recording ? retainVoiceInputSession(recording.key) : undefined), [recording]);
+  const { cloudProvider, cloudModel } = input;
   const prepared = input.onDevice ? null : input.prepared;
-  const ready = (input.onDevice === true || prepared !== null) && grantId !== null;
+  const grantId = input.onDevice || prepared ? input.grantId : null;
+  const ready = grantId !== null || rawAudio === true;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
   useEffect(() => {
-    if (!ready || !grantId || typeof navigator === "undefined") return;
+    if (!ready || typeof navigator === "undefined") return;
     return retainVoiceInputSession({ prepared, grantId, cloudProvider, cloudModel });
   }, [ready, prepared, grantId, cloudProvider, cloudModel]);
-  return useSyncExternalStore(subscribeRegistry, () =>
-    ready && grantId ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
+  const destinationSession = useSyncExternalStore(subscribeRegistry, () =>
+    ready ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
   );
+  return { session: recording ?? destinationSession, destinationSession };
 }
 
 const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   state: IDLE_VOICE_STATE,
   target: null,
+  recordingStartedAt: null,
   draftHadText: false,
+  sendPending: false,
 };
 const noSubscription = () => () => {};
 
 export function useVoiceInputSessionSnapshot(
   session: VoiceInputSession | null,
 ): VoiceInputSessionSnapshot {
-  return useSyncExternalStore(
+  const m = useMessages();
+  const snapshot = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
     session ? session.getSnapshot : () => IDLE_SNAPSHOT,
   );
+  const state = resolveVoiceInputState(snapshot.state, m);
+  return state === snapshot.state ? snapshot : { ...snapshot, state };
 }
 
-export function useVoiceInputSessionActivity(
+export function useVoiceInputSessionActivity<T>(
   session: VoiceInputSession | null,
   ownerKey: string | null,
-): VoiceInputSessionActivity {
+  select: (activity: VoiceInputSessionActivity) => T,
+): T {
+  // Activity changes many times a second, so only the owning editor reads it, and only the part
+  // it shows: a reader of the live text does not re-render for each level.
   const owns = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
     () => session !== null && ownerKey !== null && session.ownerKey === ownerKey,
   );
   return useSyncExternalStore(owns && session ? session.subscribeActivity : noSubscription, () =>
-    owns && session ? session.getActivity() : SILENT_ACTIVITY,
+    select(owns && session ? session.getActivity() : SILENT_ACTIVITY),
   );
 }
 
+// Editors register the owner they show, so the indicator appears only while its draft is off screen.
 const presentedOwners = new Map<string, number>();
 const presentationListeners = new Set<() => void>();
 
@@ -539,6 +611,18 @@ export function useVoiceOwnerPresented(ownerKey: string | null): boolean {
     subscribePresentation,
     () => ownerKey !== null && presentedOwners.has(ownerKey),
   );
+}
+
+export function backgroundVoiceInput() {
+  for (const session of sessions.keys()) {
+    if (
+      session.ownerKey !== null &&
+      !presentedOwners.has(session.ownerKey) &&
+      voiceInputBlocksSubmission(session.state)
+    )
+      return session;
+  }
+  return null;
 }
 
 export function hasPresentedActiveVoiceInput(): boolean {

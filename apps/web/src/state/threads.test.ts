@@ -8,10 +8,11 @@ import {
 } from "@cocode/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@cocode/client-runtime/state/connections";
 import { presentThreadShell } from "@cocode/client-runtime/state/models";
-import { resolveSidebarThreadStatus } from "../components/Sidebar.logic";
+import { resolveThreadListStatus } from "@cocode/client-runtime/state/thread-status";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
+  ThreadSyncError,
 } from "@cocode/client-runtime/state/threads";
 import {
   EnvironmentId,
@@ -341,7 +342,10 @@ describe("createRunningThreadKeepAliveAtom", () => {
     h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
     h.registry.set(
       h.stateAtom(LOCAL, "c"),
-      detail("c", "running", { status: "cached", error: Option.some("Could not sync.") }),
+      detail("c", "running", {
+        status: "cached",
+        error: Option.some(new ThreadSyncError({ detail: "Could not sync." })),
+      }),
     );
 
     h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "idle"), shell("c", "idle")]);
@@ -399,11 +403,13 @@ describe("createRunningThreadKeepAliveAtom", () => {
     h.registry.set(h.threads(RELAY), [fullShell("relay-run", "running"), remoteInputShell]);
     h.registry.set(h.threads(SSH), [fullShell("ssh-run", "running")]);
 
+    // Only desktop-local environments mount background detail streams.
     expect(h.openStreams()).toEqual(["local-wsl:wsl-run", "local:local-run"]);
 
+    // Background approvals and user-input requests on hidden remote threads still arrive via the shell stream.
     const approvalThread = presentThreadShell(REMOTE, remoteApprovalShell);
     expect(approvalThread.hasPendingApprovals).toBe(true);
-    expect(resolveSidebarThreadStatus(approvalThread)).toBe("approval");
+    expect(resolveThreadListStatus(approvalThread)).toBe("approval");
     expect(resolveBackgroundThreadRequest(approvalThread)).toEqual({
       request: "approval",
       requestId: "req-approval",
@@ -411,7 +417,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
 
     const inputThread = presentThreadShell(RELAY, remoteInputShell);
     expect(inputThread.hasPendingUserInput).toBe(true);
-    expect(resolveSidebarThreadStatus(inputThread)).toBe("input");
+    expect(resolveThreadListStatus(inputThread)).toBe("input");
     expect(resolveBackgroundThreadRequest(inputThread)).toEqual({
       request: "input",
       requestId: "req-input",

@@ -41,6 +41,7 @@ const filterTextGraphemes = new Intl.Segmenter(undefined, { granularity: "graphe
 
 export function boundIssueFilterText(value: string): string {
   if (value.length <= TEXT_MAX) return value;
+  // Cut between grapheme clusters so a flag or joined emoji is never left half drawn.
   let end = 0;
   for (const { index, segment } of filterTextGraphemes.segment(value)) {
     if (index + segment.length > TEXT_MAX) break;

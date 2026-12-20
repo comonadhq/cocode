@@ -1,5 +1,6 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
+import { T, useMessages, Var } from "gt-react";
 import { parsePullRequestAnchor, pullRequestLinkCommit } from "@cocode/shared/pullRequestAnchor";
 import type { EnvironmentId, PullRequestRef } from "@cocode/contracts";
 import {
@@ -41,6 +42,7 @@ export function PullRequestLinkPreview({
   originalUrl,
   target,
   confirmBeforeOpen,
+  startOpen,
   onOpenPullRequest,
   onOpenFallback,
   fallback,
@@ -49,10 +51,13 @@ export function PullRequestLinkPreview({
   originalUrl: string;
   target: PullRequestLinkPreviewTarget;
   confirmBeforeOpen?: boolean;
+  /** Called on click; the check it returns says whether the click may still open its result. */
+  startOpen?: () => () => boolean;
   onOpenPullRequest?: (url: string) => boolean;
   onOpenFallback?: (url: string) => Promise<void>;
   fallback?: ReactNode;
 }) {
+  const messages = useMessages();
   const [open, setOpen] = useState(false);
   const previewActionsRef = useRef<PreviewCardPrimitive.Root.Actions | null>(null);
   const [resolvingClick, setResolvingClick] = useState(false);
@@ -64,6 +69,7 @@ export function PullRequestLinkPreview({
         })
       : null,
   );
+  // A link to a comment or commit shows that, read from the activity the panel shares.
   const namesSubject =
     parsePullRequestAnchor(originalUrl)?.kind === "timeline" ||
     pullRequestLinkCommit(originalUrl) !== null;
@@ -95,9 +101,10 @@ export function PullRequestLinkPreview({
             if (resolvingClick) return;
             setOpen(false);
             setResolvingClick(true);
+            const isCurrent = startOpen?.() ?? (() => true);
             void readPreview(target)
               .then(async (result) => {
-                if (isAtomCommandInterrupted(result)) return;
+                if (isAtomCommandInterrupted(result) || !isCurrent()) return;
                 if (result._tag === "Success" && onOpenPullRequest?.(result.value.url)) return;
                 await onOpenFallback?.(originalUrl);
               })
@@ -115,7 +122,7 @@ export function PullRequestLinkPreview({
   const state =
     card === null
       ? null
-      : resolvePullRequestState({ state: card.state, isDraft: card.isDraft ?? false });
+      : resolvePullRequestState({ state: card.state, isDraft: card.isDraft ?? false }, messages);
   const authorLabel =
     card?.author === null
       ? "ghost"
@@ -176,7 +183,11 @@ export function PullRequestLinkPreview({
                     {createdAt === null ? null : (
                       <>
                         <span aria-hidden>·</span>
-                        <span className="shrink-0">opened {createdAt}</span>
+                        <span className="shrink-0">
+                          <T>
+                            opened <Var>{createdAt}</Var>
+                          </T>
+                        </span>
                       </>
                     )}
                   </div>
@@ -210,9 +221,9 @@ function LinkedComment({
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <PullRequestActorAvatar actor={subject.author} className="size-4" />
         {outcome === null ? (
-          <>
-            {author} <span className="shrink-0">commented</span>
-          </>
+          <T>
+            <Var>{author}</Var> <span className="shrink-0">commented</span>
+          </T>
         ) : (
           <>
             {author}
@@ -226,7 +237,7 @@ function LinkedComment({
       </div>
       {subject.excerpt === null ? null : (
         <p
-          dir={textDirection(subject.excerpt)}
+          dir={subject.direction}
           className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-foreground text-pretty"
         >
           {subject.excerpt}

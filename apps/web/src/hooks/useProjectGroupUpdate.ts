@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@cocode/contracts";
 import {
   isAtomCommandInterrupted,
@@ -7,6 +8,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
+import { type M, useMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { SidebarProjectGroupMember } from "../sidebarProjectGrouping";
@@ -34,6 +36,7 @@ type ProjectGroupMember = Pick<
  * reports the first failure as a toast. Every machine must be connected first.
  */
 export function useProjectGroupUpdate() {
+  const m = useMessages();
   const serverConfigs = useServerConfigs();
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
@@ -44,7 +47,7 @@ export function useProjectGroupUpdate() {
     input: ProjectGroupUpdate | ((member: TMember) => ProjectGroupUpdate),
     failureTitle: string,
   ): Promise<AtomCommandResult<void, unknown>> => {
-    const denied = checkProjectAccess(members, failureTitle);
+    const denied = checkProjectAccess(members, failureTitle, m);
     if (denied) return denied;
     const unavailable = members.find((member) => {
       const environment = readEnvironment(member.environmentId);
@@ -53,12 +56,15 @@ export function useProjectGroupUpdate() {
     if (unavailable) {
       return failWith(
         failureTitle,
-        `Connect ${unavailable.environmentLabel ?? "the selected environment"} and try again.`,
+        unavailable.environmentLabel == null
+          ? m(msg("Connect the selected environment and try again."))
+          : m(msg`Connect ${{ environment: unavailable.environmentLabel }} and try again.`),
+        m,
       );
     }
     for (const member of members) {
       // Access can be revoked between writes.
-      const revoked = checkProjectAccess([member], failureTitle);
+      const revoked = checkProjectAccess([member], failureTitle, m);
       if (revoked) return revoked;
       const result = mapAtomCommandResult(
         await updateProject({
@@ -73,9 +79,12 @@ export function useProjectGroupUpdate() {
       if (result._tag === "Failure") {
         reportProjectFailure(
           members.length > 1
-            ? `${failureTitle} on ${member.environmentLabel ?? "the current environment"}`
+            ? member.environmentLabel == null
+              ? m(msg`${{ title: failureTitle }} on the current environment`)
+              : m(msg`${{ title: failureTitle }} on ${{ environment: member.environmentLabel }}`)
             : failureTitle,
           result,
+          m,
         );
         return result;
       }
@@ -96,6 +105,7 @@ export function useProjectGroupUpdate() {
 
 /** Pin state for a project group, shared by every list that can pin or unpin a project. */
 export function useProjectPin() {
+  const m = useMessages();
   const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
   const environments = [...new Set(useProjects().map((project) => project.environmentId))].map(
     (environmentId) => ({ environmentId }),
@@ -111,20 +121,25 @@ export function useProjectPin() {
   const canPinProjectGroup = (group: PinnableGroup) =>
     canOrganizeProjectGroup(group.memberProjects) &&
     group.memberProjects.every((member) => operableEnvironmentIds.has(member.environmentId));
-  const toggleProjectGroupPin = (group: PinnableGroup) => {
+  const setProjectGroupPinned = (group: PinnableGroup, pinned: boolean) => {
     void updateProjectGroup(
       group.memberProjects,
-      { pinned: !group.pinned },
-      group.pinned ? "Failed to unpin project" : "Failed to pin project",
+      { pinned },
+      pinned ? m(msg("Failed to pin project")) : m(msg("Failed to unpin project")),
     );
   };
-  return { canPinProjectGroup, toggleProjectGroupPin };
+  return {
+    canPinProjectGroup,
+    setProjectGroupPinned,
+    toggleProjectGroupPin: (group: PinnableGroup) => setProjectGroupPinned(group, !group.pinned),
+  };
 }
 
 /** Reports the first member this connection cannot change, and returns that failure. */
 export function checkProjectAccess(
   members: ReadonlyArray<ProjectGroupMember>,
   failureTitle: string,
+  m: M,
 ): AtomCommandResult<void, unknown> | null {
   const denied = members.find(
     (member) => !readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope),
@@ -132,25 +147,34 @@ export function checkProjectAccess(
   return denied
     ? failWith(
         failureTitle,
-        `This connection cannot change projects in ${denied.environmentLabel ?? "this environment"}.`,
+        denied.environmentLabel == null
+          ? m(msg("This connection cannot change projects in this environment."))
+          : m(
+              msg`This connection cannot change projects in ${{ environment: denied.environmentLabel }}.`,
+            ),
+        m,
       )
     : null;
 }
 
-export function reportProjectFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
+export function reportProjectFailure(
+  title: string,
+  result: AtomCommandResult<unknown, unknown>,
+  m: M,
+) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add(
     stackedThreadToast({
       type: "error",
       title,
-      description: error instanceof Error ? error.message : "An error occurred.",
+      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     }),
   );
 }
 
-function failWith(title: string, message: string): AtomCommandResult<void, unknown> {
+function failWith(title: string, message: string, m: M): AtomCommandResult<void, unknown> {
   const result = AsyncResult.failure<void, Error>(Cause.fail(new Error(message)));
-  reportProjectFailure(title, result);
+  reportProjectFailure(title, result, m);
   return result;
 }

@@ -1,23 +1,21 @@
-import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
-import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import {
   EnvironmentId,
-  IssueTrackerKind,
   ProjectId,
   SourceControlProviderKind,
   ThreadId,
   type PullRequestCheck,
   type ScopedThreadRef,
-  type ThreadIssueLink,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { DraftId } from "~/composerDraftStore";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { removeThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 const state = vi.hoisted(() => ({
+  title: "Test PR",
   issuesSupported: false,
   isDraft: false,
   headSha: "shown-head",
@@ -60,7 +58,7 @@ const queryData = () => ({
   workspaceRoot: "/workspace",
   url: "https://github.com/owner/repo/pull/1",
   number: 1,
-  title: "Test PR",
+  title: state.title,
   state: "open",
   isDraft: state.isDraft,
   headSha: state.headSha,
@@ -133,6 +131,7 @@ vi.mock(import("../ui/toast"), async (original) => {
 
 import { act, render as renderUi } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { removeThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
 import { useUiStateStore } from "~/uiStateStore";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -153,14 +152,14 @@ const repositoryProject = {
   environmentId: EnvironmentId.make("environment"),
   title: "repo",
   workspaceRoot: "/work/repo",
-  createdAt: "2026-10-30T00:00:00.000Z",
-  updatedAt: "2026-10-30T00:00:00.000Z",
   defaultModelSelection: null,
+  createdAt: "2026-11-18T00:00:00.000Z",
+  updatedAt: "2026-11-18T00:00:00.000Z",
   scripts: [],
   repositoryIdentity: {
     canonicalKey: "github.com/owner/repo",
     locator: {
-      source: "git-remote" as const,
+      source: "git-remote",
       remoteName: "origin",
       remoteUrl: "https://github.com/owner/repo.git",
     },
@@ -234,6 +233,7 @@ async function setup() {
   state.updateToast.mockReset();
 
   state.issuesSupported = false;
+  state.title = "Test PR";
   state.headSha = "shown-head";
   state.isDraft = false;
   state.status = "success";
@@ -241,9 +241,9 @@ async function setup() {
   state.mergeMethods = ["merge"];
   state.projects = [];
   state.pullRequests = [];
-  removeThreadDetailsExpanded(threadRef);
   state.projectMergeMethods = {};
   useComposerDraftStore.getState().clearComposerContent(threadRef);
+  removeThreadDetailsExpanded(threadRef);
   useUiStateStore.getState().setPullRequestMergeMethod("merge");
   return renderUi(null);
 }
@@ -281,22 +281,10 @@ const repositoryClone = {
 
 it.each([
   {
-    name: "the project holding its repository, not the No project thread's",
-    thread: scratchProject,
-    repository: "owner/repo",
-    expected: "rebase",
-  },
-  {
     name: "the thread's own project when it holds the repository too",
     thread: repositoryClone,
     repository: "owner/repo",
     expected: "merge",
-  },
-  {
-    name: "the thread's project when no project holds the repository",
-    thread: scratchProject,
-    repository: "owner/other",
-    expected: "squash",
   },
 ])("merges a linked pull request with $name", async ({ thread, repository, expected }) => {
   await using screen = await setup();
@@ -327,111 +315,33 @@ it.each([
   );
 });
 
-it("names a linked pull request row by its kind, number and title, not its URL", async () => {
+it("lays a right-to-left title out right to left in the row's card, so a long one keeps its opening words", async () => {
   await using screen = await setup();
-  state.projects = [repositoryProject];
-  state.pullRequests = [
-    {
-      host: "github.com",
-      repository: "owner/repo",
-      number: 1,
-      url: "https://github.com/owner/repo/pull/1",
-      source: "manual",
-      linkedAt: "2026-10-30T00:00:00.000Z",
-      snapshot: null,
-      stack: null,
-    },
-  ];
+  const title =
+    "إصلاح عرض الفواتير في لوحة التحكم عند تغيير العملة وإعادة حساب الضرائب لكل الفواتير المفتوحة في الحساب";
+  state.title = title;
   await act(async () => {
     await screen.rerender(
-      <ThreadDetailsThreadPrRows threadRef={threadRef} project={repositoryProject} />,
+      <ThreadDetailsPrRow
+        environmentId={EnvironmentId.make("environment")}
+        pr={null}
+        number={1}
+        status={null}
+        project={repositoryProject}
+        label="#1"
+        onOpen={vi.fn()}
+      />,
     );
   });
-  const row = requirePresent(
-    [...screen.container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Test PR"),
-    ),
-  );
-  const name = row.getAttribute("aria-label") ?? row.textContent ?? "";
-  expect(name).not.toContain("https://");
-  expect(name).toMatch(/pull request/i);
-  expect(name).toContain("#1");
-  expect(name).toContain("Test PR");
-  const exposedNumbers = [...screen.container.querySelectorAll("span")].filter(
-    (span) =>
-      span.textContent?.trim() === "#1" &&
-      span.closest("button") === null &&
-      span.closest('[aria-hidden="true"]') === null,
-  );
-  expect(exposedNumbers).toHaveLength(0);
-});
-
-it("names the first linked issue and reveals more issues on demand", async () => {
-  await using screen = await setup();
-  const issue: ThreadIssueLink = {
-    tracker: IssueTrackerKind.make("github"),
-    host: "github.com",
-    scope: "owner/repo",
-    key: "123",
-    projectId: ProjectId.make("repository"),
-    url: "https://github.com/owner/repo/issues/123",
-    source: "manual",
-    linkedAt: "2026-10-30T00:00:00.000Z",
-    displayKey: "#123",
-    title: "Sidebar flickers on resize",
-  };
-  const links = [
-    issue,
-    {
-      ...issue,
-      key: "124",
-      displayKey: "#124",
-      url: "https://github.com/owner/repo/issues/124",
-      title: "Tab list jumps",
-    },
-  ];
-  await act(async () => {
-    await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
-  });
-  const row = requirePresent(
-    [...screen.container.querySelectorAll("a")].find((anchor) =>
-      anchor.textContent?.includes("Sidebar flickers on resize"),
-    ),
-  );
-  const name = row.getAttribute("aria-label") ?? row.textContent ?? "";
-  expect(name).not.toContain("https://");
-  expect(name).toMatch(/issue/i);
-  expect(name).toContain("#123");
-  expect(name).toContain("Sidebar flickers on resize");
-  const exposedKeys = [...screen.container.querySelectorAll("span")].filter(
-    (span) =>
-      span.textContent?.trim() === "#123" &&
-      span.closest("a") === null &&
-      span.closest('[aria-hidden="true"]') === null,
-  );
-  expect(exposedKeys).toHaveLength(0);
-  const externalClick = new MouseEvent("click", { bubbles: true, cancelable: true });
-  await act(async () => {
-    row.dispatchEvent(externalClick);
-  });
-  expect(externalClick.defaultPrevented).toBe(false);
-  const extra = screen.getByRole("link", { name: "Issue #124: Tab list jumps" });
-  await expect.element(extra).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Show 1 more" }).click();
-  await expect.element(extra).toBeVisible();
-  // The details card leaves this list out of its density measurement.
-  expect(extra.element().closest("[data-thread-details-issue-list]")).not.toBeNull();
-  await screen.rerender(null);
-  await screen.rerender(
-    <ThreadDetailsIssueRows
-      links={links}
-      threadRef={scopeThreadRef(EnvironmentId.make("other-environment"), threadRef.threadId)}
-    />,
-  );
-  await expect.element(extra).not.toBeInTheDocument();
-  await screen.rerender(null);
-  await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
-  await expect.element(extra).toBeVisible();
-  await screen.getByRole("button", { name: "Show less" }).click();
-  await expect.element(extra).not.toBeInTheDocument();
+  await userEvent.hover(screen.getByText(title));
+  const label = page.getByText(title, { exact: true }).nth(1);
+  await expect.element(label).toBeVisible();
+  const element = label.element() as HTMLElement;
+  const range = document.createRange();
+  range.setStart(element.firstChild!, 0);
+  range.setEnd(element.firstChild!, "إصلاح".length);
+  const word = range.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  expect(word.left).toBeGreaterThanOrEqual(box.left - 0.5);
+  expect(word.right).toBeLessThanOrEqual(box.right + 0.5);
 });

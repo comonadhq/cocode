@@ -1106,6 +1106,7 @@ export type EnvironmentThemeFile = typeof EnvironmentThemeFile.Type;
 
 export const EnvironmentTheme = Schema.Struct({
   id: EnvironmentThemeId,
+  background: Schema.optionalKey(Schema.String),
   wallpaperRevision: Schema.optionalKey(PublishedThemeWallpaperRevision),
   ...environmentThemeFields,
 }).check(themeCssWithinLimit);

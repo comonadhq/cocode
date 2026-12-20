@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type * as DateTime from "effect/DateTime";
+import { msg } from "gt-i18n";
 import {
   SharedRecordKind,
   type ControlRequestId,
@@ -31,13 +32,13 @@ import type { SharedContextAccountView } from "../sharedContextState.ts";
 export type Tone = "success" | "warning" | "error" | "info" | "neutral";
 
 export const RECORD_FILTERS = {
-  review: { label: "To review", kinds: ["review-item", "plan-proposal"] },
-  memories: { label: "Memories", kinds: ["memory", "correction"] },
+  review: { label: msg("To review"), kinds: ["review-item", "plan-proposal"] },
+  memories: { label: msg("Memories"), kinds: ["memory", "correction"] },
   plans: {
-    label: "Plans",
+    label: msg("Plans"),
     kinds: ["accepted-plan", "plan-proposal", "progress", "working-snapshot"],
   },
-  all: { label: "All", kinds: SharedRecordKind.literals },
+  all: { label: msg("All"), kinds: SharedRecordKind.literals },
 } as const satisfies Record<
   string,
   { readonly label: string; readonly kinds: ReadonlyArray<SharedRecordKind> }

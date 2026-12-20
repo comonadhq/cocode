@@ -2,7 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { BrowserImportSource } from "@cocode/contracts";
+import { BrowserImportSource, DesktopPreviewImportCookiesInputSchema } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";
@@ -14,7 +14,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Kdf from "effect/crypto/Kdf";
 import { vi } from "vite-plus/test";
 
-import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
+import { ManagedPolicyFileError, readManagedPolicyFile } from "@cocode/shared/managedPolicyFile";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as BrowserSession from "../BrowserSession.ts";
 import * as BrowserImport from "./BrowserImport.ts";
@@ -23,7 +23,8 @@ import { BROWSER_IMPORT_SOURCES, sourcePathContext } from "./Sources.ts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
 
 const helium = BROWSER_IMPORT_SOURCES.find((source) => source.id === "helium")!;
-const decodeImportSource = Schema.decodeEffect(BrowserImportSource);
+const encodeImportSource = Schema.encodeSync(BrowserImportSource);
+const decodeDesktopImportInput = Schema.decodeUnknownSync(DesktopPreviewImportCookiesInputSchema);
 const chromiumKeychainSecret = "fixture-chromium-keychain-secret";
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -170,23 +171,26 @@ describe("BrowserImport.importCookies", () => {
           (candidate) => candidate.id === "chromium",
         );
         assert.isDefined(source);
-        assert.deepEqual(yield* decodeImportSource(source!), {
-          id: "chromium",
-          name: "Chromium",
-          profiles: [{ directory: "Default", name: "Personal", cookieCount: 1 }],
+        const listed = encodeImportSource(source!);
+        const input = decodeDesktopImportInput({
+          environmentId: "env1",
+          sourceId: listed.id,
+          sourceProfileDirectory: listed.profiles[0]?.directory,
+          targetProfileId: "default",
         });
         assert.deepEqual(
           yield* importer.importCookies({
-            input: {
-              sourceId: "chromium",
-              sourceProfileDirectory: "Default",
-              targetProfileId: "default",
-            },
+            input,
             scope: "persist:cocode-preview-test",
             persistent: true,
           }),
           { imported: 1, skipped: 0, skippedDomains: [] },
         );
+        assert.deepEqual(listed, {
+          id: "chromium",
+          name: "Chromium",
+          profiles: [{ directory: "Default", name: "Personal", cookieCount: 1 }],
+        });
         assert.deepEqual(written, [
           {
             url: "https://chromium.example/",
@@ -292,5 +296,39 @@ describe("BrowserImport.importCookies", () => {
           "The managed policy at /etc/cocode/policy.json could not be read, so importing browser cookies is not allowed.",
         );
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("BrowserImport.checkBrowserImportPolicy", () => {
+  it.effect("allows imports unless a readable policy turns them off, and fails closed", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-import-policy-" });
+      const outcome = (contents: string | undefined) =>
+        Effect.gen(function* () {
+          const policyPath = `${dir}/policy.json`;
+          yield* fileSystem.remove(policyPath, { force: true });
+          if (contents !== undefined) yield* fileSystem.writeFileString(policyPath, contents);
+          const readPolicy = readManagedPolicyFile(policyPath).pipe(
+            Effect.map((document) => document && { source: policyPath, document }),
+          );
+          return yield* BrowserImport.checkBrowserImportPolicy(readPolicy).pipe(
+            Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+          );
+        });
+      const policy = (limits?: object) =>
+        JSON.stringify({ schemaVersion: 1, organization: "Example Corp", limits });
+
+      assert.equal(yield* outcome(undefined), "allowed");
+      assert.equal(yield* outcome(policy()), "allowed");
+      assert.equal(yield* outcome(policy({ browserCookieImport: true })), "allowed");
+      assert.equal(
+        yield* outcome(policy({ browserCookieImport: false })),
+        "Example Corp's policy does not allow importing browser cookies.",
+      );
+      for (const unreadable of ["{ not json", policy({ notALimit: false })]) {
+        assert.include(yield* outcome(unreadable), "could not be read");
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

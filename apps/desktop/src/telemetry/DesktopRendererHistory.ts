@@ -71,6 +71,7 @@ interface TrackedRenderer {
 
 const MAX_TAB_ID_LENGTH = 256;
 
+// Preview tab ids start with the environment and thread and end with the tab, so keep both ends.
 const boundTabId = (tabId: string): string =>
   tabId.length <= MAX_TAB_ID_LENGTH ? tabId : `${tabId.slice(0, 127)}…${tabId.slice(-128)}`;
 
@@ -248,7 +249,9 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
     Effect.sync(() => {
       if (!accepting) return;
       const sampledAtUnixMs = clock.currentTimeMillisUnsafe();
-      if (sampledAtUnixMs - lastSampledAtUnixMs < 30_000) return;
+      const elapsed = sampledAtUnixMs - lastSampledAtUnixMs;
+      // A backward wall-clock correction starts a new interval instead of pausing samples.
+      if (elapsed >= 0 && elapsed < 30_000) return;
       lastSampledAtUnixMs = sampledAtUnixMs;
       const byPid = new Map(metrics.map((metric) => [metric.pid, metric]));
       for (const renderer of active.values()) {

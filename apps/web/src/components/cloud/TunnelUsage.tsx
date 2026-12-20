@@ -1,4 +1,5 @@
 import { TriangleAlertIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -25,12 +26,13 @@ export function TunnelUsageMeter({
   readonly used: number;
   readonly limit: number;
 }) {
+  const gt = useGT();
   return (
     <Meter
-      label="CoCode Connect tunnels in use"
+      label={gt`CoCode Connect tunnels in use`}
       value={used}
       max={limit}
-      text={`${used} of ${limit} tunnels in use`}
+      text={gt`${{ used }} of ${{ limit }} tunnels in use`}
       tone={used >= limit ? "warning" : "neutral"}
       segmented
     />
@@ -46,14 +48,16 @@ export function TunnelLimitAlert({
   return (
     <Alert variant="warning">
       <TriangleAlertIcon />
-      <AlertTitle>You&apos;re out of tunnels (they cost us money).</AlertTitle>
+      <AlertTitle>
+        <T>You&apos;re out of tunnels (they cost us money).</T>
+      </AlertTitle>
       <AlertDescription>
-        Switch to Tailscale or deregister an environment you no longer use (sorry!)
+        <T>Switch to Tailscale or deregister an environment you no longer use (sorry!)</T>
       </AlertDescription>
       {onManageTunnels ? (
         <AlertAction>
           <Button size="sm" variant="outline" onClick={onManageTunnels}>
-            Manage tunnels
+            <T>Manage tunnels</T>
           </Button>
         </AlertAction>
       ) : null}

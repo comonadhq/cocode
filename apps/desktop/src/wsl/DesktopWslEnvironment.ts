@@ -16,6 +16,7 @@ import { buildRemoteNodeEnvScript } from "@cocode/ssh/tunnel";
 import { satisfiesSemverRange } from "@cocode/shared/semver";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { parseWslDistroList, type WslDistro } from "./wslPathParsing.ts";
 
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
@@ -68,7 +69,7 @@ export type EnsureWslNodePtyResult =
       readonly retryLimit?: number;
     };
 
-type WslProviderPathResult =
+export type ProbeWslRuntimeResult =
   | {
       readonly ok: true;
       readonly resolvedPath: string;
@@ -93,7 +94,11 @@ const isDesktopWslDistroListError = Schema.is(DesktopWslDistroListError);
 export class DesktopWslEnvironment extends Context.Service<
   DesktopWslEnvironment,
   {
+    // The startup check, read synchronously: it decides which primary this launch runs.
     readonly isAvailable: Effect.Effect<boolean>;
+    // WSL can be uninstalled or installed while Desktop runs, and wsl.exe without WSL opens a
+    // Windows install prompt. Ask this, which never runs wsl.exe, before anything that does.
+    readonly recheckAvailability: Effect.Effect<boolean>;
     // UX-only best effort; health checks need probeDistros to distinguish failures from an empty installation.
     readonly listDistros: Effect.Effect<readonly WslDistro[]>;
     readonly probeDistros: Effect.Effect<readonly WslDistro[], DesktopWslDistroListError>;
@@ -116,7 +121,7 @@ export class DesktopWslEnvironment extends Context.Service<
       runtimeId: string,
       cocodeHome: string | null,
     ) => Effect.Effect<void>;
-    readonly readProviderPath: (distro: string | null) => Effect.Effect<WslProviderPathResult>;
+    readonly probeRuntime: (distro: string | null) => Effect.Effect<ProbeWslRuntimeResult>;
     readonly ensureNodePty: (
       distro: string | null,
       linuxAppRoot: string,
@@ -267,6 +272,8 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")
 const WSL_RUNTIME_READY_MARKER = ".cocode-wsl-runtime-ready";
 const WSL_RUNTIME_SELECTED_MARKER = ".cocode-wsl-runtime-selected";
 const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
+/** Under the runtime parent: a link to the runtime the backend last started, for the cocode command. */
+export const WSL_RUNTIME_CURRENT_LINK = "current";
 
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
 
@@ -302,13 +309,19 @@ export const buildWslRuntimeInstallScript = (
     '    [ -n "$recorded_entry_digest" ] &&',
     '    [ "$recorded_entry_digest" = "$(runtime_server_entry_digest "$runtime_root")" ]',
     "}",
+    "select_runtime() {",
+    `  touch "$runtime_root/${WSL_RUNTIME_SELECTED_MARKER}"`,
+    // A failed link only leaves the cocode command on the runtime before; startup goes on.
+    `  ln -sfn ${shellQuote(safeRuntimeId)} "$runtime_parent/.current.tmp.$$" &&`,
+    `    mv -Tf "$runtime_parent/.current.tmp.$$" "$runtime_parent/${WSL_RUNTIME_CURRENT_LINK}" || true`,
+    "}",
     'mkdir -p "$runtime_parent"',
     `runtime_lock="$runtime_parent/.${safeRuntimeId}.install.lock"`,
     "trap 'exit 1' HUP INT TERM",
     'exec 9> "$runtime_lock"',
     "flock -x 9",
     "if runtime_is_ready; then",
-    `  touch "$runtime_root/${WSL_RUNTIME_SELECTED_MARKER}"`,
+    "  select_runtime",
     `  printf 'runtimeRoot:%s\\n' "$runtime_root"`,
     "  exit 0",
     "fi",
@@ -316,6 +329,7 @@ export const buildWslRuntimeInstallScript = (
   if (linuxArchivePath === null) {
     return [
       ...readyCheck,
+      // The .tmp. name lets pruning collect a stage orphaned by a crash.
       `archive_stage=$(mktemp -d "$runtime_parent/.${safeRuntimeId}.tmp.XXXXXX")`,
       `printf 'archiveStage:%s\\n' "$archive_stage"`,
     ].join("\n");
@@ -372,7 +386,7 @@ export const buildWslRuntimeInstallScript = (
     `  printf 'Could not promote WSL runtime cache at %s\\n' "$runtime_root" >&2`,
     "  exit 1",
     "fi",
-    `touch "$runtime_root/${WSL_RUNTIME_SELECTED_MARKER}"`,
+    "select_runtime",
     `printf 'runtimeRoot:%s\\n' "$runtime_root"`,
   ].join("\n");
 };
@@ -488,7 +502,8 @@ require("node-pty");
 NODE`;
 
 // Resolve version-managed Node for providers without making runtime readiness depend on it.
-export const buildWslProviderPathScript = () =>
+// The install script already ran the staged cocode, so running it again here only adds a second startup.
+export const buildWslRuntimeProbeScript = () =>
   `bash -lc ${shellQuote(`${buildWslNodeEnvPreamble()}${RESOLVED_PATH_LINE}\n${COCODE_HOME_LINE}`)} 2>/dev/null || ${RESOLVED_PATH_LINE}`;
 
 const TOOLCHAIN_CHECK_SCRIPT = [
@@ -561,7 +576,7 @@ export const parseResolvedPath = (stdout: string): string | null => {
 };
 
 // Relative values are ignored: the runtime scripts and the server would resolve them from different cwds.
-export const parseCoCodeHome = (stdout: string): string | null =>
+const parseCoCodeHome = (stdout: string): string | null =>
   parseAbsolutePathField(stdout, "cocodeHome");
 
 const formatMissingToolsReason = (
@@ -605,10 +620,10 @@ const formatMissingToolsReason = (
   return `WSL distro is missing required tools: ${issues.join(", ")}. Install ${remediations.join(" and ")}, then retry.`;
 };
 
-const readWslProviderPath = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl")(function* (
+const probeWslRuntimeImpl = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl")(function* (
   distro: string | null,
-): Effect.fn.Return<WslProviderPathResult, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const probe = yield* runWslShell(distro, buildWslProviderPathScript(), PROBE_TIMEOUT, {
+): Effect.fn.Return<ProbeWslRuntimeResult, never, ChildProcessSpawner.ChildProcessSpawner> {
+  const probe = yield* runWslShell(distro, buildWslRuntimeProbeScript(), PROBE_TIMEOUT, {
     resolveNode: false,
   });
   const transportFailureReason = formatWslShellTransportFailureReason(
@@ -619,7 +634,7 @@ const readWslProviderPath = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl
     return { ok: false, reason: transportFailureReason } as const;
   }
   const resolvedPath = parseResolvedPath(probe.stdout);
-  if (probe.exitCode !== 0 || resolvedPath === null) {
+  if (resolvedPath === null) {
     return {
       ok: false,
       reason: "WSL login-shell PATH could not be resolved during backend preflight.",
@@ -867,6 +882,7 @@ const installWslRuntimeFromHostCopy = Effect.fn("desktop.wsl.installRuntimeFromH
       const copy = yield* runWslProcess(
         [...buildDistroArgs(distro), "--exec", "dd", `of=${linuxArchivePath}`, "bs=65536"],
         archiveBytes.pipe(
+          // Ending stdin on a read error lets dd exit instead of waiting out the timeout.
           Stream.catch((error) =>
             Stream.drain(Stream.fromEffect(Ref.set(readError, Option.some(error)))),
           ),
@@ -1013,7 +1029,7 @@ const preWarmImpl = (
     }),
   ).pipe(Effect.timeoutOption(PRE_WARM_TIMEOUT), Effect.ignore);
 
-const windowsToWslPathImpl = (
+export const windowsToWslPathImpl = (
   distro: string | null,
   windowsPath: string,
 ): Effect.Effect<Option.Option<string>, never, ChildProcessSpawner.ChildProcessSpawner> => {
@@ -1118,17 +1134,77 @@ const getUserHomeImpl = (
     Effect.orElseSucceed(() => Option.none<string>()),
   );
 
+const HKEY_LOCAL_MACHINE = -0x7ffffffe;
+const KEY_READ = 0x20019;
+const ERROR_SUCCESS = 0;
+
 // Store/MSI WSL registers WSLService and inbox WSL registers LxssManager; either key means installed.
-const WSL_SERVICE_KEYS = [
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService",
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager",
+const WSL_SERVICE_SUBKEYS = [
+  "SYSTEM\\CurrentControlSet\\Services\\WSLService",
+  "SYSTEM\\CurrentControlSet\\Services\\LxssManager",
 ] as const;
-// Always present; when reg.exe cannot read it (e.g. "Prevent access to registry editing tools"),
+// Always present; when the Services root cannot be read (e.g. policy or permissions),
 // a failed service query says nothing about WSL, so fall back to trusting wsl.exe.
-const SERVICES_ROOT_KEY = "HKLM\\SYSTEM\\CurrentControlSet\\Services";
+const SERVICES_ROOT_SUBKEY = "SYSTEM\\CurrentControlSet\\Services";
+const WSL_SERVICE_KEYS = WSL_SERVICE_SUBKEYS.map((subKey) => `HKLM\\${subKey}`);
+const SERVICES_ROOT_KEY = `HKLM\\${SERVICES_ROOT_SUBKEY}`;
 const SERVICE_QUERY_TIMEOUT = Duration.seconds(5);
 
-const wslServiceRegistered = Effect.scoped(
+type KoffiModule = Pick<typeof import("koffi"), "load" | "out" | "pointer">;
+
+export type WslServiceRegistryReader = () => Promise<boolean>;
+
+export function makeWslServiceRegistryReader(
+  loadKoffi: () => Promise<KoffiModule>,
+): WslServiceRegistryReader {
+  const read = async () => {
+    const koffi = await loadKoffi();
+    const advapi32 = koffi.load("advapi32.dll");
+    const regOpenKeyExW = advapi32.func("__stdcall", "RegOpenKeyExW", "int32", [
+      "intptr_t",
+      "str16",
+      "uint32",
+      "uint32",
+      koffi.out(koffi.pointer("void *")),
+    ]);
+    const regCloseKey = advapi32.func("__stdcall", "RegCloseKey", "int32", ["void *"]);
+    const canOpenKey = async (subKey: string) => {
+      const handleOut: [unknown] = [null];
+      const status = await new Promise<number>((resolve, reject) => {
+        regOpenKeyExW.async(
+          HKEY_LOCAL_MACHINE,
+          subKey,
+          0,
+          KEY_READ,
+          handleOut,
+          (error: Error | null, code: number) => (error ? reject(error) : resolve(code)),
+        );
+      });
+      if (status !== ERROR_SUCCESS) return false;
+      regCloseKey(handleOut[0]);
+      return true;
+    };
+    if (!(await canOpenKey(SERVICES_ROOT_SUBKEY))) return true;
+    for (const subKey of WSL_SERVICE_SUBKEYS) {
+      if (await canOpenKey(subKey)) return true;
+    }
+    return false;
+  };
+  // The timeout can stop waiting, but it cannot cancel a native call. Bound outstanding reads.
+  let pending: Promise<boolean> | undefined;
+  return () =>
+    (pending ??= read().finally(() => {
+      pending = undefined;
+    }));
+}
+
+/** Reads the WSL service keys in-process; desktop main provides the koffi reader. */
+export const WslServiceRegistry = Context.Reference<WslServiceRegistryReader | undefined>(
+  "@cocode/desktop/wsl/DesktopWslEnvironment/WslServiceRegistry",
+  { defaultValue: () => undefined },
+);
+
+const wslServiceRegisteredWithRegExe = Effect.scoped(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const [rootReadable, ...servicesFound] = yield* Effect.forEach(
@@ -1158,13 +1234,33 @@ const wslServiceRegistered = Effect.scoped(
   Effect.orElseSucceed(() => false),
 );
 
-const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable")(function* (
+const wslServiceRegistered = Effect.gen(function* () {
+  const readRegistry = yield* WslServiceRegistry;
+  if (readRegistry !== undefined) {
+    const nativeResult = yield* Effect.tryPromise({
+      try: readRegistry,
+      catch: () => "RegistryReadFailed" as const,
+    }).pipe(
+      Effect.timeoutOption(SERVICE_QUERY_TIMEOUT),
+      Effect.orElseSucceed(() => Option.none<boolean>()),
+    );
+    if (Option.isSome(nativeResult)) {
+      return nativeResult.value;
+    }
+  }
+  return yield* wslServiceRegisteredWithRegExe;
+});
+
+export const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable")(function* (
   platform: NodeJS.Platform,
   windir: string,
 ): Effect.fn.Return<
   boolean,
   never,
-  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
+  | DesktopManagedPolicy.DesktopManagedPolicy
+  | ChildProcessSpawner.ChildProcessSpawner
 > {
   if (platform !== "win32") return false;
   const path = yield* Path.Path;
@@ -1174,11 +1270,18 @@ const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable")(funct
     return false;
   }
   // System32\wsl.exe is also an install stub on Windows without WSL, so check for its service.
-  return yield* wslServiceRegistered;
+  if (!(yield* wslServiceRegistered)) return false;
+  // A server in WSL reads Linux's policy, never this machine's, so a managed machine runs none.
+  return yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
+    Effect.map((found) => found === undefined),
+    Effect.orElseSucceed(() => false),
+  );
 });
 
 export interface DesktopWslEnvironmentTestStub {
   readonly isAvailable?: boolean;
+  // Defaults to isAvailable.
+  readonly recheckAvailability?: () => boolean;
   readonly distros?: ReadonlyArray<WslDistro>;
   readonly distroListError?: DesktopWslDistroListError;
   readonly windowsToWslPath?: (distro: string | null, windowsPath: string) => Option.Option<string>;
@@ -1194,7 +1297,7 @@ export interface DesktopWslEnvironmentTestStub {
     runtimeId: string,
     cocodeHome: string | null,
   ) => Effect.Effect<void>;
-  readonly readProviderPath?: (distro: string | null) => WslProviderPathResult;
+  readonly probeRuntime?: (distro: string | null) => ProbeWslRuntimeResult;
   readonly ensureNodePty?: (
     distro: string | null,
     linuxAppRoot: string,
@@ -1209,6 +1312,9 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
     DesktopWslEnvironment,
     DesktopWslEnvironment.of({
       isAvailable: Effect.succeed(stub.isAvailable ?? false),
+      recheckAvailability: Effect.sync(
+        () => stub.recheckAvailability?.() ?? stub.isAvailable ?? false,
+      ),
       listDistros: probeDistros.pipe(Effect.orElseSucceed(() => [])),
       probeDistros,
       preWarm: Effect.fn("DesktopWslEnvironment.preWarm")(function () {
@@ -1240,9 +1346,9 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
           return stub.pruneRuntimes?.(distro, runtimeId, cocodeHome) ?? Effect.void;
         },
       ),
-      readProviderPath: Effect.fn("DesktopWslEnvironment.probeRuntime")(function (distro) {
+      probeRuntime: Effect.fn("DesktopWslEnvironment.probeRuntime")(function (distro) {
         return Effect.succeed(
-          stub.readProviderPath?.(distro) ?? {
+          stub.probeRuntime?.(distro) ?? {
             ok: true,
             resolvedPath: "/usr/bin:/bin",
             cocodeHome: null,
@@ -1278,14 +1384,18 @@ export const layer = Layer.effect(
     ): Effect.Effect<A, E> =>
       effect.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
-    // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
-    const wslAvailable = yield* makeIsAvailable(environment.platform, windir).pipe(
+    const recheckAvailability = makeIsAvailable(environment.platform, windir).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Path.Path, environment.path),
+      Effect.provideService(
+        DesktopManagedPolicy.DesktopManagedPolicy,
+        yield* DesktopManagedPolicy.DesktopManagedPolicy,
+      ),
       Effect.withSpan("desktop.wsl.isAvailable"),
     );
-    const isAvailable = Effect.succeed(wslAvailable);
+    // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
+    const isAvailable = Effect.succeed(yield* recheckAvailability);
 
     const windowsToWslPath = (distro: string | null, windowsPath: string) =>
       provideSpawner(windowsToWslPathImpl(distro, windowsPath)).pipe(
@@ -1311,6 +1421,7 @@ export const layer = Layer.effect(
 
     return DesktopWslEnvironment.of({
       isAvailable,
+      recheckAvailability,
       listDistros: probeDistros.pipe(
         Effect.orElseSucceed(() => []),
         Effect.withSpan("desktop.wsl.listDistros"),
@@ -1336,8 +1447,8 @@ export const layer = Layer.effect(
           return provideSpawner(pruneWslRuntimesImpl(distro, runtimeId, cocodeHome));
         },
       ),
-      readProviderPath: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
-        return provideSpawner(readWslProviderPath(distro));
+      probeRuntime: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
+        return provideSpawner(probeWslRuntimeImpl(distro));
       }),
       ensureNodePty: Effect.fn("desktop.wsl.ensureNodePty")(
         function (distro, linuxAppRoot, options) {

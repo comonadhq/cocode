@@ -1,10 +1,9 @@
-import { threadKey } from "@cocode/client-runtime/state/entities";
 import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
@@ -16,7 +15,6 @@ const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
-  delegatedUnderParent: new Set<string>() as ReadonlySet<string>,
   handleNewThread: vi.fn(async () => undefined),
 }));
 vi.mock("../state/server", async (original) => {
@@ -47,8 +45,8 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => entities.projects,
-  useVisibleThreadShells: () => entities.threads,
-  useDelegatedUnderParent: () => entities.delegatedUnderParent,
+  usePaletteThreadShells: () => entities.threads,
+  readVisibleThreadShells: () => entities.threads,
 }));
 
 function setup(state: Partial<typeof entities> = {}) {
@@ -59,7 +57,6 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
-  entities.delegatedUnderParent = state.delegatedUnderParent ?? new Set();
   entities.handleNewThread.mockClear();
 }
 
@@ -84,7 +81,6 @@ describe("CommandPalette open intents", () => {
     const parentId = ThreadId.make("parent");
     const delegatedId = ThreadId.make("delegated");
     setup({
-      delegatedUnderParent: new Set([threadKey({ environmentId, threadId: delegatedId })]),
       projects: [
         {
           id: projectId,
@@ -121,6 +117,11 @@ describe("CommandPalette open intents", () => {
           environmentId,
           projectId,
           latestUserMessageAt: "2026-03-04T00:00:00.000Z",
+          delegatedFrom: {
+            environmentId,
+            threadId: parentId,
+            title: "Parent",
+          },
         }),
         makeThreadFixture({
           id: ThreadId.make("settled"),
@@ -140,17 +141,8 @@ describe("CommandPalette open intents", () => {
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
-    expect(isCommandPaletteOpen()).toBe(false);
     openCommandPalette({ query: "Acme" });
-    const acme = page.getByRole("option", { name: /Acme/ }).first();
-    await expect.element(acme).toBeVisible();
-    {
-      using query = vi.spyOn(document, "querySelector");
-      expect(isCommandPaletteOpen()).toBe(true);
-      expect(query).not.toHaveBeenCalled();
-    }
-    await acme.click();
-    await vi.waitFor(() => expect(isCommandPaletteOpen()).toBe(false));
+    await page.getByRole("option", { name: /Acme/ }).first().click();
 
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
@@ -163,11 +155,7 @@ describe("CommandPalette open intents", () => {
     openCommandPalette({ open: "new-thread-in" });
     await userEvent.fill(page.getByPlaceholder("Search..."), "li");
     await expect.element(page.getByRole("option", { name: /server/ })).not.toBeInTheDocument();
-    const option = page.getByRole("option", { name: /lima/ });
-    await expect.element(option).toBeVisible();
-    expect(
-      Array.from(option.element().querySelectorAll('[data-slot="kbd"]'), (key) => key.textContent),
-    ).toEqual(["Ctrl", "1"]);
+    await expect.element(page.getByRole("option", { name: /lima/ })).toMatchTextContent("Ctrl1");
     await userEvent.keyboard("{Control>}1{/Control}");
 
     await vi.waitFor(() =>
@@ -177,6 +165,7 @@ describe("CommandPalette open intents", () => {
       }),
     );
   });
+
   it("[control:sync-fix-52786] lets Shift+Home and Shift+End select text in the search input", async () => {
     setup({ projects: [makeProject("server"), makeProject("lima")] });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
@@ -185,8 +174,7 @@ describe("CommandPalette open intents", () => {
     const input = page.getByRole("combobox");
     await expect.element(input).toHaveValue("lima");
     await expect.element(page.getByRole("option", { name: /lima/ }).first()).toBeVisible();
-    const element = input.element();
-    if (!(element instanceof HTMLInputElement)) throw new Error("Expected palette input");
+    const element = input.element() as HTMLInputElement;
     element.setSelectionRange(4, 4);
 
     await userEvent.keyboard("{Shift>}{Home}{/Shift}");
@@ -195,5 +183,28 @@ describe("CommandPalette open intents", () => {
     element.setSelectionRange(0, 0);
     await userEvent.keyboard("{Shift>}{End}{/Shift}");
     expect([element.selectionStart, element.selectionEnd]).toEqual([0, 4]);
+  });
+
+  it("shows the environment label on scratch threads without a project", async () => {
+    const environmentId = EnvironmentId.make("remote");
+    setup({
+      projects: [],
+      threads: [
+        makeThreadFixture({
+          id: ThreadId.make("scratch-thread"),
+          environmentId,
+          projectId: ProjectId.make("missing-scratch-project"),
+          title: "Scratchpad investigation",
+          branch: null,
+        }),
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "Scratchpad" });
+
+    const option = page.getByRole("option", { name: /Scratchpad investigation/ });
+    await expect.element(option).toBeVisible();
+    await expect.element(option.getByText("Remote")).toBeVisible();
   });
 });

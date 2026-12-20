@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { useFileMetadata } from "../../hooks/useFileMetadata";
 import { useAssetUrlState } from "../../assets/assetUrls";
@@ -8,7 +9,8 @@ import {
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
-import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
@@ -29,8 +31,8 @@ import {
 } from "./MarkdownFileLink.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { focusedClipboard } from "../../threadPopoutStore";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
@@ -42,13 +44,16 @@ interface MarkdownFileLinkProps {
   panelPath: string | null;
   line?: number | undefined;
   label: string;
+  /** Whether read aloud says this chip's file, rather than passing over it. */
+  spoken: boolean;
   copyMarkdown: string;
   theme: "light" | "dark";
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
-  resolveOpenInDiff?: () => (() => void) | null;
-  resolveDragPath?: (() => Promise<string>) | undefined;
+  /** Opens the file in the thread's diff, or null when no turn changed it. */
+  resolveOpenInDiff?: (() => (() => void) | null) | undefined;
+  resolveDragPath: () => Promise<string>;
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
@@ -56,7 +61,8 @@ interface MarkdownFileLinkProps {
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
   onDownload?: (() => void) | undefined;
-  children?: React.ReactNode;
+  /** A link's own label. When set, it renders as an ordinary text link instead of a chip. */
+  children?: ReactNode;
 }
 
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
@@ -71,6 +77,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   panelPath,
   line,
   label,
+  spoken,
   copyMarkdown,
   theme,
   threadRef,
@@ -87,6 +94,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   resolveDragPath,
   children,
 }: MarkdownFileLinkProps) {
+  const m = useMessages();
+  const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
   const handleOpenInEditor = () => {
@@ -107,8 +116,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to open file",
-            description: error instanceof Error ? error.message : "An error occurred.",
+            title: gt`Unable to open file`,
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
           }),
         );
       } catch (cause) {
@@ -119,8 +128,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to open file",
-            description: cause instanceof Error ? cause.message : "An error occurred.",
+            title: gt`Unable to open file`,
+            description: cause instanceof Error ? cause.message : gt`An error occurred.`,
           }),
         );
       }
@@ -157,8 +166,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to open file in browser",
-            description: error instanceof Error ? error.message : "An error occurred.",
+            title: gt`Unable to open file in browser`,
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
           }),
         );
       } catch (cause) {
@@ -169,8 +178,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to open file in browser",
-            description: cause instanceof Error ? cause.message : "An error occurred.",
+            title: gt`Unable to open file in browser`,
+            description: cause instanceof Error ? cause.message : gt`An error occurred.`,
           }),
         );
       }
@@ -195,8 +204,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to reveal file",
-            description: error instanceof Error ? error.message : "An error occurred.",
+            title: gt`Unable to reveal file`,
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
           }),
         );
       } catch (cause) {
@@ -207,8 +216,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Unable to reveal file",
-            description: cause instanceof Error ? cause.message : "An error occurred.",
+            title: gt`Unable to reveal file`,
+            description: cause instanceof Error ? cause.message : gt`An error occurred.`,
           }),
         );
       }
@@ -216,18 +225,20 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
 
   const handleCopy = (resolveValue: () => Promise<string>, title: string) => {
+    const failureTitle =
+      title === "Relative path" ? gt`Failed to copy relative path` : gt`Failed to copy full path`;
     const value = resolveValue().then((text) => formatFilePathForClipboard(text, targetPath));
     // Start the write before workspace lookup finishes so Safari retains the user gesture.
-    const clipboard = focusedClipboard();
-    const write = !clipboard?.writeText
-      ? value.then((text) => writeTextToClipboard(text))
-      : typeof clipboard.write === "function" && typeof ClipboardItem !== "undefined"
-        ? clipboard.write([
+    const write = !focusedClipboard()?.writeText
+      ? // Plain http has no async clipboard; the helper falls back to a copy command.
+        value.then((text) => writeTextToClipboard(text))
+      : typeof focusedClipboard().write === "function" && typeof ClipboardItem !== "undefined"
+        ? focusedClipboard().write([
             new ClipboardItem({
               "text/plain": value.then((text) => new Blob([text], { type: "text/plain" })),
             }),
           ])
-        : value.then((text) => clipboard.writeText(text));
+        : value.then((text) => focusedClipboard().writeText(text));
     void Promise.all([write, value]).catch((error) => {
       reportMarkdownActionFailure(
         { operation: "copy-file-path", target: targetPath, copyTarget: title },
@@ -236,8 +247,11 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: `Failed to copy ${title.toLowerCase()}`,
-          description: error instanceof Error ? error.message : "An error occurred.",
+          title: failureTitle,
+          description:
+            error instanceof Error
+              ? (thrownErrorMessage(error, m) ?? error.message)
+              : gt`An error occurred.`,
         }),
       );
     });
@@ -251,18 +265,22 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     if (!api) return;
 
     try {
-      const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
+      const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath }, m);
       const openInDiff = resolveOpenInDiff?.() ?? null;
       const clicked = await api.contextMenu.show(
         [
-          ...(onOpenMedia ? ([{ id: "preview-media", label: "Preview media" }] as const) : []),
-          ...(openInDiff ? ([{ id: "open-in-diff", label: "Open diff" }] as const) : []),
+          ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
+          ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
           ...(onOpenInBrowser
-            ? ([{ id: "open-in-browser", label: "Open in integrated browser" }] as const)
+            ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
             : []),
           ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
-          ...(onDownload && !isDirectory ? ([{ id: "download", label: "Download" }] as const) : []),
+          ...(onDownload && !isDirectory
+            ? ([
+                { id: "download", label: gt({ context: "verb, saves a file" })`Download` },
+              ] as const)
+            : []),
           ...copyItems.map(({ id, label }) => ({ id, label })),
         ] as const,
         position,
@@ -320,7 +338,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
             return { x: bounds.left, y: bounds.bottom };
           })()
         : { x: event.clientX, y: event.clientY };
-    void showFileContextMenu(position, contextMenuSourceOf(event.nativeEvent));
+    void showFileContextMenu(position, contextMenuSourceOf(event));
   };
 
   const canOpenInEditor = onOpen !== undefined;
@@ -352,6 +370,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     handleOpenInFilePreview();
   };
   const preventMiddleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    // Middle-clicking an <a> skips onClick and would open href as a broken app route.
     if (event.button === 1) event.preventDefault();
   };
 
@@ -371,6 +390,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       render={<a href={href} />}
       className={MARKDOWN_FILE_LINK_CLASS_NAME}
       data-markdown-copy={copyMarkdown}
+      data-spoken-file={spoken ? "" : undefined}
       onClick={handlePrimaryClick}
       onAuxClick={preventMiddleClick}
       onContextMenu={handleContextMenu}
@@ -392,10 +412,11 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       kind={chipKind}
       dir="ltr"
       render={<button type="button" />}
-      aria-label={`File options for ${label}`}
+      aria-label={gt`File options for ${{ label }}`}
       aria-haspopup="menu"
       className={cn(MARKDOWN_FILE_LINK_CLASS_NAME, "select-text")}
       data-markdown-copy={copyMarkdown}
+      data-spoken-file={spoken ? "" : undefined}
       onClick={handleContextMenu}
       onContextMenu={handleContextMenu}
       onKeyDown={openContextMenuFromKeyboard}
@@ -415,6 +436,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     children === undefined ? (
       chip
     ) : (
+      // Draggable links stop Chromium's triple-click line selection unless text stays selectable.
       <a
         {...nativeDrag}
         href={href}
@@ -453,6 +475,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.panelPath === next.panelPath &&
     previous.line === next.line &&
     previous.label === next.label &&
+    previous.spoken === next.spoken &&
     previous.copyMarkdown === next.copyMarkdown &&
     previous.theme === next.theme &&
     previous.threadRef === next.threadRef &&

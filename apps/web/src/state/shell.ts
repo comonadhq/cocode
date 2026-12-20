@@ -80,6 +80,7 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
       get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,
     );
+    // An enabled environment only reads as available until its supervisor publishes.
     if (
       connection.phase === "available" ||
       connectionProjectionPhase(connection) !== "disconnected"
@@ -137,6 +138,7 @@ export const allEnvironmentProjectSnapshotsReadyAtom =
     requiresPrimaryEnvironment: expectsPrimaryEnvironment(),
   });
 
+/** Hosted clients and desktops with the local environment disabled never discover a primary. */
 export function expectsPrimaryEnvironment(): boolean {
   return !isHostedStaticApp() && !isLocalEnvironmentDisabled();
 }

@@ -1,6 +1,7 @@
 import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { useContext, useEffect, useRef } from "react";
 
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
@@ -32,6 +33,7 @@ export function SharedContextActionHost() {
 }
 
 function ActiveSharedContextAction({ pending }: { readonly pending: PendingSharedContextAction }) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const account = useAtomValue(sharedContextAccount.accountAtom);
   const environments = useSharedContextEnvironments();
@@ -51,7 +53,7 @@ function ActiveSharedContextAction({ pending }: { readonly pending: PendingShare
         startedRef.current = true;
         toastManager.add({
           type: "error",
-          title: account.kind === "disabled" ? "Shared context is turned off." : account.message,
+          title: account.kind === "disabled" ? gt`Shared context is turned off.` : account.message,
         });
       }
       clearSharedContextAction(pending.requestId, registry);
@@ -71,7 +73,7 @@ function ActiveSharedContextAction({ pending }: { readonly pending: PendingShare
     ) {
       clearSharedContextAction(pending.requestId, registry);
     }
-  }, [account, pending, registry, shared]);
+  }, [account, gt, pending, registry, shared]);
 
   if (account.kind !== "ready" || step === null) return null;
   const data = overviewFlowData(account.overview);

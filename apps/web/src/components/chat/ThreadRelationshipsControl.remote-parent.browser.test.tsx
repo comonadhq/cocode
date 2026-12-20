@@ -12,6 +12,7 @@ const { read, toast } = vi.hoisted(() => ({
 const childEnvironmentId = EnvironmentId.make("child-environment");
 const childThreadId = ThreadId.make("child-thread");
 const parentEnvironmentId = EnvironmentId.make("parent-environment");
+// The panel reads only identity, lineage and delegation from the current thread.
 const child = {
   id: childThreadId,
   title: "Child",
@@ -46,11 +47,12 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useThreadProjection: () => null,
   useThreadRelationshipShells: () => [child],
+  // The parent is absent from this client's shell, as for a parent never loaded here.
   useQuietThreadShell: () => null,
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: (() => ({ label: "Linked" })) as never,
+  useEnvironmentLabel: () => "Linked",
 }));
 vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
@@ -64,6 +66,7 @@ const parentPath = `/${parentEnvironmentId}/parent-thread`;
 
 const live = { _tag: "Success", value: { "parent-thread": "Parent" } };
 
+// Renders the child's panel; each read of its parent answers with the next of `replies`.
 function renderChild(...replies: ReadonlyArray<unknown>) {
   read.mockReset();
   for (const reply of replies) read.mockImplementationOnce(async () => reply);

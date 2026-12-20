@@ -1,6 +1,6 @@
 import { type AssistantCitation } from "@cocode/contracts";
 
-import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "../markdown-clipboard";
+import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@cocode/shared/markdownClipboard";
 
 export {
   createAssistantTextSelector,
@@ -18,28 +18,9 @@ export type AssistantCitationSourceAnchor = {
   source: HTMLElement;
   range: Range;
   viewport: HTMLElement;
+  /** Where Cite was clicked, relative to `source`. */
+  clickedAt?: { x: number; y: number };
 };
-
-export const citationAnchorsByAction = new WeakMap<
-  HTMLButtonElement,
-  AssistantCitationSourceAnchor
->();
-
-export function hasCurrentCitationSelection(action: HTMLButtonElement): boolean {
-  const anchor = citationAnchorsByAction.get(action);
-  if (!anchor) return false;
-  const current = captureAssistantTextSelection(
-    anchor.viewport,
-    action.ownerDocument.getSelection(),
-  );
-  return (
-    current?.source === anchor.source &&
-    current.range.startContainer === anchor.range.startContainer &&
-    current.range.startOffset === anchor.range.startOffset &&
-    current.range.endContainer === anchor.range.endContainer &&
-    current.range.endOffset === anchor.range.endOffset
-  );
-}
 
 export function findAssistantCitationSourceAnchor(
   document: Document,
@@ -193,8 +174,11 @@ export function captureAssistantTextSelection(
   return selector === null ? null : { source, selector, range };
 }
 
+/** How much of a response a reply carries: enough to recognise it, not to resend it. */
 const RESPONSE_OPENING_LENGTH = 300;
 
+/** The opening of a response. Falls back to the raw text when the source is virtualized away or
+ * renders no text, as in an image-only response. */
 export function captureAssistantMessageOpening(
   source: HTMLElement | null,
   fallbackText: string,

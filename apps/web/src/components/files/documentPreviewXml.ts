@@ -1,4 +1,4 @@
-import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@cocode/shared/imageDimensions";
+import { readImageDimensions } from "@cocode/shared/imageDimensions";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { decodeHTMLStrict as decodeEntities } from "entities";
 import { PreviewError } from "./previewFailure";
@@ -28,6 +28,7 @@ const namespacePrefixes: Record<string, string> = {
   "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0": "svg",
   "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0": "presentation",
   "http://openoffice.org/2010/draw": "drawooo",
+  "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0": "loext",
   "http://www.w3.org/1999/xlink": "xlink",
   "http://www.w3.org/1999/xhtml": "",
   "http://www.idpf.org/2007/opf": "",
@@ -82,6 +83,9 @@ export function parseXml(source: string): XmlNode {
       if (++count > 100_000) throw new PreviewError({ code: "xml-too-much-content" });
       const name = Object.keys(item).find((key) => key !== ":@") ?? "#text";
       const value = item[name];
+      if (name === "#text" && typeof value === "string" && !item[":@"]) {
+        return { name, attrs: {}, children: [], text: decodeEntities(value) };
+      }
       if (name === "#cdata") {
         const literal = Array.isArray(value)
           ? value.map((part) => part["#text"] ?? "").join("")
@@ -97,10 +101,12 @@ export function parseXml(source: string): XmlNode {
           return [key, decodeEntities(value)];
         }),
       );
-      const namespaces = Object.create(inherited) as Record<string, string>;
+      let namespaces = inherited;
       for (const [key, value] of Object.entries(attrs)) {
-        if (key === "xmlns") namespaces[""] = value;
-        else if (key.startsWith("xmlns:")) namespaces[key.slice(6)] = value;
+        if (key !== "xmlns" && !key.startsWith("xmlns:")) continue;
+        if (namespaces === inherited)
+          namespaces = Object.create(inherited) as Record<string, string>;
+        namespaces[key === "xmlns" ? "" : key.slice(6)] = value;
       }
       const expanded = (name: string, attribute = false) => {
         if (name.startsWith("#")) return name;
@@ -134,35 +140,60 @@ export function parseXml(source: string): XmlNode {
   };
 }
 export function find(node: XmlNode, name: string, skip?: string): XmlNode[] {
-  return node.children.flatMap((child) =>
-    child.name === skip
-      ? []
-      : child.name === name || (!name.includes(":") && child.name.endsWith(`:${name}`))
-        ? [child]
-        : find(child, name, skip),
-  );
+  const matches: XmlNode[] = [];
+  const suffix = name.includes(":") ? null : `:${name}`;
+  function visit(parent: XmlNode) {
+    for (const child of parent.children) {
+      if (child.name === skip) continue;
+      if (child.name === name || (suffix !== null && child.name.endsWith(suffix)))
+        matches.push(child);
+      else if (child.children.length) visit(child);
+    }
+  }
+  visit(node);
+  return matches;
 }
 export function text(node: XmlNode): string {
   if (node.name === "office:annotation") return "";
   if (node.name === "text:s") return " ".repeat(repeat(node.attrs["text:c"], 100, 0));
   if (node.name === "text:tab") return "\t";
-  if (node.name === "text:line-break" || node.name === "br") return "\n";
+  if (node.name === "text:line-break") return "\n";
+  // An XHTML line break, as in an EPUB heading or contents label, also separates words.
+  if (node.name === "br") return "\n";
   if (node.name === "ruby") return rubyText(node, text);
-  return node.name === "#text" ? node.text : node.children.map(text).join("");
+  if (node.name === "text:ruby-text") {
+    const reading = node.children.map(text).join("");
+    return reading.trim() ? `(${reading})` : "";
+  }
+  if (node.name === "#text") return node.text;
+  if (node.children.length === 1) return text(node.children[0]!);
+  return node.children.map(text).join("");
 }
+// Not markdownClipboard's scriptNumber: its import chain decodes entities through `document`, which workers lack.
+export function scriptNumber(script: "sup" | "sub", value: string): string | undefined {
+  // A charge such as the 2+ of Ca²⁺ or the + of Na⁺ is a raised number too, as in the server text.
+  if (!/^(?:[+−-]?\d+[+−-]?|[+−-])$/u.test(value)) return undefined;
+  const glyphs = script === "sup" ? "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻" : "₀₁₂₃₄₅₆₇₈₉₊₋";
+  return value
+    .replace(/\+/gu, glyphs[10]!)
+    .replace(/[−-]/gu, glyphs[11]!)
+    .replace(/\d/gu, (digit) => glyphs[+digit]!);
+}
+// A plain-text title cannot place an XHTML ruby reading above its base, so keep it in
+// brackets, as an <rp> fallback would, unless the book already gives <rp> brackets.
 export function rubyText(node: XmlNode, part: (node: XmlNode) => string): string {
-  const elements = node.children.filter((child) => child.name !== "#text" || child.text.trim());
-  let index = -1;
+  const parts = node.children.filter((child) => child.name !== "#text" || child.text.trim());
   return node.children
     .map((child) => {
-      if (child.name !== "#text" || child.text.trim()) index++;
       const value = part(child);
-      const container = child.name === "rtc";
-      if ((!container && child.name !== "rt") || !value.trim()) return value;
-      if (container && child.children.some((item) => item.name === "rp")) return value;
-      const before = elements[index - 1]?.name === "rp";
-      const after = elements[index + 1]?.name === "rp";
-      return (container ? before && after : before || after) ? value : `(${value})`;
+      const rtc = child.name === "rtc";
+      if ((child.name !== "rt" && !rtc) || !value.trim()) return value;
+      if (rtc && child.children.some((c) => c.name === "rp")) return value;
+      const at = parts.indexOf(child);
+      const before = parts[at - 1]?.name === "rp";
+      const after = parts[at + 1]?.name === "rp";
+      // A lone <rp> beside an <rtc> closes or opens the <rt> brackets next to it.
+      return (rtc ? before && after : before || after) ? value : `(${value})`;
     })
     .join("");
 }
@@ -189,12 +220,12 @@ export function previewImageSize(bytes: Uint8Array) {
 }
 
 export function imageFits(bytes: Uint8Array) {
-  return previewImageSize(bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES)) !== null;
+  return previewImageSize(bytes) !== null;
 }
 
-export function repeat(value: string | undefined, max: number, minimum: 0 | 1 = 1) {
-  const count = Number(value ?? 1);
-  if (value?.trim() === "" || !Number.isSafeInteger(count) || count < minimum)
+export function repeat(value: string | undefined, max: number, min = 1) {
+  const count = value === undefined ? 1 : value.trim() ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < min)
     throw new PreviewError({ code: "repeated-content-invalid" });
   return Math.min(count, max);
 }

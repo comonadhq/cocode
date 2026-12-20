@@ -36,6 +36,12 @@ export interface SideChatParentPanel {
   readonly runShellCommand: (command: string) => void;
 }
 
+/**
+ * Where opening `threadRef` should route. A side chat opens as a tab of its parent and returns the
+ * parent; any other thread returns `threadRef`. So does the side chat of a parent in a thread
+ * pop-out, which shows no such tab, and for a click in a pop-out (`fromPopout`) a side chat in
+ * its own window, which the pop-out's router raises. The main window keeps the parent.
+ */
 export function resolveThreadOpenRoute(
   threadRef: ScopedThreadRef,
   thread: Pick<OrchestrationV2ThreadShell, "lineage"> | null,
@@ -51,6 +57,11 @@ export function resolveThreadOpenRoute(
   return parentRef;
 }
 
+/**
+ * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread of the same environment
+ * that is not the one the panel belongs to. A thread pop-out shows one conversation, so its panel
+ * takes none.
+ */
 function canOpenThreadInPanel(
   threadRef: ScopedThreadRef,
   panelRef: ScopedThreadRef | null,

@@ -1,6 +1,6 @@
 import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@cocode/contracts";
 
-import { resolveDefaultDesktopUpdateChannel } from "./updateChannels.ts";
+import { desktopUpdateChannelOf } from "@cocode/shared/cliRelease";
 
 interface ElectronReleaseNoteInfo {
   readonly version: string;
@@ -62,7 +62,7 @@ function stripMarkup(input: string, keepBold = false): string {
       .replace(/<h([1-6])\b[^>]*>/gi, (_, level: string) => `\n${"#".repeat(Number(level))} `)
       .replace(/<\/(?:p|div|li|h[1-6]|ul|ol|blockquote)>/gi, "\n")
       .replace(/<\/?(?:strong|b)\b[^>]*>/gi, "**")
-      .replace(/<[^>]*>/g, "")
+      .replace(/<(?=[a-z!/])[^>]*>/gi, "")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"),
   );
   return keepBold ? markdown : markdown.replace(/\*\*([^*]+)\*\*/g, "$1");
@@ -98,6 +98,7 @@ function isIgnoredReleaseNoteLine(line: string): boolean {
 
 type ExtractedReleaseNoteItems = Omit<DesktopUpdateReleaseNote, "version" | "releasedAt">;
 
+/** Older generated notes have a highlights paragraph followed by a separate list of fixes. */
 function extractReleaseNoteSummary(summary: string): ExtractedReleaseNoteItems {
   let stats: string | undefined;
   let footer: string | undefined;
@@ -175,6 +176,10 @@ interface NormalizedDesktopUpdateReleaseNotes {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * Untagged notes come from the feed entry named by releaseName, which is the newest entry when the
+ * offered release is not on the feed's first page. Keep them only when that entry is the offered one.
+ */
 export function releaseNotesOfOfferedVersion(info: {
   readonly version: string;
   readonly releaseNotes?: unknown;
@@ -198,7 +203,7 @@ export function normalizeDesktopUpdateReleaseNotes(
       : Array.isArray(releaseNotes)
         ? releaseNotes.filter(isElectronReleaseNoteInfo)
         : []
-  ).filter((entry) => resolveDefaultDesktopUpdateChannel(entry.version) === channel);
+  ).filter((entry) => desktopUpdateChannelOf(entry.version) === channel);
 
   const normalizedNotes = rawNotes.flatMap((entry) => {
     const note = extractReleaseNoteItems(entry.note);

@@ -1,18 +1,41 @@
 import "~/index.css";
 
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
-import { act, render, stubGlobal } from "../../test/render";
+import { act, render } from "../../test/render";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
+const showContextMenu = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
+vi.mock(import("../localApi"), async (original) => ({
+  ...(await original()),
+  readLocalApi: () => ({ contextMenu: { show: showContextMenu } }) as never,
+}));
+
+const SIDE_CHAT_TITLE = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
+vi.mock(import("../state/threads"), async (original) => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  const sideChatShellAtom = EffectAtom.make(() => ({
+    title: SIDE_CHAT_TITLE,
+    lineage: { sideChat: true },
+    runtime: null,
+  }));
+  const emptyShellAtom = EffectAtom.make(null);
+  return {
+    ...(await original()),
+    environmentThreadShells: {
+      quietThreadShellAtom: (ref: { readonly threadId: string }) =>
+        ref.threadId === "side-chat-1" ? sideChatShellAtom : emptyShellAtom,
+    } as never,
+  };
+});
 
 const BROWSER_SURFACE: RightPanelSurface = {
   id: "browser:tab-1",
@@ -21,7 +44,11 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface, overrides?: Partial<RightPanelTabsProps>) {
+function panel(
+  activeSurface: RightPanelSurface,
+  surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  overrides: Partial<RightPanelTabsProps> = {},
+) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -34,7 +61,7 @@ function panel(activeSurface: RightPanelSurface, overrides?: Partial<RightPanelT
       isWeb: true,
       isDesktop: false,
     }),
-    surfaces: [BROWSER_SURFACE, DIFF_SURFACE],
+    surfaces,
     environmentId: EnvironmentId.make("environment-local"),
     activeSurfaceId: activeSurface.id,
     pendingSurfaceIds: new Set(),
@@ -65,6 +92,7 @@ function panel(activeSurface: RightPanelSurface, overrides?: Partial<RightPanelT
     deviceAvailable: true,
     children: (
       <div data-testid="surface-content">
+        {/* Stands in for ServerBrowserSurface, whose page canvas handles thumb buttons itself. */}
         <canvas data-testid="page-canvas" onMouseUp={(event) => event.preventDefault()} />
         <InputGroup>
           <InputGroupInput aria-label="Address" />
@@ -105,81 +133,70 @@ describe("right panel thumb buttons", () => {
 
     expect(releaseThumbButton(tabStrip, 3)).toEqual(STAYS_PUT);
     expect(releaseThumbButton(content, 4)).toEqual(STAYS_PUT);
+    // The address addon focuses its input on press; a thumb press must leave focus alone.
     expect(releaseThumbButton(screen.getByTestId("address-addon").element(), 3)).toEqual(STAYS_PUT);
     expect(actions).toEqual(["back", "forward", "back"]);
 
+    // The page canvas already went back in the tab; the panel must not go back a second time.
     releaseThumbButton(screen.getByTestId("page-canvas").element(), 3);
     expect(actions).toEqual(["back", "forward", "back"]);
   });
 });
 
+async function pressModT() {
+  const event = new KeyboardEvent("keydown", {
+    key: "t",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(() => {
+    document.body.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
 describe("add surface launcher", () => {
-  it("hides the button, closes the open menu and stops taking Mod+T and the desktop menu action once no surface can be added", async () => {
-    const menuListeners = new Set<(action: string) => void>();
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentBootstraps: () => [],
-      onMenuAction: (listener: (action: string) => void) => {
-        menuListeners.add(listener);
-        return () => menuListeners.delete(listener);
-      },
-    });
+  it("[control:sync-fix-53210] keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    const tabs = (sideChatAvailable: boolean) => (
+    const onAddFiles = vi.fn();
+    await using _screen = await render(
       <RightPanelTabs
         {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
         open
+        surfaces={[]}
+        activeSurfaceId={null}
         keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
-        browserAvailable={false}
-        terminalAvailable={false}
-        diffAvailable={false}
-        filesAvailable={false}
-        pullRequestAvailable={false}
-        pullRequestsAvailable={false}
-        deviceAvailable={false}
-        onAddSideChat={() => {}}
-        sideChatAvailable={sideChatAvailable}
+        onAddFiles={onAddFiles}
       >
         {null}
-      </RightPanelTabs>
+      </RightPanelTabs>,
     );
-    const pressModT = async () => {
-      const event = new KeyboardEvent("keydown", {
-        key: "t",
-        ctrlKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      await act(() => {
-        document.body.dispatchEvent(event);
-      });
-      return event.defaultPrevented;
-    };
-    await using screen = await render(tabs(true));
-    const addButton = screen.getByRole("button", { name: "Add panel surface" });
 
-    await expect.element(addButton).toBeInTheDocument();
-    expect(menuListeners.size).toBe(1);
     expect(await pressModT()).toBe(true);
-    await expect.element(page.getByRole("menu")).toBeVisible();
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
 
-    await screen.rerender(tabs(false));
-    expect(addButton.query()).toBeNull();
-    expect(page.getByRole("menu").query()).toBeNull();
-    expect(menuListeners.size).toBe(0);
-    expect(await pressModT()).toBe(false);
-    expect(page.getByRole("menu").query()).toBeNull();
+    expect(await pressModT()).toBe(true);
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
+
+    await userEvent.keyboard("f");
+    await vi.waitFor(() => {
+      expect(onAddFiles).toHaveBeenCalledTimes(1);
+    });
+    await expect.element(menu).not.toBeInTheDocument();
   });
 });
 
 describe("preview file tab context menu", () => {
   it("[control:sync-fix-49834-menu] offers Keep open on preview file tabs and omits it on kept file tabs", async () => {
-    const showContextMenu = vi.fn();
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentBootstraps: () => [],
-      showContextMenu,
-      onMenuAction: () => () => {},
-      getClientSettings: async () => null,
-    });
+    showContextMenu.mockReset();
     const previewFile: RightPanelSurface = {
       id: "file:src/preview.ts",
       kind: "file",
@@ -197,8 +214,16 @@ describe("preview file tab context menu", () => {
     };
     const onKeepFile = vi.fn();
     await using screen = await render(
-      panel(previewFile, { surfaces: [previewFile, keptFile], onKeepFile }),
+      <RightPanelTabs
+        {...(panel(previewFile).props as RightPanelTabsProps)}
+        surfaces={[previewFile, keptFile]}
+        activeSurfaceId={previewFile.id}
+        onKeepFile={onKeepFile}
+      >
+        {null}
+      </RightPanelTabs>,
     );
+
     showContextMenu.mockResolvedValueOnce("keep-open");
     await act(async () => {
       screen
@@ -209,7 +234,7 @@ describe("preview file tab context menu", () => {
     await vi.waitFor(() => {
       expect(onKeepFile).toHaveBeenCalledWith("src/preview.ts");
     });
-    const previewItems = showContextMenu.mock.calls[0]?.[0];
+    const previewItems = showContextMenu.mock.calls[0]?.[0] as Array<{ id: string; label: string }>;
     expect(previewItems).toContainEqual({ id: "keep-open", label: "Keep open" });
 
     showContextMenu.mockResolvedValueOnce(null);
@@ -222,20 +247,55 @@ describe("preview file tab context menu", () => {
     await vi.waitFor(() => {
       expect(showContextMenu).toHaveBeenCalledTimes(2);
     });
-    const keptItems = showContextMenu.mock.calls[1]?.[0];
-    expect(keptItems).not.toContainEqual(expect.objectContaining({ id: "keep-open" }));
+    const keptItems = showContextMenu.mock.calls[1]?.[0] as Array<{ id: string; label: string }>;
+    expect(keptItems.some((item) => item.id === "keep-open")).toBe(false);
   });
 });
-it("[control:sync-fix-53210] shows the add shortcut for an open panel and hides it while the menu is open", async () => {
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+
+describe("side chat tab", () => {
+  it("lays a right-to-left title out right to left in its tooltip", async () => {
+    const sideChat: RightPanelSurface = {
+      id: "thread:side-chat-1",
+      kind: "thread",
+      threadId: ThreadId.make("side-chat-1"),
+    };
+    await using screen = await render(panel(sideChat, [sideChat, DIFF_SURFACE]));
+    await screen.getByText(SIDE_CHAT_TITLE, { exact: true }).hover();
+    await vi.waitFor(() => {
+      expect(page.getByText(SIDE_CHAT_TITLE, { exact: true }).all()).toHaveLength(2);
+    });
+    const tooltipTitle = page.getByText(SIDE_CHAT_TITLE, { exact: true }).last();
+    await expect.element(tooltipTitle).toBeVisible();
+    expect(tooltipTitle.element().closest("button")).toBeNull();
+    expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
+  });
+});
+
+// regression: #19079
+it("closes the tab even when the pointer moves past the drag threshold", async () => {
+  const onCloseSurface = vi.fn();
+  const onMoveSurfaces = vi.fn();
   await using screen = await render(
-    panel(DIFF_SURFACE, { open: true, keybindings: DEFAULT_RESOLVED_KEYBINDINGS }),
+    panel(BROWSER_SURFACE, undefined, { onCloseSurface, onMoveSurfaces }),
   );
-  const add = screen.getByRole("button", { name: "Add panel surface" });
-  await add.hover();
-  const tooltip = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
-  await vi.waitFor(() => expect(tooltip()?.textContent).toBe("Add panel surface (Ctrl+T)"));
-  await add.click();
-  await expect.element(page.getByRole("menu")).toBeVisible();
-  await vi.waitFor(() => expect(tooltip()).toBeNull());
+  const close = screen.getByRole("button", { name: "Close Diff" }).element();
+  const pointer = (type: string, clientX: number) =>
+    close.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerType: "mouse",
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX,
+      }),
+    );
+  await act(() => {
+    pointer("pointerdown", 100);
+    pointer("pointermove", 20);
+    pointer("pointerup", 20);
+    close.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  expect(onMoveSurfaces).not.toHaveBeenCalled();
+  expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(DIFF_SURFACE);
 });

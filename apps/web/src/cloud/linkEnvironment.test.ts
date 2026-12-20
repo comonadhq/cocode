@@ -93,9 +93,9 @@ function layerRegistry(options?: {
         subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
         ready: Effect.void,
         probe: Effect.void,
+        inboundFrames: Effect.succeed(0),
         awaitingReply: Effect.succeed(false),
         closed: Effect.never,
-        inboundFrames: Effect.succeed(0),
       };
       const makeSupervisor = Effect.fn(function* (prepared: Option.Option<PreparedConnection>) {
         return EnvironmentSupervisor.EnvironmentSupervisor.of({

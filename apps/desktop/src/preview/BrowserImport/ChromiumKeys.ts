@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - `node:crypto` implements the
+// oxlint-disable effecttsgo/node-builtin-import -- `node:crypto` implements the
 // OSCrypt key derivation Chromium uses; Effect has no equivalent.
 import * as NodeCrypto from "node:crypto";
 
@@ -77,9 +77,7 @@ const readKeychainSecret = Effect.fn("ChromiumKeys.readKeychainSecret")(function
 });
 
 /** Exit codes distinguish missing keys, denied access, and unavailable keyrings without localized message parsing. */
-export const readLinuxSecret = Effect.fn("ChromiumKeys.readLinuxSecret")(function* (
-  application: string,
-) {
+const readLinuxSecret = Effect.fn("ChromiumKeys.readLinuxSecret")(function* (application: string) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

@@ -1,4 +1,5 @@
 import { type PointerEvent, useState } from "react";
+import { isPressMove } from "~/lib/pressPointer";
 
 export interface ResizeBounds {
   readonly min: number;
@@ -24,6 +25,7 @@ interface ActiveDrag<T extends HTMLElement> {
   session: ResizeSession;
   target: T;
   pointerId: number;
+  pointerType: string;
   startX: number;
   pendingX: number;
   width: number;
@@ -48,6 +50,7 @@ function createResizeDrag<T extends HTMLElement>() {
     const active = drag;
     if (!active) return;
     if (active.frame !== null) cancelAnimationFrame(active.frame);
+    // The handle's own window: a thread pop-out is another one.
     const doc = active.target.ownerDocument;
     doc.defaultView?.removeEventListener("blur", active.onBlur);
     if (commit) flush();
@@ -99,6 +102,7 @@ function createResizeDrag<T extends HTMLElement>() {
         session,
         target: event.currentTarget,
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         startX: event.clientX,
         pendingX: event.clientX,
         width: session.width,
@@ -111,7 +115,7 @@ function createResizeDrag<T extends HTMLElement>() {
     },
     onPointerMove(event: PointerEvent<T>) {
       const active = drag;
-      if (!active || active.pointerId !== event.pointerId) return;
+      if (!active || !isPressMove(active, event)) return;
       event.preventDefault();
       active.pendingX = event.clientX;
       if (Math.abs(event.clientX - active.startX) > 2) active.moved = true;

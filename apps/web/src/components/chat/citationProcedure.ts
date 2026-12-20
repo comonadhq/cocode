@@ -3,6 +3,7 @@ import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import { sentMessageFromToolItem } from "@cocode/shared/toolOutput";
 import type * as Effect from "effect/Effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";
+import { getMessages, msg } from "gt-react";
 import type { TimelineEntry } from "../../session-logic";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { toastManager } from "../ui/toast";
@@ -24,6 +25,7 @@ export type CitationPhase =
 export interface CitedThreadSnapshot {
   readonly message: "assistant" | "other" | null;
   readonly hasMoreHistory: boolean;
+  /** Loaded deferred turn folds; a page that opens one made progress toward the response. */
   readonly deferredTurnFolds: number;
   readonly loadFailed?: true;
 }
@@ -38,18 +40,21 @@ type HistoryPageResult = Effect.Success<
 >;
 
 const MAX_CITATION_PAGES = 20;
+const HISTORY_COMMAND_LABEL = "load cited thread history";
+const HISTORY_LOAD_ERROR = "Could not load history.";
 
 const COULD_NOT_LOAD = {
   _tag: "failed",
-  title: "Could not load the cited response",
-  description:
+  title: msg("Could not load the cited response"),
+  description: msg(
     "Load earlier turns, then click the citation to try again. Your saved quote is unchanged.",
+  ),
 } as const;
 
 const UNAVAILABLE = {
   _tag: "failed",
-  title: "The cited response is unavailable",
-  description: "It may have been removed. The selected text is still saved in your citation.",
+  title: msg("The cited response is unavailable"),
+  description: msg("It may have been removed. The selected text is still saved in your citation."),
 } as const;
 
 /**
@@ -73,11 +78,13 @@ export async function loadCitedHistory(input: {
     if (thread.message === "other") {
       return {
         _tag: "failed",
-        title: "The citation does not refer to an assistant response",
-        description: "The selected text is still saved in your citation.",
+        title: msg("The citation does not refer to an assistant response"),
+        description: msg("The selected text is still saved in your citation."),
       };
     }
     if (!thread.hasMoreHistory) return UNAVAILABLE;
+    // A jump opens a couple of folds at a time, so newer folds would use up the budget. Steps
+    // that open folds only shrink the count and end on their own; only the rest count.
     if (thread.deferredTurnFolds >= folds) attempts += 1;
     folds = thread.deferredTurnFolds;
     if (attempts >= MAX_CITATION_PAGES) return COULD_NOT_LOAD;
@@ -90,15 +97,6 @@ export async function loadCitedHistory(input: {
   }
 }
 
-export function timelineCitationSource(
-  entry: TimelineEntry | MessagesTimelineRow,
-  messageId: string,
-): "assistant" | "other" | undefined {
-  if (entry.kind === "sent-message" && entry.id === messageId) return "assistant";
-  if (entry.kind !== "message" || entry.message.id !== messageId) return undefined;
-  return entry.message.role === "assistant" ? "assistant" : "other";
-}
-
 /** Where the citation stands for the rows the timeline currently shows. */
 export function resolveCitationPhase(input: {
   readonly history: CitedHistory;
@@ -108,13 +106,19 @@ export function resolveCitationPhase(input: {
 }): CitationPhase {
   if (input.history._tag === "failed") return { _tag: "failed" };
   const source = input.entries.find(
-    (entry) => timelineCitationSource(entry, input.messageId) !== undefined,
+    (entry) =>
+      (entry.kind === "message" && entry.message.id === input.messageId) ||
+      ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
+        entry.id === input.messageId),
   );
   // The history store can hold the message a render before the entries do.
   if (!source) return { _tag: "loading" };
-  if (timelineCitationSource(source, input.messageId) !== "assistant") return { _tag: "failed" };
+  if (source.kind === "message" && source.message.role !== "assistant") return { _tag: "failed" };
   const row = input.rows.find(
-    (entry) => timelineCitationSource(entry, input.messageId) === "assistant",
+    (candidate) =>
+      (candidate.kind === "message" && candidate.message.id === input.messageId) ||
+      ((candidate.kind === "sent-message" || candidate.kind === "proposed-plan") &&
+        candidate.id === input.messageId),
   );
   if (row) return { _tag: "ready", rowId: row.id };
   return { _tag: "expanding" };
@@ -129,7 +133,7 @@ type ThreadDetail<K extends keyof typeof environmentThreadDetails> = Atom.Type<
  * settling. A thread that failed to load before any projection arrived counts
  * as settled, so the citation fails instead of waiting on the stream's retries.
  */
-function citedThreadSnapshot(input: {
+export function citedThreadSnapshot(input: {
   readonly thread: ThreadDetail<"quietThreadAtom">;
   readonly history: ThreadDetail<"historyAtom">;
   readonly status: ThreadDetail<"statusAtom">;
@@ -144,12 +148,15 @@ function citedThreadSnapshot(input: {
       ? null
       : { message: null, hasMoreHistory: false, deferredTurnFolds: 0, loadFailed: true };
   }
+  // Older pages merge into the visible turn items, not the message list.
   const item = input.thread.projection.visibleTurnItems.find(
     ({ item }) =>
+      (item.type === "proposed_plan" && item.id === input.messageId) ||
       ((item.type === "assistant_message" || item.type === "user_message") &&
         item.messageId === input.messageId) ||
       (item.type === "dynamic_tool" &&
         item.id === input.messageId &&
+        item.status === "completed" &&
         sentMessageFromToolItem(item) !== undefined),
   )?.item;
   const deferredTurnFolds = input.thread.projection.visibleTurnItems.filter(
@@ -157,7 +164,11 @@ function citedThreadSnapshot(input: {
   ).length;
   return {
     message: item === undefined ? null : item.type === "user_message" ? "other" : "assistant",
-    hasMoreHistory: input.history.hasMoreHistory || deferredTurnFolds > 0,
+    // A message the thread lacks can also sit in a gap a jump left or inside a deferred turn fold.
+    hasMoreHistory:
+      input.history.hasMoreHistory ||
+      (input.history.gaps?.length ?? 0) > 0 ||
+      deferredTurnFolds > 0,
     deferredTurnFolds,
   };
 }
@@ -226,20 +237,22 @@ const citedHistoryAtom = Atom.family(
           const result = await runAtomCommand(
             get.registry,
             threadEnvironment.loadEarlierHistory,
-            { environmentId, input: { threadId, throughEntryId: messageId } },
-            { label: "load cited thread history", reportFailure: false },
+            { environmentId, input: { threadId, throughEntryId: messageId, detach: true } },
+            { label: HISTORY_COMMAND_LABEL, reportFailure: false },
           );
           return result._tag === "Success"
             ? result.value
-            : { _tag: "error", message: "Could not load history." };
+            : { _tag: "error", message: HISTORY_LOAD_ERROR };
         },
-      }).then((outcome) => {
+      }).then(async (outcome) => {
         if (outcome._tag === "aborted") return;
         if (outcome._tag === "failed") {
+          const m = await getMessages();
+          if (controller.signal.aborted) return;
           toastManager.add({
             type: "warning",
-            title: outcome.title,
-            description: outcome.description,
+            title: m(outcome.title),
+            description: m(outcome.description),
           });
         }
         get.setSelf({ _tag: outcome._tag });

@@ -1,36 +1,18 @@
-import type { EnvironmentThreadStatus } from "@cocode/client-runtime/state/threads";
+import type { ThreadSyncPhase } from "@cocode/client-runtime/state/threads";
+import { mSource, msg } from "gt-react";
 
-export type ThreadSyncPhase = "loading" | "syncing" | "failed";
+import type { MessageResolver } from "./i18n/messages";
 
-export function resolveThreadSyncPhase(input: {
-  readonly detailExists: boolean;
-  readonly shellExists: boolean;
-  readonly status: EnvironmentThreadStatus;
-  readonly hasError: boolean;
-}): ThreadSyncPhase | null {
-  if (!input.shellExists) {
-    return null;
-  }
-
-  switch (input.status) {
-    case "empty":
-    case "cached":
-    case "synchronizing":
-      if (!input.detailExists) return "loading";
-      return input.hasError ? "failed" : "syncing";
-    case "deleted":
-    case "live":
-      return null;
-  }
-}
-
-export function threadSyncLabel(phase: ThreadSyncPhase): string {
+export function threadSyncLabel(
+  phase: ThreadSyncPhase,
+  resolve: MessageResolver = mSource,
+): string {
   switch (phase) {
     case "loading":
-      return "Loading messages...";
+      return resolve(msg("Loading messages..."));
     case "syncing":
-      return "Syncing messages...";
+      return resolve(msg("Syncing messages..."));
     case "failed":
-      return "Could not sync messages";
+      return resolve(msg("Could not sync messages"));
   }
 }

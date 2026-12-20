@@ -1,4 +1,7 @@
 import type { PullRequestRef, PullRequestStack, ThreadPullRequestLink } from "@cocode/contracts";
+import { mSource, msg } from "gt-react";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 /** Saved membership supports navigation, never action head SHAs. */
 export function savedPullRequestStack(
@@ -53,22 +56,22 @@ export function pullRequestStackView(
     isSuccess: boolean;
     isPending: boolean;
     error: string | null;
-    hostAnswered: boolean;
   },
   saved: PullRequestStack | null,
+  resolve: MessageResolver = mSource,
 ) {
-  const data = query.isSuccess && query.hostAnswered ? query.data : (query.data ?? saved);
-  const isFresh = query.isSuccess && !query.isPending && query.hostAnswered;
+  const data = query.isSuccess ? query.data : (query.data ?? saved);
   return {
     data,
-    isFresh,
+    // A settled read: one still out may be showing an answer restored from the device.
+    isFresh: query.isSuccess && !query.isPending,
     notice:
       data === null
         ? null
         : query.error
-          ? "Stack data may be stale. We couldn’t refresh it."
-          : !isFresh
-            ? "Refreshing stack… Showing saved data."
+          ? resolve(msg("Stack data may be stale. We couldn’t refresh it."))
+          : !query.isSuccess || query.isPending
+            ? resolve(msg("Refreshing stack… Showing saved data."))
             : null,
   };
 }

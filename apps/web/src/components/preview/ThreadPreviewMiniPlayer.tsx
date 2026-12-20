@@ -1,5 +1,7 @@
-import type { ScopedThreadRef } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
+import type { ScopedThreadRef } from "@cocode/contracts";
 import { previewPdfAssetUrl } from "@cocode/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
@@ -11,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useMessages, T, useGT } from "gt-react";
 
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
@@ -38,8 +41,10 @@ import {
   type PreviewMiniPlayerState,
   browserMiniPlayerSource,
   previewMiniPlayerSourceKey,
+  previewMiniPlayerSourceThreadRef,
   usePreviewMiniPlayerStore,
 } from "~/previewMiniPlayerStore";
+import { whenPreviewTabKnown } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useDeviceState } from "~/state/device";
 
@@ -109,7 +114,15 @@ export function ThreadPreviewMiniPlayer({ threadRef, miniPlayer }: Props) {
   );
 }
 
-function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly tabId: string }) {
+function BrowserMiniPlayer({
+  threadRef: hostRef,
+  tabId,
+  miniPlayer,
+}: Props & { readonly tabId: string }) {
+  const m = useMessages();
+  const gt = useGT();
+  const threadRef = previewMiniPlayerSourceThreadRef(hostRef, miniPlayer.source);
+  const foreign = threadRef !== hostRef;
   const httpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
   const { serverEpoch, snapshot, desktopOverlay, serverTab, sourceSize } =
     useBrowserMiniPlayerSource(threadRef, tabId);
@@ -127,8 +140,8 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
   );
 
   const openInPanel = () => {
-    usePreviewMiniPlayerStore.getState().close(threadRef);
-    useRightPanelStore.getState().openBrowser(threadRef, tabId);
+    usePreviewMiniPlayerStore.getState().close(hostRef);
+    useRightPanelStore.getState().openBrowser(hostRef, tabId);
   };
 
   const toggleNativePictureInPicture = async () => {
@@ -150,8 +163,8 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: serverTab ? "Unable to pop out preview" : "Unable to update popped-out preview",
-        description: error instanceof Error ? error.message : "An error occurred.",
+        title: serverTab ? gt`Unable to pop out preview` : gt`Unable to update popped-out preview`,
+        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
       });
     }
   };
@@ -169,12 +182,12 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
 
   return (
     <MiniPlayerShell
-      threadRef={threadRef}
+      threadRef={hostRef}
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
-      label="Floating browser preview"
+      label={gt`Floating browser preview`}
       recording={recording}
-      onOpenInPanel={openInPanel}
+      onOpenInPanel={foreign ? undefined : openInPanel}
       pillActions={
         canPopOut ? (
           <SharedTooltipTrigger
@@ -183,14 +196,14 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
                 variant={poppedOut ? "secondary" : "ghost"}
                 size="icon-xs"
                 aria-label={
-                  poppedOut ? "Close popped-out preview" : "Pop preview into separate window"
+                  poppedOut ? gt`Close popped-out preview` : gt`Pop preview into separate window`
                 }
                 disabled={!serverTab && !desktopOverlay?.hasWebContents}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={toggleNativePictureInPicture}
               />
             }
-            label={poppedOut ? "Close separate window" : "Pop into separate window"}
+            label={poppedOut ? gt`Close separate window` : gt`Pop into separate window`}
           >
             <PictureInPicture2 />
           </SharedTooltipTrigger>
@@ -223,7 +236,15 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
                   true,
                 )
               }
-              onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "floating")}
+              onPopup={(popupTabId) =>
+                foreign
+                  ? whenPreviewTabKnown(threadRef, popupTabId, () =>
+                      usePreviewMiniPlayerStore
+                        .getState()
+                        .open(hostRef, browserMiniPlayerSource(popupTabId, threadRef.threadId)),
+                    )
+                  : showPreviewPopup(threadRef, popupTabId, "floating")
+              }
               className="size-full"
             />
           </div>
@@ -249,7 +270,7 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
               </div>
             ) : !desktopOverlay?.hasWebContents ? (
               <div className="pointer-events-none absolute inset-0 z-[49] flex items-center justify-center rounded-[inherit] bg-muted text-xs text-muted-foreground">
-                Reconnecting preview…
+                <T>Reconnecting preview…</T>
               </div>
             ) : null}
           </>
@@ -264,6 +285,7 @@ function DeviceMiniPlayer({
   source,
   miniPlayer,
 }: Props & { readonly source: Extract<PreviewMiniPlayerSource, { kind: "device" }> }) {
+  const gt = useGT();
   const { state: deviceState } = useDeviceState(threadRef.environmentId);
   const viewId = miniPlayerDeviceViewId(threadRef, source);
   const screen = useAtomValue(deviceStreamScreenAtom(viewId));
@@ -272,7 +294,7 @@ function DeviceMiniPlayer({
     (entry) => entry.hostId === source.hostId && entry.id === source.deviceId,
   );
   const host = deviceState.hosts.find((entry) => entry.id === source.hostId);
-  const hostLabel = host?.label ?? "Device host";
+  const hostLabel = host?.label ?? gt`Device host`;
   const cornerRadius = (player: PreviewMiniPlayerSize) =>
     resolveDeviceMiniPlayerCornerRadius(source.platform, player);
 
@@ -291,7 +313,7 @@ function DeviceMiniPlayer({
       threadRef={threadRef}
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
-      label="Floating device preview"
+      label={gt`Floating device preview`}
       onOpenInPanel={openInPanel}
       cornerRadius={cornerRadius}
     >
@@ -333,12 +355,14 @@ function MiniPlayerShell({
   readonly miniPlayer: PreviewMiniPlayerState;
   readonly sourceSize: PreviewMiniPlayerSize;
   readonly label: string;
-  readonly onOpenInPanel: () => void;
+  /** Absent for another thread's browser, which the host's panel cannot hold. */
+  readonly onOpenInPanel: (() => void) | undefined;
   readonly pillActions?: ReactNode;
   readonly recording?: boolean;
   readonly cornerRadius?: (frame: PreviewMiniPlayerSize) => number;
   readonly children: (frame: PreviewMiniPlayerFrame) => ReactNode;
 }) {
+  const gt = useGT();
   const canvas = useChatCanvas();
   const gestureRef = useRef<PreviewMiniPlayerGesture | null>(null);
   const captureRef = useRef<HTMLElement | null>(null);
@@ -346,6 +370,7 @@ function MiniPlayerShell({
   const [pillOpen, setPillOpen] = useState(false);
   const handleTappedRef = useRef(false);
   const handleRef = useRef<HTMLDivElement | null>(null);
+  // The player's own window: a thread pop-out is another one.
   const view = useOwnerWindow();
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- document pointerdown listener closes the open pill on an outside press
   useEffect(() => {
@@ -369,6 +394,7 @@ function MiniPlayerShell({
     usePreviewMiniPlayerStore.getState().close(threadRef);
   };
 
+  /** Every way a gesture stops comes through here; returns the gesture it ended. */
   const finishGesture = () => {
     const gesture = gestureRef.current;
     if (!gesture) return null;
@@ -506,7 +532,7 @@ function MiniPlayerShell({
           >
             <div
               role={recording ? "status" : undefined}
-              aria-label={recording ? "Recording preview" : undefined}
+              aria-label={recording ? gt`Recording preview` : undefined}
               aria-hidden={!recording}
               className="absolute right-0 top-0 size-2 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 group-data-pill-open:opacity-0 pointer-coarse:right-2.5 pointer-coarse:top-2.5"
             >
@@ -525,32 +551,42 @@ function MiniPlayerShell({
                   <span className="size-2 rounded-full bg-destructive motion-safe:animate-status-pulse" />
                 </span>
               ) : null}
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Open preview in right panel"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={onOpenInPanel}
-                  />
-                }
-                label={<>Open in right panel</>}
-              >
-                <PanelRightIcon />
-              </SharedTooltipTrigger>
+              {onOpenInPanel ? (
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={gt`Open preview in right panel`}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={onOpenInPanel}
+                    />
+                  }
+                  label={
+                    <>
+                      <T>Open in right panel</T>
+                    </>
+                  }
+                >
+                  <PanelRightIcon />
+                </SharedTooltipTrigger>
+              ) : null}
               {pillActions}
               <SharedTooltipTrigger
                 render={
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    aria-label="Close floating preview"
+                    aria-label={gt`Close floating preview`}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={close}
                   />
                 }
-                label={<>Close floating preview</>}
+                label={
+                  <>
+                    <T>Close floating preview</T>
+                  </>
+                }
               >
                 <XIcon />
               </SharedTooltipTrigger>

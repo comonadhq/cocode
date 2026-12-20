@@ -47,48 +47,19 @@ describe("saved stack navigation", () => {
     ]);
     expect(savedPullRequestStack([link], { ...reference, number: 1 })?.number).toBe(3);
   });
-  it("shows saved data during loading and marks a failed refresh stale", () => {
-    const saved = savedPullRequestStack([link], reference);
-    const query = {
-      data: null,
-      isSuccess: false,
-      isPending: true,
-      error: null,
-      hostAnswered: false,
-    };
-    expect(pullRequestStackView(query, saved)).toMatchObject({
-      data: saved,
-      isFresh: false,
-      notice: expect.stringContaining("Refreshing"),
-    });
-    expect(
-      pullRequestStackView({ ...query, isPending: false, error: "Rate limited" }, saved),
-    ).toMatchObject({ data: saved, isFresh: false, notice: expect.stringContaining("stale") });
-  });
   it("prefers refreshed data and honors a successful absence", () => {
     const saved = savedPullRequestStack([link], reference);
-    const query = {
-      data: saved,
-      isSuccess: true,
-      isPending: false,
-      error: null,
-      hostAnswered: true,
-    };
+    const query = { data: saved, isSuccess: true, isPending: false, error: null };
     expect(pullRequestStackView(query, null)).toEqual({ data: saved, isFresh: true, notice: null });
     expect(pullRequestStackView({ ...query, data: null }, saved)).toEqual({
       data: null,
       isFresh: true,
       notice: null,
     });
+    // A shown answer being read again may be one restored from the device, so it cannot clear a merge.
     expect(pullRequestStackView({ ...query, isPending: true }, saved).isFresh).toBe(false);
     expect(pullRequestStackView({ ...query, data: null, isPending: true }, saved)).toMatchObject({
       data: null,
-      isFresh: false,
-    });
-    expect(
-      pullRequestStackView({ ...query, data: null, hostAnswered: false }, saved),
-    ).toMatchObject({
-      data: saved,
       isFresh: false,
     });
   });

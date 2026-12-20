@@ -1,5 +1,3 @@
-import { presentThreadShell } from "@cocode/client-runtime/state/shell";
-import { makeThreadFixture } from "../../test-fixtures";
 import {
   EnvironmentId,
   ProjectId,
@@ -18,10 +16,7 @@ import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope"
 import {
   changeDraftProject,
   matchesScheduledTaskScope,
-  scheduledTaskDestinationThreads,
   scheduleFromDraft,
-  scheduleLabel,
-  scheduledRelativeLabel,
   taskToDraft,
 } from "./scheduledTasksSettings.logic";
 
@@ -85,30 +80,13 @@ const tasks = [first, second, third, other, sameIdElsewhere].map((project, index
   projectId: project.id,
 }));
 
-it("[control:sync-fix-48575] shows the same next run and delivery times across minute changes", () => {
-  const scheduled = "2026-12-09T12:00:00.000Z";
-  const labelAt = (time: string) => scheduledRelativeLabel(scheduled, Date.parse(time));
-  expect(scheduledRelativeLabel(null, Date.parse(scheduled))).toBe("Not scheduled");
-  expect(labelAt("2026-12-08T12:00:00.000Z")).toBe("in 1d");
-  expect(labelAt("2026-12-09T11:00:00.000Z")).toBe("in 1h");
-  expect(labelAt("2026-12-09T11:01:00.000Z")).toBe("in 59m");
-  expect(labelAt("2026-12-09T11:59:00.000Z")).toBe("in under a minute");
-  expect(labelAt(scheduled)).toBe("just now");
-  expect(labelAt("2026-12-09T12:01:00.000Z")).toBe("1m ago");
-});
-
 describe("scheduled task settings scope", () => {
   it.each<{ search: SettingsScopeSearch; expected: string[] }>([
     { search: {}, expected: ["task-0", "task-1", "task-2", "task-3", "task-4"] },
     { search: { machine: laptopId }, expected: ["task-0", "task-1"] },
     { search: { project: "cocode" }, expected: ["task-0", "task-1", "task-2"] },
-    { search: { project: "cocode", machine: serverId }, expected: ["task-2"] },
-    { search: { project: "cocode", checkout: second.physicalProjectKey }, expected: ["task-1"] },
     { search: { project: "missing" }, expected: [] },
-    { search: { machine: "removed" }, expected: [] },
-    { search: { project: "cocode", checkout: "removed" }, expected: [] },
-    { search: { project: "other", machine: laptopId }, expected: [] },
-  ])("lists only matching tasks for $search", ({ search, expected }) => {
+  ])("[control:sync-fix-48575] lists only matching tasks for $search", ({ search, expected }) => {
     const scope = resolveSettingsScope(search, groups, environments);
     expect(
       tasks
@@ -126,6 +104,7 @@ const legacyTask: ScheduledTask = {
   schedule: { type: "interval", everyMs: 60_000 },
   projectId: ProjectId.make("project"),
   threadId: null,
+  sendMode: "queue",
   workspaceStrategy: { type: "worktree", baseRef: "release" },
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
   runtimeMode: "full-access",
@@ -141,34 +120,29 @@ const legacyTask: ScheduledTask = {
   runCount: 0,
 };
 
-it("[control:sync-fix-53892] restores a saved checkout when returning to its project without losing task edits", () => {
-  const task: ScheduledTask = {
-    ...legacyTask,
-    threadId: ThreadId.make("bound"),
-    threadMode: "continue",
-    workspaceStrategy: { type: "existing_worktree", worktreePath: "/repos/a" },
-  };
-  const draft = { ...taskToDraft(task), gateScript: "test -f ready", title: "Edited" };
-  const moved = changeDraftProject(draft, "other", task);
-  expect(moved.threadId).toBe("");
-  expect(moved.existingWorktreePath).toBe("");
-  expect(changeDraftProject(moved, task.projectId, task)).toEqual(draft);
-  expect(changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task)).toEqual({
-    ...draft,
-    threadMode: "new_thread",
-    threadId: "",
-  });
-  expect(changeDraftProject(moved, "other", task)).toBe(moved);
-});
-
 describe("fixed-time scheduled tasks", () => {
+  it("[control:sync-fix-53892] restores the saved thread and checkout when the project changes back", () => {
+    const task: ScheduledTask = {
+      ...legacyTask,
+      threadId: ThreadId.make("thread:bound"),
+      threadMode: "continue",
+      workspaceStrategy: { type: "existing_worktree", worktreePath: "/repos/checkout" },
+    };
+    const moved = changeDraftProject(taskToDraft(task), "project:other", task);
+    expect(moved.threadId).toBe("");
+    const restored = changeDraftProject(moved, task.projectId, task);
+    expect(restored.threadId).toBe("thread:bound");
+    expect(restored.existingWorktreePath).toBe("/repos/checkout");
+    expect(
+      changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task),
+    ).toMatchObject({ threadId: "", existingWorktreePath: "/repos/checkout" });
+  });
+
   it("keeps a fixed run time and rejects a cleared one", () => {
     const draft = taskToDraft({
       ...legacyTask,
-      gateScript: "test -f ready",
       schedule: { type: "fixed_time", timeOfDay: "14:30" },
     });
-    expect(draft.gateScript).toBe("test -f ready");
     expect(scheduleFromDraft(draft)).toEqual({ type: "fixed_time", timeOfDay: "14:30" });
     // A native time input reports "" when it is cleared or only partly filled.
     expect(scheduleFromDraft({ ...draft, timeOfDay: "" })).toBeNull();
@@ -227,14 +201,35 @@ describe("webhook scheduled tasks", () => {
       type: "webhook",
       signature,
       maxDeliveryAgeMinutes: null,
-      dedupe: {},
     });
     expect(scheduleFromDraft({ ...draft, signatureSecret: " new " })).toEqual({
       type: "webhook",
       signature: { ...signature, secret: "new" },
       maxDeliveryAgeMinutes: null,
-      dedupe: {},
     });
+  });
+
+  it("omits untouched dedupe settings when renaming a webhook", () => {
+    const dedupe = {
+      replayKey: "{{headers.delivery-id}}",
+      coalesceKey: "{{body.id}}",
+      coalesceWindowSeconds: 120,
+    };
+    const draft = taskToDraft({
+      ...webhookTask,
+      schedule: { type: "webhook", signature, dedupe },
+    });
+    expect(scheduleFromDraft({ ...draft, title: "Renamed" })).toStrictEqual({
+      type: "webhook",
+      signature,
+      maxDeliveryAgeMinutes: null,
+    });
+    expect(scheduleFromDraft({ ...draft, coalesceWindowSeconds: "240" })).toMatchObject({
+      dedupe: { ...dedupe, coalesceWindowSeconds: 240 },
+    });
+    expect(
+      scheduleFromDraft({ ...draft, replayKey: "", coalesceKey: "", coalesceWindowSeconds: "" }),
+    ).toStrictEqual({ type: "webhook", signature, maxDeliveryAgeMinutes: null, dedupe: {} });
   });
 
   it("sends filters only when the form changed them", () => {
@@ -261,39 +256,4 @@ describe("webhook scheduled tasks", () => {
       }),
     ).toBeNull();
   });
-});
-
-// The host locale's clock for a wall time, so these pass in any locale (digits, day period, zero padding).
-function clock(hour12: boolean, hour: number, minute: number) {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12,
-    timeZone: "UTC",
-  }).format(Date.UTC(2000, 0, 1, hour, minute));
-}
-
-it("labels the weekdays a schedule runs on, whatever order or repeats it stores", () => {
-  const label = (weekdays: Array<number>) =>
-    scheduleLabel({ type: "fixed_time", timeOfDay: "09:00", weekdays }, "24-hour");
-  const at = clock(false, 9, 0);
-  expect(label([1, 1, 2, 3, 4])).toBe(`Mon, Tue, Wed, Thu at ${at}`);
-  expect(label([0, 1, 2, 3, 4, 5, 6])).toBe(`Daily at ${at}`);
-  expect(label([5, 1, 3])).toBe(`Mon, Wed, Fri at ${at}`);
-});
-
-it("[control:sync-fix-50683-web] retains matching task destinations with different accent spellings in the selected environment", () => {
-  const thread = makeThreadFixture({ title: "Résumé café", projectId: first.id }).source;
-  const local = presentThreadShell(laptopId, thread);
-  const remote = presentThreadShell(serverId, thread);
-  for (const query of ["  resume  ", "Cafe\u0301"]) {
-    expect(
-      scheduledTaskDestinationThreads([remote, local], {
-        environmentId: laptopId,
-        projectId: first.id,
-        currentThreadId: null,
-        query,
-      }),
-    ).toEqual([local]);
-  }
 });

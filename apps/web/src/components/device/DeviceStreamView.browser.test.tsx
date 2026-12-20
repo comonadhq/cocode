@@ -3,6 +3,7 @@ import { AtomRegistry } from "effect/reactivity";
 import "~/index.css";
 import { EnvironmentId } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { act, render, stubGlobal } from "../../../test/render";
 
@@ -25,7 +26,7 @@ function setup() {
   Reflect.deleteProperty(globalThis, "VideoDecoder");
   const fetch = stubGlobal("fetch", () => Promise.resolve(new Response("prime")));
   // The client opens its input socket only after the MJPEG prime resolves.
-  type InputSocket = EventTarget & {
+  type InputSocket = {
     onmessage?: (event: { data: ArrayBuffer }) => void;
   };
   let open!: (socket: InputSocket) => void;
@@ -34,11 +35,10 @@ function setup() {
   });
   const socket = stubGlobal(
     "WebSocket",
-    class extends EventTarget {
+    class {
       static OPEN = 1;
       readyState = 1;
       constructor() {
-        super();
         open(this);
       }
       onmessage?: (event: { data: ArrayBuffer }) => void;
@@ -72,7 +72,6 @@ function setup() {
       packet[0] = 0x82;
       packet.set(json, 1);
       const input = await opened;
-      input.dispatchEvent(new Event("open"));
       input.onmessage?.({ data: Uint8Array.of(0x83).buffer });
       input.onmessage?.({ data: packet.buffer });
     },
@@ -150,3 +149,24 @@ it.each(["pointerup"])(
     ]);
   },
 );
+
+it("lets Tab and Shift+Tab leave the screen while input is unavailable", async () => {
+  using input = setup();
+  await using screen = await render(
+    <>
+      <button type="button">Before</button>
+      {input.view()}
+      <button type="button">After</button>
+    </>,
+    options,
+  );
+  await act(() => input.configure(true));
+  await expect.element(screen.getByText("Input disconnected", { exact: true })).toBeVisible();
+  const deviceScreen = screen.getByRole("application");
+  deviceScreen.element().focus();
+  await userEvent.tab();
+  await expect.element(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  deviceScreen.element().focus();
+  await userEvent.tab({ shift: true });
+  await expect.element(screen.getByRole("button", { name: "Before" })).toHaveFocus();
+});

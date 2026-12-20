@@ -97,6 +97,7 @@ NodeHttp.createServer((request, response) => {
       const call = JSON.parse(raw);
       const account = accounts[call.auth_index];
       if (!account) return json(response, { status_code: 404, body: "{}" });
+      // "refused" fails every upstream call; "malformed" answers the usage call with the wrong shape.
       if (account.state === "refused") {
         return json(response, { status_code: 403, body: JSON.stringify({ error: "refused" }) });
       }

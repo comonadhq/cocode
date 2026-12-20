@@ -1,10 +1,5 @@
-import {
-  McpServerName,
-  type AgentMcpServer,
-  type EnvironmentId,
-  type McpServerConfig,
-} from "@cocode/contracts";
-import { T, useGT } from "gt-react";
+import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@cocode/contracts";
+import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
@@ -24,7 +19,6 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
@@ -91,7 +85,7 @@ function initialDraft(mode: Mode): McpServerDraft {
     case "add":
       return draftOf("");
     case "edit":
-      return draftOf(mode.name, mode.config.transport, mode.config.enabled);
+      return draftOf(mode.name, mode.config.transport);
     case "import":
       return draftOf(mode.name, mode.server.transport);
   }
@@ -111,15 +105,17 @@ function McpServerForm({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const formId = useId();
-  const saveServer = useAtomCommand(serverEnvironment.mcpGatewaySaveServer, {
-    reportFailure: false,
-  });
+  const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
   const [draft, setDraft] = useState(() => initialDraft(mode));
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const taken = new Set([...names].filter((name) => mode.kind !== "edit" || name !== mode.name));
+  // Another client or an agent can remove the server while this is open, and saving would add it
+  // back. Once gone it stays gone, so a replacement with the same name is never overwritten.
   const [removed, setRemoved] = useState(false);
   if (!removed && mode.kind === "edit" && !names.has(mode.name)) setRemoved(true);
   const problem = attempted ? draftProblem(draft, taken) : undefined;
@@ -137,26 +133,41 @@ function McpServerForm({
     setAttempted(true);
     if (removed || draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
-    const config = configOf(draft);
+    // An import is off only when every agent that names it has it switched off.
+    const config = configOf(
+      draft,
+      mode.kind === "edit"
+        ? mode.config
+        : mode.kind === "import"
+          ? { enabled: mode.server.sources.some((source) => source.disabled !== true) }
+          : undefined,
+    );
     setSaving(true);
     setFailure(null);
-    const result = await saveServer({
-      environmentId,
-      input: { name: McpServerName.make(name), config },
-    });
+    // CoCode's sign-in belongs to the server's address: a new one would strand the old grant, out of
+    // reach of Sign out and Remove, and moving back would revive it. So it goes first.
+    const previous = mode.kind === "edit" ? mode.config.transport : undefined;
+    const moved =
+      previous?.type === "http" &&
+      (config.transport.type !== "http" || config.transport.url !== previous.url);
+    const signedOut = moved ? await signOut({ environmentId, input: { server: name } }) : undefined;
+    const result =
+      signedOut?._tag === "Failure"
+        ? signedOut
+        : await save({
+            environmentId,
+            input: { patch: { mcpServers: { [name]: config } } },
+          });
     setSaving(false);
     if (result._tag === "Failure") {
-      setFailure(formatEnvironmentQueryError(result.cause));
+      setFailure(formatEnvironmentQueryError(result.cause, m));
       return;
     }
     onClose();
     if (mode.kind !== "edit") onAdded?.(name, config);
     toastManager.add({
       type: "success",
-      title:
-        mode.kind === "edit"
-          ? gt("Saved {server}", { server: name })
-          : gt("Added {server}", { server: name }),
+      title: mode.kind === "edit" ? gt`Saved ${{ server: name }}` : gt`Added ${{ server: name }}`,
     });
   };
 
@@ -166,10 +177,10 @@ function McpServerForm({
       <DialogHeader>
         <DialogTitle>
           {mode.kind === "add"
-            ? gt("Add an MCP server")
+            ? gt`Add an MCP server`
             : mode.kind === "edit"
-              ? gt("Edit {server}", { server: mode.name })
-              : gt("Add {server} to CoCode", { server: mode.name })}
+              ? gt`Edit ${{ server: mode.name }}`
+              : gt`Add ${{ server: mode.name }} to CoCode`}
         </DialogTitle>
         <DialogDescription>
           {mode.kind === "import" ? (
@@ -199,24 +210,9 @@ function McpServerForm({
               onChange={(event) => update({ name: event.target.value })}
             />
           </Field>
-          <div className="flex items-center justify-between gap-3">
-            <div className="grid gap-0.5">
-              <Label htmlFor={`${formId}-enabled`}>
-                <T>Enabled</T>
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                <T>Turn off to keep its settings without giving it to agents.</T>
-              </p>
-            </div>
-            <Switch
-              id={`${formId}-enabled`}
-              checked={draft.enabled}
-              onCheckedChange={(checked) => update({ enabled: Boolean(checked) })}
-            />
-          </div>
           {mode.kind === "add" ? (
             <ToggleGroup
-              aria-label={gt("How CoCode reaches it")}
+              aria-label={gt`How CoCode reaches it`}
               value={[draft.kind]}
               onValueChange={(values) => {
                 const kind = values[0];
@@ -269,8 +265,8 @@ function McpServerForm({
             </>
           )}
           <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label render={<span />}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label render={<span />} className="grow basis-0">
                 {http ? <T>Headers</T> : <T>Environment variables</T>}
               </Label>
               <Button
@@ -311,7 +307,7 @@ function McpServerForm({
                   <T>Client registration</T>
                 </Label>
                 <ToggleGroup
-                  aria-label={gt("Client registration")}
+                  aria-label={gt`Client registration`}
                   value={[draft.oauth.manual ? "manual" : "automatic"]}
                   onValueChange={(values) => {
                     const choice = values[0];
@@ -365,8 +361,8 @@ function McpServerForm({
                       spellCheck={false}
                       placeholder={
                         draft.oauth.secretSaved
-                          ? gt("Saved. Type to replace it.")
-                          : gt("Only if the client has one")
+                          ? gt`Saved. Type to replace it.`
+                          : gt`Only if the client has one`
                       }
                       onChange={(event) =>
                         update({ oauth: { ...draft.oauth, clientSecret: event.target.value } })
@@ -411,9 +407,7 @@ function McpServerForm({
           ) : null}
           {mode.kind === "import" && mode.server.dropped.length > 0 ? (
             <p className="text-xs text-muted-foreground">
-              {gt("CoCode doesn't keep these settings: {settings}.", {
-                settings: mode.server.dropped.join(", "),
-              })}
+              {gt`CoCode doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`}
             </p>
           ) : null}
           {removed ? (
@@ -521,8 +515,9 @@ function VariableRow({
           value={variable.name}
           autoComplete="off"
           spellCheck={false}
+          // oxlint-disable-next-line cocode/no-untranslated-copy -- example names, which stay English
           placeholder={http ? "Authorization" : "API_KEY"}
-          aria-label={http ? gt("Header name") : gt("Variable name")}
+          aria-label={http ? gt`Header name` : gt`Variable name`}
           aria-invalid={problem?.reason === "name" || problem?.reason === "duplicate"}
           onChange={(event) => onChange({ name: event.target.value })}
         />
@@ -533,11 +528,11 @@ function VariableRow({
           value={variable.value}
           autoComplete="off"
           spellCheck={false}
-          placeholder={saved ? gt("Saved. Type to replace it.") : gt("Value")}
+          placeholder={saved ? gt`Saved. Type to replace it.` : gt`Value`}
           aria-label={
             http
-              ? gt("Value of header {name}", { name: variable.name })
-              : gt("Value of {name}", { name: variable.name })
+              ? gt`Value of header ${{ name: variable.name }}`
+              : gt`Value of ${{ name: variable.name }}`
           }
           aria-invalid={problem?.reason === "value"}
           onChange={(event) => onChange({ value: event.target.value })}
@@ -555,7 +550,7 @@ function VariableRow({
           type="button"
           size="icon-sm"
           variant="ghost-destructive"
-          aria-label={http ? gt("Remove header") : gt("Remove variable")}
+          aria-label={http ? gt`Remove header` : gt`Remove variable`}
           onClick={onRemove}
         >
           <XIcon aria-hidden />

@@ -1,7 +1,9 @@
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@cocode/shared/filePreview";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useMessages, msg, T, useGT } from "gt-react";
+import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+
 import {
   FileSurfaceFailure,
   FileSurfaceLoading,
@@ -19,12 +21,14 @@ import { previewErrorText, previewFailureText } from "./previewFailureMessages";
 const WordDocument = lazy(() => import("./office/WordDocument"));
 const Spreadsheet = lazy(() => import("./office/Spreadsheet"));
 const Presentation = lazy(() => import("./office/Presentation"));
-
 export default function OfficeViewer(
   props: OfficeFileSource & {
     readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
   },
 ) {
+  const m = useMessages();
+  const readMessages = useEffectEvent(() => m);
+  const gt = useGT();
   const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
@@ -32,7 +36,7 @@ export default function OfficeViewer(
   const submitPassword = useRef<((password: string) => void) | null>(null);
   const [details, setDetails] = useState("");
   const fail = useStableCallback((cause: unknown) =>
-    setError(previewErrorText(cause, "Could not render this Office document.")),
+    setError(previewErrorText(cause, m(msg("Could not render this Office document.")), m)),
   );
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Own the Open XML fetch, preparation worker, and timeout for this source and release them on cleanup.
   useEffect(() => {
@@ -47,7 +51,14 @@ export default function OfficeViewer(
     };
     const startTimeout = () =>
       setTimeout(
-        () => failure(new Error("This document took too long to preview. Open it in another app.")),
+        () =>
+          failure(
+            new Error(
+              readMessages()(
+                msg("This document took too long to preview. Open it in another app."),
+              ),
+            ),
+          ),
         30_000,
       );
     let timer = props.allowLargeFile ? undefined : startTimeout();
@@ -55,15 +66,18 @@ export default function OfficeViewer(
       timer = startTimeout();
       worker.postMessage({ type: "unlock", password }, []);
     };
-    worker.addEventListener("error", () => failure(new Error("Could not load the Office viewer.")));
+    worker.addEventListener("error", () =>
+      failure(new Error(readMessages()(msg("Could not load the Office viewer.")))),
+    );
     worker.addEventListener("messageerror", () =>
-      failure(new Error("Could not read the Office viewer response.")),
+      failure(new Error(readMessages()(msg("Could not read the Office viewer response.")))),
     );
     worker.addEventListener("message", (event: MessageEvent<OfficeWorkerResult>) => {
       if (controller.signal.aborted) return;
       clearTimeout(timer);
       if (event.data.type === "password") setIncorrectPassword(event.data.incorrect);
-      else if (event.data.type === "error") failure(new Error(previewFailureText(event.data)));
+      else if (event.data.type === "error")
+        failure(new Error(previewFailureText(event.data, readMessages())));
       else if ("bytes" in event.data) {
         setPrepared(event.data);
         worker.terminate();
@@ -97,7 +111,7 @@ export default function OfficeViewer(
     return (
       <FileSurfaceFailure
         message={error}
-        downloadSize={{ src: props.src, sizeBytes: downloadTooLarge.sizeBytes }}
+        downloadSize={{ src: props.src, sizeBytes: downloadTooLarge?.sizeBytes }}
         onLoadAnyway={props.allowLargeFile ? undefined : props.onLoadAnyway}
       />
     );
@@ -107,9 +121,11 @@ export default function OfficeViewer(
         role="alert"
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center"
       >
-        <p className="text-sm font-medium">No preview for this file</p>
+        <p className="text-sm font-medium">
+          <T>No preview for this file</T>
+        </p>
         <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-          {error} Save it or open it in another app.
+          {gt`${{ error }} Save it or open it in another app.`}
         </p>
       </div>
     );
@@ -131,13 +147,13 @@ export default function OfficeViewer(
         <div className={FILE_SURFACE_SUBHEADER_CLASS}>
           <span className="text-xs text-muted-foreground" aria-live="polite">
             {details}
-            {props.kind !== "xlsx" ? " · Fit to width" : ""}
+            {props.kind !== "xlsx" ? ` · ${gt`Fit to width`}` : ""}
           </span>
         </div>
       ) : null}
       {prepared.truncated ? (
         <FileSurfaceNotice>
-          Preview limited. Save it or open it in another app to read the full document.
+          <T>Preview limited. Save it or open it in another app to read the full document.</T>
         </FileSurfaceNotice>
       ) : null}
       <Suspense fallback={<FileSurfaceLoading />}>

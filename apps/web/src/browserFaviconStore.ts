@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { normalizeHostname } from "~/browser/browserTargetResolver";
-import { readThreadShell, useQuietThreadShell } from "~/state/entities";
+import { readThreadShell, useThreadWorkspace } from "~/state/entities";
 import { readPreparedConnection, usePreparedConnection } from "~/state/session";
 
 import {
@@ -23,6 +23,7 @@ import {
   isStorableFaviconDataUrl,
   isValidFaviconCapturedAt,
   migratePersistedBrowserFaviconState,
+  readPersistedBrowserFaviconState,
 } from "./browserFaviconLogic";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { createMemoryStorage, type StateStorage } from "./lib/storage";
@@ -167,18 +168,18 @@ function mergeBrowserFaviconState(
 ): BrowserFaviconStoreState {
   return {
     ...currentState,
-    ...migratePersistedBrowserFaviconState(persistedState),
+    ...readPersistedBrowserFaviconState(persistedState),
   };
 }
 
 /** Server threads name their project in the shell; drafts in the composer draft store. */
 function useFaviconProjectRefForThread(threadRef: ScopedThreadRef): ScopedProjectRef | null {
-  const shell = useQuietThreadShell(threadRef);
+  const workspace = useThreadWorkspace(threadRef);
   const draftProjectRef = useComposerDraftStore((state) => {
     const draft = state.getDraftSessionByRef(threadRef);
     return draft ? scopedProjectKey(scopeProjectRef(draft.environmentId, draft.projectId)) : null;
   });
-  if (shell?.projectId) return scopeProjectRef(threadRef.environmentId, shell.projectId);
+  if (workspace?.projectId) return scopeProjectRef(threadRef.environmentId, workspace.projectId);
   return draftProjectRef === null ? null : parseScopedProjectKey(draftProjectRef);
 }
 

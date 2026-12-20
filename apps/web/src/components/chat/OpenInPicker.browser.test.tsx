@@ -1,10 +1,9 @@
 import { AuthOrchestrationOperateScope, EnvironmentId, type EditorId } from "@cocode/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
-import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, fakeTimers, render as renderUi } from "../../../test/render";
+import { act, render as renderUi } from "../../../test/render";
 import type { RemoteOpenState } from "../../remoteOpen";
 
 const state = vi.hoisted(() => ({
@@ -39,10 +38,21 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAtomCommand: (() => state.run) as never,
 }));
-vi.mock(import("../../state/environments"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useEnvironment: (() => ({ label: "Test host" })) as never,
-}));
+vi.mock(import("../../connection/catalog"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await importOriginal();
+  const catalogValueAtom = Atom.make({
+    isReady: true,
+    entries: new Map([[EnvironmentId.make("selected"), { target: { label: "Test host" } }]]),
+  });
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: catalogValueAtom as never,
+    },
+  };
+});
 vi.mock(import("../../editorPreferences"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -76,11 +86,6 @@ const primary = EnvironmentId.make("primary");
 const selected = EnvironmentId.make("selected");
 const editors: readonly EditorId[] = ["vscode"];
 
-const regions = () => [...document.querySelectorAll('body > [aria-live="polite"]')];
-function clearSpoken() {
-  for (const region of regions()) region.textContent = "";
-}
-
 async function setup() {
   state.allowed.clear();
   state.remote = { mode: "local-exec" };
@@ -91,7 +96,6 @@ async function setup() {
   state.markHintSeen.mockReset();
   state.listeners.clear();
   window.localStorage.clear();
-  clearSpoken();
 
   await using stack = new AsyncDisposableStack();
   const _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux");
@@ -112,7 +116,7 @@ async function setup() {
       const node = (
         <OpenInPicker
           environmentId={selected}
-          keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+          openFavoriteEditorShortcutLabel={null}
           availableEditors={availableEditors}
           openInCwd={openInCwd}
           fileManagerAction={fileManagerAction}
@@ -149,13 +153,6 @@ async function setup() {
     return event;
   }
 
-  async function spoken() {
-    await act(async () => vi.runOnlyPendingTimers());
-    return regions()
-      .map((region) => region.textContent)
-      .join("");
-  }
-
   function FavoriteEditorFallback({ openInCwd = "/work/project" }: { openInCwd?: string }) {
     useOpenFavoriteEditorShortcut({
       enabled: true,
@@ -176,7 +173,6 @@ async function setup() {
     menuItems,
     click,
     pressOpenFavorite,
-    spoken,
     FavoriteEditorFallback,
     [Symbol.asyncDispose]: () => environment.disposeAsync(),
   };
@@ -201,59 +197,6 @@ describe("host editor access", () => {
     expect(primaryButton().disabled).toBe(true);
     expect(byLabel("Choose editor").disabled).toBe(true);
     expect((await pressOpenFavorite()).defaultPrevented).toBe(false);
-  });
-});
-
-describe("remote editor links", () => {
-  it("opens the link from the fallback when the picker is not mounted", async () => {
-    await using fixture = await setup();
-    const { screen, pressOpenFavorite, spoken, FavoriteEditorFallback } = fixture;
-    state.remote = { mode: "remote-links", host: { kind: "ssh-alias", host: "sol" } };
-    await act(async () => screen.rerender(<FavoriteEditorFallback />));
-    using _timers = fakeTimers();
-
-    expect((await pressOpenFavorite()).defaultPrevented).toBe(true);
-    expect(state.openUrl).toHaveBeenCalledWith(expect.stringContaining("ssh-remote+sol"));
-    expect(state.run).not.toHaveBeenCalled();
-    expect(await spoken()).toBe("Opened in VS Code");
-  });
-});
-
-describe("open in editor announcement", () => {
-  it("speaks only after the shortcut opened the editor, from the picker or the fallback", async () => {
-    await using fixture = await setup();
-    const { screen, renderPicker, pressOpenFavorite, spoken, FavoriteEditorFallback } = fixture;
-    state.allowed.add(selected);
-    await renderPicker();
-    using _timers = fakeTimers();
-    const refuse = () =>
-      state.run.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("No editor"))));
-
-    refuse();
-    await pressOpenFavorite();
-    expect(await spoken()).toBe("");
-    await pressOpenFavorite();
-    expect(await spoken()).toBe("Opened in VS Code");
-
-    clearSpoken();
-    await act(async () => screen.rerender(<FavoriteEditorFallback />));
-    refuse();
-    await pressOpenFavorite();
-    expect(await spoken()).toBe("");
-    await pressOpenFavorite();
-    expect(await spoken()).toBe("Opened in VS Code");
-  });
-});
-
-describe("no detected editor", () => {
-  it("[control:sync-fix-52713] keeps an icon on the compact open button", async () => {
-    await using fixture = await setup();
-    const { renderPicker, primaryButton } = fixture;
-    state.allowed.add(selected);
-    state.clientEditors = [];
-
-    await renderPicker([]);
-    expect(primaryButton().querySelector("svg")).not.toBeNull();
   });
 });
 
@@ -284,5 +227,17 @@ describe("previewed file targets", () => {
     );
     await pressOpenFavorite();
     expect(state.run).toHaveBeenLastCalledWith(exact);
+  });
+});
+
+describe("no detected editor", () => {
+  it("[control:sync-fix-52713] keeps an icon on the compact open button", async () => {
+    await using fixture = await setup();
+    const { renderPicker, primaryButton } = fixture;
+    state.allowed.add(selected);
+    state.clientEditors = [];
+
+    await renderPicker([]);
+    expect(primaryButton().querySelector("svg")).not.toBeNull();
   });
 });

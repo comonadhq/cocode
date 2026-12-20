@@ -11,6 +11,8 @@ type RowPosition = {
   section: string | undefined;
 };
 
+// Starting or finishing a run can carry a row across the whole list, so it fades out at its old
+// place and in at its new one instead of sliding.
 const crossesWorking = (from: RowPosition, to: RowPosition) =>
   from.section !== to.section && (from.section === "working" || to.section === "working");
 
@@ -155,11 +157,15 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   return {
     update(animate: boolean) {
       if (disposed) return;
+      // A hidden list (the closed narrow sheet stays mounted) reports zero
+      // offsets, which would make the first pass after it opens animate every row.
       if (parent.getClientRects().length === 0) {
         suspend();
         return;
       }
       if (released !== null && scroller !== null) {
+        // Removing drag-only overflow can clamp the viewport. Keep only the space the release
+        // position needs; scrolling back up removes it without moving any visible row.
         const missing = released.scrollTop - (scroller.scrollHeight - scroller.clientHeight);
         if (missing > 0) setReleasePadding(releasePadding + missing);
         scroller.scrollTop = released.scrollTop;
@@ -179,6 +185,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
             },
           ]),
       );
+      // Rows that fade out and back in instead of moving.
       const crossed = new Set<HTMLElement>();
       let fadeCount = 0;
       if (positions !== null) {
@@ -223,18 +230,19 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         }
         return undefined;
       };
-      if (!shouldAnimate || positions === null) clearFades();
+      if (!shouldAnimate) clearFades();
       else {
         for (const [node, position] of next) {
-          const previousTop = crossed.has(node) ? undefined : positions.get(node)?.top;
+          const previousTop = crossed.has(node) ? undefined : positions!.get(node)?.top;
           if (previousTop === undefined || previousTop + shift === position.top) continue;
           movedDelta.set(node, previousTop + remainingOffset(node) - position.top + shift);
         }
-        for (const [node, position] of positions) {
+        for (const [node, position] of positions!) {
           if (kept(node)) continue;
           const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), kept);
           fadeOut(node, position, delta === undefined ? rowTravel(position.height) : -delta, shift);
         }
+        // The clones above read these animations, so they stop only now.
         for (const node of crossed) {
           cancel(node);
           entering.get(node)?.animation.cancel();
@@ -250,18 +258,16 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       for (const node of running.keys()) {
         if (!shouldAnimate || !next.has(node)) cancel(node);
       }
-      if (shouldAnimate && positions !== null) {
-        const previous = positions;
+      if (shouldAnimate) {
         for (const [index, node] of nextOrder.entries()) {
-          const position = next.get(node);
-          if (!position) continue;
-          const previousTop = positions.get(node)?.top;
+          const position = next.get(node)!;
+          const previousTop = positions!.get(node)?.top;
           if (previousTop === undefined || crossed.has(node)) {
             if (position.height > 0) {
               const delta = ridingDelta(
                 nextOrder,
                 index,
-                (n) => previous.has(n) && !crossed.has(n),
+                (n) => positions!.has(n) && !crossed.has(n),
               );
               const travel = delta === undefined ? -rowTravel(position.height) : delta;
               const animation = node.animate(

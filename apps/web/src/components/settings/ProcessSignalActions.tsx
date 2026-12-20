@@ -1,7 +1,10 @@
 import type { ServerProcessSignal } from "@cocode/contracts";
+import { T, useGT, Var } from "gt-react";
 
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const SIGNAL_SHORT_NAMES = { SIGINT: "INT", SIGKILL: "KILL" } as const;
 
 export function ProcessSignalActions({
   disabled,
@@ -10,33 +13,46 @@ export function ProcessSignalActions({
   disabled: boolean;
   onSignal: (signal: ServerProcessSignal) => void;
 }) {
+  const gt = useGT();
   return (
     <div className="flex items-center justify-end gap-1.5">
       <SharedTooltipTrigger
         render={
           <InlineButton
             disabled={disabled}
-            aria-label="Send SIGINT"
+            aria-label={gt`Send ${{ signal: "SIGINT" }}`}
             tone="muted"
             onClick={() => onSignal("SIGINT")}
           >
-            INT
+            {SIGNAL_SHORT_NAMES.SIGINT}
           </InlineButton>
         }
-        label="Send SIGINT"
+        label={
+          <>
+            <T>
+              Send <Var>{"SIGINT"}</Var>
+            </T>
+          </>
+        }
       />
       <SharedTooltipTrigger
         render={
           <InlineButton
             disabled={disabled}
-            aria-label="Send SIGKILL"
+            aria-label={gt`Send ${{ signal: "SIGKILL" }}`}
             tone="destructive"
             onClick={() => onSignal("SIGKILL")}
           >
-            KILL
+            {SIGNAL_SHORT_NAMES.SIGKILL}
           </InlineButton>
         }
-        label="Send SIGKILL"
+        label={
+          <>
+            <T>
+              Send <Var>{"SIGKILL"}</Var>
+            </T>
+          </>
+        }
       />
     </div>
   );

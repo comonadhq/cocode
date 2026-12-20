@@ -8,8 +8,8 @@ import {
 import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentCanConfigureRelay, useEnvironmentScope } from "../state/session";
 import { useCloudLinkState } from "./cloudLinkState";
-import { resolveCoCodeConnectTurnOn } from "./cocodeConnectState";
 import { hasCloudPublicConfig } from "./publicConfig";
+import { resolveCoCodeConnectTurnOn } from "./cocodeConnectState";
 
 /** Whether this client can turn on CoCode Connect for `environmentId`, and if not, why. */
 export function useCoCodeConnectTurnOn(environmentId: EnvironmentId | null) {

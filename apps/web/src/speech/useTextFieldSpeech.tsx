@@ -16,6 +16,7 @@ import {
   type VoiceInputPersistentDraft,
 } from "./useEnvironmentSpeechInput";
 
+/** Binds dictation to a plain textarea draft; the shortcut targets it only while it has focus. */
 export function useTextFieldSpeech(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | null | undefined;
@@ -41,6 +42,7 @@ export function useTextFieldSpeech(input: {
     persistentDraft: input.persistentDraft,
     disabled: input.disabled,
     offerSetup: false,
+    readsActivity: false,
     readDraft: () => {
       const field = latest.current.textareaRef.current;
       const cursor = field?.selectionStart ?? latest.current.text.length;
@@ -88,6 +90,7 @@ export function TextFieldSpeechControls({
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}
+          onPrewarm={speech.prewarm}
           onStop={() => void speech.stop()}
           onCancel={speech.cancel}
           onSkipPostProcessing={speech.skipPostProcessing}
@@ -100,7 +103,6 @@ export function TextFieldSpeechControls({
         status={speech.status}
         model={speech.setup.model}
         language={speech.setup.language}
-        recommended={speech.setup.recommended}
         downloading={speech.setup.downloading}
         error={speech.setup.error}
         onOpenChange={speech.setup.setOpen}
@@ -113,12 +115,18 @@ export function TextFieldSpeechControls({
   );
 }
 
+/**
+ * Wraps a dictated textarea. From the start of a recording until its transcript lands, a row of
+ * level bars stands in for an empty field, which keeps its place and height underneath. A field
+ * that already had text stays readable. The compact citation popup puts its level next to Stop.
+ */
 export function TextFieldDictationCover({
   speech,
   inset = "field",
   children,
 }: {
   speech: TextFieldSpeech | undefined;
+  /** `field` lines the bars up with a Textarea's text; `flush` with a bare, unpadded textarea. */
   inset?: "field" | "flush";
   children: ReactNode;
 }) {
@@ -156,6 +164,7 @@ export function TextFieldDictationCover({
   );
 }
 
+/** Render-prop form for editors that only sometimes have an environment to dictate on. */
 export function SpeechTextField({
   children,
   ...input

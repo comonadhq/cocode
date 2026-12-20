@@ -39,6 +39,10 @@ export function sortSnoozeRows<K>(
   };
 }
 
+/**
+ * Keys rows for a list that changed elsewhere: each option equal to one already shown keeps
+ * that row's key, so its in-progress field state survives. The rest get fresh keys.
+ */
 export function carrySnoozeRowKeys<K>(
   current: {
     readonly presets: ReadonlyArray<SnoozePresetSetting>;
@@ -57,9 +61,5 @@ export function carrySnoozeRowKeys<K>(
   });
   const fresh = freshKeys(matches.filter((index) => index === -1).length);
   let used = 0;
-  return matches.map((index) => {
-    const key = index === -1 ? fresh[used++] : current.keys[index];
-    if (key === undefined) throw new Error("Missing snooze row key");
-    return key;
-  });
+  return matches.map((index) => (index === -1 ? fresh[used++]! : current.keys[index]!));
 }

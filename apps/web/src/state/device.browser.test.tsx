@@ -22,8 +22,8 @@ vi.mock(import("./presentation"), async (original) => ({
     connectedEnvironmentIdsAtom: Atom.make([EnvironmentId.make("device-loading")]),
   },
 }));
-vi.mock("./server", async (original) => ({
-  ...(await original<typeof import("./server")>()),
+vi.mock(import("./server"), async (original) => ({
+  ...(await original()),
   environmentServerConfigsAtom: Atom.make(
     new Map([
       [
@@ -33,7 +33,7 @@ vi.mock("./server", async (original) => ({
             enableDeviceSupport: true,
             enableAgentDeviceAccess: true,
           },
-        },
+        } as never,
       ],
     ]),
   ),

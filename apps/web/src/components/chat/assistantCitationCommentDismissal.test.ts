@@ -18,19 +18,7 @@ import {
 } from "./assistantCitationCommentDismissal";
 
 describe("resolveAssistantCitationCommentDismissal", () => {
-  it("[control:sync-cite-51578] asks before Escape discards a change, including removal of an existing comment", () => {
-    const cancel = (draft: string) =>
-      resolveAssistantCitationCommentDismissal({
-        reason: "escape-key",
-        draft,
-        savedComment: "saved",
-      });
-    expect(cancel("")).toEqual({ kind: "confirm-discard" });
-    expect(cancel("edited")).toEqual({ kind: "confirm-discard" });
-    expect(cancel(" saved ")).toEqual({ kind: "close" });
-  });
-
-  it("commits typed text when the popover is dismissed by clicking away", () => {
+  it("[control:sync-cite-51578] commits typed text when the popover is dismissed by clicking away", () => {
     expect(
       resolveAssistantCitationCommentDismissal({
         reason: "outside-press",
@@ -64,16 +52,15 @@ describe("stored citation comment persistence", () => {
       citation,
     );
 
-    if (!occurrence) throw new Error("Missing second citation");
     expect(occurrence).toMatchObject({ index: 1, count: 2 });
-    expect(readStoredAssistantCitationComment(prompt, occurrence)).toBe("");
-    expect(writeStoredAssistantCitationComment(prompt, occurrence, "second note")).toBe(
+    expect(readStoredAssistantCitationComment(prompt, occurrence!)).toBe("");
+    expect(writeStoredAssistantCitationComment(prompt, occurrence!, "second note")).toBe(
       `Before ${first} middle ${serializeAssistantCitation(withAssistantCitationComment(citation, "second note"))} after`,
     );
     expect(
       writeStoredAssistantCitationComment(
         prompt,
-        occurrence,
+        occurrence!,
         "x".repeat(ASSISTANT_CITATION_MAX_COMMENT_LENGTH + 1),
       ),
     ).toBeNull();
@@ -82,8 +69,7 @@ describe("stored citation comment persistence", () => {
   it("[control:sync-fix-52134-removed] does not retarget a surviving sibling after the dictated occurrence is removed", () => {
     const first = serializeAssistantCitation(citation);
     const second = serializeAssistantCitation(withAssistantCitationComment(citation, "keep"));
-    const occurrence = findAssistantCitationOccurrence(`${first} ${second}`, 0, citation);
-    if (!occurrence) throw new Error("Missing first citation");
+    const occurrence = findAssistantCitationOccurrence(`${first} ${second}`, 0, citation)!;
     expect(readStoredAssistantCitationComment(second, occurrence)).toBeNull();
     expect(writeStoredAssistantCitationComment(second, occurrence, "dictated")).toBeNull();
   });

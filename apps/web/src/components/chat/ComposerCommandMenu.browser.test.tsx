@@ -1,53 +1,48 @@
-import "~/index.css";
-import { expect, it, vi } from "vite-plus/test";
+import { useRef, useState } from "react";
+import { expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
 import { render } from "../../../test/render";
 import { ComposerCommandMenu } from "./ComposerCommandMenu";
-const description = "Select a different model for the current conversation";
-function menu(width: number, listId: string) {
+
+const UNAVAILABLE = "Pull requests are not available for this project.";
+
+function Composer() {
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const [open, setOpen] = useState(true);
   return (
-    <div style={{ width }}>
-      <ComposerCommandMenu
-        listId={listId}
-        items={[
-          { id: "model", type: "slash-command", command: "model", label: "/model", description },
-        ]}
-        resolvedTheme="light"
-        isLoading={false}
-        triggerKind="slash-command"
-        activeItemId="model"
-        onHighlightedItemChange={vi.fn()}
-        onSelect={vi.fn()}
-      />
+    <div>
+      <button type="button">Conversation</button>
+      <form ref={composerFormRef}>
+        <textarea aria-label="Message" defaultValue="#" />
+      </form>
+      {open && (
+        <ComposerCommandMenu
+          listId="composer-suggestions"
+          composerFormRef={composerFormRef}
+          items={[]}
+          resolvedTheme="light"
+          isLoading={false}
+          triggerKind="pull-request"
+          emptyStateText={UNAVAILABLE}
+          activeItemId={null}
+          onHighlightedItemChange={() => {}}
+          onSelect={() => {}}
+          onDismiss={() => setOpen(false)}
+        />
+      )}
     </div>
   );
 }
-function focusInput(listId: string) {
-  const input = document.createElement("input");
-  input.setAttribute("aria-controls", listId);
-  document.body.append(input);
-  input.focus();
-  return { input, [Symbol.dispose]: () => input.remove() };
-}
-it("[control:sync-fix-52824] shows the highlighted command description only while resize clips it", async () => {
-  using _editor = focusInput("commands");
-  await using screen = await render(menu(740, "commands"));
-  const tip = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
-  expect(tip()).toBeNull();
-  await screen.rerender(menu(190, "commands"));
-  await vi.waitFor(() => expect(tip()?.textContent).toBe(description));
-  await screen.rerender(menu(740, "commands"));
-  await vi.waitFor(() => expect(tip()).toBeNull());
-});
-it("[control:sync-fix-52856] keeps a clipped command closed when the menu mounts or switches threads with focus elsewhere", async () => {
-  using terminal = focusInput("terminal");
-  await using screen = await render(menu(190, "commands"));
-  const tip = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
-  expect(document.activeElement).toBe(terminal.input);
-  expect(tip()).toBeNull();
-  using _editor = focusInput("other");
-  await screen.rerender(menu(190, "other"));
-  await vi.waitFor(() => expect(tip()?.textContent).toBe(description));
-  terminal.input.focus();
-  await screen.rerender(menu(190, "third"));
-  await vi.waitFor(() => expect(tip()).toBeNull());
+
+it("closes on a click outside the drawer and the composer, and stays open on clicks inside them", async () => {
+  await using _ = await render(<Composer />);
+  const notice = page.getByText(UNAVAILABLE);
+
+  await notice.click();
+  await page.getByRole("textbox", { name: "Message" }).click();
+  await expect.element(notice).toBeVisible();
+
+  await page.getByRole("button", { name: "Conversation" }).click();
+  await expect.element(notice).not.toBeInTheDocument();
 });

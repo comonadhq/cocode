@@ -9,7 +9,7 @@ import {
 } from "@cocode/contracts";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
-import { resolveDiffPathForWorkspace } from "./diffFileActions";
+import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
   revealInFileExplorerLabelForKind,
   revealInFileExplorerLabelForOs,
@@ -25,9 +25,11 @@ import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
-import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import { toastManager } from "./components/ui/toast";
 import { useAtomValue } from "@effect/atom-react";
+import { msg, useMessages } from "gt-react";
+
+import type { MessageResolver } from "./i18n/messages";
 
 export type FileContextMenuAction =
   | "reveal-in-folder"
@@ -57,7 +59,7 @@ function resolveFileContextMenuAbsolutePath(target: FileContextMenuTarget): stri
       ? workspaceFilePath
       : null;
   }
-  return resolvePathLinkTarget(workspaceFilePath, target.workspaceRoot);
+  return joinDiffFilePath(target.workspaceRoot, workspaceFilePath);
 }
 
 const EDITOR_LABEL_BY_ID = new Map(EDITORS.map((editor) => [editor.id, editor.label]));
@@ -72,11 +74,16 @@ function buildFileContextMenuItems(input: {
   readonly hasAbsolutePath: boolean;
   readonly capabilities: FileContextMenuCapabilities;
   readonly editorIcons: ReadonlyMap<EditorId, string>;
+  readonly resolve: MessageResolver;
 }): readonly ContextMenuItem<FileContextMenuAction>[] {
   if (!input.hasAbsolutePath) return [];
   const items: ContextMenuItem<FileContextMenuAction>[] = [];
   if (input.capabilities.canOpenDefault) {
-    items.push({ id: "open", label: "Open", icon: "pencil" });
+    items.push({
+      id: "open",
+      label: input.resolve(msg({ context: "verb, opens a file" })`Open`),
+      icon: "pencil",
+    });
   }
   if (input.capabilities.revealLabel !== undefined) {
     items.push({
@@ -89,7 +96,7 @@ function buildFileContextMenuItems(input: {
   if (editorIds.length > 0) {
     items.push({
       id: "open-with",
-      label: "Open with",
+      label: input.resolve(msg("Open with")),
       children: editorIds.map((editorId) => {
         const iconImage = input.editorIcons.get(editorId);
         return {
@@ -105,7 +112,8 @@ function buildFileContextMenuItems(input: {
 
 export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const configAtom = serverEnvironment.configValueAtom(environmentId);
+  const resolve = useMessages();
 
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const remoteCapableEditors = useRemoteCapableEditors();
@@ -115,28 +123,31 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const isLocalExec = mode === "local-exec" && canOperateHost;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
 
+  const localEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const availableEditors = isLocalExec
-    ? (serverConfig?.availableEditors ?? [])
+    ? (localEditors ?? [])
     : mode === "remote-links"
       ? remoteCapableEditors
       : [];
+  // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
+  const revealLabel = useAtomValue(configAtom, (config) =>
+    isLocalExec &&
+    config?.shellRevealInFileManager === true &&
+    config.availableEditors.includes("file-manager")
+      ? config.shellRevealInFileManagerKind === undefined
+        ? revealInFileExplorerLabelForOs(config.environment.platform.os, resolve)
+        : revealInFileExplorerLabelForKind(config.shellRevealInFileManagerKind, resolve)
+      : undefined,
+  );
   const capabilities: FileContextMenuCapabilities = {
-    // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
-    revealLabel:
-      isLocalExec &&
-      serverConfig?.shellRevealInFileManager === true &&
-      serverConfig.availableEditors.includes("file-manager")
-        ? serverConfig.shellRevealInFileManagerKind === undefined
-          ? revealInFileExplorerLabelForOs(serverConfig.environment.platform.os)
-          : revealInFileExplorerLabelForKind(serverConfig.shellRevealInFileManagerKind)
-        : undefined,
+    revealLabel,
     canOpenDefault: isLocalExec && availableEditors.includes("file-manager"),
     editorIds: availableEditors,
   };
   const editorIcons = useEditorMenuIcons(availableEditors);
 
   const editorFailureTitle = (editor: EditorId) =>
-    `Could not open in ${EDITOR_LABEL_BY_ID.get(editor) ?? editor}`;
+    resolve(msg`Could not open in ${{ editor: EDITOR_LABEL_BY_ID.get(editor) ?? editor }}`);
 
   const activate = async (
     action: FileContextMenuAction,
@@ -179,9 +190,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
       type: "error",
       title:
         action === "open"
-          ? "Could not open file"
+          ? resolve(msg("Could not open file"))
           : reveal
-            ? "Unable to reveal file"
+            ? resolve(msg("Unable to reveal file"))
             : editorFailureTitle(editor),
       description: absolutePath,
     });
@@ -197,6 +208,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
       hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
       capabilities,
       editorIcons,
+      resolve,
     });
     if (items.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(items, position, source);
@@ -210,6 +222,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
         hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
         capabilities,
         editorIcons,
+        resolve,
       }),
     capabilities,
     activate,

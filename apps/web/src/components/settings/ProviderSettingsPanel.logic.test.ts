@@ -122,7 +122,7 @@ describe("buildProviderEnvironmentOptions", () => {
     );
 
     expect(ordered.map((env) => env.environmentId)).toEqual([beta, zeta, primary, alpha]);
-
+    // Implicit selection ignores pin order so pinning does not silently switch the active server.
     expect(resolveSelectedProviderEnvironmentId(ordered, null, null)).toBe(alpha);
   });
 });

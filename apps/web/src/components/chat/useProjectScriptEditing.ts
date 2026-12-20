@@ -1,3 +1,6 @@
+import { useMessages, msg } from "gt-react";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
 import type {
   KeybindingCommand,
   ProjectId,
@@ -45,6 +48,7 @@ export function useProjectScriptEditing(input: {
   readonly project: EnvironmentProject | null;
   readonly settings: UnifiedSettings;
 }) {
+  const m = useMessages();
   const { environmentId, project } = input;
   const allProjects = useProjects();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -105,7 +109,7 @@ export function useProjectScriptEditing(input: {
         Cause.fail(
           new EnvironmentAuthorizationError({
             requiredScope: AuthSettingsWriteScope,
-            message: "This connection cannot change keyboard shortcuts.",
+            message: m(msg("This connection cannot change keyboard shortcuts.")),
           }),
         ),
       );
@@ -156,8 +160,16 @@ export function useProjectScriptEditing(input: {
           new EnvironmentAuthorizationError({
             requiredScope: AuthSettingsWriteScope,
             message: isDeletingScript
-              ? "The script was deleted, but its keyboard shortcut could not be removed because permission changed."
-              : "The script was saved, but this connection can no longer change keyboard shortcuts.",
+              ? m(
+                  msg(
+                    "The script was deleted, but its keyboard shortcut could not be removed because permission changed.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "The script was saved, but this connection can no longer change keyboard shortcuts.",
+                  ),
+                ),
           }),
         ),
       );
@@ -257,7 +269,7 @@ export function useProjectScriptEditing(input: {
     const scripts = resolveProjectScripts(settings, project);
     const hasScript = scripts.some((script) => script.id === scriptId);
     if (!hasScript && !retryingCreation) {
-      return AsyncResult.failure(Cause.fail(new Error("Script not found.")));
+      return AsyncResult.failure(Cause.fail(new Error(m(msg("Script not found.")))));
     }
 
     const updatedScript = buildProjectScript(scriptId, input);
@@ -301,15 +313,17 @@ export function useProjectScriptEditing(input: {
     if (result._tag === "Success") {
       toastManager.add({
         type: "success",
-        title: `Deleted action "${deletedName ?? "Unknown"}"`,
+        title: m(
+          msg`Deleted action "${{ name: deletedName ?? m(msg({ context: "fallback name of a deleted action" })`Unknown`) }}"`,
+        ),
       });
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not delete action",
-          description: error instanceof Error ? error.message : "An unexpected error occurred.",
+          title: m(msg("Could not delete action")),
+          description: thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
         }),
       );
     }

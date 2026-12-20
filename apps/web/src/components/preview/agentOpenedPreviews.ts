@@ -5,10 +5,10 @@ import {
 } from "@cocode/client-runtime/environment";
 import type {
   DeviceServiceState,
-  DeviceSession,
   EnvironmentId,
   PreviewSessionSnapshot,
   ScopedThreadRef,
+  ServerConfig,
   ThreadId,
 } from "@cocode/contracts";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
@@ -17,6 +17,8 @@ import { getClientSettings } from "../../hooks/useSettings";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
+  previewMiniPlayerSourceKey,
+  previewMiniPlayerSourceThreadRef,
   usePreviewMiniPlayerStore,
 } from "../../previewMiniPlayerStore";
 import {
@@ -26,7 +28,12 @@ import {
   setActivePreviewTab,
   type ThreadPreviewState,
 } from "../../previewStateStore";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import {
+  rightPanelHostRef,
+  type RightPanelSurface,
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
@@ -34,20 +41,10 @@ import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentServerConfigsAtom } from "../../state/server";
 
-function dockFloatingBrowser(threadRef: ScopedThreadRef): void {
-  const miniPlayer = usePreviewMiniPlayerStore.getState();
-  const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
-  if (source?.kind !== "browser") return;
-  const active = selectActiveRightPanelSurface(
-    useRightPanelStore.getState().byThreadKey,
-    threadRef,
-  );
-  if (active?.kind === "preview" && active.resourceId === source.tabId) miniPlayer.close(threadRef);
-}
-
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
- * over chat, or focusing an existing panel tab when the reveal is forced.
+ * over chat unless the open panel already has the tab, or focusing an existing
+ * panel tab when the reveal is forced.
  */
 export function revealServerTabs(
   threadRef: ScopedThreadRef,
@@ -55,9 +52,17 @@ export function revealServerTabs(
   options: { readonly autoShowFloatingPreview: boolean },
 ): void {
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
+  const hostRef = rightPanelHostRef(threadRef);
   for (const session of sessions) {
     const force = session.revealRequest?.force === true;
     if (!options.autoShowFloatingPreview && !force) continue;
+    if (hostRef !== threadRef) {
+      // The host's panel cannot hold another thread's browser, so the tab floats over its chat.
+      usePreviewMiniPlayerStore
+        .getState()
+        .open(hostRef, browserMiniPlayerSource(session.tabId, threadRef.threadId));
+      continue;
+    }
     const panel = useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)];
     const surface = panel?.surfaces.find(
       (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
@@ -65,33 +70,27 @@ export function revealServerTabs(
     if (surface && force) {
       useRightPanelStore.getState().revealSurface(threadRef, surface.id);
       setActivePreviewTab(threadRef, session.tabId);
-      dockFloatingBrowser(threadRef);
+      dockFloatingPreviewInPanel(threadRef);
     } else if (!surface || !panel?.isOpen) {
       usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
     }
   }
 }
 
-function hiddenBrowserTab(session: PreviewSessionSnapshot, state: ThreadPreviewState) {
-  return (
-    (session.runtime === "server" && session.reveal === false) ||
-    state.suppressedTabIds.has(session.tabId) ||
-    state.closingTabIds.has(session.tabId)
-  );
-}
+const isHiddenFromPanel = (session: PreviewSessionSnapshot, closingTabIds: ReadonlySet<string>) =>
+  (session.runtime === "server" && session.reveal === false) || closingTabIds.has(session.tabId);
 
+/** The tab the browser shortcut opens: never one an agent keeps in the background or one closing. */
 export function panelBrowserTabId(
   state: ThreadPreviewState,
-  selected: string | null,
+  panelTabId: string | null,
 ): string | null {
-  const visible = (id: string | null) => {
-    const session = id ? state.sessions[id] : undefined;
-    return session && !hiddenBrowserTab(session, state) ? session.tabId : null;
-  };
+  const shown = (session: PreviewSessionSnapshot | undefined) =>
+    session && !isHiddenFromPanel(session, state.closingTabIds) ? session : undefined;
   return (
-    visible(state.activeTabId) ??
-    visible(selected) ??
-    Object.values(state.sessions).findLast((session) => !hiddenBrowserTab(session, state))?.tabId ??
+    shown(state.activeTabId ? state.sessions[state.activeTabId] : undefined)?.tabId ??
+    shown(panelTabId ? state.sessions[panelTabId] : undefined)?.tabId ??
+    Object.values(state.sessions).findLast((session) => shown(session))?.tabId ??
     null
   );
 }
@@ -108,11 +107,11 @@ export function followPreviewSessions(
 ): void {
   if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
   const sessions = Object.values(state.sessions);
+  // A closed popup returns to the tab that opened it, while that tab is still open.
   const openerTabIds = new Map<string, string>();
   for (const closed of Object.values(previous?.sessions ?? {})) {
-    const opener = closed.openerTabId ? state.sessions[closed.openerTabId] : undefined;
-    if (opener && !state.sessions[closed.tabId] && !hiddenBrowserTab(opener, state))
-      openerTabIds.set(closed.tabId, opener.tabId);
+    if (closed.openerTabId && !state.sessions[closed.tabId] && state.sessions[closed.openerTabId])
+      openerTabIds.set(closed.tabId, closed.openerTabId);
   }
   const panelSurface = selectActiveRightPanelSurface(
     useRightPanelStore.getState().byThreadKey,
@@ -124,12 +123,13 @@ export function followPreviewSessions(
     sessions.map((session) => session.tabId),
     new Set(
       sessions
-        .filter((session) => hiddenBrowserTab(session, state))
+        .filter((session) => isHiddenFromPanel(session, state.closingTabIds))
         .map((session) => session.tabId),
     ),
     openerTabIds,
   );
   if (panelTabId && !state.sessions[panelTabId]) {
+    // The preview store picks its own fallback tab, which can differ from the panel's.
     const next = selectActiveRightPanelSurface(
       useRightPanelStore.getState().byThreadKey,
       threadRef,
@@ -137,14 +137,20 @@ export function followPreviewSessions(
     if (next?.kind === "preview" && next.resourceId)
       setActivePreviewTab(threadRef, next.resourceId);
   }
-  const miniPlayer = usePreviewMiniPlayerStore.getState();
-  const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
-  if (source?.kind === "browser" && !state.sessions[source.tabId]) {
+  const hostRef = rightPanelHostRef(threadRef);
+  for (const floatRef of hostRef === threadRef ? [threadRef] : [threadRef, hostRef]) {
+    const miniPlayer = usePreviewMiniPlayerStore.getState();
+    const source = miniPlayer.byThreadKey[scopedThreadKey(floatRef)]?.source;
+    if (source?.kind !== "browser") continue;
+    if (previewMiniPlayerSourceThreadRef(floatRef, source).threadId !== threadRef.threadId)
+      continue;
+    if (state.sessions[source.tabId]) continue;
     const openerTabId = openerTabIds.get(source.tabId);
-    if (openerTabId) miniPlayer.open(threadRef, browserMiniPlayerSource(openerTabId));
-    else miniPlayer.close(threadRef);
+    if (openerTabId)
+      miniPlayer.open(floatRef, browserMiniPlayerSource(openerTabId, source.threadId));
+    else miniPlayer.close(floatRef);
   }
-  dockFloatingBrowser(threadRef);
+  dockFloatingPreviewInPanel(threadRef);
 }
 
 /**
@@ -160,8 +166,7 @@ function freshlyRevealedServerTabs(
   if (!previous.listLoaded || previous.sessions === next.sessions) return [];
   return Object.values(next.sessions).filter((session) => {
     if (session.runtime !== "server" || session.reveal !== true) return false;
-    if (previous.suppressedTabIds.has(session.tabId) || next.closingTabIds.has(session.tabId))
-      return false;
+    if (previous.suppressedTabIds.has(session.tabId)) return false;
     const before = previous.sessions[session.tabId];
     const requested = session.revealRequest;
     return requested ? before?.revealRequest?.id !== requested.id : before === undefined;
@@ -193,8 +198,8 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
 
 // `openedAt` tells a session apart from one that ended and reopened on the same device while
 // this client was disconnected.
-const sessionKey = (session: DeviceSession) =>
-  JSON.stringify([session.threadId, session.hostId, session.deviceId, session.openedAt]);
+const sessionKey = (session: DeviceServiceState["sessions"][number]) =>
+  `${session.threadId}:${session.hostId}:${session.deviceId}:${session.openedAt}`;
 
 /**
  * Per environment: the device sessions seen in the last snapshot. The first
@@ -202,38 +207,28 @@ const sessionKey = (session: DeviceSession) =>
  * sessions never resurrect tabs the user closed. Baselines outlive a
  * disconnect, so a device an agent opened during the gap still shows.
  */
-const deviceSessionBaselines = new Map<EnvironmentId, Set<string>>();
-const pendingDeviceOpens = new Map<string, { count: number; reveals: Map<string, () => void> }>();
+const deviceSessionBaselines = new Map<EnvironmentId, ReadonlySet<string>>();
 
-function deviceOpenScope(
+const userDeviceOpenKey = (
   environmentId: EnvironmentId,
   threadId: ThreadId,
-  device: Pick<DeviceSession, "hostId" | "platform">,
-) {
-  return JSON.stringify([environmentId, threadId, device.hostId, device.platform]);
-}
+  target: { readonly hostId: string; readonly deviceId: string },
+) => `${environmentId}\u0000${threadId}\u0000${target.hostId}\u0000${target.deviceId}`;
+
+/** Device opens the Device picker started; the picker reveals these itself, if still open. */
+const userDeviceOpens = new Map<string, number>();
 
 export function trackUserDeviceOpen(
-  ref: ScopedThreadRef,
-  device: Pick<DeviceSession, "hostId" | "platform">,
-) {
-  const key = deviceOpenScope(ref.environmentId, ref.threadId, device);
-  const pending = pendingDeviceOpens.get(key) ?? {
-    count: 0,
-    reveals: new Map<string, () => void>(),
-  };
-  pending.count++;
-  pendingDeviceOpens.set(key, pending);
-  return (session: DeviceSession | undefined) => {
-    const live = deviceSessionBaselines.get(ref.environmentId);
-    if (session) {
-      const id = sessionKey(session);
-      pending.reveals.delete(id);
-      live?.add(id);
-    }
-    if (--pending.count > 0) return;
-    pendingDeviceOpens.delete(key);
-    for (const [id, reveal] of pending.reveals) if (live?.has(id)) reveal();
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  target: { readonly hostId: string; readonly deviceId: string },
+): () => void {
+  const key = userDeviceOpenKey(environmentId, threadId, target);
+  userDeviceOpens.set(key, (userDeviceOpens.get(key) ?? 0) + 1);
+  return () => {
+    const count = (userDeviceOpens.get(key) ?? 1) - 1;
+    if (count > 0) userDeviceOpens.set(key, count);
+    else userDeviceOpens.delete(key);
   };
 }
 
@@ -261,17 +256,15 @@ export function applyDeviceSnapshot(
   state: DeviceServiceState,
   options: { readonly sheetLayout: boolean; readonly autoShowFloatingPreview: boolean },
 ): void {
-  const deviceFor = (session: DeviceSession) =>
+  const deviceFor = (session: DeviceServiceState["sessions"][number]) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
 
   const previous = deviceSessionBaselines.get(environmentId);
+  // Record the baseline before closing ended floats: closing the last floating device
+  // synchronously stops watching and deletes this baseline via `usePreviewMiniPlayerStore`.
   deviceSessionBaselines.set(
     environmentId,
-    new Set(
-      state.sessions
-        .filter((session) => previous?.has(sessionKey(session)) || deviceFor(session) !== undefined)
-        .map(sessionKey),
-    ),
+    new Set(state.sessions.filter((session) => deviceFor(session) !== undefined).map(sessionKey)),
   );
 
   const miniPlayer = usePreviewMiniPlayerStore.getState();
@@ -287,34 +280,31 @@ export function applyDeviceSnapshot(
     if (previous.has(sessionKey(session))) continue;
     const device = deviceFor(session);
     if (!device) continue;
-    const reveal = () => {
-      const threadRef = scopeThreadRef(environmentId, session.threadId);
-      const target = {
-        hostId: session.hostId,
-        deviceId: session.deviceId,
-        platform: device.platform,
-        name: device.name,
-      };
-      if (options.autoShowFloatingPreview) {
-        usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
-        return;
-      }
-      const existing = useRightPanelStore
-        .getState()
-        .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.some(
-          (surface) =>
-            surface.kind === "device" &&
-            surface.target?.hostId === session.hostId &&
-            surface.target.deviceId === session.deviceId,
-        );
-      if (existing) return;
-      useRightPanelStore.getState().openDevice(threadRef, target, true);
+    // A booted AVD or Expo simulator gets a new id; `openedAs` keeps the one the picker asked for.
+    const requested = { hostId: session.hostId, deviceId: session.openedAs ?? session.deviceId };
+    if (userDeviceOpens.has(userDeviceOpenKey(environmentId, session.threadId, requested)))
+      continue;
+    const threadRef = scopeThreadRef(environmentId, session.threadId);
+    const target = {
+      hostId: session.hostId,
+      deviceId: session.deviceId,
+      platform: device.platform,
+      name: device.name,
     };
-    const pending = pendingDeviceOpens.get(
-      deviceOpenScope(environmentId, session.threadId, session),
-    );
-    if (pending) pending.reveals.set(sessionKey(session), reveal);
-    else reveal();
+    if (options.autoShowFloatingPreview) {
+      usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
+      continue;
+    }
+    const existing = useRightPanelStore
+      .getState()
+      .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.some(
+        (surface) =>
+          surface.kind === "device" &&
+          surface.target?.hostId === session.hostId &&
+          surface.target.deviceId === session.deviceId,
+      );
+    if (existing) continue;
+    useRightPanelStore.getState().openDevice(threadRef, target, true);
   }
 }
 
@@ -343,6 +333,30 @@ function floatBrowserSurface(
   usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(tabId));
 }
 
+/** The floating source a panel tab would become: its browser or device, if it has one. */
+export function panelSurfaceMiniPlayerSource(
+  surface: RightPanelSurface | null,
+): PreviewMiniPlayerSource | null {
+  if (surface?.kind === "preview" && surface.resourceId) {
+    return browserMiniPlayerSource(surface.resourceId);
+  }
+  if (surface?.kind === "device" && surface.target) return { kind: "device", ...surface.target };
+  return null;
+}
+
+/** Ends the float of a browser or device once the open panel shows it again. */
+export function dockFloatingPreviewInPanel(threadRef: ScopedThreadRef): void {
+  const miniPlayer = usePreviewMiniPlayerStore.getState();
+  const floating = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
+  if (!floating) return;
+  const docked = panelSurfaceMiniPlayerSource(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+  );
+  if (docked && previewMiniPlayerSourceKey(docked) === previewMiniPlayerSourceKey(floating)) {
+    miniPlayer.close(threadRef);
+  }
+}
+
 /** Floats a panel's browser or device as the panel closes, when Auto-show floating preview is on. */
 export function floatPanelSurfaceOnClose(
   threadRef: ScopedThreadRef,
@@ -363,17 +377,11 @@ export function floatPanelSurfaceOnClose(
 
 export function resetDeviceSessionBaselinesForTests(): void {
   deviceSessionBaselines.clear();
-  pendingDeviceOpens.clear();
+  userDeviceOpens.clear();
 }
 
-interface DeviceSettings {
-  readonly settings: {
-    readonly enableDeviceSupport: boolean;
-    readonly enableAgentDeviceAccess: boolean;
-  };
-}
 export function shouldWatchEnvironmentDevices(
-  config: DeviceSettings | undefined,
+  config: ServerConfig | undefined,
   hasFloatingDevice: boolean,
 ): boolean {
   return (
@@ -401,7 +409,7 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
 export function startEnvironmentDeviceWatches(deps: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
-  readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, DeviceSettings>>;
+  readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig>>;
   readonly watchEnvironment: (environmentId: EnvironmentId) => () => void;
 }): () => void {
   const watchedEnvironments = new Map<EnvironmentId, () => void>();
@@ -449,6 +457,8 @@ export function startEnvironmentDeviceWatches(deps: {
           if (needsResync) break;
         }
         if (needsResync) continue;
+        // Keep baselines across transient disconnects while watching stays demanded,
+        // but clear them whenever demand ends so a later restart does not diff stale sessions.
         for (const environmentId of deviceSessionBaselines.keys()) {
           if (
             !shouldWatchEnvironmentDevices(
@@ -492,6 +502,11 @@ export function startEnvironmentDeviceWatches(deps: {
   };
 }
 
+/**
+ * Follows every thread's browser previews and connected environments whose
+ * agent device access is enabled (or that currently float a device): an agent
+ * in a background thread can open either.
+ */
 export function startAgentOpenedPreviews(): () => void {
   const followed = new Map<string, () => void>();
   const followNewThreads = (refs: ReadonlyMap<string, ScopedThreadRef>) => {

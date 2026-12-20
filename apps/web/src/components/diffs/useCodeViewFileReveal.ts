@@ -4,8 +4,7 @@ import type {
   FileDiffMetadata,
   SelectionSide,
 } from "@pierre/diffs";
-import { useState } from "react";
-import { useFlushPendingPosition } from "./useCodeViewScrollRestore";
+import { useEffect, useState } from "react";
 
 interface FileRevealHandle {
   getInstance():
@@ -55,6 +54,12 @@ function expandPartialDiffToLine(
 
 const REVEAL_CONTEXT_LINES = 10;
 
+/**
+ * Scrolls a code view to a file. `attach` is the viewer's ref and `flush` its post-render
+ * handler, so a reveal asked before the viewer mounts, or for a file it does not hold yet, is
+ * positioned once it does. A reveal belongs to the diff it was asked of, so a viewer remounted for
+ * another diff scope, which no longer holds the file, drops it.
+ */
 export function createCodeViewFileReveal() {
   let viewer: FileRevealHandle | null = null;
   let detachedInstance: object | undefined;
@@ -100,6 +105,7 @@ export function createCodeViewFileReveal() {
       // A patch-only diff holds no unchanged lines, and `revealLine` declines to expand it. The
       // viewer's own expander loads the file first, so a line outside every hunk is opened with it.
       if (diff?.isPartial && rendered.instance.expandHunk) {
+        // Wait for the file contents the expander asked for.
         if (pending.loadingFile) return;
         const { expandHunk } = rendered.instance;
         // A removed line is always in a hunk, and a deleted file has no contents to load.
@@ -130,6 +136,8 @@ export function createCodeViewFileReveal() {
         return;
     }
     const target = pending;
+    // The diff's first load can remount the viewer or re-render it right after this scroll, which
+    // loses it; the range is positioned once more on the next render that can hold it.
     pending = target.range && !target.settling ? { ...target, settling: true } : null;
     viewer.scrollTo(
       target.range
@@ -147,7 +155,11 @@ export function createCodeViewFileReveal() {
         const instance = next.getInstance();
         if (pending !== null && previous !== undefined && instance !== previous) {
           if (instance === undefined || next.getItem(pending.id) === undefined) pending = null;
-          else pending.loadingFile = false;
+          else {
+            // A new instance starts at the top and from the patch, so it must position and expand again.
+            pending.positionedFile = false;
+            pending.loadingFile = false;
+          }
         }
         detachedInstance = undefined;
       }
@@ -158,6 +170,7 @@ export function createCodeViewFileReveal() {
       pending = { id: fileKey, ...(range ? { range } : {}) };
       flush();
     },
+    /** The user scrolled; a reveal still being positioned must not pull them back. */
     cancel() {
       pending = null;
     },
@@ -167,6 +180,7 @@ export function createCodeViewFileReveal() {
 
 export function useCodeViewFileReveal() {
   const [reveal] = useState(createCodeViewFileReveal);
-  useFlushPendingPosition(reveal);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the viewer calls `flush` only after drawing a file on screen, so a requested file that loads off screen is positioned here
+  useEffect(() => reveal.flush());
   return reveal;
 }

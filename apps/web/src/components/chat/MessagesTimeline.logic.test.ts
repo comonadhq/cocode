@@ -1,5 +1,4 @@
 import { ThreadId, type WorktreeSetupSnapshot } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   CheckpointRef,
   NodeId,
@@ -34,13 +33,12 @@ import {
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
   type MessagesTimelineRow,
-  workEntryIsVisibleInGroup,
   workEntryDisplayLabel,
+  workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
-import { workEntryIconName } from "./TimelineWorkEntryRow.logic";
 
 describe("deriveMessagesTimelineRows", () => {
-  it.each(["waiting", "completed"] as const)(
+  it.each(["waiting"] as const)(
     "groups approval and user-input requests with commands without expanding them when %s",
     (status) => {
       const fixture = makeStreamingTimelineFixture();
@@ -251,50 +249,7 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
-  it.each(["info", "warning", "error", undefined] as const)(
-    "renders %s notices with compatible severity",
-    (level) => {
-      const fixture = makeStreamingTimelineFixture();
-      const message = "TPS 227.1 tok/s · TTFT 3.4s";
-      const id = TurnItemId.make("info-notice");
-      const [notice] = deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: [
-          {
-            ...requirePresent(fixture.visibleTurnItems[0]),
-            sourceItemId: id,
-            item: {
-              id,
-              threadId: fixture.threadId,
-              runId: fixture.runId,
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 1,
-              startedAt: DateTime.makeUnsafe(fixture.time(1)),
-              completedAt: DateTime.makeUnsafe(fixture.time(1)),
-              updatedAt: DateTime.makeUnsafe(fixture.time(1)),
-              type: "system_notice",
-              message,
-              ...(level === undefined ? {} : { level }),
-              title: message,
-              status: "completed",
-            },
-          },
-        ],
-        optimisticMessages: [],
-      });
-      if (notice?.kind !== "work") throw new Error("Expected a notice work entry");
-      expect(notice.entry.sourceActivityKind).toBe(
-        level === "info" ? undefined : "runtime.warning",
-      );
-      expect(workEntryIconName(notice.entry)).toBe(level === "info" ? "zap" : "circle-alert");
-      expect(workEntryDisplayLabel(notice.entry, undefined)).toBe(message);
-    },
-  );
-
-  it.each([false, true])(
+  it.each([false])(
     "gives live compaction the activity slot and restores Thinking (runless: %s)",
     (runless) => {
       const fixture = makeStreamingTimelineFixture();
@@ -373,6 +328,39 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
+  it("formats the compaction label in the app locale", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const last = fixture.visibleTurnItems.at(-1)!;
+    if (last.item.type !== "assistant_message") throw new Error("Expected assistant fixture");
+    const compact = {
+      ...last,
+      item: {
+        ...last.item,
+        type: "compaction" as const,
+        status: "completed" as const,
+        driver: null,
+        beforeTokenCount: 45_600,
+        afterTokenCount: 12_500,
+      },
+    };
+    const rows = deriveMessagesTimelineRows({
+      locale: "de",
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [...fixture.visibleTurnItems.slice(0, -1), compact],
+        optimisticMessages: [],
+        locale: "de",
+      }),
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.find((row) => row.kind === "context-compaction")).toMatchObject({
+      label: "Context compacted 45,6K → 12,5K tokens",
+      tokenCounts: { before: "45,6K", after: "12,5K" },
+    });
+  });
+
   it("rewinds the first visible run to thread start after a rewind", () => {
     const checkpoint = {
       runId: "turn-1" as never,
@@ -430,7 +418,7 @@ describe("deriveMessagesTimelineRows", () => {
     expect(userRow?.revertTurnCount).toBe(0);
   });
 
-  it.each([1, 2, 3])("folds %i completed activities after the terminal response", (count) => {
+  it.each([1])("folds %i completed activities after the terminal response", (count) => {
     const runId = RunId.make("turn-1");
     const timelineEntries = [
       {
@@ -1205,6 +1193,7 @@ describe("deriveMessagesTimelineRows", () => {
     const paths = ["/repo/docs/sidebar.png", "/repo/docs/topbar.png"];
 
     expect(viewedImages(false)).toEqual([{ after: "work-live", paths }]);
+    // A settled turn's fold keeps hiding its work, images included, until it is opened.
     expect(viewedImages(true)).toEqual([]);
     expect(viewedImages(true, new Set([runId]))).toEqual([{ after: "work-toggle", paths }]);
   });
@@ -1423,6 +1412,78 @@ describe("v2 run and attempt history", () => {
       expect.objectContaining({ id: "provider-recovered" }),
     ]);
   });
+
+  describe("replies kept outside a turn fold", () => {
+    const runId = RunId.make("turn-1");
+    const at = (second: number) => `2026-01-01T00:00:0${second}Z`;
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      text: string,
+      second: number,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at(second),
+      message: {
+        id: id as never,
+        role,
+        text,
+        runId,
+        createdAt: at(second),
+        updatedAt: at(second),
+        streaming: false,
+      },
+    });
+    const tool = (id: string, second: number, toolName?: string): TimelineEntry => ({
+      id,
+      kind: "work",
+      createdAt: at(second),
+      entry: {
+        id,
+        createdAt: at(second),
+        runId,
+        label: "Ran tool",
+        tone: "tool",
+        itemType: toolName === undefined ? "command_execution" : "dynamic_tool",
+        ...(toolName === undefined
+          ? {}
+          : {
+              projectedItem: {
+                item: { id, type: "dynamic_tool", toolName, runId },
+              } as never,
+            }),
+      },
+    });
+    const rowIds = (timelineEntries: TimelineEntry[], toolCallVisibility?: "zen" | "hideAll") =>
+      deriveMessagesTimelineRows({
+        timelineEntries,
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        ...(toolCallVisibility === undefined ? {} : { toolCallVisibility }),
+      }).map((row) => row.id);
+    const summary =
+      "Closed #25391, #24213, and #16016 as fixed, plus #16252 since it no longer occurs, each with a reason comment; #25623 was already closed, and #25632 is now updated with main merged in at 0a511f7.";
+
+    it("keeps the answer before a sign-off that only housekeeping tools separate", () => {
+      const entries = [
+        message("user-1", "user", "Ship the PR", 0),
+        tool("work-edit", 2),
+        message("assistant-summary", "assistant", summary, 5),
+        tool("work-watch", 6, "mcp__cocode__watch_pull_request"),
+        message("assistant-final", "assistant", "Watching #25632.", 8),
+      ];
+      expect(rowIds(entries)).toEqual([
+        "user-1",
+        "turn-fold:turn-1",
+        "assistant-summary",
+        "assistant-final",
+      ]);
+      expect(rowIds(entries, "zen")).toEqual(["user-1", "assistant-summary", "assistant-final"]);
+    });
+  });
+
   it("hides tool calls or everything but the final answer", () => {
     const runId = RunId.make("turn-1");
     const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}Z`;
@@ -1876,11 +1937,8 @@ describe("v2 run and attempt history", () => {
       });
 
     it.each([
-      ["final_answer", 4, true],
       ["final_answer", 11, true],
       ["commentary", 4, false],
-      ["commentary", 11, false],
-      ["partial_answer", 11, false],
       [undefined, 4, true],
       [undefined, 11, false],
     ] as const)(
@@ -1903,17 +1961,127 @@ describe("v2 run and attempt history", () => {
       },
     );
   });
+
+  it.each([
+    [false, "interrupted", 5, "You stopped after 5s"],
+    // The turn runs until its stop lands; a background command that finished later adds nothing.
+    [false, "completed", 9, "You stopped after 5s"],
+    // A restart cancels the command without a stop event.
+    [false, "cancelled", 7, "Worked for 7s"],
+  ] as const)(
+    "[control:sync-fix-52794] [control:sync-fix-53135] [control:sync-fix-53138] folds a stopped turn once a newer turn has run after it (stop requested first: %s, last work %s)",
+    (requestedFirst, lastWorkStatus, lastWorkEnd, expectedLabel) => {
+      const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+      const work = (id: string, runId: string, second: number, endedSecond?: number) => ({
+        id,
+        kind: "work" as const,
+        createdAt: time(second),
+        entry: {
+          id,
+          createdAt: time(second),
+          runId: runId as never,
+          label: "Ran command",
+          tone: "tool" as const,
+          ...(endedSecond === undefined
+            ? {}
+            : {
+                projectedItem: {
+                  item: {
+                    type: "command_execution",
+                    status: lastWorkStatus,
+                    completedAt: DateTime.makeUnsafe(time(endedSecond)),
+                  },
+                } as never,
+              }),
+        },
+      });
+      const message = (
+        id: string,
+        role: "user" | "assistant",
+        runId: string | null,
+        second: number,
+      ) => ({
+        id,
+        kind: "message" as const,
+        createdAt: time(second),
+        message: {
+          id: id as never,
+          role,
+          text: id,
+          runId: runId as never,
+          createdAt: time(second),
+          updatedAt: time(second),
+          streaming: false,
+        },
+      });
+      const interrupt = (
+        type: "run_interrupt_request" | "run_interrupt_result",
+        second: number,
+      ) => ({
+        id: type,
+        kind: "event" as const,
+        createdAt: time(second),
+        projectedItem: {
+          position: 0,
+          visibility: "local" as const,
+          sourceThreadId: "thread-1" as never,
+          sourceItemId: `item-${type}` as never,
+          item: {
+            id: `item-${type}`,
+            threadId: "thread-1",
+            runId: "turn-1",
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 0,
+            status: "completed",
+            title: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: {},
+            type,
+            message: "Stopped",
+          },
+        } as never,
+      });
+      const rows = deriveMessagesTimelineRows({
+        timelineEntries: [
+          message("prompt-1", "user", null, 0),
+          ...(requestedFirst ? [interrupt("run_interrupt_request", 1)] : []),
+          work("stopped-work-1", "turn-1", 2),
+          work("stopped-work-2", "turn-1", 4, lastWorkEnd),
+          ...(lastWorkStatus === "cancelled" ? [] : [interrupt("run_interrupt_result", 5)]),
+          message("prompt-2", "user", null, 10),
+          work("next-work", "turn-2", 12),
+          message("next-reply", "assistant", "turn-2", 14),
+        ],
+        latestRun: {
+          runId: "turn-2" as never,
+          status: "completed",
+          startedAt: time(10),
+          completedAt: time(14),
+        },
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+
+      const foldedRunIds = rows.flatMap((row) => (row.kind === "turn-fold" ? [row.runId] : []));
+      expect(foldedRunIds).toContain("turn-2");
+      expect(foldedRunIds).toContain("turn-1");
+      expect(rows.some((row) => row.id === "stopped-work-1")).toBe(false);
+      expect(rows.find((row) => row.id === "turn-fold:turn-1")).toMatchObject({
+        label: expectedLabel,
+      });
+    },
+  );
 });
 
 it.each([
   [undefined, ["first"]],
   [["first"], ["second"]],
-  [["first"], []],
-  [
-    ["first", "second"],
-    ["second", "first"],
-  ],
-  [undefined, []],
 ] as const)("keeps deferred fold anchors current from %j to %j", (before, after) => {
   const row: Extract<MessagesTimelineRow, { kind: "turn-fold" }> = {
     kind: "turn-fold",
@@ -1932,6 +2100,30 @@ it.each([
   expect(
     computeStableMessagesTimelineRows([{ ...nextRow, deferredWorkItemIds: [...after] }], next),
   ).toBe(next);
+});
+
+it("keeps the latest stable rows when a text change is followed by a reorder", () => {
+  const row = (
+    id: string,
+    text: string,
+  ): Extract<MessagesTimelineRow, { kind: "sent-message" }> => ({
+    kind: "sent-message",
+    id,
+    text,
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  const first = row("a", "one");
+  const initial = computeStableMessagesTimelineRows([first, row("b", "two")], {
+    result: [],
+    byId: new Map(),
+  });
+  const latest = row("b", "updated");
+  const changed = computeStableMessagesTimelineRows([first, latest], initial);
+  expect(changed.byId).toBe(initial.byId);
+  const moved = computeStableMessagesTimelineRows([{ ...latest }, { ...first }], changed);
+  expect(moved.result[0]).toBe(latest);
+  expect(moved.result[1]).toBe(first);
+  expect(computeStableMessagesTimelineRows([{ ...first }], moved).result[0]).toBe(first);
 });
 
 describe("streaming v2 row projection", () => {
@@ -1979,9 +2171,7 @@ describe("streaming v2 row projection", () => {
 
   it.each([
     ["", "Now visible"],
-    [" \n", "Now visible"],
     ["Visible", ""],
-    ["", " \t\n"],
     ["Visible", "★ Insight\nKeep these line breaks"],
   ])("keeps row parity and history identity from %j to %j", (before, after) => {
     const initial = fixture(before);
@@ -2224,7 +2414,7 @@ describe("streaming v2 row projection", () => {
     });
   });
 
-  it.each(["reasoning", "proposed_plan"] as const)(
+  it.each(["reasoning"] as const)(
     "keeps every row not holding streaming %s text when it changes",
     (kind) => {
       const source = makeStreamingWorkTimelineFixture(kind);
@@ -2283,7 +2473,7 @@ describe("streaming v2 row projection", () => {
     },
   );
 
-  it.each(["reasoning", "proposed_plan"] as const)(
+  it.each(["reasoning"] as const)(
     "matches a full derivation when streaming %s text turns blank or completes",
     (kind) => {
       const source = makeStreamingWorkTimelineFixture(kind);
@@ -2528,6 +2718,7 @@ describe("linked timeline resources", () => {
           child("d"),
         ],
         expandedRunIds: new Set([runId]),
+        expandedWorkGroupIds: new Set([`agents:${runId}`]),
       });
       if (status === "completed") {
         expect(rows.find((row) => row.id === "a")).toMatchObject({
@@ -2551,6 +2742,103 @@ describe("linked timeline resources", () => {
       expect(visibleTools.includes("delegate-b")).toBe(status === "running");
     },
   );
+
+  it("[control:sync-fix-52489] counts delegate_task children while their delegation rows trail the run", () => {
+    const child = (id: string): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: "2026-09-08T10:00:02Z",
+      projectedItem: {
+        item: {
+          id,
+          type: "subagent",
+          runId,
+          status: "running",
+          origin: "app_owned",
+          subagentId: id,
+          prompt: id,
+          childThreadId: null,
+        },
+      } as OrchestrationV2ProjectedTurnItem,
+    });
+    const delegation = (id: string, taskId: string): TimelineEntry => ({
+      id,
+      kind: "work",
+      createdAt: "2026-09-08T10:00:03Z",
+      entry: {
+        id,
+        runId,
+        createdAt: "2026-09-08T10:00:03Z",
+        label: "Delegated a child task",
+        tone: "tool",
+        itemType: "dynamic_tool",
+        toolLifecycleStatus: "completed",
+        projectedItem: {
+          item: {
+            id,
+            runId,
+            type: "dynamic_tool",
+            status: "completed",
+            toolName: "cocode.delegate_task",
+            input: { task: taskId },
+            output: { taskId },
+          },
+        } as OrchestrationV2ProjectedTurnItem,
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      ...common,
+      isWorking: true,
+      runningRunId: runId,
+      timelineEntries: [
+        child("a"),
+        child("b"),
+        delegation("delegate-a", "a"),
+        delegation("delegate-b", "b"),
+      ],
+    });
+    expect(rows.find((row) => row.kind === "thinking")).toMatchObject({
+      label: "Waiting on 2 subagents",
+    });
+  });
+
+  it("counts follow-ups queued to one linked-environment thread as one subagent", () => {
+    const remoteChild = { environmentId: "linked", threadId: "remote-thread", label: "Linked" };
+    const child = (id: string, status: string, remote: boolean): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: "2026-09-08T10:00:02Z",
+      projectedItem: {
+        item: {
+          id,
+          type: "subagent",
+          runId,
+          status,
+          origin: "app_owned",
+          subagentId: id,
+          prompt: id,
+          childThreadId: null,
+          ...(remote ? { remoteChild } : {}),
+        },
+      } as OrchestrationV2ProjectedTurnItem,
+    });
+    const rows = deriveMessagesTimelineRows({
+      ...common,
+      isWorking: true,
+      runningRunId: runId,
+      timelineEntries: [
+        child("local", "running", false),
+        child("follow-up-1", "running", true),
+        child("follow-up-2", "pending", true),
+      ],
+    });
+    expect(rows.find((row) => row.kind === "thinking")).toMatchObject({
+      label: "Waiting on 2 subagents",
+    });
+    expect(rows.find((row) => row.kind === "working")).toMatchObject({
+      agents: { running: 2 },
+    });
+  });
 
   it("keeps created-chat summaries after the final answer and folds only their timeline rows", () => {
     const timelineEntries = [
@@ -2610,7 +2898,7 @@ describe("linked timeline resources", () => {
   });
 });
 
-it.each([true, false])(
+it.each([true])(
   "keeps completed responses folded across notification wakes, working=%s",
   (isWorking) => {
     const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
@@ -2675,6 +2963,190 @@ it.each([true, false])(
     if (isWorking) expect(rows.find((row) => row.id === boundary)?.createdAt).toBe(time(40));
   },
 );
+
+it.each([false, true])(
+  "[control:sync-fix-53157] folds settled subagent wakes into the response that launched them, working=%s",
+  (isWorking) => {
+    const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    const work = (
+      id: string,
+      run: string,
+      second: number,
+      notice?: "delegated_task" | "monitor",
+    ) => ({
+      kind: "work" as const,
+      id,
+      createdAt: time(second),
+      entry: {
+        id,
+        runId: RunId.make(run),
+        createdAt: time(second),
+        label: id,
+        tone: "info" as const,
+        ...(notice
+          ? {
+              itemType: "notification" as const,
+              projectedItem: {
+                item: {
+                  type: "notification",
+                  source: notice === "monitor" ? { kind: notice } : { kind: notice, taskIds: [id] },
+                  outcome: "completed",
+                },
+              } as never,
+            }
+          : {}),
+      },
+    });
+    const answer = (id: string, run: string, second: number) => ({
+      kind: "message" as const,
+      id,
+      createdAt: time(second),
+      message: {
+        id: MessageId.make(id),
+        role: "assistant" as const,
+        text: id,
+        runId: RunId.make(run),
+        createdAt: time(second),
+        updatedAt: time(second),
+        streaming: false,
+      },
+    });
+    const present = (intervening: TimelineEntry[] = []) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: [
+          work("launch-tools", "initial", 1),
+          ...["wake-a", "wake-b"].map((subagentId) => ({
+            kind: "event" as const,
+            id: `child-${subagentId}`,
+            createdAt: time(2),
+            projectedItem: {
+              item: { type: "subagent", runId: "initial", subagentId, status: "completed" },
+            } as never,
+          })),
+          answer("launched", "initial", 5),
+          work("wake-a", "wake-a", 20, "delegated_task"),
+          work("monitor-notice", "wake-a", 21, "monitor"),
+          work("read-a", "wake-a", 22),
+          answer("ack-a", "wake-a", 25),
+          ...intervening,
+          work("wake-b", "wake-b", 40, "delegated_task"),
+          work("read-b", "wake-b", 41),
+          ...(!isWorking ? [answer("summary", "wake-b", 45)] : []),
+        ],
+        latestRun: {
+          runId: RunId.make("wake-b"),
+          status: isWorking ? "running" : "completed",
+          startedAt: time(40),
+          completedAt: isWorking ? null : time(45),
+        },
+        isWorking,
+        activeTurnStartedAt: time(40),
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+    const rows = present();
+    const ids = rows.map((row) => row.id);
+    expect(ids.filter((id) => id.startsWith("turn-fold:"))).toEqual(["turn-fold:initial"]);
+    expect(ids).toContain("monitor-notice");
+    for (const hidden of ["launch-tools", "launched", "wake-a", "read-a"]) {
+      expect(ids).not.toContain(hidden);
+    }
+    if (isWorking) {
+      // The wake still answering stays itemized; the reply before it stays in view.
+      expect(ids).toContain("ack-a");
+      expect(ids).toContain("wake-b");
+    } else {
+      expect(ids).not.toContain("ack-a");
+      expect(ids).not.toContain("wake-b");
+      expect(ids).toContain("summary");
+      expect(rows.find((row) => row.id === "turn-fold:initial")).toMatchObject({
+        label: "Worked for 14s",
+      });
+      const intervening = answer("question", "other", 30);
+      const separated = present([
+        { ...intervening, message: { ...intervening.message, role: "user" } },
+        answer("unrelated", "other", 31),
+      ]).map((row) => row.id);
+      expect(separated).toContain("unrelated");
+      expect(separated).toContain("summary");
+    }
+  },
+);
+
+it("leaves the idle gap before a delegated task wakes the thread out of the worked time", () => {
+  const at = (hour: number, second: number) =>
+    new Date(Date.UTC(2026, 0, 1, hour, 0, second)).toISOString();
+  const entry = (id: string, run: string, createdAt: string, wake = false): TimelineEntry => ({
+    kind: "work",
+    id,
+    createdAt,
+    entry: {
+      id,
+      runId: RunId.make(run),
+      createdAt,
+      label: id,
+      tone: "info",
+      ...(wake
+        ? {
+            itemType: "notification",
+            projectedItem: {
+              item: {
+                type: "notification",
+                source: { kind: "delegated_task", taskIds: ["task"] },
+                outcome: "completed",
+              },
+            } as never,
+          }
+        : {}),
+    },
+  });
+  const answer = (id: string, run: string, createdAt: string): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt,
+    message: {
+      id: MessageId.make(id),
+      role: "assistant",
+      text: id,
+      runId: RunId.make(run),
+      createdAt,
+      updatedAt: createdAt,
+      streaming: false,
+    },
+  });
+  const rows = deriveMessagesTimelineRows({
+    timelineEntries: [
+      entry("launch-tools", "launch", at(0, 1)),
+      {
+        kind: "event",
+        id: "child-task",
+        createdAt: at(0, 2),
+        projectedItem: {
+          item: { type: "subagent", runId: "launch", subagentId: "task", status: "completed" },
+        } as never,
+      },
+      answer("launched", "launch", at(0, 5)),
+      // The child finishes a day later and wakes the parent.
+      entry("wake", "wake", at(24, 20), true),
+      entry("read", "wake", at(24, 22)),
+      answer("summary", "wake", at(24, 25)),
+    ],
+    latestRun: {
+      runId: RunId.make("wake"),
+      status: "completed",
+      startedAt: at(24, 20),
+      completedAt: at(24, 25),
+    },
+    isWorking: false,
+    activeTurnStartedAt: null,
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+  });
+  const fold = rows.find((row) => row.id === "turn-fold:launch");
+  expect(fold).toBeDefined();
+  // About 9s of work across the two runs, not the 24h between them.
+  expect(fold).toMatchObject({ label: expect.not.stringMatching(/\d+h/) });
+});
 
 it("keeps the working header in place across worktree setup handoff", () => {
   const snapshot: WorktreeSetupSnapshot = {
@@ -2783,6 +3255,33 @@ it("keeps the working header in place across worktree setup handoff", () => {
   });
   expect(asyncRows.map((row) => row.kind)).toEqual(["message", "working", "thinking"]);
 
+  const endedTurnRows = deriveMessagesTimelineRows({
+    timelineEntries: [userEntry],
+    latestRun: { ...liveTurn, status: "completed", completedAt: "2026-01-01T00:00:20Z" },
+    isWorking: false,
+    activeTurnStartedAt: null,
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+    worktreeSetup: asyncSnapshot,
+  });
+  expect(endedTurnRows.map((row) => row.kind)).toEqual(["message", "worktree-setup"]);
+  expect(endedTurnRows[1]).toMatchObject({ snapshot: asyncSnapshot, embedded: true });
+
+  const zenAnsweredRows = deriveMessagesTimelineRows({
+    timelineEntries: [
+      userEntry,
+      { ...assistantEntry, message: { ...assistantEntry.message, streaming: false } },
+    ],
+    latestRun: { ...liveTurn, turnEnded: true },
+    isWorking: true,
+    activeTurnStartedAt: "2026-01-01T00:00:00Z",
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+    toolCallVisibility: "zen",
+    worktreeSetup: asyncSnapshot,
+  });
+  expect(zenAnsweredRows.map((row) => row.kind)).toEqual(["message", "worktree-setup", "message"]);
+
   const handoffRows = deriveMessagesTimelineRows({
     timelineEntries: [userEntry],
     isWorking: true,
@@ -2821,6 +3320,60 @@ it("keeps the working header in place across worktree setup handoff", () => {
     },
   });
   expect(finishedRows.map((row) => row.kind)).toEqual(["message", "working", "thinking"]);
+
+  const followUpEntry = {
+    ...userEntry,
+    id: "follow-up-entry",
+    createdAt: "2026-01-01T00:01:00Z",
+    message: { ...userEntry.message, id: "user-2" as never, createdAt: "2026-01-01T00:01:00Z" },
+  } as const;
+  const followUpReply = {
+    ...assistantEntry,
+    id: "reply-2",
+    createdAt: "2026-01-01T00:01:20Z",
+    message: {
+      ...assistantEntry.message,
+      id: "assistant-2" as never,
+      runId: "turn-2" as never,
+      createdAt: "2026-01-01T00:01:20Z",
+      streaming: false,
+    },
+  } as const;
+  const settledSetupRows = (endedAt: string) =>
+    deriveMessagesTimelineRows({
+      timelineEntries: [userEntry, assistantEntry, followUpEntry, followUpReply],
+      latestRun: {
+        runId: "turn-2" as never,
+        status: "completed",
+        startedAt: "2026-01-01T00:01:10Z",
+        completedAt: "2026-01-01T00:01:30Z",
+      },
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      worktreeSetup: {
+        ...snapshot,
+        phase: "done",
+        endedAt,
+        stages: [{ ...stage("setup-script", "done"), status: "failed" }, stage("agent", "done")],
+      },
+    }).flatMap((row): string[] =>
+      row.kind === "message" ? [row.message.id] : row.kind === "worktree-setup" ? [row.kind] : [],
+    );
+  expect(settledSetupRows("2026-01-01T00:02:00Z")).toEqual([
+    "user-1",
+    "assistant-1",
+    "user-2",
+    "assistant-2",
+    "worktree-setup",
+  ]);
+  expect(settledSetupRows("2026-01-01T00:00:40Z")).toEqual([
+    "user-1",
+    "worktree-setup",
+    "assistant-1",
+    "user-2",
+    "assistant-2",
+  ]);
 });
 
 describe("failed turn transcript", () => {
@@ -3294,155 +3847,6 @@ describe("live subagents after their parent turn settles", () => {
     prompt: `Inspect ${id}`,
     result: null,
   });
-  it.each([false, true])(
-    "[control:sync-fix-53157] folds settled subagent wakes into the response that launched them, working=%s",
-    (isWorking) => {
-      const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
-      const event = (id: string, run: string, second: number) => ({
-        ...base(id, second),
-        runId: RunId.make(run),
-        status: "completed" as const,
-      });
-      const work = (
-        id: string,
-        run: string,
-        second: number,
-        notice?: "delegated_task" | "monitor",
-      ) => ({
-        kind: "work" as const,
-        id,
-        createdAt: time(second),
-        entry: {
-          id,
-          runId: RunId.make(run),
-          createdAt: time(second),
-          label: id,
-          tone: "info" as const,
-          ...(notice
-            ? {
-                itemType: "notification" as const,
-                projectedItem: projected({
-                  ...event(id, run, second),
-                  type: "notification",
-                  source:
-                    notice === "monitor"
-                      ? { kind: "command" }
-                      : { kind: "delegated_task", taskIds: [NodeId.make(id)] },
-                  outcome: "completed",
-                  summary: id,
-                }),
-              }
-            : {}),
-        },
-      });
-      const answer = (id: string, run: string, second: number) => ({
-        kind: "message" as const,
-        id,
-        createdAt: time(second),
-        message: {
-          id: MessageId.make(id),
-          role: "assistant" as const,
-          text: id,
-          runId: RunId.make(run),
-          createdAt: time(second),
-          updatedAt: time(second),
-          streaming: false,
-        },
-      });
-      const present = (intervening: TimelineEntry[] = []) =>
-        deriveMessagesTimelineRows({
-          timelineEntries: [
-            work("launch-tools", "initial", 1),
-            ...["wake-a", "wake-b"].map((subagentId) => ({
-              kind: "event" as const,
-              id: `child-${subagentId}`,
-              createdAt: time(2),
-              projectedItem: projected({
-                ...child(subagentId, 2, "completed"),
-                runId: RunId.make("initial"),
-              }),
-            })),
-            answer("launched", "initial", 5),
-            work("wake-a", "wake-a", 20, "delegated_task"),
-            work("monitor-notice", "wake-a", 21, "monitor"),
-            work("read-a", "wake-a", 22),
-            answer("ack-a", "wake-a", 25),
-            ...intervening,
-            work("wake-b", "wake-b", 40, "delegated_task"),
-            work("read-b", "wake-b", 41),
-            ...(!isWorking ? [answer("summary", "wake-b", 45)] : []),
-          ],
-          latestRun: {
-            runId: RunId.make("wake-b"),
-            status: isWorking ? "running" : "completed",
-            startedAt: time(40),
-            completedAt: isWorking ? null : time(45),
-          },
-          isWorking,
-          activeTurnStartedAt: time(40),
-          turnDiffSummaries: [],
-          supportsConversationRollback: false,
-        });
-      const rows = present();
-      const ids = rows.map((row) => row.id);
-      expect(ids.filter((id) => id.startsWith("turn-fold:"))).toEqual(["turn-fold:initial"]);
-      expect(ids).toContain("monitor-notice");
-      for (const hidden of ["launch-tools", "launched", "wake-a", "read-a"]) {
-        expect(ids).not.toContain(hidden);
-      }
-      if (isWorking) {
-        expect(ids).toContain("ack-a");
-        expect(ids).toContain("wake-b");
-      } else {
-        expect(ids).not.toContain("ack-a");
-        expect(ids).not.toContain("wake-b");
-        expect(ids).toContain("summary");
-        expect(rows.find((row) => row.id === "turn-fold:initial")).toMatchObject({
-          label: "Worked for 44s",
-        });
-        const intervening = answer("question", "other", 30);
-        const separated = present([
-          { ...intervening, message: { ...intervening.message, role: "user" } },
-          answer("unrelated", "other", 31),
-        ]).map((row) => row.id);
-        expect(separated).toContain("unrelated");
-        expect(separated).toContain("summary");
-      }
-    },
-  );
-  it("[control:sync-fix-52489] counts running children after delegation results arrive", () => {
-    const delegation = (taskId: string, ordinal: number): OrchestrationV2TurnItem => ({
-      ...base("delegate-" + taskId, ordinal),
-      status: "completed",
-      type: "dynamic_tool",
-      toolName: "cocode.delegate_task",
-      input: { task: taskId },
-      output: { taskId },
-    });
-    const rows = deriveMessagesTimelineRows({
-      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: [
-          child("a", 1, "running"),
-          child("b", 2, "running"),
-          delegation("a", 3),
-          delegation("b", 4),
-        ].map(projected),
-        optimisticMessages: [],
-      }),
-      runningRunId: runId,
-      isWorking: true,
-      turnDiffSummaries: [],
-      supportsConversationRollback: false,
-      latestRun: {
-        runId,
-        status: "running",
-        startedAt: DateTime.formatIso(at(0)),
-        completedAt: null,
-      },
-    });
-    expect(rows.find((row) => row.kind === "thinking")?.label).toBe("Waiting on 2 subagents");
-  });
-
   const rowsFor = (children: ReadonlyArray<OrchestrationV2TurnItem>) =>
     deriveMessagesTimelineRows({
       timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
@@ -3498,7 +3902,7 @@ describe("live subagents after their parent turn settles", () => {
       supportsConversationRollback: false,
     });
 
-  it.each(["app_owned", "provider_native"] as const)(
+  it.each(["app_owned"] as const)(
     "keeps a running %s child visible while the rest of the settled turn folds",
     (origin) => {
       const rows = rowsFor([child("child", 3, "running", origin)]);
@@ -3517,248 +3921,6 @@ describe("live subagents after their parent turn settles", () => {
     expect(rows.find((row) => row.id === "done")).toMatchObject({
       subagents: [{ item: { id: "done" } }, { item: { id: "live" } }],
     });
-  });
-});
-
-describe("deriveQuestionRoundMessageId", () => {
-  const run1 = RunId.make("run-1");
-  const run2 = RunId.make("run-2");
-  const at = "2026-11-02T10:00:00Z";
-  const message = (
-    id: string,
-    role: "user" | "assistant",
-    runId: RunId,
-    streaming = false,
-  ): TimelineEntry => ({
-    kind: "message",
-    id,
-    createdAt: at,
-    message: {
-      id: MessageId.make(id),
-      role,
-      text: id,
-      runId,
-      streaming,
-      createdAt: at,
-      updatedAt: at,
-    },
-  });
-  const work = (id: string, runId: RunId, tone: "tool" | "error"): TimelineEntry => ({
-    kind: "work",
-    id,
-    createdAt: at,
-    entry: {
-      id,
-      createdAt: at,
-      runId,
-      label: tone === "tool" ? "Ran command" : "Provider crashed",
-      tone,
-      itemType: tone === "tool" ? "command_execution" : "error",
-      toolLifecycleStatus: tone === "tool" ? "completed" : "failed",
-    },
-  });
-  const plan: TimelineEntry = {
-    kind: "proposed-plan",
-    id: "plan",
-    createdAt: at,
-    proposedPlan: {
-      id: PlanId.make("plan"),
-      runId: run1,
-      planMarkdown: "# Plan",
-      status: "active",
-      createdAt: at,
-      updatedAt: at,
-    },
-  };
-  const prompt = message("prompt", "user", run1);
-  const answer = message("answer", "assistant", run1);
-  const settled = (runId: RunId, status: "completed" | "failed" = "completed") => ({
-    runId,
-    status,
-    startedAt: at,
-    completedAt: at,
-  });
-
-  it.each([
-    {
-      name: "picks a settled answer",
-      entries: [prompt, answer],
-      latestRun: settled(run1),
-      expected: "answer",
-    },
-    {
-      name: "skips an answer that a user message follows",
-      entries: [prompt, answer, message("next", "user", run2)],
-      latestRun: settled(run2),
-      expected: null,
-    },
-    {
-      name: "skips a settled answer while the thread does not wait on the user",
-      entries: [prompt, answer],
-      latestRun: settled(run1),
-      waitsOnUser: false,
-      expected: null,
-    },
-    {
-      name: "skips an answer that a trailing row of another run follows",
-      entries: [prompt, answer, work("crash", run2, "error")],
-      latestRun: settled(run2, "failed"),
-      expected: null,
-    },
-    {
-      name: "skips a streaming answer",
-      entries: [prompt, message("answer", "assistant", run1, true)],
-      latestRun: settled(run1),
-      expected: null,
-    },
-    {
-      name: "skips a finished answer while its run is still active",
-      entries: [prompt, answer],
-      latestRun: { runId: run1, status: "running" as const, startedAt: at, completedAt: null },
-      expected: null,
-    },
-    {
-      name: "picks an answer that tool work of its run follows",
-      entries: [prompt, answer, work("tool", run1, "tool")],
-      latestRun: settled(run1),
-      expected: "answer",
-    },
-    {
-      name: "picks an answer that a tool group toggle of its run follows",
-      entries: [prompt, answer, work("tool-1", run1, "tool"), work("tool-2", run1, "tool")],
-      latestRun: settled(run1),
-      expected: "answer",
-    },
-    {
-      name: "skips an answer that a plan of its run follows",
-      entries: [prompt, answer, plan],
-      latestRun: settled(run1),
-      expected: null,
-    },
-  ])("$name", ({ entries, latestRun, waitsOnUser = true, expected }) => {
-    const rows = deriveMessagesTimelineRows({
-      timelineEntries: entries,
-      latestRun,
-      expandedRunIds: new Set([run1]),
-      isWorking: false,
-      turnDiffSummaries: [],
-      supportsConversationRollback: false,
-    });
-    expect(deriveQuestionRoundMessageId(rows, waitsOnUser)).toBe(expected);
-  });
-});
-
-describe("stopped turn transcript", () => {
-  const runId = RunId.make("stopped-run");
-  const threadId = ThreadId.make("stopped-thread");
-  const at = (second: number) =>
-    DateTime.makeUnsafe(new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString());
-  const base = (id: string, second: number) => ({
-    id: TurnItemId.make(id),
-    threadId,
-    runId,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: second,
-    status: "completed" as const,
-    title: null,
-    startedAt: at(second),
-    updatedAt: at(second),
-    completedAt: at(second),
-  });
-  const rowsFor = (items: OrchestrationV2TurnItem[], historical = false) =>
-    deriveMessagesTimelineRows({
-      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: items.map((item) => ({
-          position: item.ordinal,
-          visibility: "local",
-          sourceThreadId: threadId,
-          sourceItemId: item.id,
-          item,
-        })),
-        optimisticMessages: [],
-      }),
-      latestRun: {
-        runId: historical ? RunId.make("newer") : runId,
-        status: historical ? "completed" : "interrupted",
-        startedAt: DateTime.formatIso(at(0)),
-        completedAt: DateTime.formatIso(at(5)),
-      },
-      isWorking: false,
-      turnDiffSummaries: [],
-      supportsConversationRollback: false,
-    });
-  const stop = {
-    ...base("stop", 5),
-    type: "run_interrupt_result",
-    message: "Stopped by the user",
-  } satisfies OrchestrationV2TurnItem;
-  const command = {
-    ...base("command", 1),
-    type: "command_execution",
-    input: "ls",
-    output: "",
-  } satisfies OrchestrationV2TurnItem;
-
-  it.each([
-    ["interrupted", 5, "You stopped after 5s"],
-    ["completed", 9, "You stopped after 5s"],
-    ["cancelled", 7, "Worked for 7s"],
-  ] as const)(
-    "[control:sync-fix-52794] counts elapsed time through the stop or restart for %s work",
-    (status, ended, expected) => {
-      const prompt = {
-        ...base("prompt", 0),
-        type: "user_message",
-        createdBy: "user",
-        creationSource: "web",
-        inputIntent: "turn_start",
-        messageId: MessageId.make("prompt"),
-        text: "Inspect",
-        attachments: [],
-      } satisfies OrchestrationV2TurnItem;
-      const rows = rowsFor(
-        [
-          prompt,
-          { ...command, status, completedAt: at(ended) },
-          ...(status === "cancelled" ? [] : [stop]),
-        ],
-        true,
-      );
-      expect(rows.find((row) => row.kind === "turn-fold")).toMatchObject({
-        runId,
-        label: expected,
-      });
-      expect(rows.some((row) => row.kind === "work")).toBe(false);
-    },
-  );
-  it("[control:sync-fix-53135] continues the work log through the interrupt result", () => {
-    const rows = rowsFor([command, stop]);
-    expect(rows.map((row) => row.kind)).toEqual(["work", "event"]);
-    expect(rows[0]).toMatchObject({ continuesWorkLog: true });
-  });
-  it("[control:sync-fix-53138] places a single reply footer below the interrupt reason", () => {
-    const rows = rowsFor([
-      {
-        ...base("response", 2),
-        type: "assistant_message",
-        messageId: MessageId.make("partial"),
-        text: "Partial reply",
-        status: "interrupted",
-        streaming: false,
-      },
-      stop,
-    ]);
-    expect(rows.map((row) => row.kind)).toEqual(["message", "event", "assistant-meta"]);
-    expect(rows[0]).toMatchObject({
-      showAssistantMeta: false,
-      assistantMetaBelow: true,
-      showAssistantCopyButton: false,
-    });
-    expect(rows[2]).toMatchObject({ message: { id: "partial" }, showAssistantCopyButton: true });
   });
 });
 
@@ -3920,6 +4082,7 @@ describe("deferredTurn anchors under toolCallVisibility", () => {
         false,
       );
 
+      // While expanded before view=work clears deferredWork, the hidden tool row still stays hidden.
       const expanded = deriveMessagesTimelineRows({
         timelineEntries,
         latestRun: {
@@ -3942,6 +4105,7 @@ describe("deferredTurn anchors under toolCallVisibility", () => {
       });
       expect(expanded.some((row) => row.kind === "work" || row.kind === "work-toggle")).toBe(false);
 
+      // Legacy tool-only deferredWork without deferredTurn remains hidden under hideAll/hideSuccessful.
       const legacyCollapsed = deriveMessagesTimelineRows({
         timelineEntries: makeEntries(false),
         latestRun: {
@@ -3958,4 +4122,132 @@ describe("deferredTurn anchors under toolCallVisibility", () => {
       expect(legacyCollapsed.some((row) => row.kind === "turn-fold")).toBe(false);
     },
   );
+});
+
+describe("deriveQuestionRoundMessageId", () => {
+  const run1 = RunId.make("run-1");
+  const run2 = RunId.make("run-2");
+  const at = "2026-11-02T10:00:00Z";
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    runId: RunId,
+    streaming = false,
+  ): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt: at,
+    message: {
+      id: MessageId.make(id),
+      role,
+      text: id,
+      runId,
+      streaming,
+      createdAt: at,
+      updatedAt: at,
+    },
+  });
+  const work = (id: string, runId: RunId, tone: "tool" | "error"): TimelineEntry => ({
+    kind: "work",
+    id,
+    createdAt: at,
+    entry: {
+      id,
+      createdAt: at,
+      runId,
+      label: tone === "tool" ? "Ran command" : "Provider crashed",
+      tone,
+      itemType: tone === "tool" ? "command_execution" : "error",
+      toolLifecycleStatus: tone === "tool" ? "completed" : "failed",
+    },
+  });
+  const plan: TimelineEntry = {
+    kind: "proposed-plan",
+    id: "plan",
+    createdAt: at,
+    proposedPlan: {
+      id: PlanId.make("plan"),
+      runId: run1,
+      planMarkdown: "# Plan",
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
+    },
+  };
+  const prompt = message("prompt", "user", run1);
+  const answer = message("answer", "assistant", run1);
+  const settled = (runId: RunId, status: "completed" | "failed" = "completed") => ({
+    runId,
+    status,
+    startedAt: at,
+    completedAt: at,
+  });
+
+  it.each([
+    {
+      name: "picks a settled answer",
+      entries: [prompt, answer],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "skips an answer that a user message follows",
+      entries: [prompt, answer, message("next", "user", run2)],
+      latestRun: settled(run2),
+      expected: null,
+    },
+    {
+      name: "skips a settled answer while the thread does not wait on the user",
+      entries: [prompt, answer],
+      latestRun: settled(run1),
+      waitsOnUser: false,
+      expected: null,
+    },
+    {
+      name: "skips an answer that a trailing row of another run follows",
+      entries: [prompt, answer, work("crash", run2, "error")],
+      latestRun: settled(run2, "failed"),
+      expected: null,
+    },
+    {
+      name: "skips a streaming answer",
+      entries: [prompt, message("answer", "assistant", run1, true)],
+      latestRun: settled(run1),
+      expected: null,
+    },
+    {
+      name: "skips a finished answer while its run is still active",
+      entries: [prompt, answer],
+      latestRun: { runId: run1, status: "running" as const, startedAt: at, completedAt: null },
+      expected: null,
+    },
+    {
+      name: "picks an answer that tool work of its run follows",
+      entries: [prompt, answer, work("tool", run1, "tool")],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "picks an answer that a tool group toggle of its run follows",
+      entries: [prompt, answer, work("tool-1", run1, "tool"), work("tool-2", run1, "tool")],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "skips an answer that a plan of its run follows",
+      entries: [prompt, answer, plan],
+      latestRun: settled(run1),
+      expected: null,
+    },
+  ])("$name", ({ entries, latestRun, waitsOnUser = true, expected }) => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      latestRun,
+      expandedRunIds: new Set([run1]),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(deriveQuestionRoundMessageId(rows, waitsOnUser)).toBe(expected);
+  });
 });

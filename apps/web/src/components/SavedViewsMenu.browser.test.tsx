@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { page } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../test/render";
 import type { PullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
@@ -37,9 +37,9 @@ function setup() {
 
 async function openMenu(screen: Screen) {
   await act(() =>
-    requirePresent(
-      screen.container.querySelector<HTMLButtonElement>('[aria-label="Saved pull request views"]'),
-    ).click(),
+    screen.container
+      .querySelector<HTMLButtonElement>('[aria-label="Saved pull request views"]')!
+      .click(),
   );
 }
 
@@ -48,24 +48,22 @@ async function choose(label: string) {
     (element) => element.textContent === label,
   );
   expect(item, label).toBeDefined();
-  await act(() => requirePresent(item).click());
+  await act(() => item!.click());
 }
 
 async function nameView(name: string) {
-  const input = requirePresent(document.querySelector<HTMLInputElement>("input"));
+  const input = document.querySelector<HTMLInputElement>("input")!;
   await act(() => {
-    requirePresent(
-      requirePresent(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")).set,
-    ).call(input, name);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
 async function submit() {
   await act(() =>
-    requirePresent(document.querySelector("form")).dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    ),
+    document
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
 }
 
@@ -121,5 +119,30 @@ describe("SavedViewsMenu", () => {
     await openMenu(screen);
     await choose("Delete view");
     expect(storedViews().map((view) => view.id)).toEqual(["authored"]);
+  });
+
+  it("lays a right-to-left view name out right to left in the trigger and item tooltips", async () => {
+    using fixture = setup();
+    const { menu } = fixture;
+    const name = "مراجعات الفريق المفتوحة (الأسبوع 2)";
+    localStorage.setItem(
+      PULL_REQUEST_SAVED_VIEWS_KEY,
+      JSON.stringify([{ id: "team", name, preferences: reviewing }]),
+    );
+    const tooltipDirection = () =>
+      vi.waitFor(() => {
+        const label = [...document.querySelectorAll<HTMLElement>("[data-slot='tooltip-popup'] *")]
+          .filter((element) => element.textContent === name)
+          .at(-1);
+        expect(label).toBeDefined();
+        return label!.closest("[dir]")?.getAttribute("dir");
+      });
+    await using screen = await render(menu());
+    await openMenu(screen);
+    await page.getByRole("menuitem", { name }).hover();
+    expect(await tooltipDirection()).toBe("rtl");
+    await choose(name);
+    await page.getByRole("button", { name: "Saved pull request views" }).hover();
+    expect(await tooltipDirection()).toBe("rtl");
   });
 });

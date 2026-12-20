@@ -15,6 +15,7 @@ interface AttachmentPreviewHandoffInput {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly serverVisibleTurnItems: ReturnType<typeof useQuietThreadVisibleTurnItems>;
+  /** Blob preview slots of acknowledged messages, by message id; they stand in for the server's copy. */
   readonly handoff: OptimisticUserMessages["handoff"];
   readonly blobPreviews: OptimisticBlobPreviews;
   readonly setOptimisticUserMessages: Dispatch<SetStateAction<OptimisticUserMessages>>;
@@ -57,6 +58,7 @@ export function useAttachmentPreviewHandoff(input: AttachmentPreviewHandoffInput
     }),
   );
 
+  // Each handoff whose paired server previews are all minted, as [messageId, serverUrls, blobUrls].
   const pendingPreloads: Array<readonly [MessageId, ReadonlyArray<string>, ReadonlyArray<string>]> =
     [];
   for (const row of serverVisibleTurnItems) {

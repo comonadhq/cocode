@@ -27,6 +27,8 @@ interface ChatTerminalDrawersProps {
   readonly activeTerminalOpen: boolean;
   readonly composerHeight: number;
   readonly launchContext: PersistentTerminalLaunchContext | null;
+  readonly onTerminalOpenChange: (open: boolean) => void;
+  readonly toggleShortcutLabel: string | undefined;
   readonly splitShortcutLabel: string | undefined;
   readonly splitVerticalShortcutLabel: string | undefined;
   readonly newShortcutLabel: string | undefined;
@@ -35,6 +37,11 @@ interface ChatTerminalDrawersProps {
   readonly onAddTerminalContext: (selection: TerminalContextSelection) => void;
 }
 
+/**
+ * Keeps terminal drawers mounted for recently open threads, so switching back to one finds its
+ * sessions as they were. A terminal has one view: a thread in its own window is mounted there
+ * only, so the main window drops its drawer and a pop-out keeps no drawer but its own.
+ */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const { activeThreadKey } = props;
   const openTerminalThreadKeys = useTerminalUiStateStore(
@@ -101,6 +108,8 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
       active={mountedThreadKey === activeThreadKey}
       composerHeight={mountedThreadKey === activeThreadKey ? props.composerHeight : 0}
       launchContext={mountedThreadKey === activeThreadKey ? props.launchContext : null}
+      onTerminalOpenChange={props.onTerminalOpenChange}
+      toggleShortcutLabel={props.toggleShortcutLabel}
       splitShortcutLabel={props.splitShortcutLabel}
       splitVerticalShortcutLabel={props.splitVerticalShortcutLabel}
       newShortcutLabel={props.newShortcutLabel}

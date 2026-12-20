@@ -21,6 +21,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { mSource, msg } from "gt-i18n";
 import { ManagedRelaySharedContextError } from "./managedRelay.ts";
 import { isBatchControlSupported } from "./sharedContextBatch.ts";
 
@@ -587,31 +588,31 @@ export function canSaveDrafts(state: IssueMemoryDraftSessionState): boolean {
 function describeControlRejection(reason: ControlRejection): string {
   switch (reason) {
     case "not-found":
-      return "Target shared project was not found.";
+      return msg("Target shared project was not found.");
     case "not-enabled":
-      return "Shared context is not turned on for this account.";
+      return msg("Shared context is not turned on for this account.");
     case "capacity":
-      return "Shared context archive is full. Free space or raise the limit before saving.";
+      return msg("Shared context archive is full. Free space or raise the limit before saving.");
     case "stale-preview":
-      return "Preview expired before confirmation. Retry saving.";
+      return msg("Preview expired before confirmation. Retry saving.");
     case "stale-revision":
-      return "Shared context changed. Retry saving this memory.";
+      return msg("Shared context changed. Retry saving this memory.");
     case "proposal-superseded":
-      return "This item was superseded.";
+      return msg("This item was superseded.");
     case "link-conflict":
-      return "Project link changed on another device. Confirm the target and retry.";
+      return msg("Project link changed on another device. Confirm the target and retry.");
     case "unknown-environment":
-      return "This environment is not linked to shared context.";
+      return msg("This environment is not linked to shared context.");
     case "unqualified-profile":
-      return "Shared context is not active for this account.";
+      return msg("Shared context is not active for this account.");
     case "invalid-schedule":
-      return "Invalid schedule parameter.";
+      return msg("Invalid schedule parameter.");
     case "root-not-granted":
-      return "Folder access was not granted.";
+      return msg("Folder access was not granted.");
     case "idempotency-conflict":
-      return "A conflicting control used the same request key. Retry saving.";
+      return msg("A conflicting control used the same request key. Retry saving.");
     case "requires-reviewed-digest":
-      return "This control requires an individual reviewed confirmation.";
+      return msg("This control requires an individual reviewed confirmation.");
     default: {
       const unhandled: never = reason;
       return unhandled;
@@ -644,7 +645,7 @@ function outcomeErrorMessage(outcome: SingleControlOutcome): string {
       return "";
     case "deletion-accepted":
     case "run-joined":
-      return "Unexpected shared-context response. Retry saving.";
+      return msg("Unexpected shared-context response. Retry saving.");
     default: {
       const unhandled: never = outcome;
       return unhandled;
@@ -795,15 +796,18 @@ function applyBatchSaveReceipt(
       return {
         ...state,
         saving: false,
-        errorMessage: "Shared context returned an unexpected batch receipt. Your edits were kept.",
+        errorMessage: msg(
+          "Shared context returned an unexpected batch receipt. Your edits were kept.",
+        ),
       };
     case "batch": {
       if (outcome.items.length !== sentIds.length) {
         return {
           ...state,
           saving: false,
-          errorMessage:
+          errorMessage: msg(
             "Shared context returned an unexpected batch receipt. Your edits were kept.",
+          ),
         };
       }
       const appliedIds = new Set<string>();
@@ -834,8 +838,12 @@ function applyBatchSaveReceipt(
         errorMessage:
           failedCount > 0
             ? appliedIds.size > 0
-              ? `Saved ${appliedIds.size} memories. ${failedCount} failed and kept your edits.`
-              : `Could not save ${failedCount} selected memories. Your edits were kept.`
+              ? mSource(
+                  msg`Saved ${{ saved: appliedIds.size }} memories. ${{ failed: failedCount }} failed and kept your edits.`,
+                )
+              : mSource(
+                  msg`Could not save ${{ failed: failedCount }} selected memories. Your edits were kept.`,
+                )
             : null,
       };
     }
@@ -1049,8 +1057,9 @@ export async function executeDraftSave(input: {
     return {
       ...current,
       saving: false,
-      errorMessage:
+      errorMessage: msg(
         "Project link changed while drafts were open. Confirm the target before saving.",
+      ),
     };
   }
   const selected = selectedValidDrafts(current);
@@ -1058,7 +1067,7 @@ export async function executeDraftSave(input: {
     return {
       ...current,
       saving: false,
-      errorMessage: "Select at least one non-empty memory to save.",
+      errorMessage: msg("Select at least one non-empty memory to save."),
     };
   }
 
@@ -1074,7 +1083,7 @@ export async function executeDraftSave(input: {
       return {
         ...current,
         saving: false,
-        errorMessage: `Could not link project: ${linkResult.message}`,
+        errorMessage: mSource(msg`Could not link project: ${{ message: linkResult.message }}`),
       };
     }
     const linkOutcome = linkResult.receipt.outcome;
@@ -1086,7 +1095,7 @@ export async function executeDraftSave(input: {
       return {
         ...current,
         saving: false,
-        errorMessage: `Could not link project: ${detail}`,
+        errorMessage: mSource(msg`Could not link project: ${{ detail }}`),
       };
     }
     current = {
@@ -1175,10 +1184,14 @@ export async function executeDraftSave(input: {
     errorMessage:
       transportError !== null
         ? appliedIds.size > 0
-          ? `Saved ${appliedIds.size} memories before an error: ${transportError}. Remaining edits were kept.`
+          ? mSource(
+              msg`Saved ${{ saved: appliedIds.size }} memories before an error: ${{ error: transportError }}. Remaining edits were kept.`,
+            )
           : transportError
         : failedCount > 0
-          ? `Saved ${appliedIds.size} memories. ${failedCount} failed and kept your edits.`
+          ? mSource(
+              msg`Saved ${{ saved: appliedIds.size }} memories. ${{ failed: failedCount }} failed and kept your edits.`,
+            )
           : null,
   };
 }
@@ -1214,7 +1227,7 @@ export function classifyControlError(
     message:
       error instanceof Error && error.message.trim().length > 0
         ? error.message
-        : "Could not save memories to shared context.",
+        : msg("Could not save memories to shared context."),
     batchUnsupported: false,
     batchUnresolved: false,
   };
@@ -1237,5 +1250,5 @@ export function formatCoverageSummary(coverage: IssueMemorySourceCoverage): stri
     const keptKiB = Math.max(1, Math.round(coverage.truncated.keptBytes / 1024));
     parts.push(`trimmed to ${keptKiB} KiB`);
   }
-  return `Read ${parts.join(" · ")}.`;
+  return mSource(msg`Read ${{ summary: parts.join(" · ") }}.`);
 }

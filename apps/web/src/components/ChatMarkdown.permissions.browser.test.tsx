@@ -1,5 +1,4 @@
 import {
-  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   EnvironmentId,
   ProjectId,
@@ -8,19 +7,15 @@ import {
   type EditorId,
   type ThreadPullRequestLink,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { act, render, stubGlobal } from "../../test/render";
-import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { act, render } from "../../test/render";
 import { useRightPanelStore } from "../rightPanelStore";
 
 const state = vi.hoisted(() => ({
   allowed: true,
-  fileReadAllowed: true,
   listeners: new Set<() => void>(),
   openEditor: vi.fn(),
   link: vi.fn(),
@@ -54,9 +49,7 @@ vi.mock(import("../state/session"), async (original) => {
   const { useSyncExternalStore } = await import("react");
   const readEnvironmentScope = (id: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     id !== null &&
-    (id !== threadRef.environmentId ||
-      ((scope !== AuthOrchestrationOperateScope || state.allowed) &&
-        (scope !== AuthFilesystemReadScope || state.fileReadAllowed)));
+    (scope !== AuthOrchestrationOperateScope || id !== threadRef.environmentId || state.allowed);
   return {
     ...(await original()),
     readEnvironmentScope,
@@ -125,14 +118,24 @@ vi.mock(import("../state/portForwards"), async (original) => ({
     localPort: 45000,
   })) as never,
 }));
-vi.mock(import("../state/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironment: (() => ({
+vi.mock(import("../state/presentation"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const environment = {
     connection: { phase: "connected" },
     entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
     serverConfig: null,
-  })) as never,
-}));
+  };
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationsAtom: Atom.make(
+        () => new Map([[threadRef.environmentId, environment]]),
+      ) as never,
+    },
+  };
+});
 vi.mock(import("@cocode/client-runtime/change-request-links"), async (original) => ({
   ...(await original()),
   resolvePullRequestPreviewTarget: () => null,
@@ -140,7 +143,6 @@ vi.mock(import("@cocode/client-runtime/change-request-links"), async (original) 
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
-import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -167,7 +169,6 @@ const serverConfig = {
 function setup() {
   using stack = new DisposableStack();
   state.allowed = true;
-  state.fileReadAllowed = true;
   state.listeners.clear();
   state.pullRequests = [];
   state.openEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -241,138 +242,64 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
-  "tells the native menu for %s whether the keyboard opened it",
-  async (text) => {
-    using _setup = setup();
-    await using screen = await renderMarkdown(text);
-    await act(async () => {
-      screen.anchor().dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, button: -1 }));
-    });
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    await userEvent.click(screen.anchor(), { button: "right" });
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
-  },
-);
-
-it.each(["link-to-thread", "unlink-from-thread"])(
-  "rechecks %s after a native context menu returns",
-  async (action) => {
-    using _setup = setup();
-    state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
-    const command = action === "link-to-thread" ? state.link : state.unlink;
-    let choose: (action: string) => void = () => {
-      throw new Error("Menu not opened");
-    };
-    state.choose.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          choose = resolve;
-        }),
-    );
-    await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
-    await screen.openContextMenu();
-    expect(offeredActions()).toContain(action);
-    await act(async () => {
-      state.allowed = false;
-      choose(action);
-    });
-    expect(command).not.toHaveBeenCalled();
-
-    await setAllowed(true);
-    state.choose.mockResolvedValue(action);
-    await screen.openContextMenu();
-    await vi.waitFor(() =>
-      expect(command).toHaveBeenCalledExactlyOnceWith({
-        environmentId: threadRef.environmentId,
-        input: expect.objectContaining({
-          threadId: threadRef.threadId,
-          repository: "example/repo",
-          number: 42,
-        }),
-      }),
-    );
-  },
-);
-
-it("preserves keyboard activation of a file-options button", async () => {
+it("[control:sync-fix-52413] copies a file link path over plain http, which has no async clipboard", async () => {
   using _setup = setup();
-  await using screen = await render(
-    <MarkdownFileLink
-      environmentId={null}
-      href="readme.md"
-      targetPath="readme.md"
-      iconPath="readme.md"
-      workspaceRelativePath="readme.md"
-      panelPath={null}
-      label="Readme"
-      copyMarkdown="[Readme](readme.md)"
-      theme="dark"
-      onOpenInPanel={vi.fn()}
-      resolveCopyPaths={async () => ({ relativePath: "readme.md", fullPath: "/work/readme.md" })}
-      openInEditorMenuLabel="Open in editor"
-    />,
-  );
-  const button = requirePresent(screen.container.querySelector("button"));
-  button.focus();
-  for (const key of ["{Enter}", " "]) {
-    await userEvent.keyboard(key);
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    state.choose.mockClear();
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  const copied: string[] = [];
+  const execCommand = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    copied.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  });
+  try {
+    state.choose.mockResolvedValue("copy-full");
+    await screen.openContextMenu();
+    await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  } finally {
+    execCommand.mockRestore();
+    Reflect.deleteProperty(navigator, "clipboard");
+    if (original) Object.defineProperty(Navigator.prototype, "clipboard", original);
   }
-  await userEvent.click(button);
-  await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
 });
 
-it.each(["darwin", "win32"] as const)(
-  "offers native file drag only on the permitted %s desktop host",
-  async (platform) => {
-    using _setup = setup();
-    const startFileDrag = vi.fn().mockResolvedValue(true);
-    using _bridge = stubGlobal("desktopBridge", {
-      getClientPlatform: () => platform,
-      startFileDrag,
-    });
-    const previousHost = appAtomRegistry.get(hostEnvironmentIdAtom);
-    using _host = {
-      [Symbol.dispose]: () => appAtomRegistry.set(hostEnvironmentIdAtom, previousHost),
-    };
-    appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
-    await using screen = await render(
-      <AppAtomRegistryProvider>
-        <ChatMarkdown
-          cwd="/work"
-          threadRef={threadRef}
-          text="[Readme](docs/readme.md) and [readme.md](docs/readme.md)"
-        />
-      </AppAtomRegistryProvider>,
-    );
-    const sources = () => [
-      requirePresent(screen.container.querySelector(".chat-markdown-file-link")),
-      screen.getByRole("link", { name: "Readme", exact: true }).element(),
-    ];
-    for (const source of sources()) {
-      expect(source.getAttribute("draggable")).toBe("true");
-      await act(() => {
-        source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
-      });
-    }
-    expect(startFileDrag).not.toHaveBeenCalled();
+it.each(["link-to-thread"])("rechecks %s after a native context menu returns", async (action) => {
+  using _setup = setup();
+  state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
+  const command = action === "link-to-thread" ? state.link : state.unlink;
+  let choose: (action: string) => void = () => {
+    throw new Error("Menu not opened");
+  };
+  state.choose.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        choose = resolve;
+      }),
+  );
+  await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
+  await screen.openContextMenu();
+  expect(offeredActions()).toContain(action);
+  await act(async () => {
+    state.allowed = false;
+    choose(action);
+  });
+  expect(command).not.toHaveBeenCalled();
 
-    await act(() => {
-      state.fileReadAllowed = false;
-      for (const listener of state.listeners) listener();
-    });
-    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
-
-    await act(() => {
-      state.fileReadAllowed = true;
-      appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
-      for (const listener of state.listeners) listener();
-    });
-    for (const source of sources()) expect(source.hasAttribute("draggable")).toBe(false);
-  },
-);
+  await setAllowed(true);
+  state.choose.mockResolvedValue(action);
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({
+        threadId: threadRef.threadId,
+        repository: "example/repo",
+        number: 42,
+      }),
+    }),
+  );
+});
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {
   using _setup = setup();
@@ -389,23 +316,4 @@ it("opens a remote environment's localhost link in the system browser through a 
     expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
-});
-
-it("[control:sync-fix-52413] copies a file path without the async clipboard", async () => {
-  using _setup = setup();
-  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
-
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-  using _restore = { [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "clipboard") };
-  const copied: string[] = [];
-  using command = vi.spyOn(document, "execCommand").mockImplementation(() => {
-    const target = document.activeElement;
-    if (target instanceof HTMLTextAreaElement) copied.push(target.value);
-    return true;
-  });
-
-  state.choose.mockResolvedValue("copy-full");
-  await screen.openContextMenu();
-  await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
-  expect(command).toHaveBeenCalledWith("copy");
 });

@@ -31,6 +31,8 @@ import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfig
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopClockFormat from "../../app/DesktopClockFormat.ts";
+import * as DesktopCustomFrontend from "../../app/DesktopCustomFrontend.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
@@ -49,6 +51,7 @@ import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import { m } from "../../i18n/messages.ts";
+import { pickCustomFrontend } from "../../window/DesktopFrontendPicker.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
@@ -84,6 +87,37 @@ export const getDatabaseMigrationProgress = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const isCustomFrontend = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.isCustomFrontend")(function* () {
+    return (yield* DesktopCustomFrontend.DesktopCustomFrontend).current() !== undefined;
+  }),
+});
+
+export const restoreBundledFrontend = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.restoreBundledFrontend")(function* () {
+    yield* (yield* DesktopCustomFrontend.DesktopCustomFrontend).restore;
+  }),
+});
+
+export const chooseCustomFrontend = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.chooseCustomFrontend")(function* () {
+    const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+    const settings = yield* DesktopAppSettings.DesktopAppSettings;
+    yield* pickCustomFrontend(
+      settings.get.pipe(Effect.map((current) => current.customFrontend)),
+      frontend.choose,
+    );
+  }),
+});
+
 export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_APP_BRANDING_CHANNEL,
   result: Schema.NullOr(DesktopAppBrandingSchema),
@@ -98,7 +132,11 @@ export const getSystemLocale = DesktopIpc.makeSyncIpcMethod({
   result: Schema.String,
   handler: Effect.fn("desktop.ipc.window.getSystemLocale")(function* () {
     const electronApp = yield* ElectronApp.ElectronApp;
-    return yield* electronApp.systemLocale;
+    const clockFormat = yield* DesktopClockFormat.DesktopClockFormat;
+    const locale = yield* electronApp.systemLocale;
+    return clockFormat.hourCycle
+      ? ElectronApp.toSystemLocaleTag(locale, clockFormat.hourCycle)
+      : locale;
   }),
 });
 
@@ -133,7 +171,9 @@ export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
 export const getLocalEnvironmentBootstraps = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL,
   result: Schema.Array(DesktopEnvironmentBootstrapSchema),
-  handler: Effect.fn("desktop.ipc.window.getLocalEnvironmentBootstraps")(function* () {
+  // The renderer polls this even while idle. Skip tracing the call and its backend reads.
+  trace: false,
+  handler: Effect.fnUntraced(function* () {
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
     const instances = yield* pool.list;
@@ -216,6 +256,24 @@ const windowsPathToWsl = Effect.fn("desktop.ipc.window.windowsPathToWsl")(functi
   );
 });
 
+// WSL-only mode runs the WSL backend as the primary instance, so a wsl:* target may not be pooled.
+const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(function* (
+  targetId: string,
+  settings: DesktopAppSettings.DesktopSettings,
+) {
+  const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const pooled = yield* pool.get(DesktopBackendManager.BackendInstanceId(targetId));
+  const instance = Option.isSome(pooled)
+    ? pooled
+    : settings.wslOnly && settings.wslBackendEnabled
+      ? Option.some(yield* pool.primary)
+      : Option.none();
+  if (Option.isNone(instance)) return undefined;
+  const config = yield* instance.value.currentConfig;
+  if (Option.isNone(config) || Option.isSome(config.value.preflightFailure)) return undefined;
+  return config.value.runningDistro;
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
@@ -242,6 +300,10 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
       targetId.startsWith(DesktopWslBackend.WSL_INSTANCE_ID_PREFIX);
     // Match the orchestrator's persisted distro fallback for wsl:default.
     const wslDistro = useWsl ? (wslDistroFromTarget ?? settings.wslDistro) : null;
+    // The target can outlive WSL itself; without WSL the lookups below run its install stub.
+    if (useWsl && !(yield* wslEnvironment.recheckAvailability)) {
+      return null;
+    }
     const defaultPath = useWsl
       ? Option.fromNullishOr(
           resolveWslPickFolderDefaultPath(
@@ -261,6 +323,13 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
     }
     if (!useWsl) {
       return selectedPath.value;
+    }
+    // Only the target backend's running distro can take a Linux path; any other UNC folder keeps its
+    // distro so the renderer routes it, or asks for that distro's backend.
+    const uncDistro = extractDistroFromUncPath(selectedPath.value);
+    if (uncDistro !== null) {
+      const runningDistro = yield* targetRunningDistro(targetId, settings);
+      if (runningDistro?.toLowerCase() !== uncDistro.toLowerCase()) return selectedPath.value;
     }
     const converted = yield* windowsPathToWsl(wslDistro, selectedPath.value);
     return Option.getOrElse(converted, () => selectedPath.value);
@@ -379,6 +448,7 @@ export const readMedia = DesktopIpc.makeIpcMethod({
     const session = window.value.webContents.session;
     return yield* Effect.tryPromise({
       try: async () => {
+        // Like an <img>, send the session's cookies.
         const abort = new AbortController();
         const response = await session.fetch(url, {
           credentials: "include",
@@ -389,6 +459,8 @@ export const readMedia = DesktopIpc.makeIpcMethod({
           await response.body?.cancel();
           return { status: response.status, mimeType, data: new Uint8Array() };
         }
+        // The whole body crosses IPC, so stop before a huge file can exhaust main-process memory.
+        // Aborting closes the connection; cancelling the body alone leaves it open in session.fetch.
         const tooLarge = async () => {
           abort.abort();
           await response.body?.cancel().catch(() => undefined);
@@ -396,6 +468,7 @@ export const readMedia = DesktopIpc.makeIpcMethod({
         };
         const declared = Number(response.headers.get("content-length") ?? "");
         if (declared > READ_MEDIA_MAX_BYTES) return await tooLarge();
+        // Fill one buffer of the declared size so the file is held once, not as chunks plus a copy.
         let buffer = Number.isSafeInteger(declared) && declared > 0 ? Buffer.alloc(declared) : null;
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -404,6 +477,7 @@ export const readMedia = DesktopIpc.makeIpcMethod({
           if (buffer && size + chunk.byteLength <= buffer.byteLength) {
             buffer.set(chunk, size);
           } else {
+            // A decoded body can outgrow its Content-Length (gzip); collect the rest as chunks.
             if (buffer) chunks.push(buffer.subarray(0, size));
             buffer = null;
             chunks.push(chunk);
@@ -456,7 +530,7 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
   }),
 });
 
-const WINDOWS_EDITOR_PROBE_CONCURRENCY = 8;
+const REMOTE_EDITOR_PROBE_CONCURRENCY = 8;
 
 export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL,
@@ -464,17 +538,17 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
   result: Schema.Array(EditorId),
   handler: Effect.fn("desktop.ipc.window.probeRemoteEditors")(function* () {
     const env = yield* HostProcess.Environment;
-    const windows = (yield* HostProcess.Platform) === "win32";
-    return yield* Effect.filter(
+    const resolved = yield* Effect.forEach(
       REMOTE_CAPABLE_EDITOR_IDS,
       (editorId) => {
-        const editor = EDITORS.find((candidate) => candidate.id === editorId);
-        return editor === undefined
-          ? Effect.succeed(false)
-          : resolveEditorCommand(editor, env).pipe(Effect.map(Option.isSome));
+        const editor = EDITORS.find((editor) => editor.id === editorId);
+        return editor
+          ? resolveEditorCommand(editor, env).pipe(Effect.map(Option.isSome))
+          : Effect.succeed(false);
       },
-      { concurrency: windows ? WINDOWS_EDITOR_PROBE_CONCURRENCY : 1 },
+      { concurrency: REMOTE_EDITOR_PROBE_CONCURRENCY },
     );
+    return REMOTE_CAPABLE_EDITOR_IDS.filter((_, index) => resolved[index]);
   }),
 });
 
@@ -493,6 +567,8 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
     ) {
       return;
     }
+    // The app prepared one window for this paste: the main window, or the pop-out it names. The
+    // keyboard can move while the request is on its way, and another window is not prepared.
     const target =
       threadPopoutName === undefined
         ? window
@@ -555,6 +631,7 @@ const htmlFullscreenState = (window: Electron.BrowserWindow) => {
   if (existing !== undefined) return existing;
   const state = { owned: false, leaving: false };
   window.on("leave-full-screen", () => {
+    // Leaving OS fullscreen any other way, such as F11, hands the window back to the user.
     if (!state.leaving) state.owned = false;
     state.leaving = false;
   });

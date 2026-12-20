@@ -64,6 +64,7 @@ export function installFileEditorDismissal({
     dismissFileEditorInteraction({ root, editor, onDismiss });
   };
 
+  // The editor's own document: a thread pop-out is another one.
   const doc = root.ownerDocument;
   doc.addEventListener("pointerdown", handlePointerDown, true);
   doc.addEventListener("keydown", handleKeyDown, true);

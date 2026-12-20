@@ -1,16 +1,17 @@
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
 import type { ClientSettings } from "@cocode/contracts/settings";
+import { msg, type Msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
-  off: "Off",
-  notifications: "Notifications only",
-  sound: "Sound only",
-  "notifications-and-sound": "Notifications with sound",
-} satisfies Record<NotificationMode, string>;
+  off: msg({ context: "notification setting, no notifications or sound" })`Off`,
+  notifications: msg("Notifications only"),
+  sound: msg("Sound only"),
+  "notifications-and-sound": msg("Notifications with sound"),
+} satisfies Record<NotificationMode, string | Msg>;
 
 export function hasNotificationSound(mode: NotificationMode) {
   return mode === "sound" || mode === "notifications-and-sound";
@@ -102,11 +103,13 @@ function loadNotificationBuffer(context: AudioContext, url: string): Promise<Aud
 
 /** Called from a gesture so browsers allow later background playback. */
 export function unlockNotificationAudio() {
+  // Firefox's dom.webaudio.enabled=false removes AudioContext.
   if (typeof AudioContext === "undefined") return;
   const firstUnlock = audioContext === undefined;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
   if (!firstUnlock) return;
+  // Fetch and decode during interaction so the first alert is ready when the thread finishes.
   for (const url of [completionUrl, inputUrl]) {
     void loadNotificationBuffer(audioContext, url).catch(() => undefined);
   }
@@ -129,5 +132,7 @@ export async function playNotificationSound(
     source.connect(context.destination);
     source.start();
     playingUntil.set(url, context.currentTime + decoded.duration);
-  } catch {}
+  } catch {
+    // A failed load is retried on the next alert.
+  }
 }

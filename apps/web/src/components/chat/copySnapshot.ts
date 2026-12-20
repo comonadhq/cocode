@@ -2,13 +2,16 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextClipboardHtml,
 } from "@cocode/shared/composerContextClipboard";
+import { getMessages, msg } from "gt-react";
 
 import { readMediaPng } from "../media/mediaContent";
 import { focusedClipboard } from "../../threadPopoutStore";
 
 export async function copySnapshot(src: string, text: string, fragment: string): Promise<void> {
   if (!focusedClipboard()?.write || typeof ClipboardItem === "undefined") {
-    throw new Error("Snapshot copying requires a secure browser connection.");
+    throw new Error(
+      (await getMessages())(msg("Snapshot copying requires a secure browser connection.")),
+    );
   }
   const formats = {
     "image/png": readMediaPng(src),

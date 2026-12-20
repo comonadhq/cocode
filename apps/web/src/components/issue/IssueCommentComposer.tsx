@@ -1,7 +1,16 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  beginIssueCommentPost,
+  editIssueCommentDraft,
+  finishIssueCommentPost,
+  issueCommentDraftAtom,
+} from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@cocode/contracts";
+import { useMessages, msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useContext, useRef } from "react";
+import { flushSync } from "react-dom";
 
 import {
   TextFieldDictationCover,
@@ -24,26 +33,24 @@ import { toastManager } from "../ui/toast";
 export function IssueCommentComposer({
   environmentId,
   reference,
+  issueUrl,
   blocked,
   audiences,
 }: {
   environmentId: EnvironmentId;
   reference: IssueRef;
+  issueUrl: string;
   /** Why the viewer cannot comment here; null when they can. */
   blocked: string | null;
   /** Each comment is an internal note unless the viewer picks a reply to the customer. */
   audiences: boolean;
 }) {
-  // Internal by default: a customer reply is always an explicit choice.
-  const [audience, setAudience] = useState<IssueCommentAudience>("internal");
-  // Read at send: a send queued behind dictation goes out with the audience shown then.
-  const latestAudience = useRef(audience);
-  const changeAudience = (value: IssueCommentAudience) => {
-    latestAudience.current = value;
-    setAudience(value);
-  };
-  const [body, setBody] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const m = useMessages();
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const draftAtom = issueCommentDraftAtom(environmentId, issueUrl);
+  const { audience, body, posting: submitting } = useAtomValue(draftAtom);
+  const setBody = (body: string) => editIssueCommentDraft(registry, draftAtom, { body });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const comment = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
   const locked = blocked !== null || submitting;
@@ -58,27 +65,34 @@ export function IssueCommentComposer({
   });
 
   const submit = async (text: string) => {
-    if (text.trim().length === 0 || locked) return;
-    setSubmitting(true);
+    if (blocked !== null) return;
+    const pending = beginIssueCommentPost(registry, draftAtom, text);
+    if (pending === null) return;
+    const form = textareaRef.current?.form;
+    if (form?.contains(document.activeElement)) form.focus({ preventScroll: true });
     const result = await comment({
       environmentId,
       input: {
         ...reference,
-        body: text,
-        ...(audiences ? { audience: latestAudience.current } : {}),
+        body: pending.body,
+        ...(audiences ? { audience: pending.audience } : {}),
       },
     });
-    setSubmitting(false);
+    flushSync(() =>
+      finishIssueCommentPost(registry, draftAtom, pending, result._tag === "Success"),
+    );
+    if (document.activeElement === form) textareaRef.current?.focus({ preventScroll: true });
+    if (result._tag === "Success") refreshIssueLists(environmentId);
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "The comment could not be posted",
-        description: readableFailure(squashAtomCommandFailure(result), "The tracker refused it."),
+        title: m(msg("The comment could not be posted")),
+        description: readableFailure(
+          squashAtomCommandFailure(result),
+          m(msg("The tracker refused it.")),
+        ),
       });
-      return;
     }
-    refreshIssueLists(environmentId);
-    setBody("");
   };
   const submitAfterDictation = () => speech.submitAfterDictation((text) => void submit(text));
   const submitDisabled =
@@ -91,7 +105,8 @@ export function IssueCommentComposer({
           className={audiences && audience === "internal" ? "bg-warning-surface" : undefined}
         >
           <form
-            className="relative z-10 flex flex-col"
+            tabIndex={-1}
+            className="relative z-10 flex flex-col outline-none"
             onSubmit={(event) => {
               event.preventDefault();
               submitAfterDictation();
@@ -99,16 +114,16 @@ export function IssueCommentComposer({
           >
             <TextFieldDictationCover speech={speech}>
               <textarea
-                dir={markdownProseDirection(body)}
                 ref={textareaRef}
+                dir={markdownProseDirection(body)}
                 rows={2}
                 className={cn(
                   "field-sizing-content max-h-64 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm",
                   // Two full lines above the audience row; the padding counts against min-height.
                   audiences ? "min-h-[calc(2lh+1rem)]" : "min-h-[2lh]",
                 )}
-                aria-label="Add a comment"
-                placeholder={blocked ?? "Leave a comment"}
+                aria-label={gt`Add a comment`}
+                placeholder={blocked ?? gt`Leave a comment`}
                 value={body}
                 // Lock while posting because success clears the draft.
                 disabled={locked}
@@ -142,19 +157,21 @@ export function IssueCommentComposer({
                       />
                     }
                   >
-                    {audience === "internal" ? "Internal note" : "Reply to customer"}
+                    {audience === "internal" ? gt`Internal note` : gt`Reply to customer`}
                     <ChevronDownIcon aria-hidden className="size-3" />
                   </MenuTrigger>
                   <MenuPopup align="start">
                     <MenuRadioGroup
                       value={audience}
-                      onValueChange={(value: IssueCommentAudience) => changeAudience(value)}
+                      onValueChange={(audience: IssueCommentAudience) =>
+                        editIssueCommentDraft(registry, draftAtom, { audience })
+                      }
                     >
                       <MenuRadioItem value="internal" closeOnClick>
-                        Internal note
+                        {gt`Internal note`}
                       </MenuRadioItem>
                       <MenuRadioItem value="public" closeOnClick>
-                        Reply to customer
+                        {gt`Reply to customer`}
                       </MenuRadioItem>
                     </MenuRadioGroup>
                   </MenuPopup>
@@ -165,7 +182,11 @@ export function IssueCommentComposer({
                 type="submit"
                 className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
                 disabled={submitDisabled}
-                aria-label={submitting ? "Posting comment" : "Comment"}
+                aria-label={
+                  submitting
+                    ? gt`Posting comment`
+                    : gt({ context: "verb, posts the comment" })`Comment`
+                }
               >
                 {submitting ? (
                   <Spinner size="sm" aria-hidden />

@@ -7,9 +7,9 @@ const percentUsed = (used: number, total: number) => (total > 0 ? percentOf(used
 const WINDOWS_DRIVE_ROOT = /^([A-Za-z]):\\?$/;
 
 function formatHostDiskName(disk: Pick<HostDiskSnapshot, "mount" | "label">): string {
-  const driveMatch = WINDOWS_DRIVE_ROOT.exec(disk.mount)?.[1];
+  const driveMatch = WINDOWS_DRIVE_ROOT.exec(disk.mount);
   if (driveMatch) {
-    const drive = `${driveMatch.toUpperCase()}:`;
+    const drive = `${driveMatch[1]!.toUpperCase()}:`;
     return disk.label ? `${disk.label} (${drive})` : drive;
   }
   return disk.label ?? disk.mount;
@@ -26,6 +26,7 @@ interface HostDiskEntry {
 }
 
 export interface HostStorageSummary {
+  /** Volume shown by the card's Disk gauge: CoCode's active volume, or local host totals if that path was unreadable. */
   readonly primary: {
     readonly freeBytes: number;
     readonly usedBytes: number;
@@ -33,6 +34,7 @@ export interface HostStorageSummary {
     readonly usedPercent: number;
   };
   readonly primarySource: "cocode" | "disks";
+  /** All mounted local disks reported by the server, sorted with CoCode storage first. */
   readonly disks: ReadonlyArray<HostDiskEntry>;
   readonly totalAllBytes: number;
   readonly freeAllBytes: number;

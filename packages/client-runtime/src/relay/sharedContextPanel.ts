@@ -31,6 +31,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { mSource, msg, part, plural as gtPlural } from "gt-i18n";
 import type { RowAction, Status } from "./sharedContextPage/model.ts";
 import { topicLabel } from "./sharedContextPage/vocabulary.ts";
 import {
@@ -185,10 +186,11 @@ export const capacityForm = (
   limitBytes = DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   enabled = false,
 ): PanelForm => ({
-  title: enabled ? "Archive limit" : "Turn on shared context",
-  description:
+  title: enabled ? msg("Archive limit") : msg("Turn on shared context"),
+  description: msg(
     "History stays until you delete it. Reaching the limit pauses uploads without removing existing history.",
-  submitLabel: enabled ? "Save limit" : "Turn on with this limit",
+  ),
+  submitLabel: enabled ? msg("Save limit") : msg("Turn on with this limit"),
   fields: [field("limit", "Archive limit in MB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
@@ -197,10 +199,11 @@ export const capacityForm = (
 });
 
 export const renameProjectForm = (project: SharedProject): PanelForm => ({
-  title: "Rename shared project",
-  description:
+  title: msg("Rename shared project"),
+  description: msg(
     "Renaming updates this shared project across your devices. Project links and saved history stay as they are.",
-  submitLabel: "Rename project",
+  ),
+  submitLabel: msg("Rename project"),
   fields: [field("name", "Name", project.name)],
   command: (values) => ({
     _tag: "rename-shared-project",
@@ -216,19 +219,23 @@ export function receiptMessage(
 ): string {
   switch (receipt.outcome._tag) {
     case "applied":
-      return "Saved.";
+      return msg("Saved.");
     case "replayed":
-      return "This change was already saved.";
+      return msg("This change was already saved.");
     case "deletion-accepted":
-      return "Deleted.";
+      return msg("Deleted.");
     case "run-joined":
-      return "Day dream run requested. Its state appears under Day dream.";
+      return msg("Day dream run requested. Its state appears under Day dream.");
     case "rejected": {
       if (command?._tag === "set-thread-capture" && receipt.outcome.reason === "capacity") {
-        return "You can exclude up to 500 threads from shared context. Re-enable another thread first.";
+        return msg(
+          "You can exclude up to 500 threads from shared context. Re-enable another thread first.",
+        );
       }
       if (command?._tag === "batch-control" && receipt.outcome.reason === "not-enabled") {
-        return "Batch actions are not available on this relay yet. Use single-item actions instead.";
+        return msg(
+          "Batch actions are not available on this relay yet. Use single-item actions instead.",
+        );
       }
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",
@@ -251,15 +258,26 @@ export function receiptMessage(
     case "batch": {
       const applied = receipt.outcome.items.filter((item) => item._tag !== "rejected").length;
       const failed = receipt.outcome.items.length - applied;
-      if (failed === 0) return `Saved ${applied} ${applied === 1 ? "item" : "items"}.`;
+      if (failed === 0)
+        return mSource(
+          msg`Saved ${gtPlural(
+            { count: applied },
+            {
+              one: part`${{ count: applied }} item`,
+              other: part`${{ count: applied }} items`,
+            },
+          )}.`,
+        );
       if (applied === 0) {
         const first = receipt.outcome.items.find((item) => item._tag === "rejected");
         if (first?._tag === "rejected") {
           return receiptMessage({ ...receipt, outcome: first }, command);
         }
-        return "No items were saved. Refresh and try again.";
+        return msg("No items were saved. Refresh and try again.");
       }
-      return `Saved ${applied} of ${receipt.outcome.items.length} items. ${failed} needed attention.`;
+      return mSource(
+        msg`Saved ${{ applied }} of ${{ total: receipt.outcome.items.length }} items. ${{ failed }} needed attention.`,
+      );
     }
     default: {
       const unhandled: never = receipt.outcome;
@@ -321,10 +339,17 @@ export function workScopePage(
       : selected;
   const ids = [...(kept === null ? [] : [kept]), ...response.scopes.map((s) => s.workScopeId)];
   const choices = [
-    { value: "null", label: "Automatic (matches branch)" },
+    { value: "null", label: msg("Automatic (matches branch)") },
     ...(kept === null
       ? []
-      : [{ value: json(kept), label: `Current: ${topicLabel(data, kept) ?? "a chosen topic"}` }]),
+      : [
+          {
+            value: json(kept),
+            label: mSource(
+              msg`Current: ${{ topic: topicLabel(data, kept) ?? msg("a chosen topic") }}`,
+            ),
+          },
+        ]),
     ...response.scopes.map((scope) => ({
       value: json(scope.workScopeId),
       label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
@@ -338,10 +363,11 @@ export function workScopePage(
       action.after,
       response.scopes,
     ]),
-    title: "Choose topic",
-    description:
+    title: msg("Choose topic"),
+    description: msg(
       "This topic applies only to this checkout. Automatic uses a topic only when exactly one topic matches the branch. Otherwise agents get project context.",
-    submitLabel: "Save topic",
+    ),
+    submitLabel: msg("Save topic"),
     fields: [choice("workScope", "Topic", choices, json(selected))],
     command: (values) => ({
       _tag: "set-work-scope",
@@ -353,10 +379,12 @@ export function workScopePage(
     }),
   } satisfies PanelForm;
   const pages: ReadonlyArray<PanelAction> = [
-    ...(action.after === null ? [] : [{ ...action, label: "First page of topics", after: null }]),
+    ...(action.after === null
+      ? []
+      : [{ ...action, label: msg("First page of topics"), after: null }]),
     ...(response.next === null
       ? []
-      : [{ ...action, label: "Next page of topics", after: response.next }]),
+      : [{ ...action, label: msg("Next page of topics"), after: response.next }]),
   ];
   return Result.succeed({ form, pages });
 }
@@ -439,7 +467,10 @@ const leaseLive = (state: ClaimedState, readAt: string | undefined) =>
   readAt === undefined || Date.parse(state.leaseExpiresAt) > Date.parse(readAt);
 
 const runningOn = (state: ClaimedState, environment?: (id: EnvironmentId) => string): Status => ({
-  label: environment === undefined ? "Running" : `Running on ${environment(state.environmentId)}`,
+  label:
+    environment === undefined
+      ? msg("Running")
+      : mSource(msg`Running on ${{ environment: environment(state.environmentId) }}`),
   tone: "info",
 });
 
@@ -462,15 +493,15 @@ function stateStatus(
     case "claimed":
       return leaseLive(state, overview.readAt)
         ? runningOn(state, environment)
-        : { label: "Waiting to be picked up again", tone: "warning" };
+        : { label: msg("Waiting to be picked up again"), tone: "warning" };
     case "published":
       return counts.failed === 0
-        ? { label: "Completed", tone: "success" }
+        ? { label: msg("Completed"), tone: "success" }
         : counts.processed === 0
-          ? { label: "Failed", tone: "error" }
-          : { label: "Completed with failures", tone: "warning" };
+          ? { label: msg("Failed"), tone: "error" }
+          : { label: msg("Completed with failures"), tone: "warning" };
     case "cancelled":
-      return { label: "Cancelled", tone: "neutral" };
+      return { label: msg("Cancelled"), tone: "neutral" };
     default: {
       const unhandled: never = state;
       return unhandled;
@@ -484,7 +515,7 @@ export const runStatus = (
   environment?: (id: EnvironmentId) => string,
 ): Status => stateStatus(run.state, runCounts(run), overview, environment);
 
-const QUEUED: Status = { label: "Queued", tone: "info" };
+const QUEUED: Status = { label: msg("Queued"), tone: "info" };
 
 export const liveBatch = (pass: DayDreamPass, readAt: string | undefined) => {
   const state = pass.openBatch?.state;
@@ -509,12 +540,15 @@ export function passStatus(
     }
     case "done":
       return pass.outcomes.failed === 0
-        ? { label: "Completed", tone: "success" }
-        : { label: "Completed with failures", tone: "warning" };
+        ? { label: msg("Completed"), tone: "success" }
+        : { label: msg("Completed with failures"), tone: "warning" };
     case "stopped":
-      return { label: "Stopped", tone: state.reason === "no-progress" ? "warning" : "neutral" };
+      return {
+        label: msg("Stopped"),
+        tone: state.reason === "no-progress" ? "warning" : "neutral",
+      };
     case "cancelled":
-      return { label: "Cancelled", tone: "neutral" };
+      return { label: msg("Cancelled"), tone: "neutral" };
     default: {
       const unhandled: never = state;
       return unhandled;
@@ -556,7 +590,7 @@ export function recordScopeName(
 ): string {
   switch (scope._tag) {
     case "personal":
-      return "Personal";
+      return msg("Personal");
     case "project":
       return project(scope.sharedProjectId);
     case "work":
@@ -649,8 +683,10 @@ export function previewResult(
     return {
       ...preview,
       text: staleOnLegacyRelay
-        ? `${text}\n\nThis preview changed since the request was created, and this relay cannot approve it against the new preview. Reject this request or update CoCode Connect, then review a new request.`
-        : `${text}\n\nThis request changed. Reject it or review a new request.`,
+        ? mSource(
+            msg`${{ text }}\n\nThis preview changed since the request was created, and this relay cannot approve it against the new preview. Reject this request or update CoCode Connect, then review a new request.`,
+          )
+        : mSource(msg`${{ text }}\n\nThis request changed. Reject it or review a new request.`),
       confirm: null,
     };
   return {
@@ -703,7 +739,7 @@ function batchLines(
         name: `Input outcomes: ${title}`,
         intent: {
           kind: "query",
-          label: "Input outcomes",
+          label: msg("Input outcomes"),
           query: { _tag: "run", runId: batch.runId },
         },
       },
@@ -739,12 +775,14 @@ function accountPreview(
         : item?.body._tag === "plan-proposal" || item?.body._tag === "accepted-plan"
           ? item.body.items.map((row) => row.text).join("\n")
           : item?.body._tag === "working-snapshot"
-            ? `Work snapshot · ${project(item.body.workScope.sharedProjectId)}`
+            ? mSource(
+                msg`Work snapshot · ${{ project: project(item.body.workScope.sharedProjectId) }}`,
+              )
             : item?.body._tag === "progress"
-              ? `Progress · ${project(item.body.sharedProjectId)}`
+              ? mSource(msg`Progress · ${{ project: project(item.body.sharedProjectId) }}`)
               : item?.body._tag === "review-item"
-                ? `Suggestion: ${item.body.candidate}`
-                : "Related shared record";
+                ? mSource(msg`Suggestion: ${{ candidate: item.body.candidate }}`)
+                : msg("Related shared record");
   };
   const count = (value: number, one: string, many: string) =>
     `${value} ${value === 1 ? one : many}`;
@@ -752,7 +790,7 @@ function accountPreview(
     case "forget-batch-preview": {
       const selectedCount = result.preview.records.length;
       return {
-        title: `Forget ${count(selectedCount, "memory", "memories")}?`,
+        title: mSource(msg`Forget ${{ count: count(selectedCount, "memory", "memories") }}?`),
         text: [
           ...result.preview.records.slice(0, 5).map((record) => recordName(record)),
           ...(selectedCount > 5 ? [`+${selectedCount - 5} more`] : []),
@@ -786,7 +824,7 @@ function accountPreview(
     case "forget-preview": {
       const memory = find(result.preview.record)?.body;
       return {
-        title: "Forget this memory?",
+        title: msg("Forget this memory?"),
         text: [
           recordName(result.preview.record),
           ...(memory?._tag === "memory"
@@ -821,7 +859,7 @@ function accountPreview(
       const units = result.preview.unitCount;
       const target = scope._tag === "record" ? scope.recordId : null;
       return {
-        title: target === null ? "Delete this shared history?" : "Delete this record?",
+        title: target === null ? msg("Delete this shared history?") : msg("Delete this record?"),
         text: [
           target === null
             ? `${count(units, "captured item", "captured items")} will be removed.`
@@ -857,7 +895,7 @@ function accountPreview(
     }
     case "source":
       return {
-        title: "Source evidence",
+        title: msg("Source evidence"),
         text: `${SOURCE_CLASSES[result.source.manifest.sourceClass]}\n${result.source.maskedText}`,
         confirm: null,
         lines: NO_LINES,
@@ -876,11 +914,11 @@ function accountPreview(
                 : body._tag === "review-item"
                   ? body.candidate
                   : progressText(body, data.records);
-      return { title: "Shared record", text, confirm: null, lines: NO_LINES };
+      return { title: msg("Shared record"), text, confirm: null, lines: NO_LINES };
     }
     case "run":
       return {
-        title: "Day dream input outcomes",
+        title: msg("Day dream input outcomes"),
         text: `${runStatus(result.run, data.overview).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcomeReason(outcome)}.`).join("\n")}`,
         confirm: null,
         lines: NO_LINES,
@@ -888,7 +926,7 @@ function accountPreview(
     case "pass": {
       const pass = result.pass;
       return {
-        title: "Day dream batches",
+        title: msg("Day dream batches"),
         text: [
           passStatus(pass, data.overview.readAt).label,
           ...(pass.state._tag === "stopped" ? [PASS_STOPPED[pass.state.reason]] : []),
@@ -900,15 +938,15 @@ function accountPreview(
     }
     case "not-found":
       return {
-        title: "Item unavailable",
-        text: "This item is no longer available. Refresh and try again.",
+        title: msg("Item unavailable"),
+        text: msg("This item is no longer available. Refresh and try again."),
         confirm: null,
         lines: NO_LINES,
       };
     case "not-enabled":
       return {
-        title: "Shared context is off",
-        text: "Turn on shared context before you continue.",
+        title: msg("Shared context is off"),
+        text: msg("Turn on shared context before you continue."),
         confirm: null,
         lines: NO_LINES,
       };
@@ -918,8 +956,8 @@ function accountPreview(
     case "import-grants":
     case "suppressions":
       return {
-        title: "Shared context",
-        text: "Refresh the account view to see these changes.",
+        title: msg("Shared context"),
+        text: msg("Refresh the account view to see these changes."),
         confirm: null,
         lines: NO_LINES,
       };

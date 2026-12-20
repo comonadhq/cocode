@@ -1,3 +1,4 @@
+import { pastedSecretReferenceFiles } from "@cocode/client-runtime/secret-request";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -5,29 +6,37 @@ import {
 } from "@cocode/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 
+import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   type DraftId,
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
+import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
 
 /**
- * Moves an unsent draft the user wrote in to `project`, keeping its content. Returns false for an
- * empty draft, which the caller should leave alone and open the project's own draft instead:
- * moving it would replace that draft and strand browser tabs on it.
+ * Moves an unsent draft with content, pending keys or active dictation to `project`. For an empty draft with
+ * no active dictation, the caller should open the project's own draft to avoid replacing it
+ * and stranding browser tabs on it.
  */
 export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject): boolean {
   const store = useComposerDraftStore.getState();
   const session = store.getDraftSession(draftId);
+  const draft = store.getComposerDraft(draftId);
   if (
     session === null ||
     session.promotedTo != null ||
-    !composerDraftHasUserContent(store.getComposerDraft(draftId))
+    (session.environmentId !== project.environmentId &&
+      pastedSecretReferenceFiles(draft?.prompt ?? "").length > 0) ||
+    (!composerDraftHasUserContent(draft) &&
+      !hasPendingKeys(composerTargetKey(draftId)) &&
+      !hasActiveVoiceInput(composerTargetKey(draftId)))
   ) {
     return false;
   }

@@ -9,14 +9,17 @@ const DATABASE_NAME = "cocode:project-favicons";
 const DATABASE_VERSION = 2;
 const STORE_NAME = "images";
 let database: Promise<IDBDatabase> | undefined;
+let connection: IDBDatabase | undefined;
+
+function forget(db: IDBDatabase) {
+  if (connection !== db) return;
+  connection = undefined;
+  database = undefined;
+}
 
 function openDatabase() {
-  if (database) return database;
-  const opening = new Promise<IDBDatabase>((resolve, reject) => {
+  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-    const forget = () => {
-      if (database === opening) database = undefined;
-    };
     request.addEventListener("upgradeneeded", () => {
       for (const name of request.result.objectStoreNames) {
         if (name !== STORE_NAME) request.result.deleteObjectStore(name);
@@ -27,28 +30,24 @@ function openDatabase() {
     });
     request.addEventListener("success", () => {
       const db = request.result;
-      if (database !== opening) {
-        db.close();
-        return;
-      }
-      db.addEventListener("close", forget);
+      db.addEventListener("close", () => forget(db));
+      // Another tab upgrading or deleting the cache waits on this connection.
       db.addEventListener("versionchange", () => {
-        forget();
+        forget(db);
         db.close();
       });
+      connection = db;
+      database = Promise.resolve(db);
       resolve(db);
     });
     request.addEventListener("error", () => {
-      forget();
+      database = undefined;
       reject(request.error);
     });
-    request.addEventListener("blocked", () => {
-      forget();
-      reject(new Error("Project icon cache is blocked."));
-    });
-  });
-  database = opening;
-  return opening;
+    // A blocked open stays pending until other tabs close their connections, and a new open
+    // would queue behind it. Fail fast meanwhile; its eventual success replaces the rejection.
+    request.addEventListener("blocked", () => reject(new Error("Project icon cache is blocked.")));
+  }));
 }
 
 function completed(transaction: IDBTransaction) {
@@ -64,14 +63,14 @@ async function withStore<A>(
   use: (store: IDBObjectStore) => IDBRequest<A> | void,
   retry = true,
 ): Promise<A | undefined> {
-  const opening = openDatabase();
-  const db = await opening;
+  const db = await openDatabase();
   let transaction: IDBTransaction;
   try {
     transaction = db.transaction(STORE_NAME, mode);
   } catch (error) {
+    // Browsers can close a connection without a close event.
     if (error instanceof DOMException && error.name === "InvalidStateError") {
-      if (database === opening) database = undefined;
+      forget(db);
       if (retry) return withStore(mode, use, false);
     }
     throw error;

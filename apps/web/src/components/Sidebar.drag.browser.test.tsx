@@ -1,46 +1,198 @@
-import { isolatedComposerDrafts } from "../../test/isolatedComposerDrafts";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { canMoveThreadWorkspaceAtom } from "~/state/threadWorkspace";
-import { createMemoryHistory } from "@tanstack/react-router";
-import { ProjectId, WS_METHODS } from "@cocode/contracts";
+import {
+  ConnectionOnboarding,
+  EnvironmentRegistry,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import { ClientCapabilities, PlatformConnectionSource } from "@cocode/client-runtime/platform";
+import { Discovery as RelayEnvironmentDiscovery } from "@cocode/client-runtime/relay";
+import * as ClientState from "@cocode/client-runtime/state/client-state";
+import { PullRequestDiffLoader } from "@cocode/client-runtime/state/pull-requests";
+import { ShellSnapshotLoader } from "@cocode/client-runtime/state/shell";
+import {
+  BoundedThreadSnapshotLoader,
+  ThreadHistoryController,
+} from "@cocode/client-runtime/state/threads";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
+  WS_METHODS,
+  type OrchestrationV2ShellStreamItem,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+  type ThreadId,
+} from "@cocode/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
-import type * as Context from "effect/Context";
+import { createMemoryHistory } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { flushSync } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import * as RemoteEnvironmentAuthorization from "../../../../packages/client-runtime/src/authorization/service.ts";
+import * as ConnectionDriver from "../../../../packages/client-runtime/src/connection/driver.ts";
+import * as ConnectionResolver from "../../../../packages/client-runtime/src/connection/resolver.ts";
+import * as RpcSession from "../../../../packages/client-runtime/src/rpc/session.ts";
+
 import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
+import * as ConnectionPlatform from "~/connection/platform";
+import {
+  WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
+  connectionAtomRuntime,
+} from "~/connection/runtime";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import * as BackgroundActivityReporter from "~/lib/backgroundActivityReporter";
+import * as Runtime from "~/lib/runtime";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { canMoveThreadWorkspaceAtom } from "~/state/threadWorkspace";
 import {
   ENVIRONMENT_ID,
   answerRpc,
+  fakeDriver,
   installFakeEnvironment,
   threadWithHistory,
-  type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { FIRST_MOVED_ROW_PRESS_MS, sidebarClock } from "../../test/sidebarClock";
 import { makeThreadFixture } from "../test-fixtures";
 import { SidebarSearchResultRow } from "./sidebar/SidebarThreadRow";
 
-vi.mock(import("~/lib/storage"), (original) => isolatedComposerDrafts(original));
-vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
-  const [actual, { fakeDriver }, Layer] = await Promise.all([
-    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
-    import("../../test/fakeEnvironment"),
-    import("effect/Layer"),
-  ]);
-  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+const withThreadWorkspaceMoves = (config: ServerConfig): ServerConfig => ({
+  ...config,
+  environment: {
+    ...config.environment,
+    capabilities: {
+      ...config.environment.capabilities,
+      threadWorkspaceMoves: true,
+    },
+  },
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
+const patchConfigEvent = (event: ServerConfigStreamEvent): ServerConfigStreamEvent =>
+  event.type === "snapshot" ? { ...event, config: withThreadWorkspaceMoves(event.config) } : event;
+
+const markSettledThread = (
+  settledId: ThreadId,
+  item: OrchestrationV2ShellStreamItem,
+): OrchestrationV2ShellStreamItem =>
+  item.kind === "snapshot"
+    ? {
+        ...item,
+        snapshot: {
+          ...item.snapshot,
+          threads: item.snapshot.threads.map((thread) =>
+            thread.id === settledId
+              ? { ...thread, settledOverride: "settled", settledAt: thread.createdAt }
+              : thread,
+          ),
+        },
+      }
+    : item;
+
+function buildFakeConnectionLayer(settledId: ThreadId) {
+  let installedShellOverride: Disposable | null = null;
+  const driver: ConnectionDriver.ConnectionDriver["Service"] = {
+    ...fakeDriver,
+    preflight: () => Effect.succeed<ConnectionDriver.RoutePreflight>("ready"),
+    connect: (entry: ConnectionCatalogEntry) =>
+      fakeDriver.connect(entry).pipe(
+        Effect.map((lease) => {
+          if (installedShellOverride === null) {
+            const rawSubscribeShell =
+              lease.session.client[ORCHESTRATION_V2_WS_METHODS.subscribeShell];
+            installedShellOverride = answerRpc(
+              ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+              (input: never) =>
+                rawSubscribeShell(input).pipe(
+                  Stream.map((item) => markSettledThread(settledId, item)),
+                ),
+            );
+          }
+          return {
+            ...lease,
+            session: {
+              ...lease.session,
+              initialConfig: lease.session.initialConfig.pipe(Effect.map(withThreadWorkspaceMoves)),
+              subscribeServerConfig: () =>
+                lease.session.subscribeServerConfig().pipe(Stream.map(patchConfigEvent)),
+            },
+          };
+        }),
+      ),
+  };
+
+  const layerDriver = Layer.succeed(ConnectionDriver.ConnectionDriver, driver);
+  const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
+  const layerOnboarding = ConnectionOnboarding.layer.pipe(Layer.provide(layerRegistry));
+  const layerDiscovery = Layer.effect(
+    RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+    Effect.gen(function* () {
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      return yield* RelayEnvironmentDiscovery.make({
+        readRelayGeneration: registry.relayGeneration,
+      });
+    }),
+  ).pipe(Layer.provide(layerRegistry));
+  const layerConnectionServices = Layer.mergeAll(
+    layerRegistry,
+    layerDiscovery,
+    layerOnboarding,
+    ConnectionResolver.layer,
+  );
+  const layerStartup = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const platformSource = yield* PlatformConnectionSource.PlatformConnectionSource;
+      yield* registry.start;
+      yield* platformSource.registrations.pipe(
+        Stream.runForEach((registrations) => registry.reconcilePlatform(registrations)),
+        Effect.forkScoped,
+      );
+    }),
+  ).pipe(
+    Layer.provideMerge(layerConnectionServices),
+    Layer.provideMerge(
+      Layer.succeed(RpcSession.ServerConfigSubscription, WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS),
+    ),
+    Layer.provideMerge(RemoteEnvironmentAuthorization.layerWithOptions({})),
+  );
+  const layerSnapshotLoader = Layer.mergeAll(
+    BoundedThreadSnapshotLoader.layer,
+    ShellSnapshotLoader.layer,
+    ThreadHistoryController.layer,
+    PullRequestDiffLoader.layer,
+    Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
+  );
+  const layerProvidedConnectionPlatform = ConnectionPlatform.layer.pipe(
+    Layer.provide(Runtime.layer),
+  );
+  const layerProvidedClientConnection = ClientState.layer().pipe(
+    Layer.provideMerge(layerSnapshotLoader),
+    Layer.provideMerge(layerStartup),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Runtime.layer,
+        layerProvidedConnectionPlatform,
+        BackgroundActivityReporter.layerObserver,
+      ),
+    ),
+  );
+  const layer = BackgroundActivityReporter.layer.pipe(
+    Layer.provideMerge(layerProvidedClientConnection),
+  );
+
+  return {
+    layer,
+    [Symbol.dispose]: () => {
+      installedShellOverride?.[Symbol.dispose]();
+      installedShellOverride = null;
+    },
+  };
+}
 
 const pointer = (type: string, x: number, y: number) =>
   new PointerEvent(type, {
@@ -56,12 +208,24 @@ const pointer = (type: string, x: number, y: number) =>
   });
 
 it("[control:sync-drop-53170] confirms project drops and keeps the title when dragging a collapsed Settled search result", async () => {
+  window.localStorage.clear();
+  using _clearStorage = { [Symbol.dispose]: () => window.localStorage.clear() };
   await page.viewport(1400, 900);
   const thread = threadWithHistory("folder-move", 1);
-  const settled = { ...threadWithHistory("search-target", 1), settled: true } as const;
+  const settled = threadWithHistory("search-target", 1);
   const projectId = ProjectId.make("other");
+  using fakeLayer = buildFakeConnectionLayer(settled.id);
+  using _layerSpy = vi
+    .spyOn(connectionAtomRuntime.layer, "read")
+    .mockReturnValue(fakeLayer.layer as never);
+  appAtomRegistry.refresh(connectionAtomRuntime.layer);
+  using _restoreLayer = {
+    [Symbol.dispose]: () => {
+      _layerSpy[Symbol.dispose]();
+      appAtomRegistry.refresh(connectionAtomRuntime.layer);
+    },
+  };
   using _environment = installFakeEnvironment([thread, settled], {
-    threadWorkspaceMoves: true,
     extraProjects: [{ id: projectId, title: "Destination" }],
   });
   const move = vi.fn(() => Effect.succeed({ projectId, cwd: "/workspace/Destination" }));
@@ -87,7 +251,7 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
   };
   const drop = async () => {
     await expect
-      .element(row.getByRole("button", { name: "Pin thread", exact: true }))
+      .element(row.getByRole("button", { name: "Settle thread", exact: true }))
       .toBeInTheDocument();
     await vi.waitFor(() => {
       expect(appAtomRegistry.get(canMoveThreadWorkspaceAtom(ENVIRONMENT_ID))).toBe(true);
@@ -180,6 +344,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           providerEntryByInstanceId={new Map()}
           isHighlighted={false}
           isRouteActive={false}
+          scrollIntoView={false}
           resultId="result-0"
           searchMatch={null}
           searchQuery="invoice"

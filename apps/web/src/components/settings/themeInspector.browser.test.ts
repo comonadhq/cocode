@@ -1,28 +1,32 @@
-import { expect, it } from "vite-plus/test";
-import { inspectThemeRoleFromUtilitiesAtElement as inspect } from "./themeInspector";
-it("[control:sync-fix-52542] inspects the active paint and ignores a ring without a width", () => {
-  const button = document.createElement("button");
-  button.className = "bg-muted dark:bg-primary/80 light:bg-accent";
-  expect(inspect(button)?.role).toBe("accentSurface");
-  button.classList.add("dark");
-  expect(inspect(button)?.role).toBe("messageAction");
-  button.className = "bg-muted data-[state=on]:bg-primary";
-  expect(inspect(button)?.role).toBe("muted");
-  button.dataset.state = "on";
-  expect(inspect(button)?.role).toBe("messageAction");
-  button.className = "ring-ring";
-  expect(inspect(button)).toBeNull();
-  button.classList.add("ring-2");
-  expect(inspect(button)?.role).toBe("focus");
-});
-it("[control:sync-fix-53375] inspects nested and negated switch states and defers conflicting paints", () => {
-  const button = document.createElement("button");
-  button.className = "dark bg-muted dark:data-checked:not-data-disabled:bg-primary";
-  expect(inspect(button)?.role).toBe("muted");
-  button.dataset.checked = "";
-  expect(inspect(button)?.role).toBe("messageAction");
-  button.dataset.disabled = "";
-  expect(inspect(button)?.role).toBe("muted");
-  button.className = "bg-muted data-checked:bg-primary data-disabled:bg-accent";
-  expect(inspect(button)).toBeNull();
+import { describe, expect, it } from "vite-plus/test";
+
+import { inspectThemeRoleFromUtilitiesAtElement } from "./themeInspector";
+
+function mount(html: string) {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  document.body.append(host);
+  const target = host.querySelector("[data-target]");
+  if (!target) throw new Error("No target element");
+  return { target, [Symbol.dispose]: () => host.remove() };
+}
+
+describe("inspectThemeRoleFromUtilitiesAtElement", () => {
+  it.each([
+    "bg-(--terminal-background)",
+    "bg-(--chat-composer-glass-surface,var(--background))",
+    "text-[var(--app-theme-accent,var(--color-blue-600))]",
+  ])("leaves %s to computed-style probing instead of an ancestor's role", (utility) => {
+    using dom = mount(
+      `<div class="border border-border"><div data-target class="${utility}"></div></div>`,
+    );
+    expect(inspectThemeRoleFromUtilitiesAtElement(dom.target)).toBeNull();
+  });
+
+  it("still reads theme roles and skips fixed colors", () => {
+    using dom = mount(
+      `<div class="bg-sidebar"><div data-target class="bg-transparent text-white"></div></div>`,
+    );
+    expect(inspectThemeRoleFromUtilitiesAtElement(dom.target)?.role).toBe("sidebar");
+  });
 });

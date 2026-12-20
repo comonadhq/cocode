@@ -1,4 +1,5 @@
 import type { PullRequestStack } from "@cocode/contracts";
+import { useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { resolvePullRequestState } from "./pullRequestPresentation";
@@ -10,10 +11,14 @@ export function PullRequestStackLayerContent({
   layer: PullRequestStack["layers"][number];
   compact?: boolean;
 }) {
-  const state = resolvePullRequestState({
-    state: layer.state,
-    isDraft: layer.isDraft ?? false,
-  });
+  const messages = useMessages();
+  const state = resolvePullRequestState(
+    {
+      state: layer.state,
+      isDraft: layer.isDraft ?? false,
+    },
+    messages,
+  );
   return (
     <>
       <state.Icon aria-hidden className={cn("size-4 shrink-0", state.toneClassName)} />

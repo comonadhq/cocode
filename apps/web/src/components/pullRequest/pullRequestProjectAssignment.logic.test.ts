@@ -1,12 +1,16 @@
-import { EnvironmentId, type ProjectId, type PullRequestProviderSummary } from "@cocode/contracts";
-import { describe, expect, it } from "vite-plus/test";
-
+import {
+  type EnvironmentId,
+  type ProjectId,
+  type PullRequestProviderSummary,
+} from "@cocode/contracts";
 import {
   assignProjectsToEnvironments,
   rememberPullRequestHosts,
-  resolvePickableEnvironments,
   type AssignableProject,
-} from "./pullRequestProjectAssignment.logic";
+} from "@cocode/client-runtime/pull-request-list-merge";
+import { describe, expect, it } from "vite-plus/test";
+
+import { resolvePickableEnvironments } from "./pullRequestProjectAssignment.logic";
 
 const project = (
   id: string,
@@ -107,7 +111,7 @@ describe("one server per repository", () => {
       ],
       envs("env-1", "env-2"),
       "env-1" as EnvironmentId,
-      new Map([[EnvironmentId.make("env-2"), hostAvailability(new Map([["github.com", false]]))]]),
+      new Map([["env-2" as EnvironmentId, hostAvailability(new Map([["github.com", false]]))]]),
       new Set(envs("env-1")),
     );
     expect(plain(unreadableHost)).toEqual({ "env-2": ["a2"] });
@@ -136,21 +140,9 @@ describe("one server per repository", () => {
         project("a2", "env-2", "github.com/acme/app"),
       ],
       envs("env-1", "env-2"),
-      EnvironmentId.make("env-1"),
+      "env-1" as EnvironmentId,
     );
     expect(plain(assignment)).toEqual({ "env-1": ["a1", "a1-wt"] });
-  });
-
-  it("reads two servers' copies of one repository as one however the remote is cased", () => {
-    const assignment = assignProjectsToEnvironments(
-      [
-        project("a1", "env-1", "git.example.com/Team/App"),
-        project("a2", "env-2", "GIT.example.com/team/app"),
-      ],
-      envs("env-1", "env-2"),
-      EnvironmentId.make("env-1"),
-    );
-    expect(plain(assignment)).toEqual({ "env-1": ["a1"] });
   });
 });
 

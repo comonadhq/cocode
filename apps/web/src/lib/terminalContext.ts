@@ -1,8 +1,10 @@
 import type { ThreadId } from "@cocode/contracts";
+import { msg } from "gt-react";
 import {
   formatComposerContextReference,
   toKindScopedComposerContextId,
 } from "@cocode/shared/composerContextReferences";
+import type { MessageResolver } from "~/i18n/messages";
 
 export interface TerminalContextSelection {
   terminalId: string;
@@ -67,23 +69,27 @@ export function formatTerminalContextLabel(selection: {
   return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
 }
 
-export function terminalContextDisplayLabel({
-  terminalLabel,
-  lineStart,
-  lineEnd,
-}: Pick<TerminalContextSelection, "terminalLabel" | "lineStart" | "lineEnd">): string {
+export function terminalContextDisplayLabel(
+  {
+    terminalLabel,
+    lineStart,
+    lineEnd,
+  }: Pick<TerminalContextSelection, "terminalLabel" | "lineStart" | "lineEnd">,
+  resolve: MessageResolver,
+): string {
   return lineStart === lineEnd
-    ? `${terminalLabel} line ${lineStart}`
-    : `${terminalLabel} lines ${lineStart}-${lineEnd}`;
+    ? resolve(msg`${{ terminalLabel }} line ${{ lineStart }}`)
+    : resolve(msg`${{ terminalLabel }} lines ${{ lineStart }}-${{ lineEnd }}`);
 }
 
 export function terminalContextDisplayLabels(
   contexts: ReadonlyArray<TerminalContextReferenceSource>,
+  resolve: MessageResolver,
 ): ReadonlyMap<string, string> {
   return new Map(
     contexts.map((context) => [
       toKindScopedComposerContextId("terminal", context.id),
-      terminalContextDisplayLabel(context),
+      terminalContextDisplayLabel(context, resolve),
     ]),
   );
 }

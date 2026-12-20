@@ -1,15 +1,27 @@
-import { Link } from "@tanstack/react-router";
+import {
+  backgroundCompactionDescription,
+  managedCapabilityDenial,
+} from "@cocode/client-runtime/contract-labels";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { FlaskConicalIcon } from "lucide-react";
+import { useState } from "react";
 import {
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
-  managedCapabilityDenial,
 } from "@cocode/contracts";
+import { T, useGT, useMessages } from "gt-react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { Switch } from "../ui/switch";
+import {
+  persistClientSettingsUpdate,
+  useClientSettings,
+  useClientSettingsHydrationStatus,
+} from "~/hooks/useSettings";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
@@ -18,7 +30,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -30,17 +42,87 @@ import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
+  const hydrationStatus = useClientSettingsHydrationStatus();
+  const accepted = useClientSettings((settings) => settings.labsWarningAccepted);
+  // The settings behind the warning consume a link's #setting target, so the latest one is
+  // kept and replayed on accept.
+  const hash = useLocation({ select: (location) => location.hash });
+  const [targetHash, setTargetHash] = useState(hash);
+  if (hash !== "" && hash !== targetHash) setTargetHash(hash);
+  if (hydrationStatus === "pending") return null;
+  if (accepted) return <LabsSettings />;
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div inert aria-hidden className="flex min-h-0 flex-1 flex-col opacity-40 blur-xs">
+        <LabsSettings />
+      </div>
+      <LabsWarning targetHash={targetHash} />
+    </div>
+  );
+}
+
+/** Shown once per device so nobody turns on a Labs feature without knowing it is unfinished. */
+function LabsWarning({ targetHash }: { readonly targetHash: string }) {
+  const navigate = useNavigate();
+  const gt = useGT();
+  const accept = async () => {
+    try {
+      await persistClientSettingsUpdate((current) => ({ ...current, labsWarningAccepted: true }));
+    } catch {
+      toastManager.add({ type: "error", title: gt`Couldn't save. Try again.` });
+      return;
+    }
+    if (targetHash !== "") void navigate({ to: ".", hash: targetHash, replace: true });
+  };
+  return (
+    <div className="absolute inset-0 flex items-center-safe justify-center overflow-y-auto scrollbar-gutter-both bg-background/40 px-4 py-10">
+      <section
+        role="dialog"
+        aria-labelledby="labs-warning-title"
+        aria-describedby="labs-warning-description"
+        className="dialog-glass w-full max-w-md rounded-2xl border p-6"
+      >
+        <FlaskConicalIcon className="size-6 text-muted-foreground" aria-hidden />
+        <h2 id="labs-warning-title" className="mt-4 text-lg leading-tight font-semibold">
+          <T>Labs features are not stable</T>
+        </h2>
+        <div id="labs-warning-description" className="mt-2 space-y-2 text-sm text-muted-foreground">
+          <p>
+            <T>
+              Everything in Labs is still being built. Features here can change, break, or go away
+              in any update, and some act on your threads and machines.
+            </T>
+          </p>
+          <p>
+            <T>Turn on only what you want to try. You can turn any of them off here later.</T>
+          </p>
+        </div>
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => void navigate({ to: "/settings/general" })}>
+            <T>Go back</T>
+          </Button>
+          <Button autoFocus onClick={() => void accept()}>
+            <T>I understand</T>
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function LabsSettings() {
+  const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection id="beta" title="Experiments">
+      <SettingsSection id="beta" title={gt`Beta`}>
+        <ThreadGroupsRow />
+        <ThreadGroupTintRow />
+        <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         {/* Sign-in is mounted only when this build has CoCode Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
-        <ThreadGroupsRow />
-        <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
-        <PromptSuggestionsRow />
         <BackgroundCompactionRow />
         <McpGatewayRow />
         <SimlockHostsRow />
@@ -50,21 +132,90 @@ export function LabsSettingsPanel() {
   );
 }
 
-function ThreadPopoutWindowsRow() {
+function ThreadGroupsRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("thread-groups")}
+      settingKeys={["threadGroupsEnabled"]}
+      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["threadGroupsEnabled"]}
+          checked={settings.threadGroupsEnabled}
+          onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
+          aria-label={gt`Thread groups`}
+        />
+      }
+    />
+  );
+}
+
+function ThreadGroupTintRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("thread-group-tint")}
+      devicePreference
+      description={gt`Tint a thread group and its threads with the group's icon color.`}
+      control={
+        <Switch
+          checked={settings.sidebarThreadGroupTint}
+          onCheckedChange={(checked) =>
+            updateSettings({ sidebarThreadGroupTint: Boolean(checked) })
+          }
+          aria-label={gt`Group color background`}
+        />
+      }
+    />
+  );
+}
+
+function BroadcastModeRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("broadcast-mode")}
+      devicePreference
+      description={gt`Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.`}
+      control={
+        <Switch
+          checked={settings.broadcastMode}
+          onCheckedChange={(broadcastMode) => updateSettings({ broadcastMode })}
+          aria-label={searchableSetting("broadcast-mode").title}
+        />
+      }
+    />
+  );
+}
+
+function ThreadPopoutWindowsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
   return (
     <SettingsRow
       {...searchableSetting("thread-popout-windows")}
       devicePreference
-      description="Open a thread in its own window from its title or sidebar menu."
+      description={gt`Open a thread in its own window, from its title or right-click menu.`}
       control={
         <Switch
           checked={settings.threadPopoutWindowsEnabled}
           onCheckedChange={(checked) =>
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
-          aria-label="Thread pop-out windows"
+          aria-label={gt`Thread pop-out windows`}
         />
       }
     />
@@ -73,16 +224,18 @@ function ThreadPopoutWindowsRow() {
 
 /** Signed out of CoCode Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
   const { isSignedIn } = useAuth();
   // `isSignedIn` is undefined until auth loads.
   if (isSignedIn !== false) return <GuestLinksRow />;
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description="Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to CoCode Connect to use guest links."
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to CoCode Connect to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={requestSignInDialog}>
-          Sign in
+          <T>Sign in</T>
         </Button>
       }
     />
@@ -90,92 +243,43 @@ function GuestLinksRowWithSignIn() {
 }
 
 function GuestLinksRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const messages = useMessages();
   const scope = useOptionalSettingsScope();
   const primaryPolicy = usePrimaryManagedPolicy();
+  // Guests arrive through CoCode Connect, so a policy that turns Connect off turns this off too.
   const connectDenial = firstManagedDenial(
     scope
       ? scope.connectedEnvironments.map((environment) => environment.serverConfig?.managedPolicy)
       : [primaryPolicy],
-    (policy) => managedCapabilityDenial(policy, "connect"),
+    (policy) => managedCapabilityDenial(policy, "connect", messages),
   );
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("guest-links")}
       settingKeys={["guestSharingEnabled"]}
+      // Turning guest links off still works without CoCode Connect.
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
       description={
-        <>
-          Guests watch a thread live and send messages you approve. Sign in and link this machine in{" "}
+        <T>
+          Guests watch a thread live in a browser and send messages you approve. Needs CoCode
+          Connect: sign in and link this machine in{" "}
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
-          . Turning this off stops all guest links.
-        </>
+          . Turning it off stops every guest link.
+        </T>
       }
       control={
         <ScopedSwitch
           settingKeys={["guestSharingEnabled"]}
           checked={settings.guestSharingEnabled}
           onCheckedChange={(checked) => updateSettings({ guestSharingEnabled: Boolean(checked) })}
-          aria-label="Guest links"
-        />
-      }
-    />
-  );
-}
-
-function ThreadGroupsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("thread-groups")}
-      settingKeys={["threadGroupsEnabled"]}
-      description={
-        "Group related threads across projects and machines. Agents on this machine can read and change groups. Turn this off to hide groups and keep membership."
-      }
-      control={
-        <ScopedSwitch
-          settingKeys={["threadGroupsEnabled"]}
-          checked={settings.threadGroupsEnabled}
-          onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
-          aria-label={"Thread groups"}
-        />
-      }
-    />
-  );
-}
-
-function LinkedEnvironmentsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("linked-environments-beta")}
-      settingKeys={["linkedEnvironmentsEnabled"]}
-      description={
-        <>
-          Let agents here work on your other machines, and theirs here. Turn it on for each machine,
-          then link them in{" "}
-          <Link to="/settings/connections" className="underline underline-offset-2">
-            Connections
-          </Link>
-          . While off, nothing new starts over a link; running tasks finish.
-        </>
-      }
-      control={
-        <ScopedSwitch
-          settingKeys={["linkedEnvironmentsEnabled"]}
-          checked={settings.linkedEnvironmentsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ linkedEnvironmentsEnabled: Boolean(checked) })
-          }
-          aria-label="Linked environments"
+          aria-label={gt`Guest links`}
         />
       }
     />
@@ -183,20 +287,22 @@ function LinkedEnvironmentsRow() {
 }
 
 function WorkflowsRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description="Run multi-step workflows from files in the workflows folder of this server's CoCode home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again."
+      description={gt`Run multi-step workflows from files in the workflows folder of this server's CoCode home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
       control={
         <ScopedSwitch
           settingKeys={["workflowsEnabled"]}
           checked={settings.workflowsEnabled}
           onCheckedChange={(checked) => updateSettings({ workflowsEnabled: Boolean(checked) })}
-          aria-label="Workflows"
+          aria-label={gt`Workflows`}
         />
       }
     />
@@ -206,9 +312,11 @@ function WorkflowsRow() {
 const NO_GROUPING: Intl.NumberFormatOptions = { useGrouping: false };
 
 function WorkflowSkippedRunsRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["workflowSkippedRunsKept"]);
+  const gt = useGT();
   if (!settings.workflowsEnabled) return null;
   const kept = settings.workflowSkippedRunsKept;
   return (
@@ -216,11 +324,11 @@ function WorkflowSkippedRunsRow() {
       serverScoped
       {...searchableSetting("workflow-skipped-runs")}
       settingKeys={["workflowSkippedRunsKept"]}
-      description="How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept."
+      description={gt`How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.`}
       resetAction={
         mixed || kept !== DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT ? (
           <SettingResetButton
-            label="skipped runs kept"
+            ariaLabel={gt`Reset skipped runs kept to default`}
             onClick={() =>
               updateSettings({ workflowSkippedRunsKept: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT })
             }
@@ -242,8 +350,8 @@ function WorkflowSkippedRunsRow() {
           >
             <NumberFieldGroup>
               <NumberFieldInput
-                aria-label="Skipped runs kept"
-                placeholder={mixed ? "Mixed" : undefined}
+                aria-label={gt`Skipped runs kept`}
+                placeholder={mixed ? gt`Mixed` : undefined}
                 onKeyDown={commitNumberFieldOnEnter}
               />
             </NumberFieldGroup>
@@ -254,33 +362,13 @@ function WorkflowSkippedRunsRow() {
   );
 }
 
-function PromptSuggestionsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("prompt-suggestions-beta")}
-      settingKeys={["promptSuggestionsEnabled"]}
-      description="Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart."
-      control={
-        <ScopedSwitch
-          settingKeys={["promptSuggestionsEnabled"]}
-          checked={settings.promptSuggestionsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
-          }
-          aria-label="Suggest next prompt"
-        />
-      }
-    />
-  );
-}
-
 function BackgroundCompactionRow() {
   const { scope, connectedEnvironments } = useSettingsScope();
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const m = useMessages();
   if (
     scope.kind === "project" ||
     scope.kind === "checkout" ||
@@ -289,14 +377,15 @@ function BackgroundCompactionRow() {
       (environment) =>
         environment.serverConfig?.environment.capabilities.backgroundCompaction !== true,
     )
-  )
+  ) {
     return null;
+  }
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("background-compaction-beta")}
       settingKeys={["backgroundCompactionEnabled"]}
-      description="Prepare a shorter context while Codex, Claude, Pi, or OpenCode 1.x works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
+      description={m(backgroundCompactionDescription)}
       control={
         <ScopedSwitch
           settingKeys={["backgroundCompactionEnabled"]}
@@ -304,7 +393,7 @@ function BackgroundCompactionRow() {
           onCheckedChange={(checked) =>
             updateSettings({ backgroundCompactionEnabled: Boolean(checked) })
           }
-          aria-label="Background compaction"
+          aria-label={gt`Background compaction`}
         />
       }
     />
@@ -312,40 +401,22 @@ function BackgroundCompactionRow() {
 }
 
 function McpGatewayRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { connectedEnvironments } = useSettingsScope();
-  if (
-    connectedEnvironments.length > 0 &&
-    !connectedEnvironments.some(
-      (environment) =>
-        environment.serverConfig?.environment.capabilities.mcpGatewayTools === true ||
-        environment.serverConfig?.environment.capabilities.agentMcpSettings === true,
-    )
-  ) {
-    return null;
-  }
+  const gt = useGT();
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("mcp-gateway-beta")}
       settingKeys={["mcpGatewayEnabled"]}
-      description={
-        <>
-          Agents reach HTTP MCP servers through CoCode, which signs them in and keeps the sign-in
-          out of the agent&apos;s config. Manage servers in{" "}
-          <Link to="/settings/tools" className="underline underline-offset-2">
-            Tools
-          </Link>
-          . Open threads switch over when their agent restarts.
-        </>
-      }
+      description={gt`Agents reach HTTP MCP servers through CoCode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
       control={
         <ScopedSwitch
           settingKeys={["mcpGatewayEnabled"]}
           checked={settings.mcpGatewayEnabled}
           onCheckedChange={(checked) => updateSettings({ mcpGatewayEnabled: Boolean(checked) })}
-          aria-label="MCP gateway"
+          aria-label={gt`MCP gateway`}
         />
       }
     />
@@ -353,15 +424,17 @@ function McpGatewayRow() {
 }
 
 function SimlockHostsRow() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("simlock-hosts")}
       settingKeys={["simlockDeviceHostsEnabled"]}
       description={
-        <>
+        <T>
           Let the Device panel lease simulators and emulators from your own{" "}
           <a
             href="https://incubator.callstack.com/simlock/"
@@ -376,7 +449,7 @@ function SimlockHostsRow() {
             Devices
           </Link>
           . An alpha that may change or break. CoCode never installs Simlock.
-        </>
+        </T>
       }
       control={
         <ScopedSwitch
@@ -385,7 +458,7 @@ function SimlockHostsRow() {
           onCheckedChange={(checked) =>
             updateSettings({ simlockDeviceHostsEnabled: Boolean(checked) })
           }
-          aria-label="Simlock device hosts"
+          aria-label={gt`Simlock device hosts`}
         />
       }
     />
@@ -394,9 +467,11 @@ function SimlockHostsRow() {
 
 /** Shows only when every machine in scope is a Mac, since only macOS servers honor it. */
 function FastWorktreeCheckoutRow() {
+  const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
   if (
     scope.kind === "project" ||
     scope.kind === "checkout" ||
@@ -412,13 +487,13 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description="On a Mac, clone new worktrees from a checkout cached in the CoCode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache."
+      description={gt`On a Mac, clone new worktrees from a checkout cached in the CoCode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
-          aria-label="Fast worktree checkout"
+          aria-label={gt`Fast worktree checkout`}
         />
       }
     />

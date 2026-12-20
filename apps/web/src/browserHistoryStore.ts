@@ -27,7 +27,7 @@ import {
   readProjects,
   readThreadShell,
   useProjects,
-  useQuietThreadShell,
+  useThreadWorkspace,
 } from "~/state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
 import { readPreparedConnection } from "~/state/session";
@@ -86,7 +86,7 @@ function visitLookupKey(normalized: string, environmentHostname?: string | null)
   const host = normalizeHostname(parsed.hostname);
   const environmentHost = environmentHostname && normalizeHostname(environmentHostname);
   if (isLocalLoopbackHost(host) || isWildcardHost(host) || host === environmentHost)
-    parsed.hostname = "local";
+    parsed.hostname = "localhost";
   return parsed.href;
 }
 
@@ -726,7 +726,7 @@ const EMPTY_HISTORY: ReadonlyArray<BrowserHistoryEntry> = [];
 
 function useThreadHistoryProjectKey(ref: ScopedThreadRef): string | null {
   const threadKey = scopedThreadKey(ref);
-  const shellProjectId = useQuietThreadShell(ref)?.projectId ?? null;
+  const shellProjectId = useThreadWorkspace(ref)?.projectId ?? null;
   const draftProjectKey = useComposerDraftStore((state) => {
     const draft = state.getDraftSessionByRef(ref);
     return draft ? scopedProjectKey(scopeProjectRef(draft.environmentId, draft.projectId)) : null;

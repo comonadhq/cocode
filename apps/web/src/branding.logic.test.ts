@@ -4,14 +4,12 @@ import { resolveWindowTitle } from "./branding.logic";
 it("[control:sync-fix-50758] omits the scratch directory name from tab and accessible window titles", () => {
   const tab = {
     appDisplayName: "CoCode",
-    project: { title: "scratch-0384", isScratch: true },
+    projectTitle: "No project",
     threadTitle: "Ideas",
     desktop: false,
   };
-  expect(resolveWindowTitle({ ...tab, project: null })).toBe("Ideas - CoCode");
-  expect(resolveWindowTitle({ ...tab, project: { title: "Book", isScratch: false } })).toBe(
-    "Book / Ideas - CoCode",
-  );
+  expect(resolveWindowTitle({ ...tab, projectTitle: null })).toBe("Ideas - CoCode");
+  expect(resolveWindowTitle({ ...tab, projectTitle: "Book" })).toBe("Book / Ideas - CoCode");
   expect(resolveWindowTitle(tab)).toBe("No project / Ideas - CoCode");
   expect(
     resolveWindowTitle({ ...tab, desktop: true, screenReader: { threadStatus: "Ready" } }),

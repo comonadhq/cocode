@@ -6,6 +6,7 @@ import {
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -73,7 +74,7 @@ function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironm
   const environmentById = new Map(
     orderedEnvironments.map((environment) => [environment.environmentId, environment]),
   );
-
+  // Keep implicit target resolution in catalog order so pinning only changes picker order.
   const catalogOrderedEnvironments = [...catalogEntries.keys()]
     .map((id) => environmentById.get(id))
     .filter((environment): environment is EnvironmentPresentation => environment !== undefined);
@@ -82,15 +83,16 @@ function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironm
       ? catalogOrderedEnvironments
       : orderedEnvironments;
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
+  const m = useMessages();
   const search = singleEnvironment
     ? selectSingleEnvironmentScope(
         rawSearch,
-        resolveSettingsScope(rawSearch, groups, availableEnvironments),
+        resolveSettingsScope(rawSearch, groups, availableEnvironments, m),
         availableEnvironments,
         localEnvironmentId,
       )
     : rawSearch;
-  const scope = resolveSettingsScope(search, groups, availableEnvironments);
+  const scope = resolveSettingsScope(search, groups, availableEnvironments, m);
   const projectFiles = useMemberProjectFiles(scope);
   const pendingWrites = useAtomValue(pendingScopedWritesAtom);
   const selected = selectScopedSettingsEnvironments(
@@ -128,6 +130,7 @@ export function SettingsScopeProvider({
   deviceOnly = false,
 }: {
   singleEnvironment?: boolean;
+  /** The page hides the scope picker, so its client settings save for this device. */
   deviceOnly?: boolean;
   search: SettingsScopeSearch;
   onChange: (next: SettingsScopeSearch) => void;

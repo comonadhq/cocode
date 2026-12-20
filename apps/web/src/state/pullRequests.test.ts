@@ -1,24 +1,40 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
+import { it as effectIt } from "@effect/vitest";
+import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
+import type { PullRequestAnswerHandlers } from "@cocode/client-runtime/state/pull-requests";
 import {
   EnvironmentId,
   ProjectId,
+  type PullRequestDetail,
   type PullRequestListEntry,
   type PullRequestListInput,
   type PullRequestListResult,
   type PullRequestSummary,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
+import * as TestClock from "effect/testing/TestClock";
+import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const listAnswers = vi.hoisted(() => new Map<string, unknown>());
+const observations = vi.hoisted(() => ({
+  handlers: undefined as PullRequestAnswerHandlers | undefined,
+}));
 const registry = await vi.hoisted(async () =>
   (await import("effect/reactivity")).AtomRegistry.make(),
 );
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: (atom: Atom.Atom<unknown>) => registry.get(atom),
+  useAtomValue: <A, B>(atom: Atom.Atom<A>, select?: (value: A) => B) => {
+    const value = registry.get(atom);
+    return select === undefined ? value : select(value);
+  },
 }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: registry }));
 vi.mock("@cocode/client-runtime/state/pull-requests", async (importOriginal) => {
@@ -28,15 +44,21 @@ vi.mock("@cocode/client-runtime/state/pull-requests", async (importOriginal) => 
     ...actual,
     createPullRequestEnvironmentAtoms: (
       ...args: Parameters<typeof actual.createPullRequestEnvironmentAtoms>
-    ) => ({
-      ...actual.createPullRequestEnvironmentAtoms(...args),
-      list: ({ environmentId }: { readonly environmentId: string }) =>
-        listAnswers.get(environmentId),
-    }),
+    ) => {
+      observations.handlers = args[1];
+      return {
+        ...actual.createPullRequestEnvironmentAtoms(...args),
+        list: ({ environmentId }: { readonly environmentId: string }) =>
+          listAnswers.get(environmentId),
+      };
+    },
   };
 });
 
+import { environmentProjects } from "./projects";
 import {
+  deriveSavedPullRequestSummaries,
+  withObservedMergeability,
   newestPullRequestObservation,
   observedPullRequestSummary,
   observePullRequestChecks,
@@ -47,6 +69,7 @@ import {
   restorePullRequestList,
   threadPullRequestLinkToSummary,
   usePullRequestList,
+  useSharedPullRequestSummary,
 } from "./pullRequests";
 
 function summary(overrides: Partial<PullRequestSummary> = {}): PullRequestSummary {
@@ -150,8 +173,8 @@ describe("pull request summary cache", () => {
       threadPullRequestLinkToSummary(
         { ...link, snapshot: { ...link.snapshot, updatedAt: null } },
         stale.projectId,
-      ),
-    ).toBeNull();
+      )?.updatedAt,
+    ).toBe("1970-01-01T00:00:00.000Z");
   });
 });
 
@@ -203,10 +226,10 @@ describe("pull request list answers across a reload", () => {
       host: "github.com",
       projectId: ProjectId.make("project-1"),
       projectTitle: "cocode",
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number,
       title: `Pull request ${number}`,
-      url: `https://github.com/pingdotgg/cocode/pull/${number}`,
+      url: `https://github.com/comonadhq/cocode/pull/${number}`,
       author: { login: "octocat", name: null, avatarUrl: null },
       headBranch: `feat/branch-${number}`,
       baseBranch: "main",
@@ -236,11 +259,169 @@ describe("pull request list answers across a reload", () => {
       ],
       errors: [{ projectId: ProjectId.make("project-1"), projectTitle: "cocode", message: "boom" }],
       truncated: true,
-      nextCursors: { "pingdotgg/cocode": "cursor-1" },
+      nextCursors: { "comonadhq/cocode": "cursor-1" },
     }) as PullRequestListResult;
   const local = EnvironmentId.make("env-local");
   const remote = EnvironmentId.make("env-remote");
   const input: PullRequestListInput = { state: "open", involvement: "all", limit: 99 };
+
+  const gitlabEnvironment = EnvironmentId.make("gitlab-checkout");
+  const openMergeRequest = {
+    ...listEntry(7),
+    provider: SourceControlProviderKind.make("gitlab"),
+    host: "gitlab.com",
+    url: "https://gitlab.com/comonadhq/cocode/-/merge_requests/7",
+    workspaceRoot: "/repo",
+    body: "",
+    changedFiles: 1,
+    closedAt: null,
+    mergedAt: null,
+    reviewers: [],
+    checks: [],
+    mergeCapabilities: { merge: true, squash: true, rebase: false },
+    capabilities: {
+      diff: true,
+      comment: false,
+      search: true,
+      actions: [],
+      mergeMethods: [],
+      review: { inlineComment: false, reply: false, resolve: false, verdicts: [] },
+      reviewers: { request: false, listCandidates: false },
+    },
+    viewerPermissions: {
+      actions: [],
+      comment: false,
+      resolve: false,
+      verdicts: [],
+      requestReviewers: false,
+    },
+  } satisfies PullRequestDetail & PullRequestListEntry;
+  const checkout = {
+    projectId: openMergeRequest.projectId,
+    repository: openMergeRequest.repository,
+    number: openMergeRequest.number,
+  };
+  const hosted = { ...checkout, host: openMergeRequest.host };
+  const mergedAt = "2026-07-03T00:00:00Z";
+  const mergedMergeRequest = {
+    ...openMergeRequest,
+    state: "merged",
+    updatedAt: mergedAt,
+    closedAt: mergedAt,
+    mergedAt,
+  } satisfies PullRequestDetail;
+  const project: EnvironmentProject = {
+    id: checkout.projectId,
+    environmentId: gitlabEnvironment,
+    title: "cocode",
+    workspaceRoot: "/repo",
+    repositoryIdentity: {
+      canonicalKey: "gitlab.com/comonadhq/cocode",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "https://gitlab.com/comonadhq/cocode.git",
+      },
+      provider: openMergeRequest.provider,
+    },
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: openMergeRequest.createdAt,
+    updatedAt: openMergeRequest.updatedAt,
+  };
+
+  effectIt.effect("held rows follow newer conflict verdicts for the same PR and branches", () =>
+    Effect.gen(function* () {
+      const row = { ...listEntry(42), mergeability: "unknown" as const, observedAt: 10 };
+      const read = (entry: PullRequestListEntry) =>
+        withObservedMergeability((atom) => registry.get(atom), local, entry);
+      const detail = observations.handlers!.detail!;
+      const target = { environmentId: local, input: row };
+      yield* detail(
+        target,
+        { ...openMergeRequest, ...row, observedAt: 20, mergeability: "conflicting" },
+        registry,
+      );
+      const conflicting = read(row);
+      expect(conflicting.mergeability).toBe("conflicting");
+      expect(read({ ...row, host: "other.example.com" }).mergeability).toBe("unknown");
+      expect(read({ ...row, baseBranch: "release" }).mergeability).toBe("unknown");
+      expect(read({ ...row, observedAt: 30 }).mergeability).toBe("unknown");
+      yield* detail(
+        target,
+        { ...openMergeRequest, ...row, observedAt: 40, mergeability: "mergeable" },
+        registry,
+      );
+      expect(read(conflicting).mergeability).toBe("mergeable");
+    }),
+  );
+
+  effectIt.effect("uses arrival order for an Azure checkout row without server timestamps", () =>
+    Effect.gen(function* () {
+      const provider = SourceControlProviderKind.make("azure-devops");
+      const repository = "contoso/payments/_git/checkout";
+      const row = { ...listEntry(43), provider, host: "dev.azure.com", repository: "checkout" };
+      const projectLookup = vi.spyOn(environmentProjects, "projectAtom").mockReturnValue(
+        Atom.make({
+          ...project,
+          environmentId: local,
+          repositoryIdentity: {
+            provider,
+            canonicalKey: row.host + "/" + repository,
+            displayName: repository,
+            locator: {
+              source: "git-remote",
+              remoteName: "origin",
+              remoteUrl: "https://dev.azure.com/" + repository,
+            },
+          },
+        }),
+      );
+      try {
+        const handlers = observations.handlers!;
+        yield* handlers.list!({ environmentId: local, input }, answer([row], row.host), registry);
+        yield* TestClock.adjust("1 millis");
+        yield* handlers.detail!(
+          { environmentId: local, input: { ...row, repository } },
+          { ...openMergeRequest, ...row, repository, mergeability: "conflicting" },
+          registry,
+        );
+        expect(
+          withObservedMergeability((atom) => registry.get(atom), local, row).mergeability,
+        ).toBe("conflicting");
+      } finally {
+        projectLookup.mockRestore();
+      }
+    }),
+  );
+
+  effectIt.effect("shares live observations between GitLab checkout and hosted references", () =>
+    Effect.gen(function* () {
+      const projectLookup = vi
+        .spyOn(environmentProjects, "projectAtom")
+        .mockReturnValue(Atom.make(project));
+      try {
+        const detail = observations.handlers!.detail!;
+        yield* detail(
+          { environmentId: gitlabEnvironment, input: checkout },
+          openMergeRequest,
+          registry,
+        );
+        expect(useSharedPullRequestSummary(gitlabEnvironment, hosted)?.state).toBe("open");
+        yield* detail(
+          { environmentId: gitlabEnvironment, input: hosted },
+          mergedMergeRequest,
+          registry,
+        );
+        expect(useSharedPullRequestSummary(gitlabEnvironment, checkout)?.state).toBe("merged");
+        expect(
+          useSharedPullRequestSummary(gitlabEnvironment, { ...hosted, host: "gitlab.example.com" }),
+        ).toBeNull();
+      } finally {
+        projectLookup.mockRestore();
+      }
+    }),
+  );
 
   it("restores every environment's first page as one merged list without stale failures or cursors", () => {
     const storage = makeStorage();
@@ -275,17 +456,11 @@ describe("pull request list answers across a reload", () => {
   });
 
   it("names the environment whose list failed while the others' rows still show", () => {
-    listAnswers.set(local, Atom.make(AsyncResult.success(answer([listEntry(1)]))));
-    listAnswers.set(
-      remote,
-      Atom.make(
-        AsyncResult.failure(
-          Cause.fail(
-            new Error("Relay could not reach the environment endpoint (endpoint_request_failed)."),
-          ),
-        ),
-      ),
+    const failure = new Error(
+      "Relay could not reach the environment endpoint (endpoint_request_failed).",
     );
+    listAnswers.set(local, Atom.make(AsyncResult.success(answer([listEntry(1)]))));
+    listAnswers.set(remote, Atom.make(AsyncResult.failure(Cause.fail(failure))));
 
     const view = usePullRequestList([
       { environmentId: local, input },
@@ -295,7 +470,80 @@ describe("pull request list answers across a reload", () => {
     expect(view.data?.entries.map((row) => [row.environmentId, row.number])).toEqual([[local, 1]]);
     expect(view.error).toEqual({
       environmentId: remote,
-      message: "Relay could not reach the environment endpoint (endpoint_request_failed).",
+      message: failure.message,
+      failure,
     });
+  });
+
+  it("reuses saved PR summary state when thread shells change without PR link changes", () => {
+    const projectId = ProjectId.make("pull-request-cache-test");
+    const pullRequests = [
+      {
+        host: "github.com",
+        repository: "acme/widget",
+        number: 7,
+        url: "https://github.com/acme/widget/pull/7",
+        source: "manual" as const,
+        linkedAt: "2026-09-10T00:00:00Z",
+        stack: null,
+        snapshot: {
+          title: "Improve widget",
+          state: "open" as const,
+          isDraft: false,
+          headBranch: "improve-widget",
+          baseBranch: "main",
+          updatedAt: "2026-09-10T00:00:00Z",
+          syncedAt: "2026-09-10T00:00:00Z",
+          author: { login: "oliver", name: null, avatarUrl: null },
+          mergeability: "mergeable" as const,
+          checksState: "passing" as const,
+        },
+      },
+    ];
+    const first = deriveSavedPullRequestSummaries(
+      [
+        { environmentId: local, projectId, pullRequests: undefined },
+        { environmentId: local, projectId, pullRequests },
+      ],
+      null,
+    );
+    expect(first.summaries.size).toBe(1);
+
+    // Adding or updating threads without PR links, or keeping the same pullRequests reference,
+    // preserves the exact state and summary Map reference.
+    const unchanged = deriveSavedPullRequestSummaries(
+      [
+        { environmentId: local, projectId, pullRequests: [] },
+        { environmentId: local, projectId, pullRequests },
+        { environmentId: remote, projectId, pullRequests: undefined },
+      ],
+      first,
+    );
+    expect(unchanged).toBe(first);
+
+    // Updating a thread's pullRequests array or clearing it rebuilds summaries.
+    const updated = deriveSavedPullRequestSummaries(
+      [
+        {
+          environmentId: local,
+          projectId,
+          pullRequests: [
+            {
+              ...pullRequests[0]!,
+              snapshot: { ...pullRequests[0]!.snapshot, title: "Improve widget v2" },
+            },
+          ],
+        },
+      ],
+      unchanged,
+    );
+    expect(updated).not.toBe(unchanged);
+    expect([...updated.summaries.values()][0]?.title).toBe("Improve widget v2");
+
+    const cleared = deriveSavedPullRequestSummaries(
+      [{ environmentId: local, projectId, pullRequests: [] }],
+      updated,
+    );
+    expect(cleared.summaries.size).toBe(0);
   });
 });

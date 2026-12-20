@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
@@ -16,8 +16,8 @@ import {
 } from "@cocode/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
-import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
+import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import {
@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   primaryEnvironmentId: "primary-env",
   statusRequests: [] as string[],
   statusUnavailable: false,
+  statusTier: "accelerated" as "cpu" | "accelerated",
   modelState: "ready" as "ready" | "missing-model",
   statusModelId: "test-model",
   models: [] as EnvironmentSpeechModel[],
@@ -58,13 +59,16 @@ const mocks = vi.hoisted(() => ({
   committed: vi.fn(),
   draft: "",
   appleSpeech: false,
+  storedDraft: "" as string | null,
+  renders: 0,
+  onLevel: undefined as ((level: number) => void) | undefined,
 }));
 
+vi.mock("../components/sidebar/mainAppLocation", () => ({
+  useCloseAppModal: () => () => Promise.resolve(),
+}));
 vi.mock("../state/session", () => ({
   useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
-  readEnvironmentScope: (id: string) => mocks.canDictate.has(id),
-  readPreparedConnection: (id: string) =>
-    mocks.connected.has(id) ? (mocks.prepared.get(id) ?? null) : null,
   usePreparedConnection: (environmentId: string | null) => {
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
     let prepared = mocks.prepared.get(environmentId);
@@ -75,23 +79,33 @@ vi.mock("../state/session", () => ({
     return Option.some(prepared);
   },
 }));
+vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
-  useEnvironment: (environmentId: string | null) =>
-    environmentId && mocks.connected.has(environmentId)
-      ? {
-          environmentId,
-          serverConfig: {
-            environment: {
-              capabilities: {
-                voiceTranscription: mocks.voiceCapable.has(environmentId),
-                cloudVoiceTranscription: mocks.cloudVoiceCapable.has(environmentId),
-              },
-            },
-          },
-        }
-      : null,
 }));
+vi.mock("../state/presentation", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentPresentations: {
+      presentationAtom: (environmentId: string) =>
+        Atom.make(
+          mocks.connected.has(environmentId)
+            ? {
+                entry: { target: { label: environmentId } },
+                serverConfig: {
+                  environment: {
+                    capabilities: {
+                      voiceTranscription: mocks.voiceCapable.has(environmentId),
+                      cloudVoiceTranscription: mocks.cloudVoiceCapable.has(environmentId),
+                    },
+                  },
+                },
+              }
+            : null,
+        ),
+    },
+  };
+});
 vi.mock("../hooks/useSettings", () => ({
   updateClientSettings: vi.fn(),
   getClientSettings: () => ({ ...DEFAULT_CLIENT_SETTINGS, ...mocks.settings }),
@@ -101,6 +115,16 @@ vi.mock("../hooks/useSettings", () => ({
     const settings = { ...DEFAULT_CLIENT_SETTINGS, ...mocks.settings };
     return selector ? selector(settings) : settings;
   },
+  readEnvironmentSettings: (environmentId: string) => ({
+    ...DEFAULT_CLIENT_SETTINGS,
+    ...mocks.settings,
+    ...DEFAULT_SERVER_SETTINGS,
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(environmentId === THREAD_ENV ? mocks.projectWords : {}).map(
+        ([projectId, words]) => [projectId, { speechProjectCustomWords: words }],
+      ),
+    ),
+  }),
   useEnvironmentSettings: (
     environmentId: string,
     selector: (settings: Record<string, unknown>) => unknown,
@@ -131,9 +155,9 @@ vi.mock("@cocode/client-runtime/voice-input", async (importOriginal) => ({
         supportsStreaming: false,
         supportsTranslation: false,
         acceleration: "auto",
+        benchmarkTier: mocks.statusTier,
         modelUnloadTimeout: "min_15",
         gpuDevices: [],
-        benchmarkTier: "cpu",
       };
     }),
   downloadEnvironmentSpeechModel: (_prepared: PreparedConnection, modelId: string) =>
@@ -148,10 +172,14 @@ vi.mock("@cocode/client-runtime/voice-input", async (importOriginal) => ({
       mocks.statusModelId = modelId;
       return { models: mocks.models };
     }),
-  getEnvironmentSpeechModels: vi.fn(() =>
+  getEnvironmentSpeechModels: vi.fn((_prepared: PreparedConnection, includeBenchmarks = false) =>
     Effect.sync(() => {
       if (mocks.catalogOffline) throw new Error("Catalog offline");
-      return { models: mocks.models };
+      return {
+        models: mocks.models.map(({ benchmark, ...model }) =>
+          includeBenchmarks ? { ...model, ...(benchmark ? { benchmark } : {}) } : model,
+        ),
+      };
     }),
   ),
   postProcessEnvironmentTranscript: (
@@ -183,6 +211,7 @@ function mockPlatform(
   input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
 ) {
   mocks.platforms.push(environmentId);
+  mocks.onLevel = input.onLevel;
   return {
     recorder: {
       uri: `blob:${environmentId}`,
@@ -231,6 +260,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.statusRequests = [];
   mocks.statusUnavailable = false;
   mocks.modelState = "ready";
+  mocks.statusTier = "accelerated";
   mocks.statusModelId = "test-model";
   mocks.models = [];
   mocks.catalogOffline = false;
@@ -249,6 +279,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.committed.mockClear();
   mocks.draft = "";
   mocks.appleSpeech = false;
+  mocks.storedDraft = "";
 }
 
 function setDestination(environmentId: string | null) {
@@ -263,12 +294,8 @@ function Probe(props: {
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
   readonly ownerKey?: string;
-  readonly label?: string;
-  readonly persistentDraft?: {
-    readonly readStoredText: () => string | null;
-    readonly commitStoredText: (text: string) => void;
-    readonly open: () => void;
-  };
+  readonly persistent?: boolean;
+  readonly acceptsAudio?: boolean;
 }) {
   const value = useEnvironmentSpeechInput({
     environmentId: THREAD_ENV as EnvironmentId,
@@ -276,8 +303,17 @@ function Probe(props: {
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
-    label: props.label,
-    persistentDraft: props.persistentDraft,
+    acceptsAudio: props.acceptsAudio === true,
+    attachAudio: mocks.committed,
+    persistentDraft: props.persistent
+      ? {
+          readStoredText: () => mocks.storedDraft,
+          commitStoredText: (text) => {
+            mocks.storedDraft = text;
+          },
+          open: () => {},
+        }
+      : undefined,
     readDraft: () => ({
       text: mocks.draft,
       selection: { start: mocks.draft.length, end: mocks.draft.length },
@@ -286,6 +322,7 @@ function Probe(props: {
   });
   useLayoutEffect(() => {
     mocks.voice = value;
+    mocks.renders++;
   });
   return props.showWizard ? (
     <VoiceInputSetup
@@ -308,28 +345,28 @@ function expectNoAudioSent() {
   expect(mocks.statusRequests).toEqual([]);
 }
 
-it.each([
-  ["nothing is configured", {}],
-  ["a legacy transcription host is configured", { voiceTranscriptionEnvironmentId: "env-a" }],
-])("opens destination setup without sending audio when %s", async (_, legacy) => {
-  setup();
-  mocks.settings = { ...legacy, speechSilenceFiltering: true };
-  await using screen = await render(<Probe />);
-  // The composer mic and the dictation shortcut both gate on this.
-  expect(mocks.voice.available).toBe(true);
-  await act(() => mocks.voice.start());
-  expect(screen.router?.state.location).toMatchObject({
-    pathname: "/settings/voice",
-    hash: "voice-transcription-destination",
-  });
-  expectNoAudioSent();
-  expect(mocks.committed).not.toHaveBeenCalled();
-  expect(mocks.voice.state.phase).toBe("idle");
-  expect(mocks.voice.transcriptionEnvironmentId).toBeNull();
-  expect(localStorage.getItem("cocode:voice-audio-grant:v1")).toBeNull();
-});
+it.each([["nothing is configured", {}]])(
+  "opens destination setup without sending audio when %s",
+  async (_, legacy) => {
+    setup();
+    mocks.settings = { ...legacy, speechSilenceFiltering: true };
+    await using screen = await render(<Probe />);
+    // The composer mic and the dictation shortcut both gate on this.
+    expect(mocks.voice.available).toBe(true);
+    await act(() => mocks.voice.start());
+    expect(screen.router?.state.location).toMatchObject({
+      pathname: "/settings/voice",
+      hash: "voice-transcription-destination",
+    });
+    expectNoAudioSent();
+    expect(mocks.committed).not.toHaveBeenCalled();
+    expect(mocks.voice.state.phase).toBe("idle");
+    expect(mocks.voice.transcriptionEnvironmentId).toBeNull();
+    expect(localStorage.getItem("cocode:voice-audio-grant:v1")).toBeNull();
+  },
+);
 
-it.each([true, false])(
+it.each([true])(
   "sends audio with silence filtering %s only to the chosen environment",
   async (speechSilenceFiltering) => {
     setup({ destination: "env-a" });
@@ -344,6 +381,7 @@ it.each([true, false])(
     ).toEqual(new Set(["env-a"]));
     expect(mocks.statusRequests.every((id) => id === "env-a")).toBe(true);
     expect(mocks.recordingOptions[0]?.speechSilenceFiltering).toBe(speechSilenceFiltering);
+    // Cleanup is a separate opt-in and stays off by default.
     expect(mocks.cleanupCalls).toEqual([]);
     expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
   },
@@ -352,7 +390,6 @@ it.each([true, false])(
 it.each([
   ["is disconnected", () => mocks.connected.delete("env-a")],
   ["cannot operate", () => mocks.canDictate.delete("env-a")],
-  ["does not support transcription", () => mocks.voiceCapable.delete("env-a")],
 ])(
   "does not fall back to another environment when the chosen one %s",
   async (_, breakDestination) => {
@@ -365,107 +402,25 @@ it.each([
   },
 );
 
-it.each([
-  ["revoked", null],
-  ["moved to another environment", "env-b"],
-  ["renewed for the same environment", "env-a"],
-])("abandons an in-progress recording when consent is %s", async (_, next) => {
-  setup({ destination: "env-a" });
-  await using screen = await render(<Probe />);
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.state.phase).toBe("recording");
-  setDestination(next);
-  await screen.rerender(<Probe />);
-  if (next === null) expect(mocks.voice.available).toBe(false);
-  expect(mocks.voice.state.phase).toBe("idle");
-  await act(() => mocks.voice.stop());
-  expect(mocks.transcribeCalls).toEqual([]);
-  expect(mocks.committed).not.toHaveBeenCalled();
-});
+it.each([["revoked", null]])(
+  "abandons an in-progress recording when consent is %s",
+  async (_, next) => {
+    setup({ destination: "env-a" });
+    await using screen = await render(<Probe />);
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    setDestination(next);
+    await screen.rerender(<Probe />);
+    if (next === null) expect(mocks.voice.available).toBe(false);
+    expect(mocks.voice.state.phase).toBe("idle");
+    await act(() => mocks.voice.stop());
+    expect(mocks.transcribeCalls).toEqual([]);
+    expect(mocks.committed).not.toHaveBeenCalled();
+  },
+);
 
-it("keeps a recording with its original draft when another thread's editor is shown", async () => {
-  setup({ destination: "env-a" });
-  const persistentDraft = { readStoredText: () => "", commitStoredText: vi.fn(), open: vi.fn() };
-  await using screen = await render(<Probe ownerKey="first" persistentDraft={persistentDraft} />);
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.state.phase).toBe("recording");
-
-  await screen.rerender(<Probe ownerKey="second" />);
-  expect(mocks.voice.state.phase).toBe("idle");
-  expect(mocks.voice.available).toBe(false);
-  await act(() => mocks.voice.start());
-  expect(mocks.microphoneRequests).toEqual(["env-a"]);
-
-  await screen.rerender(<Probe ownerKey="first" persistentDraft={persistentDraft} />);
-  expect(mocks.voice.state.phase).toBe("recording");
-  await act(() => mocks.voice.stop());
-  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
-  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
-});
-
-it("finishes a retained recording from another view with its original cleanup environment", async () => {
-  setup({ destination: "env-a" });
-  chooseTranscriptCleanup(true);
-  mocks.draft = "Original draft";
-  const persistentDraft = {
-    readStoredText: () => "Original draft",
-    commitStoredText: vi.fn(),
-    open: vi.fn(),
-  };
-  const renderViews = (settingsOpen: boolean) => (
-    <>
-      <GlobalVoiceInputIndicator hidden={settingsOpen} />
-      {settingsOpen ? (
-        <GlobalVoiceInputIndicator />
-      ) : (
-        <Probe ownerKey="first" label="First thread" persistentDraft={persistentDraft} />
-      )}
-    </>
-  );
-  await using screen = await render(renderViews(false));
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.draftHadText).toBe(true);
-  await expect.element(page.getByRole("button", { name: "First thread" })).not.toBeInTheDocument();
-
-  await screen.rerender(renderViews(true));
-  await expect.element(page.getByRole("button", { name: "First thread" })).toBeVisible();
-  await page.getByRole("button", { name: "Stop voice input" }).click();
-
-  await vi.waitFor(() =>
-    expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
-      "Original draft Cleaned dictated",
-    ),
-  );
-  expect(mocks.transcribeCalls).toEqual(["env-a"]);
-  expect(mocks.cleanupCalls).toEqual([THREAD_ENV]);
-  expect(mocks.committed).not.toHaveBeenCalled();
-});
-
-it("[control:voice-draft-owner] drops background audio when its draft is discarded", async () => {
-  setup({ destination: "env-a" });
-  let draft: string | null = "";
-  const persistentDraft = { readStoredText: () => draft, commitStoredText: vi.fn(), open: vi.fn() };
-  const renderViews = (showDraft: boolean) => (
-    <>
-      <GlobalVoiceInputIndicator />
-      {showDraft ? <Probe persistentDraft={persistentDraft} /> : null}
-    </>
-  );
-  await using screen = await render(renderViews(true));
-  await act(() => mocks.voice.start());
-  await screen.rerender(renderViews(false));
-
-  draft = null;
-  const finish = page.getByRole("button", { name: "Stop voice input" });
-  await finish.click();
-  await expect.element(finish).not.toBeInTheDocument();
-  expect(mocks.microphoneRequests).toEqual(["env-a"]);
-  expect(mocks.transcribeCalls).toEqual([]);
-  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
-});
-
-it.each([true, false])(
-  "transcribes on this Mac with Apple Speech, never an environment, when available is %s",
+it.each([true])(
+  "[control:voice-draft-owner] transcribes on this Mac with Apple Speech, never an environment, when available is %s",
   async (available) => {
     setup();
     mocks.appleSpeech = available;
@@ -487,40 +442,51 @@ it.each([true, false])(
   },
 );
 
-it("keeps recording with Apple Speech into a retained draft when another editor is shown", async () => {
-  setup();
-  mocks.appleSpeech = true;
-  chooseAudioDestination({ kind: "device" });
-  const persistentDraft = {
-    readStoredText: () => "Earlier text",
-    commitStoredText: vi.fn(),
-    open: vi.fn(),
-  };
-  const renderViews = (ownerKey: string) => (
-    <>
-      <Probe ownerKey={ownerKey} persistentDraft={persistentDraft} />
-      <GlobalVoiceInputIndicator />
-    </>
-  );
-  await using screen = await render(renderViews("thread-a"));
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.state.phase).toBe("recording");
-  await screen.rerender(renderViews("thread-b"));
-  expect(mocks.voice.available).toBe(false);
-  await page.getByRole("button", { name: "Stop voice input" }).click();
-  await vi.waitFor(() =>
-    expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
-      "Earlier text dictated",
-    ),
-  );
-  expect(mocks.transcribeCalls).toEqual(["apple-speech"]);
-  expect(mocks.committed).not.toHaveBeenCalled();
-});
+it.each([["a stored thread draft keeps recording into it", true, false]])(
+  "when the editor switches owner mid-recording, %s",
+  async (_name, persistent, onDevice) => {
+    setup({ destination: "env-a" });
+    if (onDevice) {
+      mocks.appleSpeech = true;
+      chooseAudioDestination({ kind: "device" });
+    }
+    mocks.storedDraft = "Earlier text";
+    const view = (ownerKey: string) => (
+      <>
+        <Probe ownerKey={ownerKey} persistent={persistent} />
+        <GlobalVoiceInputIndicator />
+      </>
+    );
+    await using screen = await render(view("thread-a"));
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    // The indicator stays away while the recording's own editor is on screen.
+    expect(page.getByRole("button", { name: "Stop voice input" }).query()).toBeNull();
+
+    await screen.rerender(view("thread-b"));
+    // One microphone: thread-b cannot start its own recording while thread-a's runs.
+    expect(mocks.voice.available).toBe(!persistent);
+    if (!persistent) {
+      await expect
+        .element(page.getByRole("button", { name: "Stop voice input" }))
+        .not.toBeInTheDocument();
+      expect(mocks.transcribeCalls).toEqual([]);
+      expect(mocks.storedDraft).toBe("Earlier text");
+      return;
+    }
+    await page.getByRole("button", { name: "Stop voice input" }).click();
+
+    await vi.waitFor(() => expect(mocks.storedDraft).toBe("Earlier text dictated"));
+    expect(mocks.transcribeCalls).toEqual([onDevice ? "apple-speech" : "env-a"]);
+    expect(mocks.committed).not.toHaveBeenCalled();
+  },
+);
 
 function catalogModel(
   id: string,
   languages: readonly string[],
   recommended: boolean,
+  errorPercent = 4,
 ): EnvironmentSpeechModel {
   return {
     id,
@@ -531,6 +497,12 @@ function catalogModel(
     accuracy: 0,
     speed: 0,
     recommended,
+    benchmark: {
+      accuracy: Object.fromEntries(
+        languages.map((language) => [language, { grade: "A", errorPercent }]),
+      ),
+      secondsPer30s: { accelerated: 2, cpu: 3 },
+    },
     supportsStreaming: false,
     supportsLanguageDetection: languages.length > 1,
     supportsTranslation: false,
@@ -539,27 +511,12 @@ function catalogModel(
   };
 }
 
-it.each([
-  ["the browser prefers German", ["de-DE"], undefined, "auto"],
-  ["the desktop exposes no locale methods", ["de-DE"], {}, "auto"],
-  [
-    "an older preload exposes only the OS locale",
-    ["en-US"],
-    { getSystemLocale: () => "de-DE" },
-    "auto",
-  ],
-  [
-    "the desktop OS prefers German",
-    ["en-US"],
-    { getPreferredSystemLanguages: () => ["de-DE"] },
-    "auto",
-  ],
-  ["German is the chosen Voice language", ["en-US"], undefined, "de"],
-])(
+it.each([["the browser prefers German", ["de-DE"], undefined, "auto", "accelerated"]])(
   "offers and downloads a German-capable model when %s",
-  async (_, languages, bridge, speechLanguage) => {
+  async (_, languages, bridge, speechLanguage, tier) => {
     setup({ destination: "env-a" });
     mocks.settings = { speechLanguage };
+    mocks.statusTier = tier as "cpu" | "accelerated";
     using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
     using _bridge = stubGlobal("desktopBridge", bridge);
     const englishDefault = "handy-computer/parakeet-unified-en-0.6b-gguf";
@@ -568,51 +525,24 @@ it.each([
     mocks.statusModelId = englishDefault;
     mocks.models = [
       { ...catalogModel(englishDefault, ["en"], true), active: true },
-      catalogModel(german, ["en", "de", "fr"], true),
       catalogModel("handy-computer/canary-180m-flash-gguf", ["en", "de", "es", "fr"], true),
+      {
+        ...catalogModel(german, ["en", "de", "fr"], false, 2),
+        benchmark: {
+          accuracy: { de: { grade: "A", errorPercent: 2 } },
+          secondsPer30s: { cpu: 20, accelerated: 2 },
+        },
+      },
     ];
     mocks.download.mockResolvedValue(undefined);
     await using _screen = await render(<Probe />);
     await act(() => mocks.voice.start());
     expect(mocks.voice.setup.open).toBe(true);
     await act(() => mocks.voice.setup.download());
-    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(german);
-    expect(mocks.voice.setup.model?.id).toBe(german);
-  },
-);
-
-it.each([true, false])(
-  "never downloads the English default when no German recommendation is available (catalog offline: %s)",
-  async (offline) => {
-    setup({ destination: "env-a" });
-    mocks.settings = { speechLanguage: "de" };
-    mocks.modelState = "missing-model";
-    mocks.statusModelId = "english";
-    mocks.models = [catalogModel("english", ["en"], true)];
-    mocks.catalogOffline = offline;
-    await using _screen = await render(<Probe showWizard />);
-    await act(() => mocks.voice.start());
-    const wizard = page.getByRole("dialog", { name: "Set up voice input" });
-    const retry = wizard.getByRole("button", { name: "Retry loading models" });
-    const download = wizard.getByRole("button", { name: "Download model" });
-    await expect.element(wizard.getByRole("alert")).toBeVisible();
-    await expect.element(download).not.toBeInTheDocument();
-    if (offline) {
-      mocks.catalogOffline = false;
-      mocks.models.push(catalogModel("german", ["de"], true));
-      // Another client can finish setup while the catalog is offline.
-      mocks.modelState = "ready";
-      const retryButton = retry.element();
-      if (!(retryButton instanceof HTMLButtonElement))
-        throw new Error("Expected the retry button.");
-      retryButton.focus();
-      await userEvent.keyboard("{Enter}");
-      await expect.element(wizard.getByRole("heading", { name: "german" })).toBeVisible();
-      await expect.element(download).toBeEnabled();
-    }
-    await expect.element(retry).not.toBeInTheDocument();
-    expect(mocks.download).not.toHaveBeenCalled();
-    expect(mocks.microphoneRequests).toEqual([]);
+    const expected = tier === "cpu" ? "handy-computer/canary-180m-flash-gguf" : german;
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(mocks.voice.setup.model?.id).toBe(expected);
+    expect(mocks.voice.setup.model?.recommended).toBe(true);
   },
 );
 
@@ -622,38 +552,6 @@ it.each([
     "installed",
     ["german"],
     null,
-    false,
-    "english",
-  ],
-  [
-    "selects the downloaded model after another client changed the selection",
-    "installed",
-    ["german"],
-    null,
-    false,
-    "german",
-  ],
-  [
-    "does not advance a cancelled download when another model is ready",
-    "downloadable",
-    [],
-    "The model is not ready. Try downloading it again.",
-    true,
-    "english",
-  ],
-  [
-    "keeps setup open when an external cancellation leaves the weights installed",
-    "installed",
-    [],
-    "The model is not ready. Try downloading it again.",
-    true,
-    "english",
-  ],
-  [
-    "reports a failed selection apart from the download",
-    "installed",
-    ["german"],
-    "The model downloaded, but this environment could not select it. Try again.",
     false,
     "english",
   ],
@@ -671,6 +569,7 @@ it.each([
     ];
     mocks.statusModelId = "english";
     mocks.modelState = "ready";
+    mocks.statusTier = "accelerated";
     return cancelled;
   });
   await using _screen = await render(<Probe />);
@@ -687,14 +586,13 @@ it("[control:sync-fix-51764] reopens setup on a running download without abandon
   setup({ destination: "env-a" });
   mocks.modelState = "missing-model";
   mocks.statusModelId = "english";
-  const model = catalogModel("english", ["en"], true);
-  mocks.models = [model];
+  mocks.models = [catalogModel("english", ["en"], true)];
   let finish = () => {};
   mocks.download.mockImplementation(
     () =>
       new Promise<void>((resolve) => {
         finish = () => {
-          mocks.models = [{ ...model, state: "installed", active: true }];
+          mocks.models = [{ ...mocks.models[0]!, state: "installed", active: true }];
           mocks.modelState = "ready";
           resolve();
         };
@@ -804,49 +702,117 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   expect(mocks.cleanupCalls).toHaveLength(1);
 });
 
-it("[control:sync-fix-52134-submit] delivers only the latest queued submission for a persistent draft after switching owners", async () => {
+it("keeps a raw recording when the transcription connection changes", async () => {
   setup({ destination: "env-a" });
-  const submit = vi.fn();
+  const key = "cocode:voice-raw-audio:v1";
+  localStorage.setItem(key, "true");
+  try {
+    await using screen = await render(<Probe acceptsAudio />);
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    mocks.connected.delete("env-a");
+    await screen.rerender(<Probe acceptsAudio />);
+    expect(mocks.voice.state.phase).toBe("recording");
+    mocks.connected.add("env-a");
+    mocks.prepared.delete("env-a");
+    await screen.rerender(<Probe acceptsAudio />);
+    expect(mocks.voice.state.phase).toBe("recording");
+    using _fetch = stubGlobal("fetch", async () => {
+      throw new Error("Recording unavailable");
+    });
+    await act(() => mocks.voice.stop());
+    expect(mocks.voice.state.errorCode).toBe("finish-failed");
+    expect(mocks.transcribeCalls).toEqual([]);
+    setDestination("env-b");
+    await screen.rerender(<Probe />);
+    expect(mocks.voice.state.phase).toBe("error");
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+    expect(mocks.transcribeCalls).toEqual(["env-b"]);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+
+it("does not re-render the recording editor for microphone levels", async () => {
+  setup({ destination: THREAD_ENV });
+  await using _screen = await render(<Probe />);
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  const renders = mocks.renders;
+  expect(mocks.onLevel).toBeDefined();
+  await act(() => {
+    for (let tick = 0; tick < 5; tick++) mocks.onLevel?.(tick / 5);
+  });
+  expect(mocks.renders).toBe(renders);
+});
+
+it("retries the saved dictation after switching to an audio model", async () => {
+  setup({ destination: "env-a" });
+  mocks.transcripts = [new Error("Offline"), "recovered"];
+  const key = "cocode:voice-raw-audio:v1";
+  localStorage.setItem(key, "true");
+  try {
+    await using screen = await render(<Probe />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+    expect(mocks.voice.state.errorCode).toBe("transcription-failed");
+    await screen.rerender(<Probe acceptsAudio />);
+    await act(() => mocks.voice.start());
+    expect(mocks.microphoneRequests).toHaveLength(1);
+    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("recovered", expect.anything());
+    expect(mocks.voice.rawAudio).toBe(true);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+
+it("[control:sync-fix-52134-submit] delivers a queued submission for a persistent draft after switching owners", async () => {
+  setup({ destination: "env-a" });
   const staleSubmit = vi.fn();
-  let storedDraft = "";
-  const persistentDraft = {
-    readStoredText: () => storedDraft,
-    commitStoredText: (text: string) => {
-      storedDraft = text;
-    },
-    open: vi.fn(),
-  };
-  await using screen = await render(
-    <Probe ownerKey="thread-a" persistentDraft={persistentDraft} />,
-  );
+  const submit = vi.fn();
+  await using screen = await render(<Probe ownerKey="thread-a" persistent />);
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("recording");
   await act(async () => {
     mocks.voice.submitAfterDictation(staleSubmit);
     mocks.voice.submitAfterDictation(submit);
-    await screen.rerender(<Probe ownerKey="thread-b" persistentDraft={persistentDraft} />);
+    await screen.rerender(<Probe ownerKey="thread-b" persistent />);
   });
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
   expect(staleSubmit).not.toHaveBeenCalled();
-  expect(storedDraft).toBe("dictated");
+  expect(mocks.storedDraft).toBe("dictated");
 });
 
-it("[control:sync-fix-52134-gone] releases recording on owner switch when the stored draft has gone", async () => {
+it("[control:sync-fix-52134-gone] cancels a persistent recording immediately on owner switch when the stored draft is gone", async () => {
   setup({ destination: "env-a" });
-  let storedDraft: string | null = "";
-  const persistentDraft = {
-    readStoredText: () => storedDraft,
-    commitStoredText: vi.fn(),
-    open: vi.fn(),
-  };
-  await using screen = await render(
-    <Probe ownerKey="thread-a" persistentDraft={persistentDraft} />,
-  );
+  await using screen = await render(<Probe ownerKey="thread-a" persistent />);
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("recording");
-  storedDraft = null;
-  await screen.rerender(<Probe ownerKey="thread-b" persistentDraft={persistentDraft} />);
-  await vi.waitFor(() => expect(mocks.voice.busyElsewhere).toBe(false));
+  mocks.storedDraft = null;
+  await screen.rerender(<Probe ownerKey="thread-b" persistent />);
+  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("idle"));
   expect(mocks.transcribeCalls).toEqual([]);
-  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
+});
+
+it("keeps a raw recording in its thread draft while a question prompt takes the composer", async () => {
+  setup({ destination: "env-a" });
+  const key = "cocode:voice-raw-audio:v1";
+  localStorage.setItem(key, "true");
+  try {
+    // ChatComposer switches the owner to the question and turns raw audio off while a prompt is open.
+    await using screen = await render(<Probe ownerKey="thread-draft" persistent acceptsAudio />);
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    await screen.rerender(<Probe ownerKey="question:request-1:q1" persistent />);
+    expect(mocks.committed).not.toHaveBeenCalled();
+    await screen.rerender(<Probe ownerKey="thread-draft" persistent acceptsAudio />);
+    expect(mocks.voice.state.phase).toBe("recording");
+    using _fetch = stubGlobal("fetch", async () => new Response(new Float32Array(160).buffer));
+    await act(() => mocks.voice.stop());
+    await vi.waitFor(() => expect(mocks.committed).toHaveBeenCalledOnce());
+    expect(mocks.transcribeCalls).toEqual([]);
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

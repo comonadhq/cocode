@@ -1,8 +1,39 @@
-import { decodeOptions, gtFallback } from "gt-i18n";
+import { resolveLocale } from "@cocode/client-runtime/locales";
+import * as Effect from "effect/Effect";
+import { initializeGT, setLocale } from "gt-i18n";
 
-export function m(message: string, variables: Readonly<Record<string, string>> = {}): string {
-  const decoded = decodeOptions(message);
-  return typeof decoded?.$_source === "string"
-    ? gtFallback(decoded.$_source, { ...decoded, $locale: "en" })
-    : gtFallback(message, { ...variables, $locale: "en" });
-}
+import * as ElectronApp from "../electron/ElectronApp.ts";
+
+/**
+ * `m` resolves a `msg()` message in the active UI language at call time. Pass numbers as strings
+ * so nothing reformats them (a PID of 12345 would print "12,345"). `onLocaleChange` runs its
+ * listener after each switch to a different UI language. Import both from here, not from
+ * gt-i18n: this module sets GT up, so English renders before a language is applied.
+ */
+export { m, onLocaleChange } from "gt-i18n";
+
+const DEFAULT_LOCALE = "en";
+
+// CoCode ships English-only catalogs matching gt.config.json (locales: []).
+const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> = {};
+const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
+
+// Sets GT up before it returns its promise, which only waits for the starting locale's catalog.
+void initializeGT({
+  defaultLocale: DEFAULT_LOCALE,
+  locales: SUPPORTED_LOCALES,
+  loadTranslations: async (locale) => (await CATALOGS[locale]!()).default,
+});
+
+/** Activates the saved `language` client setting; "system" follows the OS language order. */
+export const applyLanguage = Effect.fn("desktop.i18n.applyLanguage")(function* (language: string) {
+  const electronApp = yield* ElectronApp.ElectronApp;
+  const locale = resolveLocale(
+    language,
+    yield* electronApp.preferredSystemLanguages,
+    SUPPORTED_LOCALES,
+    DEFAULT_LOCALE,
+  );
+  // GT keeps the latest of two overlapping switches and only notifies listeners of a change.
+  yield* Effect.promise(() => setLocale(locale));
+});

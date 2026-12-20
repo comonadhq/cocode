@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds and executes real dev bundles on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- builds and executes real dev bundles on disk.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -50,12 +50,7 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
       publicDir: NodeURL.fileURLToPath(new URL("../public", import.meta.url)),
       logLevel: "silent",
       resolve: {
-        alias: {
-          react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))),
-          "@cocode/shared/brand": NodeURL.fileURLToPath(
-            import.meta.resolve("@cocode/shared/brand"),
-          ),
-        },
+        alias: { react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))) },
       },
       experimental: { bundledDev: true },
       plugins: [

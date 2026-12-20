@@ -5,6 +5,7 @@ import {
   type ServerConfig,
 } from "@cocode/contracts";
 import { useRef, useState } from "react";
+import { T, useGT } from "gt-react";
 
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useEnvironmentScope } from "~/state/session";
@@ -23,10 +24,13 @@ import { Label } from "../ui/label";
 
 interface RenameEnvironmentTarget {
   readonly environmentId: EnvironmentId;
+  /** The name the server reports, which every device shows. */
   readonly label: string;
+  /** Null while this device is not connected to the environment. */
   readonly serverConfig: Pick<ServerConfig, "environment"> | null;
 }
 
+// The popup unmounts when closed, so each open starts from the current name.
 function RenameEnvironmentForm({
   target,
   onSaveStart,
@@ -34,16 +38,18 @@ function RenameEnvironmentForm({
   readonly target: RenameEnvironmentTarget;
   readonly onSaveStart: () => () => void;
 }) {
+  const gt = useGT();
   const { environmentId, serverConfig } = target;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const blocked =
     serverConfig === null
-      ? "Connect to this environment to rename it."
+      ? gt`Connect to this environment to rename it.`
       : serverConfig.environment.capabilities.environmentName !== true
-        ? "Update CoCode on this environment to rename it."
+        ? gt`Update CoCode on this environment to rename it.`
         : !canWriteSettings
-          ? "Your session on this environment cannot change its settings."
+          ? gt`Your session on this environment cannot change its settings.`
           : null;
+  // Follows the live name until edited, so a rename from another device is not undone here.
   const [draft, setDraft] = useState<string | null>(null);
   const name = draft ?? target.label;
   const [saving, setSaving] = useState(false);
@@ -59,6 +65,7 @@ function RenameEnvironmentForm({
     if (!canSave) return;
     const onDone = onSaveStart();
     setSaving(true);
+    // An empty name gives the environment its machine's name. A failure shows its own toast.
     const saved = await new Promise<boolean>((resolve) =>
       updateSettings(
         { environmentName: trimmed },
@@ -78,18 +85,23 @@ function RenameEnvironmentForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>Rename environment</DialogTitle>
+        <DialogTitle>
+          <T>Rename environment</T>
+        </DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <div className="grid gap-1.5">
-          <Label htmlFor="environment-label">Name</Label>
+          <Label htmlFor="environment-label">
+            <T>Name</T>
+          </Label>
           <Input
             id="environment-label"
+            dir="auto"
             value={name}
             onChange={(event) =>
               setDraft(event.target.value === target.label ? null : event.target.value)
             }
-            placeholder="Machine name"
+            placeholder={gt`Machine name`}
             maxLength={ENVIRONMENT_NAME_MAX_LENGTH}
             disabled={saving || blocked !== null}
             autoFocus
@@ -98,15 +110,18 @@ function RenameEnvironmentForm({
         </div>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        <DialogClose render={<Button type="button" variant="outline" />}>
+          <T>Cancel</T>
+        </DialogClose>
         <Button type="submit" disabled={!canSave}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? gt`Saving…` : gt`Save`}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
+/** Renames an environment on its server, so every device shows the new name. */
 export function RenameEnvironmentDialog({
   open,
   onOpenChange,

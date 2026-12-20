@@ -10,6 +10,7 @@ import type {
   SharedContextPreviewEntry,
   SharedContextUnavailableReason,
 } from "@cocode/contracts/sharedContextRpc";
+import { mSource, msg } from "gt-i18n";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import { UNAVAILABLE_REASONS, type ImportPreview } from "../sharedContextLocal.ts";
 import {
@@ -83,8 +84,9 @@ export const LABELS = {
   clearSearch: "Clear search",
   importReview: {
     title: (folder: string) => `Review import · ${folder}`,
-    detail:
+    detail: msg(
       "Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions.",
+    ),
     chooseProject: "Choose a linked project",
     noProject: "Link a project in this environment before importing.",
     build: "Build preview",
@@ -102,7 +104,7 @@ export const LABELS = {
     select: (path: string) => `Select ${path}`,
     entry: (entry: SharedContextPreviewEntry) =>
       `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${plural(entry.masking.length, "masked range", "masked ranges")}`,
-    readText: "Read reviewed text",
+    readText: msg("Read reviewed text"),
     firstItem: "First entry number",
     lastItem: "Last entry number",
     previousRanges: "Previous ranges",
@@ -112,8 +114,8 @@ export const LABELS = {
     scanNext: "Scan next batch",
     reviewedText: (path: string) => `Reviewed text · ${path}`,
     reviewedTextName: "Immutable reviewed import text",
-    previousText: "Previous text",
-    nextText: "Next text",
+    previousText: msg("Previous text"),
+    nextText: msg("Next text"),
     approve: "Approve selected import",
   },
 } as const;
@@ -160,12 +162,19 @@ export const destinationLabel = (
   title: string | null,
   connected = true,
 ) => {
-  const kind = target._tag === "thread" ? "thread" : "scheduled task";
   if (title === null)
     return connected
-      ? `Unknown ${kind}`
-      : `${target._tag === "thread" ? "Thread" : "Scheduled task"} (not connected)`;
-  return title.trim() === "" ? `Untitled ${kind}` : title;
+      ? target._tag === "thread"
+        ? msg("Unknown thread")
+        : msg("Unknown scheduled task")
+      : target._tag === "thread"
+        ? msg("Thread (not connected)")
+        : msg("Scheduled task (not connected)");
+  return title.trim() === ""
+    ? target._tag === "thread"
+      ? msg("Untitled thread")
+      : msg("Untitled scheduled task")
+    : title;
 };
 
 export const environmentLabel = (
@@ -186,9 +195,9 @@ export function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id
   const access = reach(environments, id);
   switch (access) {
     case "not-connected":
-      return `Connect to ${name} from this device first.`;
+      return mSource(msg`Connect to ${{ name }} from this device first.`);
     case "no-settings-access":
-      return `Connect to ${name} with settings access first.`;
+      return mSource(msg`Connect to ${{ name }} with settings access first.`);
     case "settings-access":
       return null;
     default: {
@@ -207,7 +216,9 @@ export function importBlocker(
     accessBlocker(environments, id) ??
     (links.some((link) => link.state === "active" && link.environmentId === id)
       ? null
-      : `Link a project on ${environmentLabel(environments, id)} before you import.`)
+      : mSource(
+          msg`Link a project on ${{ name: environmentLabel(environments, id) }} before you import.`,
+        ))
   );
 }
 
@@ -261,11 +272,11 @@ export function listView(state: ListState, subject: string): ListView {
     case "loaded":
       return { kind: "loaded" };
     case "loading":
-      return { kind: "loading", title: `Loading ${subject}…` };
+      return { kind: "loading", title: mSource(msg`Loading ${{ subject }}…`) };
     case "failed":
       return {
         kind: "failed",
-        title: `Could not load ${subject}`,
+        title: mSource(msg`Could not load ${{ subject }}`),
         detail: state.message,
         retry: "Try again",
         retrying: false,
@@ -284,7 +295,8 @@ export function paging<Cursor>(
 ): Paging<Cursor> | null {
   if (after === null && next === null) return null;
   return {
-    first: after === null ? null : { label: "First", name: `First page of ${subject}` },
-    next: next === null ? null : { label: "Next", name: `Next page of ${subject}`, after: next },
+    first: after === null ? null : { label: msg("First"), name: `First page of ${subject}` },
+    next:
+      next === null ? null : { label: msg("Next"), name: `Next page of ${subject}`, after: next },
   };
 }

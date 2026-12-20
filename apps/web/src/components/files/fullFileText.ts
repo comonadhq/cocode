@@ -6,8 +6,8 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { useClientSettings } from "~/hooks/useSettings";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { useClientSettings } from "~/hooks/useSettings";
 
 import { FULL_TEXT_MAX_BYTES, RENDERED_MAX_LINES } from "./largeTextProtocol";
 
@@ -19,19 +19,31 @@ const RECENT_FILE_TTL_MS = 60_000;
 interface Downloaded {
   readonly text: string;
   readonly lines: number;
+  readonly cr: boolean;
 }
 
-function countNewlines(text: string): number {
+export function countLineBreaks(text: string, prevCr = false): number {
   let lines = 0;
-  for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1)) {
-    lines += 1;
+  if (!text.includes("\r")) {
+    for (let i = prevCr ? 1 : 0; (i = text.indexOf("\n", i)) !== -1; i++) lines++;
+    return lines;
   }
+  const breaks = /\r\n?|\n/g;
+  if (prevCr && text.startsWith("\n")) breaks.lastIndex = 1;
+  while (breaks.test(text)) lines++;
   return lines;
 }
 
 // Past either cap the main thread cannot hold or lay the text out.
 const tooLarge = (file: Downloaded) =>
   file.lines > RENDERED_MAX_LINES || file.text.length > FULL_TEXT_MAX_BYTES;
+
+const EMPTY: Downloaded = { text: "", lines: 1, cr: false };
+const append = (chunk: string, file = EMPTY): Downloaded => ({
+  text: file.text + chunk,
+  lines: file.lines + countLineBreaks(chunk, file.cr),
+  cr: chunk ? chunk.endsWith("\r") : file.cr,
+});
 
 function decodeLegacy(chunks: ReadonlyArray<Uint8Array>): string | null {
   const strict = (encoding: string) => {
@@ -49,24 +61,19 @@ function decodeLegacy(chunks: ReadonlyArray<Uint8Array>): string | null {
   return strict(detector.encoding());
 }
 
+// UTF-8 as it arrives, dropping a leading BOM as the 1 MB preview read does. Once the download
+// ends, text with replacement characters that reads as GBK or CP949 is swapped for that text.
 const decodeText = <E, R>(bytes: Stream.Stream<Uint8Array, E, R>) =>
   Stream.suspend(() => {
     const chunks: Array<Uint8Array> = [];
-    let length = 0;
     let replaced = false;
     return bytes.pipe(
-      Stream.tap((chunk) =>
-        Effect.sync(() => {
-          length += chunk.byteLength;
-          if (length <= FULL_TEXT_MAX_BYTES) chunks.push(chunk);
-          else chunks.length = 0;
-        }),
-      ),
+      Stream.tap((chunk) => Effect.sync(() => chunks.push(chunk))),
       Stream.decodeText,
       Stream.tap((text) => Effect.sync(() => (replaced ||= text.includes("\uFFFD")))),
       Stream.concat(
         Stream.suspend(() => {
-          const whole = replaced && chunks.length ? decodeLegacy(chunks) : null;
+          const whole = replaced ? decodeLegacy(chunks) : null;
           return whole === null ? Stream.empty : Stream.make({ whole });
         }),
       ),
@@ -79,14 +86,13 @@ export const downloadText = (src: string) =>
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.map((response) => response.stream),
     Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+    // The asset token is a path segment, which span URL redaction keeps.
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Stream.unwrap,
     decodeText,
     Stream.scan(
-      (): Downloaded => ({ text: "", lines: 1 }),
-      (file, part) =>
-        typeof part === "string"
-          ? { text: file.text + part, lines: file.lines + countNewlines(part) }
-          : { text: part.whole, lines: 1 + countNewlines(part.whole) },
+      () => EMPTY,
+      (file, part) => (typeof part === "string" ? append(part, file) : append(part.whole)),
     ),
     Stream.takeUntil(tooLarge),
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, SWAP_INTERVAL),
@@ -114,7 +120,8 @@ export function useFullFileText(src: string, preview: string): FullFileText {
   if (!result.waiting) return { text: result.value.text, done: true };
   // Whole lines only, so the last row does not flicker as it fills in; the first swap can still
   // hold less than the preview already shows.
-  const text = result.value.text.slice(0, result.value.text.lastIndexOf("\n") + 1);
+  const raw = result.value.text;
+  const text = raw.slice(0, Math.max(raw.lastIndexOf("\n"), raw.lastIndexOf("\r")) + 1);
   return { text: text.length >= preview.length ? text : preview, done: false };
 }
 
@@ -128,7 +135,6 @@ const makeFullFileMarkdownAtom = (math: boolean) =>
         : null;
     }).pipe(Atom.setIdleTTL(RECENT_FILE_TTL_MS), Atom.withLabel(`full-file-markdown:${src}`)),
   );
-
 const fullFileMarkdownAtoms = {
   math: makeFullFileMarkdownAtom(true),
   text: makeFullFileMarkdownAtom(false),

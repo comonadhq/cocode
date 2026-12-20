@@ -1,5 +1,4 @@
 import { RegistryContext } from "@effect/atom-react";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import type { DeleteProjectInput, UpdateProjectInput } from "@cocode/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
@@ -50,6 +49,7 @@ const state = vi.hoisted(() => ({
   releaseUploads: vi.fn(),
   clearDraft: vi.fn(),
   toast: vi.fn(),
+  refreshFavicon: vi.fn(),
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
@@ -65,6 +65,10 @@ vi.mock(import("@cocode/client-runtime/state/session"), async (original) => {
     })) as typeof actual.createEnvironmentSessionAtoms,
   };
 });
+vi.mock(import("../../state/assets"), async (original) => ({
+  ...(await original()),
+  refreshProjectFaviconUrl: state.refreshFavicon,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({ environments })) as never,
@@ -75,7 +79,7 @@ vi.mock(import("~/state/environments"), async (original) => ({
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => state.projects) as never,
-  useThreadShells: () => [],
+  readThreadShells: () => [],
   useServerConfigs: (() =>
     new Map(
       environments.map((environment) => [environment.environmentId, environment.serverConfig]),
@@ -419,15 +423,15 @@ describe("project settings permissions", () => {
     setup();
     const draftId = DraftId.make("draft-handed-off");
     const [primaryProject, remoteProject] = state.projects;
-    if (!primaryProject || !remoteProject) throw new Error("Expected both checkouts");
     const drafts = useComposerDraftStore.getState();
     drafts.setLogicalProjectDraftThreadId(
       "github.com/example/shared-repo",
-      scopeProjectRef(primaryId, primaryProject.id),
+      scopeProjectRef(primaryId, primaryProject!.id),
       draftId,
     );
+    // "Add to another machine" hands the open draft to the new checkout this way.
     drafts.setDraftThreadContext(draftId, {
-      projectRef: scopeProjectRef(remoteId, remoteProject.id),
+      projectRef: scopeProjectRef(remoteId, remoteProject!.id),
       environmentSelection: "manual",
       loadBalancedEnvironmentId: null,
     });
@@ -435,7 +439,7 @@ describe("project settings permissions", () => {
     const groupDraftId = DraftId.make("draft-in-group");
     drafts.setLogicalProjectDraftThreadId(
       "github.com/example/shared-repo",
-      scopeProjectRef(remoteId, remoteProject.id),
+      scopeProjectRef(remoteId, remoteProject!.id),
       groupDraftId,
       { group: { id: "release", name: "Release work" } },
     );
@@ -451,7 +455,7 @@ describe("project settings permissions", () => {
     ] as const) {
       expect(useComposerDraftStore.getState().getDraftSession(id)).toMatchObject({
         environmentId: primaryId,
-        projectId: primaryProject.id,
+        projectId: primaryProject!.id,
       });
       expect(useComposerDraftStore.getState().getComposerDraft(id)?.prompt).toBe(prompt);
     }
@@ -524,9 +528,9 @@ describe("project settings scope", () => {
     setup();
     const [primaryProject, remoteProject] = state.projects;
     state.projects = [
-      requirePresent(primaryProject),
+      primaryProject!,
       {
-        ...requirePresent(remoteProject),
+        ...remoteProject!,
         title: "Remote only",
         repositoryIdentity: null,
       },

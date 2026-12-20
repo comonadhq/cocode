@@ -1,13 +1,16 @@
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, ResolvedKeybindingsConfig } from "@cocode/contracts";
+import { useMessages, msg } from "gt-react";
 import type { KeyboardEvent } from "react";
 
 import { isProjectPinShortcut } from "../components/ProjectPinButton";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { environmentCatalog } from "../connection/catalog";
+
 import { useAtomCommand } from "../state/use-atom-command";
 
 export function isPinnedSectionBoundary<T>(
@@ -15,7 +18,11 @@ export function isPinnedSectionBoundary<T>(
   index: number,
   isPinned: (item: T) => boolean,
 ): boolean {
-  return index > 0 && items.findIndex((item) => !isPinned(item)) === index;
+  if (index <= 0 || isPinned(items[index]!)) return false;
+  for (let i = 0; i < index; i += 1) {
+    if (!isPinned(items[i]!)) return false;
+  }
+  return true;
 }
 
 export function handleHighlightedPinKeyDown<T>(
@@ -38,6 +45,7 @@ export function handleHighlightedPinKeyDown<T>(
 }
 
 export function useSetEnvironmentPinned() {
+  const m = useMessages();
   const setPinned = useAtomCommand(environmentCatalog.setPinned, { reportFailure: false });
   return (environmentId: EnvironmentId, pinned: boolean) => {
     void setPinned({ environmentId, pinned }).then((result) => {
@@ -46,13 +54,15 @@ export function useSetEnvironmentPinned() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: pinned ? "Could not pin environment" : "Could not unpin environment",
+            title: pinned
+              ? m(msg("Could not pin environment"))
+              : m(msg("Could not unpin environment")),
             description:
               error instanceof Error
-                ? error.message
+                ? (errorDisplayMessage(error, m) ?? error.message)
                 : pinned
-                  ? "Failed to pin the environment."
-                  : "Failed to unpin the environment.",
+                  ? m(msg("Failed to pin the environment."))
+                  : m(msg("Failed to unpin the environment.")),
           }),
         );
       }

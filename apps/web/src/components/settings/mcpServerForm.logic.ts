@@ -6,6 +6,8 @@ import {
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 
+import { isWebUrl } from "../../browser/webUrl";
+
 /** An environment variable or header being edited. */
 export interface McpVariableDraft {
   readonly id: number;
@@ -18,7 +20,6 @@ export interface McpVariableDraft {
 
 export interface McpServerDraft {
   readonly name: string;
-  readonly enabled: boolean;
   readonly kind: "stdio" | "http";
   readonly command: string;
   /** One argument per line, so an argument can hold spaces. */
@@ -51,11 +52,7 @@ export const newVariableDraft = (): McpVariableDraft => ({
   sensitive: true,
 });
 
-export function draftOf(
-  name: string,
-  transport?: McpServerTransport,
-  enabled = true,
-): McpServerDraft {
+export function draftOf(name: string, transport?: McpServerTransport): McpServerDraft {
   const variables = (
     transport === undefined ? [] : transport.type === "stdio" ? transport.env : transport.headers
   ).map((variable) => ({
@@ -67,7 +64,6 @@ export function draftOf(
   }));
   return {
     name,
-    enabled,
     kind: transport?.type ?? "stdio",
     command: transport?.type === "stdio" ? transport.command : "",
     args: transport?.type === "stdio" ? transport.args.join("\n") : "",
@@ -121,7 +117,7 @@ function isHttpUrl(url: string) {
   const filled = url.replace(ENVIRONMENT_REFERENCE, (_, offset: number) =>
     /:\d*$/.test(url.slice(0, offset)) ? "0" : "x",
   );
-  return URL.canParse(filled) && /^https?:$/.test(new URL(filled).protocol);
+  return isWebUrl(filled);
 }
 
 /** The first thing stopping a save, if any. `taken` holds the other servers' names. */
@@ -145,9 +141,7 @@ export function draftProblem(
       for (const field of ["issuer", "tokenEndpoint"] as const) {
         const value = oauth[field].trim();
         if (value.length === 0) continue;
-        if (!URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol)) {
-          return { field, reason: "invalid" };
-        }
+        if (!isWebUrl(value)) return { field, reason: "invalid" };
       }
     }
   }
@@ -203,8 +197,11 @@ function oauthOf(oauth: McpOAuthDraft): Extract<McpServerTransport, { type: "htt
   };
 }
 
-/** The config to save from `draft`. */
-export function configOf(draft: McpServerDraft): McpServerConfig {
+/** The config to save. `previous` is the server being edited or imported: its switch carries over. */
+export function configOf(
+  draft: McpServerDraft,
+  previous?: Pick<McpServerConfig, "enabled">,
+): McpServerConfig {
   const savedUnder = draft.name.trim();
   const variables = draft.variables.map((variable) => variableOf(savedUnder, variable));
   const transport: McpServerTransport =
@@ -228,5 +225,5 @@ export function configOf(draft: McpServerDraft): McpServerConfig {
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: draft.enabled, transport };
+  return { enabled: previous?.enabled ?? true, transport };
 }

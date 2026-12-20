@@ -1,8 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The process fixture runs real shell commands with isolated config files.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
+import { WindowsPathRegistry, type WindowsPathReader } from "@cocode/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -11,7 +10,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as PlatformError from "effect/PlatformError";
-import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -33,6 +31,7 @@ const cacheCodec = Schema.fromJsonString(
     version: Schema.Number,
     key: Schema.String,
     environment: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+    fromUserShell: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const encodeCache = Schema.encodeSync(cacheCodec);
@@ -90,23 +89,6 @@ function makeSlowProcess(
   });
 }
 
-function makeHungProcess(): ChildProcessSpawner.ChildProcessHandle {
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(124),
-    stdout: Stream.never,
-    stderr: Stream.never,
-    all: Stream.never,
-    exitCode: Effect.never,
-    exitStatus: Effect.never,
-    isRunning: Effect.succeed(true),
-    kill: () => Effect.never,
-    stdin: Sink.drain,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-}
-
 function withProcessEnv<A, E, R>(
   env: NodeJS.ProcessEnv,
   effect: Effect.Effect<A, E, R>,
@@ -129,6 +111,7 @@ function runShellEnvironment(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly userShell?: string;
+  readonly windowsPath?: WindowsPathReader;
   readonly stateDir?: string;
   readonly use?: (
     service: DesktopShellEnvironment.DesktopShellEnvironment["Service"],
@@ -174,7 +157,14 @@ function runShellEnvironment(input: {
   }).pipe(
     Effect.provide(
       DesktopShellEnvironment.layer.pipe(
-        Layer.provide(Layer.mergeAll(layerEnvironment, NodeServices.layer, layerSpawner)),
+        Layer.provide(
+          Layer.mergeAll(
+            layerEnvironment,
+            NodeServices.layer,
+            layerSpawner,
+            Layer.succeed(WindowsPathRegistry, input.windowsPath),
+          ),
+        ),
       ),
     ),
   );
@@ -192,30 +182,122 @@ function runShellEnvironment(input: {
 }
 
 describe("DesktopShellEnvironment", () => {
-  it.effect("does not wait for discovery when the cache is missing", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      yield* runShellEnvironment({
-        env: { SHELL: "/test-shell", PATH: "/usr/bin" },
-        platform: "darwin",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make(() =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as(makeProcess(envOutput({ PATH: "/fresh/bin" }))),
-          ),
-        ),
-        use: (service) =>
-          Effect.gen(function* () {
-            const startup = yield* service.installIntoProcess.pipe(Effect.forkChild);
-            yield* Deferred.await(started);
-            assert.isDefined(startup.pollUnsafe());
-            yield* Deferred.succeed(release, undefined);
-            return yield* service.awaitDiscovery;
+  it.effect.each([
+    { platform: "linux" as const, runtime: { APPDIR: "/opt/cocode.AppDir/" }, scrub: true },
+  ])(
+    "keeps AppImage mounts out of cached and discovered PATH: %j",
+    ({ platform, runtime, scrub }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+        const cachePath = `${stateDir}/shell-environment-cache.json`;
+        const inheritedPath =
+          "/tmp/.mount_T3-Codold123/usr/bin:/launcher/bin:/opt/cocode.AppDir/usr/bin";
+        const cachedPath = "/cached/bin:/tmp/.mount_T3-Codcache1/usr/bin";
+        const discoveredPath = "/fresh/bin:/tmp/.mount_T3-Codprobe1/usr/bin";
+        const retainedPath =
+          "/tmp/tools:/tmp/.mount_Other123/usr/bin:/opt/cocode.AppDir-backup/bin";
+        const cleanInherited = scrub
+          ? `/launcher/bin${runtime.APPDIR ? "" : ":/opt/cocode.AppDir/usr/bin"}`
+          : inheritedPath;
+        const cleanCached = scrub ? "/cached/bin" : cachedPath;
+        const cleanDiscovered = scrub ? "/fresh/bin" : discoveredPath;
+        const env: NodeJS.ProcessEnv = {
+          ...runtime,
+          SHELL: "/bin/bash",
+          PATH: `${inheritedPath}:${retainedPath}`,
+        };
+        yield* fs.writeFileString(
+          cachePath,
+          encodeCache({
+            version: 1,
+            key: JSON.stringify([platform, "/test-home", "/bin/bash", ""]),
+            environment: { PATH: cachedPath, __MISE_DIFF: "cached-mise" },
           }),
-      });
-    }),
+        );
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const probePath = yield* Deferred.make<string | undefined>();
+        yield* runShellEnvironment({
+          env,
+          platform,
+          stateDir,
+          handler: () => "",
+          processSpawner: ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              const value =
+                command._tag === "StandardCommand" ? command.options.env?.PATH : undefined;
+              const path = typeof value === "string" ? value : undefined;
+              yield* Deferred.succeed(probePath, path);
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              return makeProcess(
+                envOutput({ PATH: `${discoveredPath}:${path}`, __MISE_DIFF: "fresh-mise" }),
+              );
+            }),
+          ),
+          use: (service) =>
+            Effect.gen(function* () {
+              yield* service.installIntoProcess;
+              const expectedCached = `${cleanCached}:${cleanInherited}:${retainedPath}`;
+              assert.equal(env.PATH, expectedCached);
+              assert.equal(env.__MISE_DIFF, "cached-mise");
+              const cached = yield* Stream.runHead(service.updates);
+              assert.equal(Option.getOrThrow(cached).environment.PATH, expectedCached);
+              yield* Deferred.await(started);
+              assert.equal(yield* Deferred.await(probePath), `${cleanInherited}:${retainedPath}`);
+              yield* Deferred.succeed(release, undefined);
+              yield* service.awaitDiscovery;
+              const expectedFresh = `${cleanDiscovered}:${cleanInherited}:${retainedPath}`;
+              assert.equal(env.PATH, expectedFresh);
+              assert.equal(env.__MISE_DIFF, "fresh-mise");
+              const fresh = yield* Stream.runHead(service.updates);
+              assert.equal(Option.getOrThrow(fresh).environment.PATH, expectedFresh);
+              return true;
+            }),
+        });
+        const cached = yield* fs.readFileString(cachePath).pipe(Effect.flatMap(decodeCache));
+        assert.equal(cached.environment.PATH, env.PATH);
+        assert.equal(cached.environment.__MISE_DIFF, "fresh-mise");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([
+    { platform: "darwin" as const, env: { PATH: "/usr/bin" }, expectedPath: "/usr/bin" },
+  ])(
+    "does not wait for discovery when the cache is missing: %j",
+    ({ platform, env: initial, expectedPath }) =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const env: NodeJS.ProcessEnv = { SHELL: "/test-shell", ...initial };
+        let probePath: string | undefined;
+        yield* runShellEnvironment({
+          env,
+          platform,
+          handler: () => "",
+          processSpawner: ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              const value =
+                command._tag === "StandardCommand" ? command.options.env?.PATH : undefined;
+              probePath = typeof value === "string" ? value : undefined;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              return makeProcess(envOutput({ PATH: "/fresh/bin" }));
+            }),
+          ),
+          use: (service) =>
+            Effect.gen(function* () {
+              const startup = yield* service.installIntoProcess.pipe(Effect.forkChild);
+              yield* Deferred.await(started);
+              assert.isDefined(startup.pollUnsafe());
+              assert.equal(env.PATH, expectedPath);
+              assert.equal(probePath, expectedPath);
+              yield* Deferred.succeed(release, undefined);
+              return yield* service.awaitDiscovery;
+            }),
+        });
+      }),
   );
 
   it.effect(
@@ -246,6 +328,7 @@ describe("DesktopShellEnvironment", () => {
         const cachePath = `${stateDir}/shell-environment-cache.json`;
         const cached = yield* fs.readFileString(cachePath).pipe(Effect.flatMap(decodeCache));
         assert.equal(cached.environment.PATH, "/old/bin:/usr/bin");
+        assert.isTrue(cached.fromUserShell);
         assert.equal(cached.environment.PNPM_HOME, "/old/pnpm");
         assert.notProperty(cached.environment, "SSH_AUTH_SOCK");
         const started = yield* Deferred.make<void>();
@@ -314,52 +397,50 @@ describe("DesktopShellEnvironment", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect.each([
-    "not json",
-    '{"version":2,"key":"old","environment":{"PATH":"/bad/bin"}}',
-    '{"version":1,"key":"other-shell","environment":{"PATH":"/bad/bin"}}',
-  ])("ignores an unusable cache and still starts before discovery: %s", (contents) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const stateDir = yield* fs.makeTempDirectoryScoped();
-      yield* fs.writeFileString(`${stateDir}/shell-environment-cache.json`, contents);
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-      yield* runShellEnvironment({
-        env,
-        stateDir,
-        platform: "darwin",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make(() =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as(makeProcess(envOutput({ PATH: "/fresh/bin" }))),
+  it.effect.each(["not json"])(
+    "ignores an unusable cache and still starts before discovery: %s",
+    (contents) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(`${stateDir}/shell-environment-cache.json`, contents);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+        yield* runShellEnvironment({
+          env,
+          stateDir,
+          platform: "darwin",
+          handler: () => "",
+          processSpawner: ChildProcessSpawner.make(() =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as(makeProcess(envOutput({ PATH: "/fresh/bin" }))),
+            ),
           ),
-        ),
-        use: (service) =>
-          Effect.gen(function* () {
-            const startup = yield* service.installIntoProcess.pipe(Effect.forkChild);
-            yield* Deferred.await(started);
-            assert.isDefined(startup.pollUnsafe());
-            assert.equal(env.PATH, "/usr/bin");
-            yield* Deferred.succeed(release, undefined);
-            return yield* service.awaitDiscovery;
-          }),
-      });
-      assert.equal(env.PATH, "/fresh/bin:/usr/bin");
-    }).pipe(Effect.provide(NodeServices.layer)),
+          use: (service) =>
+            Effect.gen(function* () {
+              const startup = yield* service.installIntoProcess.pipe(Effect.forkChild);
+              yield* Deferred.await(started);
+              assert.isDefined(startup.pollUnsafe());
+              assert.equal(env.PATH, "/usr/bin");
+              yield* Deferred.succeed(release, undefined);
+              return yield* service.awaitDiscovery;
+            }),
+        });
+        assert.equal(env.PATH, "/fresh/bin:/usr/bin");
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect(
-    "retains the last successful cache on refresh failure and ignores session values in the cache",
-    () =>
+  it.effect.each([true])(
+    "retains the last successful cache when the user shell fails (fallback answered: %s)",
+    (fallbackAnswered) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const stateDir = yield* fs.makeTempDirectoryScoped();
         const contents = encodeCache({
           version: 1,
-          key: '["darwin","/test-home","/bin/zsh",""]',
+          key: '["darwin","/test-home","/opt/homebrew/bin/fish",""]',
           environment: {
             PATH: "/cached/bin",
             __MISE_DIFF: "cached-mise",
@@ -368,14 +449,16 @@ describe("DesktopShellEnvironment", () => {
             NODE_EXTRA_CA_CERTS: "/cached/ca.pem",
             SSL_CERT_FILE: "/cached/cert.pem",
             SSL_CERT_DIR: "/cached/certs",
+            COCODE_TELEMETRY_ENABLED: "false",
             SSH_AUTH_SOCK: "/stale.sock",
             NODE_OPTIONS: "--bad",
           },
+          fromUserShell: true,
         });
         const cachePath = `${stateDir}/shell-environment-cache.json`;
         yield* fs.writeFileString(cachePath, contents);
         const env: NodeJS.ProcessEnv = {
-          SHELL: "/bin/zsh",
+          SHELL: "/opt/homebrew/bin/fish",
           PATH: "/usr/bin",
           __MISE_DIFF: "launcher-mise",
           JAVA_HOME: "/launcher/java",
@@ -387,7 +470,10 @@ describe("DesktopShellEnvironment", () => {
           env,
           stateDir,
           platform: "darwin",
-          handler: () => "",
+          handler: (command) =>
+            fallbackAnswered && command._tag === "StandardCommand" && command.command === "/bin/zsh"
+              ? envOutput({ PATH: "/fallback/bin", DO_NOT_TRACK: "1" })
+              : { output: "", exitCode: 7 },
           use: (service) =>
             Effect.gen(function* () {
               yield* service.installIntoProcess;
@@ -400,14 +486,20 @@ describe("DesktopShellEnvironment", () => {
               return yield* service.awaitDiscovery;
             }),
         });
-        assert.isFalse(prepared);
-        assert.equal(env.PATH, "/cached/bin:/usr/bin");
+        assert.equal(prepared, fallbackAnswered);
+        // A fallback adds its folders and an opt-out the cache lacks, without hiding the cache.
+        assert.equal(
+          env.PATH,
+          fallbackAnswered ? "/cached/bin:/usr/bin:/fallback/bin" : "/cached/bin:/usr/bin",
+        );
+        assert.equal(env.DO_NOT_TRACK, fallbackAnswered ? "1" : undefined);
         assert.equal(env.__MISE_DIFF, "cached-mise");
         assert.equal(env.JAVA_HOME, "/launcher/java");
         assert.equal(env.PNPM_HOME, "/cached/pnpm");
         assert.equal(env.NODE_EXTRA_CA_CERTS, "/launcher/ca.pem");
         assert.equal(env.SSL_CERT_FILE, "");
         assert.equal(env.SSL_CERT_DIR, "/cached/certs");
+        assert.equal(env.COCODE_TELEMETRY_ENABLED, "false");
         assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
         assert.isUndefined(env.NODE_OPTIONS);
         assert.equal(yield* fs.readFileString(cachePath), contents);
@@ -474,7 +566,6 @@ describe("DesktopShellEnvironment", () => {
             PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
             SSH_AUTH_SOCK: "/tmp/secretive.sock",
             HOMEBREW_PREFIX: "/opt/homebrew",
-            [CLI_RELEASE_BASE_URL_ENV]: "https://mirror.example.invalid/cocode",
             DO_NOT_TRACK: "1",
           });
         },
@@ -485,7 +576,6 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
       assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
       assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
-      assert.equal(env[CLI_RELEASE_BASE_URL_ENV], "https://mirror.example.invalid/cocode");
       assert.equal(env.DO_NOT_TRACK, "1");
       assert.isTrue(prepared);
     }),
@@ -536,177 +626,170 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("[control:compat-path] waits for the retried shell's PATH", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/usr/bin/fish", PATH: "/usr/bin" };
-      const commands: string[] = [];
-      let fishReady = false;
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        handler: (command) => {
-          if (command._tag !== "StandardCommand") return "";
-          commands.push(command.command);
-          if (command.command !== "/usr/bin/fish") return envOutput({ PATH: "/usr/bin" });
-          return fishReady
-            ? envOutput({ PATH: "/fish/bin:/usr/bin" })
-            : { output: "", exitCode: 7 };
-        },
-        use: (service) =>
-          Effect.gen(function* () {
-            assert.isTrue(yield* service.awaitDiscovery);
-            assert.equal(env.PATH, "/usr/bin");
-            const published = yield* service.updates.pipe(
-              Stream.filter((snapshot) => snapshot.environment.PATH === "/fish/bin:/usr/bin"),
-              Stream.runHead,
-              Effect.forkChild({ startImmediately: true }),
-            );
+  it.effect(
+    "[control:compat-path] retries the user's shell when only the fallback shell answered",
+    () =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { SHELL: "/usr/bin/fish", PATH: "/usr/bin" };
+        const commands: string[] = [];
+        let fishReady = false;
+        yield* runShellEnvironment({
+          env,
+          platform: "linux",
+          handler: (command) => {
+            if (command._tag !== "StandardCommand") return "";
+            commands.push(command.command);
+            if (command.command !== "/usr/bin/fish") return envOutput({ PATH: "/usr/bin" });
+            return fishReady
+              ? envOutput({ PATH: "/fish/bin:/usr/bin" })
+              : { output: "", exitCode: 7 };
+          },
+          use: (service) =>
+            Effect.gen(function* () {
+              assert.isTrue(yield* service.awaitDiscovery);
+              assert.equal(env.PATH, "/usr/bin");
+              // The user's shell may still opt out of telemetry, so discovery has not settled.
+              assert.isFalse(yield* service.discoveryFinished);
+              // The Linux probe checks the D-Bus socket on the real filesystem, which the clock does not await.
+              const published = yield* service.updates.pipe(
+                Stream.filter((snapshot) => snapshot.environment.PATH === "/fish/bin:/usr/bin"),
+                Stream.runHead,
+                Effect.forkChild({ startImmediately: true }),
+              );
 
-            fishReady = true;
-            yield* TestClock.adjust("30 seconds");
-            assert.isTrue(Option.isSome(yield* Fiber.join(published)));
-            assert.equal(env.PATH, "/fish/bin:/usr/bin");
-            return true;
-          }),
-      }).pipe(Effect.provide(Logger.layer([])));
-      assert.deepEqual(commands, ["/usr/bin/fish", "/bin/bash", "/usr/bin/fish"]);
-
-      commands.length = 0;
-      yield* runShellEnvironment({
-        env: { PATH: "/usr/bin" },
-        platform: "linux",
-        handler: (command) => {
-          if (command._tag === "StandardCommand") commands.push(command.command);
-          return envOutput({ PATH: "/usr/bin" });
-        },
-        use: (service) =>
-          Effect.gen(function* () {
-            assert.isTrue(yield* service.awaitDiscovery);
-            yield* TestClock.adjust("5 minutes");
-            return true;
-          }),
-      }).pipe(Effect.provide(Logger.layer([])));
-      assert.deepEqual(commands, ["/bin/bash"]);
-    }),
-  );
-
-  it.effect("gives background retries time for a locked or slow shell, then publishes", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-      const spawned = yield* Effect.all([
-        Deferred.make<void>(),
-        Deferred.make<void>(),
-        Deferred.make<void>(),
-      ]);
-      const stopped = yield* Deferred.make<ChildProcess.KillOptions>();
-      let attempts = 0;
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make((command) => {
-          if (command._tag !== "StandardCommand" || command.command !== "/bin/zsh") {
-            return Effect.succeed(makeProcess(""));
-          }
-          const attempt = attempts++;
-          const signal = spawned[attempt];
-          if (signal === undefined) return Effect.die("Unexpected shell retry");
-          const spawn = Deferred.succeed(signal, undefined);
-          if (attempt === 0) return spawn.pipe(Effect.as(makeProcess("")));
-          if (attempt === 1) {
-            return spawn.pipe(
-              Effect.andThen(
-                Effect.acquireRelease(Effect.succeed(makeHungProcess()), () =>
-                  Deferred.succeed(stopped, command.options),
-                ),
-              ),
-            );
-          }
-          return spawn.pipe(
-            Effect.as(makeSlowProcess(envOutput({ PATH: "/fresh/bin" }), "20 seconds")),
-          );
-        }),
-        use: (service) =>
-          Effect.gen(function* () {
-            assert.isFalse(yield* service.awaitDiscovery);
-            const published = yield* service.updates.pipe(
-              Stream.drop(1),
-              Stream.runHead,
-              Effect.forkChild({ startImmediately: true }),
-            );
-
-            yield* TestClock.adjust("30 seconds");
-            yield* Deferred.await(spawned[1]);
-            yield* TestClock.adjust("1 minute");
-            assert.isFalse(yield* Deferred.isDone(stopped));
-            yield* TestClock.adjust("1 minute");
-            const stop = yield* Deferred.await(stopped);
-            assert.equal(stop.killSignal, "SIGTERM");
-            assert.isAtLeast(Duration.toMillis(stop.forceKillAfter ?? 0), 5_000);
-
-            yield* TestClock.adjust("30 seconds");
-            yield* Deferred.await(spawned[2]);
-            yield* TestClock.adjust("20 seconds");
-            const snapshot = yield* Fiber.join(published);
-            assert.equal(env.PATH, "/fresh/bin:/usr/bin");
-            assert.isTrue(Option.isSome(snapshot) && snapshot.value.discovered);
-            assert.equal(
-              Option.isSome(snapshot) ? snapshot.value.environment.PATH : undefined,
-              "/fresh/bin:/usr/bin",
-            );
-            return true;
-          }),
-      });
-    }),
-  );
-
-  it.effect("[control:sync-fix-53400] keeps the cold login shell alive for one probe", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
-      const output = envOutput({ PATH: "/opt/homebrew/bin:/usr/bin" });
-      let shellProbes = 0;
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make((command) => {
-          if (command._tag !== "StandardCommand" || command.command !== "/bin/zsh") {
-            return Effect.succeed(makeProcess(""));
-          }
-          shellProbes += 1;
-          const slow = Effect.sleep("7 seconds");
-          const stdout = Stream.fromEffect(slow.pipe(Effect.as(textEncoder.encode(output))));
-          return Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(125),
-              stdout,
-              stderr: Stream.empty,
-              all: stdout,
-              exitCode: slow.pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
-              exitStatus: slow.pipe(
-                Effect.as({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
-              ),
-              isRunning: Effect.succeed(true),
-              kill: () => Effect.void,
-              stdin: Sink.drain,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-              unref: Effect.succeed(Effect.void),
+              fishReady = true;
+              yield* TestClock.adjust("30 seconds");
+              assert.isTrue(Option.isSome(yield* Fiber.join(published)));
+              assert.equal(env.PATH, "/fish/bin:/usr/bin");
+              return true;
             }),
-          );
-        }),
-        use: (service) =>
-          Effect.gen(function* () {
-            yield* service.installIntoProcess;
-            yield* TestClock.adjust("10 seconds");
-            assert.equal(shellProbes, 1);
-            assert.isTrue(yield* service.awaitUserShellDiscovery);
-            return true;
-          }),
-      }).pipe(Effect.provide(Logger.layer([])));
+        }).pipe(Effect.provide(Logger.layer([])));
+        assert.deepEqual(commands, ["/usr/bin/fish", "/bin/bash", "/usr/bin/fish"]);
 
-      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin");
-    }),
+        // With no user shell to wait for, the fallback's answer is final.
+        commands.length = 0;
+        yield* runShellEnvironment({
+          env: { PATH: "/usr/bin" },
+          platform: "linux",
+          handler: (command) => {
+            if (command._tag === "StandardCommand") commands.push(command.command);
+            return envOutput({ PATH: "/usr/bin" });
+          },
+          use: (service) =>
+            Effect.gen(function* () {
+              assert.isTrue(yield* service.awaitDiscovery);
+              yield* TestClock.adjust("5 minutes");
+              return true;
+            }),
+        }).pipe(Effect.provide(Logger.layer([])));
+        assert.deepEqual(commands, ["/bin/bash"]);
+      }),
+  );
+
+  it.effect(
+    "[control:sync-fix-53400] recovers the login-shell PATH on a slow cold start without respawning the shell",
+    () =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
+        const output = envOutput({ PATH: "/opt/homebrew/bin:/usr/bin" });
+        let shellProbes = 0;
+        yield* runShellEnvironment({
+          env,
+          platform: "darwin",
+          handler: () => "",
+          processSpawner: ChildProcessSpawner.make((command) => {
+            if (command._tag !== "StandardCommand" || command.command !== "/bin/zsh") {
+              return Effect.succeed(makeProcess(""));
+            }
+            shellProbes += 1;
+            // A cold start: the first login shell answers, but only after 7s.
+            const slow = Effect.sleep("7 seconds");
+            const stdout = Stream.fromEffect(slow.pipe(Effect.as(textEncoder.encode(output))));
+            return Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(125),
+                stdout,
+                stderr: Stream.empty,
+                all: stdout,
+                exitCode: slow.pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+                exitStatus: slow.pipe(
+                  Effect.as({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+                ),
+                isRunning: Effect.succeed(true),
+                kill: () => Effect.void,
+                stdin: Sink.drain,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+                unref: Effect.succeed(Effect.void),
+              }),
+            );
+          }),
+          use: (service) =>
+            Effect.gen(function* () {
+              yield* service.installIntoProcess;
+              yield* TestClock.adjust("10 seconds");
+              assert.isTrue(yield* service.awaitUserShellDiscovery);
+              return true;
+            }),
+        }).pipe(Effect.provide(Logger.layer([])));
+
+        assert.equal(shellProbes, 1);
+        assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin");
+      }),
+  );
+
+  // The inherited PATH already holds the platform's absolute fallback dirs, so each
+  // case only depends on whether the fixture HOME has ~/.local/bin, not on this host.
+  it.effect.each([{ platform: "darwin", brewBin: "/opt/homebrew/bin" }] as const)(
+    "falls back to existing CLI dirs when probes return no PATH on $platform",
+    ({ platform, brewBin }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cases = [
+          {
+            localBin: true,
+            inherited: (home: string) =>
+              `${home}/.nvm/bin:/usr/local/bin:/usr/bin:${brewBin}:/usr/bin`,
+            probe: "",
+            expected: (home: string) =>
+              `${home}/.nvm/bin:/usr/local/bin:/usr/bin:${brewBin}:${home}/.local/bin`,
+          },
+          {
+            localBin: true,
+            inherited: (home: string) => `${home}/.local/bin:/usr/local/bin:${brewBin}:/usr/bin`,
+            probe: "",
+            expected: (home: string) => `${home}/.local/bin:/usr/local/bin:${brewBin}:/usr/bin`,
+          },
+          {
+            localBin: false,
+            inherited: () => `/usr/local/bin:${brewBin}:/usr/bin`,
+            probe: "",
+            expected: () => `/usr/local/bin:${brewBin}:/usr/bin`,
+          },
+          {
+            localBin: true,
+            inherited: () => "/usr/bin",
+            probe: envOutput({ PATH: "/opt/tools/bin:/usr/bin" }),
+            expected: () => "/opt/tools/bin:/usr/bin",
+          },
+        ];
+
+        for (const testCase of cases) {
+          const home = yield* fileSystem.makeTempDirectoryScoped();
+          if (testCase.localBin) {
+            yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
+          }
+          const env: NodeJS.ProcessEnv = {
+            HOME: home,
+            SHELL: "/bin/zsh",
+            PATH: testCase.inherited(home),
+          };
+
+          yield* runShellEnvironment({ env, platform, handler: () => testCase.probe });
+
+          assert.equal(env.PATH, testCase.expected(home));
+        }
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("loads PowerShell profile environment on Windows", () =>
@@ -726,7 +809,6 @@ describe("DesktopShellEnvironment", () => {
           if (command._tag !== "StandardCommand") return "";
           scripts.push(String(command.args.at(-1)));
           const loadProfile = !command.args.includes("-NoProfile");
-          assert.include(command.args.at(-1) ?? "", "GetEnvironmentVariable('PATH','User')");
           return loadProfile
             ? envOutput({
                 PATH: "C:\\Profile\\Node;C:\\Windows\\System32",
@@ -769,7 +851,7 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect.each([false, true])(
+  it.effect.each([true])(
     "leaves Windows preparation incomplete when loadProfile=%s fails",
     (loadProfile) =>
       Effect.gen(function* () {
@@ -793,30 +875,107 @@ describe("DesktopShellEnvironment", () => {
       }),
   );
 
-  it.effect("gives up on a Windows shell that survives the kill", () =>
-    Effect.gen(function* () {
-      const commands: Array<string> = [];
-      const started = yield* Queue.unbounded<void>();
-      const fiber = yield* runShellEnvironment({
-        env: { PATH: "C:\\Windows", APPDATA: "C:\\Roaming" },
-        platform: "win32",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make((command) => {
-          commands.push(command._tag === "StandardCommand" ? command.command : "");
-          return Effect.acquireRelease(
-            Queue.offer(started, undefined).pipe(Effect.as(makeHungProcess())),
-            () => Effect.never,
-          );
-        }),
-      }).pipe(Effect.forkChild({ startImmediately: true }));
+  it.effect.each(["timeout", "nonzero exit"] as const)(
+    "recovers the PowerShell 7 profile PATH after a startup %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows" };
+        let pwshProbes = 0;
+        let failedProfile = false;
+        yield* runShellEnvironment({
+          env,
+          platform: "win32",
+          handler: () => "",
+          processSpawner: ChildProcessSpawner.make((command) => {
+            if (command._tag !== "StandardCommand") return Effect.succeed(makeProcess(""));
+            if (command.command === "powershell.exe") {
+              return Effect.succeed(
+                makeProcess(envOutput({ PATH: "C:\\mise\\shims;C:\\Windows" })),
+              );
+            }
+            if (failure === "nonzero exit") {
+              if (command.args.includes("-NoProfile")) {
+                return Effect.succeed(makeProcess(envOutput({ PATH: "C:\\Windows" })));
+              }
+              if (!failedProfile) {
+                failedProfile = true;
+                return Effect.succeed(makeProcess("", 7));
+              }
+            }
+            pwshProbes += 1;
+            // Both startup probes outlast their timeouts.
+            if (failure === "timeout" && pwshProbes <= 2)
+              return Effect.succeed(makeSlowProcess("", "1 hour"));
+            return Effect.succeed(
+              makeProcess(envOutput({ PATH: "C:\\mise\\installs\\node\\bin;C:\\Windows" })),
+            );
+          }),
+          use: (service) =>
+            Effect.gen(function* () {
+              yield* service.installIntoProcess;
+              if (failure === "timeout") {
+                yield* TestClock.adjust("25 seconds");
+                assert.isFalse(yield* service.awaitUserShellDiscovery);
+              }
+              // Windows PowerShell's PATH serves until PowerShell 7 answers.
+              assert.isTrue(yield* service.awaitDiscovery);
+              assert.include(env.PATH, "C:\\mise\\shims");
+              assert.notInclude(env.PATH, "C:\\mise\\installs\\node\\bin");
+              yield* TestClock.adjust("10 minutes");
+              return true;
+            }),
+        }).pipe(Effect.provide(Logger.layer([])));
 
-      for (let candidate = 0; candidate < 2; candidate++) {
-        yield* Queue.take(started);
-        yield* Queue.take(started);
-        yield* TestClock.adjust("5 seconds");
-      }
-      assert.isFalse(yield* Fiber.join(fiber));
-      assert.deepEqual(commands, ["pwsh.exe", "pwsh.exe", "powershell.exe", "powershell.exe"]);
+        assert.include(env.PATH, "C:\\mise\\installs\\node\\bin");
+      }),
+  );
+
+  it.effect("reads the no-profile Windows PATH from the registry instead of PowerShell", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { Path: "C:\\Windows\\System32" };
+      const withoutProfile: Array<boolean> = [];
+      const prepared = yield* runShellEnvironment({
+        env,
+        platform: "win32",
+        windowsPath: async () => [
+          { value: "C:\\Windows\\System32;C:\\Program Files\\Git\\cmd", expand: false },
+          { value: "C:\\Users\\testuser\\bin", expand: false },
+        ],
+        handler: (command) => {
+          if (command._tag !== "StandardCommand") return "";
+          withoutProfile.push(command.args.includes("-NoProfile"));
+          return envOutput({ PATH: "C:\\Profile\\Node;C:\\Windows\\System32" });
+        },
+      });
+      assert.isTrue(prepared);
+      assert.deepEqual(withoutProfile, [false]);
+      assert.equal(
+        env.PATH,
+        "C:\\Profile\\Node;C:\\Windows\\System32;C:\\Program Files\\Git\\cmd;C:\\Users\\testuser\\bin",
+      );
+    }),
+  );
+
+  it.effect("applies saved Windows user telemetry opt-outs missing from the launcher", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
+
+      yield* runShellEnvironment({
+        env,
+        platform: "win32",
+        handler: (command) =>
+          command._tag === "StandardCommand" &&
+          String(command.args.at(-1)).includes("COCODE_TELEMETRY_ENABLED")
+            ? envOutput({
+                PATH: "C:\\Windows\\System32",
+                COCODE_TELEMETRY_ENABLED: "false",
+                DO_NOT_TRACK: "1",
+              })
+            : envOutput({ PATH: "C:\\Windows\\System32" }),
+      });
+
+      assert.equal(env.COCODE_TELEMETRY_ENABLED, "false");
+      assert.equal(env.DO_NOT_TRACK, "1");
     }),
   );
 

@@ -1,8 +1,17 @@
-import { DRIVE_COLON } from "../../markdown-clipboard";
-import { MISSING_FILE_ACCESS_MESSAGE } from "@cocode/client-runtime/state/assets";
 import { mediaFileReference, mediaUrlReference } from "@cocode/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@cocode/contracts";
-import { isWindowsAbsolutePath } from "@cocode/shared/path";
+import type {
+  AssetImageDimensions,
+  AssetResource,
+  EnvironmentId,
+  ScopedThreadRef,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "@cocode/contracts";
+import {
+  isWindowsAbsolutePath,
+  normalizeProjectPathForComparison,
+  resolveWorkspaceFilePath,
+} from "@cocode/shared/path";
+import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
@@ -15,9 +24,16 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
+import {
+  useAssetUrlRefresh,
+  useAssetUrlState,
+  useShownImageAssetUrlState,
+} from "../../assets/assetUrls";
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { DRIVE_COLON } from "@cocode/shared/markdownClipboard";
+import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
+import { readProject, readThreadShell } from "../../state/entities";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -36,6 +52,7 @@ const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = cn(
   CHAT_MARKDOWN_MEDIA_BOUNDS_CLASS_NAME,
 );
 
+// A literal character reference would be decoded once the copy is pasted back.
 const CHARACTER_REFERENCE = /&(?=#?[A-Za-z0-9]+;)/g;
 
 export function markdownImageCopy(alt: string, src: string, title: string | undefined): string {
@@ -44,32 +61,42 @@ export function markdownImageCopy(alt: string, src: string, title: string | unde
     .replaceAll("[", "\\[")
     .replaceAll("]", "\\]")
     .replaceAll("<", "\\<")
+    // Alt text is plain, so its emphasis, code and math marks were literal.
     .replace(/[*_`~$]/g, "\\$&")
     .replace(CHARACTER_REFERENCE, "\\&")
+    // Escapes after a bare drive colon would paste back literally; `C\:` opts out of that.
     .replace(DRIVE_COLON, "$1$2\\:");
   const titleSuffix =
     title === undefined
       ? ""
       : ` "${title.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replace(CHARACTER_REFERENCE, "\\&")}"`;
+  // A raw line break in alt or title would end the paragraph or start a new block once pasted back.
   return markdownImageSource(escapedAlt, src, titleSuffix).replace(
     /[\r\n]/g,
     (lineBreak) => `&#${lineBreak.charCodeAt(0)};`,
   );
 }
 
+/** Builds an image from alt that is already Markdown source, such as a link's label. */
 export function markdownImageSource(altSource: string, src: string, titleSuffix = ""): string {
+  // A title needs a destination before it, and an empty one is only written as `<>`.
   const destination = src === "" && titleSuffix ? "<>" : markdownDestination(src);
   return `![${altSource}](${destination}${titleSuffix})`;
 }
 
 // Raw HTML sources keep spaces and parentheses that a bare Markdown destination cannot hold.
 export function markdownDestination(src: string): string {
+  // Renderers keep escapes inside a drive path literally, so it keeps its backslashes as written.
   const windowsPath = isWindowsAbsolutePath(src);
+  // A literal character reference would be decoded once the copy is pasted back, and `&amp;`
+  // survives both `decodeString` and the drive-path rule that keeps `\&` a literal backslash.
   const referenced = src.replace(CHARACTER_REFERENCE, "&amp;");
   const escaped = windowsPath
-    ? referenced.replaceAll("<", "&#60;").replaceAll(">", "&#62;")
+    ? // `\>` inside `<...>` keeps the closer open, so angle brackets become character references.
+      referenced.replaceAll("<", "&#60;").replaceAll(">", "&#62;")
     : referenced.replaceAll("\\", "\\\\").replaceAll("<", "\\<").replaceAll(">", "\\>");
   const destination = escaped.replaceAll("\n", "%0A").replaceAll("\r", "%0D");
+  // A drive path ending in `\` would escape the closer; `&#92;` restores the same character.
   const closed =
     windowsPath && destination.endsWith("\\") ? `${destination.slice(0, -1)}&#92;` : destination;
   return /[\s<>()]/.test(src) ? `<${closed}>` : closed;
@@ -121,14 +148,16 @@ const CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME = cn(
   CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
 );
 export const MarkdownLinkContext = createContext(false);
+/** The thread's workspace mutation id, so a host image the agent rewrites gets a fresh URL. */
 export const WorkspaceMutationIdContext = createContext<string | null | undefined>(undefined);
 
 function expandableMarkdownImageProps(
   onImageExpand: ((preview: ExpandedImagePreview) => void) | undefined,
   alt: string,
+  resolve: MessageResolver,
 ) {
   if (!onImageExpand) return {};
-  const previewName = alt.trim() || "image";
+  const previewName = alt.trim();
   const expand = (event: ReactMouseEvent | ReactKeyboardEvent) => {
     if (event.currentTarget.closest("a")) return;
     event.preventDefault();
@@ -139,7 +168,9 @@ function expandableMarkdownImageProps(
   return {
     role: "button" as const,
     tabIndex: 0,
-    "aria-label": `Preview ${previewName}`,
+    "aria-label": previewName
+      ? resolve(msg`Preview ${{ name: previewName }}`)
+      : resolve(msg("Preview image")),
     onClick: expand,
     onKeyDown: (event: ReactKeyboardEvent) => {
       if (event.key === "Enter" || event.key === " ") expand(event);
@@ -152,12 +183,13 @@ function ChatMarkdownMediaUnavailableLabel(props: {
   readonly kind?: "image" | "video" | "audio" | undefined;
   readonly detail?: string | undefined;
 }) {
+  const gt = useGT();
   const label =
     props.kind === "audio"
-      ? "Audio unavailable"
+      ? gt`Audio unavailable`
       : props.kind === "video"
-        ? "Video unavailable"
-        : "Image unavailable";
+        ? gt`Video unavailable`
+        : gt`Image unavailable`;
   return (
     <span data-thread-find-ignore className="inline-flex items-center gap-1.5">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
@@ -220,6 +252,8 @@ export function ChatMarkdownImage(props: {
   readonly originalUrl?: string | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
@@ -265,7 +299,7 @@ export function ChatMarkdownImage(props: {
             props.onImageExpand && "cursor-zoom-in",
           )}
           style={props.style}
-          {...expandableMarkdownImageProps(props.onImageExpand, props.alt)}
+          {...expandableMarkdownImageProps(props.onImageExpand, props.alt, m)}
           {...imageEvents(src)}
         />
       </MediaActions>
@@ -284,7 +318,7 @@ export function ChatMarkdownImage(props: {
         id={props.imageProps?.id}
         data-markdown-copy={props.copyMarkdown}
         role="status"
-        aria-label="Loading image"
+        aria-label={gt`Loading image`}
         className={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME}
       />
     );
@@ -302,7 +336,7 @@ export function ChatMarkdownImage(props: {
         style={props.frameStyle ?? props.style}
         {...(failed
           ? { role: "alert" as const }
-          : { role: "status" as const, "aria-label": "Loading image" })}
+          : { role: "status" as const, "aria-label": gt`Loading image` })}
       >
         {failed ? (
           <span className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
@@ -368,11 +402,39 @@ type ChatMarkdownAssetResource = Extract<
     readonly _tag:
       | "attachment"
       | "workspace-file"
+      | "draft-workspace-file"
       | "media-file"
       | typeof SOURCE_CONTROL_MEDIA_ASSET
       | "tool-output-image";
   }
 >;
+
+export function threadPanelRoot(ref: ScopedThreadRef): string | undefined {
+  const shell = readThreadShell(ref);
+  if (!shell) return undefined;
+  return (
+    shell.worktreePath ??
+    (shell.projectId
+      ? readProject({ environmentId: ref.environmentId, projectId: shell.projectId })?.workspaceRoot
+      : undefined)
+  );
+}
+
+// The panel reads relative paths from its host thread's folder. A pull request body's `cwd` is
+// the checkout of its repository, and a side chat's can be its own folder.
+export function resolvePanelFilePath(
+  threadRef: ScopedThreadRef,
+  path: string,
+  workspaceRoot: string | undefined,
+): string {
+  const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef));
+  return workspaceRoot &&
+    panelRoot !== undefined &&
+    normalizeProjectPathForComparison(workspaceRoot) !==
+      normalizeProjectPathForComparison(panelRoot)
+    ? resolveWorkspaceFilePath(path, workspaceRoot)
+    : path;
+}
 
 export function assetMediaActionsSource(input: {
   readonly environmentId: EnvironmentId;
@@ -388,7 +450,7 @@ export function assetMediaActionsSource(input: {
 }): MediaActionSource {
   const { environmentId, resource } = input;
   const path =
-    resource._tag === "media-file"
+    resource._tag === "media-file" || resource._tag === "draft-workspace-file"
       ? resource.path
       : resource._tag === "workspace-file" && input.workspaceRoot
         ? `${input.workspaceRoot.replace(/[\\/]+$/, "")}/${resource.path}`
@@ -411,10 +473,12 @@ export function assetMediaActionsSource(input: {
     !input.pending &&
     (resource._tag === "media-file" || resource._tag === "workspace-file")
       ? {
-          onOpenFile: () =>
+          onOpenFile: () => {
+            const target = { environmentId, threadId: resource.threadId };
             useRightPanelStore
               .getState()
-              .openFile({ environmentId, threadId: resource.threadId }, relativePath),
+              .openFile(target, resolvePanelFilePath(target, relativePath, input.workspaceRoot));
+          },
         }
       : {}),
   };
@@ -432,6 +496,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly standalone?: boolean | undefined;
   readonly maxHeightRem?: number | undefined;
   readonly style?: CSSProperties | undefined;
+  /** The image's size known before its asset URL arrives, such as one its message recorded. */
+  readonly knownSize?: AssetImageDimensions | undefined;
   readonly className?: string | undefined;
   readonly imageProps?:
     | Omit<ComponentProps<"img">, "src" | "alt" | "className" | "style">
@@ -443,32 +509,41 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly workspaceMutationId?: string | null | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
+  const gt = useGT();
   const resource = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
-  const assetUrl = useAssetUrlState(
+  const liveAssetUrl = useAssetUrlState(
     props.environmentId,
     props.pending ? null : resource,
     workspaceMutationId !== undefined &&
       props.kind !== "video" &&
-      (resource._tag === "media-file" || resource._tag === "workspace-file")
+      (resource._tag === "media-file" ||
+        resource._tag === "workspace-file" ||
+        resource._tag === "draft-workspace-file")
       ? workspaceMutationId
       : undefined,
   );
+  const shownAssetUrl = useShownImageAssetUrlState(props.environmentId, resource, liveAssetUrl);
+  // Playback fetches from the URL, so a video follows the live state.
+  const assetUrl = props.kind === "video" ? liveAssetUrl : shownAssetUrl;
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   const fallbackSrc = assetUrl._tag === "Failure" ? props.fallbackSrc : undefined;
   const missingFileAccess =
     assetUrl._tag === "Failure" &&
     assetUrl.reason === "missing-file-access" &&
     fallbackSrc === undefined;
-  const unavailableDetail = missingFileAccess ? MISSING_FILE_ACCESS_MESSAGE : undefined;
+  const unavailableDetail = missingFileAccess
+    ? gt`This connection cannot read host files. Pair again with a new link to view it.`
+    : undefined;
   const src =
     assetUrl._tag === "Success"
       ? assetUrl.url + (props.srcFragment ?? "")
       : fallbackSrc === undefined
         ? null
         : fallbackSrc + (props.srcFragment ?? "");
-  const knownSize = assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined;
+  const knownSize =
+    (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.knownSize;
   const maxHeightRem = props.maxHeightRem ?? 30;
   const unavailable = assetUrl._tag === "Failure" && fallbackSrc === undefined;
   const style =

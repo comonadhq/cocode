@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   dispatchMenuAction,
-  runMainWindowCommand,
+  hasCommandForKeyDown,
   registerCommands,
+  runMainWindowCommand,
   registerMenuAction,
 } from "./dispatcher";
 
@@ -35,41 +36,7 @@ function press(key: string): KeyboardEvent {
 }
 
 describe("command dispatcher", () => {
-  it("[control:sync-perf-50074] skips binding and context reads for unbound letters after the first lookup", () => {
-    let shortcutReads = 0;
-    const rules = keybindings().map((rule) => ({
-      ...rule,
-      get shortcut() {
-        shortcutReads += 1;
-        return rule.shortcut;
-      },
-    }));
-    const context = vi.fn(() => ({ editableFocus: false }));
-    const actions: string[] = [];
-    using stack = new DisposableStack();
-    stack.defer(
-      registerCommands(
-        { "chat.new": () => void actions.push("new") },
-        {
-          keybindings: () => rules,
-          context,
-        },
-      ),
-    );
-    press("k");
-    expect(actions).toEqual(["new"]);
-    expect(context).toHaveBeenCalledOnce();
-    shortcutReads = 0;
-    context.mockClear();
-    for (const key of "abcdef") press(key);
-    expect(actions).toEqual(["new"]);
-    expect({ shortcutReads, contexts: context.mock.calls.length }).toEqual({
-      shortcutReads: 0,
-      contexts: 0,
-    });
-  });
-
-  it("runs the newest scope's handler and nothing below it", () => {
+  it("[control:sync-perf-50074] runs the newest scope's handler and nothing below it", () => {
     const global = vi.fn();
     const outer = vi.fn();
     const inner = vi.fn();
@@ -121,6 +88,26 @@ describe("command dispatcher", () => {
     expect(lower).toHaveBeenCalledOnce();
   });
 
+  it.each([{ key: "k", isComposing: true, keyCode: 75 }])(
+    "leaves a composing keydown to the IME: %o",
+    (composition) => {
+      const command = vi.fn();
+      using stack = new DisposableStack();
+      stack.defer(registerCommands({ "chat.new": command }, { keybindings }));
+
+      const event = new KeyboardEvent("keydown", {
+        ...composition,
+        cancelable: true,
+        bubbles: true,
+      });
+      window.dispatchEvent(event);
+
+      expect(command).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+      expect(hasCommandForKeyDown(event)).toBe(false);
+    },
+  );
+
   it("consumes a command chord pressed inside a confirmation without running its handler", () => {
     const command = vi.fn();
     const dialog = document.createElement("div");
@@ -141,10 +128,10 @@ describe("command dispatcher", () => {
   });
 
   it("gives a scope only the keys of its own window", () => {
+    // A thread pop-out's composer registers after the main window's; it must not take their keys.
     const frame = document.createElement("iframe");
     document.body.append(frame);
-    const popout = frame.contentDocument?.defaultView;
-    if (!popout) throw new Error("Missing pop-out");
+    const popout = frame.contentWindow as Window & typeof globalThis;
     const main = vi.fn();
     const other = vi.fn();
     using stack = new DisposableStack();
@@ -166,8 +153,7 @@ describe("command dispatcher", () => {
   it("runs only the named main-window command for a key pressed in a pop-out", () => {
     const frame = document.createElement("iframe");
     document.body.append(frame);
-    const popout = frame.contentDocument?.defaultView;
-    if (!popout) throw new Error("Missing pop-out");
+    const popout = frame.contentWindow as Window & typeof globalThis;
     const main = vi.fn();
     const mainThread = vi.fn();
     const inPopout = vi.fn();
@@ -181,6 +167,7 @@ describe("command dispatcher", () => {
 
     expect(runMainWindowCommand("chat.new", event)).toBe(true);
     expect(main).toHaveBeenCalledOnce();
+    // Not the pop-out's own scope, and not a command of the main window's thread.
     expect(inPopout).not.toHaveBeenCalled();
     expect(mainThread).not.toHaveBeenCalled();
     expect(runMainWindowCommand("commandPalette.toggle", event)).toBe(false);

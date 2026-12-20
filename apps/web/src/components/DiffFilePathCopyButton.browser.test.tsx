@@ -1,32 +1,21 @@
-import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { render } from "../../test/render";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
-import { anchoredToastManager, AnchoredToastProvider } from "./ui/toast";
 
-it("[control:compat-feedback] copies silently after a visible failure", async () => {
-  await using screen = await render(
-    <AnchoredToastProvider timeout={0}>
-      <DiffFilePathCopyButton filePath="apps/web/src/index.ts" workspaceRoot="/repo" />
-    </AnchoredToastProvider>,
-  );
-  using write = vi
-    .spyOn(navigator.clipboard, "writeText")
-    .mockRejectedValueOnce(new DOMException("Clipboard access denied", "NotAllowedError"))
-    .mockResolvedValue(undefined);
-  using _console = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  using notification = vi.spyOn(anchoredToastManager, "add");
+describe("DiffFilePathCopyButton", () => {
+  it("[control:compat-feedback] names the button Copied while the checkmark shows", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await using screen = await render(
+      <DiffFilePathCopyButton filePath="src/index.ts" workspaceRoot={undefined} />,
+      { router: false },
+    );
 
-  const copy = screen.getByRole("button", { name: "Copy file path" });
-  await copy.click();
-
-  await expect.element(page.getByText("Failed to copy text to the clipboard.")).toBeVisible();
-  await page.getByRole("button", { name: "Dismiss notification" }).click();
-  await copy.click();
-
-  await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
-  expect(write).toHaveBeenLastCalledWith("apps/web/src/index.ts");
-  await vi.waitFor(() => expect(copy.element().querySelector(".lucide-check")).not.toBeNull());
-  expect(notification).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Copy file path" }));
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledOnce();
+    writeText.mockRestore();
+  });
 });

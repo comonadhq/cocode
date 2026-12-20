@@ -10,7 +10,7 @@ import {
 const PNG = "data:image/png;base64,AAAA";
 
 describe("browser favicon logic", () => {
-  it("[control:sync-fix-51752] shares wildcard icons within a project", () => {
+  it("[control:sync-fix-51752] keys valid origins canonically while keeping distinct scopes separate", () => {
     expect(faviconKey("env:project", "http://myapp.test:3000/admin?x=1", null)).toBe(
       "env:project http://myapp.test:3000",
     );

@@ -1,4 +1,5 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@cocode/contracts";
+import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
@@ -28,12 +29,14 @@ export const ModelListRow = memo(function ModelListRow(props: {
   isSelected: boolean;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
+  providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
+  const gt = useGT();
   const model = {
     slug: props.slug,
     name: props.name,
@@ -61,14 +64,16 @@ export const ModelListRow = memo(function ModelListRow(props: {
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
         showBadge={props.showInstanceBadge}
-        className="size-4"
+        badgeText={props.providerBadgeText}
+        className="h-4"
+        size="compact"
         iconClassName="size-4"
         indicatorBackground="var(--popover)"
-        badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
       />
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div
           className="min-w-0 truncate text-sm font-normal leading-snug"
+          // Names the row in full on hover only when it is cut off.
           onPointerEnter={(event) => {
             const name = event.currentTarget;
             name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
@@ -87,14 +92,14 @@ export const ModelListRow = memo(function ModelListRow(props: {
         {props.showNewBadge ? (
           <span
             className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
-            aria-label="New model"
+            aria-label={gt`New model`}
           >
-            New
+            {gt({ context: "badge on a newly added model" })`New`}
           </span>
         ) : null}
         {props.unavailable ? (
           <Badge variant="outline" size="sm">
-            Unavailable
+            <T context="badge on a model that cannot be selected">Unavailable</T>
           </Badge>
         ) : null}
       </div>
@@ -113,7 +118,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                 if (event.key !== "Escape") event.stopPropagation();
               }}
               disabled={Boolean(props.disabledReason)}
-              aria-label={props.isFavorite ? "Remove from favorites" : "Add to favorites"}
+              aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
             >
               <StarIcon
                 className={cn(
@@ -125,7 +130,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
               />
             </Button>
           }
-          label={props.isFavorite ? "Remove from favorites" : "Add to favorites"}
+          label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
           align="center"
         />
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}

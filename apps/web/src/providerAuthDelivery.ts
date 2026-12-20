@@ -1,6 +1,7 @@
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import { readCodexAuthDelivery } from "@cocode/shared/codexAuthHandoff";
 import { Atom } from "effect/reactivity";
+import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -34,7 +35,7 @@ export function startProviderAuthDelivery(): void {
   const deliver = (destination: "connected" | "unavailable" | "pending"): boolean => {
     if (destination === "pending") return false;
     if (destination === "connected") void completeProviderAuth(delivery);
-    else reportUnavailableEnvironment();
+    else void reportUnavailableEnvironment();
     return true;
   };
   if (deliver(appAtomRegistry.get(destinationAtom))) return;
@@ -43,15 +44,17 @@ export function startProviderAuthDelivery(): void {
   });
 }
 
-function reportUnavailableEnvironment(): void {
+async function reportUnavailableEnvironment(): Promise<void> {
+  const m = await getMessages();
   toastManager.add({
     type: "error",
-    title: "ChatGPT sign-in couldn't finish",
-    description: "The environment it was for isn't available on this device.",
+    title: m(msg("ChatGPT sign-in couldn't finish")),
+    description: m(msg("The environment it was for isn't available on this device.")),
   });
 }
 
 async function completeProviderAuth(delivery: ProviderAuthDelivery): Promise<void> {
+  const m = await getMessages();
   try {
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -69,15 +72,15 @@ async function completeProviderAuth(delivery: ProviderAuthDelivery): Promise<voi
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "ChatGPT sign-in couldn't finish",
-        description: "Return to the provider and try again.",
+        title: m(msg("ChatGPT sign-in couldn't finish")),
+        description: m(msg("Return to the provider and try again.")),
       });
     }
   } catch {
     toastManager.add({
       type: "error",
-      title: "ChatGPT sign-in couldn't finish",
-      description: "Reconnect to the environment and try again.",
+      title: m(msg("ChatGPT sign-in couldn't finish")),
+      description: m(msg("Reconnect to the environment and try again.")),
     });
   }
 }

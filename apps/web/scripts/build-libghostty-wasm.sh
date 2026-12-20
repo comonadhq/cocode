@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WEB_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_DIR="$(cd "${WEB_DIR}/../.." && pwd)"
 CANONICAL_VENDOR_DIR="${REPO_DIR}/native/libghostty-vt"
-VENDOR_DIR="${WEB_DIR}/src/terminal/ghostty/vendor"
+VENDOR_DIR="${REPO_DIR}/packages/terminal-ghostty/src/vendor"
 
 GHOSTTY_REVISION="$(tr -d '[:space:]' < "${CANONICAL_VENDOR_DIR}/VERSION")"
 GHOSTTY_SOURCE_DIR="${GHOSTTY_SOURCE_DIR:-${HOME}/.cache/cocode/ghostty-${GHOSTTY_REVISION:0:8}}"
@@ -28,8 +28,9 @@ require_cmd() {
 
 ensure_zig() {
   if [[ -n "${GHOSTTY_ZIG}" ]]; then
-    if [[ "${GHOSTTY_ZIG}" != /* ]]; then GHOSTTY_ZIG="${PWD}/${GHOSTTY_ZIG}"; fi
     [[ -x "${GHOSTTY_ZIG}" ]] || die "GHOSTTY_ZIG is not executable: ${GHOSTTY_ZIG}"
+    # The build runs from the Ghostty checkout, so pin a relative path to the invocation directory.
+    GHOSTTY_ZIG="$(cd "$(dirname "${GHOSTTY_ZIG}")" && pwd)/$(basename "${GHOSTTY_ZIG}")"
     return
   fi
   if command -v zig >/dev/null 2>&1 && [[ "$(zig version)" == "${GHOSTTY_ZIG_VERSION}" ]]; then

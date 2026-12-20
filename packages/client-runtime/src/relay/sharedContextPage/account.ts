@@ -7,6 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
+import { mSource, msg } from "gt-i18n";
 import { capacityForm, control, topicLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
@@ -88,10 +89,16 @@ function usageAmount(usage: UsageView): UsageAmount {
   const used = usage.storedBytes;
   const tone = USAGE_TONES[usage.state];
   return usage.limitBytes === null
-    ? { kind: "no-limit", text: `${formatBytes(used)} used. No archive limit is set.`, tone }
+    ? {
+        kind: "no-limit",
+        text: mSource(msg`${{ used: formatBytes(used) }} used. No archive limit is set.`),
+        tone,
+      }
     : {
         kind: "limited",
-        text: `${formatBytes(used)} of ${formatBytes(usage.limitBytes)} used`,
+        text: mSource(
+          msg`${{ used: formatBytes(used) }} of ${{ limit: formatBytes(usage.limitBytes) }} used`,
+        ),
         usedBytes: used,
         limitBytes: usage.limitBytes,
         tone,
@@ -118,60 +125,67 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
     overview.sharedProjects.length === 0
       ? {
           kind: "no-projects",
-          label: "Nothing is captured yet",
+          label: msg("Nothing is captured yet"),
           tone: "info",
-          detail:
+          detail: msg(
             "Create a shared project, then link a project on an environment. Capture starts only for linked projects.",
+          ),
           next: projects.create,
         }
       : active.length === 0
         ? {
             kind: "no-links",
-            label: "No linked checkouts",
+            label: msg("No linked checkouts"),
             tone: "info",
-            detail:
+            detail: msg(
               "Link a project on an environment to a shared project. Capture starts only for linked projects.",
+            ),
             next: projects.link,
           }
         : paused
           ? {
               kind: "paused",
-              label: "Capture paused",
+              label: msg("Capture paused"),
               tone: "warning",
-              detail: "Capture is paused for the whole account. Existing history stays.",
+              detail: msg("Capture is paused for the whole account. Existing history stays."),
               next: null,
             }
           : enabled.length === 0
             ? {
                 kind: "capture-off",
-                label: "Capture is off for every linked checkout",
+                label: msg("Capture is off for every linked checkout"),
                 tone: "neutral",
-                detail: "Turn on capture for a checkout under Shared projects.",
+                detail: msg("Turn on capture for a checkout under Shared projects."),
                 next: null,
               }
             : capturing === 0
               ? {
                   kind: "needs-relink",
-                  label: "Linked environments need a relink",
+                  label: msg("Linked environments need a relink"),
                   tone: "warning",
-                  detail:
+                  detail: msg(
                     "Capture is on, but no environment with a capturing checkout can share new work. See Environments.",
+                  ),
                   next: null,
                 }
               : {
                   kind: "capturing",
-                  label: `Capturing ${plural(capturing, "linked checkout", "linked checkouts")}`,
+                  label: mSource(
+                    msg`Capturing ${{ count: plural(capturing, "linked checkout", "linked checkouts") }}`,
+                  ),
                   tone: full ? "warning" : "success",
                   detail: full
-                    ? "The archive is at its limit. New work waits on your environments until you raise the limit or delete history."
-                    : "New work from these checkouts goes to your private archive.",
+                    ? msg(
+                        "The archive is at its limit. New work waits on your environments until you raise the limit or delete history.",
+                      )
+                    : msg("New work from these checkouts goes to your private archive."),
                   next: full ? changeLimit : null,
                 };
   const usageStatus = {
-    ok: limit === null ? null : { label: "Below the limit", tone: "success" },
-    "near-limit": limit === null ? null : { label: "Near the limit", tone: "warning" },
+    ok: limit === null ? null : { label: msg("Below the limit"), tone: "success" },
+    "near-limit": limit === null ? null : { label: msg("Near the limit"), tone: "warning" },
     "uploads-paused": {
-      label: limit === null ? "Uploads paused" : "Uploads paused at the limit",
+      label: limit === null ? msg("Uploads paused") : msg("Uploads paused at the limit"),
       tone: "error",
     },
   } satisfies Record<UsageView["state"], Status | null>;
@@ -180,7 +194,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
     meaning: SHARED_CONTEXT_MEANING,
     coverage,
     capture: {
-      title: "Capture for the whole account",
+      title: msg("Capture for the whole account"),
       checked: !paused,
       name: "Capture for the whole account",
       intent: control(paused ? "Resume capture" : "Pause capture", {
@@ -189,15 +203,19 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
         enabled: paused,
       }),
       meaning: CAPTURE_MEANING,
-      status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
+      status: paused
+        ? { label: msg("Paused"), tone: "warning" }
+        : { label: msg("Allowed"), tone: "success" },
     },
     usage: {
       title: `${formatBytes(overview.usage.storedBytes)} stored`,
       name: "Archive usage",
       detail:
         limit === null
-          ? "History stays until you delete it."
-          : `${formatBytes(limit)} archive limit. ${LIMIT_PROMISE}`,
+          ? msg("History stays until you delete it.")
+          : mSource(
+              msg`${{ limit: formatBytes(limit) }} archive limit. ${{ promise: LIMIT_PROMISE }}`,
+            ),
       status: usageStatus[overview.usage.state],
       amount: usageAmount(overview.usage),
     },
@@ -223,7 +241,11 @@ export function buildAttention(
   const review: Attention["review"] =
     waiting.length === 0
       ? null
-      : { label: `${waiting.join(" and ")} to review`, action: "Review", filter: "review" };
+      : {
+          label: mSource(msg`${{ items: waiting.join(" and ") }} to review`),
+          action: "Review",
+          filter: "review",
+        };
   return {
     title: SECTION_TITLES.attention,
     requests,
@@ -279,7 +301,7 @@ function requestRow(
       {
         ...named(`Review: ${title} · ${change}`, {
           kind: "query",
-          label: "Review",
+          label: msg("Review"),
           query,
           request: { ...request, change },
         }),
@@ -345,7 +367,7 @@ function requestRow(
             {
               ...named(`Review files: ${title} · ${subject}`, {
                 kind: "scan",
-                label: "Review files",
+                label: msg("Review files"),
                 root,
               }),
               blocked: importBlocker(context.environments, data.overview.links, root.environmentId),
@@ -395,11 +417,17 @@ function describeCommand(
 ): string {
   switch (command._tag) {
     case "enable-shared-context":
-      return `Turn on a private account archive with a ${formatBytes(command.limitBytes)} limit.`;
+      return mSource(
+        msg`Turn on a private account archive with a ${{ limit: formatBytes(command.limitBytes) }} limit.`,
+      );
     case "set-storage-limit":
-      return `Set the archive limit to ${formatBytes(command.limitBytes)}. Existing history stays.`;
+      return mSource(
+        msg`Set the archive limit to ${{ limit: formatBytes(command.limitBytes) }}. Existing history stays.`,
+      );
     case "create-shared-project":
-      return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
+      return mSource(
+        msg`Create the shared project “${{ name: command.name }}”. It stays until Delete project history removes it and unlinks its checkouts.`,
+      );
     case "confirm-project-link": {
       const place = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       const current = data.overview.links.find(
@@ -409,7 +437,7 @@ function describeCommand(
           link.localProjectId === command.localProjectId,
       );
       return current === undefined || current.sharedProjectId === command.sharedProjectId
-        ? `Link ${place} to ${names.project(command.sharedProjectId)}.`
+        ? mSource(msg`Link ${{ place }} to ${{ project: names.project(command.sharedProjectId) }}.`)
         : moveLinkText(
             place,
             names.project(current.sharedProjectId),
@@ -419,31 +447,51 @@ function describeCommand(
     case "set-work-scope": {
       const checkout = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       if (command.workScopeId === null)
-        return `Clear the topic for ${checkout}. Automatic matching by branch returns.`;
-      return `Choose the topic ${topicLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
+        return mSource(
+          msg`Clear the topic for ${{ checkout }}. Automatic matching by branch returns.`,
+        );
+      return mSource(
+        msg`Choose the topic ${{ topic: topicLabel(data, command.workScopeId) ?? msg("that the agent picked") }} for ${{ checkout }}.`,
+      );
     }
     case "unlink-project":
-      return `Unlink ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}. New capture and brief delivery stop. Retained history stays until you delete it.`;
+      return mSource(
+        msg`Unlink ${{ checkout: names.checkout(command.environmentId, command.localProjectId) }} on ${{ environment: names.environment(command.environmentId) }}. New capture and brief delivery stop. Retained history stays until you delete it.`,
+      );
     case "set-capture":
       return `${command.enabled ? "Resume" : "Pause"} capture for ${command.target._tag === "account" ? "the whole account" : `${names.checkout(command.target.environmentId, command.target.localProjectId)} on ${names.environment(command.target.environmentId)}`}.${command.enabled ? ` ${CAPTURE_UPLOADS}` : ""}`;
     case "correct-memory":
-      return `Save this memory for ${names.scope(command.scope)}: ${command.statement}`;
+      return mSource(
+        msg`Save this memory for ${{ scope: names.scope(command.scope) }}: ${{ statement: command.statement }}`,
+      );
     case "reverse-suppression":
-      return "Stop excluding this memory and its known evidence. Deleted history stays deleted.";
+      return msg(
+        "Stop excluding this memory and its known evidence. Deleted history stays deleted.",
+      );
     case "set-routine":
       return command.enabled
-        ? `Turn on day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
-        : `Turn off day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
+        ? mSource(
+            msg`Turn on day dream at ${{ localTime: command.schedule.localTime }} · ${{ timeZone: command.schedule.timeZone }}. Each environment runs it with its default text generation model.`,
+          )
+        : mSource(
+            msg`Turn off day dream. Its schedule stays ${{ localTime: command.schedule.localTime }} · ${{ timeZone: command.schedule.timeZone }}.`,
+          );
     case "request-run-now":
-      return "Run day dream now. If a run is already open, this request joins it.";
+      return msg("Run day dream now. If a run is already open, this request joins it.");
     case "set-exposure":
       return command.enabled
-        ? `Turn sharing on for ${names.destination(command.target)}. It receives eligible shared context while its project is linked.`
-        : `Turn sharing off for ${names.destination(command.target)}.`;
+        ? mSource(
+            msg`Turn sharing on for ${{ destination: names.destination(command.target) }}. It receives eligible shared context while its project is linked.`,
+          )
+        : mSource(msg`Turn sharing off for ${{ destination: names.destination(command.target) }}.`);
     case "set-provider-root":
       return command.enabled
-        ? `Approve the folder “${command.originLabel}” on ${names.environment(command.environmentId)}: ${command.canonicalPath}. CoCode scans only the folder you approve.`
-        : `Revoke the folder “${command.originLabel}” on ${names.environment(command.environmentId)}: ${command.canonicalPath}.`;
+        ? mSource(
+            msg`Approve the folder “${{ label: command.originLabel }}” on ${{ environment: names.environment(command.environmentId) }}: ${{ path: command.canonicalPath }}. CoCode scans only the folder you approve.`,
+          )
+        : mSource(
+            msg`Revoke the folder “${{ label: command.originLabel }}” on ${{ environment: names.environment(command.environmentId) }}: ${{ path: command.canonicalPath }}.`,
+          );
     default: {
       const unhandled: never = command;
       return unhandled;
@@ -454,13 +502,15 @@ function describeCommand(
 function deletionScope(scope: DeletionScope, names: Names): string {
   switch (scope._tag) {
     case "account-archive":
-      return "Account archive";
+      return msg("Account archive");
     case "shared-project":
       return names.project(scope.sharedProjectId);
     case "record":
-      return "One shared record";
+      return msg("One shared record");
     case "thread-history":
-      return `Thread history of ${names.destination({ _tag: "thread", environmentId: scope.environmentId, threadId: scope.threadId })}`;
+      return mSource(
+        msg`Thread history of ${{ destination: names.destination({ _tag: "thread", environmentId: scope.environmentId, threadId: scope.threadId }) }}`,
+      );
     case "source-units":
       return plural(scope.sourceUnitIds.length, "captured item", "captured items");
     default: {
@@ -473,10 +523,10 @@ function deletionScope(scope: DeletionScope, names: Names): string {
 export function buildHistory(data: SharedContextAccountData, names: Names): History {
   const overview = data.overview;
   const deletionStatus = {
-    accepted: { label: "Deletion accepted", tone: "info" },
-    "active-store-removed": { label: "Deleted", tone: "success" },
-    "cleanup-pending": { label: "Removed, cleanup pending", tone: "warning" },
-    purged: { label: "Cleanup complete", tone: "success" },
+    accepted: { label: msg("Deletion accepted"), tone: "info" },
+    "active-store-removed": { label: msg("Deleted"), tone: "success" },
+    "cleanup-pending": { label: msg("Removed, cleanup pending"), tone: "warning" },
+    purged: { label: msg("Cleanup complete"), tone: "success" },
   } satisfies Record<DeletionState, Status>;
   const excluded = overview.excludedThreads ?? [];
   const canToggleThreadCapture = overview.capabilities?.threadCaptureExclusion === true;
@@ -494,7 +544,7 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   ].filter((part) => part !== null);
   return {
     title: SECTION_TITLES.history,
-    summary: parts.length === 0 ? "Nothing forgotten or being deleted" : parts.join(" · "),
+    summary: parts.length === 0 ? msg("Nothing forgotten or being deleted") : parts.join(" · "),
     excludedThreads: [...excluded]
       .sort((left, right) => right.excludedAt - left.excludedAt)
       .map((exclusion) => {
@@ -511,8 +561,10 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         return {
           key: `${exclusion.environmentId}:${exclusion.threadId}`,
           title,
-          detail: `${environmentName} · ${threadSuffix} · Capture is off for this thread. Turning capture back on frees this exclusion slot.`,
-          status: { label: "Capture off", tone: "warning" },
+          detail: mSource(
+            msg`${{ environment: environmentName }} · ${{ thread: threadSuffix }} · Capture is off for this thread. Turning capture back on frees this exclusion slot.`,
+          ),
+          status: { label: msg("Capture off"), tone: "warning" },
           enable: canToggleThreadCapture
             ? named(
                 `Turn capture on: ${title} · ${environmentName}`,
@@ -541,16 +593,18 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         title,
         detail: active
           ? suppression.units.length === 0
-            ? "It is not used in briefs or day dream."
-            : `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
-          : "Back in automatic use.",
+            ? msg("It is not used in briefs or day dream.")
+            : mSource(
+                msg`It and ${{ evidence: plural(suppression.units.length, "evidence item", "evidence items") }} are not used in briefs or day dream.`,
+              )
+          : msg("Back in automatic use."),
         state: suppression.state,
         status: active
-          ? { label: "Excluded from automatic use", tone: "warning" }
-          : { label: "Forgetting undone", tone: "neutral" },
+          ? { label: msg("Excluded from automatic use"), tone: "warning" }
+          : { label: msg("Forgetting undone"), tone: "neutral" },
         view: named(`View: ${title}`, {
           kind: "query",
-          label: "View",
+          label: msg("View"),
           query: { _tag: "record", recordId: suppression.record.recordId },
         }),
         undo: active
@@ -583,7 +637,7 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         : `${plural(omitted, "older deletion is", "older deletions are")} not shown.`,
     deleteArchive: {
       kind: "delete",
-      label: "Delete account archive",
+      label: msg("Delete account archive"),
       scope: { _tag: "account-archive" },
     },
     deleteArchiveDetail:

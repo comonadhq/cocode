@@ -1,8 +1,5 @@
 import { normalizeProjectPathForComparison } from "@cocode/shared/path";
 
-export const isWelcomePathname = (pathname: string) =>
-  pathname === "/welcome" || pathname === "/welcome/";
-
 export type FirstRunDecision = "pending" | "app" | "wizard";
 
 export interface FirstRunGateState {

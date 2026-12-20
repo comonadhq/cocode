@@ -8,7 +8,10 @@ import type {
   EnvironmentId,
   ScopedThreadRef,
 } from "@cocode/contracts";
+import { imageMimeType } from "@cocode/shared/image";
 import { videoMimeType } from "@cocode/shared/video";
+import { getMessages, msg } from "gt-react";
+
 import { resolveMediaSource } from "@cocode/client-runtime/media-source";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import {
@@ -55,6 +58,7 @@ export async function resolveMarkdownMediaPreview(input: {
     input: { resource: AssetResource };
   }) => Promise<AtomCommandResult<AssetCreateUrlResult, unknown>>;
 }): Promise<ExpandedImagePreview | null> {
+  const m = await getMessages();
   const media = resolveMediaSource(input.source, {
     threadId: input.threadRef?.threadId,
     workspaceRoot: input.cwd,
@@ -70,7 +74,7 @@ export async function resolveMarkdownMediaPreview(input: {
     src = resolveProtocolRelativeMediaUrl(media.uri);
   } else {
     if (media.access === "unavailable" || !input.threadRef || !input.httpBaseUrl) {
-      throw new Error("Reconnect to this environment and open the media again.");
+      throw new Error(m(msg("Reconnect to this environment and open the media again.")));
     }
     asset = { environmentId: input.threadRef.environmentId, resource: media.resource };
     const result = await input.createAssetUrl({
@@ -79,7 +83,9 @@ export async function resolveMarkdownMediaPreview(input: {
     });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     const assetUrl = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
-    if (assetUrl === null) throw new Error("The environment returned an invalid media URL.");
+    if (assetUrl === null) {
+      throw new Error(m(msg("The environment returned an invalid media URL.")));
+    }
     src = assetUrl + media.srcFragment;
   }
   return {
@@ -184,15 +190,17 @@ export function buildExpandedImagePreview(
       index: 0,
     };
   }
-  const previewableImages = images.flatMap((image) =>
-    image.type === "image" && image.previewUrl
+  const previewableImages = images.flatMap((image) => {
+    // Older messages can hold a photo as a file attachment with a generic MIME type.
+    const mimeType = image.type === "image" ? image.mimeType : imageMimeType(image);
+    return mimeType && "previewUrl" in image && image.previewUrl
       ? [
           {
             id: image.id,
             src: image.previewUrl,
             name: image.name,
-            mimeType: image.mimeType,
-            source: image.source,
+            mimeType,
+            source: "source" in image ? image.source : undefined,
             file:
               "file" in image &&
               image.file instanceof File &&
@@ -201,8 +209,8 @@ export function buildExpandedImagePreview(
                 : null,
           },
         ]
-      : [],
-  );
+      : [];
+  });
   if (previewableImages.length === 0) {
     return null;
   }

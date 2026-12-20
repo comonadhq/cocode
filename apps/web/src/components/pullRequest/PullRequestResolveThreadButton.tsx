@@ -5,6 +5,7 @@ import type {
   PullRequestConversationThread,
 } from "@cocode/contracts";
 import { canResolvePullRequestThread } from "@cocode/client-runtime/pull-request-editing";
+import { useMessages, msg, useGT } from "gt-react";
 import { useState } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -13,6 +14,10 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
+/**
+ * Resolves or unresolves a thread from the conversation, so threads without a diff line (such as
+ * GitLab overview threads) can be resolved too. Callers put it on the thread's first comment only.
+ */
 export function PullRequestResolveThreadButton({
   environmentId,
   reference,
@@ -26,6 +31,8 @@ export function PullRequestResolveThreadButton({
   thread: Pick<PullRequestConversationThread, "id" | "isResolved" | "canResolve">;
   onRefresh: () => void;
 }) {
+  const m = useMessages();
+  const gt = useGT();
   const [pending, setPending] = useState(false);
   const setThreadResolution = useAtomCommand(pullRequestEnvironment.setThreadResolution, {
     reportFailure: false,
@@ -42,7 +49,7 @@ export function PullRequestResolveThreadButton({
     });
     setPending(false);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: "The conversation could not be updated" });
+      toastManager.add({ type: "error", title: m(msg("The conversation could not be updated")) });
       return;
     }
     onRefresh();
@@ -56,7 +63,7 @@ export function PullRequestResolveThreadButton({
       disabled={pending}
       onClick={() => void toggle()}
     >
-      {thread.isResolved ? "Unresolve" : "Resolve"}
+      {thread.isResolved ? gt`Unresolve` : gt`Resolve`}
     </Button>
   );
 }

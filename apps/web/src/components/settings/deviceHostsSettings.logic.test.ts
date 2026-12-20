@@ -1,4 +1,4 @@
-import { EnvironmentId, type SshDeviceHostConfig } from "@cocode/contracts";
+import type { EnvironmentId, SshDeviceHostConfig } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deviceHostRemoved,
@@ -32,10 +32,10 @@ describe("device host changes across environments", () => {
     expect(saved.map((hosts) => updateDeviceHosts(hosts, edited, true))).toEqual([[], [local]]);
   });
 
-  it("[control:sync-device-hub-51537] groups hosts by full SSH destination", () => {
+  it("[control:sync-device-hub-51537] groups hosts by full SSH destination, not by target alone", () => {
     const tunnel = { ...shared, id: "tunnel", label: "Mac mini (tunnel)", port: 2222 };
     const environment = (id: string, hosts: ReadonlyArray<SshDeviceHostConfig>) => ({
-      environmentId: EnvironmentId.make(id),
+      environmentId: id as EnvironmentId,
       label: id,
       hosts,
     });
@@ -55,22 +55,20 @@ describe("device host changes across environments", () => {
     ).toBeNull();
   });
 
-  it("[control:sync-fix-52417] reports an edited host as removed only when no loaded list still holds it", () => {
+  it("[control:sync-fix-52916] [control:sync-fix-52417] reports an edited host as removed only when no loaded list still holds it", () => {
     const moved = { ...shared, id: "re-added" };
     expect(deviceHostRemoved([[local], [shared]], shared)).toBe(false);
     expect(deviceHostRemoved([[moved]], shared)).toBe(false);
+    expect(deviceHostRemoved([[{ ...moved, label: "Replacement" }]], shared)).toBe(true);
+    expect(() =>
+      updateDeviceHosts(
+        [{ ...moved, label: "Replacement" }],
+        { ...shared, port: 2222 },
+        false,
+        shared,
+      ),
+    ).toThrow("This device host no longer exists.");
     expect(deviceHostRemoved([[local], []], shared)).toBe(true);
     expect(deviceHostRemoved([], shared)).toBe(false);
-  });
-
-  it("[control:sync-fix-52916] protects a replacement host at the same destination", () => {
-    const replacement = { ...shared, id: "new", label: "Replacement" };
-    const edited = { ...shared, port: 2222 };
-    expect(deviceHostRemoved([[replacement]], shared)).toBe(true);
-    expect(() => updateDeviceHosts([replacement], edited, false, shared)).toThrow(
-      "This device host no longer exists.",
-    );
-    const peer = { ...shared, id: "peer" };
-    expect(updateDeviceHosts([peer], edited, false, shared)).toEqual([{ ...edited, id: peer.id }]);
   });
 });

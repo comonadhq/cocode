@@ -1,3 +1,4 @@
+import { T, useGT, useMessages } from "gt-react";
 import { LogInIcon } from "lucide-react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
@@ -24,6 +25,8 @@ export function CoCodeConnectSidebarAvatar() {
 function ConfiguredCoCodeConnectSidebarAvatar() {
   const { isLoaded, isSignedIn, email, signOut } = useAuth();
   const account = useCoCodeConnectAccountPage();
+  const gt = useGT();
+  const m = useMessages();
 
   if (!isLoaded || !isSignedIn) return null;
 
@@ -31,15 +34,17 @@ function ConfiguredCoCodeConnectSidebarAvatar() {
     <>
       <Menu>
         <MenuTrigger render={<SidebarMenuButton />}>
-          <span className="max-w-32 truncate">{email ?? "Account"}</span>
+          <span className="max-w-32 truncate">{email ?? gt`Account`}</span>
         </MenuTrigger>
         <MenuPopup>
           {COCODE_CONNECT_ACCOUNT_PAGES.map((page) => (
             <MenuItem key={page.url} onClick={() => account.open?.(page.url)}>
-              {page.label}
+              {m(page.label)}
             </MenuItem>
           ))}
-          <MenuItem onClick={() => void signOut()}>Sign out</MenuItem>
+          <MenuItem onClick={() => void signOut()}>
+            <T>Sign out</T>
+          </MenuItem>
         </MenuPopup>
       </Menu>
       {account.portals}
@@ -57,7 +62,9 @@ function ConfiguredCoCodeConnectSidebarSignIn() {
       <SidebarMenuItem>
         <SidebarMenuButton onClick={requestSignInDialog}>
           <LogInIcon />
-          <span>Sign in to CoCode Connect</span>
+          <span>
+            <T>Sign in to CoCode Connect</T>
+          </span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>

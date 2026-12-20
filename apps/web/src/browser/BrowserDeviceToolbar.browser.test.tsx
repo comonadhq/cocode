@@ -62,15 +62,21 @@ it("[control:sync-viewport-edit-51332] keeps another client's resize when an unt
   );
   await using screen = await render(toolbar(1280, 720));
   const input = screen.getByRole("spinbutton", { name: "Viewport width" });
-  const field = input.element();
-  if (!(field instanceof HTMLInputElement)) throw new Error("Missing viewport field");
-  field.focus();
-  await expect.element(input).toHaveFocus();
+  (input.element() as HTMLInputElement).focus();
   await screen.rerender(toolbar(1024, 768));
   await expect.element(input).toHaveValue(1024);
-  const outside = screen.getByRole("button", { name: "Leave toolbar" }).element();
-  if (!(outside instanceof HTMLButtonElement)) throw new Error("Missing focus target");
-  outside.focus();
+  (screen.getByRole("button", { name: "Leave toolbar" }).element() as HTMLButtonElement).focus();
   await expect.element(input).toHaveValue(1024);
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it("applies a typed size when Enter is pressed", async () => {
+  await using screen = await render(<Viewport width={1280} height={720} />);
+  const input = screen.getByRole("spinbutton", { name: "Viewport width" });
+  await userEvent.clear(input);
+  await userEvent.type(input, "1024{Enter}");
+  await expect.element(input).toHaveFocus();
+  await expect
+    .element(screen.getByRole("status", { name: "Saved viewport" }))
+    .toHaveTextContent("1024 × 576");
 });

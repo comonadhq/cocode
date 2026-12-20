@@ -42,7 +42,7 @@ export function WorktreeLayoutApprovalDialogHost() {
       <AlertDialog
         open={open}
         onOpenChange={(next) => {
-          if (!next && request !== null) respondToWorktreeLayoutApproval(request.id, false);
+          if (!next) decline();
         }}
       >
         <AlertDialogPopup className="max-w-2xl">
@@ -71,12 +71,14 @@ export function WorktreeLayoutApprovalDialogHost() {
               ))}
             </div>
           </AlertDialogHeader>
+          {/* New buttons for each request: a press begun on one request cannot answer the next. */}
           <AlertDialogFooter key={request?.id}>
             <AlertDialogClose render={<Button variant="outline" />}>
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
               onClick={() => {
+                // The request whose commands this render shows, not whichever is pending by now.
                 if (request !== null) respondToWorktreeLayoutApproval(request.id, true);
               }}
             >

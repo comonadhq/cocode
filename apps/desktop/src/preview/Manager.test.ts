@@ -14,6 +14,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { parseKeybindingShortcut } from "@cocode/shared/keybindings";
 import { app, shell } from "electron";
 import * as Cause from "effect/Cause";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -155,16 +156,18 @@ const layerBrowserSession = Layer.succeed(
   }),
 );
 
-const layerEnvironment = Layer.succeed(
-  DesktopEnvironment.DesktopEnvironment,
-  DesktopEnvironment.DesktopEnvironment.of({
-    browserArtifactsDir: "/tmp/cocode/dev/browser-artifacts",
-    dirname: "/tmp/cocode/desktop",
-    path: {
-      join: (...parts: ReadonlyArray<string>) => parts.join("/"),
-    },
-  } as DesktopEnvironment.DesktopEnvironment["Service"]),
-);
+const environmentLayer = (browserArtifactsDir = "/tmp/cocode/dev/browser-artifacts") =>
+  Layer.succeed(
+    DesktopEnvironment.DesktopEnvironment,
+    DesktopEnvironment.DesktopEnvironment.of({
+      browserArtifactsDir,
+      dirname: "/tmp/cocode/desktop",
+      path: {
+        join: (...parts: ReadonlyArray<string>) => parts.join("/"),
+      },
+    } as DesktopEnvironment.DesktopEnvironment["Service"]),
+  );
+const layerEnvironment = environmentLayer();
 
 const layerFileSystem = FileSystem.layerNoop({
   makeDirectory: (path) =>
@@ -175,13 +178,25 @@ const layerFileSystem = FileSystem.layerNoop({
     Effect.sync(() => {
       writeFile(path, data);
     }),
+  open: (path) =>
+    Effect.succeed({
+      writeAll: (data: Uint8Array) =>
+        Effect.sync(() => {
+          writeFile(path, data);
+        }),
+      stat: Effect.succeed({ type: "File", dev: 1n, ino: Option.some(1n) }),
+    } as unknown as FileSystem.File),
 });
 
 const showMessageBoxSync = vi.fn((_options: Electron.MessageBoxSyncOptions) => 0);
 const layerDialog = Layer.mock(ElectronDialog.ElectronDialog)({
   showMessageBoxSync: (options) => Effect.sync(() => showMessageBoxSync(options)),
 });
-const managerLayer = (platform: NodeJS.Platform = "darwin") =>
+// A real artifact directory, when given, swaps the stubbed file system for a real one.
+const managerLayer = (
+  platform: NodeJS.Platform = "darwin",
+  artifacts?: { readonly directory: string; readonly fileSystem: FileSystem.FileSystem },
+) =>
   PreviewManager.layer.pipe(
     Layer.provideMerge(
       Layer.succeed(DesktopRendererHistory.DesktopRendererHistory, {
@@ -200,8 +215,14 @@ const managerLayer = (platform: NodeJS.Platform = "darwin") =>
         attachGuest: () => () => {},
       }),
     ),
-    Layer.provideMerge(layerEnvironment),
-    Layer.provideMerge(layerFileSystem),
+    Layer.provideMerge(
+      artifacts === undefined ? layerEnvironment : environmentLayer(artifacts.directory),
+    ),
+    Layer.provideMerge(
+      artifacts === undefined
+        ? layerFileSystem
+        : Layer.succeed(FileSystem.FileSystem, artifacts.fileSystem),
+    ),
     Layer.provideMerge(Path.layer),
     Layer.provideMerge(NodeCrypto.layer),
     Layer.provideMerge(Layer.succeed(HostProcess.Platform, platform)),
@@ -639,6 +660,7 @@ describe("PreviewManager", () => {
             }
             return found;
           });
+        const copyEffects: Array<Effect.Effect<void>> = [];
         const manager = yield* PreviewManager.make.pipe(
           Effect.provideService(FileSystem.FileSystem, { ...fs, exists }),
           Effect.provide(
@@ -649,12 +671,22 @@ describe("PreviewManager", () => {
               Layer.mock(DesktopBrowserHost.DesktopBrowserHost)({
                 attach: () => {},
                 detach: () => {},
+                isShown: () => true,
                 setShown: () => {},
                 setCaptureDrawn: () => {},
                 loadFailed: () => {},
                 humanStartedDownload: () => true,
                 agentLedPage: () => false,
-                placeDownload: () => true,
+                placeDownload: (_source, item, copy) => {
+                  if (copy) {
+                    item.once("done", (_event, state) => {
+                      if (state === "completed") {
+                        copyEffects.push(copy(item.getSavePath(), item.getFilename()));
+                      }
+                    });
+                  }
+                  return true;
+                },
               }),
               Layer.mock(PreviewPasskeys.PreviewPasskeys)({
                 bridgeEnabled: false,
@@ -687,6 +719,7 @@ describe("PreviewManager", () => {
             {},
           );
         }
+        yield* Effect.all(copyEffects, { concurrency: "unbounded", discard: true });
         yield* finished.until(() => completions === 2);
         const names = yield* fs.readDirectory(downloads);
         expect(names.toSorted()).toEqual(
@@ -754,13 +787,16 @@ describe("PreviewManager", () => {
   );
 
   effectIt.effect.each([
-    ["darwin", true, false, true],
-    ["darwin", false, true, false],
-    ["linux", false, true, true],
-    ["win32", true, false, false],
+    ["darwin", true, false, "r", "KeyR", true],
+    ["darwin", false, true, "r", "KeyR", false],
+    ["linux", false, true, "r", "KeyR", true],
+    ["linux", false, true, "к", "KeyR", true],
+    ["linux", false, true, "p", "KeyR", false],
+    ["linux", false, true, "'", "KeyR", false],
+    ["win32", true, false, "r", "KeyR", false],
   ] as const)(
-    "reloads the preview only on the platform refresh chord: %s meta=%s ctrl=%s",
-    ([platform, meta, control, expected]) =>
+    "reloads the preview only on the platform refresh chord: %s meta=%s ctrl=%s key=%s code=%s",
+    ([platform, meta, control, key, code, expected]) =>
       withManager(
         (manager) =>
           Effect.gen(function* () {
@@ -771,7 +807,7 @@ describe("PreviewManager", () => {
             const preventDefault = vi.fn();
             preview.listeners.get("before-input-event")!(
               { preventDefault } as never,
-              { type: "keyDown", key: "r", meta, control, shift: false, alt: false } as never,
+              { type: "keyDown", key, code, meta, control, shift: false, alt: false } as never,
             );
             expect(preventDefault).toHaveBeenCalledTimes(expected ? 1 : 0);
             expect(preview.reload).toHaveBeenCalledTimes(expected ? 1 : 0);
@@ -817,6 +853,8 @@ describe("PreviewManager", () => {
           navigationHistory: {
             canGoBack: () => true,
             canGoForward: () => true,
+            getActiveIndex: () => 1,
+            getEntryAtIndex: () => ({ url: "http://localhost:5173/" }),
             goBack: navigated,
             goForward: navigated,
           },
@@ -873,11 +911,14 @@ describe("PreviewManager", () => {
         const goBack = vi.fn();
         const goForward = vi.fn();
         const send = vi.fn();
-        let canGoBack = false;
+        // Electron counts the webview's initial about:blank as a back entry.
+        let firstEntryUrl = "about:blank";
         Object.assign(preview.webContents, {
           navigationHistory: {
-            canGoBack: () => canGoBack,
+            canGoBack: () => true,
             canGoForward: () => true,
+            getActiveIndex: () => 1,
+            getEntryAtIndex: (index: number) => (index === 0 ? { url: firstEntryUrl } : undefined),
             goBack,
             goForward,
           },
@@ -901,7 +942,7 @@ describe("PreviewManager", () => {
         expect(press("mouseUp", "back")).toHaveBeenCalledOnce();
         expect(goBack).not.toHaveBeenCalled();
 
-        canGoBack = true;
+        firstEntryUrl = "http://localhost:5173/";
         expect(press("mouseDown", "back")).toHaveBeenCalledOnce();
         expect(goBack).not.toHaveBeenCalled();
         expect(press("mouseUp", "back")).toHaveBeenCalledOnce();
@@ -2640,9 +2681,16 @@ describe("PreviewManager", () => {
           webContents: mainWebContents,
         } as never);
         const capturing = yield* Queue.unbounded<boolean>();
+        const sizes = yield* Queue.unbounded<PreviewManager.PreviewTabState["viewerSize"]>();
+        let size: PreviewManager.PreviewTabState["viewerSize"] = null;
         yield* manager.subscribeStateChanges((_tabId, state) =>
-          Queue.offer(capturing, state.capturing).pipe(Effect.asVoid),
+          Effect.gen(function* () {
+            yield* Queue.offer(capturing, state.capturing);
+            if (state.viewerSize !== size) yield* Queue.offer(sizes, (size = state.viewerSize));
+          }),
         );
+        const viewerSize = (next: PreviewManager.PreviewTabState["viewerSize"]) =>
+          host.handleCommandLine(JSON.stringify({ type: "viewerSize", ...serverTab, size: next }));
         const attached = yield* Deferred.make<void>();
         yield* host.events.pipe(
           Stream.runForEach((line) =>
@@ -2655,6 +2703,8 @@ describe("PreviewManager", () => {
         yield* manager.createTab("tab_1", { serverTab });
         yield* manager.registerWebview("tab_1", 42);
         yield* Deferred.await(attached);
+        yield* viewerSize({ width: 1200, height: 900 });
+        expect(yield* Queue.take(sizes)).toEqual({ width: 1200, height: 900 });
         // Navigating rebuilds the tab's state, which must keep the server tab it answers for.
         yield* manager.navigate("tab_1", "https://example.com/next");
         yield* Queue.clear(capturing);
@@ -2679,6 +2729,11 @@ describe("PreviewManager", () => {
         expect(yield* Queue.take(capturing)).toBe(false);
         expect(windowThrottling.mock.calls).toEqual([[false], [true]]);
         expect(contents.setBackgroundThrottling.mock.calls).toEqual([[false], [true]]);
+        // Navigating kept the size, so the next change is the next size.
+        yield* viewerSize({ width: 1000, height: 700 });
+        expect(yield* Queue.take(sizes)).toEqual({ width: 1000, height: 700 });
+        yield* host.handleCommandLine(JSON.stringify({ type: "release", ...serverTab }));
+        expect(yield* Queue.take(sizes)).toBeNull();
       }).pipe(Effect.provide(managerLayer())),
   );
 
@@ -3902,6 +3957,122 @@ describe("PreviewManager", () => {
           height: expectedCrop.height,
         });
       }),
+    );
+  });
+
+  describe("readArtifact", () => {
+    const withArtifactManager = <A, E>(
+      use: (
+        manager: PreviewManager.PreviewManager["Service"],
+        dir: string,
+        fs: FileSystem.FileSystem,
+      ) => Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner>,
+      wrapFileSystem: (fs: FileSystem.FileSystem) => FileSystem.FileSystem = (fs) => fs,
+    ) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-preview-artifacts-test-" });
+        return yield* Effect.gen(function* () {
+          const manager = yield* PreviewManager.PreviewManager;
+          return yield* use(manager, dir, fs);
+        }).pipe(
+          Effect.provide(
+            managerLayer("darwin", {
+              directory: `${dir}/artifacts`,
+              fileSystem: wrapFileSystem(fs),
+            }),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+
+    const failureOf = <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.exit(effect).pipe(
+        Effect.map((exit) => {
+          expect(Exit.isFailure(exit)).toBe(true);
+          return Exit.isFailure(exit)
+            ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+            : undefined;
+        }),
+      );
+
+    effectIt.effect("reads saved screenshots and recordings back by id, repeatedly", () =>
+      withArtifactManager((manager) =>
+        Effect.gen(function* () {
+          const recording = yield* manager.saveRecording(
+            "tab_recording",
+            "video/webm",
+            new Uint8Array([1, 2, 3]),
+          );
+          const still = yield* setupStill(manager);
+          const screenshot = yield* still.capture;
+
+          expect(yield* manager.readArtifact(recording.id, 1024)).toEqual(
+            new Uint8Array([1, 2, 3]),
+          );
+          expect(yield* manager.readArtifact(recording.id, 1024)).toEqual(
+            new Uint8Array([1, 2, 3]),
+          );
+          expect(Buffer.from(yield* manager.readArtifact(screenshot.id, 1024)).toString()).toBe(
+            "fresh-png",
+          );
+          expect(yield* failureOf(manager.readArtifact(recording.path, 1024))).toMatchObject({
+            _tag: "PreviewArtifactUnavailableError",
+          });
+        }),
+      ),
+    );
+
+    effectIt.effect("refuses a saved capture replaced by a symlink or another file", () =>
+      withArtifactManager((manager, dir, fs) =>
+        Effect.gen(function* () {
+          const outside = `${dir}/outside`;
+          yield* fs.makeDirectory(outside);
+          // The link points at the saved file itself, so only refusing the link can reject it.
+          const linked = yield* manager.saveRecording("tab_a", "video/webm", new Uint8Array([1]));
+          yield* fs.rename(linked.path, `${dir}/saved-capture`);
+          yield* fs.symlink(`${dir}/saved-capture`, linked.path);
+          expect(yield* failureOf(manager.readArtifact(linked.id, 1024))).toMatchObject({
+            _tag: "PreviewArtifactUnavailableError",
+          });
+
+          const moved = yield* manager.saveRecording("tab_b", "video/webm", new Uint8Array([2]));
+          const name = moved.path.slice(moved.path.lastIndexOf("/") + 1);
+          yield* fs.writeFileString(`${outside}/${name}`, "secret");
+          yield* fs.rename(`${dir}/artifacts`, `${dir}/artifacts-old`);
+          yield* fs.symlink(outside, `${dir}/artifacts`);
+          expect(yield* failureOf(manager.readArtifact(moved.id, 1024))).toMatchObject({
+            _tag: "PreviewArtifactUnavailableError",
+          });
+        }),
+      ),
+    );
+
+    effectIt.effect(
+      "rejects captures over the requested limit or the app ceiling before reading",
+      () =>
+        withArtifactManager((manager, _dir, fs) =>
+          Effect.gen(function* () {
+            const recording = yield* manager.saveRecording(
+              "tab_recording",
+              "video/webm",
+              new Uint8Array(10),
+            );
+            expect(yield* failureOf(manager.readArtifact(recording.id, 5))).toMatchObject({
+              _tag: "PreviewArtifactTooLargeError",
+              sizeBytes: 10,
+              maxBytes: 5,
+            });
+            expect(yield* manager.readArtifact(recording.id, 10)).toHaveLength(10);
+
+            yield* fs.truncate(recording.path, 50 * 1024 * 1024 + 1);
+            expect(
+              yield* failureOf(manager.readArtifact(recording.id, Number.MAX_SAFE_INTEGER)),
+            ).toMatchObject({
+              _tag: "PreviewArtifactTooLargeError",
+              maxBytes: 50 * 1024 * 1024,
+            });
+          }),
+        ),
     );
   });
 

@@ -14,6 +14,10 @@ const state = vi.hoisted(() => ({
   setPreference: vi.fn(),
 }));
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
 vi.mock("./state/shell", () => ({ shellEnvironment: { openInEditor: "openInEditor" } }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.run }));
@@ -54,12 +58,6 @@ it("does not use another environment's grant or change preferences when denied",
 
 it.each([
   ["file:///work/read%20me.md", "/work/read me.md", {}],
-  [
-    "file://foreign/share/read%20me.md:12#L5",
-    String.raw`\\foreign\share\read me.md:12`,
-    { line: 5 },
-  ],
-  ["file:///work/report.txt:12", "/work/report.txt:12", {}],
   ["file:///work/report.txt:12#L5C3", "/work/report.txt:12", { line: 5, column: 3 }],
 ])(
   "sends a plain exact path for %s to compatible and older servers",
@@ -73,6 +71,7 @@ it.each([
     });
   },
 );
+
 it("[control:sync-fix-52094] keeps a numeric colon suffix in an exact plain path", async () => {
   state.allowed.add(secondary);
   const open = useOpenInPreferredEditor(secondary, ["vscode"]);
@@ -80,5 +79,16 @@ it("[control:sync-fix-52094] keeps a numeric colon suffix in an exact plain path
   expect(state.run).toHaveBeenCalledExactlyOnceWith({
     environmentId: secondary,
     input: { cwd: "/work/report.txt:12", position: {}, editor: "vscode" },
+  });
+});
+
+it("opens a saved Devin preference", async () => {
+  state.allowed.add(secondary);
+  state.getPreference.mockReturnValue("devin");
+  const open = useOpenInPreferredEditor(secondary, ["devin", "vscode", "file-manager"]);
+  expect(await open("/work")).toMatchObject({ _tag: "Success", value: "devin" });
+  expect(state.run).toHaveBeenCalledExactlyOnceWith({
+    environmentId: secondary,
+    input: { cwd: "/work", editor: "devin" },
   });
 });

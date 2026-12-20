@@ -41,6 +41,7 @@ export function ComposerCommandMenuLayer(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- positions the menu from the composer's DOM rect, tracking window resize, scroll and ancestor resizes
   useLayoutEffect(() => {
     if (!anchor) return;
+    // A thread pop-out shows the composer in another window than the one running this code.
     const view = anchor.ownerDocument.defaultView ?? window;
 
     const updatePosition = () => {
@@ -97,8 +98,9 @@ export function ComposerCommandMenuLayer(props: {
   if (!anchor || !position) return null;
 
   return createPortal(
+    // An open modal (such as a sheet at z-(--z-sheet)) marks the page aria-hidden; hide with it so z-50 can't paint over.
     <div
-      className="pointer-events-auto fixed z-40 flex flex-col"
+      className="pointer-events-auto fixed z-50 flex flex-col aria-hidden:hidden"
       data-composer-drawer-layer="true"
       style={{
         bottom: position.bottom,

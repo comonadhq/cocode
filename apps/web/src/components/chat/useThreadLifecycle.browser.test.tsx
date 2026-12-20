@@ -1,4 +1,3 @@
-import { Profiler } from "react";
 import * as Cause from "effect/Cause";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
@@ -9,6 +8,7 @@ import { page } from "vite-plus/test/browser";
 const state = vi.hoisted(() => ({
   childThreadInputs: [] as EnvironmentThreadShell[],
   switchRef: (async () => undefined) as (input: unknown) => Promise<unknown>,
+  threadActions: {} as Record<string, unknown>,
 }));
 
 vi.mock(import("../../state/session"), async (importOriginal) => ({
@@ -29,8 +29,8 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
 
 vi.mock(import("../../hooks/useThreadActions"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useThreadActions: (() => ({})) as never,
-  useAcknowledgeThreadWoke: (() => () => undefined) as never,
+  useThreadActions: (() => state.threadActions) as never,
+  useMarkThreadVisited: (() => () => undefined) as never,
 }));
 
 vi.mock(import("../../state/entities"), async (importOriginal) => ({
@@ -38,10 +38,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
   useChildThreadInputs: (() => state.childThreadInputs) as never,
 }));
 
-import { act, render } from "../../../test/render";
-import { useComposerDraftStore } from "../../composerDraftStore";
-import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import { render } from "../../../test/render";
 import { useThreadLifecycle } from "./useThreadLifecycle";
 
 const environmentId = EnvironmentId.make("environment:test");
@@ -49,6 +46,7 @@ const environmentId = EnvironmentId.make("environment:test");
 function setup() {
   state.childThreadInputs = [];
   state.switchRef = async () => undefined;
+  state.threadActions = {};
 }
 
 function threadInput(threadId: string, branch: string) {
@@ -66,33 +64,16 @@ function threadInput(threadId: string, branch: string) {
 }
 
 type ThreadInput = ReturnType<typeof threadInput>;
+type Shortcuts = ReturnType<typeof useThreadLifecycle>["shortcuts"];
 
 it.each([
-  { remote: false, approval: false, link: "Open question", main: false },
-  { remote: false, approval: false, link: "Open question", main: true },
-  { remote: true, approval: false, link: "Open question", main: false },
-  { remote: true, approval: false, link: "Child", main: false },
-  { remote: true, approval: true, link: "Open approval", main: false },
+  { remote: true, approval: false, link: "Open question" },
+  { remote: true, approval: true, link: "Open approval" },
 ])(
-  "[control:sync-panel-49751] opens the child in its environment ($remote, $link, main preference $main)",
-  async ({ remote, approval, link, main }) => {
+  "[control:sync-panel-49751] opens the child in its environment ($remote, $link)",
+  async ({ remote, approval, link }) => {
     setup();
-    const preferences = getClientSettings();
-    const panel = useRightPanelStore.getState();
-    using _restore = {
-      [Symbol.dispose]: () => {
-        __setClientSettingsForTests(preferences);
-        useRightPanelStore.setState(panel);
-      },
-    };
-    useRightPanelStore.setState(useRightPanelStore.getInitialState());
-    if (main) __setClientSettingsForTests({ ...preferences, sideThreadOpenTarget: "main" });
     const parent = threadInput("parent", "main");
-    const activePanel = () =>
-      selectActiveRightPanelSurface(
-        useRightPanelStore.getState().byThreadKey,
-        parent.activeThreadRef,
-      );
     const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
     state.childThreadInputs = [
       {
@@ -113,19 +94,11 @@ it.each([
       { router: "/environment:test/parent" },
     );
     await screen.getByRole("button", { name: link, exact: true }).click();
-    if (!remote && !main) {
-      await vi.waitFor(() =>
-        expect(activePanel()).toEqual({ kind: "thread", id: "thread:child", threadId: "child" }),
-      );
-      expect(screen.router?.state.location.pathname).toBe("/environment:test/parent");
-      return;
-    }
     await vi.waitFor(() =>
       expect(screen.router?.state.location.pathname).toBe(
         `/${encodeURIComponent(childEnvironmentId)}/child`,
       ),
     );
-    expect(activePanel()).toBeNull();
   },
 );
 
@@ -134,6 +107,10 @@ function RestoreBranchHarness(props: {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly refreshGitStatus: () => void;
   readonly focusComposer: () => void;
+  readonly shell?: EnvironmentThreadShell;
+  readonly onShortcuts?: (shortcuts: Shortcuts) => void;
+  readonly resetLocalDispatch?: () => void;
+  readonly setThreadError?: (threadId: ThreadId | null, error: string | null) => void;
 }) {
   const lifecycle = useThreadLifecycle({
     ...props.thread,
@@ -141,12 +118,12 @@ function RestoreBranchHarness(props: {
     currentRouteThreadKeyRef: props.currentRouteThreadKeyRef,
     canOperateThread: true,
     clientSettingsHydrated: true,
-    activeThreadShell: null,
+    activeThreadShell: props.shell ?? null,
     threadDriver: null,
     limitRecoveryHoldsSnooze: false,
     activeLatestRun: null as never,
     activeProjectCwd: "/repo",
-    serverConfig: null,
+    serverConfig: props.shell ? ({} as never) : null,
     runtimeMode: "full-access" as never,
     isWorking: false,
     runIsLive: false,
@@ -155,21 +132,25 @@ function RestoreBranchHarness(props: {
     activePendingApproval: null as never,
     activePendingUserInput: null as never,
     gitStatusQuery: { refresh: props.refreshGitStatus },
-    nowMinute: "",
-    composerRef: { current: { focusAtEnd: props.focusComposer } } as never,
-    composerDraftTarget: props.thread.activeThreadRef,
+    composerRef: {
+      current: {
+        focusAtEnd: props.focusComposer,
+        getSendContext: () => ({ providerAvailable: true, selectedModelSelection: null }),
+      },
+    } as never,
+    composerDraftTarget: { kind: "thread", ref: props.thread.activeThreadRef } as never,
     sendInFlightRef: { current: false },
     setOptimisticUserMessages: () => undefined,
-    setThreadError: () => undefined,
+    setThreadError: props.setThreadError ?? (() => undefined),
     clearUsageLimitsFor: () => undefined,
     beginLocalDispatch: () => undefined,
-    resetLocalDispatch: () => undefined,
+    resetLocalDispatch: props.resetLocalDispatch ?? (() => undefined),
     scrollToEnd: () => undefined,
     persistThreadSettingsForNextTurn: async () => ({ _tag: "Success", value: undefined }) as never,
   });
+  props.onShortcuts?.(lifecycle.shortcuts);
   return (
     <>
-      {lifecycle.showBranchMismatchBanner ? <span>Branch mismatch</span> : null}
       {lifecycle.childInputNow?.description}
       {lifecycle.childInputNow?.actions}
       {lifecycle.workNow?.actions}
@@ -179,6 +160,12 @@ function RestoreBranchHarness(props: {
         onClick={lifecycle.handleSwitchCheckoutToThreadStable}
       >
         {lifecycle.isRestoringThreadBranch ? "Restoring..." : "Restore branch"}
+      </button>
+      <button
+        type="button"
+        onClick={() => void lifecycle.sendStandaloneCommand("/goal clear", "Failed")}
+      >
+        Clear goal
       </button>
     </>
   );
@@ -302,30 +289,39 @@ it.each(["Success", "Failure"] as const)(
   },
 );
 
-it("[control:sync-fix-52901] clearing a draft keeps the visible branch warning without another render", async () => {
-  setup();
-  const thread = threadInput("branch-warning", "topic");
-  const drafts = useComposerDraftStore.getState();
-  using _restore = { [Symbol.dispose]: () => useComposerDraftStore.setState(drafts) };
-  const onRender = vi.fn();
-  await using screen = await render(
-    <Profiler id="thread" onRender={onRender}>
+it.each([{ switchThread: false, resets: 1 }])(
+  "a failed goal command resets the local send only on its own thread (switch: $switchThread)",
+  async ({ switchThread, resets }) => {
+    setup();
+    const completions: Array<(result: unknown) => void> = [];
+    state.switchRef = vi.fn(() => new Promise((resolve) => completions.push(resolve)));
+    const resetLocalDispatch = vi.fn();
+    const setThreadError = vi.fn();
+    const threadA = threadInput("thread:a", "main");
+    const threadB = threadInput("thread:b", "main");
+    const currentRouteThreadKeyRef = { current: threadA.routeThreadKey };
+    const harness = (thread: ThreadInput) => (
       <RestoreBranchHarness
         thread={thread}
-        currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
+        currentRouteThreadKeyRef={currentRouteThreadKeyRef}
         refreshGitStatus={() => undefined}
         focusComposer={() => undefined}
+        resetLocalDispatch={resetLocalDispatch}
+        setThreadError={setThreadError}
       />
-    </Profiler>,
-  );
-  const warning = screen.getByText("Branch mismatch");
-  await expect.element(warning).not.toBeInTheDocument();
-  const initial = onRender.mock.calls.length;
-  await act(() => drafts.setPrompt(thread.activeThreadRef, "First edit"));
-  await expect.element(warning).toBeVisible();
-  const revealed = onRender.mock.calls.length;
-  expect(revealed).toBeGreaterThan(initial);
-  await act(() => drafts.clearComposerContent(thread.activeThreadRef));
-  await expect.element(warning).toBeVisible();
-  expect(onRender).toHaveBeenCalledTimes(revealed);
-});
+    );
+    await using screen = await render(harness(threadA));
+    await page.getByRole("button", { name: "Clear goal" }).click();
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    if (switchThread) {
+      // ChatView stays mounted, so thread B's own send shares this local dispatch state.
+      currentRouteThreadKeyRef.current = threadB.routeThreadKey;
+      await screen.rerender(harness(threadB));
+    }
+    completions[0]!({ _tag: "Failure", cause: Cause.fail(new Error("clear failed")) });
+    await vi.waitFor(() =>
+      expect(setThreadError).toHaveBeenLastCalledWith(threadA.activeThreadId, "clear failed"),
+    );
+    expect(resetLocalDispatch).toHaveBeenCalledTimes(resets);
+  },
+);

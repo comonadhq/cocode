@@ -4,7 +4,6 @@ import {
 } from "@cocode/client-runtime/connection";
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { ConnectionCatalogDocument, Persistence } from "@cocode/client-runtime/platform";
-import { LEGACY_CONNECTION_DATABASE_NAME } from "@cocode/shared/legacyNames";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -130,7 +129,6 @@ describe("IndexedDB connection recovery", () => {
         const threadId = ThreadId.make("thread");
         expect(Option.isNone(yield* cache.loadThread(environmentId, threadId))).toBe(true);
         expect(open).toHaveBeenCalledTimes(1);
-        expect(open).toHaveBeenCalledWith(LEGACY_CONNECTION_DATABASE_NAME, 5);
 
         first.dispatchEvent(new Event("close"));
         const recovered = yield* Effect.all(

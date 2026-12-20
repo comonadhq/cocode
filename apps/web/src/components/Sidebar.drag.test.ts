@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
 import { type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
@@ -107,6 +106,8 @@ describe("sidebar collision detection", () => {
     } satisfies Parameters<CollisionDetection>[0];
   }
 
+  // regression: a group taller than the rows above it could not reach the first slot, because
+  // the label clamp stops its heading before the middle of the block gets near the first row.
   it("moves a group by its leading edge and skips its own members", () => {
     const items: SidebarListItem[] = [
       pinnedHeader,
@@ -125,9 +126,9 @@ describe("sidebar collision detection", () => {
       settledHeader,
     ];
     const { rects, activeIndex } = layout(items, "heading", "heading");
-    const home = requirePresent(rects[activeIndex]);
+    const home = rects[activeIndex]!;
     const rectOf = (id: string) =>
-      requirePresent(rects[items.findIndex((item) => sidebarListItemId(item) === id)]);
+      rects[items.findIndex((item) => sidebarListItemId(item) === id)]!;
     const checked: string[] = [];
     const detect = createSidebarCollisionDetection(
       (id) => {
@@ -146,7 +147,7 @@ describe("sidebar collision detection", () => {
         },
         collisionRect,
         droppableRects: new Map(
-          items.map((item, index) => [sidebarListItemId(item), requirePresent(rects[index])]),
+          items.map((item, index) => [sidebarListItemId(item), rects[index]!]),
         ),
         droppableContainers: [],
         pointerCoordinates: null,
@@ -154,8 +155,11 @@ describe("sidebar collision detection", () => {
     };
     expect(over(home.top + 20)).toBe("heading");
     expect(checked).toEqual([]);
+    // The top edge passes the middle of the row above: one row up.
     expect(over(rectOf("b").top + 40)).toBe("b");
+    // The heading rests on the first row while the middle of the block is still far below it.
     expect(over(rectOf("a").top)).toBe(sidebarMarkerId("active-placeholder"));
+    // The bottom edge passes the middle of the row below the last member.
     expect(over(home.top + 42)).toBe("c");
     expect(checked).not.toContain("g1");
   });
@@ -242,6 +246,7 @@ describe("sidebar collision detection", () => {
       boundaryTop = 300;
       expect(at(400)).toBe("active");
       expect(at(317)).toBe("active");
+      // Autoscroll carries the divider past a stationary pointer.
       for (const rect of rects) rect.top += 10;
       boundaryTop += 10;
       expect(at(317)).toBe("pinned");
@@ -374,6 +379,7 @@ describe("sidebar drag projection", () => {
       const items = [
         pinnedHeader,
         divider,
+        // Groups list above ungrouped threads in Active.
         ...(section === "active" ? collapsed : []),
         thread("a1", "active"),
         thread("a2", "active"),
@@ -393,7 +399,7 @@ describe("sidebar drag projection", () => {
       let next = 0;
       for (const [index, item] of items.entries()) {
         if (isHidden(item)) continue;
-        const rect = requirePresent(mounted.rects[next++]);
+        const rect = mounted.rects[next++]!;
         rects[index] =
           index >= items.indexOf(settledHeader)
             ? { ...rect, top: rect.top + 200, bottom: rect.bottom + 200 }
@@ -425,6 +431,7 @@ describe("sidebar drag projection", () => {
     expect(strategy({ ...args, index: 2 })?.y).toBe(0);
     const moved = strategy({ ...args, index: 2, overIndex: 4 });
     expect(moved?.y).toBe(-83);
+    // A row that keeps its offset keeps its transform object, so the row does not render again.
     expect(strategy({ ...args, index: 2, overIndex: 2 })).toBe(moved);
     const smaller = layout(pinned, "p1", "a1", 0.75);
     expect(strategy({ ...smaller, index: 2 })?.y).toBe(-62.5);
@@ -442,12 +449,15 @@ describe("sidebar drag projection", () => {
       marker("settled-placeholder"),
     ];
     const input = { items, settledOrder: [], settledExpanded: true };
+    // The card drops between the members: the heading and the first member close its gap.
     const joined = preview(input, "a", "g1");
     expect(["heading", "g1", "g2"].map((id) => joined.get(id)?.y)).toEqual([-83, -83, 0]);
+    // The heading drags both members above the card.
     const lifted = preview(input, "heading", "a");
     expect(["a", "g1", "g2"].map((id) => lifted.get(id)?.y)).toEqual([111, -83, -83]);
   });
 
+  // regression: #52953 a group drag counted an empty shelf's hint and lifted the bottom shelves
   it("keeps bottom-pinned shelves in place while a group moves", () => {
     const items: SidebarListItem[] = [
       pinnedHeader,
@@ -464,6 +474,7 @@ describe("sidebar drag projection", () => {
       settledExpanded: true,
     });
     const args = layout(items, "heading", "a");
+    // The shelf sits at the bottom of a taller list, below empty space.
     const rects = args.rects.map((rect, index) =>
       index < 5 ? rect : { ...rect, top: rect.top + 300, bottom: rect.bottom + 300 },
     );
@@ -513,17 +524,26 @@ describe("carried group rows", () => {
     right: 260,
     width: 260,
   });
+  // A 416px viewport at y=100 over 520px of content; the heading starts at y=442.
   const apply = (y: number, scrollTop: number, carriedHeight = 74) =>
     restrictCarriedRowsToScrollContent(
       {
         transform: { ...stationary, y },
+        containerNodeRect: null,
         draggingNodeRect: rect(442, 36),
-        scrollableAncestors: [{ scrollTop }],
+        activatorEvent: null,
+        active: null,
+        activeNodeRect: null,
+        over: null,
+        overlayNodeRect: null,
+        scrollableAncestors: [{ scrollTop } as Element],
         scrollableAncestorRects: [rect(100, 416)],
+        windowRect: null,
       },
       { height: carriedHeight, contentHeight: 520 },
     );
 
+  // regression: #52953 members carried past the content end grew the scroll range without limit
   it("stops the heading where its members reach the end of the scroll content", () => {
     expect(apply(200, 0).y).toBe(620 - 74 - 478);
     expect(apply(200, 104).y).toBe(516 - 74 - 478);

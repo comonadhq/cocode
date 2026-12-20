@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This platform boundary asks the OS for its foreground window with Node.
+// oxlint-disable effecttsgo/node-builtin-import -- This platform boundary asks the OS for its foreground window with Node.
 
 import * as NodeChildProcess from "node:child_process";
 
@@ -121,6 +121,7 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
   const visible = lookup.windows.filter(
     (window) => window.alpha > 0 && window.bounds.width > 0 && window.bounds.height > 0,
   );
+  // Helpers belong to the content behind them, which may not be the app's largest window.
   const window = visible.find((candidate, index) => {
     if (
       candidate.title === MAC_SHARING_INDICATOR_TITLE &&

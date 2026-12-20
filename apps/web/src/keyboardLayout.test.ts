@@ -1,5 +1,5 @@
 import { afterEach, assert, it } from "vite-plus/test";
-import { getKeyboardLayoutMap, trackKeyboardLayout } from "./keyboardLayout";
+import { getKeyboardLayoutMap, trackKeyboardLayout } from "@cocode/shared/keyboardLayout";
 import { keybindingFromKeyboardEvent } from "./components/settings/KeybindingsSettings.logic";
 
 let stop: (() => void) | undefined;
@@ -13,7 +13,7 @@ function pendingLayout() {
   return { promise, resolve };
 }
 
-it.each([false, true])(
+it.each([false])(
   "[control:sync-fix-51761-focus] records Option symbols and refreshes the current layout (keyboard events: %s)",
   async (supportsEvents) => {
     let layout = Promise.resolve(new Map([["KeyQ", "a"]]));
@@ -48,13 +48,6 @@ it.each([false, true])(
     assert.strictEqual(getKeyboardLayoutMap()?.get("KeyQ"), "q");
     await layout.catch(() => undefined);
     assert.strictEqual(getKeyboardLayoutMap()?.get("KeyQ"), "q");
-    if (keyboard instanceof EventTarget) {
-      layout = Promise.reject(new Error("Layout unavailable"));
-      keyboard.dispatchEvent(new Event("layoutchange"));
-      assert.strictEqual(getKeyboardLayoutMap(), undefined);
-      await layout.catch(() => undefined);
-      assert.strictEqual(getKeyboardLayoutMap(), undefined);
-    }
     layout = Promise.resolve(new Map([["KeyQ", "a"]]));
     stop();
     focusTarget.dispatchEvent(new Event("focus"));

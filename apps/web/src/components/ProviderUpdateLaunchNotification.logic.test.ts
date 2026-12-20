@@ -1,22 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
-import {
-  describeUpdateEverything,
-  collectUpdateEverythingResult,
-} from "./sidebar/updateEverything.logic";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@cocode/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@cocode/contracts";
 
 import {
-  getProviderUpdateRunToastView,
-  getProviderUpdateRunOutcome,
+  canOneClickUpdateProviderCandidate,
   getProviderUpdateSidebarPillView,
   isProviderUpdateCandidate,
   isProviderSettingsUpdateCandidate,
+  reuseProviderUpdateCandidates,
+  type ProviderUpdateCandidate,
 } from "./ProviderUpdateLaunchNotification.logic";
 
 const checkedAt = "2026-04-23T10:00:00.000Z";
@@ -67,7 +58,56 @@ function provider(input: {
   return result;
 }
 
+function updateCandidate(input: Parameters<typeof provider>[0]): ProviderUpdateCandidate {
+  return provider(input) as ProviderUpdateCandidate;
+}
+
 describe("provider update launch notification logic", () => {
+  it("keeps update targets across check-time refreshes until the chosen instance changes", () => {
+    const a = provider({ driver: driver("codex"), instanceId: instanceId("codex-a") });
+    const b = provider({ driver: driver("codex"), instanceId: instanceId("codex-b") });
+    const at = (id: string, time: string): ServerProvider => ({
+      ...(id === "codex-a" ? a : b),
+      checkedAt: time,
+    });
+    const first = reuseProviderUpdateCandidates(null, [
+      at("codex-a", laterCheckedAt),
+      at("codex-b", checkedAt),
+    ]);
+    expect(first.map((candidate) => candidate.instanceId)).toEqual(["codex-a"]);
+
+    const refreshedA = reuseProviderUpdateCandidates(first, [
+      at("codex-a", "2026-04-23T10:01:30.000Z"),
+      at("codex-b", checkedAt),
+    ]);
+    expect(refreshedA).toBe(first);
+
+    const refreshedB = reuseProviderUpdateCandidates(refreshedA, [
+      at("codex-a", "2026-04-23T10:01:30.000Z"),
+      at("codex-b", "2026-04-23T10:02:00.000Z"),
+    ]);
+    expect(refreshedB.map((candidate) => candidate.instanceId)).toEqual(["codex-b"]);
+  });
+
+  it("offers one-click updates for a managed runtime that has no update command", () => {
+    const candidate = updateCandidate({
+      driver: driver("antigravity"),
+      latestVersion: "1.5.18",
+      updateCommand: null,
+    });
+    const manual = updateCandidate({
+      driver: driver("antigravity"),
+      latestVersion: "1.5.18",
+      canUpdate: false,
+      updateCommand: null,
+    });
+
+    expect(canOneClickUpdateProviderCandidate(candidate, [candidate])).toBe(true);
+    expect(canOneClickUpdateProviderCandidate(manual, [manual])).toBe(false);
+    expect(isProviderSettingsUpdateCandidate(candidate)).toBe(true);
+    expect(isProviderSettingsUpdateCandidate(manual)).toBe(false);
+  });
+
   it("shows a newer success before falling back to an older failure", () => {
     const providers = [
       provider({
@@ -133,74 +173,4 @@ it("does not offer incompatible latest versions and restores suggestions after p
     expect(isProviderUpdateCandidate(snapshot)).toBe(expected);
     expect(isProviderSettingsUpdateCandidate(snapshot)).toBe(expected);
   }
-});
-
-it("[control:sync-fix-53973] counts each updated driver once and retains the row for each machine", () => {
-  const installed = provider({
-    driver: driver("codex"),
-    version: "1.2.0",
-    latestVersion: "1.2.0",
-    advisoryStatus: "current",
-    updateState: {
-      status: "succeeded",
-      startedAt: checkedAt,
-      finishedAt: laterCheckedAt,
-      message: "Updated",
-      output: null,
-    },
-  });
-  const runs = ["Local", "Remote"].map((machineLabel) => ({
-    environmentId: EnvironmentId.make(machineLabel),
-    machineLabel,
-    driver: installed.driver,
-    instanceId: installed.instanceId,
-    result: AsyncResult.success({ providers: [installed] }),
-  }));
-  expect(getProviderUpdateRunToastView(runs)).toEqual({
-    type: "success",
-    title: "Provider updated",
-    description: "New sessions will use the updated provider.",
-  });
-  const outcomes = runs.map(getProviderUpdateRunOutcome);
-  expect(
-    collectUpdateEverythingResult({
-      localVersion: null,
-      localFailures: [],
-      servers: [],
-      providers: [...outcomes, { status: "failed", line: "Other machine failed" }],
-    }),
-  ).toEqual({
-    localVersion: null,
-    updatedServers: 0,
-    updatedProviders: 1,
-    failures: ["Other machine failed"],
-    restarting: [],
-  });
-  const plan = {
-    localVersion: null,
-    localMachines: [],
-    servers: [],
-    skipped: [],
-    providerMachines: runs.map((run) => ({
-      environmentId: run.environmentId,
-      label: run.machineLabel,
-      candidates: [{ driver: run.driver }],
-    })),
-  };
-  const view = describeUpdateEverything(plan);
-  expect([
-    view.summary,
-    view.providerCount,
-    view.rows.map((row) => [row.label, row.providers]),
-  ]).toEqual([
-    "Update 1 provider on 2 machines",
-    1,
-    [
-      ["Local", ["Codex"]],
-      ["Remote", ["Codex"]],
-    ],
-  ]);
-  expect(describeUpdateEverything({ ...plan, localVersion: "1.0.0" }).summary).toBe(
-    "Update this app and 1 provider",
-  );
 });

@@ -5,7 +5,6 @@ import {
 } from "@cocode/shared/assistantCitations";
 import { createRef, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -24,7 +23,6 @@ import { GlobalVoiceInputIndicator } from "./GlobalVoiceInputIndicator";
 const mocks = vi.hoisted(() => ({
   observeSource: vi.fn(),
   dispose: vi.fn(),
-  speechAvailable: false,
   transcribeCalls: 0,
   transcript: null as Promise<string> | null,
 }));
@@ -40,9 +38,6 @@ const preparedConnection = vi.hoisted(() => ({
 }));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
-  readEnvironmentScope: () => true,
-  readPreparedConnection: ((environmentId: string | null) =>
-    environmentId === preparedConnection.environmentId ? preparedConnection : null) as never,
   useEnvironmentScope: () => true,
   usePreparedConnection: ((environmentId: string | null) =>
     environmentId === preparedConnection.environmentId
@@ -54,6 +49,25 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
   useEnvironment: ((environmentId: string | null) =>
     environmentId === environment.environmentId ? environment : null) as never,
 }));
+vi.mock(import("../../state/presentation"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom } = await import("effect/reactivity");
+  const envPresentation = Atom.make({
+    entry: { target: { label: environment.environmentId } },
+    serverConfig: environment.serverConfig,
+  });
+  const emptyPresentation = Atom.make(null);
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationAtom: ((environmentId: string) =>
+        environmentId === environment.environmentId
+          ? envPresentation
+          : emptyPresentation) as typeof actual.environmentPresentations.presentationAtom,
+    },
+  };
+});
 vi.mock(import("../../speech/runEnvironmentSpeech"), () => ({
   runEnvironmentSpeech: Effect.runPromise as never,
 }));
@@ -105,25 +119,6 @@ vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
   useNavigate: () => vi.fn(),
   Link: (({ children }: { children: ReactNode }) => <a>{children}</a>) as never,
 }));
-vi.mock(import("~/speech/useTextFieldSpeech"), async (importOriginal) => {
-  const original = await importOriginal();
-  return {
-    ...original,
-    useTextFieldSpeech: function useTextFieldSpeech(
-      input: Parameters<typeof original.useTextFieldSpeech>[0],
-    ) {
-      const speech = original.useTextFieldSpeech(input);
-      const [open, setOpen] = useState(false);
-      if (!mocks.speechAvailable) return speech;
-      return {
-        ...speech,
-        available: true,
-        start: async () => setOpen(true),
-        setup: { ...speech.setup, open, setOpen },
-      };
-    },
-  };
-});
 
 import { AssistantCitationChip } from "./AssistantCitationChip";
 
@@ -140,8 +135,7 @@ const citation = {
 };
 
 // The mocked source observer is shared, so every test starts by resetting it.
-function setup(speechAvailable = false) {
-  mocks.speechAvailable = speechAvailable;
+function setup() {
   mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
   mocks.dispose.mockClear();
   mocks.transcript = null;
@@ -204,28 +198,7 @@ async function clickButton(label: string) {
 }
 
 describe("citation comment source disappearance", () => {
-  it("[control:sync-fix-52780] detaches a clipped quote and keeps its comment editable", async () => {
-    using source = setup();
-    const { sourceAnchor } = source;
-    const box = sourceAnchor.range.getBoundingClientRect();
-    using bounds = vi
-      .spyOn(sourceAnchor.viewport, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, box.top - 4, 500, 100));
-    const onSave = vi.fn(() => true);
-    await using _screen = await mount(sourceAnchor, onSave);
-    await typeComment("Keep typing");
-    expect(mocks.dispose).not.toHaveBeenCalled();
-    bounds.mockReturnValue(new DOMRect(0, box.bottom + 1, 500, 100));
-    await act(() => {
-      sourceAnchor.viewport.dispatchEvent(new Event("scroll"));
-    });
-    expect(mocks.dispose).toHaveBeenCalledOnce();
-    const field = page.getByRole("textbox", { name: "Comment on selected text" });
-    await expect.element(field).toBeVisible();
-    await expect.element(field).toHaveValue("Keep typing");
-    expect(onSave).not.toHaveBeenCalled();
-  });
-  it("keeps a draft open and unsaved when the cited row unmounts mid-typing", async () => {
+  it("[control:sync-fix-52780] keeps a draft open and unsaved when the cited row unmounts mid-typing", async () => {
     using source = setup();
     const onSave = vi.fn(() => true);
     await using _screen = await mount(source.sourceAnchor, onSave);
@@ -241,44 +214,61 @@ describe("citation comment source disappearance", () => {
   });
 });
 
-it("keeps a citation draft while its voice setup dialog opens and closes", async () => {
-  using source = setup(true);
-  const onSave = vi.fn(() => true);
-  await using _screen = await mount(source.sourceAnchor, onSave);
-  const field = page.getByRole("textbox", { name: "Comment on selected text" });
-  await userEvent.fill(field, "Keep this draft");
-  await userEvent.click(page.getByRole("button", { name: "Start voice input", exact: true }));
-  await expect.element(page.getByRole("dialog", { name: "Set up voice input" })).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Close", exact: true }));
-  await expect.element(field).toHaveValue("Keep this draft");
-  expect(onSave).not.toHaveBeenCalled();
+describe("citation comment Enter shortcuts", () => {
+  it("does not save on Alt+Enter or Ctrl+Alt+Enter", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    await typeComment("draft");
+
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        textarea()!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+        );
+      });
+    await press({ altKey: true });
+    await press({ altKey: true, ctrlKey: true });
+    expect(onSave).not.toHaveBeenCalled();
+
+    await press({});
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("draft");
+  });
 });
 
-it("[control:sync-cite-51578-8af39c] confirms before discarding a citation and restores the selected text", async () => {
-  using source = setup();
-  const onSave = vi.fn(() => true);
-  await using _screen = await mount(source.sourceAnchor, onSave);
-  const field = page.getByRole("textbox", { name: "Comment on selected text" });
-  const draft = "Check the second source";
-  await userEvent.fill(field, draft);
-  const input = textarea();
-  if (!input) throw new Error("The comment field is missing");
-  input.setSelectionRange(2, 8);
-  await userEvent.keyboard("{Escape}");
-  await expect.element(field).toHaveValue(draft);
-  const keep = page.getByRole("button", { name: "Keep editing" });
-  await expect.element(keep).toHaveFocus();
-  await userEvent.keyboard("{Escape}");
-  await expect.element(field).toHaveFocus();
-  expect([input.selectionStart, input.selectionEnd]).toEqual([2, 8]);
-  await clickButton("Cancel");
-  await keep.click();
-  await expect.element(field).toHaveFocus();
-  await expect.element(field).toHaveValue(draft);
-  await clickButton("Cancel");
-  await clickButton("Discard");
-  await expect.element(field).not.toBeInTheDocument();
-  expect(onSave).not.toHaveBeenCalled();
+describe("citation comment discard confirmation", () => {
+  const pressEscape = (target: Element) =>
+    act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+
+  it("[control:sync-cite-51578-8af39c] asks before Escape or Cancel discards a typed comment", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    await typeComment("Check the second source");
+    textarea()!.focus();
+    textarea()!.setSelectionRange(2, 8);
+
+    await pressEscape(textarea()!);
+    expect(textarea()?.value).toBe("Check the second source");
+    expect(document.activeElement?.textContent).toBe("Keep editing");
+
+    await pressEscape(document.activeElement!);
+    expect(document.activeElement).toBe(textarea());
+    expect([textarea()!.selectionStart, textarea()!.selectionEnd]).toEqual([2, 8]);
+
+    await clickButton("Cancel");
+    await clickButton("Keep editing");
+    expect(document.activeElement).toBe(textarea());
+
+    await clickButton("Cancel");
+    await clickButton("Discard");
+    expect(textarea()).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });
 
 describe("citation comment voice persistence across thread switches", () => {
@@ -291,13 +281,11 @@ describe("citation comment voice persistence across thread switches", () => {
     openPullRequest: () => {},
   };
 
-  function allowAudio() {
-    chooseAudioDestination({ kind: "environment", environmentId: citation.environmentId });
-    return { [Symbol.dispose]: () => chooseAudioDestination(null) };
-  }
-
   function deferTranscript() {
-    const { promise, resolve } = Promise.withResolvers<string>();
+    let resolve = (_text: string) => {};
+    const promise = new Promise<string>((next) => {
+      resolve = next;
+    });
     mocks.transcript = promise;
     return async (text: string) => {
       await act(async () => {
@@ -311,8 +299,8 @@ describe("citation comment voice persistence across thread switches", () => {
     const start = document.querySelector<HTMLButtonElement>(
       'button[aria-label="Start voice input"]',
     );
-    if (!start) throw new Error("Missing start button");
-    await act(async () => start.click());
+    expect(start).not.toBeNull();
+    await act(async () => start!.click());
     await vi.waitFor(() =>
       expect(document.querySelector('button[aria-label="Stop voice input"]')).not.toBeNull(),
     );
@@ -322,8 +310,8 @@ describe("citation comment voice persistence across thread switches", () => {
     const finish = document.querySelector<HTMLButtonElement>(
       'button[aria-label="Stop voice input"]',
     );
-    if (!finish) throw new Error("Missing finish button");
-    await act(async () => finish.click());
+    expect(finish).not.toBeNull();
+    await act(async () => finish!.click());
   }
 
   function CitationVoiceHarness({
@@ -381,11 +369,13 @@ describe("citation comment voice persistence across thread switches", () => {
 
   it("[control:sync-fix-52134] preserves an in-flight citation comment transcript on thread A after switching to thread B", async () => {
     using source = setup();
-    using _audio = allowAudio();
+    chooseAudioDestination({
+      kind: "environment",
+      environmentId: EnvironmentId.make("environment"),
+    });
     const finishTranscript = deferTranscript();
-    const initialPrompt = `See ${serializeAssistantCitation(citation)} `;
     const storedPrompts: Record<string, string> = {
-      "thread-a": initialPrompt,
+      "thread-a": `See ${serializeAssistantCitation(citation)} `,
       "thread-b": "Thread B draft",
     };
     const editorRef = createRef<ComposerPromptEditorHandle>();
@@ -400,7 +390,7 @@ describe("citation comment voice persistence across thread switches", () => {
     await act(async () =>
       editorRef.current?.requestCitationComment({
         previousValue: "See ",
-        value: initialPrompt,
+        value: storedPrompts["thread-a"]!,
         citationStart: "See ".length,
         sourceAnchor: source.sourceAnchor,
         insertedSpaces: { before: false, after: true },
@@ -410,6 +400,7 @@ describe("citation comment voice persistence across thread switches", () => {
     await startDictation();
     await stopDictation();
 
+    // Switch to thread B while transcription is still pending.
     await screen.rerender(
       <CitationVoiceHarness
         activeThread="thread-b"
@@ -431,11 +422,13 @@ describe("citation comment voice persistence across thread switches", () => {
 
   it("[control:sync-fix-52134-hidden] saves typed text and keeps transcribing when a KeepAlive thread hides, while Cancel and Escape discard dictation", async () => {
     using source = setup();
-    using _audio = allowAudio();
+    chooseAudioDestination({
+      kind: "environment",
+      environmentId: EnvironmentId.make("environment"),
+    });
     const finishFirst = deferTranscript();
-    const initialPrompt = `See ${serializeAssistantCitation(citation)} `;
     const storedPrompts: Record<string, string> = {
-      "thread-keepalive": initialPrompt,
+      "thread-keepalive": `See ${serializeAssistantCitation(citation)} `,
     };
     const editorRef = createRef<ComposerPromptEditorHandle>();
     const expectedSaved = `See ${serializeAssistantCitation(withAssistantCitationComment(citation, "Prefix saved in background"))} `;
@@ -451,7 +444,7 @@ describe("citation comment voice persistence across thread switches", () => {
     await act(async () =>
       editorRef.current?.requestCitationComment({
         previousValue: "See ",
-        value: initialPrompt,
+        value: storedPrompts["thread-keepalive"]!,
         citationStart: "See ".length,
         sourceAnchor: source.sourceAnchor,
         insertedSpaces: { before: false, after: true },
@@ -473,6 +466,7 @@ describe("citation comment voice persistence across thread switches", () => {
     await finishFirst("saved in background");
     await vi.waitFor(() => expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved));
 
+    // Clicking Cancel while transcribing cancels instead of committing in the background.
     const finishCancelled = deferTranscript();
     await screen.rerender(
       <CitationVoiceHarness
@@ -484,8 +478,7 @@ describe("citation comment voice persistence across thread switches", () => {
     );
     const editTrigger = document.querySelector<HTMLButtonElement>(
       'button[data-citation-comment-trigger="true"]',
-    );
-    if (!editTrigger) throw new Error("Missing edit control");
+    )!;
     await act(async () => editTrigger.click());
     expect(textarea()?.value).toBe("Prefix saved in background");
     await startDictation();
@@ -495,13 +488,13 @@ describe("citation comment voice persistence across thread switches", () => {
     await finishCancelled("must not be written");
     expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved);
 
+    // Pressing Escape on the popover after focus leaves the textarea also cancels dictation.
     const finishEscaped = deferTranscript();
     await act(async () => editTrigger.click());
     await startDictation();
     const outsideButton = [...document.querySelectorAll("button")].find(
       (element) => element.textContent?.trim() === "Outside",
-    );
-    if (!outsideButton) throw new Error("Missing dismiss control");
+    )!;
     await act(async () => {
       outsideButton.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       outsideButton.focus();

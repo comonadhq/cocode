@@ -1,5 +1,4 @@
 import { EnvironmentId, type ProjectEntry } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -105,38 +104,6 @@ describe("FileBrowserPanel", () => {
     await vi.waitFor(() => expect(onOpenFile).toHaveBeenCalledTimes(2));
   });
 
-  it("keeps an expanded folder open when a very large listing rebuilds the tree", async () => {
-    using _listing = withDirectoryListing(entries);
-    const renderPanel = () => (
-      <FileBrowserPanel
-        environmentId={EnvironmentId.make("env-files")}
-        cwd="/repo-large-folder-1"
-        projectName="repo"
-        selectedPath={null}
-        selectedPathRevealId={0}
-        onOpenFile={() => {}}
-        workspaceMutationId={null}
-      />
-    );
-    await using screen = await render(renderPanel());
-    await vi.waitFor(() => expect(findTreeRow("src/")).not.toBeNull());
-    findTreeRow("src/")!.click();
-    await vi.waitFor(() => expect(findTreeRow("src/")!.getAttribute("aria-expanded")).toBe("true"));
-
-    directory.entries = [
-      ...entries,
-      // Out of sort order, because inserting in order hides the cost of each insert.
-      ...Array.from({ length: 2_000 }, (_, index): ProjectEntry => {
-        const name = String((index * 7_919) % 2_000).padStart(4, "0");
-        return { path: `src/generated-${name}`, kind: "directory" };
-      }),
-    ];
-    await screen.rerender(renderPanel());
-
-    await vi.waitFor(() => expect(findTreeRow("src/generated-0000/")).not.toBeNull());
-    expect(requirePresent(findTreeRow("src/")).getAttribute("aria-expanded")).toBe("true");
-  });
-
   it("[control:sync-fix-53812] search keeps typed spaces and casing while filtering", async () => {
     using _listing = withDirectoryListing([...entries, { path: "my notes.md", kind: "file" }]);
     await using _screen = await render(
@@ -153,8 +120,8 @@ describe("FileBrowserPanel", () => {
     const search = page.getByRole("searchbox", { name: "Search repo files" });
     await userEvent.type(search, "My notes");
 
+    await expect.element(search).toHaveValue("My notes");
     await vi.waitFor(() => {
-      expect(search.element()).toHaveValue("My notes");
       expect(findTreeRow("my notes.md")).not.toBeNull();
       expect(findTreeRow("README.md")).toBeNull();
     });
@@ -194,40 +161,5 @@ describe("FileBrowserPanel", () => {
     await vi.waitFor(() => expect(findTreeRow("src/generated-0000.ts")).not.toBeNull());
     expect(findTreeRow("lib/generated-existing.ts")).not.toBeNull();
     await expect.element(search).toHaveValue("generated-");
-  });
-
-  it("keeps expanded folders when the panel remounts", async () => {
-    const panel = () => (
-      <FileBrowserPanel
-        environmentId={EnvironmentId.make("env-files")}
-        cwd="/repo"
-        projectName="repo"
-        selectedPath={null}
-        selectedPathRevealId={0}
-        onOpenFile={() => {}}
-        workspaceMutationId={null}
-      />
-    );
-    {
-      await using _first = await render(panel());
-      await vi.waitFor(() => expect(findTreeRow("src/")).not.toBeNull());
-      requirePresent(findTreeRow("src/")).click();
-      await vi.waitFor(() =>
-        expect(findTreeRow("src/")!.getAttribute("aria-expanded")).toBe("true"),
-      );
-    }
-
-    using revalidate = vi.spyOn(directory, "revalidate");
-    await using _second = await render(panel());
-    await vi.waitFor(() => expect(findTreeRow("src/")).not.toBeNull());
-    await vi.waitFor(() =>
-      expect(requirePresent(findTreeRow("src/")).getAttribute("aria-expanded")).toBe("true"),
-    );
-
-    // Refresh revalidates the folders behind the rows on screen: the open one and the root.
-    // The tree can render its rows again at any time, so compare folders, not calls.
-    revalidate.mockClear();
-    await userEvent.click(page.getByRole("button", { name: "Refresh workspace files" }));
-    expect(new Set(revalidate.mock.calls.flat())).toEqual(new Set(["src", ""]));
   });
 });

@@ -1,9 +1,12 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
 import {
   isModifierPairShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
 } from "@cocode/contracts";
 import { parseKeybindingShortcut } from "@cocode/shared/keybindings";
+import { useMessages, useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
 import {
@@ -47,22 +50,31 @@ export function useSnapShotShortcutRecorder({
   onStart?: () => void;
   onError: (message: string) => void;
 }) {
+  const m = useMessages();
+  const gt = useGT();
   const bridge = getDesktopSnapShotBridge();
   const displayShortcut = shortcutLabel ? parseDesktopSnapShotShortcut(shortcutLabel) : shortcut;
   const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const [requests] = useState(createRecordingRequestTracker);
   const heldModifierCodes = useRef(new Set<string>());
   const stopRecording = () => {
     requests.clear();
     heldModifierCodes.current.clear();
     setRecording(false);
+    setHint(null);
     void bridge?.setSnapShotShortcutSuppressed(false).catch(() => undefined);
   };
   const startRecording = async () => {
     if (!bridge || disabled) return;
+    if (recording || requests.isActive()) {
+      stopRecording();
+      return;
+    }
     const request = requests.tryBegin();
     if (!request) return;
     heldModifierCodes.current.clear();
+    setHint(null);
     onStart?.();
     try {
       await bridge.setSnapShotShortcutSuppressed(true);
@@ -70,7 +82,11 @@ export function useSnapShotShortcutRecorder({
     } catch (error) {
       if (!requests.owns(request)) return;
       requests.clear();
-      onError(error instanceof Error ? error.message : "Could not start shortcut recording.");
+      onError(
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Could not start shortcut recording.`,
+      );
     }
   };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- releases the desktop bridge's SnapShot shortcut suppression on unmount
@@ -96,7 +112,7 @@ export function useSnapShotShortcutRecorder({
       const [left, right] = MODIFIER_CODES[modifier];
       if (held.has(left) && held.has(right)) {
         if (!allowModifierPairs) {
-          onError("Add a letter, number, or function key to your shortcut.");
+          setHint(gt`Add a letter, number, or function key to your shortcut.`);
           return;
         }
         stopRecording();
@@ -107,7 +123,10 @@ export function useSnapShotShortcutRecorder({
       return;
     }
     // A global shortcut without a modifier would take that key from every app.
-    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) return;
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      setHint(gt`Try a shortcut such as Ctrl+Shift+2.`);
+      return;
+    }
     const input = keybindingFromKeyboardEvent(event, navigator.platform);
     if (!input) return;
     const next = parseKeybindingShortcut(input);
@@ -118,6 +137,7 @@ export function useSnapShotShortcutRecorder({
 
   return {
     recording,
+    hint,
     stopRecording,
     input: (
       <Button
@@ -127,8 +147,8 @@ export function useSnapShotShortcutRecorder({
         disabled={disabled}
         aria-label={
           displayShortcut
-            ? `Record snapshot shortcut, currently ${formatSnapShotShortcutLabel(displayShortcut)}`
-            : "Change snapshot shortcut"
+            ? gt`Record snapshot shortcut, currently ${{ shortcut: formatSnapShotShortcutLabel(displayShortcut) }}`
+            : gt`Change snapshot shortcut`
         }
         aria-pressed={recording}
         data-keybinding-capture={recording ? "" : undefined}
@@ -138,11 +158,11 @@ export function useSnapShotShortcutRecorder({
         onBlur={stopRecording}
       >
         {recording ? (
-          "Press shortcut…"
+          gt`Press shortcut…`
         ) : !displayShortcut ? (
-          "Change shortcut"
+          gt`Change shortcut`
         ) : !allowModifierPairs && isModifierPairShortcut(displayShortcut) ? (
-          "Choose shortcut"
+          gt`Choose shortcut`
         ) : (
           <SnapShotShortcutKeys shortcut={displayShortcut} />
         )}

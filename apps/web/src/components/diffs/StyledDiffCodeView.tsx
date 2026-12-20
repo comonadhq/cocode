@@ -7,6 +7,7 @@ import {
   type UncontrolledCodeViewProps,
 } from "@pierre/diffs/react";
 /* oxlint-enable eslint/no-restricted-imports */
+import { useGT } from "gt-react";
 import type { Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
@@ -235,12 +236,13 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   unsafeCSSExtra,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
+  const gt = useGT();
   // The change bars are colour alone; this names each changed line for screen readers.
   const lineKindCss = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
-  content: "" / "Removed";
+  content: "" / ${JSON.stringify(gt({ context: "diff line, read by screen readers" })`Removed`)};
 }
 [data-indicators="bars"] [data-line][data-line-type="change-addition"]::before {
-  content: "" / "Added";
+  content: "" / ${JSON.stringify(gt({ context: "diff line, read by screen readers" })`Added`)};
 }`;
   return (
     <DiffWorkerPoolProvider>

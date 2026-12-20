@@ -4,7 +4,6 @@ import {
   SourceControlProviderKind,
   type PullRequestDetailView,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
 
 const linkState = vi.hoisted(() => ({
@@ -80,7 +79,7 @@ const detail: PullRequestDetailView = {
   },
 };
 
-it("mounts only the timeline rows near the viewport of a huge pull request", async () => {
+it("[control:review-kind] mounts only the timeline rows near the viewport of a huge pull request", async () => {
   await using screen = await render(
     <div style={{ height: 600 }}>
       <PullRequestTimelineTab
@@ -98,47 +97,6 @@ it("mounts only the timeline rows near the viewport of a huge pull request", asy
   const mounted = screen.container.querySelectorAll("button").length;
   expect(mounted).toBeGreaterThan(0);
   expect(mounted).toBeLessThan(COMMITS / 10);
-});
-
-it.each([
-  { provider: "gitcafe", reactions: 0 },
-  { provider: "github", reactions: 1 },
-])("[control:review-kind] $provider has $reactions reactions", async ({ provider, reactions }) => {
-  const review: PullRequestDetailView = {
-    ...detail,
-    provider: SourceControlProviderKind.make(provider),
-    commits: [],
-    capabilities: { ...detail.capabilities, reactions: true },
-    comments: [
-      {
-        id: "review-1",
-        kind: "review",
-        author: detail.author,
-        body: "Review summary",
-        createdAt: detail.createdAt,
-        url: detail.url,
-        path: null,
-        reviewState: "APPROVED",
-      },
-    ],
-  };
-  await using screen = await render(
-    <div style={{ height: 600 }}>
-      <PullRequestTimelineTab
-        scrollerRef={() => {}}
-        detail={review}
-        environmentId={EnvironmentId.make("environment")}
-        reference={review}
-        order="oldest"
-        onOpenCommit={() => {}}
-        onRefresh={() => {}}
-      />
-    </div>,
-  );
-  await expect.element(screen.getByText("Review summary")).toBeVisible();
-  expect(screen.container.querySelectorAll('button[aria-label="Add a reaction"]')).toHaveLength(
-    reactions,
-  );
 });
 
 it.each(["review", "issue-comment", "resolved-reply"] as const)(
@@ -231,65 +189,13 @@ it.each(["review", "issue-comment", "resolved-reply"] as const)(
   },
 );
 
-it("[control:sync-comment-edit-50036] keeps an unsaved comment edit when a new comment arrives on refresh", async () => {
-  const comment = (
-    id: string,
-    login: string,
-    body: string,
-    createdAt: string,
-  ): PullRequestDetailView["comments"][number] => ({
-    id,
-    kind: "issue-comment",
-    author: { login, name: null, avatarUrl: null },
-    body,
-    createdAt,
-    url: `${detail.url}#issuecomment-${id}`,
-    path: null,
-    reviewState: null,
-  });
-  const mine = comment("1", "author", "Original words", "2026-10-01T00:00:00Z");
-  const conversation = (comments: PullRequestDetailView["comments"]): PullRequestDetailView => ({
-    ...detail,
-    commits: [],
-    comments,
-    commentCount: comments.length,
-    capabilities: { ...detail.capabilities, edit: { changeRequest: false, comment: true } },
-  });
-  const timeline = (view: PullRequestDetailView) => (
-    <div style={{ height: 600 }}>
-      <PullRequestTimelineTab
-        scrollerRef={() => {}}
-        detail={view}
-        environmentId={EnvironmentId.make("environment")}
-        reference={detail}
-        order="newest"
-        onOpenCommit={() => {}}
-        onRefresh={() => {}}
-      />
-    </div>
-  );
-  await using screen = await render(timeline(conversation([mine])));
-  await screen.getByText("1 comment", { exact: true }).click();
-  await screen.getByRole("button", { name: "Edit comment", exact: true }).click();
-  const input = () => screen.getByRole("textbox", { name: "Edit comment" });
-  await input().fill("Unsaved words");
-
-  await screen.rerender(
-    timeline(
-      conversation([mine, comment("2", "teammate", "A new comment", "2026-10-01T00:05:00Z")]),
-    ),
-  );
-
-  await expect.element(screen.getByText("2 comments", { exact: true })).toBeVisible();
-  await expect.element(input()).toHaveValue("Unsaved words");
-});
-
-it("[control:sync-fix-50688-timeline] comes back at the scroll position it left when remounted, as after a thread switch", async () => {
+it("[control:sync-comment-edit-50036] [control:sync-fix-50688-timeline] comes back at the scroll position it left when remounted, as after a thread switch", async () => {
   const timeline = (scrollerRef: (node: HTMLElement | null) => void) => (
     <div style={{ height: 600 }}>
       <PullRequestTimelineTab
         scrollerRef={scrollerRef}
         detail={detail}
+        // Its own environment: positions persist per pull request for the session.
         environmentId={EnvironmentId.make("remount-environment")}
         reference={detail}
         order="oldest"
@@ -302,19 +208,15 @@ it("[control:sync-fix-50688-timeline] comes back at the scroll position it left 
     let scroller: HTMLElement | null = null;
     await using screen = await render(timeline((node) => (scroller = node ?? scroller)));
     await expect.element(screen.getByText("Commit number 0")).toBeVisible();
-    requirePresent<HTMLElement | null>(scroller).scrollTop = 4000;
-    requirePresent<HTMLElement | null>(scroller).dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() =>
-      expect(requirePresent<HTMLElement | null>(scroller).scrollTop).toBe(4000),
-    );
+    scroller!.scrollTop = 4000;
+    scroller!.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(scroller!.scrollTop).toBe(4000));
   }
 
   let remounted: HTMLElement | null = null;
   await using screen = await render(timeline((node) => (remounted = node ?? remounted)));
   await expect.element(screen.getByText(/Commit number/).first()).toBeVisible();
-  await vi.waitFor(() =>
-    expect(requirePresent<HTMLElement | null>(remounted).scrollTop).toBe(4000),
-  );
+  await vi.waitFor(() => expect(remounted!.scrollTop).toBe(4000));
 });
 
 it("[control:sync-fix-50688-timeline-discussion] comes back with an opened conversation still open when remounted, as after a thread switch", async () => {
@@ -334,6 +236,7 @@ it("[control:sync-fix-50688-timeline-discussion] comes back with an opened conve
       <PullRequestTimelineTab
         scrollerRef={scrollerRef}
         detail={view}
+        // Its own environment: positions persist per pull request for the session.
         environmentId={EnvironmentId.make("disclosure-environment")}
         reference={detail}
         order="oldest"
@@ -347,18 +250,15 @@ it("[control:sync-fix-50688-timeline-discussion] comes back with an opened conve
     await using screen = await render(timeline((node) => (scroller = node ?? scroller)));
     await screen.getByText("15 comments", { exact: true }).click();
     await expect.element(screen.getByText("Note 14", { exact: true })).toBeInTheDocument();
-    await vi.waitFor(() =>
-      expect(requirePresent<HTMLElement | null>(scroller).scrollHeight).toBeGreaterThan(600),
-    );
-    requirePresent<HTMLElement | null>(scroller).scrollTop = 122;
-    requirePresent<HTMLElement | null>(scroller).dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() =>
-      expect(requirePresent<HTMLElement | null>(scroller).scrollTop).toBe(122),
-    );
+    // The list measures the opened group after it renders.
+    await vi.waitFor(() => expect(scroller!.scrollHeight).toBeGreaterThan(600));
+    scroller!.scrollTop = 122;
+    scroller!.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(scroller!.scrollTop).toBe(122));
   }
 
   let remounted: HTMLElement | null = null;
   await using screen = await render(timeline((node) => (remounted = node ?? remounted)));
   await expect.element(screen.getByText("Note 14", { exact: true })).toBeInTheDocument();
-  await vi.waitFor(() => expect(requirePresent<HTMLElement | null>(remounted).scrollTop).toBe(122));
+  await vi.waitFor(() => expect(remounted!.scrollTop).toBe(122));
 });

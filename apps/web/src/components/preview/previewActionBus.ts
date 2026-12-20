@@ -11,6 +11,10 @@ export type PreviewAction =
 
 const EVENT_NAME = "cocode:preview-action";
 
+/**
+ * An action for the right panel of one window: `view`, which is this page's unless a thread
+ * pop-out sends or hears it. Each window's panel belongs to a different thread.
+ */
 export function dispatchPreviewAction(action: PreviewAction, view?: Window): void {
   if (typeof window === "undefined") return;
   (view ?? window).dispatchEvent(new CustomEvent<PreviewAction>(EVENT_NAME, { detail: action }));

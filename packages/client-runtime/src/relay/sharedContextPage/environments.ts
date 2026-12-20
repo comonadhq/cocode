@@ -18,6 +18,7 @@ import type {
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { mSource, msg } from "gt-i18n";
 import {
   choice,
   control,
@@ -80,8 +81,8 @@ function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelCho
           "markdownKind",
           "Markdown content",
           [
-            { value: "memory", label: "Memory suggestions" },
-            { value: "plan", label: "Plan suggestions" },
+            { value: "memory", label: msg("Memory suggestions") },
+            { value: "plan", label: msg("Plan suggestions") },
           ],
           "memory",
         )
@@ -89,17 +90,18 @@ function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelCho
           "layout",
           "Folder contents",
           [
-            { value: "home", label: `Whole ${source} home` },
-            { value: "memory", label: "Memories only" },
-            { value: "plans", label: "Plans only" },
+            { value: "home", label: mSource(msg`Whole ${{ source }} home`) },
+            { value: "memory", label: msg("Memories only") },
+            { value: "plans", label: msg("Plans only") },
           ],
           "home",
         );
   return formAction(`${source} folder`, {
-    title: `Approve a ${source} folder`,
-    description:
+    title: mSource(msg`Approve a ${{ source }} folder`),
+    description: msg(
       "CoCode scans only the folder you approve. You review every file before it is imported.",
-    submitLabel: "Approve folder",
+    ),
+    submitLabel: msg("Approve folder"),
     fields: [
       choice("environment", "Environment", environments),
       field("path", "Folder path"),
@@ -136,8 +138,8 @@ export function buildImports(
   const sourceLabel = (root: ProviderRootGrant) => {
     if (root.kind === "configured")
       return root.markdownKind === "plan"
-        ? "Markdown plan suggestions"
-        : "Markdown memory suggestions";
+        ? msg("Markdown plan suggestions")
+        : msg("Markdown memory suggestions");
     const provider = root.kind === "claude" ? "Claude" : "Codex";
     return root.layout === "memory"
       ? `${provider} memories`
@@ -169,9 +171,13 @@ export function buildImports(
     return root.state === "active"
       ? {
           ...common,
-          status: { label: "Approved", tone: "success" },
+          status: { label: msg("Approved"), tone: "success" },
           review: {
-            ...named(`Review files: ${title}`, { kind: "scan", label: "Review files", root }),
+            ...named(`Review files: ${title}`, {
+              kind: "scan",
+              label: msg("Review files"),
+              root,
+            }),
             blocked: importBlocker(context.environments, overview.links, root.environmentId),
           },
           revoke: named(
@@ -186,16 +192,16 @@ export function buildImports(
         }
       : {
           ...common,
-          status: { label: "Revoked", tone: "neutral" },
+          status: { label: msg("Revoked"), tone: "neutral" },
           review: null,
           revoke: null,
           approveAgain: named(`Approve again: ${title}`, control("Approve again", command(true))),
         };
   };
   const grantStatus = {
-    authorized: { label: "Approved", tone: "info" },
-    uploaded: { label: "Imported", tone: "success" },
-    revoked: { label: "Revoked", tone: "neutral" },
+    authorized: { label: msg("Approved"), tone: "info" },
+    uploaded: { label: msg("Imported"), tone: "success" },
+    revoked: { label: msg("Revoked"), tone: "neutral" },
   } satisfies Record<ImportGrant["state"], Status>;
   const list = listView(state, "import approvals");
   return {
@@ -224,7 +230,7 @@ export function buildImports(
                 `Queue upload again: ${names.project(grant.sharedProjectId)} from ${names.environment(grant.environmentId)}`,
                 {
                   kind: "retry-import",
-                  label: "Queue upload",
+                  label: msg("Queue upload"),
                   environmentId: grant.environmentId,
                   previewId: grant.previewId,
                   importGrantId: grant.importGrantId,
@@ -251,13 +257,13 @@ function runTitle(
     run.requestedAt === undefined ? Option.none() : DateTime.make(run.requestedAt),
     { onNone: () => "", onSome: (at) => ` · ${formatTime(at)}` },
   );
-  if (run.dueKey.startsWith("manual:")) return `Run now${requested}`;
-  if (run.dueKey.startsWith("followup:")) return `Follow-up run${requested}`;
+  if (run.dueKey.startsWith("manual:")) return mSource(msg`Run now${{ requested }}`);
+  if (run.dueKey.startsWith("followup:")) return mSource(msg`Follow-up run${{ requested }}`);
   const night = /:(\d{4})-(\d{2})-(\d{2})$/.exec(run.dueKey);
   const month = MONTHS[Number(night?.[2]) - 1];
   return night === null || month === undefined
-    ? `Day dream run${requested}`
-    : `Scheduled run · ${Number(night[3])} ${month} ${night[1]}`;
+    ? mSource(msg`Day dream run${{ requested }}`)
+    : mSource(msg`Scheduled run · ${{ day: Number(night[3]) }} ${{ month }} ${{ year: night[1] }}`);
 }
 
 const joinedRequests = (count: number) =>
@@ -296,7 +302,7 @@ function dayDreamRows(
   const runs =
     passes === undefined ? overview.runs : overview.runs.filter((run) => run.passId === undefined);
   const outcomes = (title: string, query: AccountQuery) =>
-    named(`Input outcomes: ${title}`, { kind: "query", label: "Input outcomes", query });
+    named(`Input outcomes: ${title}`, { kind: "query", label: msg("Input outcomes"), query });
   return [
     ...(passes ?? []).map((pass): RunRow => {
       const title = runTitle(pass, context.formatTime);
@@ -360,7 +366,7 @@ function sharingBlocker(
   switch (availability.kind) {
     case "signed-out":
       return status.relayUnreachable === true
-        ? `${name} cannot reach CoCode Connect`
+        ? mSource(msg`${{ name }} cannot reach CoCode Connect`)
         : `${name} is not linked to an account`;
     case "relink-required":
       return `${name} needs a relink`;
@@ -368,13 +374,15 @@ function sharingBlocker(
       return availability.accountId !== accountId
         ? `${name} holds another account's data`
         : availability.reason === "recovery-hold"
-          ? `${name}: sharing is paused while CoCode Connect checks your account data`
+          ? mSource(
+              msg`${{ name }}: sharing is paused while CoCode Connect checks your account data`,
+            )
           : `${name} holds local shared data`;
     case "active":
       return availability.accountId !== accountId
         ? `${name} shares with a different account`
         : status.relayUnreachable === true || availability.mode === "relay-unreachable"
-          ? `${name} cannot reach CoCode Connect`
+          ? mSource(msg`${{ name }} cannot reach CoCode Connect`)
           : null;
     default: {
       const unhandled: never = availability;
@@ -443,12 +451,12 @@ export function buildDayDream(
       : null;
   const status: DayDream["status"] = routine.enabled
     ? {
-        label: "On",
+        label: msg("On"),
         tone: blocker !== null ? "warning" : rows.some((row) => row.ready) ? "success" : "neutral",
         enabled: true,
         blocker,
       }
-    : { label: "Off", tone: "neutral", enabled: false, blocker: null };
+    : { label: msg("Off"), tone: "neutral", enabled: false, blocker: null };
   const targets = environments.rows.flatMap((row) =>
     row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
   );
@@ -480,11 +488,13 @@ export function buildDayDream(
       rows.length === 0 && failures.length === 0
         ? {
             kind: "unchecked",
-            hint: "Each environment runs day dream with its default text generation model. Press Check models to see them.",
+            hint: msg(
+              "Each environment runs day dream with its default text generation model. Press Check models to see them.",
+            ),
           }
         : { kind: "checked", rows: [...rows.map(({ key, text }) => ({ key, text })), ...failures] },
     checkModels: {
-      label: "Check models",
+      label: msg("Check models"),
       targets,
       skipped: environments.rows.flatMap((row) =>
         row.binding === "relink-required"
@@ -503,10 +513,11 @@ export function buildDayDream(
             : "No connected environment can be checked.",
     },
     edit: formAction("Edit schedule", {
-      title: "Day dream schedule",
-      description:
+      title: msg("Day dream schedule"),
+      description: msg(
         "Day dream runs at this local time each day. A run waits until an online environment with a ready model and a linked project picks it up.",
-      submitLabel: "Save schedule",
+      ),
+      submitLabel: msg("Save schedule"),
       fields: [
         field("time", "Local time", routine.schedule.localTime, "time"),
         field("zone", "Time zone", routine.schedule.timeZone),
@@ -547,11 +558,13 @@ function heldUploads(reason: PublicationHold, count: number): string {
   const uploads = plural(count, "upload", "uploads");
   switch (reason) {
     case "capacity":
-      return `${uploads} held until the archive has space. Raise the archive limit or delete history.`;
+      return mSource(
+        msg`${{ uploads }} held until the archive has space. Raise the archive limit or delete history.`,
+      );
     case "incomplete-upload":
-      return `${uploads} interrupted. CoCode tries again.`;
+      return mSource(msg`${{ uploads }} interrupted. CoCode tries again.`);
     case "recovery-hold":
-      return `${uploads} paused while CoCode Connect checks your account data.`;
+      return mSource(msg`${{ uploads }} paused while CoCode Connect checks your account data.`);
     default: {
       const unhandled: never = reason;
       return unhandled;
@@ -614,7 +627,9 @@ function localCheck(
     })),
     ...(uploads.rejectedReasons ?? []).map((item) => ({
       key: item.reason,
-      text: `${plural(item.count, "upload", "uploads")} not shared: ${NOT_SHARED[item.reason]}.`,
+      text: mSource(
+        msg`${{ uploads: plural(item.count, "upload", "uploads") }} not shared: ${{ reason: NOT_SHARED[item.reason] }}.`,
+      ),
     })),
   ];
   const checked = (
@@ -656,7 +671,7 @@ function localCheck(
             "Local data held",
             "warning",
             `${HELD_DATA_MEANING[availability.reason]} Clearing discards uploads that were not sent. Cloud history stays.`,
-            { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
+            { label: msg("Clear held data"), name: `Clear held data on ${name}`, blocked },
           );
     case "active": {
       if (availability.accountId !== accountId)
@@ -666,15 +681,15 @@ function localCheck(
           "This environment shares with a different account.",
         );
       const notCurrent = {
-        "snapshot-needed": { label: "Preparing account history", tone: "info" },
-        reconciling: { label: "Checking account settings", tone: "info" },
-        current: { label: "Behind your account", tone: "info" },
-        "relay-unreachable": { label: "Cannot reach your CoCode account", tone: "warning" },
+        "snapshot-needed": { label: msg("Preparing account history"), tone: "info" },
+        reconciling: { label: msg("Checking account settings"), tone: "info" },
+        current: { label: msg("Behind your account"), tone: "info" },
+        "relay-unreachable": { label: msg("Cannot reach your CoCode account"), tone: "warning" },
       } satisfies Record<typeof availability.mode, Status>;
       const sync = activeSync(status, availability, overview.revision);
       const shown: Status =
         sync === "current"
-          ? { label: "In sync", tone: "success" }
+          ? { label: msg("In sync"), tone: "success" }
           : notCurrent[sync === "unreachable" ? "relay-unreachable" : availability.mode];
       const unreachable = status.relayUnreachable === true;
       const held = uploads.held.reduce((sum, item) => sum + item.count, 0);
@@ -703,7 +718,9 @@ const olderThanConnection = (local: LocalCheck, away: boolean): LocalCheck =>
   away && local.kind === "checked"
     ? {
         ...local,
-        detail: `${local.detail} This result is from before this device lost its connection.`,
+        detail: mSource(
+          msg`${{ detail: local.detail }} This result is from before this device lost its connection.`,
+        ),
       }
     : local;
 
@@ -793,13 +810,15 @@ function syncText(sync: EnvironmentSync, formatTime: PageContext["formatTime"]):
     case "unknown":
       return null;
     case "current":
-      return `In sync with your account. ${seen(sync)}`;
+      return mSource(msg`In sync with your account. ${{ seen: seen(sync) }}`);
     case "behind":
-      return `Behind your account. ${seen(sync)}`;
+      return mSource(msg`Behind your account. ${{ seen: seen(sync) }}`);
     case "held":
-      return `Sync held. ${checked(sync.checkedAt)}`;
+      return mSource(msg`Sync held. ${{ checked: checked(sync.checkedAt) }}`);
     case "unreachable":
-      return `Cannot reach your CoCode account. ${checked(sync.checkedAt)}`;
+      return mSource(
+        msg`Cannot reach your CoCode account. ${{ checked: checked(sync.checkedAt) }}`,
+      );
     default: {
       const unhandled: never = sync;
       return unhandled;
@@ -815,14 +834,14 @@ export function buildEnvironments(
 ): Environments {
   const overview = data.overview;
   const bindingStatus = {
-    bound: { label: "Linked", tone: "success" },
-    "relink-required": { label: "Needs relink", tone: "warning" },
-    revoked: { label: "Revoked", tone: "neutral" },
+    bound: { label: msg("Linked"), tone: "success" },
+    "relink-required": { label: msg("Needs relink"), tone: "warning" },
+    revoked: { label: msg("Revoked"), tone: "neutral" },
   } satisfies Record<EnvironmentBindingView["state"], Status>;
   const connection = {
-    "not-connected": { label: "Not connected from this device", tone: "neutral" },
-    "no-settings-access": { label: "Connected without settings access", tone: "warning" },
-    "settings-access": { label: "Connected", tone: "success" },
+    "not-connected": { label: msg("Not connected from this device"), tone: "neutral" },
+    "no-settings-access": { label: msg("Connected without settings access"), tone: "warning" },
+    "settings-access": { label: msg("Connected"), tone: "success" },
   } satisfies Record<Reach, Status>;
   const rows = overview.environments.map((binding): EnvironmentRow => {
     const id = binding.environmentId;
@@ -833,7 +852,7 @@ export function buildEnvironments(
       blocked === null && project !== undefined
         ? {
             kind: "ready",
-            label: "Check",
+            label: msg("Check"),
             name: `Check ${name}`,
             target: {
               environmentId: id,
@@ -844,7 +863,7 @@ export function buildEnvironments(
           }
         : {
             kind: "blocked",
-            label: "Check",
+            label: msg("Check"),
             name: `Check ${name}`,
             reason: blocked ?? `No project on ${name}.`,
           };

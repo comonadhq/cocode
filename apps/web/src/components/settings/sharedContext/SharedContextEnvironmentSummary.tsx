@@ -8,6 +8,7 @@ import {
 import type { EnvironmentId } from "@cocode/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
+import { type GT, T, useGT } from "gt-react";
 import { useContext } from "react";
 
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
@@ -34,6 +35,7 @@ function syncDetail(
   sync: SharedContextPage.EnvironmentSync,
   check: SharedContextAccountCache.CachedCheck | null,
   formatTime: (at: DateTime.Utc) => string,
+  gt: GT,
 ): string | null {
   if (check?.outcome.kind === "failed") return check.outcome.message;
   switch (sync.kind) {
@@ -42,15 +44,15 @@ function syncDetail(
     case "current":
       return sync.source === "check"
         ? `${SharedContextPage.LABELS.checked(formatTime(sync.checkedAt))}.`
-        : `As of ${formatTime(sync.asOf)}.`;
+        : gt`As of ${{ time: formatTime(sync.asOf) }}.`;
     case "behind":
       return sync.source === "check"
-        ? `Behind your account. ${SharedContextPage.LABELS.checked(formatTime(sync.checkedAt))}.`
-        : `Behind your account as of ${formatTime(sync.asOf)}.`;
+        ? gt`Behind your account. ${{ checked: SharedContextPage.LABELS.checked(formatTime(sync.checkedAt)) }}.`
+        : gt`Behind your account as of ${{ time: formatTime(sync.asOf) }}.`;
     case "held":
-      return `Sync held. ${SharedContextPage.LABELS.checked(formatTime(sync.checkedAt))}.`;
+      return gt`Sync held. ${{ checked: SharedContextPage.LABELS.checked(formatTime(sync.checkedAt)) }}.`;
     case "unreachable":
-      return `Cannot reach account. ${SharedContextPage.LABELS.checked(formatTime(sync.checkedAt))}.`;
+      return gt`Cannot reach account. ${{ checked: SharedContextPage.LABELS.checked(formatTime(sync.checkedAt)) }}.`;
     default: {
       const unhandled: never = sync;
       return unhandled;
@@ -100,6 +102,7 @@ function ReadyEnvironmentSummary({
   readonly connected: boolean;
   readonly view: ReadyOverview;
 }) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const navigate = useNavigate();
   const environments = useSharedContextEnvironments();
@@ -141,7 +144,7 @@ function ReadyEnvironmentSummary({
   const canCheck = access.connected && access.canWriteSettings && checkProjectId !== null;
   const formatTime = (at: DateTime.Utc) =>
     formatUpcomingTimestamp(DateTime.formatIso(at), timestampFormat);
-  const detail = syncDetail(controls.sync, controls.check, formatTime);
+  const detail = syncDetail(controls.sync, controls.check, formatTime, gt);
   const flowData = overviewFlowData(view.overview);
   const step = shared.state.step;
 
@@ -180,7 +183,7 @@ function ReadyEnvironmentSummary({
         <Button
           size="xs"
           variant="outline"
-          aria-label={`Check ${access.name}`}
+          aria-label={gt`Check ${{ name: access.name }}`}
           aria-busy={isChecking}
           disabled={locked || isChecking || !canCheck}
           onClick={(event) => {
@@ -199,7 +202,7 @@ function ReadyEnvironmentSummary({
             );
           }}
         >
-          Check
+          <T>Check</T>
         </Button>
         <Button
           size="xs"

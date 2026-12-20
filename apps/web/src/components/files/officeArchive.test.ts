@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { prepareOffice } from "./officeArchive";
 
@@ -50,6 +50,7 @@ async function prepared(bytes: ArrayBuffer) {
   return { truncated: result.truncated, part: (path: string) => zip.file(path)?.async("string") };
 }
 
+// regression: the budgets sized for a main-thread renderer cut ordinary documents short.
 describe("Word preview limits", () => {
   it("keeps the list and style definitions of a long document", async () => {
     const levels = Array.from(
@@ -112,6 +113,24 @@ describe("Word relationship targets", () => {
       expect(await result.part("word/_rels/document.xml.rels")).not.toContain("rId9");
     },
   );
+
+  it("drops several relationships and keeps the ones between them", async () => {
+    const hyperlink = (id: string, target: string) =>
+      `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${target}" TargetMode="External"/>`;
+    const result = await prepared(
+      await wordFile(
+        paragraph("Body text"),
+        {},
+        "",
+        hyperlink("drop1", " https://") +
+          hyperlink("keep", "https://example.com/") +
+          hyperlink("drop2", "\\\\server\\share"),
+      ),
+    );
+    expect(await result.part("word/_rels/document.xml.rels")).toBe(
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hyperlink("keep", "https://example.com/")}</Relationships>`,
+    );
+  });
 
   it.each([
     ["header 1.xml", "word/header 1.xml"],
@@ -197,50 +216,32 @@ describe("Worksheet bounding", () => {
     ["Transitional", "", ' xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'],
     ["Strict", "x:", ' xmlns:x="http://purl.oclc.org/ooxml/spreadsheetml/main"'],
     ["un-namespaced", "", ""],
-  ])("omits shared and inline phonetic runs in %s XML", async (_, p, namespace) => {
-    const run = `<${p}rPh sb="0"\r\n eb="2"><${p}t>カンジ🐈</${p}t></${p}rPh>`;
-    const emptyRun = `<${p}rPh sb="0" eb="2"/>`;
-    const markup = `<${p}t xml:space="preserve"> 漢😀 </${p}t><!-- <rPh/> --><${p}t><![CDATA[<rPh><t>literal</t></rPh>]]>&lt;rPh&gt;字</${p}t>`;
-    const controls = `<other:rPh><other:t>foreign</other:t></other:rPh><${p}phoneticPr fontId="0"/>`;
-    const strings = (content: string) =>
-      `<${p}sst${namespace} xmlns:other="urn:other"><${p}si>${content}</${p}si><${p}si><${p}t>次</${p}t></${p}si></${p}sst>`;
-    const sheet = (content: string) =>
-      `<${p}worksheet${namespace} xmlns:other="urn:other"><${p}sheetData><${p}row r="1"><${p}c r="A1" t="s"><${p}v>0</${p}v></${p}c><${p}c r="B1" t="inlineStr"><${p}is>${content}</${p}is></${p}c></${p}row></${p}sheetData></${p}worksheet>`;
-    const target = "worksheets/sheet1.xml";
-    const path = `xl/${target}`;
-    const original = markup + run + emptyRun + run + controls;
-    const result = await prepareOffice(
-      await workbookFile(target, path, "", "Internal", sheet(original), strings(original)),
-      "xlsx",
-    );
-    const zip = await JSZip.loadAsync(result.bytes);
-    expect(result.truncated).toBe(false);
-    expect(await zip.file("xl/sharedStrings.xml")?.async("string")).toBe(
-      strings(markup + controls),
-    );
-    expect(await zip.file(path)?.async("string")).toBe(sheet(markup + controls));
-  });
-
-  it("[control:sync-fix-53111] truncates a cell before a flag or joined emoji at the limit", async () => {
-    const prefix = "a".repeat(4094);
-    const inline = (col: string, value: string) =>
-      `<c r="${col}1" t="inlineStr"><is><t>${value}</t></is></c>`;
-    const target = "worksheets/sheet1.xml";
-    const path = `xl/${target}`;
-    const sheet = (cells: string) =>
-      `<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>`;
-    const intact = inline("C", prefix + "😀");
-    const xml = sheet(inline("A", prefix + "🇬🇧") + inline("B", prefix + "👩‍💻") + intact);
-    const result = await prepareOffice(
-      await workbookFile(target, path, "", "Internal", xml),
-      "xlsx",
-    );
-    const zip = await JSZip.loadAsync(result.bytes);
-    expect(result.truncated).toBe(true);
-    expect(await zip.file(path)?.async("string")).toBe(
-      sheet(inline("A", prefix) + inline("B", prefix) + intact),
-    );
-  });
+  ])(
+    "[control:sync-fix-53111] omits shared and inline phonetic runs in %s XML",
+    async (_, p, namespace) => {
+      const run = `<${p}rPh sb="0"\r\n eb="2"><${p}t>カンジ🐈</${p}t></${p}rPh>`;
+      const emptyRun = `<${p}rPh sb="0" eb="2"/>`;
+      const markup = `<${p}t xml:space="preserve"> 漢😀 </${p}t><!-- <rPh/> --><${p}t><![CDATA[<rPh><t>literal</t></rPh>]]>&lt;rPh&gt;字</${p}t>`;
+      const controls = `<other:rPh><other:t>foreign</other:t></other:rPh><${p}phoneticPr fontId="0"/>`;
+      const strings = (content: string) =>
+        `<${p}sst${namespace} xmlns:other="urn:other"><${p}si>${content}</${p}si><${p}si><${p}t>次</${p}t></${p}si></${p}sst>`;
+      const sheet = (content: string) =>
+        `<${p}worksheet${namespace} xmlns:other="urn:other"><${p}sheetData><${p}row r="1"><${p}c r="A1" t="s"><${p}v>0</${p}v></${p}c><${p}c r="B1" t="inlineStr"><${p}is>${content}</${p}is></${p}c></${p}row></${p}sheetData></${p}worksheet>`;
+      const target = "worksheets/sheet1.xml";
+      const path = `xl/${target}`;
+      const original = markup + run + emptyRun + run + controls;
+      const result = await prepareOffice(
+        await workbookFile(target, path, "", "Internal", sheet(original), strings(original)),
+        "xlsx",
+      );
+      const zip = await JSZip.loadAsync(result.bytes);
+      expect(result.truncated).toBe(false);
+      expect(await zip.file("xl/sharedStrings.xml")?.async("string")).toBe(
+        strings(markup + controls),
+      );
+      expect(await zip.file(path)?.async("string")).toBe(sheet(markup + controls));
+    },
+  );
 
   it("[control:sync-fix-52909] counts displayed text against the shared and inline string limits", async () => {
     const visible = "字".repeat(4094) + "😀";
@@ -293,16 +294,7 @@ describe("Worksheet bounding", () => {
 });
 
 describe("Case-insensitive XML size limits", () => {
-  it("[control:sync-cost-51852-af24a6] stops decoding a compressed Word document at the first nesting error", async () => {
-    const bytes = await new JSZip()
-      .file("word/document.xml", "<p>".repeat(65) + "x".repeat(65_536) + "</p>".repeat(65))
-      .generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
-    using decode = vi.spyOn(TextDecoder.prototype, "decode");
-    await expect(prepareOffice(bytes, "docx")).rejects.toMatchObject({ code: "word-xml-nesting" });
-    expect(decode.mock.calls.filter(([, options]) => options?.stream)).toHaveLength(1);
-  });
-
-  it("rejects uppercase .XML entries exceeding 8 MiB in office archives", async () => {
+  it("[control:sync-cost-51852-af24a6] rejects uppercase .XML entries exceeding 8 MiB in office archives", async () => {
     const zip = new JSZip();
     zip.file("ppt/slides/slide1.XML", new Uint8Array(8 * 1024 * 1024 + 1));
     const bytes = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });

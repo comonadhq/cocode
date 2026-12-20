@@ -1,9 +1,4 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProviderModel,
-} from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
 import { type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -51,12 +46,12 @@ it("keeps custom model drafts until they save, so a failed save can be retried",
   await expect.element(add).toBeDisabled();
   await userEvent.keyboard("{Enter}");
   expect(saves).toHaveLength(1);
-  await act(() => requirePresent(saves[0])(false));
+  await act(() => saves[0]!(false));
   await expect.element(add).toBeEnabled();
   await expect.element(input).toHaveValue("my-model");
 
   await userEvent.click(add);
-  await act(() => requirePresent(saves[1])(true));
+  await act(() => saves[1]!(true));
   await expect.element(input).not.toBeInTheDocument();
 
   // A save the user cancelled must not close the draft opened after it.
@@ -64,60 +59,28 @@ it("keeps custom model drafts until they save, so a failed save can be retried",
   await userEvent.type(input, "other-model{Enter}");
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await userEvent.click(addCustomModel);
-  await act(() => requirePresent(saves[2])(true));
+  await act(() => saves[2]!(true));
   await expect.element(add).toBeEnabled();
 
   await userEvent.click(screen.getByRole("button", { name: "Edit kept-model", exact: true }));
   const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
   await userEvent.fill(displayName, "Renamed");
   await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
-  await act(() => requirePresent(saves[3])(false));
+  await act(() => saves[3]!(false));
   await expect.element(displayName).toHaveValue("Renamed");
   await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
-  await act(() => requirePresent(saves[4])(true));
+  await act(() => saves[4]!(true));
   await expect.element(displayName).not.toBeInTheDocument();
 });
 
-it("keeps changes typed while an earlier save succeeds", async () => {
-  const saves: Array<(saved: boolean) => void> = [];
-  const onChange = () => new Promise<boolean>((resolve) => saves.push(resolve));
-  const kept = { slug: "kept-model", name: "kept-model", capabilities: null };
-  await using screen = await render(
-    section({ onChange, models: [{ ...kept, isCustom: true }], customModels: [kept] }),
-  );
-  await screen.getByRole("button", { name: "Edit kept-model", exact: true }).click();
-  const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
-  const save = screen.getByRole("button", { name: "Save", exact: true });
-  await userEvent.fill(displayName, "Submitted draft");
-  await save.click();
-  await userEvent.fill(displayName, "New draft");
-  await act(() => requirePresent(saves[0])(true));
-  await expect.element(displayName).toHaveValue("New draft");
-  await save.click();
-  await act(() => requirePresent(saves[1])(true));
-  await expect.element(displayName).not.toBeInTheDocument();
-});
+it("names the custom model field and links its error for screen readers", async () => {
+  await using screen = await render(section({}));
+  await userEvent.click(screen.getByRole("button", { name: "Add custom model" }));
+  const input = screen.getByRole("textbox", { name: "Model ID" });
+  await expect.element(input).not.toHaveAttribute("aria-invalid", "true");
 
-const models: ServerProviderModel[] = ["a", "b", "c", "d", "e"].map((id) => ({
-  slug: `model-${id}`,
-  name: `Model ${id.toUpperCase()}`,
-  isCustom: false,
-  capabilities: null,
-}));
-
-it("[control:sync-fix-50371] matches equivalent accents in the model name and slug", async () => {
-  const filterModels = Array.from({ length: 4 }, (_, i) => ({
-    slug: i === 1 ? "cafe\u0301-fast" : "model-" + i,
-    name: i === 0 ? "Café" : "Model " + i,
-    isCustom: false,
-    capabilities: null,
-  }));
-  await using screen = await render(section({ models: [...models, ...filterModels] }));
-  const filter = screen.getByRole("textbox", { name: "Filter models" });
-  for (const text of ["Cafe\u0301", "CAFÉ"]) {
-    await userEvent.fill(filter, text);
-    expect(screen.getByText("Café", { exact: true }).query()).toBeVisible();
-    expect(screen.getByText("Model 1", { exact: true }).query()).toBeVisible();
-    expect(screen.getByText("Model 2", { exact: true }).query()).toBeNull();
-  }
+  await userEvent.type(input, "{Enter}");
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Enter a model slug.");
+  await expect.element(input).toHaveAttribute("aria-invalid", "true");
+  await expect.element(input).toHaveAccessibleDescription("Enter a model slug.");
 });
