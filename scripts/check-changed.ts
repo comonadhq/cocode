@@ -643,6 +643,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "packages/issue-tracker-linear",
     "packages/source-control-github",
   ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
+  const runI18n = ["@cocode/desktop", "@cocode/mobile", "@cocode/web"].some((app) =>
+    affected.includes(app),
+  );
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
   const typecheckWorkers = Math.min(concurrency, affected.length);
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
@@ -653,7 +656,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
       : []),
     ...(code.length > 0
-      ? [command("lint", ["lint", "--no-error-on-unmatched-pattern", ...code])]
+      ? [
+          command("lint", [
+            "exec",
+            "effect-tsgo",
+            "vp",
+            "lint",
+            "--no-error-on-unmatched-pattern",
+            ...code,
+          ]),
+        ]
       : []),
     ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
     ...graphql.map((dir) =>
@@ -678,6 +690,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(affected.includes("@cocode/shared") || files.includes("scripts/generate-html-render.ts")
       ? [command("HTML preview assets", ["run", "html-render:generate", "--check"])]
       : []),
+    ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
     // From the repo root, the root vite.config.ts hands each file to its package's config.
     ...(vitestTests.length > 0
       ? [

@@ -48,6 +48,14 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "apps/desktop/gnome-extension/metadata.json",
       "obligation": "V17-SELECTION"
     },
@@ -21701,6 +21709,22 @@
     },
     {
       "path": "apps/web/vite/desktopFrontend.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/agent-device-help.txt",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/backgroundWait.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/devices.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.ts",
       "obligation": "V17-SELECTION"
     },
     {
