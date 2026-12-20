@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import {
+  LinkGeneration,
   RECORD_IDS_LIMIT,
   type AccountId,
   type AccountQuery,
@@ -742,7 +743,10 @@ async function submitProjectMemory(
       };
     }
     if (command._tag !== "confirm-project-link") return linked;
-    const checkout = { ...approval.checkout, generation: (command.expectedGeneration ?? 0) + 1 };
+    const checkout = {
+      ...approval.checkout,
+      generation: LinkGeneration.make((command.expectedGeneration ?? 0) + 1),
+    };
     return {
       ...linked,
       step: {

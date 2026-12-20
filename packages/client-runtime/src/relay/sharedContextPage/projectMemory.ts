@@ -3,6 +3,7 @@ import type {
   AccountId,
   AccountOverview,
   ControlRequestId,
+  LinkGeneration,
   SharedProject,
   SharedProjectId,
 } from "@cocode/contracts/sharedContext";
@@ -24,7 +25,7 @@ export interface RememberProjectMemory extends Checkout {
 }
 
 export interface Destination extends Checkout {
-  readonly generation: number | null;
+  readonly generation: LinkGeneration | null;
   readonly bindingId: string | undefined;
 }
 
