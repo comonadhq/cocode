@@ -1,5 +1,4 @@
 import { managedRuntimeModeDenial } from "@cocode/client-runtime/contract-labels";
-import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
 import { resolveComposerDispatchMode } from "@cocode/client-runtime/state/composer-dispatch";
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
@@ -46,13 +45,23 @@ import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentProjects } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { environmentSession } from "../../state/session";
 import {
   environmentThreadShells,
   startOpeningEnvironmentThread,
   threadEnvironment,
 } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
+import {
+  DEFAULT_INTENT_WAIT_MS,
+  intentExpiredReply,
+  intentFailureMessage,
+  type IntentReply,
+  remainingIntentWaitMs,
+  replyForScopeAccess,
+  runScheduledTaskIntent,
+  waitForEnvironmentScope,
+} from "./intentAuthorization";
 import { buildIntentCatalog, type IntentCatalogSource } from "./intentCatalog";
 
 const CATALOG_PUBLISH_DELAY_MS = 1_000;
@@ -118,30 +127,46 @@ const decodeEnvelope = Schema.decodeUnknownOption(
   ),
 );
 
-interface Reply {
-  readonly ok: boolean;
-  readonly message?: string;
-}
-
 function threadHref(environmentId: EnvironmentId, threadId: ThreadId): string {
   return `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
 }
 
 /** Resolves once `atom` holds a value; a cold launch has none until its environment loads. */
-function waitForValue<A>(atom: Atom.Atom<A | null>, timeoutMs = 15_000): Promise<A | null> {
+function waitForValue<A>(
+  atom: Atom.Atom<A | null>,
+  timeoutMs = DEFAULT_INTENT_WAIT_MS,
+): Promise<A | null> {
   const current = appAtomRegistry.get(atom);
   if (current !== null) return Promise.resolve(current);
+  if (timeoutMs <= 0) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      resolve(null);
-    }, timeoutMs);
-    const unsubscribe = appAtomRegistry.subscribe(atom, (value) => {
-      if (value === null) return;
-      clearTimeout(timeout);
-      unsubscribe();
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let unsubscribe: (() => void) | undefined;
+
+    const finish = (value: A | null) => {
+      if (settled) return;
+      settled = true;
+      if (timeout !== undefined) clearTimeout(timeout);
+      unsubscribe?.();
       resolve(value);
-    });
+    };
+
+    const unsub = appAtomRegistry.subscribe(
+      atom,
+      (value) => {
+        if (value !== null) finish(value);
+      },
+      { immediate: true },
+    );
+
+    if (settled) {
+      unsub();
+      return;
+    }
+
+    unsubscribe = unsub;
+    timeout = setTimeout(() => finish(null), timeoutMs);
   });
 }
 
@@ -149,21 +174,14 @@ function threadTitle(ref: ThreadRef): string {
   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref))?.title ?? "";
 }
 
-function failureMessage(error: unknown, m: MessageResolver): string {
-  return errorDisplayMessage(error, m) ?? m(msg("CoCode couldn't do that."));
-}
-
 async function perform(
   request: IntentRequest,
   expiresAt: number | undefined,
   openLink: (href: string) => void,
   m: MessageResolver,
-): Promise<Reply> {
+): Promise<IntentReply> {
   const expired = () => expiresAt !== undefined && Date.now() >= expiresAt;
-  const expiredReply = (): Reply => ({
-    ok: false,
-    message: m(msg("That took too long, so CoCode didn't do it. Try again.")),
-  });
+  const expiredReply = (): IntentReply => intentExpiredReply(m);
 
   switch (request.action) {
     case "openThread": {
@@ -171,26 +189,36 @@ async function perform(
       return { ok: true };
     }
     case "sendMessage": {
+      if (expired()) return expiredReply();
       const ref: ThreadRef = { environmentId: request.environmentId, threadId: request.threadId };
       openLink(threadHref(ref.environmentId, ref.threadId));
       startOpeningEnvironmentThread(ref.environmentId, ref.threadId);
-      const [shell, config] = await Promise.all([
-        waitForValue(environmentThreadShells.threadShellAtom(ref)),
-        waitForValue(serverEnvironment.configValueAtom(ref.environmentId)),
+      const waitMs = remainingIntentWaitMs(expiresAt);
+      const [shell, config, scopeAccess] = await Promise.all([
+        waitForValue(environmentThreadShells.threadShellAtom(ref), waitMs),
+        waitForValue(serverEnvironment.configValueAtom(ref.environmentId), waitMs),
+        waitForEnvironmentScope({
+          registry: appAtomRegistry,
+          sessionAtom: environmentSession.sessionStateAtom(ref.environmentId),
+          scope: AuthOrchestrationOperateScope,
+          expiresAt,
+        }),
       ]);
+      const deniedMessage = m(
+        msg("You do not have permission to send messages in this environment."),
+      );
+      if (scopeAccess.status === "denied") {
+        return { ok: false, message: deniedMessage };
+      }
       if (shell === null || config === null) {
         return {
           ok: false,
           message: m(msg("That thread didn't load. Check that its environment is connected.")),
         };
       }
+      const scopeReply = replyForScopeAccess(scopeAccess, deniedMessage, m);
+      if (scopeReply !== null) return scopeReply;
       if (expired()) return expiredReply();
-      if (!readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) {
-        return {
-          ok: false,
-          message: m(msg("You do not have permission to send messages in this environment.")),
-        };
-      }
       const trimmedText = request.text.trim();
       if (trimmedText.length === 0) {
         return { ok: false, message: m(msg("Enter a message to send.")) };
@@ -256,32 +284,44 @@ async function perform(
         { label: threadEnvironment.startTurn.label, reportFailure: false },
       );
       if (outcome._tag === "Failure") {
-        return { ok: false, message: failureMessage(squashAtomCommandFailure(outcome), m) };
+        return { ok: false, message: intentFailureMessage(squashAtomCommandFailure(outcome), m) };
       }
       return { ok: true, message: m(msg`Sent to ${{ title: threadTitle(ref) || shell.title }}.`) };
     }
     case "newChat": {
-      const [project, config] = await Promise.all([
+      if (expired()) return expiredReply();
+      const waitMs = remainingIntentWaitMs(expiresAt);
+      const [project, config, scopeAccess] = await Promise.all([
         waitForValue(
           environmentProjects.projectAtom({
             environmentId: request.environmentId,
             projectId: request.projectId,
           }),
+          waitMs,
         ),
-        waitForValue(serverEnvironment.configValueAtom(request.environmentId)),
+        waitForValue(serverEnvironment.configValueAtom(request.environmentId), waitMs),
+        waitForEnvironmentScope({
+          registry: appAtomRegistry,
+          sessionAtom: environmentSession.sessionStateAtom(request.environmentId),
+          scope: AuthOrchestrationOperateScope,
+          expiresAt,
+        }),
       ]);
+      const deniedMessage = m(
+        msg("You do not have permission to start chats in this environment."),
+      );
+      if (scopeAccess.status === "denied") {
+        return { ok: false, message: deniedMessage };
+      }
       if (project === null || config === null) {
         return {
           ok: false,
           message: m(msg("That project didn't load. Check that its environment is connected.")),
         };
       }
-      if (!readEnvironmentScope(request.environmentId, AuthOrchestrationOperateScope)) {
-        return {
-          ok: false,
-          message: m(msg("You do not have permission to start chats in this environment.")),
-        };
-      }
+      const scopeReply = replyForScopeAccess(scopeAccess, deniedMessage, m);
+      if (scopeReply !== null) return scopeReply;
+      if (expired()) return expiredReply();
       const trimmedText = request.text.trim();
       if (trimmedText.length === 0) {
         return { ok: false, message: m(msg("Enter a message to send.")) };
@@ -294,8 +334,10 @@ async function perform(
           }),
           (result) => (AsyncResult.isSuccess(result) ? result.value : null),
         ),
+        remainingIntentWaitMs(expiresAt),
       );
       if (refs === null) {
+        if (expired()) return expiredReply();
         return {
           ok: false,
           message: m(msg("CoCode couldn't read the project's branches. Try again.")),
@@ -394,7 +436,7 @@ async function perform(
         { label: threadEnvironment.startTurn.label, reportFailure: false },
       );
       if (outcome._tag === "Failure") {
-        return { ok: false, message: failureMessage(squashAtomCommandFailure(outcome), m) };
+        return { ok: false, message: intentFailureMessage(squashAtomCommandFailure(outcome), m) };
       }
       openLink(threadHref(request.environmentId, threadId));
       return {
@@ -403,26 +445,22 @@ async function perform(
       };
     }
     case "runScheduledTask": {
-      if (expired()) return expiredReply();
-      if (!readEnvironmentScope(request.environmentId, AuthOrchestrationOperateScope)) {
-        return {
-          ok: false,
-          message: m(msg("You do not have permission to run scheduled tasks in this environment.")),
-        };
-      }
-      const outcome = await runAtomCommand(
-        appAtomRegistry,
-        serverEnvironment.runScheduledTaskNow,
-        {
-          environmentId: request.environmentId,
-          input: { id: request.taskId },
-        },
-        { label: serverEnvironment.runScheduledTaskNow.label, reportFailure: false },
-      );
-      if (outcome._tag === "Failure") {
-        return { ok: false, message: failureMessage(squashAtomCommandFailure(outcome), m) };
-      }
-      return { ok: true, message: m(msg`Started ${{ title: outcome.value.task.title }}.`) };
+      return runScheduledTaskIntent({
+        registry: appAtomRegistry,
+        sessionAtom: environmentSession.sessionStateAtom(request.environmentId),
+        expiresAt,
+        m,
+        execute: () =>
+          runAtomCommand(
+            appAtomRegistry,
+            serverEnvironment.runScheduledTaskNow,
+            {
+              environmentId: request.environmentId,
+              input: { id: request.taskId },
+            },
+            { label: serverEnvironment.runScheduledTaskNow.label, reportFailure: false },
+          ),
+      });
     }
     default: {
       const unreachable: never = request;
@@ -442,12 +480,12 @@ export function installAppIntents(openLink: (href: string) => void): () => void 
     const { id, expiresAt, request } = envelope.value;
     void getMessages()
       .then((m) =>
-        perform(request, expiresAt, openLink, m).catch((): Reply => ({
+        perform(request, expiresAt, openLink, m).catch((): IntentReply => ({
           ok: false,
           message: m(msg("CoCode couldn't do that.")),
         })),
       )
-      .catch((): Reply => ({ ok: false }))
+      .catch((): IntentReply => ({ ok: false }))
       .then((reply) => respondToIntent(id, JSON.stringify(reply)));
   });
 

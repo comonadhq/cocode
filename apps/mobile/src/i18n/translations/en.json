@@ -2063,6 +2063,7 @@
     ]
   ],
   "e920ad12b387bb84": "CoCode couldn't do that.",
+  "5b2475b40c55890b": "CoCode couldn't connect to that environment. Check that it's connected.",
   "161b20d4182c0729": "That took too long, so CoCode didn't do it. Try again.",
   "25bccb6a4e3571f5": "That thread didn't load. Check that its environment is connected.",
   "1b98b0fdff9f1827": "You do not have permission to send messages in this environment.",
