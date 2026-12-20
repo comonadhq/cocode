@@ -44,6 +44,14 @@ interface MockXcodeProject {
         readonly PBXSourcesBuildPhase: Record<string, { files: MockPbxEntry[] }>;
         readonly PBXFileReference: Record<string, Record<string, unknown> | string>;
         readonly PBXBuildFile: Record<string, Record<string, unknown> | string>;
+        readonly XCConfigurationList?: Record<
+          string,
+          { buildConfigurations?: ReadonlyArray<MockPbxEntry> }
+        >;
+        readonly XCBuildConfiguration?: Record<
+          string,
+          { name: string; buildSettings: Record<string, unknown> }
+        >;
       };
     };
   };
@@ -136,12 +144,37 @@ function createMockXcodeProject(projectName: string): MockXcodeProject {
             APP_TARGET: {
               name: projectName,
               productType: '"com.apple.product-type.application"',
+              buildConfigurationList: "APP_CONFIG_LIST",
               buildPhases: [{ value: "APP_SOURCES", comment: "Sources" }],
             },
             WIDGET_TARGET: {
               name: plugin.WIDGET_TARGET_NAME,
               productType: '"com.apple.product-type.app-extension"',
+              buildConfigurationList: "WIDGET_CONFIG_LIST",
               buildPhases: [{ value: "WIDGET_SOURCES", comment: "Sources" }],
+            },
+          },
+          XCConfigurationList: {
+            APP_CONFIG_LIST: {
+              buildConfigurations: [
+                { value: "APP_DEBUG", comment: "Debug" },
+                { value: "APP_RELEASE", comment: "Release" },
+              ],
+            },
+            WIDGET_CONFIG_LIST: {
+              buildConfigurations: [
+                { value: "WIDGET_DEBUG", comment: "Debug" },
+                { value: "WIDGET_RELEASE", comment: "Release" },
+              ],
+            },
+          },
+          XCBuildConfiguration: {
+            APP_DEBUG: { name: "Debug", buildSettings: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" } },
+            APP_RELEASE: { name: "Release", buildSettings: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" } },
+            WIDGET_DEBUG: { name: "Debug", buildSettings: { IPHONEOS_DEPLOYMENT_TARGET: "16.4" } },
+            WIDGET_RELEASE: {
+              name: "Release",
+              buildSettings: { IPHONEOS_DEPLOYMENT_TARGET: "16.4" },
             },
           },
           PBXGroup: {
@@ -273,6 +306,9 @@ describe("withHomeWidgetsAndIntents", () => {
       expect(NodeFS.existsSync(targetPath)).toBe(true);
       const source = NodeFS.readFileSync(targetPath, "utf8");
       expect(source).not.toMatch(/group\.com\.|ReactNitro|nitrotrial/);
+      if (fileName === plugin.APP_BRIDGE_FILE) {
+        expect(source).toContain("internal import CoCodeHomeWidgets");
+      }
     }
   });
 
@@ -299,7 +335,7 @@ describe("withHomeWidgetsAndIntents", () => {
     expect(bundle).toContain("HomeWidget()");
   });
 
-  it("[control:v17-expo-widgets-plugin] wires Swift source files into both ExpoWidgetsTarget and app PBXSourcesBuildPhase idempotently", () => {
+  it("[control:v17-expo-widgets-plugin] [control:hotfix-v0130-ios-widget-target] wires Swift source files into both ExpoWidgetsTarget and app PBXSourcesBuildPhase idempotently", () => {
     const projectName = "CoCodeDev";
     const xcodeProject = createMockXcodeProject(projectName);
 
@@ -319,6 +355,14 @@ describe("withHomeWidgetsAndIntents", () => {
     expect(paths).toContain("HomeWidget.swift");
     expect(paths).toContain('"CoCodeIntents/CoCodeIntents.swift"');
     expect(paths).toContain(`"${projectName}/CoCodeIntents/CoCodeIntentsBridge.swift"`);
+    expect(
+      xcodeProject.hash.project.objects.XCBuildConfiguration?.WIDGET_DEBUG?.buildSettings
+        .IPHONEOS_DEPLOYMENT_TARGET,
+    ).toBe("18.0");
+    expect(
+      xcodeProject.hash.project.objects.XCBuildConfiguration?.WIDGET_RELEASE?.buildSettings
+        .IPHONEOS_DEPLOYMENT_TARGET,
+    ).toBe("18.0");
 
     plugin.wireXcodeProjectSources(xcodeProject, { projectName });
     expect(widgetSources?.files).toHaveLength(

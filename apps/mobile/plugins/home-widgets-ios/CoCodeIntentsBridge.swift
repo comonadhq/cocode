@@ -1,5 +1,5 @@
 import AppIntents
-import CoCodeHomeWidgets
+internal import CoCodeHomeWidgets
 import CoreSpotlight
 import Foundation
 
